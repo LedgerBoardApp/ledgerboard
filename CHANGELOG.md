@@ -2,6 +2,13 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [0.10.0](https://github.com/Ricky-G/ledgerboard/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Added
+
+* edit column names directly from the board ([#110](https://github.com/Ricky-G/ledgerboard/issues/110)) ([68958eb](https://github.com/Ricky-G/ledgerboard/commit/68958eb1822178e4537eb196de97bab57d6f02f2))
+
 ## [0.9.0](https://github.com/Ricky-G/ledgerboard/compare/v0.8.0...v0.9.0) (2026-08-19)
 
 
