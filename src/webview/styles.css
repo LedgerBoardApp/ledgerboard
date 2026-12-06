@@ -675,7 +675,8 @@ main {
   transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
-.column-edit-cue-icon {
+.column-edit-cue::before {
+  content: "✎";
   display: block;
   font-size: 13px;
   line-height: 1;
@@ -702,8 +703,8 @@ main {
   text-underline-offset: 4px;
 }
 
-.column-title-edit:hover .column-edit-cue-icon,
-.column-title-edit:focus-visible .column-edit-cue-icon {
+.column-title-edit:hover .column-edit-cue::before,
+.column-title-edit:focus-visible .column-edit-cue::before {
   transform: rotate(0deg) scale(1.08);
 }
 

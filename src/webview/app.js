@@ -522,10 +522,6 @@
         const cue = document.createElement("span");
         cue.className = "column-edit-cue";
         cue.setAttribute("aria-hidden", "true");
-        const cueIcon = document.createElement("span");
-        cueIcon.className = "column-edit-cue-icon";
-        cueIcon.textContent = "✎";
-        cue.append(cueIcon);
         editButton.append(label, cue);
         title.append(editButton);
       }

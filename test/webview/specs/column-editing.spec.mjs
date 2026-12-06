@@ -9,7 +9,9 @@ test.describe('direct column header editing', () => {
     await openBoard(page);
 
     const title = page.getByRole('button', { name: 'Edit Inbox column name' });
-    await expect(title.locator('.column-edit-cue')).toHaveText('✎');
+    await expect(title.locator('.column-edit-cue')).toBeVisible();
+    await expect(title.locator('.column-edit-cue')).toHaveAttribute('aria-hidden', 'true');
+    await expect(title.locator('.column-edit-cue')).toHaveText('');
     await title.focus();
     await page.keyboard.press('Enter');
 

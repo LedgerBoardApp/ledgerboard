@@ -686,7 +686,8 @@
         transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
       }
 
-      .column-edit-cue-icon {
+      .column-edit-cue::before {
+        content: "✎";
         display: block;
         font-size: 13px;
         line-height: 1;
@@ -713,8 +714,8 @@
         text-underline-offset: 4px;
       }
 
-      .column-title-edit:hover .column-edit-cue-icon,
-      .column-title-edit:focus-visible .column-edit-cue-icon {
+      .column-title-edit:hover .column-edit-cue::before,
+      .column-title-edit:focus-visible .column-edit-cue::before {
         transform: rotate(0deg) scale(1.08);
       }
 
@@ -6622,10 +6623,6 @@
               const cue = document.createElement("span");
               cue.className = "column-edit-cue";
               cue.setAttribute("aria-hidden", "true");
-              const cueIcon = document.createElement("span");
-              cueIcon.className = "column-edit-cue-icon";
-              cueIcon.textContent = "✎";
-              cue.append(cueIcon);
               editButton.append(label, cue);
               title.append(editButton);
             }
