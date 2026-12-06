@@ -166,7 +166,7 @@
     "npm-run-all2": "^9.0.3",
     "typescript": "^6.0.3",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "3.9.2"
+    "@vscode/vsce": "4.1.1"
   },
   "overrides": {
     "diff": "^8.0.4",
