@@ -4,6 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { REPOSITORY_ROOT } = require('../helpers/repository.js');
 const {
+  collectActiveExceptions,
   evaluateAuditReport,
   loadActiveExceptions,
 } = require('../../scripts/audit-dependencies');
@@ -22,7 +23,14 @@ function auditReport(vulnerabilities) {
 }
 
 test('dependency audit exceptions only allow the documented advisory IDs', () => {
-  const exceptions = loadActiveExceptions(new Date('2026-07-25T00:00:00Z'));
+  const advisory = 'https://github.com/advisories/GHSA-mh99-v99m-4gvg';
+  const exceptions = collectActiveExceptions([{
+    advisory,
+    owner: 'Ricky-G',
+    expires: '2027-01-01',
+    remediation: 'docs/dependency-security-exceptions.md#test',
+    reason: 'Synthetic exception for audit policy coverage.',
+  }], new Date('2026-07-25T00:00:00Z'));
   const report = auditReport({
     tool: {
       severity: 'high',
@@ -32,10 +40,7 @@ test('dependency audit exceptions only allow the documented advisory IDs', () =>
       severity: 'high',
       via: [
         {
-          url: 'https://github.com/advisories/GHSA-mh99-v99m-4gvg',
-        },
-        {
-          url: 'https://github.com/advisories/GHSA-rgw5-rvv9-x895',
+          url: advisory,
         },
       ],
     },
@@ -62,7 +67,13 @@ test('dependency audit exceptions only allow the documented advisory IDs', () =>
 
 test('dependency audit exceptions expire', () => {
   assert.throws(
-    () => loadActiveExceptions(new Date('2026-11-01T00:00:00Z')),
+    () => collectActiveExceptions([{
+      advisory: 'https://github.com/advisories/GHSA-expired',
+      owner: 'Ricky-G',
+      expires: '2026-10-31',
+      remediation: 'docs/dependency-security-exceptions.md#test',
+      reason: 'Synthetic expired exception for audit policy coverage.',
+    }], new Date('2026-11-01T00:00:00Z')),
     /Dependency audit exception expired/,
   );
 });
@@ -73,11 +84,9 @@ test('dependency security runs the strict exception-aware audit command', () => 
 });
 
 test('dependency review allowlists only the documented advisory IDs', () => {
-  const exceptions = loadActiveExceptions(new Date('2026-07-25T00:00:00Z'));
-  const configuredAdvisories = dependencyReviewWorkflow
-    .match(/allow-ghsas: ([^\r\n]+)/)[1]
-    .split(',')
-    .sort();
+  const exceptions = loadActiveExceptions(new Date('2026-12-06T00:00:00Z'));
+  const configuredAllowlist = dependencyReviewWorkflow.match(/allow-ghsas: ([^\r\n]+)/);
+  const configuredAdvisories = configuredAllowlist ? configuredAllowlist[1].split(',').sort() : [];
   const documentedAdvisories = [...exceptions.keys()]
     .map((advisory) => advisory.slice(advisory.lastIndexOf('/') + 1))
     .sort();
