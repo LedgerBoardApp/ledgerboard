@@ -126,10 +126,11 @@ expires.
 ## Marketplace continuity: transfer preparation
 
 A GitHub repository transfer and a Marketplace publisher migration are separate operations.
-The destination repository target is `LedgerBoardApp/ledgerboard`, and the planned canonical
-website is `https://ledgerboard.app`. Neither target's availability is established by this
-preparation. Keep current metadata and publishing operational until the transfer is separately
-authorized and its deployment policy is ready.
+The destination repository target is `LedgerBoardApp/ledgerboard`. The purchased domain
+`ledgerboard.app` is the planned canonical website, not a verified live site. Keep current
+metadata and publishing operational until the transfer is separately authorized and its
+deployment policy is ready. The
+[Marketplace transfer runbook](marketplace-transfer.md) is the durable audit and checklist.
 
 The installed extension remains
 [`ricky-g.ledgerboard`](https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard).
@@ -148,8 +149,8 @@ Read-only inspection on **2026-12-07** established:
 | Package links | Repository `https://github.com/Ricky-G/ledgerboard.git`; homepage `https://github.com/Ricky-G/ledgerboard#readme`; bugs `https://github.com/Ricky-G/ledgerboard/issues` |
 | Public Marketplace | Existing publisher `ricky-g`, extension `ledgerboard`, latest version `0.10.0` |
 | Environment | `marketplace`, custom deployment policy allowing only the **branch** `main`; no second environment approval |
-| Publishing credential metadata | `VSCE_PAT` present in `marketplace`, updated `2026-12-06`; absent from the repository secret list |
-| Credential date variables | `VSCE_PAT_VALID_TO=2027-12-06`; `VSCE_GLOBAL_PAT_RETIREMENT=2027-01-27` |
+| Publishing credential metadata | `VSCE_PAT` present in `marketplace`; absent from the repository secret list |
+| Credential date variables | `VSCE_PAT_VALID_TO` and `VSCE_GLOBAL_PAT_RETIREMENT` present; values intentionally not recorded |
 | Source credential health | [Run 47709383897](https://github.com/Ricky-G/ledgerboard/actions/runs/47709383897) succeeded, including publisher-access verification |
 | Destination repository | `LedgerBoardApp/ledgerboard` returned HTTP 404 to the audit account; destination policy and access are not verified |
 
@@ -158,19 +159,9 @@ retrieved. The date variables are configuration, not proof of provider support o
 Source health proves publisher access at that run, not destination access, ownership recovery,
 organization-secret absence, or a future credential's validity.
 
-Preparation validation on Node 22:
-
-| Command or check | Result |
-| --- | --- |
-| `node --test --test-reporter=spec test/packaging/vsix.test.js test/tooling/release-workflow.test.js test/tooling/ci-workflow.test.js` | 38 passed; one install smoke check skipped because no VS Code CLI was configured. Packaging used the existing public `0.10.0` VSIX, not a freshly built artifact. |
-| Identity regression mutation | Temporarily changing the source publisher caused the new identity test to fail; restoring `ricky-g` passed. |
-| `node scripts/run-coverage.mjs` | 236 unit/tooling tests passed, exit code 0. Reported lines 97.20%, branches 93.47%, functions 98.32%; branch/function totals were below configured thresholds. Thresholds were not lowered. |
-| `node scripts/privacy-scan.js`; `git diff --check` | Passed. |
-| `npm ci` | Blocked by an unavailable locked `marked@18.4.0` tarball (HTTP 404). Public-registry retry failed TLS negotiation; offline retry had no cached tarball. |
-| `npm run preflight`; `npm run vsix` | Blocked by the failed dependency restore: the runner and packager were unavailable. No fresh VSIX was built. |
-
-These results validate the identity guard against the existing artifact and preserve the source
-baseline; they do not substitute for a fresh package gate or destination verification.
+Local and destination validation requirements, including the non-publishing package check
+and credential-access check, are recorded in the linked runbook rather than copied here
+as point-in-time command results.
 
 ### Publisher ownership, membership, and recovery
 
@@ -190,15 +181,16 @@ second extension as a recovery shortcut.
 
 ### Post-transfer checklist: complete before the first publish
 
-- Confirm the destination repository and planned website resolve. Update package repository,
-  issue-tracker, and homepage links only in the separately authorized transfer change. Preserve
-  the publisher and extension name exactly.
+- Confirm the destination repository and, separately, any approved canonical website resolve.
+  Update package repository, issue-tracker, and homepage links only in the separately authorized
+  transfer change. Preserve the publisher and extension name exactly.
 - Inspect the destination `marketplace` environment and organization Actions policies. Recreate
   or re-scope the environment if necessary; allow only the **branch** `main`, not arbitrary tags,
   pull requests, or forks. Keep required checks and the manual release-pull-request merge decision.
   An environment name is not a workflow allowlist: protect changes to workflows and `main`.
-- Rotate the credential under an account that still belongs to `ricky-g`, using the least-privilege
-  Marketplace publishing scope and shortest supported lifetime. Verify current requirements in
+- Re-scope or replace the credential only if the destination cutover requires it, using an account
+  that still belongs to `ricky-g` and the least-privilege Marketplace publishing scope. Verify
+  current requirements in
   the [VS Code publishing documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).
   Global Azure DevOps PATs are being retired; do not rely on the configured retirement-date
   variable. If PAT publication is no longer supported for the account, stop and separately
