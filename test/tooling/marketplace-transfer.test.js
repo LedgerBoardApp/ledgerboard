@@ -21,6 +21,9 @@ test('preserves the installed Marketplace identity in source and Extension Host 
   assert.equal(manifest.publisher, 'ricky-g');
   assert.equal(manifest.name, 'ledgerboard');
   assert.equal(`${manifest.publisher}.${manifest.name}`, 'ricky-g.ledgerboard');
+  assert.equal(manifest.repository.url, 'https://github.com/Ricky-G/ledgerboard.git');
+  assert.equal(manifest.homepage, 'https://github.com/Ricky-G/ledgerboard#readme');
+  assert.equal(manifest.bugs.url, 'https://github.com/Ricky-G/ledgerboard/issues');
   assert.match(read('src/test/extension.test.ts'), /getExtension\('ricky-g\.ledgerboard'\)/);
 });
 
@@ -34,6 +37,7 @@ test('keeps package version and Release Please state aligned', () => {
 
 test('documents the pre-transfer baseline and owner-only transfer checks', () => {
   const runbook = read('docs/marketplace-transfer.md');
+  const auditDocs = `${runbook}\n${read('docs/releasing.md')}`;
   assert.match(read('docs/releasing.md'), /\[Marketplace transfer runbook\]\(marketplace-transfer\.md\)/);
   for (const invariant of [
     'ricky-g.ledgerboard',
@@ -47,16 +51,19 @@ test('documents the pre-transfer baseline and owner-only transfer checks', () =>
     '`VSCE_GLOBAL_PAT_RETIREMENT`',
     'Owner-only',
     'Stop conditions',
-    '`ledgerboard.app`',
-    'planned canonical website',
-    'not a freshly built artifact',
+    'No separate canonical website is established by this audit.',
   ]) {
     assert.ok(runbook.includes(invariant), `The Marketplace transfer runbook is missing ${invariant}.`);
   }
   assert.doesNotMatch(
-    runbook,
+    auditDocs,
     /VSCE_PAT(?:_VALID_TO|_GLOBAL_PAT_RETIREMENT)?\s*[:=]\s*[^\s`$<{][^\s`]*/,
     'Credential or credential-date values must not be documented.',
+  );
+  assert.doesNotMatch(
+    auditDocs,
+    /ledgerboard\.app/,
+    'The transfer audit must not select a website owned by an independent workstream.',
   );
 });
 

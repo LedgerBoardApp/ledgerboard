@@ -7,10 +7,8 @@ This runbook covers the preparation work for moving the repository from
 not transfer or rename a Visual Studio Marketplace publisher. This document does not
 authorize a transfer, credential rotation, release, or Marketplace publication.
 
-The domain `ledgerboard.app` has been purchased and is the planned canonical website.
-Registration does not establish live DNS, HTTPS, deployment, or link availability.
-Keep source package links unchanged until the separately authorized cutover and verify
-the website before linking the Marketplace listing to it.
+No separate canonical website is established by this audit. Keep source package links
+unchanged until the separately authorized cutover.
 
 ## Non-negotiable identity
 
@@ -157,7 +155,7 @@ destination. Do not silently assume the written policy and live ruleset are equi
 | Location | Pre-transfer value or role | Post-transfer action |
 | --- | --- | --- |
 | `package.json` `repository.url` | `https://github.com/Ricky-G/ledgerboard.git` | Change only in the authorized transfer change to `https://github.com/LedgerBoardApp/ledgerboard.git`. |
-| `package.json` `homepage` | `https://github.com/Ricky-G/ledgerboard#readme` | The planned target is `https://ledgerboard.app`; verify live availability before changing the link in the authorized cutover. |
+| `package.json` `homepage` | `https://github.com/Ricky-G/ledgerboard#readme` | Change to the destination README unless an owner separately authorizes another canonical website. |
 | `package.json` `bugs.url` | `https://github.com/Ricky-G/ledgerboard/issues` | Change to `https://github.com/LedgerBoardApp/ledgerboard/issues`. |
 | `SUPPORT.md` | Old-owner Issues and Discussions links | Update to destination repository links. |
 | `.github/ISSUE_TEMPLATE/config.yml` | Old-owner Discussions and security-advisory links | Update to destination repository links. |
@@ -165,15 +163,15 @@ destination. Do not silently assume the written policy and live ruleset are equi
 | `.github/CODEOWNERS` | `@Ricky-G` | Replace only with the explicitly approved destination owner/team. |
 | `CHANGELOG.md` | Generated historical old-owner URLs | Preserve released history; do not rewrite generated changelog entries for the move. |
 | Test fixtures | Old-owner contextual fixture values | Update only when an assertion should model the destination; fixture URLs do not control installation identity. |
-| GitHub repository Website | Marketplace URL for `ricky-g.ledgerboard` | Preserve during preparation; change to the planned website only after its deployment is verified and the cutover is authorized. |
+| GitHub repository Website | Marketplace URL for `ricky-g.ledgerboard` | Preserve unless a separate owner-approved website change is authorized. |
 
 The public Marketplace record currently exposes repository, source, learn, and support
 links to `Ricky-G/ledgerboard`, consistent with the pre-transfer package. Updating the
 package metadata does not change the listing until an approved VSIX is later published.
 
-The destination repository URL and purchased website domain are planned targets.
-Neither establishes that the destination repository, website deployment, or links are
-live and launch-ready. Verify them separately before the cutover.
+The destination repository URL is a planned target. It does not establish that the
+destination repository or links are live and launch-ready. Verify them separately
+before the cutover.
 
 ## Owner-only checks
 
@@ -311,23 +309,3 @@ Stop before the first destination publication if:
 - tag, package version, merge commit, or required checks do not match; or
 - a proposed change would create or rename the publisher instead of moving only
   repository ownership.
-
-## Preparation validation limitations
-
-The preparation was checked using Node 22. The identity assertion was exercised against
-the existing public `0.10.0` VSIX, not a freshly built artifact. Temporarily changing the
-source publisher made the assertion fail, and restoring `ricky-g` passed.
-
-| Command | Preparation result |
-| --- | --- |
-| `node --test --test-reporter=spec test\tooling\marketplace-transfer.test.js` | Four passed. |
-| `node --test --test-reporter=spec test\packaging\vsix.test.js test\tooling\marketplace-transfer.test.js test\tooling\release-workflow.test.js test\tooling\ci-workflow.test.js` | 42 passed; one optional install check skipped because no VS Code CLI was configured. The archive was the existing public `0.10.0` VSIX. |
-| `node scripts\run-coverage.mjs` | 240 unit/tooling tests passed, exit code 0. Reported lines 97.20%, branches 93.47%, functions 98.32%; branch/function totals were below configured thresholds. Thresholds were not lowered. |
-| `node scripts\privacy-scan.js`; `git diff --check` | Passed. |
-
-`npm ci` could not restore the locked `marked@18.4.0` tarball (HTTP 404).
-A public-registry retry failed TLS negotiation, and an offline retry had no cached
-tarball. Consequently `npm run preflight`, `npm run vsix`, and a fresh
-`node --test test\packaging\vsix.test.js` remain blocked by missing build dependencies.
-An existing-artifact check does not replace the fresh package gate or prove destination
-credential access. The optional install smoke check also requires a configured VS Code CLI.

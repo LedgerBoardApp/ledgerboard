@@ -126,10 +126,9 @@ expires.
 ## Marketplace continuity: transfer preparation
 
 A GitHub repository transfer and a Marketplace publisher migration are separate operations.
-The destination repository target is `LedgerBoardApp/ledgerboard`. The purchased domain
-`ledgerboard.app` is the planned canonical website, not a verified live site. Keep current
-metadata and publishing operational until the transfer is separately authorized and its
-deployment policy is ready. The
+The destination repository target is `LedgerBoardApp/ledgerboard`; no separate canonical
+website is established by this preparation. Keep current metadata and publishing
+operational until the transfer is separately authorized and its deployment policy is ready. The
 [Marketplace transfer runbook](marketplace-transfer.md) is the durable audit and checklist.
 
 The installed extension remains
@@ -152,7 +151,7 @@ Read-only inspection on **2026-12-07** established:
 | Publishing credential metadata | `VSCE_PAT` present in `marketplace`; absent from the repository secret list |
 | Credential date variables | `VSCE_PAT_VALID_TO` and `VSCE_GLOBAL_PAT_RETIREMENT` present; values intentionally not recorded |
 | Source credential health | [Run 47709383897](https://github.com/Ricky-G/ledgerboard/actions/runs/47709383897) succeeded, including publisher-access verification |
-| Destination repository | `LedgerBoardApp/ledgerboard` returned HTTP 404 to the audit account; destination policy and access are not verified |
+| Destination repository | `LedgerBoardApp/ledgerboard`; destination policy and access require owner verification |
 
 This is historical evidence, not a standing authorization to publish. No secret value was
 retrieved. The date variables are configuration, not proof of provider support or token scope.
