@@ -87,18 +87,6 @@ test('preserves the installed Marketplace identity across repository transfers',
   assert.ok(identity.includes(`Version="${manifest.version}"`));
 });
 
-test('ships destination repository links and the canonical website', () => {
-  const packaged = JSON.parse(readEntry('extension/package.json'));
-  for (const candidate of [manifest, packaged]) {
-    assert.equal(candidate.repository.url, 'https://github.com/LedgerBoardApp/ledgerboard.git');
-    assert.equal(candidate.bugs.url, 'https://github.com/LedgerBoardApp/ledgerboard/issues');
-    assert.equal(candidate.homepage, 'https://ledgerboard.app');
-  }
-  const metadata = readEntry('extension.vsixmanifest');
-  assert.match(metadata, /Value="https:\/\/github\.com\/LedgerBoardApp\/ledgerboard(?:\.git)?"/);
-  assert.match(metadata, /Value="https:\/\/ledgerboard\.app"/);
-});
-
 test('produces a VSIX named for the current version', () => {
   assert.match(path.basename(vsixPath), /\.vsix$/);
   assert.ok(

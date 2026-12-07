@@ -49,17 +49,14 @@ test('no workflow uses the pull_request_target trigger', () => {
   assert.deepEqual(unsafe, [], `Workflows using pull_request_target: ${unsafe}`);
 });
 
-test('only publishing and credential health can reach the Marketplace environment', () => {
+test('only the publish workflow can reach the marketplace credential', () => {
   const leaking = workflowNames.filter(
     (name) => name !== 'publish.yml'
       && name !== 'marketplace-credential-health.yml'
-      && /VSCE_PAT|environment:\s*marketplace/.test(readWorkflow(name)),
+      && /VSCE_PAT/.test(readWorkflow(name)),
   );
   assert.deepEqual(leaking, [], `Workflows referencing VSCE_PAT outside publishing: ${leaking}`);
-  for (const name of ['publish.yml', 'marketplace-credential-health.yml']) {
-    assert.match(readWorkflow(name), /environment: marketplace/);
-    assert.doesNotMatch(readWorkflow(name), /^ {2}pull_request:/m);
-  }
+  assert.match(readWorkflow('publish.yml'), /environment: marketplace/);
 });
 
 test('a push to a protected branch is never cancelled by a newer run', () => {

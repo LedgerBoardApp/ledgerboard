@@ -11,13 +11,8 @@ on:
     inputs:
       tag:
         description: Existing annotated GitHub Release tag to publish (for example v0.2.1)
-        required: false
+        required: true
         type: string
-      dry_run:
-        description: Verify publisher access and package main without publishing
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -28,7 +23,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'LedgerBoardApp/ledgerboard' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: marketplace
     outputs:
@@ -37,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.dry_run && 'main' || inputs.tag }}
+          ref: ${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -45,11 +39,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Verify extension identity
-        run: |
-          node -e "const pkg = require('./package.json'); if (pkg.publisher !== 'ricky-g' || pkg.name !== 'ledgerboard') { throw new Error('Repository transfers must preserve ricky-g.ledgerboard'); }"
       - name: Verify release tag
-        if: ${{ !inputs.dry_run }}
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,7 +69,6 @@ jobs:
             echo "::error::The marketplace environment does not provide VSCE_PAT."
             exit 1
           }
-          npx vsce verify-pat ricky-g
       - name: Build and verify the release VSIX
         id: package
         # `quality` already ran every suite against this exact commit, so this
@@ -101,7 +90,6 @@ jobs:
           echo "checksum_file=$CHECKSUM_FILE" >> "$GITHUB_OUTPUT"
           echo "sha256=$(cut -d ' ' -f 1 "$CHECKSUM_FILE")" >> "$GITHUB_OUTPUT"
       - name: Check Marketplace version
-        if: ${{ !inputs.dry_run }}
         id: marketplace
         env:
           PACKAGE_VERSION: ${{ steps.release.outputs.package_version }}
@@ -128,7 +116,7 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish extension
-        if: ${{ !inputs.dry_run && steps.marketplace.outputs.published != 'true' }}
+        if: steps.marketplace.outputs.published != 'true'
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
           PACKAGE_VERSION: ${{ steps.release.outputs.package_version }}
@@ -138,7 +126,6 @@ jobs:
             exit 1
           }
       - name: Attach release assets
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -164,7 +151,6 @@ jobs:
           attach_asset "$VSIX"
           attach_asset "$CHECKSUM_FILE"
       - name: Report publication
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -199,14 +185,4 @@ jobs:
             else
               echo "- Result: published successfully."
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Report dry run
-        if: inputs.dry_run
-        run: |
-          {
-            echo "## Marketplace transfer dry run"
-            echo
-            echo "Publisher access verified for ricky-g.ledgerboard."
-            echo "The main-branch VSIX passed packaging checks."
-            echo "No extension was published and no tag or release asset was changed."
           } >> "$GITHUB_STEP_SUMMARY"
