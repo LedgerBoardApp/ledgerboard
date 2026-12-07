@@ -37,3 +37,26 @@ test('the origin runbook gates DNS publication on ownership and keeps recovery e
   assert.match(policy, /mixed-content/);
   assert.match(policy, /remove.*Pages DNS.*before.*unlinking/);
 });
+
+test('registration evidence supersedes the old lookup failure without certifying account control or launch', () => {
+  const section = read('docs', 'product-origin.md')
+    .split('## Public preparation evidence\n')[1]
+    .split('## References')[0];
+  const evidence = section.replace(/\s+/g, ' ');
+
+  assert.match(evidence, /Registry RDAP.*HTTP 200.*Cloudflare/);
+  assert.match(evidence, /NS.*martin\.ns\.cloudflare\.com.*opal\.ns\.cloudflare\.com/);
+  for (const resolver of ['Google', 'Cloudflare']) {
+    const rows = section.split(/\r?\n/);
+    const apex = rows.find((row) => row.startsWith(`| ${resolver} DNS-over-HTTPS: apex A/AAAA |`));
+    const www = rows.find((row) => row.startsWith(`| ${resolver} DNS-over-HTTPS: \`www\` CNAME |`));
+    assert.ok(apex, `The evidence must include ${resolver}'s apex address lookup.`);
+    assert.ok(www, `The evidence must include ${resolver}'s redirect-host lookup.`);
+    assert.match(apex, /Status: 0.*no answers \(NODATA\)/);
+    assert.match(www, /Status: 3.*NXDOMAIN/);
+  }
+  assert.match(evidence, /Registration does not verify account control/);
+  assert.match(evidence, /Cloudflare MFA, privacy, recovery, expiry\/renewal.*remain pending/);
+  assert.match(evidence, /Pages domain verification.*DNS binding.*TLS.*redirect.*mixed-content.*two-network.*remain pending/);
+  assert.doesNotMatch(evidence, /domain not found|before registration|NXDOMAIN\) for both/);
+});

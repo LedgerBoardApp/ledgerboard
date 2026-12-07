@@ -147,19 +147,28 @@ URL during an outage.
 
 ## Public preparation evidence
 
-Read-only observations on 2026-12-07 UTC, before registration or deployment changes:
+Read-only observations on 2026-12-07 UTC, after registration. These supersede the earlier
+negative registry and DNS lookups. These checks did not change hosting or DNS configuration.
 
 | Check | Observed result | Launch consequence |
 | --- | --- | --- |
-| Google DNS-over-HTTPS: apex A, `www` CNAME | `Status: 3` (NXDOMAIN) for both | Routing not verifiable |
-| Cloudflare DNS-over-HTTPS: apex A, `www` CNAME | `Status: 3` (NXDOMAIN) for both | Same result from a second resolver, not a second client network |
-| Registry RDAP via `https://rdap.org/domain/ledgerboard.app` | Registry response HTTP 404, domain not found | Registration/control not established; not a guarantee of purchase availability |
+| Registry RDAP via `https://rdap.org/domain/ledgerboard.app` | HTTP 200; registered domain, registrar Cloudflare | Registration corroborated, not proof of intended owner account control |
+| Google and Cloudflare DNS-over-HTTPS: NS | Both return `martin.ns.cloudflare.com` and `opal.ns.cloudflare.com` | Cloudflare delegation publicly visible |
+| Direct authoritative NS queries to both named servers | Both return the same NS set | Authoritative delegation confirmed |
+| Direct authoritative routing queries | Apex A at `martin` returns SOA only (NODATA); `www` CNAME at `opal` returns NXDOMAIN | App-routing records not configured |
+| Google DNS-over-HTTPS: apex A/AAAA | `Status: 0`, no answers (NODATA), Cloudflare SOA | Domain exists but neither address record is published |
+| Cloudflare DNS-over-HTTPS: apex A/AAAA | `Status: 0`, no answers (NODATA), Cloudflare SOA | Same result from a second resolver, not a second client network |
+| Google DNS-over-HTTPS: `www` CNAME | `Status: 3` (NXDOMAIN), Cloudflare SOA | Redirect-host routing not configured |
+| Cloudflare DNS-over-HTTPS: `www` CNAME | `Status: 3` (NXDOMAIN), Cloudflare SOA | Redirect-host routing not configured |
 | HTTPS HEAD for apex and `www` | curl exit 6, host could not resolve | TLS, redirect, and browser smoke checks blocked |
 | `GET /repos/Ricky-G/ledgerboard/pages` | HTTP 404 | Pages configuration unavailable to this API read; not proof Pages is disabled |
 | Public `LedgerBoardApp` organization lookup | Organization exists | Domain verification and owner access still require private confirmation |
 
-Registrar security, privacy, recovery, expiry/renewal, Pages domain verification, and two-network
-launch evidence remain pending. Keep issue #132 open until those requirements are verified.
+Registration does not verify account control, multi-factor authentication, recovery readiness,
+or renewal configuration. No private registrar account details or expiry dates are recorded here.
+Cloudflare MFA, privacy, recovery, expiry/renewal, LedgerBoardApp Pages domain verification,
+DNS binding, TLS, redirect, mixed-content, and two-network launch checks remain pending.
+Keep issue #132 open until those requirements are verified.
 
 ## References
 
