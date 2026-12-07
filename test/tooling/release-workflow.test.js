@@ -327,3 +327,35 @@ test('publishing verifies the artifact instead of repeating CI', () => {
     'Publication must still build and verify the artifact customers install.',
   );
 });
+
+test('only destination main can use the Marketplace environment', () => {
+  for (const name of ['publish.yml', 'marketplace-credential-health.yml']) {
+    const workflow = fs.readFileSync(
+      path.join(REPOSITORY_ROOT, '.github', 'workflows', name), 'utf8',
+    ).replace(/\r\n/g, '\n');
+    assert.match(workflow, /if: github\.repository == 'LedgerBoardApp\/ledgerboard' && github\.ref == 'refs\/heads\/main'/);
+    assert.match(workflow, /environment: marketplace/);
+    assert.doesNotMatch(workflow, /^ {2}pull_request(?:_target)?:/m);
+    assert.match(workflow, /persist-credentials: false/);
+  }
+});
+
+test('publication validates the existing publisher credential rather than just its presence', () => {
+  const verify = publishWorkflow.match(/      - name: Verify Marketplace credential[\s\S]*?(?=\n      - name:)/)[0];
+  assert.match(verify, /VSCE_PAT: \$\{\{ secrets\.VSCE_PAT \}\}/);
+  assert.match(verify, /npx vsce verify-pat ricky-g/);
+  assert.match(publishWorkflow, /pkg\.publisher !== 'ricky-g' \|\| pkg\.name !== 'ledgerboard'/);
+});
+
+test('the transfer dry run packages main without publishing or changing release assets', () => {
+  assert.match(publishWorkflow, /dry_run:\n {8}description:.*\n {8}required: false\n {8}default: false\n {8}type: boolean/);
+  assert.match(publishWorkflow, /ref: \$\{\{ inputs\.dry_run && 'main' \|\| inputs\.tag \}\}/);
+  for (const step of [
+    'Verify release tag', 'Check Marketplace version', 'Attach release assets', 'Report publication',
+  ]) {
+    assert.match(publishWorkflow, new RegExp(`- name: ${step}\\n {8}if: \\$\\{\\{ !inputs\\.dry_run \\}\\}`));
+  }
+  assert.match(publishWorkflow, /if: \$\{\{ !inputs\.dry_run && steps\.marketplace\.outputs\.published != 'true' \}\}/);
+  assert.match(publishWorkflow, /- name: Report dry run\n {8}if: inputs\.dry_run/);
+  assert.match(publishWorkflow, /npm run test:packaging/);
+});

@@ -8,11 +8,11 @@
   "icon": "images/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ricky-G/ledgerboard.git"
+    "url": "https://github.com/LedgerBoardApp/ledgerboard.git"
   },
-  "homepage": "https://github.com/Ricky-G/ledgerboard#readme",
+  "homepage": "https://ledgerboard.app",
   "bugs": {
-    "url": "https://github.com/Ricky-G/ledgerboard/issues"
+    "url": "https://github.com/LedgerBoardApp/ledgerboard/issues"
   },
   "engines": {
     "vscode": "^1.103.0"
