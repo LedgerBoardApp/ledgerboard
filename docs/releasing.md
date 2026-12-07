@@ -158,6 +158,20 @@ retrieved. The date variables are configuration, not proof of provider support o
 Source health proves publisher access at that run, not destination access, ownership recovery,
 organization-secret absence, or a future credential's validity.
 
+Preparation validation on Node 22:
+
+| Command or check | Result |
+| --- | --- |
+| `node --test --test-reporter=spec test/packaging/vsix.test.js test/tooling/release-workflow.test.js test/tooling/ci-workflow.test.js` | 38 passed; one install smoke check skipped because no VS Code CLI was configured. Packaging used the existing public `0.10.0` VSIX, not a freshly built artifact. |
+| Identity regression mutation | Temporarily changing the source publisher caused the new identity test to fail; restoring `ricky-g` passed. |
+| `node scripts/run-coverage.mjs` | 236 unit/tooling tests passed, exit code 0. Reported lines 97.20%, branches 93.47%, functions 98.32%; branch/function totals were below configured thresholds. Thresholds were not lowered. |
+| `node scripts/privacy-scan.js`; `git diff --check` | Passed. |
+| `npm ci` | Blocked by an unavailable locked `marked@18.4.0` tarball (HTTP 404). Public-registry retry failed TLS negotiation; offline retry had no cached tarball. |
+| `npm run preflight`; `npm run vsix` | Blocked by the failed dependency restore: the runner and packager were unavailable. No fresh VSIX was built. |
+
+These results validate the identity guard against the existing artifact and preserve the source
+baseline; they do not substitute for a fresh package gate or destination verification.
+
 ### Publisher ownership, membership, and recovery
 
 Before the transfer, an authorized maintainer must sign in to
