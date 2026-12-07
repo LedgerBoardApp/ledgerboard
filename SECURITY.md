@@ -22,3 +22,7 @@ before public disclosure.
 LedgerBoard does not collect telemetry, call remote services, execute workspace content, or store
 credentials. It reads and writes the three selected Markdown bundle files. The webview uses a strict
 Content Security Policy and untrusted messages are validated again in the extension host.
+
+The canonical public origin and its registrar, DNS, and GitHub Pages controls are documented in
+[the product-origin runbook](docs/product-origin.md). Registrar and DNS credentials, recovery
+material, and private account evidence remain outside this repository.

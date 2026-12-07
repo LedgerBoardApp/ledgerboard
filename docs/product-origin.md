@@ -81,17 +81,33 @@ any temporary migration TTL in the private operations record.
 | `www.ledgerboard.app` | CNAME | `ledgerboardapp.github.io` (no repository path) |
 | GitHub-supplied Pages challenge name | TXT | Exact value supplied to the organization owner |
 | `ledgerboard.app` | CAA | `0 issue "letsencrypt.org"` |
+| `ledgerboard.app` | CAA | `0 issuewild ";"` |
 
 Use all four A records. If IPv6 is enabled, use all four AAAA records alongside A, not instead
 of A. A provider-supported ALIAS/ANAME to `ledgerboardapp.github.io` is an alternative to the
 apex address records, not an additional conflicting configuration. Do not use an apex CNAME.
 The `www` CNAME must point directly to the organization's Pages hostname, not to a repository
 path or to the apex. With the apex set as the custom domain, Pages supplies the `www` redirect.
+The `issuewild` value denies wildcard certificate issuance while the `issue` value permits the
+Let's Encrypt certificate that GitHub Pages requests.
 
 Do not publish wildcard DNS records. Remove conflicting parking/forwarding address records
 before enabling Pages routing; preserve unrelated records and the verification TXT. Keep
 the registrar's delegation consistent with the reviewed DNS provider. If DNSSEC is enabled,
 confirm the DS record matches the provider's active signing keys after any provider change.
+
+## Source-controlled guard
+
+`scripts/product-origin-policy.json` is the machine-readable DNS and runtime policy for this
+design. It fixes the apex, redirect-only `www` alias, GitHub Pages host, A and AAAA sets, CAA
+authorization, and the rule that `clouddev.blog` and `ricky-g.com` remain outside the product
+runtime role.
+
+Run `npm run check:origin` before changing origin-related source. The check scans tracked and
+untracked repository content, rejects a drifted policy, rejects noncanonical product runtime URLs,
+and rejects committed environment files or recognizable registrar, DNS, GitHub, and generic
+provider credential material without echoing a matched value. `npm run privacy:scan` remains a
+separate public-repository privacy gate.
 
 ## HTTPS and certificate expectations
 
@@ -161,14 +177,48 @@ negative registry and DNS lookups. These checks did not change hosting or DNS co
 | Google DNS-over-HTTPS: `www` CNAME | `Status: 3` (NXDOMAIN), Cloudflare SOA | Redirect-host routing not configured |
 | Cloudflare DNS-over-HTTPS: `www` CNAME | `Status: 3` (NXDOMAIN), Cloudflare SOA | Redirect-host routing not configured |
 | HTTPS HEAD for apex and `www` | curl exit 6, host could not resolve | TLS, redirect, and browser smoke checks blocked |
-| `GET /repos/Ricky-G/ledgerboard/pages` | HTTP 404 | Pages configuration unavailable to this API read; not proof Pages is disabled |
-| Public `LedgerBoardApp` organization lookup | Organization exists | Domain verification and owner access still require private confirmation |
+| Certificate transparency via CertSpotter | No issuance records returned | No public certificate evidence is available for either host |
+| `GET /repos/Ricky-G/ledgerboard` and Pages endpoint | `has_pages: false`; Pages API HTTP 404 | The current user-owned repository has no enabled Pages configuration |
+| Public `LedgerBoardApp` organization lookup | Organization exists, has one public `.github` repository, and reports `is_verified: false` | The organization exists, but it has no public organization-profile verification; this is separate from Pages domain verification |
+| Authenticated organization membership lookup | Active organization administrator membership | GitHub organization administration is available in the current authenticated context |
 
 Registration does not verify account control, multi-factor authentication, recovery readiness,
 or renewal configuration. No private registrar account details or expiry dates are recorded here.
 Cloudflare MFA, privacy, recovery, expiry/renewal, LedgerBoardApp Pages domain verification,
 DNS binding, TLS, redirect, mixed-content, and two-network launch checks remain pending.
 Keep issue #132 open until those requirements are verified.
+
+## Remaining owner-only blocker
+
+The authenticated environment can inspect public GitHub state but does not expose the registrar or
+DNS-provider account. Registration therefore does not prove that the intended owner controls the
+Cloudflare account or that renewal and recovery are safe.
+
+Complete these checks privately before attempting the Pages binding:
+
+- [ ] Confirm the intended registrant and billing account in Cloudflare.
+- [ ] Enable and verify Cloudflare account MFA, recovery contacts, recovery codes, session review,
+  registrar lock, privacy, and auto-renew without copying any value into the repository.
+- [ ] Record the public registration's actual expiry, renewal term, payment ownership, at-least
+  60-day reminder, and 30-day and 7-day escalation dates in the private operations record.
+- [ ] Review the authoritative Cloudflare zone and remove only reviewed parking or forwarding
+  conflicts; do not alter unrelated records.
+- [ ] Configure the `LedgerBoardApp` organization to require 2FA, review its owners and active
+  recovery access, and retain the organization verification controls.
+- [ ] Start GitHub Pages domain verification and publish only the exact challenge TXT value GitHub
+  supplies. Do not commit that value.
+- [ ] Coordinate the approved repository transfer so the Pages publishing repository belongs to
+  `LedgerBoardApp`; a verified organization domain is not interchangeable with a personal Pages
+  source.
+- [ ] Add the custom domain in the organization-owned repository before publishing its A, AAAA, and
+  `www` CNAME records; then add the Let's Encrypt CAA policy and enable HTTPS after issuance.
+- [ ] Repeat DNS, certificate, redirect, and mixed-content checks from two independent networks and
+  record the pass/fail evidence outside private account material.
+
+The exact blocker is owner-account access, not a missing public source change: public registration
+and organization administration exist, but registrar control, MFA/recovery/renewal, Pages domain
+verification, organization-owned Pages publication, DNS routing, CAA, and live HTTPS have not been
+demonstrated.
 
 ## References
 

@@ -41,6 +41,8 @@ jobs:
       - run: npm ci
       - name: Scan for prohibited private data
         run: npm run privacy:scan
+      - name: Validate the canonical product origin
+        run: npm run check:origin
       - name: Check the release notes in the pull request body
         env:
           # Passed as an environment variable rather than interpolated into the

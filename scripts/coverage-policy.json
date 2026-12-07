@@ -8,6 +8,7 @@
     "src/webview/board-model.js",
     "src/webview/context-menu-position.js",
     "scripts/audit-dependencies.js",
+    "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
     "scripts/privacy-scan.js"
   ],
@@ -18,8 +19,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 97.20,
-    "branches": 93.77,
+    "lines": 97.38,
+    "branches": 93.81,
     "functions": 98.54
   }
 }
