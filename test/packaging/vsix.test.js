@@ -12,6 +12,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const { inflateRawSync } = require('node:zlib');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 
@@ -44,8 +45,11 @@ function listEntries(archive) {
     const extraLength = buffer.readUInt16LE(offset + 30);
     const commentLength = buffer.readUInt16LE(offset + 32);
     const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const compressedSize = buffer.readUInt32LE(offset + 20);
+    const compressionMethod = buffer.readUInt16LE(offset + 10);
+    const localOffset = buffer.readUInt32LE(offset + 42);
     const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength);
-    entries.push({ name, uncompressedSize });
+    entries.push({ name, uncompressedSize, compressedSize, compressionMethod, localOffset });
     offset = buffer.indexOf(signature, offset + 46 + nameLength + extraLength + commentLength);
   }
   return entries;
@@ -53,6 +57,35 @@ function listEntries(archive) {
 
 const entries = listEntries(vsixPath);
 const names = new Set(entries.map((entry) => entry.name));
+
+function readEntry(name) {
+  const entry = entries.find((candidate) => candidate.name === name);
+  assert.ok(entry, `${name} is missing from the VSIX.`);
+  const buffer = fs.readFileSync(vsixPath);
+  assert.equal(buffer.readUInt32LE(entry.localOffset), 0x04034b50);
+  const start = entry.localOffset + 30
+    + buffer.readUInt16LE(entry.localOffset + 26)
+    + buffer.readUInt16LE(entry.localOffset + 28);
+  const compressed = buffer.subarray(start, start + entry.compressedSize);
+  assert.ok([0, 8].includes(entry.compressionMethod), 'Unsupported ZIP compression method.');
+  const content = entry.compressionMethod === 8 ? inflateRawSync(compressed) : compressed;
+  assert.equal(content.length, entry.uncompressedSize);
+  return content.toString('utf8');
+}
+
+test('preserves the installed Marketplace identity across repository transfers', () => {
+  const packaged = JSON.parse(readEntry('extension/package.json'));
+  for (const candidate of [manifest, packaged]) {
+    assert.equal(candidate.publisher, 'ricky-g');
+    assert.equal(candidate.name, 'ledgerboard');
+    assert.equal(candidate.version, manifest.version);
+  }
+  const identity = readEntry('extension.vsixmanifest').match(/<Identity\b[^>]*>/)?.[0];
+  assert.ok(identity, 'The VSIX must declare its installation identity.');
+  assert.match(identity, /\bPublisher="ricky-g"/);
+  assert.match(identity, /\bId="ledgerboard"/);
+  assert.ok(identity.includes(`Version="${manifest.version}"`));
+});
 
 test('produces a VSIX named for the current version', () => {
   assert.match(path.basename(vsixPath), /\.vsix$/);

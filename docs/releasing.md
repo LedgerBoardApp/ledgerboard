@@ -123,6 +123,109 @@ preparation could otherwise strand a tagged version unpublished.
 `marketplace-credential-health.yml` checks the credential monthly and opens an issue before it
 expires.
 
+## Marketplace continuity: transfer preparation
+
+A GitHub repository transfer and a Marketplace publisher migration are separate operations.
+The destination repository target is `LedgerBoardApp/ledgerboard`; no separate canonical
+website is established by this preparation. Keep current metadata and publishing
+operational until the transfer is separately authorized and its deployment policy is ready. The
+[Marketplace transfer runbook](marketplace-transfer.md) is the durable audit and checklist.
+
+The installed extension remains
+[`ricky-g.ledgerboard`](https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard).
+Keep `publisher: ricky-g` and `name: ledgerboard`. Packaging tests assert these literal values
+in source JSON, packaged JSON, and the VSIX installation manifest. Do not change command
+identifiers, board format, version calculation, Release Please configuration, or existing tags.
+
+### Verified pre-transfer baseline
+
+Read-only inspection on **2026-12-07** established:
+
+| Surface | Observed baseline |
+| --- | --- |
+| Source repository | `Ricky-G/ledgerboard`, default branch `main` |
+| Package identity | `ricky-g.ledgerboard`, version `0.10.0` |
+| Package links | Repository `https://github.com/Ricky-G/ledgerboard.git`; homepage `https://github.com/Ricky-G/ledgerboard#readme`; bugs `https://github.com/Ricky-G/ledgerboard/issues` |
+| Public Marketplace | Existing publisher `ricky-g`, extension `ledgerboard`, latest version `0.10.0` |
+| Environment | `marketplace`, custom deployment policy allowing only the **branch** `main`; no second environment approval |
+| Publishing credential metadata | `VSCE_PAT` present in `marketplace`; absent from the repository secret list |
+| Credential date variables | `VSCE_PAT_VALID_TO` and `VSCE_GLOBAL_PAT_RETIREMENT` present; values intentionally not recorded |
+| Source credential health | [Run 47709383897](https://github.com/Ricky-G/ledgerboard/actions/runs/47709383897) succeeded, including publisher-access verification |
+| Destination repository | `LedgerBoardApp/ledgerboard`; destination policy and access require owner verification |
+
+This is historical evidence, not a standing authorization to publish. No secret value was
+retrieved. The date variables are configuration, not proof of provider support or token scope.
+Source health proves publisher access at that run, not destination access, ownership recovery,
+organization-secret absence, or a future credential's validity.
+
+Local and destination validation requirements, including the non-publishing package check
+and credential-access check, are recorded in the linked runbook rather than copied here
+as point-in-time command results.
+
+### Publisher ownership, membership, and recovery
+
+Before the transfer, an authorized maintainer must sign in to
+[Marketplace publisher management](https://marketplace.visualstudio.com/manage) and open the
+**existing** `ricky-g` publisher. Confirm its owner account, membership roles, and the publishing
+account's access to `ledgerboard`. GitHub organization membership does not grant publisher
+membership. Verify multifactor authentication and account recovery methods, and test that a
+backup authorized publisher administrator can sign in and manage membership. Keep account
+identities and recovery material privately; record only the verification result and date publicly.
+These account checks cannot be established by source-tree tests or the GitHub secret listing.
+
+If publishing access is lost, recover the owner account or use an existing authorized publisher
+administrator to restore membership. If neither can sign in, contact Marketplace support with
+ownership evidence. Do not create a replacement publisher, remove the listing, or publish a
+second extension as a recovery shortcut.
+
+### Post-transfer checklist: complete before the first publish
+
+- Confirm the destination repository and, separately, any approved canonical website resolve.
+  Update package repository, issue-tracker, and homepage links only in the separately authorized
+  transfer change. Preserve the publisher and extension name exactly.
+- Inspect the destination `marketplace` environment and organization Actions policies. Recreate
+  or re-scope the environment if necessary; allow only the **branch** `main`, not arbitrary tags,
+  pull requests, or forks. Keep required checks and the manual release-pull-request merge decision.
+  An environment name is not a workflow allowlist: protect changes to workflows and `main`.
+- Re-scope or replace the credential only if the destination cutover requires it, using an account
+  that still belongs to `ricky-g` and the least-privilege Marketplace publishing scope. Verify
+  current requirements in
+  the [VS Code publishing documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).
+  Global Azure DevOps PATs are being retired; do not rely on the configured retirement-date
+  variable. If PAT publication is no longer supported for the account, stop and separately
+  configure supported authentication. Trusted Publishing requires a policy bound to the exact
+  destination owner, repository, workflow, and environment; it does not require a new publisher.
+- Set a replacement `VSCE_PAT` only in the destination `marketplace` environment through GitHub's
+  secret UI or a secure standard-input flow. Update date variables from confirmed provider dates.
+  Never print the token, put it in command arguments, retrieve it for an audit, or copy it to a
+  repository or organization secret. Review and remove any broader-scope copies.
+- Run `Marketplace Credential Health` on the destination's reviewed `main` and inspect its
+  publisher-access result. Revoke the superseded credential after the replacement passes.
+  Remove publishing authorization from any duplicate source repository or legacy Trusted
+  Publishing policy. A skipped job does not prove destination access.
+- Reauthorize the separate Release Please credential for the destination. Preserve manual
+  preparation, the generated cumulative release pull request, version calculation, `v` tags,
+  and required checks. Do not prepare or publish a version merely to test credentials.
+- Run `npm run preflight`, `npm run vsix`, and `node --test test/packaging/vsix.test.js` on Node 22.
+  The package dry run does not publish or change versions. Record results and destination
+  credential-health run links before authorizing publication.
+- After the first authorized destination release, inspect Marketplace source, support, and
+  homepage links and confirm the new version appears under `ricky-g.ledgerboard`. Package
+  metadata reaches Marketplace through publication, not through the GitHub transfer alone.
+
+Unavailable destination policy, unverified ownership/recovery, unsupported authentication, or a
+failed package gate blocks the first destination publish. This preparation changes no credential,
+workflow, package link, version, tag, release, or live listing.
+
+### A future publisher change is a product migration
+
+Marketplace publisher identifiers are immutable. Changing `publisher` would change the installed
+extension ID and could split the update path. A future publisher change requires separate
+approval, Marketplace-supported migration guidance, a deprecation/redirect plan, and a
+compatibility decision covering existing installations and automation. VS Code does not
+automatically migrate installed deprecated extensions. Preserve the original listing and update
+path until that product migration is explicitly approved and verified.
+
 ## What is validated, and where
 
 The `quality` check runs every test layer against the exact commit that lands on `main`. Ordinary
