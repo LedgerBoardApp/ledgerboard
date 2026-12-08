@@ -57,7 +57,14 @@ npm run test:packaging     # builds and verifies the VSIX
 npm run test:performance   # board operation budgets
 ```
 
-The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pull request commit range and publish results to GitHub Security. Contributors with the Gitleaks CLI can also run `gitleaks detect --source . --redact` locally. Dependency Review compares the pull request dependency graph with its base branch, and `npm run audit:dependencies` applies the same production audit and limited exception policy as the dependency security gate.
+The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pull request
+commit range and publish results to GitHub Security. The secret workflow installs the pinned
+Gitleaks CLI, verifies its release checksum, and scans the exact pull-request or push range
+without an organization-license secret. Contributors with the Gitleaks CLI can run the same
+shape locally with `gitleaks git --log-opts="origin/main..HEAD" --redact=100 .`. Dependency
+Review compares the pull request dependency graph with its base branch, and
+`npm run audit:dependencies` applies the same production audit and limited exception policy
+as the dependency security gate.
 
 ## Failure response
 

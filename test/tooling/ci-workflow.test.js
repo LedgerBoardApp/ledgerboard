@@ -13,6 +13,7 @@ function readWorkflow(name) {
 
 const workflowNames = fs.readdirSync(WORKFLOW_DIRECTORY).filter((name) => name.endsWith('.yml'));
 const ciWorkflow = readWorkflow('ci.yml');
+const secretScanWorkflow = readWorkflow('secret-scan.yml');
 
 test('every workflow action is pinned to an immutable commit SHA', () => {
   const floating = [];
@@ -57,6 +58,23 @@ test('only the publish workflow can reach the marketplace credential', () => {
   );
   assert.deepEqual(leaking, [], `Workflows referencing VSCE_PAT outside publishing: ${leaking}`);
   assert.match(readWorkflow('publish.yml'), /environment: marketplace/);
+});
+
+test('secret scanning uses a pinned checksum-verified CLI without an organization license', () => {
+  assert.doesNotMatch(secretScanWorkflow, /gitleaks\/gitleaks-action/);
+  assert.doesNotMatch(secretScanWorkflow, /GITLEAKS_LICENSE/);
+  assert.doesNotMatch(secretScanWorkflow, /GITHUB_TOKEN/);
+  assert.match(secretScanWorkflow, /GITLEAKS_VERSION: "8\.30\.1"/);
+  assert.match(
+    secretScanWorkflow,
+    /GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"/,
+  );
+  assert.match(secretScanWorkflow, /sha256sum --check -/);
+  assert.match(secretScanWorkflow, /gitleaks_.*_linux_x64\.tar\.gz/);
+  assert.match(secretScanWorkflow, /--log-opts="\$LOG_OPTS"/);
+  assert.match(secretScanWorkflow, /--redact=100/);
+  assert.match(secretScanWorkflow, /github\.event\.pull_request\.base\.sha/);
+  assert.match(secretScanWorkflow, /github\.event\.pull_request\.head\.sha/);
 });
 
 test('a push to a protected branch is never cancelled by a newer run', () => {
