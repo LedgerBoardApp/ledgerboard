@@ -13,6 +13,10 @@ HTTPS on `ledgerboard.app`, using the default port, with the application at `/`.
 temporary `github.io` addresses as places to grant persistent folder access. The offline HTML
 file and VS Code extension do not depend on this hosting setup.
 
+The product privacy and permission model is enforced separately by the
+[web privacy and trust boundary](web-privacy.md). Hosting at the canonical origin does not by
+itself authorize persistent folder access, connector access, or analytics.
+
 This document is a launch prerequisite, not evidence that the domain is owned or the hosted app
 is available. No change to `BOARD.md`, `KANBAN-CONFIG.md`, or `KANBAN-HISTORY.md` is required.
 

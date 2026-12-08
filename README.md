@@ -56,6 +56,11 @@ directly, includes all styles and scripts inside the HTML file, and makes no net
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it.
 
+GitHub Pages receives the normal request metadata needed to deliver the application shell. In
+local mode, LedgerBoard then makes no application network requests: board files, folder handles,
+people, tickets, and analytics remain on the selected device. See the
+[web privacy and trust boundary](docs/web-privacy.md) before granting folder access.
+
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 only a reviewed self-contained `media/index.html` artifact from an exact, validated `main` commit
 and provides the same path for rollback. The [product-origin runbook](docs/product-origin.md)
