@@ -118,9 +118,17 @@ test('documents the completed transfer and owner-only publishing checks', () => 
     'Credential or credential-date values must not be documented.',
   );
   assert.doesNotMatch(
-    auditDocs,
+    runbook,
     /ledgerboard\.app/,
     'The transfer audit must not select a website owned by an independent workstream.',
+  );
+  assert.match(
+    read('docs/releasing.md'),
+    /`Pages` workflow is independent from Marketplace versions/,
+  );
+  assert.match(
+    read('docs/releasing.md'),
+    /Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases/,
   );
 });
 
