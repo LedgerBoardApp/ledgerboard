@@ -12,6 +12,7 @@
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
   let directoryHandle = null;
+  let importedBundle = null;
   let rememberedHandle = null;
   let viewState = null;
 
@@ -25,6 +26,11 @@
 
   function canRememberDirectories() {
     return Boolean(window.indexedDB);
+  }
+
+  function canChooseDirectories() {
+    return Boolean(window.isSecureContext)
+      && typeof window.showDirectoryPicker === "function";
   }
 
   function openDirectoryDatabase() {
@@ -113,8 +119,9 @@
       : "unavailable";
     dispatch({
       type: "directoryState",
-      canChoose: typeof window.showDirectoryPicker === "function",
+      canChoose: canChooseDirectories(),
       canPersist,
+      storageMode: importedBundle ? "imported" : "direct",
       hasSavedBoard: Boolean(rememberedHandle),
       folderName: rememberedHandle?.name || "",
       permission,
@@ -138,6 +145,19 @@
   }
 
   async function readBundle(directory = directoryHandle) {
+    if (!directory && importedBundle) {
+      return {
+        handles: null,
+        bundle: {
+          rootName: importedBundle.rootName,
+          boardSource: importedBundle.boardSource,
+          configSource: importedBundle.configSource,
+          historySource: importedBundle.historySource,
+          storageMode: "imported",
+          needsExport: importedBundle.needsExport,
+        },
+      };
+    }
     if (!directory) {
       throw new Error("Choose a board folder before loading files.");
     }
@@ -158,6 +178,8 @@
         boardSource,
         configSource,
         historySource,
+        storageMode: "direct",
+        needsExport: false,
       },
     };
   }
@@ -174,17 +196,22 @@
   }
 
   async function selectBoard() {
-    if (typeof window.showDirectoryPicker !== "function") {
+    if (!canChooseDirectories()) {
       throw new Error(
         "This browser cannot open local folders. Use a current offline installation of Chrome or Edge.",
       );
     }
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
     await load(selected);
+    importedBundle = null;
     await rememberLoadedDirectory();
   }
 
   async function rememberLoadedDirectory() {
+    if (importedBundle) {
+      await reportDirectoryState();
+      return;
+    }
     if (!canRememberDirectories()) {
       await reportDirectoryState({
         message: "The folder is open, but this browser cannot remember it for another visit.",
@@ -218,7 +245,57 @@
       throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
     }
     await load(rememberedHandle);
+    importedBundle = null;
     await reportDirectoryState();
+  }
+
+  async function importBoardFiles(files) {
+    const candidates = Array.from(files || []);
+    if (candidates.length === 0) {
+      throw new Error("No Markdown files were selected for import.");
+    }
+    const canonicalNames = new Set(Object.values(FILES));
+    const selectedFiles = new Map();
+    for (const file of candidates) {
+      const fileName = file?.name?.split(/[\\/]/).at(-1);
+      if (!canonicalNames.has(fileName)) continue;
+      if (selectedFiles.has(fileName)) {
+        throw new Error(`${fileName} appears more than once in the selected import.`);
+      }
+      selectedFiles.set(fileName, file);
+    }
+    const missing = [...canonicalNames].filter((fileName) => !selectedFiles.has(fileName));
+    if (missing.length > 0) {
+      throw new Error(`The imported bundle is missing ${missing.join(", ")}.`);
+    }
+    const [boardSource, configSource, historySource] = await Promise.all([
+      selectedFiles.get(FILES.board).text(),
+      selectedFiles.get(FILES.config).text(),
+      selectedFiles.get(FILES.history).text(),
+    ]);
+    window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
+    const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
+    directoryHandle = null;
+    importedBundle = {
+      rootName: folderName || "Imported board bundle",
+      boardSource,
+      configSource,
+      historySource,
+      needsExport: false,
+    };
+    await load();
+    await reportDirectoryState({
+      message: "Bundle loaded in this tab. Changes are not saved to the original folder until exported.",
+    });
+  }
+
+  async function closeImportedBoard() {
+    importedBundle = null;
+    directoryHandle = null;
+    dispatch({ type: "disconnected" });
+    await reportDirectoryState({
+      message: "The imported bundle was closed without changing the original files.",
+    });
   }
 
   async function disconnectBoard() {
@@ -226,6 +303,128 @@
     dispatch({ type: "disconnected" });
     await reportDirectoryState({
       message: "The remembered folder was disconnected. LedgerBoard did not delete its files.",
+    });
+  }
+
+  function writeUint16(target, offset, value) {
+    target[offset] = value & 0xff;
+    target[offset + 1] = (value >>> 8) & 0xff;
+  }
+
+  function writeUint32(target, offset, value) {
+    target[offset] = value & 0xff;
+    target[offset + 1] = (value >>> 8) & 0xff;
+    target[offset + 2] = (value >>> 16) & 0xff;
+    target[offset + 3] = (value >>> 24) & 0xff;
+  }
+
+  function concatenateBytes(parts) {
+    const result = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+    let offset = 0;
+    for (const part of parts) {
+      result.set(part, offset);
+      offset += part.length;
+    }
+    return result;
+  }
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc & 1) !== 0
+          ? (crc >>> 1) ^ 0xedb88320
+          : crc >>> 1;
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function createStoredZip(entries) {
+    const encoder = new TextEncoder();
+    const localRecords = [];
+    const centralRecords = [];
+    let offset = 0;
+    for (const { name, source } of entries) {
+      const fileName = encoder.encode(name);
+      const data = encoder.encode(source);
+      const checksum = crc32(data);
+      const localHeader = new Uint8Array(30);
+      writeUint32(localHeader, 0, 0x04034b50);
+      writeUint16(localHeader, 4, 20);
+      writeUint16(localHeader, 6, 0x0800);
+      writeUint16(localHeader, 8, 0);
+      writeUint16(localHeader, 10, 0);
+      writeUint16(localHeader, 12, 33);
+      writeUint32(localHeader, 14, checksum);
+      writeUint32(localHeader, 18, data.length);
+      writeUint32(localHeader, 22, data.length);
+      writeUint16(localHeader, 26, fileName.length);
+      writeUint16(localHeader, 28, 0);
+      localRecords.push(localHeader, fileName, data);
+
+      const centralHeader = new Uint8Array(46);
+      writeUint32(centralHeader, 0, 0x02014b50);
+      writeUint16(centralHeader, 4, 20);
+      writeUint16(centralHeader, 6, 20);
+      writeUint16(centralHeader, 8, 0x0800);
+      writeUint16(centralHeader, 10, 0);
+      writeUint16(centralHeader, 12, 0);
+      writeUint16(centralHeader, 14, 33);
+      writeUint32(centralHeader, 16, checksum);
+      writeUint32(centralHeader, 20, data.length);
+      writeUint32(centralHeader, 24, data.length);
+      writeUint16(centralHeader, 28, fileName.length);
+      writeUint16(centralHeader, 30, 0);
+      writeUint16(centralHeader, 32, 0);
+      writeUint16(centralHeader, 34, 0);
+      writeUint16(centralHeader, 36, 0);
+      writeUint32(centralHeader, 38, 0);
+      writeUint32(centralHeader, 42, offset);
+      centralRecords.push(centralHeader, fileName);
+      offset += localHeader.length + fileName.length + data.length;
+    }
+    const centralDirectoryOffset = offset;
+    const centralDirectory = concatenateBytes(centralRecords);
+    const end = new Uint8Array(22);
+    writeUint32(end, 0, 0x06054b50);
+    writeUint16(end, 4, 0);
+    writeUint16(end, 6, 0);
+    writeUint16(end, 8, entries.length);
+    writeUint16(end, 10, entries.length);
+    writeUint32(end, 12, centralDirectory.length);
+    writeUint32(end, 16, centralDirectoryOffset);
+    writeUint16(end, 20, 0);
+    return concatenateBytes([...localRecords, centralDirectory, end]);
+  }
+
+  function createBundleArchive() {
+    if (!importedBundle) {
+      throw new Error("Only an imported in-memory bundle can be exported here.");
+    }
+    window.LedgerBoardModel.validateBundleSources(
+      importedBundle.boardSource,
+      importedBundle.configSource,
+      importedBundle.historySource,
+    );
+    return createStoredZip([
+      { name: FILES.board, source: importedBundle.boardSource },
+      { name: FILES.config, source: importedBundle.configSource },
+      { name: FILES.history, source: importedBundle.historySource },
+    ]);
+  }
+
+  async function exportBundle() {
+    const archive = createBundleArchive();
+    importedBundle.needsExport = false;
+    dispatch({
+      type: "exportBundle",
+      archive,
+      fileName: "ledgerboard-board-bundle.zip",
+    });
+    await reportDirectoryState({
+      message: "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
     });
   }
 
@@ -266,24 +465,38 @@
     const nextHistorySource = model.appendHistory(bundle.historySource, events);
     model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
 
-    const writes = [];
-    if (request.saveBoard) writes.push(writeText(handles.boardHandle, nextBoardSource));
-    if (request.saveConfig) writes.push(writeText(handles.configHandle, nextConfigSource));
-    if (events.length > 0) writes.push(writeText(handles.historyHandle, nextHistorySource));
-    await Promise.all(writes);
+    if (importedBundle) {
+      if (request.saveBoard) importedBundle.boardSource = nextBoardSource;
+      if (request.saveConfig) importedBundle.configSource = nextConfigSource;
+      if (events.length > 0) importedBundle.historySource = nextHistorySource;
+      if (request.saveBoard || request.saveConfig || events.length > 0) {
+        importedBundle.needsExport = true;
+      }
+    } else {
+      const writes = [];
+      if (request.saveBoard) writes.push(writeText(handles.boardHandle, nextBoardSource));
+      if (request.saveConfig) writes.push(writeText(handles.configHandle, nextConfigSource));
+      if (events.length > 0) writes.push(writeText(handles.historyHandle, nextHistorySource));
+      await Promise.all(writes);
+    }
 
     return {
       boardSource: nextBoardSource,
       configSource: nextConfigSource,
       historySource: nextHistorySource,
       events,
+      storageMode: importedBundle ? "imported" : "direct",
+      needsExport: Boolean(importedBundle?.needsExport),
     };
   }
 
   async function normalize() {
     const current = await readBundle();
     const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-    if (normalized.changed) {
+    if (normalized.changed && importedBundle) {
+      importedBundle.boardSource = normalized.source;
+      importedBundle.needsExport = true;
+    } else if (normalized.changed) {
       await writeText(current.handles.boardHandle, normalized.source);
     }
     await load();
@@ -303,6 +516,15 @@
         return;
       case "disconnectBoard":
         await disconnectBoard();
+        return;
+      case "closeImportedBoard":
+        await closeImportedBoard();
+        return;
+      case "importBoardFiles":
+        await importBoardFiles(message.files);
+        return;
+      case "exportBundle":
+        await exportBundle();
         return;
       case "reload":
         await load();

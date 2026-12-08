@@ -19,6 +19,10 @@ test('media contains one self-contained offline HTML application', () => {
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i);
   assert.match(html, /showDirectoryPicker/);
   assert.match(html, /getFileHandle/);
+  assert.match(html, /id="importBoardFilesInput"[^>]*multiple/);
+  assert.match(html, /id="importBoardFolderInput"[^>]*webkitdirectory/);
+  assert.match(html, /id="welcomeDropzone"/);
+  assert.match(html, /id="exportBundleButton"/);
   assert.match(
     html,
     /default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'/,
@@ -55,6 +59,9 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /STORE\.delete\(DIRECTORY_KEY\)/);
   assert.match(standalone, /type: "directoryState"/);
   assert.match(standalone, /type: "disconnected"/);
+  assert.match(standalone, /case "importBoardFiles":/);
+  assert.match(standalone, /createBundleArchive/);
+  assert.match(standalone, /storageMode: "imported"/);
 });
 
 test('web privacy note states the hosting, folder, connector, and analytics boundaries', () => {
@@ -69,4 +76,9 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /separate reviewed origin/);
   assert.match(privacy, /never receive a File System Access API handle/);
   assert.match(privacy, /Telemetry and product analytics remain disabled/);
+  assert.match(privacy, /fallback import workflow stores a validated bundle only in JavaScript memory/);
+  const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
+  assert.match(browserSupport, /detects browser capabilities and secure context support/);
+  assert.match(browserSupport, /Import\/edit\/export fallback/);
+  assert.match(browserSupport, /not live filesystem synchronization/);
 });

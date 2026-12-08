@@ -59,6 +59,9 @@
           <button class="secondary-button" id="disconnectBoardButton" type="button" hidden>
             Forget board folder
           </button>
+          <button class="secondary-button" id="exportBundleButton" type="button" hidden>
+            Export board bundle
+          </button>
           <button class="primary-button" id="saveButton" type="button" disabled>
             Save now
           </button>
@@ -139,7 +142,21 @@
                 <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
                   Review safe repair
                 </button>
+                <div class="fallback-import-actions" id="fallbackImportActions" hidden>
+                  <button class="primary-button large-button" id="importBoardFilesButton" type="button">
+                    Import board files
+                  </button>
+                  <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
+                    Import board folder
+                  </button>
+                </div>
               </div>
+              <div class="welcome-dropzone" id="welcomeDropzone" role="button" tabindex="0" hidden>
+                <strong>Drop BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md</strong>
+                <span>Files stay in this tab until you export the complete bundle.</span>
+              </div>
+              <input id="importBoardFilesInput" type="file" accept=".md,text/markdown" multiple hidden>
+              <input id="importBoardFolderInput" type="file" webkitdirectory multiple hidden>
               <p class="browser-note" id="browserNote">
                 Files stay in your workspace and remain readable without this extension.
               </p>

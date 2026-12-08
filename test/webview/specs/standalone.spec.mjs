@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 import { expect, test } from '@playwright/test';
@@ -58,6 +59,51 @@ async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
       return directory;
     };
   }, { bundle: initial, name });
+}
+
+function importFiles(bundle, {
+  board = bundle.boardSource,
+  config = bundle.configSource,
+  history = bundle.historySource,
+} = {}) {
+  return [
+    { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(board) },
+    { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(config) },
+    { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(history) },
+  ];
+}
+
+function readStoredZip(bytes) {
+  const files = new Map();
+  let offset = 0;
+  while (bytes.readUInt32LE(offset) === 0x04034b50) {
+    const method = bytes.readUInt16LE(offset + 8);
+    const size = bytes.readUInt32LE(offset + 18);
+    const nameLength = bytes.readUInt16LE(offset + 26);
+    const extraLength = bytes.readUInt16LE(offset + 28);
+    const name = bytes.toString('utf8', offset + 30, offset + 30 + nameLength);
+    const dataStart = offset + 30 + nameLength + extraLength;
+    const data = bytes.subarray(dataStart, dataStart + size);
+    expect(method).toBe(0);
+    expect(zipCrc32(data)).toBe(bytes.readUInt32LE(offset + 14));
+    files.set(name, data.toString('utf8'));
+    offset = dataStart + size;
+  }
+  expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
+  return files;
+}
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0
+        ? (crc >>> 1) ^ 0xedb88320
+        : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 test('opens, styles, edits, and saves a local Markdown bundle without companion assets', async ({ page }) => {
@@ -229,6 +275,7 @@ test('remembers a repairable folder after normalization succeeds', async ({ page
 test('presents revoked, prompt, and persistence-failure states explicitly', async ({ page }) => {
   await installStandaloneFolder(page, createBundle(model));
   await page.goto('/?standalone=1');
+  await expect(page.locator('#directoryPermissionNote')).toContainText('dedicated folder');
 
   for (const permission of ['prompt', 'denied']) {
     await page.evaluate((nextPermission) => {
@@ -264,6 +311,92 @@ test('presents revoked, prompt, and persistence-failure states explicitly', asyn
   });
   await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+});
+
+test('imports, edits, and exports a complete bundle without live folder synchronization', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  await page.goto('/?standalone=1');
+
+  await expect(page.locator('#welcomeConnectButton')).toBeHidden();
+  await expect(page.locator('#fallbackImportActions')).toBeVisible();
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
+  await expect(page.locator('#exportBundleButton')).toBeVisible();
+
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Exported from the fallback browser');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#disconnectBoardButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#exportBundleButton').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+  const archive = await readFile(await download.path());
+  const files = readStoredZip(archive);
+  expect([...files.keys()]).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+  expect(files.get('BOARD.md')).toContain('Exported from the fallback browser');
+  expect(files.get('KANBAN-HISTORY.md')).toContain('"event":"updated"');
+
+  await page.reload();
+  await expect(page.locator('#fallbackImportActions')).toBeVisible();
+  await expect(page.locator('.kanban-column')).toHaveCount(0);
+});
+
+test('rejects missing, duplicate, and malformed imported bundles', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  await page.goto('/?standalone=1');
+
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle).slice(0, 2));
+  await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('#welcomeCopy')).toContainText('KANBAN-HISTORY.md');
+
+  await page.locator('#importBoardFilesInput').setInputFiles([
+    ...importFiles(bundle),
+    { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
+  ]);
+  await expect(page.locator('#welcomeCopy')).toContainText('more than once');
+
+  await page.locator('#importBoardFilesInput').setInputFiles(
+    importFiles(bundle, { config: '{ invalid json' }),
+  );
+  await expect(page.locator('#welcomeCopy')).toContainText(/config/i);
+});
+
+test('imports a complete bundle by drag and drop in an unsupported browser', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  await page.goto('/?standalone=1');
+  await expect(page.locator('#welcomeDropzone')).toBeVisible();
+
+  await page.evaluate((sources) => {
+    const transfer = new DataTransfer();
+    for (const [name, source] of Object.entries(sources)) {
+      transfer.items.add(new File([source], name, { type: 'text/markdown' }));
+    }
+    document.querySelector('#welcomeDropzone').dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+    );
+  }, {
+    'BOARD.md': bundle.boardSource,
+    'KANBAN-CONFIG.md': bundle.configSource,
+    'KANBAN-HISTORY.md': bundle.historySource,
+  });
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
 });
 
 test('offers installation and exposes a save-first update action in the Pages shell', async ({ page }) => {

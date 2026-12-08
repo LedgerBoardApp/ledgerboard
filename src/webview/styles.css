@@ -1151,6 +1151,52 @@ main {
   gap: 10px;
 }
 
+.fallback-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.welcome-dropzone {
+  width: min(560px, 100%);
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 18px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.welcome-dropzone strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.welcome-dropzone span {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.welcome-dropzone:hover,
+.welcome-dropzone[data-drop-active="true"] {
+  background: var(--surface-raised);
+  border-color: var(--focus);
+}
+
+.welcome-dropzone:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.fallback-import-actions[hidden],
+.welcome-dropzone[hidden] {
+  display: none;
+}
+
 .welcome-panel[hidden] {
   display: none;
 }
