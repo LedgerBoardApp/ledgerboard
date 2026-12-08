@@ -1,0 +1,48 @@
+.ledgerboard-pwa-notices {
+  position: fixed;
+  z-index: 1000;
+  inset: auto 20px 20px auto;
+  max-width: 420px;
+  display: grid;
+  gap: 8px;
+}
+
+.ledgerboard-pwa-notice {
+  padding: 14px 16px;
+  color: #17202a;
+  background: #fff;
+  border: 1px solid #bec6bf;
+  border-left: 4px solid #e24a35;
+  border-radius: 6px;
+  box-shadow: 0 8px 30px rgb(23 32 42 / 18%);
+}
+
+.ledgerboard-pwa-notice p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ledgerboard-pwa-notice button {
+  min-height: 36px;
+  padding: 7px 12px;
+  color: #fff;
+  background: #17202a;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.ledgerboard-pwa-notice button:focus-visible {
+  outline: 3px solid #156f9a;
+  outline-offset: 3px;
+}
+
+@media (max-width: 620px) {
+  .ledgerboard-pwa-notices {
+    inset: auto 12px 12px;
+    max-width: none;
+  }
+}

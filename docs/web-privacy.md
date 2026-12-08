@@ -69,9 +69,12 @@ If a browser can serialize `FileSystemDirectoryHandle`, the app may store that h
 IndexedDB for reconnection. It must not serialize board or history text alongside it. Browser
 site-data removal, explicit disconnect, and revoking permissions are the supported removal paths.
 
-Service-worker updates must use a versioned shell cache and activate without replacing or
-deleting board files. Pending in-memory edits remain under the same save and stale-base checks as
-the non-installed app.
+The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
+`index.html`, the web manifest, and the two product icons. It does not cache arbitrary
+requests. Service-worker updates wait for the user to finish saving and explicitly select
+**Reload after saving** before activation. Activation removes only older LedgerBoard
+application-shell caches and never replaces or deletes board files. Pending in-memory edits
+remain under the same save and stale-base checks as the non-installed app.
 
 ## Connectors and future hosted services
 
