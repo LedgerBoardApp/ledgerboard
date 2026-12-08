@@ -28,7 +28,7 @@ async function checkLivePage(url, {
     try {
       response = await fetchImplementation(url, {
         redirect: 'follow',
-        signal: AbortSignal.timeout(15_000),
+        signal: globalThis.AbortSignal.timeout(15_000),
       });
       lastStatus = String(response.status);
       if (response.ok) {

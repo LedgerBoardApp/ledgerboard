@@ -89,9 +89,9 @@ test('production Pages smoke check retries an unavailable deployment without exp
     fetchImplementation: async () => {
       attempts += 1;
       if (attempts === 1) {
-        return new Response('private diagnostic body', { status: 503 });
+        return new globalThis.Response('private diagnostic body', { status: 503 });
       }
-      return new Response(valid, {
+      return new globalThis.Response(valid, {
         headers: { 'content-type': 'text/html; charset=utf-8' },
         status: 200,
       });
