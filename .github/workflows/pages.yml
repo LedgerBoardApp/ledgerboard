@@ -7,6 +7,11 @@ on:
         description: Full main-branch commit ID to deploy; blank selects the current main commit
         required: false
         type: string
+      production:
+        description: Require the canonical production origin and permanent redirects
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -94,10 +99,19 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - name: Install release smoke dependencies
+        run: npm ci
+      - name: Install the production smoke browser
+        run: npx playwright install chromium
       - name: Build the exact Pages artifact
         env:
           DEPLOY_SHA: ${{ steps.resolve.outputs.deploy_sha }}
         run: npm run build:pages -- --source-ref "$DEPLOY_SHA"
+      - name: Smoke test the isolated Pages artifact
+        env:
+          DEPLOY_SHA: ${{ steps.resolve.outputs.deploy_sha }}
+        run: node scripts/check-pages-production.js --directory .pages-site --expected-sha "$DEPLOY_SHA"
       - name: Configure Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Upload the reviewed application shell
@@ -109,7 +123,7 @@ jobs:
     name: Deploy the Pages artifact
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -126,14 +140,26 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - name: Install production smoke dependencies
+        run: npm ci
+      - name: Install the production smoke browser
+        run: npx playwright install chromium
       - name: Smoke test the deployed shell
         env:
           DEPLOYED_URL: ${{ steps.deployment.outputs.page_url }}
+          DEPLOY_SHA: ${{ needs.build.outputs.deploy_sha }}
+          PROMOTE_PRODUCTION: ${{ inputs.production }}
         run: |
           if [[ "$DEPLOYED_URL" == http://* ]]; then
             DEPLOYED_URL="https://${DEPLOYED_URL#http://}"
           fi
           node scripts/check-pages-live.js --url "$DEPLOYED_URL"
+          PRODUCTION_ARGS=(--url "$DEPLOYED_URL" --expected-sha "$DEPLOY_SHA")
+          if [ "$PROMOTE_PRODUCTION" = "true" ]; then
+            PRODUCTION_ARGS+=(--require-canonical)
+          fi
+          node scripts/check-pages-production.js "${PRODUCTION_ARGS[@]}"
       - name: Record deployment identity
         env:
           DEPLOY_SHA: ${{ needs.build.outputs.deploy_sha }}

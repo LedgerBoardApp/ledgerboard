@@ -39,12 +39,52 @@ GitHub Release, package version, or publisher update. It can be dispatched only 
 Dispatch without an input to deploy the current `main` commit, or supply a full 40-character
 SHA to deploy or roll back to an earlier commit that remains reachable from `main`.
 
+The deployment has two explicit modes:
+
+- **Staging/default:** `production` remains false. The workflow deploys and smoke-tests the
+  repository Pages URL before the custom domain is bound. The Pages browser contexts are
+  ephemeral and use only synthetic fixture data, so this cannot inherit or contaminate a real
+  user's persistent `ledgerboard.app` permissions or caches.
+- **Production promotion:** set `production` to true only after DNS/domain ownership and the
+  product-repository custom-domain binding are verified. This adds canonical-origin and
+  permanent-redirect checks; a wrong or downgraded origin fails the deployment.
+
 Before uploading anything, the workflow requires `quality`, `dependency-security`,
 `secret-scan`, and `analyze` to succeed on the selected commit. It validates and uploads the
 committed self-contained `media/index.html` plus only the allowlisted manifest, product icons,
 and service worker from `.github/pages/`, then deploys through the `github-pages` environment
 and smoke-tests the resulting HTTPS URL. Repeated deployments use GitHub's concurrency group
 `pages-production` so an older run cannot finish after a newer run.
+
+The preview and deployed checks both run `check-pages-production`:
+
+- the deployed commit is the expected service-worker cache version;
+- only the document, manifest, service worker, and two product icons are requested;
+- local mode makes no network request for a synthetic board, connector, or analytics payload;
+- the installed shell opens offline;
+- the fallback imports, edits, and exports a complete synthetic bundle; and
+- every browser context is isolated and closes without screenshots, traces, video, or a real
+  board.
+
+### Pages promotion and rollback
+
+1. Confirm the selected commit is reachable from `main` and `quality`,
+   `dependency-security`, `secret-scan`, and `analyze` have succeeded on that exact commit.
+2. Run `Pages` with `production: false`. Confirm the isolated artifact and deployed repository
+   Pages URL both pass the production smoke script.
+3. Verify domain ownership privately, bind the verified domain to `LedgerBoardApp/ledgerboard`,
+   and confirm the old placeholder repository no longer owns the production binding.
+4. Run `Pages` for the same validated commit with `production: true`. The workflow now requires
+   `https://ledgerboard.app/`, a permanent `www` redirect, exact-SHA shell caching, offline
+   relaunch, and the fallback workflow to pass.
+5. Record the commit and workflow URL in the operations record. The smoke runner intentionally
+   emits no board, permission, credential, IP, cookie, or response-body content.
+
+For rollback, select the last known-good full `main` commit SHA that still has the required check
+evidence and dispatch the same `Pages` workflow with `production: true`. The workflow revalidates
+the SHA, rebuilds and deploys that exact shell, and repeats every production assertion. Pages
+rollback changes only the application shell cache; it never edits, uploads, deletes, or replaces
+a user's local board files or remembered directory handle.
 
 Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases. The
 Pages workflow uses `$GITHUB_REPOSITORY` and has no dependency on the Marketplace credential.

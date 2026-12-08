@@ -235,6 +235,12 @@ Complete these checks privately before attempting the Pages binding:
 - [ ] Repeat DNS, certificate, redirect, and mixed-content checks from two independent networks and
   record the pass/fail evidence outside private account material.
 
+After the Pages workflow is merged, the first repository-owned deployment must complete its
+isolated staging smoke before the custom-domain binding moves. A production promotion must set
+the workflow's `production` input to true so exact canonical-origin, HTTPS redirect, PWA cache,
+offline, fallback, and no-egress assertions become blocking. Rollback uses a full previous
+`main` SHA through the same workflow and smoke gate.
+
 The exact blocker is owner-account access, not a missing public source change: public registration
 and organization administration exist, and DNS/TLS/domain verification are live. Registrar
 control, MFA/recovery/renewal, the destination repository binding, and two-network checks have not

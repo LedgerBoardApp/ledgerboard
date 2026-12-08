@@ -21,6 +21,7 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
   assert.match(workflow, /^on:\n  workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^ {2}push:/m);
   assert.match(workflow, /commit:\s*$/m);
+  assert.match(workflow, /production:\s*$/m);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /git merge-base --is-ancestor "\$DEPLOY_SHA" origin\/main/);
   assert.match(workflow, /\^\[0-9a-f\]\{40\}\$/);
@@ -45,6 +46,16 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
   assert.match(workflow, /path: \.pages-site/);
   assert.match(workflow, /environment:\n\s+name: github-pages/m);
   assert.match(workflow, /node scripts\/check-pages-live\.js --url "\$DEPLOYED_URL"/);
+  assert.match(
+    workflow,
+    /node scripts\/check-pages-production\.js --directory \.pages-site --expected-sha "\$DEPLOY_SHA"/,
+  );
+  assert.match(
+    workflow,
+    /node scripts\/check-pages-production\.js "\$\{PRODUCTION_ARGS\[@\]\}"/,
+  );
+  assert.match(workflow, /--require-canonical/);
+  assert.doesNotMatch(workflow, /VSCE_PAT|marketplace/);
 });
 
 test('Pages artifact contains only the validated self-contained application', (t) => {

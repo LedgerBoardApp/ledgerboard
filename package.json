@@ -138,6 +138,7 @@
     "privacy:scan": "node scripts/privacy-scan.js",
     "check:origin": "node scripts/check-product-origin.js",
     "check:release-notes": "node scripts/check-release-notes.js",
+    "check:pages-production": "node scripts/check-pages-production.js",
     "audit:dependencies": "node scripts/audit-dependencies.js",
     "static": "npm-run-all2 -s privacy:scan check:origin check:release-notes check-types lint audit:dependencies",
     "test": "npm-run-all2 -s test:unit test:tooling",
