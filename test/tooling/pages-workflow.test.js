@@ -1,0 +1,104 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
+const {
+  buildPagesSite,
+  parseArguments,
+  validatePagesHtml,
+} = require('../../scripts/pages-site.js');
+const { checkLivePage } = require('../../scripts/check-pages-live.js');
+
+const workflow = fs.readFileSync(
+  repositoryPath('.github', 'workflows', 'pages.yml'),
+  'utf8',
+).replace(/\r\n/g, '\n');
+
+test('Pages deployment is manual, main-only, pinned, and rollback capable', () => {
+  assert.match(workflow, /^on:\n  workflow_dispatch:/m);
+  assert.doesNotMatch(workflow, /^ {2}push:/m);
+  assert.match(workflow, /commit:\s*$/m);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$DEPLOY_SHA" origin\/main/);
+  assert.match(workflow, /\^\[0-9a-f\]\{40\}\$/);
+
+  for (const [action, sha] of [
+    ['actions/configure-pages', '983d7736d9b0ae728b81ab479565c72886d7745b'],
+    ['actions/upload-pages-artifact', '56afc609e74202658d3ffba0e8f6dda462b719fa'],
+    ['actions/deploy-pages', 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e'],
+  ]) {
+    assert.match(workflow, new RegExp(`${action}@${sha}`));
+  }
+
+  assert.match(workflow, /^permissions:\n  contents: read\n  pages: write\n  id-token: write$/m);
+  assert.match(workflow, /group: pages-production/);
+  assert.match(workflow, /cancel-in-progress: false/);
+  assert.match(workflow, /REQUIRED_CHECKS=\(/);
+  assert.match(workflow, /"quality"/);
+  assert.match(workflow, /"dependency-security"/);
+  assert.match(workflow, /"secret-scan"/);
+  assert.match(workflow, /"analyze"/);
+  assert.match(workflow, /npm run build:pages -- --source-ref "\$DEPLOY_SHA"/);
+  assert.match(workflow, /path: \.pages-site/);
+  assert.match(workflow, /environment:\n\s+name: github-pages/m);
+  assert.match(workflow, /node scripts\/check-pages-live\.js --url "\$DEPLOYED_URL"/);
+});
+
+test('Pages artifact contains only the validated self-contained application', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgerboard-pages-'));
+  t.after(() => fs.rmSync(temporaryRoot, { force: true, recursive: true }));
+  const outputDirectory = path.join(temporaryRoot, 'site');
+
+  buildPagesSite({ outputDirectory });
+
+  assert.deepEqual(fs.readdirSync(outputDirectory), ['index.html']);
+  const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
+  assert.equal(html, fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8'));
+  assert.deepEqual(validatePagesHtml(html), []);
+});
+
+test('Pages build defaults to the exact current commit when no rollback is supplied', () => {
+  const parsed = parseArguments([]);
+  assert.match(parsed.sourceRef, /^[0-9a-f]{40}$/);
+  assert.match(parsed.outputDirectory, /[/\\]\.pages-site$/);
+});
+
+test('Pages validator rejects remote app assets and network-capable policy', () => {
+  const valid = fs.readFileSync(repositoryPath('media', 'index.html'), 'utf8');
+  assert.deepEqual(validatePagesHtml(valid), []);
+
+  const findings = validatePagesHtml(
+    valid
+      .replace("connect-src 'none'", "connect-src https://example.com")
+      .replace('</head>', '<script src="https://example.com/app.js"></script></head>'),
+  );
+
+  assert.ok(findings.some((finding) => /connect-src 'none'/.test(finding)));
+  assert.ok(findings.some((finding) => /remote script/.test(finding)));
+});
+
+test('production Pages smoke check retries an unavailable deployment without exposing content', async () => {
+  const valid = fs.readFileSync(repositoryPath('media', 'index.html'), 'utf8');
+  let attempts = 0;
+  const result = await checkLivePage(new URL('https://ledgerboard.app/'), {
+    deadline: Date.now() + 10_000,
+    delay: async () => undefined,
+    fetchImplementation: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response('private diagnostic body', { status: 503 });
+      }
+      return new Response(valid, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        status: 200,
+      });
+    },
+  });
+
+  assert.equal(attempts, 2);
+  assert.equal(result.canonical, 'https://ledgerboard.app/');
+  assert.equal(result.status, 200);
+});

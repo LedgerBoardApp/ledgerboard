@@ -56,10 +56,12 @@ directly, includes all styles and scripts inside the HTML file, and makes no net
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it.
 
-The canonical application URL is `https://ledgerboard.app/`. This is the permanent origin policy,
-not a hosted-launch announcement. The [product-origin runbook](docs/product-origin.md) records the
-ownership, DNS, and HTTPS gates required before a public launch or persistent folder-permission
-workflow is advertised. The offline file and VS Code extension remain available independently.
+The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
+only a reviewed self-contained `media/index.html` artifact from an exact, validated `main` commit
+and provides the same path for rollback. The [product-origin runbook](docs/product-origin.md)
+records the ownership, DNS, HTTPS, and release checks behind the public origin. This origin is
+not a hosted-launch announcement for folder permissions. The offline file and VS Code extension
+remain available independently, including before a hosted deployment.
 
 ## Features
 

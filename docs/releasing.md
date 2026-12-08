@@ -32,6 +32,22 @@ Three workflows own this:
 | `Release` (`release.yml`) | push to `main`, or manual recovery with a tag | Ignore ordinary merges. For a verified release pull request merge, confirm the required checks, create and verify the tag, then call the publishing workflow. |
 | `Publish to Visual Studio Marketplace` (`publish.yml`) | called by `Release`, or dispatched manually with a tag | Build and verify the VSIX, publish it, attach it to the GitHub Release. |
 
+## Standalone web app publication
+
+The `Pages` workflow is independent from Marketplace versions and does not create a tag,
+GitHub Release, package version, or publisher update. It can be dispatched only from `main`.
+Dispatch without an input to deploy the current `main` commit, or supply a full 40-character
+SHA to deploy or roll back to an earlier commit that remains reachable from `main`.
+
+Before uploading anything, the workflow requires `quality`, `dependency-security`,
+`secret-scan`, and `analyze` to succeed on the selected commit. It validates and uploads only
+the committed self-contained `media/index.html`, then deploys through the `github-pages`
+environment and smoke-tests the resulting HTTPS URL. Repeated deployments use GitHub's
+concurrency group `pages-production` so an older run cannot finish after a newer run.
+
+Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases. The
+Pages workflow uses `$GITHUB_REPOSITORY` and has no dependency on the Marketplace credential.
+
 ## Manual preparation creates one release pull request
 
 Release Please creates a **single** release pull request that covers every releasable commit since
