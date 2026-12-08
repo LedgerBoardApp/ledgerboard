@@ -65,9 +65,13 @@ separate storage boundary from board contents. Application-shell caching can pre
 LedgerBoard UI for offline relaunch, but it must never cache directory contents, file reads,
 Markdown sources, parsed boards, analytics exports, people, or ticket text.
 
-If a browser can serialize `FileSystemDirectoryHandle`, the app may store that handle alone in
-IndexedDB for reconnection. It must not serialize board or history text alongside it. Browser
-site-data removal, explicit disconnect, and revoking permissions are the supported removal paths.
+If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle alone in
+IndexedDB for reconnection. The record contains the handle and no board or history text. A
+subsequent visit displays **Open previous board** only after reading the remembered handle, and it
+requires a new user gesture to request permission when the browser no longer grants it.
+**Forget board folder** deletes that one IndexedDB record and clears the in-memory reference; it
+does not delete or modify files in the selected folder. Browser site-data removal and permission
+revocation are additional supported removal paths.
 
 The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
 `index.html`, the web manifest, and the two product icons. It does not cache arbitrary

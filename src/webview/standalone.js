@@ -8,7 +8,11 @@
     config: "KANBAN-CONFIG.md",
     history: "KANBAN-HISTORY.md",
   };
+  const DIRECTORY_DATABASE = "ledgerboard-standalone";
+  const DIRECTORY_STORE = "directory";
+  const DIRECTORY_KEY = "selected-directory";
   let directoryHandle = null;
+  let rememberedHandle = null;
   let viewState = null;
 
   function dispatch(data) {
@@ -17,6 +21,105 @@
 
   function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
+  }
+
+  function canRememberDirectories() {
+    return Boolean(window.indexedDB);
+  }
+
+  function openDirectoryDatabase() {
+    if (!canRememberDirectories()) {
+      return Promise.reject(new Error("This browser cannot remember a board folder."));
+    }
+    return new Promise((resolve, reject) => {
+      const request = window.indexedDB.open(DIRECTORY_DATABASE, 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(DIRECTORY_STORE)) {
+          request.result.createObjectStore(DIRECTORY_STORE);
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+  }
+
+  async function readRememberedDirectory() {
+    const database = await openDirectoryDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(DIRECTORY_STORE, "readonly");
+      const request = transaction.objectStore(DIRECTORY_STORE).get(DIRECTORY_KEY);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        database.close();
+        resolve(request.result ?? null);
+      };
+    });
+  }
+
+  async function rememberDirectory(handle) {
+    const database = await openDirectoryDatabase();
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+      const STORE = transaction.objectStore(DIRECTORY_STORE);
+      STORE.put({ handle }, DIRECTORY_KEY);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+      transaction.oncomplete = () => resolve();
+    });
+    database.close();
+    rememberedHandle = handle;
+  }
+
+  async function forgetDirectory() {
+    if (canRememberDirectories()) {
+      const database = await openDirectoryDatabase();
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+        const STORE = transaction.objectStore(DIRECTORY_STORE);
+        STORE.delete(DIRECTORY_KEY);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+        transaction.oncomplete = () => resolve();
+      });
+      database.close();
+    }
+    directoryHandle = null;
+    rememberedHandle = null;
+  }
+
+  async function directoryPermission(handle) {
+    if (!handle || typeof handle.queryPermission !== "function") return "unknown";
+    try {
+      return await handle.queryPermission({ mode: "readwrite" });
+    } catch {
+      return "unknown";
+    }
+  }
+
+  async function reportDirectoryState({ refresh = false, message = "" } = {}) {
+    let canPersist = canRememberDirectories();
+    if (refresh && canPersist) {
+      try {
+        const saved = await readRememberedDirectory();
+        rememberedHandle = saved?.handle ?? null;
+      } catch {
+        canPersist = false;
+        rememberedHandle = null;
+        message ||= "This browser could not read a remembered folder handle.";
+      }
+    }
+    const permission = rememberedHandle
+      ? await directoryPermission(rememberedHandle)
+      : "unavailable";
+    dispatch({
+      type: "directoryState",
+      canChoose: typeof window.showDirectoryPicker === "function",
+      canPersist,
+      hasSavedBoard: Boolean(rememberedHandle),
+      folderName: rememberedHandle?.name || "",
+      permission,
+      message,
+    });
   }
 
   async function requiredFileHandle(directory, fileName) {
@@ -78,6 +181,52 @@
     }
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
     await load(selected);
+    await rememberLoadedDirectory();
+  }
+
+  async function rememberLoadedDirectory() {
+    if (!canRememberDirectories()) {
+      await reportDirectoryState({
+        message: "The folder is open, but this browser cannot remember it for another visit.",
+      });
+      return;
+    }
+    try {
+      await rememberDirectory(directoryHandle);
+      await reportDirectoryState();
+    } catch {
+      rememberedHandle = null;
+      await reportDirectoryState({
+        message: "The folder is open, but the browser could not remember it. It remains usable for this session.",
+      });
+    }
+  }
+
+  async function openRememberedBoard() {
+    if (!rememberedHandle) {
+      throw new Error("No previous board folder is available. Choose a folder again.");
+    }
+    let permission = await directoryPermission(rememberedHandle);
+    if (["prompt", "denied", "unknown"].includes(permission)
+        && typeof rememberedHandle.requestPermission === "function") {
+      permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
+    }
+    if (permission === "denied") {
+      throw new Error("Folder access is blocked. Choose the folder again to review browser permission.");
+    }
+    if (permission !== "granted" && permission !== "unknown") {
+      throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
+    }
+    await load(rememberedHandle);
+    await reportDirectoryState();
+  }
+
+  async function disconnectBoard() {
+    await forgetDirectory();
+    dispatch({ type: "disconnected" });
+    await reportDirectoryState({
+      message: "The remembered folder was disconnected. LedgerBoard did not delete its files.",
+    });
   }
 
   async function writeText(handle, content) {
@@ -138,14 +287,22 @@
       await writeText(current.handles.boardHandle, normalized.source);
     }
     await load();
+    await rememberLoadedDirectory();
   }
 
   async function handleMessage(message) {
     switch (message.type) {
       case "ready":
+        await reportDirectoryState({ refresh: true });
         return;
       case "selectBoard":
         await selectBoard();
+        return;
+      case "openSavedBoard":
+        await openRememberedBoard();
+        return;
+      case "disconnectBoard":
+        await disconnectBoard();
         return;
       case "reload":
         await load();

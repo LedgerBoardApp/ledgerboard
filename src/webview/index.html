@@ -56,6 +56,9 @@
           <button class="secondary-button" id="connectButton" type="button">
             Switch board
           </button>
+          <button class="secondary-button" id="disconnectBoardButton" type="button" hidden>
+            Forget board folder
+          </button>
           <button class="primary-button" id="saveButton" type="button" disabled>
             Save now
           </button>
@@ -127,6 +130,9 @@
                 <button class="primary-button large-button" id="welcomeConnectButton" type="button">
                   Choose board folder
                 </button>
+                <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
+                  Open previous board
+                </button>
                 <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
                   Normalize formatting
                 </button>
@@ -137,6 +143,7 @@
               <p class="browser-note" id="browserNote">
                 Files stay in your workspace and remain readable without this extension.
               </p>
+              <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
             </div>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>

@@ -11,7 +11,10 @@ the board data. Run **LedgerBoard: Initialize Board in Folder** to create a blan
 
 For an air-gapped browser workflow, open the self-contained `media/index.html` in a current Chrome
 or Edge browser and choose the board folder. The standalone app reads and writes the same three
-files without a server, installation, or network access.
+files without a server, installation, or network access. Use a dedicated board folder because
+browser permission covers the selected directory and its subdirectories. Supported browsers may
+remember only the directory handle; a later visit offers an explicit reconnect or forget action and
+never copies board content into browser storage.
 
 The selected folder can be any workspace folder, but it must contain these exact filenames at its root:
 

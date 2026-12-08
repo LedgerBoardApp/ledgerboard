@@ -55,7 +55,7 @@
     const ids = [
       "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
       "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
-      "reloadButton", "repairButton", "connectButton", "saveButton", "boardView", "settingsView",
+      "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "saveButton", "boardView", "settingsView",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
       "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
@@ -70,7 +70,8 @@
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
-      "welcomeConnectButton", "welcomeNormalizeButton", "welcomeRepairButton", "browserNote", "kanbanBoard", "settingsSaveButton",
+      "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
+      "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
       "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
       "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
       "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -115,6 +116,8 @@
   function bindEvents() {
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
+    elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
+    elements.disconnectBoardButton.addEventListener("click", disconnectRepository);
     elements.welcomeNormalizeButton.addEventListener("click", () => vscode.postMessage({ type: "normalize" }));
     elements.repairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
     elements.welcomeRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -271,7 +274,23 @@
   }
 
   function connectRepository() {
+    if ((state.dirtyBoard || state.dirtyConfig)
+        && !window.confirm("Discard unsaved board and configuration changes?")) {
+      return;
+    }
     vscode.postMessage({ type: "selectBoard" });
+  }
+
+  function openSavedRepository() {
+    vscode.postMessage({ type: "openSavedBoard" });
+  }
+
+  function disconnectRepository() {
+    if ((state.dirtyBoard || state.dirtyConfig)
+        && !window.confirm("Disconnect after discarding unsaved board and configuration changes?")) {
+      return;
+    }
+    vscode.postMessage({ type: "disconnectBoard" });
   }
 
   function reloadRepository() {
@@ -343,6 +362,13 @@
     elements.addCardButton.disabled = false;
     elements.settingsSaveButton.disabled = true;
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
+    elements.openSavedBoardButton.hidden = true;
+    if (standalone) {
+      elements.disconnectBoardButton.hidden = false;
+      elements.directoryPermissionNote.textContent =
+        "The remembered permission covers this entire folder and its subdirectories.";
+      elements.directoryPermissionNote.hidden = false;
+    }
 
     applyConfig();
     renderAll();
@@ -376,7 +402,79 @@
       handleExternalChange(message.fileName);
     } else if (message.type === "openNewCard" && state.board) {
       openCardDialog(null, firstColumnId());
+    } else if (message.type === "directoryState") {
+      updateDirectoryState(message);
+    } else if (message.type === "disconnected") {
+      showDisconnectedBoard();
     }
+  }
+
+  function updateDirectoryState(message) {
+    if (!standalone) return;
+    const hasSavedBoard = Boolean(message.hasSavedBoard);
+    elements.welcomeConnectButton.hidden = !message.canChoose;
+    elements.welcomeConnectButton.disabled = !message.canChoose;
+    elements.welcomeConnectButton.textContent = hasSavedBoard
+      ? "Choose another board folder"
+      : "Choose board folder";
+    elements.openSavedBoardButton.hidden = Boolean(state.board) || !hasSavedBoard;
+    elements.openSavedBoardButton.textContent = message.permission === "granted"
+      ? "Open previous board"
+      : "Reauthorize previous board";
+    elements.disconnectBoardButton.hidden = !hasSavedBoard && !state.board;
+    let copy = message.message || "";
+    if (hasSavedBoard) {
+      const action = message.permission === "granted"
+        ? "is available without reselecting"
+        : "needs browser permission review";
+      copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
+    } else if (!message.canChoose) {
+      copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";
+    } else if (copy === "") {
+      copy = "Choose a dedicated folder. The permission covers that folder and its subdirectories.";
+    }
+    elements.directoryPermissionNote.textContent = copy;
+    elements.directoryPermissionNote.hidden = false;
+  }
+
+  function showDisconnectedBoard() {
+    if (!standalone) return;
+    clearAutosaveTimer();
+    state.rootName = "";
+    state.boardSource = "";
+    state.configSource = "";
+    state.historySource = "";
+    state.board = null;
+    state.config = model.createDefaultConfig();
+    state.historyEvents = [];
+    state.dirtyBoard = false;
+    state.dirtyConfig = false;
+    state.saveInFlight = false;
+    state.pendingSave = null;
+    state.duplicateSources = {};
+    elements.welcomePanel.hidden = false;
+    elements.welcomePanel.dataset.state = "ready";
+    elements.welcomeTitle.textContent = "Open a local Markdown board.";
+    elements.welcomeNormalizeButton.hidden = true;
+    elements.welcomeRepairButton.hidden = true;
+    elements.repairButton.hidden = true;
+    elements.kanbanBoard.replaceChildren();
+    elements.mobileColumnTabs.replaceChildren();
+    elements.reloadButton.disabled = true;
+    elements.addCardButton.disabled = true;
+    elements.saveButton.disabled = true;
+    elements.settingsSaveButton.disabled = true;
+    elements.connectButton.textContent = "Open board folder";
+    elements.connectionState.dataset.state = "offline";
+    elements.connectionLabel.textContent = "Folder not selected";
+    elements.lastLoadedLabel.textContent = "";
+    elements.openSavedBoardButton.hidden = true;
+    elements.disconnectBoardButton.hidden = true;
+    updateStats();
+    updateSaveState("idle", "Not connected", "Choose a local board folder");
+    setStatus("The remembered folder was disconnected. Local files were not deleted.", "offline");
+    setView("board");
+    showToast("Board folder disconnected. Local files were not deleted.", "success");
   }
 
   function showLoadError(message, canNormalize = false) {
