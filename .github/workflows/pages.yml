@@ -114,10 +114,15 @@ jobs:
         run: node scripts/check-pages-production.js --directory .pages-site --expected-sha "$DEPLOY_SHA"
       - name: Configure Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Archive the reviewed application shell
+        run: tar --directory .pages-site --create --file "$RUNNER_TEMP/artifact.tar" .
       - name: Upload the reviewed application shell
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: .pages-site
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
 
   deploy:
     name: Deploy the Pages artifact
