@@ -6,5 +6,6 @@ node_modules
 coverage/
 playwright-report/
 test-results/
+.pages-site/
 *.vsix
 .DS_Store

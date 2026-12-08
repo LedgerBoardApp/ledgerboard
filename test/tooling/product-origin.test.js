@@ -34,6 +34,7 @@ test('the browser app documents its permanent origin without advertising an unve
   assert.match(policy, /clouddev\.blog.*blog/);
   assert.match(policy, /ricky-g\.com.*maintainer/);
   assert.match(policy, /hosting provider changes must preserve the origin/);
+  assert.match(policy, /product repository publishes through the manual `Pages` Actions workflow/);
 });
 
 test('the origin runbook gates DNS publication on ownership and keeps recovery evidence private', () => {
@@ -71,8 +72,11 @@ test('registration evidence supersedes the old lookup failure without certifying
     assert.match(www, /Status: 3.*NXDOMAIN/);
   }
   assert.match(evidence, /Registration does not verify account control/);
-  assert.match(evidence, /Cloudflare MFA, privacy, recovery, expiry\/renewal.*remain pending/);
-  assert.match(evidence, /Pages domain verification.*DNS binding.*TLS.*redirect.*mixed-content.*two-network.*remain pending/);
+  assert.match(evidence, /Cloudflare account MFA, privacy, recovery, expiry\/renewal evidence.*remain pending/);
+  assert.match(evidence, /2026-12-08 live cutover check/);
+  assert.match(evidence, /custom domain `ledgerboard\.app` as verified with HTTPS enforcement/);
+  assert.match(evidence, /serves a 1 KB.*coming soon.*placeholder/);
+  assert.match(evidence, /two-network launch checks.*remain pending/);
   assert.doesNotMatch(evidence, /domain not found|before registration|NXDOMAIN\) for both/);
 });
 

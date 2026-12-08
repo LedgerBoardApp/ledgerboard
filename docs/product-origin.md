@@ -57,10 +57,11 @@ substitute.
 5. Wait for certificate issuance, enable **Enforce HTTPS**, then complete the launch checks.
    DNS propagation and HTTPS availability can each take up to 24 hours.
 
-For branch publishing, retain `ledgerboard.app` in the publishing source's `CNAME` file.
+The product repository publishes through the manual `Pages` Actions workflow. It can stage a
+validated exact `main` commit at the repository Pages URL, then the reviewed domain cutover
+moves `ledgerboard.app` from the placeholder Pages repository to the product repository.
 For an Actions publishing source, the repository Pages setting controls the domain; a `CNAME`
-file is ignored and is not required. This preparation does not add a deployment workflow or
-enable Pages.
+file is ignored and is not required in the artifact.
 
 ## DNS design
 
@@ -184,9 +185,22 @@ negative registry and DNS lookups. These checks did not change hosting or DNS co
 
 Registration does not verify account control, multi-factor authentication, recovery readiness,
 or renewal configuration. No private registrar account details or expiry dates are recorded here.
-Cloudflare MFA, privacy, recovery, expiry/renewal, LedgerBoardApp Pages domain verification,
-DNS binding, TLS, redirect, mixed-content, and two-network launch checks remain pending.
-Keep issue #132 open until those requirements are verified.
+The 2026-12-08 live cutover check superseded part of that earlier negative network evidence:
+
+- `ledgerboard.app` resolves to all four planned GitHub Pages IPv4 addresses and returns
+  HTTP 200 over HTTPS.
+- `www.ledgerboard.app` returns a permanent HTTPS 301 to the apex, preserving path and query.
+- GitHub reports the custom domain `ledgerboard.app` as verified with HTTPS enforcement for
+  `LedgerBoardApp/ledgerboardapp.github.io`.
+- The verified domain currently serves a 1 KB "web application is coming soon" placeholder,
+  not the self-contained LedgerBoard application.
+- `LedgerBoardApp/ledgerboard` is now workflow-enabled for Pages without taking the custom
+  domain; the verified domain binding remains on the placeholder repository until staging
+  and cutover.
+
+Cloudflare account MFA, privacy, recovery, expiry/renewal evidence, two-network launch checks,
+and the actual cutover from the placeholder Pages repository to `LedgerBoardApp/ledgerboard`
+remain pending.
 
 ## Remaining owner-only blocker
 
@@ -205,19 +219,22 @@ Complete these checks privately before attempting the Pages binding:
   conflicts; do not alter unrelated records.
 - [ ] Configure the `LedgerBoardApp` organization to require 2FA, review its owners and active
   recovery access, and retain the organization verification controls.
-- [ ] Start GitHub Pages domain verification and publish only the exact challenge TXT value GitHub
-  supplies. Do not commit that value.
+- [x] Verify the `ledgerboard.app` Pages domain and retain HTTPS enforcement at the organization
+  Pages owner; the GitHub Pages API reports `protected_domain_state: verified`.
 - [x] Transfer the Pages publishing repository to `LedgerBoardApp`; a verified organization
   domain remains separate from repository Pages configuration.
-- [ ] Add the custom domain in the organization-owned repository before publishing its A, AAAA, and
-  `www` CNAME records; then add the Let's Encrypt CAA policy and enable HTTPS after issuance.
+- [x] Publish and observe the reviewed A and `www` routing records, HTTPS certificate, and
+  permanent redirect.
+- [ ] Run the product repository's first protected Pages deployment at its default Pages URL,
+  smoke-test it, then move the custom domain binding from
+  `LedgerBoardApp/ledgerboardapp.github.io` to `LedgerBoardApp/ledgerboard`.
 - [ ] Repeat DNS, certificate, redirect, and mixed-content checks from two independent networks and
   record the pass/fail evidence outside private account material.
 
 The exact blocker is owner-account access, not a missing public source change: public registration
-and organization administration exist, but registrar control, MFA/recovery/renewal, Pages domain
-verification, organization-owned Pages publication, DNS routing, CAA, and live HTTPS have not been
-demonstrated.
+and organization administration exist, and DNS/TLS/domain verification are live. Registrar
+control, MFA/recovery/renewal, the destination repository binding, and two-network checks have not
+been demonstrated in one complete private operations record.
 
 ## References
 
