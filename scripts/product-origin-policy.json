@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "canonical": {
+    "origin": "https://ledgerboard.app",
+    "host": "ledgerboard.app"
+  },
+  "redirect": {
+    "origin": "https://www.ledgerboard.app",
+    "host": "www.ledgerboard.app",
+    "target": "https://ledgerboard.app"
+  },
+  "github": {
+    "organization": "LedgerBoardApp",
+    "pagesHost": "ledgerboardapp.github.io",
+    "verificationRecord": "_github-pages-challenge-LedgerBoardApp"
+  },
+  "dns": {
+    "apex": {
+      "A": [
+        "185.199.108.153",
+        "185.199.109.153",
+        "185.199.110.153",
+        "185.199.111.153"
+      ],
+      "AAAA": [
+        "2606:50c0:8000::153",
+        "2606:50c0:8001::153",
+        "2606:50c0:8002::153",
+        "2606:50c0:8003::153"
+      ]
+    },
+    "www": {
+      "CNAME": "ledgerboardapp.github.io"
+    },
+    "caa": {
+      "issue": [
+        "letsencrypt.org"
+      ],
+      "issuewild": [
+        ";"
+      ]
+    }
+  },
+  "excludedProductOrigins": [
+    "https://clouddev.blog",
+    "https://ricky-g.com"
+  ],
+  "runtimeFiles": [
+    "package.json",
+    "src",
+    "media"
+  ],
+  "credentialPolicy": {
+    "repositoryCopies": false
+  }
+}
