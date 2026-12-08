@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -17,14 +18,69 @@ const publishWorkflow = read('.github/workflows/publish.yml');
 const credentialWorkflow = read('.github/workflows/marketplace-credential-health.yml');
 const releaseWorkflow = read('.github/workflows/release.yml');
 
-test('preserves the installed Marketplace identity in source and Extension Host tests', () => {
+function trackedFiles() {
+  return childProcess.execFileSync('git', ['ls-files'], {
+    cwd: REPOSITORY_ROOT,
+    encoding: 'utf8',
+  }).split(/\r?\n/).filter(Boolean);
+}
+
+test('preserves the installed Marketplace identity with transferred repository metadata', () => {
   assert.equal(manifest.publisher, 'ricky-g');
   assert.equal(manifest.name, 'ledgerboard');
   assert.equal(`${manifest.publisher}.${manifest.name}`, 'ricky-g.ledgerboard');
-  assert.equal(manifest.repository.url, 'https://github.com/Ricky-G/ledgerboard.git');
-  assert.equal(manifest.homepage, 'https://github.com/Ricky-G/ledgerboard#readme');
-  assert.equal(manifest.bugs.url, 'https://github.com/Ricky-G/ledgerboard/issues');
+  assert.equal(manifest.repository.url, 'https://github.com/LedgerBoardApp/ledgerboard.git');
+  assert.equal(manifest.homepage, 'https://github.com/LedgerBoardApp/ledgerboard#readme');
+  assert.equal(manifest.bugs.url, 'https://github.com/LedgerBoardApp/ledgerboard/issues');
   assert.match(read('src/test/extension.test.ts'), /getExtension\('ricky-g\.ledgerboard'\)/);
+});
+
+test('keeps active public surfaces on the transferred repository', () => {
+  const historicalReferenceFiles = new Set([
+    'CHANGELOG.md',
+    'docs/marketplace-transfer.md',
+  ]);
+  const publicTextExtensions = new Set([
+    '.js',
+    '.json',
+    '.md',
+    '.mjs',
+    '.ts',
+    '.yml',
+    '.yaml',
+  ]);
+  const staleReferences = [];
+
+  for (const relativePath of trackedFiles()) {
+    if (relativePath.startsWith('test/')
+        || historicalReferenceFiles.has(relativePath)
+        || !publicTextExtensions.has(path.extname(relativePath).toLowerCase())) {
+      continue;
+    }
+    if (/\bRicky-G\/ledgerboard\b/i.test(read(relativePath))) {
+      staleReferences.push(relativePath);
+    }
+  }
+
+  assert.deepEqual(
+    staleReferences,
+    [],
+    `Active public surfaces still reference the retired repository owner: ${staleReferences.join(', ')}`,
+  );
+});
+
+test('README links users to every canonical project surface', () => {
+  const readme = read('README.md');
+  for (const url of [
+    'https://github.com/LedgerBoardApp/ledgerboard',
+    'https://github.com/LedgerBoardApp/ledgerboard/issues',
+    'https://github.com/LedgerBoardApp/ledgerboard/discussions',
+    'https://github.com/LedgerBoardApp/ledgerboard/security/advisories/new',
+    'https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard',
+    'https://ledgerboard.app/',
+  ]) {
+    assert.ok(readme.includes(url), `README is missing the canonical project URL ${url}`);
+  }
 });
 
 test('keeps package version and Release Please state aligned', () => {
@@ -35,7 +91,7 @@ test('keeps package version and Release Please state aligned', () => {
   assert.match(releaseWorkflow, /test "\$RELEASE_TAG" = "v\$PACKAGE_VERSION"/);
 });
 
-test('documents the pre-transfer baseline and owner-only transfer checks', () => {
+test('documents the completed transfer and owner-only publishing checks', () => {
   const runbook = read('docs/marketplace-transfer.md');
   const auditDocs = `${runbook}\n${read('docs/releasing.md')}`;
   assert.match(read('docs/releasing.md'), /\[Marketplace transfer runbook\]\(marketplace-transfer\.md\)/);
@@ -51,6 +107,7 @@ test('documents the pre-transfer baseline and owner-only transfer checks', () =>
     '`VSCE_GLOBAL_PAT_RETIREMENT`',
     'Owner-only',
     'Stop conditions',
+    'Transfer completed: 2026-12-08',
     'No separate canonical website is established by this audit.',
   ]) {
     assert.ok(runbook.includes(invariant), `The Marketplace transfer runbook is missing ${invariant}.`);

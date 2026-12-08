@@ -1,5 +1,7 @@
 # LedgerBoard
 
+[![CI](https://github.com/LedgerBoardApp/ledgerboard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LedgerBoardApp/ledgerboard/actions/workflows/ci.yml)
+
 Your Kanban board should survive the tool that displays it.
 
 LedgerBoard is a local-first VS Code board whose source of truth is three readable Markdown files.
@@ -199,6 +201,15 @@ There are no external runtime dependencies.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and
 [SUPPORT.md](SUPPORT.md) before opening a pull request or security report.
+
+## Project links
+
+- [Source, releases, and pull requests](https://github.com/LedgerBoardApp/ledgerboard)
+- [Issues](https://github.com/LedgerBoardApp/ledgerboard/issues)
+- [Discussions](https://github.com/LedgerBoardApp/ledgerboard/discussions)
+- [Private security reports](https://github.com/LedgerBoardApp/ledgerboard/security/advisories/new)
+- [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard)
+- [LedgerBoard web application](https://ledgerboard.app/)
 
 ## License
 

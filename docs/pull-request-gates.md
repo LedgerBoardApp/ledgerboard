@@ -1,8 +1,10 @@
 # Pull Request Quality and Security Gates
 
-Every pull request to `main` must pass the following required checks. The names are stable so they can be selected in the `main` branch rule.
+Every pull request to `main` runs the following validation checks. The names are stable; `CI /
+quality` is the aggregate status check selected in the `main` branch rule, while the other
+workflows provide independent dependency, secret, and code-scanning evidence.
 
-| Required check | Purpose | Blocking policy |
+| Validation check | Purpose | Blocking policy |
 | --- | --- | --- |
 | `CI / quality` | Aggregates every CI layer: static checks, unit and tooling tests with coverage thresholds, webview tests, Extension Host integration tests, performance budgets, and packaging | Any layer that does not succeed blocks the pull request. |
 | `Dependency review / dependency-review` | Newly introduced dependency advisories | High and critical advisories in runtime, development, or unknown scopes block the pull request unless they match an active, documented exception. |
@@ -55,7 +57,14 @@ npm run test:packaging     # builds and verifies the VSIX
 npm run test:performance   # board operation budgets
 ```
 
-The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pull request commit range and publish results to GitHub Security. Contributors with the Gitleaks CLI can also run `gitleaks detect --source . --redact` locally. Dependency Review compares the pull request dependency graph with its base branch, and `npm run audit:dependencies` applies the same production audit and limited exception policy as the dependency security gate.
+The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pull request
+commit range and publish results to GitHub Security. The secret workflow installs the pinned
+Gitleaks CLI, verifies its release checksum, and scans the exact pull-request or push range
+without an organization-license secret. Contributors with the Gitleaks CLI can run the same
+shape locally with `gitleaks git --log-opts="origin/main..HEAD" --redact=100 .`. Dependency
+Review compares the pull request dependency graph with its base branch, and
+`npm run audit:dependencies` applies the same production audit and limited exception policy
+as the dependency security gate.
 
 ## Failure response
 
@@ -75,13 +84,13 @@ The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pu
 The active `Main PR quality and security` repository ruleset protects `main`. Audit its current configuration with:
 
 ```powershell
-gh api repos/Ricky-G/ledgerboard/rulesets/19599753
+gh api repos/LedgerBoardApp/ledgerboard/rulesets/19599753
 ```
 
 Repository administrators must keep this ruleset active with:
 
 - required pull requests and the current branch requirement;
-- the five required checks listed above;
+- the required `CI / quality` aggregate check and CodeQL merge protection;
 - one independent approving review;
 - stale-review dismissal when new commits are pushed;
 - resolved review conversations;

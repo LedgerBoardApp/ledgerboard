@@ -123,13 +123,13 @@ preparation could otherwise strand a tagged version unpublished.
 `marketplace-credential-health.yml` checks the credential monthly and opens an issue before it
 expires.
 
-## Marketplace continuity: transfer preparation
+## Marketplace continuity after repository transfer
 
 A GitHub repository transfer and a Marketplace publisher migration are separate operations.
-The destination repository target is `LedgerBoardApp/ledgerboard`; no separate canonical
-website is established by this preparation. Keep current metadata and publishing
-operational until the transfer is separately authorized and its deployment policy is ready. The
-[Marketplace transfer runbook](marketplace-transfer.md) is the durable audit and checklist.
+The repository is now `LedgerBoardApp/ledgerboard`; no separate canonical website is
+established by this preparation. The source-controlled repository links now use the
+destination while Marketplace publishing keeps its existing identity and protected policy.
+The [Marketplace transfer runbook](marketplace-transfer.md) is the durable audit and checklist.
 
 The installed extension remains
 [`ricky-g.ledgerboard`](https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard).
@@ -137,26 +137,26 @@ Keep `publisher: ricky-g` and `name: ledgerboard`. Packaging tests assert these 
 in source JSON, packaged JSON, and the VSIX installation manifest. Do not change command
 identifiers, board format, version calculation, Release Please configuration, or existing tags.
 
-### Verified pre-transfer baseline
+### Verified repository-transfer baseline
 
-Read-only inspection on **2026-12-07** established:
+Read-only inspection on **2026-12-08** established:
 
 | Surface | Observed baseline |
 | --- | --- |
-| Source repository | `Ricky-G/ledgerboard`, default branch `main` |
+| Source repository | `LedgerBoardApp/ledgerboard`, default branch `main` |
 | Package identity | `ricky-g.ledgerboard`, version `0.10.0` |
-| Package links | Repository `https://github.com/Ricky-G/ledgerboard.git`; homepage `https://github.com/Ricky-G/ledgerboard#readme`; bugs `https://github.com/Ricky-G/ledgerboard/issues` |
+| Package links | Repository `https://github.com/LedgerBoardApp/ledgerboard.git`; homepage `https://github.com/LedgerBoardApp/ledgerboard#readme`; bugs `https://github.com/LedgerBoardApp/ledgerboard/issues` |
 | Public Marketplace | Existing publisher `ricky-g`, extension `ledgerboard`, latest version `0.10.0` |
 | Environment | `marketplace`, custom deployment policy allowing only the **branch** `main`; no second environment approval |
 | Publishing credential metadata | `VSCE_PAT` present in `marketplace`; absent from the repository secret list |
 | Credential date variables | `VSCE_PAT_VALID_TO` and `VSCE_GLOBAL_PAT_RETIREMENT` present; values intentionally not recorded |
-| Source credential health | [Run 47709383897](https://github.com/Ricky-G/ledgerboard/actions/runs/47709383897) succeeded, including publisher-access verification |
-| Destination repository | `LedgerBoardApp/ledgerboard`; destination policy and access require owner verification |
+| Destination credential health | [Run 47965788596](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47965788596) succeeded, including publisher-access verification |
+| Destination quality | [Run 47965784996](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47965784996) succeeded from `main` |
 
-This is historical evidence, not a standing authorization to publish. No secret value was
+This is point-in-time evidence, not a standing authorization to publish. No secret value was
 retrieved. The date variables are configuration, not proof of provider support or token scope.
-Source health proves publisher access at that run, not destination access, ownership recovery,
-organization-secret absence, or a future credential's validity.
+Credential health proves publisher access at that run, not ownership recovery or a future
+credential's validity.
 
 Local and destination validation requirements, including the non-publishing package check
 and credential-access check, are recorded in the linked runbook rather than copied here
@@ -164,7 +164,7 @@ as point-in-time command results.
 
 ### Publisher ownership, membership, and recovery
 
-Before the transfer, an authorized maintainer must sign in to
+Before changing or replacing publishing authority, an authorized maintainer must sign in to
 [Marketplace publisher management](https://marketplace.visualstudio.com/manage) and open the
 **existing** `ricky-g` publisher. Confirm its owner account, membership roles, and the publishing
 account's access to `ledgerboard`. GitHub organization membership does not grant publisher
@@ -180,9 +180,9 @@ second extension as a recovery shortcut.
 
 ### Post-transfer checklist: complete before the first publish
 
-- Confirm the destination repository and, separately, any approved canonical website resolve.
-  Update package repository, issue-tracker, and homepage links only in the separately authorized
-  transfer change. Preserve the publisher and extension name exactly.
+- The destination repository resolves, and the original repository URL permanently redirects
+  to it. Source package, issue-tracker, and homepage links use the destination. Preserve the
+  publisher and extension name exactly.
 - Inspect the destination `marketplace` environment and organization Actions policies. Recreate
   or re-scope the environment if necessary; allow only the **branch** `main`, not arbitrary tags,
   pull requests, or forks. Keep required checks and the manual release-pull-request merge decision.
@@ -214,8 +214,9 @@ second extension as a recovery shortcut.
   metadata reaches Marketplace through publication, not through the GitHub transfer alone.
 
 Unavailable destination policy, unverified ownership/recovery, unsupported authentication, or a
-failed package gate blocks the first destination publish. This preparation changes no credential,
-workflow, package link, version, tag, release, or live listing.
+failed package gate blocks the first destination publish. This repository-link update changes no
+credential, workflow, publisher, version, tag, release, or live listing. Marketplace metadata
+changes only after an approved publication of the new package source.
 
 ### A future publisher change is a product migration
 

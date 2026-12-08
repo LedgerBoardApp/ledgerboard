@@ -79,6 +79,9 @@ test('preserves the installed Marketplace identity across repository transfers',
     assert.equal(candidate.publisher, 'ricky-g');
     assert.equal(candidate.name, 'ledgerboard');
     assert.equal(candidate.version, manifest.version);
+    assert.equal(candidate.repository.url, 'https://github.com/LedgerBoardApp/ledgerboard.git');
+    assert.equal(candidate.homepage, 'https://github.com/LedgerBoardApp/ledgerboard#readme');
+    assert.equal(candidate.bugs.url, 'https://github.com/LedgerBoardApp/ledgerboard/issues');
   }
   const identity = readEntry('extension.vsixmanifest').match(/<Identity\b[^>]*>/)?.[0];
   assert.ok(identity, 'The VSIX must declare its installation identity.');
