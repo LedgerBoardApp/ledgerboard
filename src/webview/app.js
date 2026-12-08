@@ -37,6 +37,10 @@
     editingColumnValue: "",
     editingColumnError: "",
     draggedCardId: null,
+    storageMode: "direct",
+    needsExport: false,
+    exportPending: false,
+    directoryCanChoose: true,
     suppressCardClick: false,
     analytics: null,
     analyticsPendingPreset: vscode.getState()?.analytics || null,
@@ -55,7 +59,8 @@
     const ids = [
       "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
       "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
-      "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "saveButton", "boardView", "settingsView",
+      "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
+      "saveButton", "boardView", "settingsView",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
       "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
@@ -71,6 +76,8 @@
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
       "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
+      "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
+      "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
       "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
       "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
       "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
@@ -118,6 +125,30 @@
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
     elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
     elements.disconnectBoardButton.addEventListener("click", disconnectRepository);
+    elements.exportBundleButton.addEventListener("click", exportBundle);
+    elements.importBoardFilesButton.addEventListener("click", () => elements.importBoardFilesInput.click());
+    elements.importBoardFolderButton.addEventListener("click", () => elements.importBoardFolderInput.click());
+    elements.importBoardFilesInput.addEventListener("change", importSelectedFiles);
+    elements.importBoardFolderInput.addEventListener("change", importSelectedFiles);
+    elements.welcomeDropzone.addEventListener("click", () => elements.importBoardFilesInput.click());
+    elements.welcomeDropzone.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        elements.importBoardFilesInput.click();
+      }
+    });
+    elements.welcomeDropzone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      elements.welcomeDropzone.dataset.dropActive = "true";
+    });
+    elements.welcomeDropzone.addEventListener("dragleave", () => {
+      delete elements.welcomeDropzone.dataset.dropActive;
+    });
+    elements.welcomeDropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      delete elements.welcomeDropzone.dataset.dropActive;
+      importFiles(Array.from(event.dataTransfer?.files ?? []));
+    });
     elements.welcomeNormalizeButton.addEventListener("click", () => vscode.postMessage({ type: "normalize" }));
     elements.repairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
     elements.welcomeRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -243,7 +274,8 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (state.dirtyBoard || state.dirtyConfig) {
+      if (state.dirtyBoard || state.dirtyConfig
+          || (state.storageMode === "imported" && state.needsExport)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -274,8 +306,12 @@
   }
 
   function connectRepository() {
-    if ((state.dirtyBoard || state.dirtyConfig)
-        && !window.confirm("Discard unsaved board and configuration changes?")) {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved or unexported board changes?")) {
+      return;
+    }
+    if (standalone && !state.directoryCanChoose) {
+      elements.importBoardFilesInput.click();
       return;
     }
     vscode.postMessage({ type: "selectBoard" });
@@ -286,11 +322,43 @@
   }
 
   function disconnectRepository() {
-    if ((state.dirtyBoard || state.dirtyConfig)
-        && !window.confirm("Disconnect after discarding unsaved board and configuration changes?")) {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Close this board after discarding unsaved or unexported changes?")) {
       return;
     }
-    vscode.postMessage({ type: "disconnectBoard" });
+    vscode.postMessage({
+      type: state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
+    });
+  }
+
+  function importSelectedFiles(event) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    importFiles(files);
+  }
+
+  function importFiles(files) {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved changes before importing another board bundle?")) {
+      return;
+    }
+    if (files.length === 0) return;
+    vscode.postMessage({ type: "importBoardFiles", files });
+  }
+
+  function hasPendingBoardChanges() {
+    return state.dirtyBoard || state.dirtyConfig
+      || (state.storageMode === "imported" && state.needsExport);
+  }
+
+  function exportBundle() {
+    if (state.storageMode !== "imported" || state.saveInFlight) return;
+    if (state.dirtyBoard || state.dirtyConfig) {
+      state.exportPending = true;
+      persistChanges({ manual: true });
+      return;
+    }
+    vscode.postMessage({ type: "exportBundle" });
   }
 
   function reloadRepository() {
@@ -302,7 +370,10 @@
 
   function loadRepository(payload) {
     clearAutosaveTimer();
-    const { rootName, boardSource, configSource, historySource } = payload;
+    const {
+      rootName, boardSource, configSource, historySource,
+      storageMode = "direct", needsExport = false,
+    } = payload;
     const config = model.parseConfig(configSource);
     const board = model.parseBoard(boardSource);
     const history = model.parseHistory(historySource);
@@ -314,6 +385,9 @@
     state.board = board;
     state.config = config;
     state.historyEvents = history.events;
+    state.storageMode = storageMode;
+    state.needsExport = needsExport;
+    state.exportPending = false;
     state.dirtyBoard = false;
     state.dirtyConfig = false;
     state.boardRevision = 0;
@@ -355,7 +429,10 @@
     elements.browserNote.textContent = standalone
       ? "Changes save directly to the selected Markdown files. LedgerBoard makes no network requests."
       : "Files stay in your workspace and remain readable without this extension.";
-    elements.connectButton.textContent = rootName;
+    elements.connectButton.textContent = storageMode === "imported"
+      ? "Import another bundle"
+      : rootName;
+    elements.connectButton.hidden = false;
     elements.connectionState.dataset.state = "online";
     elements.connectionLabel.textContent = `${BOARD_FILE} connected`;
     elements.reloadButton.disabled = false;
@@ -363,6 +440,12 @@
     elements.settingsSaveButton.disabled = true;
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
+    elements.exportBundleButton.hidden = storageMode !== "imported";
+    elements.disconnectBoardButton.textContent = storageMode === "imported"
+      ? "Close imported board"
+      : "Forget board folder";
+    elements.fallbackImportActions.hidden = true;
+    elements.welcomeDropzone.hidden = true;
     if (standalone) {
       elements.disconnectBoardButton.hidden = false;
       elements.directoryPermissionNote.textContent =
@@ -374,7 +457,12 @@
     renderAll();
     updateDirtyState();
     updateSaveState("saved", "Up to date", `Loaded ${formatTime(new Date())}`);
-    setStatus(`Reading board, configuration, and history from ${rootName}.`, "online");
+    setStatus(
+      storageMode === "imported"
+        ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+        : `Reading board, configuration, and history from ${rootName}.`,
+      "online",
+    );
     showToast("Markdown files loaded.", "success");
   }
 
@@ -406,11 +494,14 @@
       updateDirectoryState(message);
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
+    } else if (message.type === "exportBundle") {
+      downloadBundle(message);
     }
   }
 
   function updateDirectoryState(message) {
     if (!standalone) return;
+    state.directoryCanChoose = Boolean(message.canChoose);
     const hasSavedBoard = Boolean(message.hasSavedBoard);
     elements.welcomeConnectButton.hidden = !message.canChoose;
     elements.welcomeConnectButton.disabled = !message.canChoose;
@@ -421,6 +512,9 @@
     elements.openSavedBoardButton.textContent = message.permission === "granted"
       ? "Open previous board"
       : "Reauthorize previous board";
+    elements.fallbackImportActions.hidden = message.canChoose || Boolean(state.board);
+    elements.welcomeDropzone.hidden = message.canChoose || Boolean(state.board);
+    elements.connectButton.hidden = !message.canChoose && !state.board;
     elements.disconnectBoardButton.hidden = !hasSavedBoard && !state.board;
     let copy = message.message || "";
     if (hasSavedBoard) {
@@ -470,11 +564,30 @@
     elements.lastLoadedLabel.textContent = "";
     elements.openSavedBoardButton.hidden = true;
     elements.disconnectBoardButton.hidden = true;
+    elements.exportBundleButton.hidden = true;
+    state.storageMode = "direct";
+    state.needsExport = false;
+    state.exportPending = false;
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
     setStatus("The remembered folder was disconnected. Local files were not deleted.", "offline");
     setView("board");
     showToast("Board folder disconnected. Local files were not deleted.", "success");
+  }
+
+  function downloadBundle(message) {
+    const blob = new Blob([new Uint8Array(message.archive)], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = message.fileName || "ledgerboard-board-bundle.zip";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    state.needsExport = false;
+    updateDirtyState();
+    showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
   }
 
   function showLoadError(message, canNormalize = false) {
@@ -2979,10 +3092,16 @@
     const dirty = state.dirtyBoard || state.dirtyConfig;
     elements.saveButton.disabled = !dirty || state.saveInFlight;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight;
+    elements.exportBundleButton.hidden = state.storageMode !== "imported";
+    elements.exportBundleButton.disabled = state.storageMode !== "imported"
+      || dirty
+      || state.saveInFlight;
     elements.unsavedIndicator.hidden = !dirty;
     if (state.board) {
       elements.connectionState.dataset.state = "online";
-      elements.connectionLabel.textContent = `${BOARD_FILE} connected`;
+      elements.connectionLabel.textContent = state.storageMode === "imported"
+        ? "Imported bundle in this tab"
+        : `${BOARD_FILE} connected`;
     }
   }
 
@@ -3073,6 +3192,8 @@
     state.configSource = result.configSource;
     state.historySource = result.historySource;
     state.historyEvents.push(...result.events);
+    state.storageMode = result.storageMode || state.storageMode;
+    state.needsExport = Boolean(result.needsExport);
     if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
     if (pending.saveConfig && state.configRevision === pending.configRevision) {
       state.dirtyConfig = false;
@@ -3085,15 +3206,35 @@
     const savedAt = new Date();
     elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
     setStatus(
-      standalone
-        ? "Markdown files saved to the selected folder."
-        : "Markdown files saved. Source control has the authoritative diff.",
+      state.storageMode === "imported"
+        ? "Changes saved in this tab. Export the complete bundle to keep them."
+        : standalone
+          ? "Markdown files saved to the selected folder."
+          : "Markdown files saved. Source control has the authoritative diff.",
       "online",
     );
     if (!state.dirtyBoard && !state.dirtyConfig) {
-      updateSaveState("saved", "Saved", `Last saved ${formatTime(savedAt)}`);
+      updateSaveState(
+        "saved",
+        state.storageMode === "imported" ? "Saved in this tab" : "Saved",
+        state.storageMode === "imported"
+          ? `Export required · ${formatTime(savedAt)}`
+          : `Last saved ${formatTime(savedAt)}`,
+      );
     }
-    if (pending.manual) showToast("Markdown changes saved.", "success");
+    if (pending.manual) {
+      showToast(
+        state.storageMode === "imported"
+          ? "Changes saved in this tab. Export the bundle before closing."
+          : "Markdown changes saved.",
+        "success",
+      );
+    }
+    if (state.exportPending && !state.dirtyBoard && !state.dirtyConfig && !state.saveQueued) {
+      state.exportPending = false;
+      vscode.postMessage({ type: "exportBundle" });
+      return;
+    }
     if (state.saveQueued || state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
   }
 

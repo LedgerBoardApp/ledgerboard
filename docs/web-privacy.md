@@ -73,6 +73,12 @@ requires a new user gesture to request permission when the browser no longer gra
 does not delete or modify files in the selected folder. Browser site-data removal and permission
 revocation are additional supported removal paths.
 
+The fallback import workflow stores a validated bundle only in JavaScript memory for the current
+tab. It does not put Markdown, people, analytics, or archive bytes into IndexedDB, localStorage,
+sessionStorage, a service-worker cache, or a network request. Export produces a local download;
+the browser does not update or watch the original folder, and the user must replace files
+deliberately.
+
 The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
 `index.html`, the web manifest, and the two product icons. It does not cache arbitrary
 requests. Service-worker updates wait for the user to finish saving and explicitly select

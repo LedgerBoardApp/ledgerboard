@@ -16,6 +16,10 @@ browser permission covers the selected directory and its subdirectories. Support
 remember only the directory handle; a later visit offers an explicit reconnect or forget action and
 never copies board content into browser storage.
 
+When direct directory access is unavailable, import the complete three-file bundle and edit it in
+browser memory. Export the validated ZIP before closing; replace the original files deliberately.
+That fallback is not live filesystem synchronization.
+
 The selected folder can be any workspace folder, but it must contain these exact filenames at its root:
 
 ```text

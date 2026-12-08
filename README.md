@@ -54,7 +54,9 @@ environment, open it in a current Chrome or Edge browser, and choose the folder 
 directly, includes all styles and scripts inside the HTML file, and makes no network requests.
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
-compatible option for browsers that do not provide it.
+compatible option for browsers that do not provide it. Browsers without that API can instead
+import all three Markdown files, edit the bundle in memory, and export a validated ZIP with the
+canonical filenames. Import/export is deliberately not live filesystem synchronization.
 
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the
@@ -66,6 +68,8 @@ GitHub Pages receives the normal request metadata needed to deliver the applicat
 local mode, LedgerBoard then makes no application network requests: board files, folder handles,
 people, tickets, and analytics remain on the selected device. See the
 [web privacy and trust boundary](docs/web-privacy.md) before granting folder access.
+The [browser support matrix](docs/browser-support.md) distinguishes direct folder access from
+fallback import/export and PWA installation support.
 
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and

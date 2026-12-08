@@ -1,0 +1,42 @@
+# Browser support
+
+LedgerBoard detects browser capabilities and secure context support. It does not select a
+workflow by user-agent or operating-system name.
+
+| Browser family | Direct folder read/write | Import/edit/export fallback | Install/offline shell |
+| --- | --- | --- | --- |
+| Current desktop Chrome and Edge with File System Access API | Supported | Also available when the capability is unavailable | Supported where the browser exposes PWA installation |
+| Firefox | Not available today | Supported in the complete three-file workflow | Installation behavior follows the browser/platform; offline shell support is not a promise of live folder access |
+| Safari and other WebKit browsers | Not available today | Supported in the complete three-file workflow | Installation/offline behavior varies by OS and browser policy |
+
+## Direct folder mode
+
+The direct workflow requires a secure context and `showDirectoryPicker`. Permission applies to the
+whole selected directory and its subdirectories. Use a dedicated board folder. Supported browsers
+may remember only the `FileSystemDirectoryHandle`; LedgerBoard requests reauthorization from a
+user gesture and never stores board text for reconnect.
+
+## Fallback import mode
+
+Without direct folder support, LedgerBoard accepts:
+
+- multiple `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md` files;
+- a directory selection when the browser supports `webkitdirectory`; or
+- the three files dropped onto the import target.
+
+The imported bundle exists only in tab memory. It is validated before load, malformed or duplicate
+bundles fail without partial state, and every change keeps the existing validation and stale-base
+rules inside that memory bundle. Reloading or closing the tab discards unexported in-memory edits.
+
+Export creates a deterministic ZIP containing the three canonical filenames. The user downloads
+and deliberately replaces the original files; LedgerBoard does not claim that export writes to,
+watches, or synchronizes the source folder.
+This fallback is not live filesystem synchronization.
+
+## Test matrix
+
+The standalone Playwright suite repeats the direct-folder, fallback, permission, PWA, and offline
+flows. Its Chromium project exercises File System Access API mocks/OPFS and real service-worker
+behavior. Firefox and WebKit runs exercise the capability-free fallback using the same import,
+validation, edit, and ZIP export path. Browser installation and operating-system integration can
+still differ by platform and are not substitutes for the documented board-folder permission rules.
