@@ -48,6 +48,7 @@ const browserGlobals = {
   fetch: "readonly",
   getComputedStyle: "readonly",
   localStorage: "readonly",
+  indexedDB: "readonly",
   navigator: "readonly",
   performance: "readonly",
   requestAnimationFrame: "readonly",

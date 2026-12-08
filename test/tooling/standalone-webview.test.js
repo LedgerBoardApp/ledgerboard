@@ -50,6 +50,11 @@ test('standalone storage never serializes board content for permission recovery'
     standalone,
     /\b(?:put|setItem|set)\s*\([^)]*(?:boardSource|configSource|historySource)/s,
   );
+  assert.match(standalone, /STORE\.put\(\{ handle \}, DIRECTORY_KEY\)/);
+  assert.match(standalone, /requestPermission\(\{ mode: "readwrite" \}\)/);
+  assert.match(standalone, /STORE\.delete\(DIRECTORY_KEY\)/);
+  assert.match(standalone, /type: "directoryState"/);
+  assert.match(standalone, /type: "disconnected"/);
 });
 
 test('web privacy note states the hosting, folder, connector, and analytics boundaries', () => {
@@ -60,7 +65,7 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /selected directory.*including files and subdirectories/s);
   assert.match(privacy, /dedicated folder for each board/);
   assert.match(privacy, /handle alone in\s+IndexedDB/);
-  assert.match(privacy, /not serialize board or history text\s+alongside it/);
+  assert.match(privacy, /contains the handle and no board or history text/);
   assert.match(privacy, /separate reviewed origin/);
   assert.match(privacy, /never receive a File System Access API handle/);
   assert.match(privacy, /Telemetry and product analytics remain disabled/);

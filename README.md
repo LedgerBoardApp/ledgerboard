@@ -56,6 +56,12 @@ directly, includes all styles and scripts inside the HTML file, and makes no net
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it.
 
+Use a dedicated folder for each board. The permission covers that directory and its
+subdirectories, not only the three expected filenames. Supported browsers may remember the
+directory handle and offer **Open previous board** on the next visit; permission is checked again
+and any request starts from that click. **Forget board folder** clears only LedgerBoard's saved
+handle and never deletes the Markdown files.
+
 GitHub Pages receives the normal request metadata needed to deliver the application shell. In
 local mode, LedgerBoard then makes no application network requests: board files, folder handles,
 people, tickets, and analytics remain on the selected device. See the

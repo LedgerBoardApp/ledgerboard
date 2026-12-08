@@ -1214,6 +1214,14 @@
         font-size: 11px;
       }
 
+      .directory-permission-note {
+        max-width: 560px;
+        margin: 10px 0 0;
+        color: var(--ink-soft);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
       .mobile-column-tabs {
         display: none;
       }
@@ -3086,6 +3094,9 @@
           <button class="secondary-button" id="connectButton" type="button">
             Switch board
           </button>
+          <button class="secondary-button" id="disconnectBoardButton" type="button" hidden>
+            Forget board folder
+          </button>
           <button class="primary-button" id="saveButton" type="button" disabled>
             Save now
           </button>
@@ -3157,6 +3168,9 @@
                 <button class="primary-button large-button" id="welcomeConnectButton" type="button">
                   Choose board folder
                 </button>
+                <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
+                  Open previous board
+                </button>
                 <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
                   Normalize formatting
                 </button>
@@ -3167,6 +3181,7 @@
               <p class="browser-note" id="browserNote">
                 Files stay in your workspace and remain readable without this extension.
               </p>
+              <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
             </div>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>
@@ -5889,7 +5904,11 @@
           config: "KANBAN-CONFIG.md",
           history: "KANBAN-HISTORY.md",
         };
+        const DIRECTORY_DATABASE = "ledgerboard-standalone";
+        const DIRECTORY_STORE = "directory";
+        const DIRECTORY_KEY = "selected-directory";
         let directoryHandle = null;
+        let rememberedHandle = null;
         let viewState = null;
 
         function dispatch(data) {
@@ -5898,6 +5917,105 @@
 
         function errorMessage(error) {
           return error instanceof Error ? error.message : String(error);
+        }
+
+        function canRememberDirectories() {
+          return Boolean(window.indexedDB);
+        }
+
+        function openDirectoryDatabase() {
+          if (!canRememberDirectories()) {
+            return Promise.reject(new Error("This browser cannot remember a board folder."));
+          }
+          return new Promise((resolve, reject) => {
+            const request = window.indexedDB.open(DIRECTORY_DATABASE, 1);
+            request.onupgradeneeded = () => {
+              if (!request.result.objectStoreNames.contains(DIRECTORY_STORE)) {
+                request.result.createObjectStore(DIRECTORY_STORE);
+              }
+            };
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => resolve(request.result);
+          });
+        }
+
+        async function readRememberedDirectory() {
+          const database = await openDirectoryDatabase();
+          return new Promise((resolve, reject) => {
+            const transaction = database.transaction(DIRECTORY_STORE, "readonly");
+            const request = transaction.objectStore(DIRECTORY_STORE).get(DIRECTORY_KEY);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              database.close();
+              resolve(request.result ?? null);
+            };
+          });
+        }
+
+        async function rememberDirectory(handle) {
+          const database = await openDirectoryDatabase();
+          await new Promise((resolve, reject) => {
+            const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+            const STORE = transaction.objectStore(DIRECTORY_STORE);
+            STORE.put({ handle }, DIRECTORY_KEY);
+            transaction.onerror = () => reject(transaction.error);
+            transaction.onabort = () => reject(transaction.error);
+            transaction.oncomplete = () => resolve();
+          });
+          database.close();
+          rememberedHandle = handle;
+        }
+
+        async function forgetDirectory() {
+          if (canRememberDirectories()) {
+            const database = await openDirectoryDatabase();
+            await new Promise((resolve, reject) => {
+              const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+              const STORE = transaction.objectStore(DIRECTORY_STORE);
+              STORE.delete(DIRECTORY_KEY);
+              transaction.onerror = () => reject(transaction.error);
+              transaction.onabort = () => reject(transaction.error);
+              transaction.oncomplete = () => resolve();
+            });
+            database.close();
+          }
+          directoryHandle = null;
+          rememberedHandle = null;
+        }
+
+        async function directoryPermission(handle) {
+          if (!handle || typeof handle.queryPermission !== "function") return "unknown";
+          try {
+            return await handle.queryPermission({ mode: "readwrite" });
+          } catch {
+            return "unknown";
+          }
+        }
+
+        async function reportDirectoryState({ refresh = false, message = "" } = {}) {
+          let canPersist = canRememberDirectories();
+          if (refresh && canPersist) {
+            try {
+              const saved = await readRememberedDirectory();
+              rememberedHandle = saved?.handle ?? null;
+            } catch {
+              canPersist = false;
+              rememberedHandle = null;
+              message ||= "This browser could not read a remembered folder handle.";
+            }
+          }
+          const permission = rememberedHandle
+            ? await directoryPermission(rememberedHandle)
+            : "unavailable";
+          dispatch({
+            type: "directoryState",
+            canChoose: typeof window.showDirectoryPicker === "function",
+            canPersist,
+            hasSavedBoard: Boolean(rememberedHandle),
+            folderName: rememberedHandle?.name || "",
+            permission,
+            message,
+          });
         }
 
         async function requiredFileHandle(directory, fileName) {
@@ -5959,6 +6077,52 @@
           }
           const selected = await window.showDirectoryPicker({ mode: "readwrite" });
           await load(selected);
+          await rememberLoadedDirectory();
+        }
+
+        async function rememberLoadedDirectory() {
+          if (!canRememberDirectories()) {
+            await reportDirectoryState({
+              message: "The folder is open, but this browser cannot remember it for another visit.",
+            });
+            return;
+          }
+          try {
+            await rememberDirectory(directoryHandle);
+            await reportDirectoryState();
+          } catch {
+            rememberedHandle = null;
+            await reportDirectoryState({
+              message: "The folder is open, but the browser could not remember it. It remains usable for this session.",
+            });
+          }
+        }
+
+        async function openRememberedBoard() {
+          if (!rememberedHandle) {
+            throw new Error("No previous board folder is available. Choose a folder again.");
+          }
+          let permission = await directoryPermission(rememberedHandle);
+          if (["prompt", "denied", "unknown"].includes(permission)
+              && typeof rememberedHandle.requestPermission === "function") {
+            permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
+          }
+          if (permission === "denied") {
+            throw new Error("Folder access is blocked. Choose the folder again to review browser permission.");
+          }
+          if (permission !== "granted" && permission !== "unknown") {
+            throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
+          }
+          await load(rememberedHandle);
+          await reportDirectoryState();
+        }
+
+        async function disconnectBoard() {
+          await forgetDirectory();
+          dispatch({ type: "disconnected" });
+          await reportDirectoryState({
+            message: "The remembered folder was disconnected. LedgerBoard did not delete its files.",
+          });
         }
 
         async function writeText(handle, content) {
@@ -6019,14 +6183,22 @@
             await writeText(current.handles.boardHandle, normalized.source);
           }
           await load();
+          await rememberLoadedDirectory();
         }
 
         async function handleMessage(message) {
           switch (message.type) {
             case "ready":
+              await reportDirectoryState({ refresh: true });
               return;
             case "selectBoard":
               await selectBoard();
+              return;
+            case "openSavedBoard":
+              await openRememberedBoard();
+              return;
+            case "disconnectBoard":
+              await disconnectBoard();
               return;
             case "reload":
               await load();
@@ -6158,7 +6330,7 @@
           const ids = [
             "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
             "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
-            "reloadButton", "repairButton", "connectButton", "saveButton", "boardView", "settingsView",
+            "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "saveButton", "boardView", "settingsView",
             "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
             "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
             "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
@@ -6173,7 +6345,8 @@
             "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
             "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
             "welcomeTitle", "welcomeCopy",
-            "welcomeConnectButton", "welcomeNormalizeButton", "welcomeRepairButton", "browserNote", "kanbanBoard", "settingsSaveButton",
+            "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
+            "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
             "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
             "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
             "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -6218,6 +6391,8 @@
         function bindEvents() {
           elements.connectButton.addEventListener("click", connectRepository);
           elements.welcomeConnectButton.addEventListener("click", connectRepository);
+          elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
+          elements.disconnectBoardButton.addEventListener("click", disconnectRepository);
           elements.welcomeNormalizeButton.addEventListener("click", () => vscode.postMessage({ type: "normalize" }));
           elements.repairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
           elements.welcomeRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -6374,7 +6549,23 @@
         }
 
         function connectRepository() {
+          if ((state.dirtyBoard || state.dirtyConfig)
+              && !window.confirm("Discard unsaved board and configuration changes?")) {
+            return;
+          }
           vscode.postMessage({ type: "selectBoard" });
+        }
+
+        function openSavedRepository() {
+          vscode.postMessage({ type: "openSavedBoard" });
+        }
+
+        function disconnectRepository() {
+          if ((state.dirtyBoard || state.dirtyConfig)
+              && !window.confirm("Disconnect after discarding unsaved board and configuration changes?")) {
+            return;
+          }
+          vscode.postMessage({ type: "disconnectBoard" });
         }
 
         function reloadRepository() {
@@ -6446,6 +6637,13 @@
           elements.addCardButton.disabled = false;
           elements.settingsSaveButton.disabled = true;
           elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
+          elements.openSavedBoardButton.hidden = true;
+          if (standalone) {
+            elements.disconnectBoardButton.hidden = false;
+            elements.directoryPermissionNote.textContent =
+              "The remembered permission covers this entire folder and its subdirectories.";
+            elements.directoryPermissionNote.hidden = false;
+          }
 
           applyConfig();
           renderAll();
@@ -6479,7 +6677,79 @@
             handleExternalChange(message.fileName);
           } else if (message.type === "openNewCard" && state.board) {
             openCardDialog(null, firstColumnId());
+          } else if (message.type === "directoryState") {
+            updateDirectoryState(message);
+          } else if (message.type === "disconnected") {
+            showDisconnectedBoard();
           }
+        }
+
+        function updateDirectoryState(message) {
+          if (!standalone) return;
+          const hasSavedBoard = Boolean(message.hasSavedBoard);
+          elements.welcomeConnectButton.hidden = !message.canChoose;
+          elements.welcomeConnectButton.disabled = !message.canChoose;
+          elements.welcomeConnectButton.textContent = hasSavedBoard
+            ? "Choose another board folder"
+            : "Choose board folder";
+          elements.openSavedBoardButton.hidden = Boolean(state.board) || !hasSavedBoard;
+          elements.openSavedBoardButton.textContent = message.permission === "granted"
+            ? "Open previous board"
+            : "Reauthorize previous board";
+          elements.disconnectBoardButton.hidden = !hasSavedBoard && !state.board;
+          let copy = message.message || "";
+          if (hasSavedBoard) {
+            const action = message.permission === "granted"
+              ? "is available without reselecting"
+              : "needs browser permission review";
+            copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
+          } else if (!message.canChoose) {
+            copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";
+          } else if (copy === "") {
+            copy = "Choose a dedicated folder. The permission covers that folder and its subdirectories.";
+          }
+          elements.directoryPermissionNote.textContent = copy;
+          elements.directoryPermissionNote.hidden = false;
+        }
+
+        function showDisconnectedBoard() {
+          if (!standalone) return;
+          clearAutosaveTimer();
+          state.rootName = "";
+          state.boardSource = "";
+          state.configSource = "";
+          state.historySource = "";
+          state.board = null;
+          state.config = model.createDefaultConfig();
+          state.historyEvents = [];
+          state.dirtyBoard = false;
+          state.dirtyConfig = false;
+          state.saveInFlight = false;
+          state.pendingSave = null;
+          state.duplicateSources = {};
+          elements.welcomePanel.hidden = false;
+          elements.welcomePanel.dataset.state = "ready";
+          elements.welcomeTitle.textContent = "Open a local Markdown board.";
+          elements.welcomeNormalizeButton.hidden = true;
+          elements.welcomeRepairButton.hidden = true;
+          elements.repairButton.hidden = true;
+          elements.kanbanBoard.replaceChildren();
+          elements.mobileColumnTabs.replaceChildren();
+          elements.reloadButton.disabled = true;
+          elements.addCardButton.disabled = true;
+          elements.saveButton.disabled = true;
+          elements.settingsSaveButton.disabled = true;
+          elements.connectButton.textContent = "Open board folder";
+          elements.connectionState.dataset.state = "offline";
+          elements.connectionLabel.textContent = "Folder not selected";
+          elements.lastLoadedLabel.textContent = "";
+          elements.openSavedBoardButton.hidden = true;
+          elements.disconnectBoardButton.hidden = true;
+          updateStats();
+          updateSaveState("idle", "Not connected", "Choose a local board folder");
+          setStatus("The remembered folder was disconnected. Local files were not deleted.", "offline");
+          setView("board");
+          showToast("Board folder disconnected. Local files were not deleted.", "success");
         }
 
         function showLoadError(message, canNormalize = false) {

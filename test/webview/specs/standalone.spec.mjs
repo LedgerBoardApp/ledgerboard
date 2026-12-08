@@ -38,6 +38,28 @@ async function installStandaloneFolder(page, initial, name = 'offline-board') {
   }, { bundle: initial, name });
 }
 
+async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
+  await page.addInitScript((initial) => {
+    window.showDirectoryPicker = async () => {
+      const root = await navigator.storage.getDirectory();
+      const directory = await root.getDirectoryHandle(initial.name, { create: true });
+      const sources = {
+        'BOARD.md': initial.bundle.boardSource,
+        'KANBAN-CONFIG.md': initial.bundle.configSource,
+        'KANBAN-HISTORY.md': initial.bundle.historySource,
+      };
+      for (const [fileName, source] of Object.entries(sources)) {
+        const handle = await directory.getFileHandle(fileName, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(source);
+        await writable.close();
+      }
+      window.__standaloneOpfsDirectory = directory;
+      return directory;
+    };
+  }, { bundle: initial, name });
+}
+
 test('opens, styles, edits, and saves a local Markdown bundle without companion assets', async ({ page }) => {
   const bundle = createBundle(model);
   const assetRequests = [];
@@ -130,6 +152,118 @@ test('renders injection-shaped board content as inert text', async ({ page }) =>
   await expect(page.locator('#kanbanBoard img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__boardExecuted)).toBeUndefined();
   expect(await page.evaluate(() => document.querySelectorAll('[onerror]').length)).toBe(0);
+});
+
+test('remembers only the selected directory handle and disconnects without deleting files', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneOpfs(page, bundle);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#disconnectBoardButton')).toBeVisible();
+
+  const stored = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('ledgerboard-standalone', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction('directory', 'readonly');
+      const read = transaction.objectStore('directory').get('selected-directory');
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => resolve({
+        keys: Object.keys(read.result ?? {}),
+        kind: read.result?.handle?.kind,
+      });
+    };
+  }));
+  expect(stored).toEqual({ keys: ['handle'], kind: 'directory' });
+
+  await page.reload();
+  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.locator('#openSavedBoardButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+
+  await page.locator('#disconnectBoardButton').click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+  const filesRemain = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('remembered-board');
+    const file = await directory.getFileHandle('BOARD.md');
+    return (await file.getFile()).text();
+  });
+  expect(filesRemain).toContain('Confirm research themes');
+  const savedHandle = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('ledgerboard-standalone', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction('directory', 'readonly');
+      const read = transaction.objectStore('directory').get('selected-directory');
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => resolve(read.result ?? null);
+    };
+  }));
+  expect(savedHandle).toBeNull();
+});
+
+test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
+  const bundle = createBundle(model);
+  bundle.boardSource = bundle.boardSource.replace(
+    '    - **Assignee:** maya-chen\n\n- [ ] AO-002',
+    '    - **Assignee:** maya-chen\n- [ ] AO-002',
+  );
+  await installStandaloneOpfs(page, bundle, 'repaired-remembered-board');
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#welcomeNormalizeButton')).toBeVisible();
+  await page.locator('#welcomeNormalizeButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+
+  await page.reload();
+  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('repaired-remembered-board');
+  await page.locator('#openSavedBoardButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+});
+
+test('presents revoked, prompt, and persistence-failure states explicitly', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model));
+  await page.goto('/?standalone=1');
+
+  for (const permission of ['prompt', 'denied']) {
+    await page.evaluate((nextPermission) => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          type: 'directoryState',
+          canChoose: true,
+          canPersist: true,
+          hasSavedBoard: true,
+          folderName: 'remembered-board',
+          permission: nextPermission,
+          message: 'Folder permission needs review.',
+        },
+      }));
+    }, permission);
+    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+    await expect(page.locator('#openSavedBoardButton')).toContainText('Reauthorize');
+    await expect(page.locator('#directoryPermissionNote')).toContainText('needs review');
+  }
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        type: 'directoryState',
+        canChoose: true,
+        canPersist: false,
+        hasSavedBoard: false,
+        folderName: '',
+        permission: 'granted',
+        message: 'This browser opened the folder but could not remember it.',
+      },
+    }));
+  });
+  await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
+  await expect(page.locator('#openSavedBoardButton')).toBeHidden();
 });
 
 test('offers installation and exposes a save-first update action in the Pages shell', async ({ page }) => {
