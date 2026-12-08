@@ -189,13 +189,16 @@ async function assertCanonicalRedirects() {
 
 async function checkDocument(page, expectedSha) {
   const state = await page.evaluate(() => {
-    const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '';
+    const csp = globalThis.document
+      .querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '';
     return {
-      canonical: document.querySelector('link[rel="canonical"]')?.href ?? '',
+      canonical: globalThis.document.querySelector('link[rel="canonical"]')?.href ?? '',
       csp,
-      externalResources: [...document.querySelectorAll('script[src], link[rel="stylesheet"][href]')]
+      externalResources: [...globalThis.document
+        .querySelectorAll('script[src], link[rel="stylesheet"][href]')]
         .map((element) => element.getAttribute('src') || element.getAttribute('href')),
-      manifest: document.querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
+      manifest: globalThis.document
+        .querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
@@ -204,13 +207,13 @@ async function checkDocument(page, expectedSha) {
   assert.match(state.csp, /worker-src 'self'/);
   assert.deepEqual(state.externalResources, []);
   assert.equal(state.manifest, './manifest.webmanifest');
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
+  await page.evaluate(() => globalThis.navigator.serviceWorker.ready);
+  await page.waitForFunction(() => globalThis.navigator.serviceWorker.controller !== null, null, {
     timeout: 20_000,
   });
   const cacheState = await page.evaluate(async () => {
-    const names = (await caches.keys()).sort();
-    const cache = await caches.open(names[0]);
+    const names = (await globalThis.caches.keys()).sort();
+    const cache = await globalThis.caches.open(names[0]);
     return {
       names,
       paths: (await cache.keys()).map((request) => new URL(request.url).pathname).sort(),
@@ -259,7 +262,11 @@ async function smokeFallbackContext(browser, url) {
     });
   });
   await context.addInitScript(() => {
-    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+    Object.defineProperty(
+      globalThis.window,
+      'showDirectoryPicker',
+      { configurable: true, value: undefined },
+    );
   });
   try {
     const page = await context.newPage();
@@ -275,7 +282,7 @@ async function smokeFallbackContext(browser, url) {
     await page.locator('#submitCardButton').click();
     await page.locator('#saveButton').click();
     await page.waitForFunction(() => {
-      const label = document.querySelector('#saveStateLabel');
+      const label = globalThis.document.querySelector('#saveStateLabel');
       return label?.textContent === 'Saved in this tab';
     });
     const downloadPromise = page.waitForEvent('download');
