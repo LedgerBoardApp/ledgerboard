@@ -40,6 +40,7 @@ const browserGlobals = {
   MessageEvent: "readonly",
   Node: "readonly",
   URL: "readonly",
+  caches: "readonly",
   clearInterval: "readonly",
   clearTimeout: "readonly",
   console: "readonly",
@@ -52,6 +53,7 @@ const browserGlobals = {
   requestAnimationFrame: "readonly",
   setInterval: "readonly",
   setTimeout: "readonly",
+  self: "readonly",
   structuredClone: "readonly",
   window: "readonly",
 };
@@ -135,6 +137,7 @@ export default [
     files: [
       "media/**/*.js",
       ".github/extensions/**/harness.js",
+      ".github/pages/**/*.js",
       "test/webview/harness/client.js",
     ],
     languageOptions: {

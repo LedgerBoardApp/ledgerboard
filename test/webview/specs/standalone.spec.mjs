@@ -131,3 +131,47 @@ test('renders injection-shaped board content as inert text', async ({ page }) =>
   expect(await page.evaluate(() => window.__boardExecuted)).toBeUndefined();
   expect(await page.evaluate(() => document.querySelectorAll('[onerror]').length)).toBe(0);
 });
+
+test('offers installation and exposes a save-first update action in the Pages shell', async ({ page }) => {
+  await page.goto('/pwa/');
+
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt');
+    event.prompt = async () => undefined;
+    event.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' });
+    window.dispatchEvent(event);
+  });
+  await expect(page.locator('#ledgerboardInstallButton')).toBeVisible();
+  await page.locator('#ledgerboardInstallButton').click();
+  await expect(page.locator('#ledgerboardInstallButton')).toBeHidden();
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('ledgerboard-pwa-update-available'));
+  });
+  await expect(page.locator('#ledgerboardUpdateNotice')).toBeVisible();
+  await expect(page.locator('#ledgerboardUpdateNotice')).toContainText('Save any pending changes');
+});
+
+test('opens the installed Pages app shell from cache while offline', async ({ page, context }) => {
+  await page.goto('/pwa/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(
+    () => page.evaluate(async () => {
+      const cacheNames = await caches.keys();
+      const cache = cacheNames.length ? await caches.open(cacheNames[0]) : null;
+      return cache ? (await cache.keys()).map((request) => new URL(request.url).pathname).sort() : [];
+    }),
+  ).toEqual([
+    '/pwa/',
+    '/pwa/icon-192.png',
+    '/pwa/icon-512.png',
+    '/pwa/index.html',
+    '/pwa/manifest.webmanifest',
+  ]);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
+  await context.setOffline(false);
+});

@@ -20,6 +20,10 @@ const repositoryRoot = join(harnessRoot, '..', '..', '..');
 const mediaRoot = join(repositoryRoot, 'media');
 const require = createRequire(import.meta.url);
 const model = require(join(repositoryRoot, 'src', 'webview', 'board-model.js'));
+const { createPagesArtifact } = require(join(repositoryRoot, 'scripts', 'pages-site.js'));
+const pagesArtifact = new Map(
+  createPagesArtifact().map((asset) => [asset.name, asset.content]),
+);
 
 const NONCE = 'ledgerboard-webview-harness';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
@@ -50,9 +54,32 @@ function send(res, status, contentType, body) {
   res.end(body);
 }
 
+function sendPagesArtifact(res, pathname) {
+  const requested = pathname === '/pwa/' || pathname === '/pwa/index.html'
+    ? 'index.html'
+    : pathname.replace(/^\/pwa\//, '');
+  const content = pagesArtifact.get(requested);
+  if (!content) {
+    send(res, 404, 'text/plain; charset=utf-8', 'Not found');
+    return;
+  }
+  const contentTypes = new Map([
+    ['index.html', 'text/html; charset=utf-8'],
+    ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+    ['sw.js', 'text/javascript; charset=utf-8'],
+    ['icon-192.png', 'image/png'],
+    ['icon-512.png', 'image/png'],
+  ]);
+  send(res, 200, contentTypes.get(requested) ?? 'application/octet-stream', content);
+}
+
 function handleRequest(req, res) {
   try {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname.startsWith('/pwa/')) {
+      sendPagesArtifact(res, url.pathname);
+      return;
+    }
     if (url.pathname === '/' || url.pathname === '/index.html') {
       const requested = url.searchParams.has('standalone')
         ? 'standalone'

@@ -111,6 +111,9 @@ test('ships every webview asset the panel loads', () => {
     name.startsWith('extension/media/') && name !== 'extension/media/index.html'
   ));
   assert.deepEqual(extraMedia, [], `The self-contained webview has unexpected companion files: ${extraMedia}`);
+  assert.ok(!names.has('extension/manifest.webmanifest'));
+  assert.ok(!names.has('extension/sw.js'));
+  assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
 });
 
 test('ships the marketplace metadata files', () => {

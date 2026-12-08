@@ -62,8 +62,10 @@ people, tickets, and analytics remain on the selected device. See the
 [web privacy and trust boundary](docs/web-privacy.md) before granting folder access.
 
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
-only a reviewed self-contained `media/index.html` artifact from an exact, validated `main` commit
-and provides the same path for rollback. The [product-origin runbook](docs/product-origin.md)
+the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and
+service worker from an exact, validated `main` commit and provides the same path for rollback.
+Supported browsers can install the hosted shell and reopen it offline; board files and directory
+permission never enter the application-shell cache. The [product-origin runbook](docs/product-origin.md)
 records the ownership, DNS, HTTPS, and release checks behind the public origin. This origin is
 not a hosted-launch announcement for folder permissions. The offline file and VS Code extension
 remain available independently, including before a hosted deployment.

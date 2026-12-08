@@ -9,6 +9,13 @@ const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_PATH = path.join('media', 'index.html');
 const CANONICAL_URL = 'https://ledgerboard.app/';
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
+const PAGES_ASSET_ROOT = path.join('.github', 'pages');
+const STATIC_ASSETS = [
+  'icon-192.png',
+  'icon-512.png',
+  'manifest.webmanifest',
+];
 
 function validatePagesHtml(html) {
   const findings = [];
@@ -24,6 +31,10 @@ function validatePagesHtml(html) {
   }
   if (!csp.includes('form-action') || !csp.includes('object-src')) {
     findings.push('Pages CSP must retain form-action and object-src restrictions.');
+  }
+  if (/\brel="manifest"/.test(html)
+      && (!csp.includes("manifest-src 'self'") || !csp.includes("worker-src 'self'"))) {
+    findings.push("Pages PWA CSP must allow manifest-src and worker-src only from 'self'.");
   }
   if (/<script\b[^>]*\bsrc=/i.test(html)) {
     findings.push('Pages artifact contains a remote script reference.');
@@ -43,18 +54,90 @@ function validatePagesHtml(html) {
   return findings;
 }
 
-function readPagesHtml(sourceRef) {
-  if (sourceRef === undefined) {
-    return fs.readFileSync(path.join(REPOSITORY_ROOT, SOURCE_PATH), 'utf8');
-  }
+function validateSourceRef(sourceRef) {
+  if (sourceRef === undefined) return;
   if (!FULL_COMMIT_PATTERN.test(sourceRef)) {
     throw new Error('sourceRef must be a full 40-character commit ID.');
   }
+}
+
+function readSourceFile(relativePath, sourceRef) {
+  validateSourceRef(sourceRef);
+  if (sourceRef === undefined) {
+    return fs.readFileSync(path.join(REPOSITORY_ROOT, relativePath));
+  }
   return childProcess.execFileSync(
     'git',
-    ['show', `${sourceRef}:${SOURCE_PATH.replaceAll(path.sep, '/')}`],
-    { cwd: REPOSITORY_ROOT, encoding: 'utf8' },
+    ['show', `${sourceRef}:${relativePath.replaceAll(path.sep, '/')}`],
+    { cwd: REPOSITORY_ROOT },
   );
+}
+
+function readPagesHtml(sourceRef) {
+  return readSourceFile(SOURCE_PATH, sourceRef).toString('utf8');
+}
+
+function readPagesAsset(fileName, sourceRef) {
+  return readSourceFile(path.join(PAGES_ASSET_ROOT, fileName), sourceRef);
+}
+
+function inlineStyle(source) {
+  return `    <style nonce="${INLINE_NONCE}">${source}</style>`;
+}
+
+function inlineScript(source) {
+  return `<script nonce="${INLINE_NONCE}">${source.replaceAll('</script', '<\\/script')}</script>`;
+}
+
+function buildPagesHtml(sourceRef) {
+  const baseHtml = readPagesHtml(sourceRef);
+  const pwaCss = readPagesAsset('pwa.css', sourceRef).toString('utf8');
+  const pwaScript = readPagesAsset('pwa.js', sourceRef).toString('utf8');
+  const tags = [
+    '    <link rel="manifest" href="./manifest.webmanifest">',
+    '    <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">',
+    '    <meta name="mobile-web-app-capable" content="yes">',
+    '    <meta name="apple-mobile-web-app-capable" content="yes">',
+  ].join('\n');
+  const html = baseHtml
+    .replace("img-src data:;", "img-src data:; manifest-src 'self'; worker-src 'self';")
+    .replace('    <meta http-equiv="Content-Security-Policy"', `${tags}\n    <meta http-equiv="Content-Security-Policy"`)
+    .replace('  </head>', `${inlineStyle(pwaCss)}\n  </head>`)
+    .replace('  </body>', `    ${inlineScript(pwaScript)}\n  </body>`);
+  const findings = validatePagesHtml(html);
+  if (findings.length > 0) {
+    throw new Error(`Pages document validation failed:\n- ${findings.join('\n- ')}`);
+  }
+  return html;
+}
+
+function createPagesArtifact(sourceRef) {
+  validateSourceRef(sourceRef);
+  const files = [
+    {
+      name: 'index.html',
+      content: Buffer.from(buildPagesHtml(sourceRef), 'utf8'),
+    },
+    ...STATIC_ASSETS.map((name) => ({
+      name,
+      content: readPagesAsset(name, sourceRef),
+    })),
+  ];
+  const version = sourceRef ?? childProcess.execFileSync(
+    'git',
+    ['rev-parse', 'HEAD'],
+    { cwd: REPOSITORY_ROOT, encoding: 'utf8' },
+  ).trim();
+  files.push({
+    name: 'sw.js',
+    content: Buffer.from(
+      readPagesAsset('sw.js', sourceRef)
+        .toString('utf8')
+        .replace('__LEDGERBOARD_CACHE_VERSION__', version),
+      'utf8',
+    ),
+  });
+  return files;
 }
 
 function buildPagesSite({
@@ -65,14 +148,12 @@ function buildPagesSite({
   if (fs.existsSync(output)) {
     throw new Error(`Pages output already exists: ${output}`);
   }
-  const html = readPagesHtml(sourceRef);
-  const findings = validatePagesHtml(html);
-  if (findings.length > 0) {
-    throw new Error(`Pages artifact validation failed:\n- ${findings.join('\n- ')}`);
-  }
+  const files = createPagesArtifact(sourceRef);
   fs.mkdirSync(output, { recursive: true });
-  fs.writeFileSync(path.join(output, 'index.html'), html, 'utf8');
-  return { files: ['index.html'], outputDirectory: output };
+  for (const file of files) {
+    fs.writeFileSync(path.join(output, file.name), file.content);
+  }
+  return { files: files.map((file) => file.name), outputDirectory: output };
 }
 
 function parseArguments(args) {
@@ -119,6 +200,8 @@ module.exports = {
   REPOSITORY_ROOT,
   SOURCE_PATH,
   buildPagesSite,
+  buildPagesHtml,
+  createPagesArtifact,
   parseArguments,
   readPagesHtml,
   validatePagesHtml,

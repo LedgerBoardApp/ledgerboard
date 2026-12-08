@@ -54,10 +54,33 @@ test('Pages artifact contains only the validated self-contained application', (t
 
   buildPagesSite({ outputDirectory });
 
-  assert.deepEqual(fs.readdirSync(outputDirectory), ['index.html']);
+  assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    'icon-192.png',
+    'icon-512.png',
+    'index.html',
+    'manifest.webmanifest',
+    'sw.js',
+  ]);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
-  assert.equal(html, fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8'));
+  const baseHtml = fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8');
+  assert.notEqual(html, baseHtml);
+  assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
+  assert.match(html, /serviceWorker\.register/);
   assert.deepEqual(validatePagesHtml(html), []);
+
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(outputDirectory, 'manifest.webmanifest'), 'utf8'),
+  );
+  assert.equal(manifest.name, 'LedgerBoard');
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
+  const serviceWorker = fs.readFileSync(path.join(outputDirectory, 'sw.js'), 'utf8');
+  assert.match(serviceWorker, /CACHE_NAME = 'ledgerboard-app-v1-[0-9a-f]{40}'/);
+  assert.match(serviceWorker, /APP_SHELL/);
+  assert.doesNotMatch(serviceWorker, /boardSource|BOARD\.md|KANBAN-HISTORY\.md/);
+  assert.match(serviceWorker, /request\.method !== ['"]GET['"]/);
+  assert.match(serviceWorker, /responseToCache/);
 });
 
 test('Pages build defaults to the exact current commit when no rollback is supplied', () => {

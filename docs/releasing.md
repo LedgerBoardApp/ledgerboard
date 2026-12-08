@@ -40,10 +40,11 @@ Dispatch without an input to deploy the current `main` commit, or supply a full 
 SHA to deploy or roll back to an earlier commit that remains reachable from `main`.
 
 Before uploading anything, the workflow requires `quality`, `dependency-security`,
-`secret-scan`, and `analyze` to succeed on the selected commit. It validates and uploads only
-the committed self-contained `media/index.html`, then deploys through the `github-pages`
-environment and smoke-tests the resulting HTTPS URL. Repeated deployments use GitHub's
-concurrency group `pages-production` so an older run cannot finish after a newer run.
+`secret-scan`, and `analyze` to succeed on the selected commit. It validates and uploads the
+committed self-contained `media/index.html` plus only the allowlisted manifest, product icons,
+and service worker from `.github/pages/`, then deploys through the `github-pages` environment
+and smoke-tests the resulting HTTPS URL. Repeated deployments use GitHub's concurrency group
+`pages-production` so an older run cannot finish after a newer run.
 
 Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases. The
 Pages workflow uses `$GITHUB_REPOSITORY` and has no dependency on the Marketplace credential.
