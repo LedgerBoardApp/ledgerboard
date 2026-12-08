@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Questions and workflow ideas
-    url: https://github.com/Ricky-G/ledgerboard/discussions
+    url: https://github.com/LedgerBoardApp/ledgerboard/discussions
     about: Use Discussions for general help and examples.
   - name: Security report
-    url: https://github.com/Ricky-G/ledgerboard/security/advisories/new
+    url: https://github.com/LedgerBoardApp/ledgerboard/security/advisories/new
     about: Report vulnerabilities privately.

@@ -6,8 +6,9 @@ Security fixes are applied to the latest Marketplace version.
 
 ## Reporting a vulnerability
 
-Do not open a public issue for a suspected vulnerability. Use GitHub's private security advisory
-flow for this repository and include:
+Do not open a public issue for a suspected vulnerability. Use this repository's
+[private security advisory flow](https://github.com/LedgerBoardApp/ledgerboard/security/advisories/new)
+and include:
 
 - affected version;
 - reproduction steps;

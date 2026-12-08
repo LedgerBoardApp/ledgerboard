@@ -1,8 +1,10 @@
 # Pull Request Quality and Security Gates
 
-Every pull request to `main` must pass the following required checks. The names are stable so they can be selected in the `main` branch rule.
+Every pull request to `main` runs the following validation checks. The names are stable; `CI /
+quality` is the aggregate status check selected in the `main` branch rule, while the other
+workflows provide independent dependency, secret, and code-scanning evidence.
 
-| Required check | Purpose | Blocking policy |
+| Validation check | Purpose | Blocking policy |
 | --- | --- | --- |
 | `CI / quality` | Aggregates every CI layer: static checks, unit and tooling tests with coverage thresholds, webview tests, Extension Host integration tests, performance budgets, and packaging | Any layer that does not succeed blocks the pull request. |
 | `Dependency review / dependency-review` | Newly introduced dependency advisories | High and critical advisories in runtime, development, or unknown scopes block the pull request unless they match an active, documented exception. |
@@ -75,13 +77,13 @@ The Gitleaks and CodeQL checks run in GitHub Actions because they inspect the pu
 The active `Main PR quality and security` repository ruleset protects `main`. Audit its current configuration with:
 
 ```powershell
-gh api repos/Ricky-G/ledgerboard/rulesets/19599753
+gh api repos/LedgerBoardApp/ledgerboard/rulesets/19599753
 ```
 
 Repository administrators must keep this ruleset active with:
 
 - required pull requests and the current branch requirement;
-- the five required checks listed above;
+- the required `CI / quality` aggregate check and CodeQL merge protection;
 - one independent approving review;
 - stale-review dismissal when new commits are pushed;
 - resolved review conversations;

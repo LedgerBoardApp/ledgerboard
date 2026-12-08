@@ -39,7 +39,7 @@ function createReportHarness(waitResult) {
   const created = [];
   const context = {
     serverUrl: 'https://github.com',
-    repo: { owner: 'Ricky-G', repo: 'ledgerboard' },
+    repo: { owner: 'LedgerBoardApp', repo: 'ledgerboard' },
     runId: 123,
     sha: 'main-sha',
   };
@@ -54,21 +54,21 @@ function createReportHarness(waitResult) {
                   name: 'quality',
                   status: 'completed',
                   conclusion: 'failure',
-                  details_url: 'https://github.com/Ricky-G/ledgerboard/actions/runs/1',
+                  details_url: 'https://github.com/LedgerBoardApp/ledgerboard/actions/runs/1',
                   started_at: '2026-07-30T22:00:00Z',
                 },
                 {
                   name: 'webview-tests',
                   status: 'completed',
                   conclusion: 'failure',
-                  details_url: 'https://github.com/Ricky-G/ledgerboard/actions/runs/2',
+                  details_url: 'https://github.com/LedgerBoardApp/ledgerboard/actions/runs/2',
                   started_at: '2026-07-30T21:59:00Z',
                 },
                 {
                   name: 'Wait for required merge gates',
                   status: 'completed',
                   conclusion: 'failure',
-                  details_url: 'https://github.com/Ricky-G/ledgerboard/actions/runs/3',
+                  details_url: 'https://github.com/LedgerBoardApp/ledgerboard/actions/runs/3',
                   started_at: '2026-07-30T22:01:00Z',
                 },
               ]
@@ -76,7 +76,7 @@ function createReportHarness(waitResult) {
                 name: 'quality',
                 status: 'completed',
                 conclusion: 'failure',
-                details_url: 'https://github.com/Ricky-G/ledgerboard/actions/runs/4',
+                details_url: 'https://github.com/LedgerBoardApp/ledgerboard/actions/runs/4',
                 started_at: '2026-07-30T21:58:00Z',
               }],
           },
@@ -91,7 +91,7 @@ function createReportHarness(waitResult) {
         get: async () => ({
           data: {
             number: 56,
-            html_url: 'https://github.com/Ricky-G/ledgerboard/pull/56',
+            html_url: 'https://github.com/LedgerBoardApp/ledgerboard/pull/56',
             merged_by: { login: 'maintainer' },
             head: { sha: 'pull-head-sha' },
           },

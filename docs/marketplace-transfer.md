@@ -1,14 +1,17 @@
 # Marketplace transfer continuity runbook
 
 Audit date: 2026-12-07
+Transfer completed: 2026-12-08
 
-This runbook covers the preparation work for moving the repository from
-`Ricky-G/ledgerboard` to `LedgerBoardApp/ledgerboard`. A GitHub repository transfer does
-not transfer or rename a Visual Studio Marketplace publisher. This document does not
-authorize a transfer, credential rotation, release, or Marketplace publication.
+This runbook records the preparation and validation for moving the repository from
+`Ricky-G/ledgerboard` to `LedgerBoardApp/ledgerboard`. The repository transfer is complete.
+A GitHub repository transfer does not transfer or rename a Visual Studio Marketplace
+publisher. This document does not authorize credential rotation, release, or Marketplace
+publication.
 
 No separate canonical website is established by this audit. Keep source package links
-unchanged until the separately authorized cutover.
+at the destination repository; the publisher and web-application origin remain separate
+product identities.
 
 ## Non-negotiable identity
 
@@ -56,8 +59,8 @@ The Marketplace public record was verified as a public listing with publisher
 were aligned. The release has `ledgerboard-0.10.0.vsix` and its `.sha256` asset. The
 latest pre-transfer Release run, including the reusable publish job, and the latest
 Marketplace credential-health run completed successfully.
-The verified runs are [Release 47710315228](https://github.com/Ricky-G/ledgerboard/actions/runs/47710315228)
-and [credential health 47709383897](https://github.com/Ricky-G/ledgerboard/actions/runs/47709383897).
+The verified runs are [Release 47710315228](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47710315228)
+and [credential health 47709383897](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47709383897).
 
 `vscode:prepublish` runs the production package script, which rebuilds the webview,
 privacy-scans, type-checks, lints, and bundles the extension. `npm run vsix` uses
@@ -112,12 +115,13 @@ The live `marketplace` environment has a custom deployment-branch policy contain
 only the branch `main`. It has no configured wait timer and no required reviewer rule.
 No repository-level secret named `VSCE_PAT` is present.
 
-Repository Actions settings currently allow all actions, do not enforce action SHA
-pinning at the repository-setting layer, use read-only default `GITHUB_TOKEN`
-permissions, and do not allow Actions to approve pull requests. Repository workflows
-still pin external actions to full commit SHAs, request explicit per-job permissions,
-and disallow `pull_request_target`; tooling tests protect those source-controlled
-constraints.
+The source repository Actions settings allowed all actions and did not enforce action
+SHA pinning at the repository-setting layer. They used read-only default
+`GITHUB_TOKEN` permissions and did not allow Actions to approve pull requests. After
+the transfer, organization policy reported selected actions and enforced SHA pinning.
+Repository workflows still pin external actions to full commit SHAs, request explicit
+per-job permissions, and disallow `pull_request_target`; tooling tests protect those
+source-controlled constraints.
 
 `RELEASE_PLEASE_TOKEN` is a repository Actions secret, not an environment secret. Its
 issuing principal and permissions are owner-only. The documented requirement is a
@@ -141,37 +145,35 @@ The active repository ruleset `Main PR quality and security` targets
 Allowed merge methods are merge, squash, and rebase. Release pull requests use the
 documented squash method.
 
-**Policy discrepancy requiring an owner decision:** `docs/pull-request-gates.md`
-describes five required checks, while the verified live repository ruleset contains
-only `CI / quality` as a required status check. The CodeQL rule separately blocks
-selected alerts. The release workflow independently waits for `quality`,
-`dependency-security`, `secret-scan`, and `analyze` on a push. Before the first
-destination release, either recreate the verified live baseline exactly and correct
-the documentation, or explicitly configure the additional intended checks at the
-destination. Do not silently assume the written policy and live ruleset are equivalent.
+**Policy clarification completed:** the destination repository ruleset contains only
+`CI / quality` as a required status check. It separately applies CodeQL merge
+protection, while dependency, secret, and push-release gates run as documented
+workflows. The release workflow waits independently for `quality`,
+`dependency-security`, `secret-scan`, and `analyze` on a push. Do not configure those
+workflow results as duplicate required-status contexts without a separately reviewed
+policy change.
 
 ### Repository and Marketplace links
 
-| Location | Pre-transfer value or role | Post-transfer action |
+| Location | Pre-transfer value or role | Current source state |
 | --- | --- | --- |
-| `package.json` `repository.url` | `https://github.com/Ricky-G/ledgerboard.git` | Change only in the authorized transfer change to `https://github.com/LedgerBoardApp/ledgerboard.git`. |
-| `package.json` `homepage` | `https://github.com/Ricky-G/ledgerboard#readme` | Change to the destination README unless an owner separately authorizes another canonical website. |
-| `package.json` `bugs.url` | `https://github.com/Ricky-G/ledgerboard/issues` | Change to `https://github.com/LedgerBoardApp/ledgerboard/issues`. |
-| `SUPPORT.md` | Old-owner Issues and Discussions links | Update to destination repository links. |
-| `.github/ISSUE_TEMPLATE/config.yml` | Old-owner Discussions and security-advisory links | Update to destination repository links. |
-| `docs/pull-request-gates.md` | Old-owner ruleset audit command | Update the owner and verify the destination ruleset ID. |
-| `.github/CODEOWNERS` | `@Ricky-G` | Replace only with the explicitly approved destination owner/team. |
+| `package.json` `repository.url` | `https://github.com/Ricky-G/ledgerboard.git` | `https://github.com/LedgerBoardApp/ledgerboard.git` |
+| `package.json` `homepage` | `https://github.com/Ricky-G/ledgerboard#readme` | `https://github.com/LedgerBoardApp/ledgerboard#readme` |
+| `package.json` `bugs.url` | `https://github.com/Ricky-G/ledgerboard/issues` | `https://github.com/LedgerBoardApp/ledgerboard/issues` |
+| `SUPPORT.md` | Old-owner Issues and Discussions links | Destination Issues and Discussions links |
+| `.github/ISSUE_TEMPLATE/config.yml` | Old-owner Discussions and security-advisory links | Destination Discussions and security-advisory links |
+| `docs/pull-request-gates.md` | Old-owner ruleset audit command | Destination ruleset audit command |
+| `.github/CODEOWNERS` | `@Ricky-G` | `@Ricky-G`; replace only if an approved destination team is established |
 | `CHANGELOG.md` | Generated historical old-owner URLs | Preserve released history; do not rewrite generated changelog entries for the move. |
-| Test fixtures | Old-owner contextual fixture values | Update only when an assertion should model the destination; fixture URLs do not control installation identity. |
+| Test fixtures | Old-owner contextual fixture values | Destination repository values; fixture URLs do not control installation identity. |
 | GitHub repository Website | Marketplace URL for `ricky-g.ledgerboard` | Preserve unless a separate owner-approved website change is authorized. |
 
 The public Marketplace record currently exposes repository, source, learn, and support
 links to `Ricky-G/ledgerboard`, consistent with the pre-transfer package. Updating the
 package metadata does not change the listing until an approved VSIX is later published.
 
-The destination repository URL is a planned target. It does not establish that the
-destination repository or links are live and launch-ready. Verify them separately
-before the cutover.
+The destination repository transfer and redirect were verified on 2026-12-08. That
+verification does not authorize a publisher or Pages launch.
 
 ## Owner-only checks
 
@@ -199,7 +201,14 @@ and record the result without adding account details or credentials to the repos
   environments, required workflow triggers, and the `main` deployment branch.
 - The destination owner/team and administrator bypass actor are known.
 
-## Post-transfer reconfiguration
+## Completed post-transfer reconfiguration
+
+The 2026-12-08 administrative gate preserved `RELEASE_PLEASE_TOKEN`, the `marketplace`
+environment's `main` branch restriction, `VSCE_PAT` and both date variables, the active
+main ruleset and its five rules, all 15 releases and tags, and the repository's release
+workflows. Destination CI and Marketplace Credential Health both succeeded. The original
+GitHub repository URL returned a permanent redirect to the destination, and local
+worktree remotes were updated.
 
 ### 1. Preserve identity and stop publication
 
@@ -244,11 +253,11 @@ organization Actions policy survive a transfer.
 
 ### 4. Update repository metadata only
 
-In the separately authorized transfer change, update the source-controlled repository
-links listed above and the destination CODEOWNERS mapping. Keep the publisher, name,
-installed ID, Marketplace URL, existing version flow, Release Please configuration,
-historical changelog, and release/tag history unchanged. Marketplace listing metadata
-changes take effect only with the next approved publication.
+The source-controlled repository links listed above now point to the destination.
+Keep the publisher, name, installed ID, Marketplace URL, existing version flow, Release
+Please configuration, historical changelog, and release/tag history unchanged. Keep
+the existing CODEOWNERS mapping unless an approved destination team is established.
+Marketplace listing metadata changes take effect only with the next approved publication.
 
 ### 5. Validate before the first destination release
 
@@ -282,6 +291,9 @@ Wait for credential health to succeed. It verifies Marketplace publisher access 
 the reviewed environment without printing `VSCE_PAT`. Then query the public Marketplace
 record to confirm the publisher, extension name, current version, and links. Public
 listing access is not proof of account ownership or recovery.
+The destination [CI run](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47965784996)
+and [credential-health run](https://github.com/LedgerBoardApp/ledgerboard/actions/runs/47965788596)
+completed successfully during transfer validation.
 
 ### 6. First authorized release
 

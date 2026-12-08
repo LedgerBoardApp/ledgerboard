@@ -178,7 +178,7 @@ negative registry and DNS lookups. These checks did not change hosting or DNS co
 | Cloudflare DNS-over-HTTPS: `www` CNAME | `Status: 3` (NXDOMAIN), Cloudflare SOA | Redirect-host routing not configured |
 | HTTPS HEAD for apex and `www` | curl exit 6, host could not resolve | TLS, redirect, and browser smoke checks blocked |
 | Certificate transparency via CertSpotter | No issuance records returned | No public certificate evidence is available for either host |
-| `GET /repos/Ricky-G/ledgerboard` and Pages endpoint | `has_pages: false`; Pages API HTTP 404 | The current user-owned repository has no enabled Pages configuration |
+| `GET /repos/LedgerBoardApp/ledgerboard` and Pages endpoint | `has_pages: false`; Pages API HTTP 404 | The organization-owned repository has no enabled Pages configuration |
 | Public `LedgerBoardApp` organization lookup | Organization exists, has one public `.github` repository, and reports `is_verified: false` | The organization exists, but it has no public organization-profile verification; this is separate from Pages domain verification |
 | Authenticated organization membership lookup | Active organization administrator membership | GitHub organization administration is available in the current authenticated context |
 
@@ -207,9 +207,8 @@ Complete these checks privately before attempting the Pages binding:
   recovery access, and retain the organization verification controls.
 - [ ] Start GitHub Pages domain verification and publish only the exact challenge TXT value GitHub
   supplies. Do not commit that value.
-- [ ] Coordinate the approved repository transfer so the Pages publishing repository belongs to
-  `LedgerBoardApp`; a verified organization domain is not interchangeable with a personal Pages
-  source.
+- [x] Transfer the Pages publishing repository to `LedgerBoardApp`; a verified organization
+  domain remains separate from repository Pages configuration.
 - [ ] Add the custom domain in the organization-owned repository before publishing its A, AAAA, and
   `www` CNAME records; then add the Let's Encrypt CAA policy and enable HTTPS after issuance.
 - [ ] Repeat DNS, certificate, redirect, and mixed-content checks from two independent networks and

@@ -1,8 +1,9 @@
 # Support
 
-Use [GitHub Issues](https://github.com/Ricky-G/ledgerboard/issues) for reproducible bugs and focused
-feature requests. Use [GitHub Discussions](https://github.com/Ricky-G/ledgerboard/discussions) for
-workflow ideas, examples, and general questions.
+Use [GitHub Issues](https://github.com/LedgerBoardApp/ledgerboard/issues) for reproducible bugs and
+focused feature requests. Use
+[GitHub Discussions](https://github.com/LedgerBoardApp/ledgerboard/discussions) for workflow ideas,
+examples, and general questions.
 
 Before posting:
 
