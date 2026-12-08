@@ -110,3 +110,24 @@ test('normalizes a repairable board in the selected standalone folder', async ({
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(saved['BOARD.md']).toContain('    - **Assignee:** maya-chen\n\n- [ ] AO-002');
 });
+
+test('renders injection-shaped board content as inert text', async ({ page }) => {
+  const bundle = createBundle(model);
+  const payload = "<img src=x onerror='window.__boardExecuted=true'>";
+  bundle.boardSource = bundle.boardSource.replace(
+    'Confirm research themes',
+    payload,
+  );
+  bundle.configSource = bundle.configSource.replace(
+    'Maya Chen',
+    payload,
+  );
+  await installStandaloneFolder(page, bundle);
+  await page.goto('/?standalone=1');
+
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText(payload);
+  await expect(page.locator('#kanbanBoard img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__boardExecuted)).toBeUndefined();
+  expect(await page.evaluate(() => document.querySelectorAll('[onerror]').length)).toBe(0);
+});

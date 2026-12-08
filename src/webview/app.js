@@ -320,7 +320,15 @@
     elements.welcomeTitle.textContent = standalone
       ? "Your local Markdown board."
       : "Your delivery board, directly on the repository.";
-    elements.welcomeCopy.innerHTML = "Open a LedgerBoard bundle to load <strong>BOARD.md</strong>, <strong>KANBAN-CONFIG.md</strong>, and <strong>KANBAN-HISTORY.md</strong>.";
+    elements.welcomeCopy.replaceChildren(
+      document.createTextNode("Open a LedgerBoard bundle to load "),
+      createBoldText("BOARD.md"),
+      document.createTextNode(", "),
+      createBoldText("KANBAN-CONFIG.md"),
+      document.createTextNode(", and "),
+      createBoldText("KANBAN-HISTORY.md"),
+      document.createTextNode("."),
+    );
     elements.welcomeConnectButton.textContent = "Choose board folder";
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
@@ -342,6 +350,12 @@
     updateSaveState("saved", "Up to date", `Loaded ${formatTime(new Date())}`);
     setStatus(`Reading board, configuration, and history from ${rootName}.`, "online");
     showToast("Markdown files loaded.", "success");
+  }
+
+  function createBoldText(value) {
+    const element = document.createElement("strong");
+    element.textContent = value;
+    return element;
   }
 
   function handleExtensionMessage(event) {

@@ -19,10 +19,49 @@ test('media contains one self-contained offline HTML application', () => {
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i);
   assert.match(html, /showDirectoryPicker/);
   assert.match(html, /getFileHandle/);
+  assert.match(
+    html,
+    /default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'/,
+  );
+  assert.match(html, /img-src data:; object-src 'none'/);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/);
+  assert.doesNotMatch(html, /\.innerHTML\s*=/);
+  assert.doesNotMatch(html, /<script\b[^>]*\bsrc=["']https?:\/\//i);
+  assert.doesNotMatch(
+    html,
+    /<link\b[^>]*\brel=["'](?:stylesheet|preload|modulepreload)["'][^>]*\bhref=["']https?:\/\//i,
+  );
+  assert.doesNotMatch(html, /<(?:img|iframe|source|audio|video)\b[^>]*\bsrc=["']https?:\/\//i);
   assert.equal(
     html,
     buildWebviewHtml().replace(/\r\n/g, '\n'),
     'media/index.html must match its maintainable sources.',
   );
+});
+
+test('standalone storage never serializes board content for permission recovery', () => {
+  const standalone = fs.readFileSync(
+    repositoryPath('src', 'webview', 'standalone.js'),
+    'utf8',
+  ).replace(/\r\n/g, '\n');
+
+  assert.doesNotMatch(standalone, /\b(?:localStorage|sessionStorage)\b/);
+  assert.doesNotMatch(
+    standalone,
+    /\b(?:put|setItem|set)\s*\([^)]*(?:boardSource|configSource|historySource)/s,
+  );
+});
+
+test('web privacy note states the hosting, folder, connector, and analytics boundaries', () => {
+  const privacy = fs.readFileSync(repositoryPath('docs', 'web-privacy.md'), 'utf8');
+
+  assert.match(privacy, /GitHub Pages.*ordinary HTTP\s+request metadata/s);
+  assert.match(privacy, /local mode makes no application network requests/);
+  assert.match(privacy, /selected directory.*including files and subdirectories/s);
+  assert.match(privacy, /dedicated folder for each board/);
+  assert.match(privacy, /handle alone in\s+IndexedDB/);
+  assert.match(privacy, /not serialize board or history text\s+alongside it/);
+  assert.match(privacy, /separate reviewed origin/);
+  assert.match(privacy, /never receive a File System Access API handle/);
+  assert.match(privacy, /Telemetry and product analytics remain disabled/);
 });

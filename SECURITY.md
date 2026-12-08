@@ -25,5 +25,7 @@ credentials. It reads and writes the three selected Markdown bundle files. The w
 Content Security Policy and untrusted messages are validated again in the extension host.
 
 The canonical public origin and its registrar, DNS, and GitHub Pages controls are documented in
-[the product-origin runbook](docs/product-origin.md). Registrar and DNS credentials, recovery
+[the product-origin runbook](docs/product-origin.md). The web application's local-file, network,
+storage, connector, and release boundaries are documented in
+[the web privacy and trust boundary](docs/web-privacy.md). Registrar and DNS credentials, recovery
 material, and private account evidence remain outside this repository.

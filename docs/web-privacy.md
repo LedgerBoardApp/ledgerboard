@@ -1,0 +1,112 @@
+# LedgerBoard web privacy and trust boundary
+
+## Local mode
+
+The LedgerBoard web application has two distinct pieces of data flow:
+
+1. GitHub Pages delivers the static application shell over HTTPS. GitHub receives ordinary HTTP
+   request metadata for that delivery, such as the source IP address, requested URL, user agent,
+   and timing information. The hosting response is outside LedgerBoard's application controls.
+2. After the application shell loads, local mode makes no application network requests. It does
+   not upload `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md`, folder names, ticket content,
+   people, analytics, or permission state. It does not collect telemetry or use product analytics.
+
+The production document keeps `connect-src 'none'`. Scripts, styles, and the icon are bundled in
+the one HTML document or use data URLs. A connector, sync service, hosted API, or analytics
+service is therefore not a small exception to local mode: it requires a separate reviewed mode,
+origin, policy, credential boundary, and user decision.
+
+## Selected-folder permission
+
+The File System Access API asks the user to select and approve a directory. That grant covers
+the selected directory, including files and subdirectories the user has permission to inspect
+through it. It is not limited to the three LedgerBoard filenames merely because LedgerBoard
+currently reads and writes only those files.
+
+Use a dedicated folder for each board. Do not select a home directory, a broad documents folder,
+or a repository root that contains unrelated private material. LedgerBoard validates all three
+required files and their cross-file state before loading or saving, then rechecks the base source
+before each write. Validation is not a security sandbox; the browser permission is the sandbox.
+
+Remembering a directory handle is only a convenience. A persisted handle is not a durable
+permission grant and must be rechecked before use. Browser revocation, expiration, a moved or
+deleted folder, private browsing, browser data deletion, and unsupported APIs can require the user
+to select the folder again. Permission requests must start from a user gesture, and failures must
+produce an explicit reselect, retry, or disconnect state.
+
+Disconnecting a remembered folder removes only LedgerBoard's stored handle and permission
+reference. It never deletes, moves, or clears the user's Markdown files. A later cloud/storage
+adapter can delete its own cached metadata only through the same explicit disconnect action and
+must not imply that deleting a browser reference deletes the provider's copy.
+
+## Content rendering
+
+Board titles, ticket text, descriptions, labels, people, history, configuration values, and
+validation messages are untrusted strings. Runtime rendering uses text nodes and element
+properties rather than HTML parsing. URLs, attributes, and markup supplied by board files are
+data, not instructions.
+
+The Pages shell and the VS Code webview retain the strict Content Security Policy. In particular:
+
+- `default-src 'none'` denies unreviewed resource classes;
+- `connect-src 'none'` blocks fetch, XHR, WebSocket, and EventSource calls;
+- `script-src` permits only the reviewed nonce-bearing inline script;
+- `style-src` permits only the reviewed nonce-bearing inline style;
+- `object-src 'none'` and `form-action 'none'` block plugin and form exfiltration paths;
+- `img-src data:` permits bundled data images but not remote images.
+
+Tests reject remote application assets, network clients, HTML-string assignment, and
+injection-shaped board content that executes.
+
+## Application shell and browser storage
+
+The Pages app shell, service worker, manifest, icons, and future cached update metadata are a
+separate storage boundary from board contents. Application-shell caching can preserve the
+LedgerBoard UI for offline relaunch, but it must never cache directory contents, file reads,
+Markdown sources, parsed boards, analytics exports, people, or ticket text.
+
+If a browser can serialize `FileSystemDirectoryHandle`, the app may store that handle alone in
+IndexedDB for reconnection. It must not serialize board or history text alongside it. Browser
+site-data removal, explicit disconnect, and revoking permissions are the supported removal paths.
+
+Service-worker updates must use a versioned shell cache and activate without replacing or
+deleting board files. Pending in-memory edits remain under the same save and stale-base checks as
+the non-installed app.
+
+## Connectors and future hosted services
+
+Remote connectors, cloud synchronization, and hosted APIs are outside the local trust boundary.
+They must:
+
+- use an explicit opt-in mode and visibly separate permission screen;
+- use a separate reviewed origin, ideally under an API/sync subdomain rather than the local app
+  origin;
+- never receive a File System Access API handle, browser permission grant, or selected-folder
+  credential from the local app origin;
+- apply least-privilege provider scopes, per-connector revocation, and clear upload/download
+  disclosures;
+- preserve local-mode operation after disconnection; and
+- receive their own threat model, CSP, credential handling, retention policy, and incident
+  response before publication.
+
+A compromised connector must not silently inherit the local app's origin privileges. Credentials
+belong in the connector's own controlled flow and must not be copied into repository files,
+service-worker caches, Markdown files, or analytics exports.
+
+## Release and supply-chain boundary
+
+Pages deployment is manual, exact-commit, and protected. The workflow requires the same
+`quality`, dependency, secret, and CodeQL evidence used for release decisions, stages the reviewed
+self-contained shell, deploys through the `github-pages` environment, and smoke-tests the result.
+Rollback selects a previous validated `main` ancestor through the same path.
+
+The Pages pipeline is independent of VS Code Marketplace publication. It has no access to
+`VSCE_PAT`, does not create a Marketplace publisher identity, and does not change the installed
+extension ID `ricky-g.ledgerboard`.
+
+## Future analytics
+
+Telemetry and product analytics remain disabled. Any future opt-in analytics proposal needs a
+separate product decision covering fields, purpose, retention, deletion, consent, regional
+requirements, a destination, a visible control, and a test that proves local mode never sends the
+data by default.
