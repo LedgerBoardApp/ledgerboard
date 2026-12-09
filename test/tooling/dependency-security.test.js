@@ -17,6 +17,10 @@ const dependencyReviewWorkflow = fs.readFileSync(
   path.join(REPOSITORY_ROOT, '.github', 'workflows', 'dependency-review.yml'),
   'utf8',
 );
+const lockfile = JSON.parse(fs.readFileSync(
+  path.join(REPOSITORY_ROOT, 'package-lock.json'),
+  'utf8',
+));
 
 function auditReport(vulnerabilities) {
   return { vulnerabilities };
@@ -93,4 +97,30 @@ test('dependency review allowlists only the documented advisory IDs', () => {
 
   assert.match(dependencyReviewWorkflow, /fail-on-scopes: runtime,development,unknown/);
   assert.deepEqual(configuredAdvisories, documentedAdvisories);
+});
+
+test('every resolved minimatch copy includes the published security fixes', () => {
+  const minimumPatchedVersion = [11, 0, 8];
+  const versions = Object.entries(lockfile.packages)
+    .filter(([location]) => /(^|\/)node_modules\/minimatch$/.test(location))
+    .map(([location, metadata]) => ({
+      location,
+      version: metadata.version,
+      parts: metadata.version.split('.').map(Number),
+    }));
+  const vulnerable = versions.filter(({ parts }) => {
+    for (let index = 0; index < minimumPatchedVersion.length; index += 1) {
+      if (parts[index] !== minimumPatchedVersion[index]) {
+        return parts[index] < minimumPatchedVersion[index];
+      }
+    }
+    return false;
+  });
+
+  assert.ok(versions.length > 0, 'the lockfile must contain the minimatch dependency graph');
+  assert.deepEqual(
+    vulnerable.map(({ location, version }) => ({ location, version })),
+    [],
+    'all minimatch copies must be at least 11.0.8',
+  );
 });

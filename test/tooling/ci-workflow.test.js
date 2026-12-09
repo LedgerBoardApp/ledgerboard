@@ -13,6 +13,11 @@ function readWorkflow(name) {
 
 const workflowNames = fs.readdirSync(WORKFLOW_DIRECTORY).filter((name) => name.endsWith('.yml'));
 const ciWorkflow = readWorkflow('ci.yml');
+const codeqlWorkflow = readWorkflow('codeql.yml');
+const dependabotConfig = fs.readFileSync(
+  path.join(REPOSITORY_ROOT, '.github', 'dependabot.yml'),
+  'utf8',
+).replace(/\r\n/g, '\n');
 const secretScanWorkflow = readWorkflow('secret-scan.yml');
 
 test('every workflow action is pinned to an immutable commit SHA', () => {
@@ -42,6 +47,19 @@ test('every workflow action is pinned to an immutable commit SHA', () => {
 test('every workflow declares least-privilege permissions', () => {
   const missing = workflowNames.filter((name) => !/^permissions:/m.test(readWorkflow(name)));
   assert.deepEqual(missing, [], `Workflows without an explicit permissions block: ${missing}`);
+});
+
+test('Dependabot keeps the paired CodeQL actions on one version', () => {
+  const refs = [...codeqlWorkflow.matchAll(
+    /uses: github\/codeql-action\/(?:init|analyze)@([0-9a-f]{40})/g,
+  )].map((match) => match[1]);
+
+  assert.equal(refs.length, 2, 'the CodeQL workflow must initialize and analyze with the same action');
+  assert.equal(new Set(refs).size, 1, 'CodeQL init and analyze must use the same commit');
+  assert.match(
+    dependabotConfig,
+    /codeql-actions:\n\s+patterns:\n\s+- ["']github\/codeql-action\/init["']\n\s+- ["']github\/codeql-action\/analyze["']/,
+  );
 });
 
 test('no workflow uses the pull_request_target trigger', () => {
