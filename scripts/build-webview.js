@@ -33,6 +33,7 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
+    ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],

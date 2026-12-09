@@ -94,6 +94,11 @@ test('production smoke uses isolated synthetic browser contexts without content 
   assert.match(source, /syntheticBundle/);
   assert.match(source, /webview.*harness.*bundle\.mjs/s);
   assert.match(source, /await context\.close\(\)/);
+  assert.match(
+    source,
+    /saveButton.*saveReviewDialog.*replaceReviewedButton/s,
+    'The fallback smoke must complete the reviewed-save flow before checking Saved.',
+  );
   assert.doesNotMatch(source, /screenshot|tracing|recordVideo|page\.content\(/);
   assert.doesNotMatch(source, /console\.(?:log|error)\([^)]*(?:body|archive|bundle)/);
 });

@@ -84,6 +84,13 @@ the user connects and is removed from the local-only public Pages build. See the
 [OneDrive storage proof of concept](docs/onedrive-storage.md) for authentication, hosting, privacy,
 revision, Files On-Demand, and disconnect details.
 
+The parallel Google Drive proof of concept uses the hidden app-data folder and the non-sensitive
+`drive.appdata` scope. A separately reviewed token broker owns Google OAuth secrets and refresh
+tokens; this static app keeps only a short-lived current-tab access token. See the
+[Google Drive storage proof of concept](docs/google-drive-storage.md) for the broker boundary,
+revision/review behavior, privacy, and disconnect details. The public Pages build strips this mode
+along with its network code.
+
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and
 service worker from an exact, validated `main` commit and provides the same path for rollback.

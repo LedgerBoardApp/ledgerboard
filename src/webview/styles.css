@@ -2328,22 +2328,26 @@ dialog::backdrop {
   width: min(460px, calc(100vw - 28px));
 }
 
-#oneDriveConnectDialog {
+#oneDriveConnectDialog,
+#googleDriveConnectDialog {
   width: min(620px, calc(100vw - 28px));
 }
 
-#oneDriveConnectDialog > p {
+#oneDriveConnectDialog > p,
+#googleDriveConnectDialog > p {
   margin: 0;
   padding: 4px 24px 12px;
   color: var(--ink-soft);
 }
 
-#oneDriveConnectDialog .dialog-header {
+#oneDriveConnectDialog .dialog-header,
+#googleDriveConnectDialog .dialog-header {
   display: block;
   padding-bottom: 8px;
 }
 
-#oneDriveConnectDialog .field-grid {
+#oneDriveConnectDialog .field-grid,
+#googleDriveConnectDialog .field-grid {
   padding: 0 24px;
 }
 
@@ -2367,7 +2371,8 @@ dialog::backdrop {
   padding-left: 20px;
 }
 
-#oneDriveConnectDialog .onedrive-create-option {
+#oneDriveConnectDialog .onedrive-create-option,
+#googleDriveConnectDialog .google-drive-create-option {
   margin: 16px 24px 0;
   align-items: flex-start;
 }

@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f4f5f2">
     <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
     <link rel="canonical" href="https://ledgerboard.app/">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <!-- LEDGERBOARD_STYLES -->
@@ -138,6 +138,9 @@
                 </button>
                 <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
                   Connect OneDrive
+                </button>
+                <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
+                  Connect Google Drive
                 </button>
                 <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
                   Normalize formatting
@@ -732,6 +735,36 @@
       </form>
     </dialog>
 
+    <dialog class="confirmation-dialog" id="googleDriveConnectDialog" aria-labelledby="googleDriveConnectTitle" aria-describedby="googleDriveConnectCopy">
+      <div class="dialog-header">
+        <p class="eyebrow">Opt-in cloud connector</p>
+        <h2 id="googleDriveConnectTitle">Connect Google Drive app data</h2>
+      </div>
+      <p id="googleDriveConnectCopy">
+        LedgerBoard requests only the non-sensitive <code>drive.appdata</code> scope. Google
+        OAuth client credentials and any refresh token stay with the reviewed LedgerBoard token
+        broker; this browser receives only a short-lived access token. No secret or account
+        identifier is written to the board.
+      </p>
+      <form method="dialog" id="googleDriveConnectForm">
+        <div class="field-grid">
+          <label class="field">
+            <span>Reviewed token broker</span>
+            <input id="googleDriveBrokerUrl" type="url" autocomplete="off" spellcheck="false"
+              value="https://api.ledgerboard.app/google-drive" required>
+          </label>
+        </div>
+        <label class="analytics-toggle google-drive-create-option">
+          <input id="googleDriveCreateBundle" type="checkbox" checked>
+          <span>Create the three-file bundle when the app-data folder is empty</span>
+        </label>
+        <div class="dialog-actions">
+          <button class="secondary-button" id="cancelGoogleDriveButton" type="button">Cancel</button>
+          <button class="primary-button" id="submitGoogleDriveButton" type="submit">Review consent &amp; connect</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="confirmation-dialog" id="deleteConfirmationDialog" aria-labelledby="deleteConfirmationTitle" aria-describedby="deleteConfirmationMessage">
       <div class="confirmation-body">
         <p class="eyebrow">Deletion</p>
@@ -818,6 +851,7 @@
     <!-- LEDGERBOARD_STORAGE -->
     <!-- LEDGERBOARD_MODEL -->
     <!-- LEDGERBOARD_ONEDRIVE -->
+    <!-- LEDGERBOARD_GOOGLE_DRIVE -->
     <!-- LEDGERBOARD_STANDALONE -->
     <!-- LEDGERBOARD_MENU_POSITION -->
     <!-- LEDGERBOARD_APP -->

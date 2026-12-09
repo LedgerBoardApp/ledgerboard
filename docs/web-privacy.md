@@ -15,10 +15,10 @@ The LedgerBoard web application has two distinct pieces of data flow:
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
 The production Pages document keeps `connect-src 'none'`. The Pages build strips the optional
-OneDrive module and restores that local-only policy. The separate `media/index.html`
-proof-of-concept artifact can allow only the reviewed Microsoft identity and Microsoft Graph origins,
-plus the upload origins supplied by Graph, when a reviewed non-Pages origin serves it; it makes no
-request until the explicit connector action.
+OneDrive and Google Drive modules and restores that local-only policy. The separate
+`media/index.html` proof-of-concept artifact can allow only the reviewed Microsoft identity/Graph
+origins, the Google APIs origin, and the reviewed LedgerBoard token broker when a reviewed
+non-Pages origin serves it; it makes no request until the explicit connector action.
 Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
 A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
 it requires a separately reviewed mode, origin, scope, credential boundary, disclosure, and user
@@ -115,6 +115,10 @@ The separate-origin OneDrive proof of concept is documented in
 [OneDrive storage](onedrive-storage.md). Its explicit connector mode uses only the app-folder
 scope and keeps the access token in current-tab memory. The public Pages build removes that mode
 and its provider code entirely.
+The Google Drive proof of concept is documented in
+[Google Drive storage](google-drive-storage.md). Its `drive.appdata` access uses an injected
+reviewed token broker; Google client secrets and refresh tokens remain outside this static app.
+The public Pages build removes that mode and its provider code entirely.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

@@ -100,6 +100,10 @@ function buildPagesHtml(sourceRef) {
       '',
     )
     .replace(
+      /\s*<script nonce="[^"]+" data-ledgerboard-module="google-drive-storage">[\s\S]*?<\/script>/,
+      '',
+    )
+    .replace(
       /connect-src [^;"]*;/,
       "connect-src 'none';",
     );

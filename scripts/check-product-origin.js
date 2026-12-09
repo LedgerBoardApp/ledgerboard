@@ -18,6 +18,9 @@ const EXPECTED_POLICY = {
     host: 'www.ledgerboard.app',
     target: 'https://ledgerboard.app',
   },
+  approvedServiceOrigins: [
+    'https://api.ledgerboard.app',
+  ],
   github: {
     organization: 'LedgerBoardApp',
     pagesHost: 'ledgerboardapp.github.io',
@@ -131,10 +134,24 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function approvedProductOrigins() {
+  return [
+    EXPECTED_POLICY.canonical.origin,
+    ...EXPECTED_POLICY.approvedServiceOrigins,
+  ].map((origin) => {
+    const parsed = new URL(origin);
+    return { host: parsed.hostname.toLowerCase(), origin: parsed.origin };
+  });
+}
+
 function checkRuntimeOrigin(relativePath, content) {
   if (!isRuntimeFile(relativePath)) return [];
 
   const problems = [];
+  const approvedOrigins = approvedProductOrigins();
+  const originByHost = new Map(
+    approvedOrigins.map(({ host, origin }) => [host, origin]),
+  );
   const excludedHosts = EXPECTED_POLICY.excludedProductOrigins
     .map((origin) => new URL(origin).hostname);
   for (const host of excludedHosts) {
@@ -151,7 +168,7 @@ function checkRuntimeOrigin(relativePath, content) {
     /(?:[a-z0-9-]+\.)*ledgerboard\.app(?:\.[a-z0-9-]+)*/gi,
   );
   for (const match of productHostReferences) {
-    if (match[0].toLowerCase() !== EXPECTED_POLICY.canonical.host) {
+    if (!originByHost.has(match[0].toLowerCase())) {
       problems.push(
         `${relativePath}: product runtime URLs must use ${EXPECTED_POLICY.canonical.origin}.`,
       );
@@ -178,14 +195,15 @@ function checkRuntimeOrigin(relativePath, content) {
       || isHostOrSubdomain(host, EXPECTED_POLICY.canonical.host);
     if (!referencesProductDomain && !parsed.username && !parsed.password) continue;
 
+    const approvedOrigin = originByHost.get(host);
     if (!reference.toLowerCase().startsWith('https://')
-        || host !== EXPECTED_POLICY.canonical.host
-        || parsed.origin !== EXPECTED_POLICY.canonical.origin
+        || !approvedOrigin
+        || parsed.origin !== approvedOrigin
         || parsed.username
         || parsed.password
         || parsed.port) {
       problems.push(
-        `${relativePath}: product runtime URLs must use ${EXPECTED_POLICY.canonical.origin}.`,
+        `${relativePath}: product runtime URLs must use ${approvedOrigin ?? EXPECTED_POLICY.canonical.origin}.`,
       );
     }
   }

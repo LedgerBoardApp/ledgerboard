@@ -258,6 +258,117 @@ async function installOneDriveProvider(page, initial) {
   }, { initial });
 }
 
+async function installGoogleDriveProvider(page, initial) {
+  await page.addInitScript(({ initial }) => {
+    const provider = structuredClone(initial);
+    provider.revision = {
+      files: {
+        'BOARD.md': '1:board',
+        'KANBAN-CONFIG.md': '1:config',
+        'KANBAN-HISTORY.md': '1:history',
+      },
+      aggregate: '1:board|1:config|1:history',
+    };
+    window.__googleDriveSources = provider;
+    window.__googleDriveConfig = null;
+    window.__ledgerboardGoogleDriveAdapterFactory = () => {
+      const storage = window.LedgerBoardStorage;
+      const model = window.LedgerBoardModel;
+      const descriptor = storage.createDescriptor('google-drive-appdata', {
+        directoryPersistence: false,
+        externalChangeDetection: false,
+        revisions: true,
+        offlineQueueing: false,
+        deletion: false,
+        multiFileTransactions: false,
+        conditionalWrite: false,
+      });
+      let review = null;
+      return {
+        descriptor,
+        async connect(config) {
+          window.__googleDriveConfig = { brokerUrl: config.brokerUrl };
+          return true;
+        },
+        async create() { return { created: [], preserved: storage.BUNDLE_FILES }; },
+        async discover() { return [{ id: 'appDataFolder', name: 'Google Drive app data' }]; },
+        async open() { return structuredClone(provider); },
+        async read() { return structuredClone(provider); },
+        validate(bundle) { return model.validateBundleSources(
+          bundle.boardSource, bundle.configSource, bundle.historySource,
+        ); },
+        async stageSave(request) {
+          const plan = model.planBundleSave({
+            ...request,
+            recovery: null,
+            current: request.base,
+            at: '2026-04-03T12:00:00.000Z',
+          });
+          review = {
+            operationId: 'google-drive-test',
+            base: request.base,
+            current: structuredClone(provider),
+            next: plan.bundle,
+            events: plan.events,
+            changedFiles: plan.changedFiles,
+            eventTimestamp: '2026-04-03T12:00:00.000Z',
+          };
+          window.__googleDriveReviewActive = true;
+          return review;
+        },
+        async saveReviewed(operationId) {
+          const result = await storage.commitReviewedBundle({
+            adapterId: descriptor.adapterId,
+            capabilities: descriptor.capabilities,
+            operationId,
+            eventTimestamp: review.eventTimestamp,
+            base: review.base,
+            reviewed: review.current,
+            next: review.next,
+            events: review.events,
+            changedFiles: review.changedFiles,
+            validate: (bundle) => model.validateBundleSources(
+              bundle.boardSource, bundle.configSource, bundle.historySource,
+            ),
+            read: async () => structuredClone(provider),
+            writeFile: async (fileName, source) => {
+              if (fileName === 'BOARD.md') provider.boardSource = source;
+              if (fileName === 'KANBAN-CONFIG.md') provider.configSource = source;
+              if (fileName === 'KANBAN-HISTORY.md') provider.historySource = source;
+              const version = Number(provider.revision.files[fileName].split(':')[0]) + 1;
+              provider.revision.files[fileName] = `${version}:next`;
+              provider.revision.aggregate = storage.BUNDLE_FILES
+                .map((name) => provider.revision.files[name]).join('|');
+            },
+          });
+          const events = review.events;
+          review = null;
+          window.__googleDriveReviewActive = false;
+          return { ...result.snapshot, events, storage: descriptor };
+        },
+        discardStagedSave() {
+          review = null;
+          window.__googleDriveReviewActive = false;
+        },
+        async reload() { return structuredClone(provider); },
+        async disconnect() {
+          window.__googleDriveDisconnected = true;
+          if (window.__googleDriveDisconnectFailure) {
+            throw new Error('Broker revocation could not be confirmed.');
+          }
+        },
+        async export() {
+          return {
+            fileName: 'google-drive-export.zip',
+            mimeType: 'application/zip',
+            bytes: new Uint8Array([1, 2, 3]),
+          };
+        },
+      };
+    };
+  }, { initial });
+}
+
 function importFiles(bundle, {
   board = bundle.boardSource,
   config = bundle.configSource,
@@ -455,6 +566,70 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   await page.locator('#disconnectBoardButton').click();
   await expect(page.locator('#welcomePanel')).toBeVisible();
   expect(await page.evaluate(() => window.__oneDriveDisconnected)).toBe(true);
+});
+
+test('connects, reviews, saves, and disconnects an opt-in Google Drive app-data folder', async ({ page }) => {
+  await installGoogleDriveProvider(page, createBundle(model));
+  await page.goto('/?standalone=1');
+
+  await expect(page.locator('#connectGoogleDriveButton')).toBeVisible();
+  await page.locator('#connectGoogleDriveButton').click();
+  await expect(page.locator('#googleDriveConnectDialog')).toBeVisible();
+  await expect(page.locator('#googleDriveBrokerUrl')).toBeFocused();
+  await expect(page.locator('#googleDriveConnectCopy')).toContainText('drive.appdata');
+  await expect(page.locator('#googleDriveConnectCopy')).toContainText('token broker');
+  await page.locator('#googleDriveBrokerUrl').fill('https://api.ledgerboard.app/google-drive');
+  await page.locator('#submitGoogleDriveButton').click();
+
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#connectButton')).toHaveText('Reconnect Google Drive');
+  await expect(page.locator('#disconnectBoardButton')).toHaveText('Disconnect Google Drive');
+  await expect(page.locator('#statusMessage')).toContainText('Google Drive app-data adapter');
+  await expect(page.locator('#exportBundleButton')).toBeVisible();
+
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Saved through reviewed Google Drive');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await expect(page.locator('#saveReviewNotice')).toContainText('cannot atomically check and replace');
+  expect(await page.evaluate(() => window.__googleDriveReviewActive)).toBe(true);
+  await page.locator('#keepLocalButton').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#reloadButton').click();
+  await expect.poll(() => page.evaluate(() => window.__googleDriveReviewActive)).toBe(false);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Saved through reviewed Google Drive');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#replaceReviewedButton').click();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+
+  const saved = await page.evaluate(() => window.__googleDriveSources);
+  expect(saved.boardSource).toContain('Saved through reviewed Google Drive');
+  expect(saved.historySource).toContain('"event":"updated"');
+
+  await page.locator('#disconnectBoardButton').click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  expect(await page.evaluate(() => window.__googleDriveDisconnected)).toBe(true);
+});
+
+test('clears the local Google Drive connection when broker revocation fails', async ({ page }) => {
+  await installGoogleDriveProvider(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#connectGoogleDriveButton').click();
+  await page.locator('#submitGoogleDriveButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await page.evaluate(() => { window.__googleDriveDisconnectFailure = true; });
+
+  await page.locator('#disconnectBoardButton').click();
+
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#directoryPermissionNote')).toContainText(
+    'provider session revocation could not be confirmed',
+  );
+  expect(await page.evaluate(() => window.__googleDriveDisconnected)).toBe(true);
 });
 
 test('keeps a OneDrive board pending through offline and reconnect states', async ({ page }) => {

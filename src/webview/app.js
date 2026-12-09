@@ -7,7 +7,8 @@
   const menuPosition = window.LedgerBoardMenuPosition;
   const vscode = acquireVsCodeApi();
   const standalone = vscode.mode === "standalone";
-  const oneDriveAvailable = Boolean(window.LedgerBoardOneDrive);
+  const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive);
+  const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
   const BOARD_FILE = "BOARD.md";
   const AUTOSAVE_DELAY_MS = 1000;
   const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
@@ -76,6 +77,9 @@
       "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
       "oneDriveClientId", "oneDriveTenant", "oneDriveCreateBundle", "cancelOneDriveButton",
       "submitOneDriveButton",
+      "connectGoogleDriveButton", "googleDriveConnectDialog", "googleDriveConnectForm",
+      "googleDriveBrokerUrl", "googleDriveCreateBundle", "cancelGoogleDriveButton",
+      "submitGoogleDriveButton",
       "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
       "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
@@ -134,6 +138,7 @@
     elements.connectButton.textContent = "Open board folder";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
+    elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
     elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
   }
@@ -148,6 +153,15 @@
       elements.oneDriveConnectDialog.addEventListener("cancel", (event) => {
         event.preventDefault();
         closeOneDriveConnection();
+      });
+    }
+    if (googleDriveAvailable) {
+      elements.connectGoogleDriveButton.addEventListener("click", openGoogleDriveConnection);
+      elements.cancelGoogleDriveButton.addEventListener("click", closeGoogleDriveConnection);
+      elements.googleDriveConnectForm.addEventListener("submit", connectGoogleDrive);
+      elements.googleDriveConnectDialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        closeGoogleDriveConnection();
       });
     }
     elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
@@ -350,6 +364,10 @@
       openOneDriveConnection();
       return;
     }
+    if (state.storageMode === "google-drive") {
+      openGoogleDriveConnection();
+      return;
+    }
     if (hasPendingBoardChanges()
         && !window.confirm("Discard unsaved or unexported board changes?")) {
       return;
@@ -406,6 +424,46 @@
     });
   }
 
+  function openGoogleDriveConnection() {
+    if (!googleDriveAvailable) return;
+    if (state.storageMode !== "google-drive"
+        && hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved or unexported board changes before connecting Google Drive?")) {
+      return;
+    }
+    if (!elements.googleDriveConnectDialog.open) {
+      state.googleDriveFocusTarget = document.activeElement;
+      elements.googleDriveConnectDialog.showModal();
+      elements.googleDriveBrokerUrl.focus();
+    }
+  }
+
+  function closeGoogleDriveConnection() {
+    if (elements.googleDriveConnectDialog.open) elements.googleDriveConnectDialog.close();
+    state.googleDriveFocusTarget?.focus?.();
+    state.googleDriveFocusTarget = null;
+  }
+
+  function connectGoogleDrive(event) {
+    event.preventDefault();
+    if (!googleDriveAvailable) return;
+    const brokerUrl = elements.googleDriveBrokerUrl.value.trim();
+    if (!brokerUrl) {
+      elements.googleDriveBrokerUrl.focus();
+      return;
+    }
+    closeGoogleDriveConnection();
+    updateSaveState("saving", "Connecting…", "Waiting for Google consent");
+    vscode.postMessage({
+      type: "connectGoogleDrive",
+      config: {
+        brokerUrl,
+        create: elements.googleDriveCreateBundle.checked,
+        reconnect: state.storageMode === "google-drive",
+      },
+    });
+  }
+
   function disconnectRepository() {
     const message = hasProviderStorage() && state.storageRecovery
       ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
@@ -449,9 +507,9 @@
   }
 
   function providerName() {
-    return state.storage?.adapterId === "onedrive-app-folder"
-      ? "OneDrive"
-      : "Connected provider";
+    if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive";
+    if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive";
+    return "Connected provider";
   }
 
   function pendingProviderBundle() {
@@ -503,7 +561,8 @@
   }
 
   function exportBundle() {
-    if (!["imported", "onedrive", "provider"].includes(state.storageMode) || state.saveInFlight) return;
+    if (!["imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
+        || state.saveInFlight) return;
     if (hasProviderStorage()
         && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
       try {
@@ -662,18 +721,21 @@
     );
     elements.welcomeConnectButton.textContent = "Choose board folder";
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
+    elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = standalone || !requiresMigration;
     const storageName = state.storage?.adapterId === "onedrive-app-folder"
       ? "OneDrive app-folder adapter"
-      : hasProviderStorage()
-        ? "Connected provider adapter"
-      : state.storage?.adapterId === "browser-import"
-        ? "Imported-bundle adapter"
-        : state.storage?.adapterId === "browser-folder"
-          ? "Browser-folder adapter"
-          : "VS Code workspace adapter";
+      : state.storage?.adapterId === "google-drive-appdata"
+        ? "Google Drive app-data adapter"
+        : hasProviderStorage()
+          ? "Connected provider adapter"
+          : state.storage?.adapterId === "browser-import"
+            ? "Imported-bundle adapter"
+            : state.storage?.adapterId === "browser-folder"
+              ? "Browser-folder adapter"
+              : "VS Code workspace adapter";
     const externalChanges = state.storage?.capabilities?.externalChangeDetection
       ? "Live external-change detection is available."
       : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
@@ -681,36 +743,38 @@
       + "No credentials enter the board model, and local mode makes no network requests.";
     elements.connectButton.textContent = storageMode === "imported"
       ? "Import another bundle"
-      : storageMode === "onedrive"
-        ? "Reconnect OneDrive"
-        : storageMode === "provider"
-          ? "Reconnect provider"
+      : hasProviderStorage()
+        ? `Reconnect ${providerName()}`
         : rootName;
     elements.connectButton.hidden = false;
     elements.connectionState.dataset.state = "online";
     elements.connectionLabel.textContent = hasProviderStorage()
-      ? `${providerName()} app folder connected`
+      ? state.storage?.adapterId === "google-drive-appdata"
+        ? "Google Drive app data connected"
+        : `${providerName()} app folder connected`
       : `${BOARD_FILE} connected`;
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = false;
     elements.settingsSaveButton.disabled = true;
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
-    elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(storageMode);
+    elements.exportBundleButton.hidden = ![
+      "imported", "onedrive", "google-drive", "provider",
+    ].includes(storageMode);
     elements.disconnectBoardButton.textContent = storageMode === "imported"
       ? "Close imported board"
-      : storageMode === "onedrive"
-        ? "Disconnect OneDrive"
-        : storageMode === "provider"
-          ? "Disconnect provider"
+      : hasProviderStorage()
+        ? `Disconnect ${providerName()}`
         : "Forget board folder";
     elements.fallbackImportActions.hidden = true;
     elements.welcomeDropzone.hidden = true;
     if (standalone) {
       elements.disconnectBoardButton.hidden = false;
-      elements.directoryPermissionNote.textContent = hasProviderStorage()
-        ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
-        : "The remembered permission covers this entire folder and its subdirectories.";
+      elements.directoryPermissionNote.textContent = state.storage?.adapterId === "google-drive-appdata"
+        ? "The reviewed broker owns Google OAuth credentials; this tab holds only a short-lived token."
+        : hasProviderStorage()
+          ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
+          : "The remembered permission covers this entire folder and its subdirectories.";
       elements.directoryPermissionNote.hidden = false;
     }
 
@@ -804,6 +868,10 @@
       handleOneDriveState(message);
     } else if (message.type === "oneDriveError") {
       handleOneDriveError(message);
+    } else if (message.type === "googleDriveState") {
+      handleGoogleDriveState(message);
+    } else if (message.type === "googleDriveError") {
+      handleGoogleDriveError(message);
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
     } else if (message.type === "exportBundle") {
@@ -928,9 +996,77 @@
     }
   }
 
+  function handleGoogleDriveState(message) {
+    if (!standalone) return;
+    elements.connectButton.textContent = "Reconnect Google Drive";
+    elements.connectButton.hidden = false;
+    elements.connectionState.dataset.state = "online";
+    elements.connectionLabel.textContent = "Google Drive app data connected";
+    state.saveInFlight = false;
+    state.providerFailure = null;
+    updateDirtyState();
+    if (state.dirtyBoard || state.dirtyConfig) {
+      updateSaveState("pending", "Google Drive reconnected", "Review or retry the pending save");
+    } else if (state.board) {
+      updateSaveState("saved", "Google Drive reconnected", "The loaded bundle remains unchanged");
+    }
+    setStatus(
+      message.message || "Google Drive was reconnected. Pending local work remains in this tab.",
+      "online",
+    );
+    showToast("Google Drive reconnected.", "success");
+    elements.connectButton.focus();
+  }
+
+  function handleGoogleDriveError(failure) {
+    if (!standalone) return;
+    state.saveInFlight = false;
+    state.pendingSave = null;
+    state.providerFailure = failure;
+    updateDirtyState();
+    const creationFailure = failure?.recovery?.kind === "incomplete-create";
+    const reconnect = ["consent-denied", "reconnect-required", "configuration-error"].includes(failure?.code);
+    updateSaveState(
+      "error",
+      creationFailure
+        ? failure?.canRetry ? "Google Drive setup incomplete" : "Google Drive setup needs review"
+        : reconnect ? "Google Drive reconnect required" : "Google Drive operation blocked",
+      creationFailure
+        ? failure?.canRetry
+          ? "Reconnect to retry the missing app-data files"
+          : "The app-data result is ambiguous; compare or resolve it with the provider"
+        : reconnect
+          ? "Review broker consent and reconnect Google Drive"
+          : "Reload, export, or retry after reviewing the complete bundle",
+    );
+    elements.connectionState.dataset.state = reconnect || failure?.code === "provider-conflict"
+      ? "warning"
+      : "offline";
+    elements.connectionLabel.textContent = reconnect
+      ? "Google consent required"
+      : failure?.code === "offline-pending"
+        ? "Google Drive offline"
+        : "Google Drive needs review";
+    if (state.storageMode === "google-drive") {
+      elements.connectButton.textContent = "Reconnect Google Drive";
+    }
+    setStatus(failure?.message || "The Google Drive operation did not complete.", "warning");
+    showToast(failure?.message || "The Google Drive operation did not complete.", "error");
+    if (!state.board) {
+      elements.connectGoogleDriveButton.hidden = false;
+      elements.connectGoogleDriveButton.textContent = creationFailure
+        ? failure?.canRetry ? "Retry Google Drive setup" : "Review Google Drive setup"
+        : "Connect Google Drive";
+      elements.connectGoogleDriveButton.focus();
+    } else {
+      elements.connectButton.focus();
+    }
+  }
+
   function showDisconnectedBoard() {
     if (!standalone) return;
-    const disconnectedOneDrive = state.storageMode === "onedrive";
+    const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
+    const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
     clearAutosaveTimer();
     state.rootName = "";
     state.boardSource = "";
@@ -949,6 +1085,7 @@
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
     elements.connectOneDriveButton.hidden = !standalone || !oneDriveAvailable;
+    elements.connectGoogleDriveButton.hidden = !standalone || !googleDriveAvailable;
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = true;
@@ -976,15 +1113,15 @@
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
     setStatus(
-      disconnectedOneDrive
-        ? "OneDrive was disconnected. Provider files and the remembered local folder were not deleted."
+      disconnectedProvider
+        ? `${disconnectedName} was disconnected. Provider files and the remembered local folder were not deleted.`
         : "The remembered folder was disconnected. Local files were not deleted.",
       "offline",
     );
     setView("board");
     showToast(
-      disconnectedOneDrive
-        ? "OneDrive disconnected. Provider files were not deleted."
+      disconnectedProvider
+        ? `${disconnectedName} disconnected. Provider files were not deleted.`
         : "Board folder disconnected. Local files were not deleted.",
       "success",
     );
@@ -3512,8 +3649,12 @@
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
-    elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(state.storageMode);
-    elements.exportBundleButton.disabled = !["imported", "onedrive", "provider"].includes(state.storageMode)
+    elements.exportBundleButton.hidden = ![
+      "imported", "onedrive", "google-drive", "provider",
+    ].includes(state.storageMode);
+    elements.exportBundleButton.disabled = ![
+      "imported", "onedrive", "google-drive", "provider",
+    ].includes(state.storageMode)
       || (dirty && !hasProviderStorage())
       || state.saveInFlight;
     elements.unsavedIndicator.hidden = !dirty;
@@ -3533,7 +3674,9 @@
             ? `${providerName()} reconnect required`
             : offline
               ? `${providerName()} needs network or retry`
-              : `${providerName()} app folder connected`
+              : state.storage?.adapterId === "google-drive-appdata"
+                ? "Google Drive app data connected"
+                : `${providerName()} app folder connected`
           : `${BOARD_FILE} connected`;
     }
   }
@@ -3687,7 +3830,7 @@
       state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
-          ? `The complete bundle was saved to the ${providerName()} app folder after review and readback.`
+          ? `The complete bundle was saved to ${providerName()} after review and readback.`
           : standalone
             ? "Markdown files saved to the selected folder."
             : "Markdown files saved. Source control has the authoritative diff.",
