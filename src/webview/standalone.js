@@ -17,8 +17,7 @@
   let rememberedHandle = null;
   let viewState = null;
 
-  function storageDescriptor() {
-    const imported = Boolean(importedBundle);
+  function storageDescriptor(imported = Boolean(importedBundle)) {
     return storage.createDescriptor(
       imported ? "browser-import" : "browser-folder",
       {
@@ -213,7 +212,7 @@
       type: "load",
       bundle: {
         ...loaded.bundle,
-        storage: storageDescriptor(),
+        storage: storageDescriptor(!directory && Boolean(importedBundle)),
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,

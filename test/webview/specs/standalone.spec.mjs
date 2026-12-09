@@ -411,6 +411,56 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await expect(page.locator('.kanban-column')).toHaveCount(0);
 });
 
+test('switches from an imported bundle to the browser-folder adapter when a folder is selected', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  await page.goto('/?standalone=1');
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
+  await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
+
+  await page.evaluate((initial) => {
+    const sources = {
+      'BOARD.md': initial.boardSource,
+      'KANBAN-CONFIG.md': initial.configSource,
+      'KANBAN-HISTORY.md': initial.historySource,
+    };
+    const handles = Object.fromEntries(Object.keys(sources).map((name) => [
+      name,
+      {
+        getFile: async () => ({ text: async () => sources[name] }),
+        createWritable: async () => ({
+          write: async (content) => {
+            sources[name] = String(content);
+          },
+          close: async () => undefined,
+        }),
+      },
+    ]));
+    window.showDirectoryPicker = async () => ({
+      name: 'direct-after-import',
+      getFileHandle: async (name) => handles[name],
+    });
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        type: 'directoryState',
+        canChoose: true,
+        canPersist: true,
+        hasSavedBoard: false,
+        folderName: '',
+        permission: 'unavailable',
+        message: 'Direct folder selection is now available.',
+      },
+    }));
+  }, bundle);
+
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('direct-after-import');
+  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
+  await expect(page.locator('#exportBundleButton')).toBeHidden();
+});
+
 test('rejects missing, duplicate, and malformed imported bundles', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {

@@ -95,6 +95,11 @@ interface StorageContractRuntime {
     recovery?: BundleSaveRecovery;
     writeFile(fileName: StorageBundleFile, source: string): Promise<void>;
   }): Promise<StorageBundleFile[]>;
+  assertSaveBase(
+    current: BoardBundle,
+    base: BundleSnapshot,
+    recovery?: BundleSaveRecovery,
+  ): void;
   serializeError(error: unknown): {
     message: string;
     code: string;

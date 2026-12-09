@@ -16,7 +16,7 @@ The contract uses serializable records:
 - `StorageAdapterDescriptor`: a stable adapter ID and six capability flags.
 - `BundleSaveRequest`: the complete base snapshot, intended board/configuration sources, change
   selectors, optional duplicate-card provenance, and optional partial-save recovery state.
-- `PartialSaveRecovery`: the exact base, intended next bundle, completed filenames, failed
+- `BundleSaveRecovery`: the exact base, intended next bundle, completed filenames, failed
   filename, original event timestamp, and adapter ID required to resume an incomplete save.
 
 Adapter data must not contain access tokens, refresh tokens, cookies, provider account identifiers,

@@ -340,6 +340,11 @@ export class BoardRepository implements StorageAdapterContract {
 
   public async save(request: SaveRequest): Promise<SaveResult> {
     const current = await this.read();
+    storageContract.assertSaveBase(
+      await this.readFromDisk(),
+      request.base,
+      request.recovery,
+    );
     const eventTimestamp = request.recovery?.eventTimestamp ?? localIsoTimestamp();
     const plan = boardModel.planBundleSave({
       ...request,
