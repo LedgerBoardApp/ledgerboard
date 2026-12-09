@@ -2,6 +2,13 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [0.11.1](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.11.0...v0.11.1) (2026-12-09)
+
+
+### Fixed
+
+* publish the validated Marketplace VSIX ([#183](https://github.com/LedgerBoardApp/ledgerboard/issues/183)) ([713a97c](https://github.com/LedgerBoardApp/ledgerboard/commit/713a97c8f7e4460d9e777d9de23bed99296dafe6))
+
 ## [0.11.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.10.0...v0.11.0) (2026-12-09)
 
 
