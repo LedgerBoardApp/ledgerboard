@@ -150,6 +150,20 @@ test('excludes the test artifacts produced by the other layers', () => {
   assert.deepEqual(artifacts, [], `The VSIX contains test artifacts: ${artifacts}`);
 });
 
+test('excludes release checksum sidecars', () => {
+  const vscodeIgnore = fs.readFileSync(repositoryPath('.vscodeignore'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  assert.match(
+    vscodeIgnore,
+    /^\*\.vsix\.sha256$/m,
+    'Checksum sidecars must stay out of VSIX packages.',
+  );
+  assert.ok(
+    [...names].every((name) => !name.endsWith('.vsix.sha256')),
+    'The VSIX contains a release checksum sidecar.',
+  );
+});
+
 test('stays within a reasonable size budget', () => {
   const bytes = fs.statSync(vsixPath).size;
   assert.ok(bytes > 20_000, `The VSIX is suspiciously small at ${bytes} bytes.`);

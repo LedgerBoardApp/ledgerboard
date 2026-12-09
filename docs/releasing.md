@@ -5,6 +5,10 @@ LedgerBoard releases are manually prepared and then automated. A maintainer disp
 the maintainer merges it through the repository's normal pull-request bypass after required checks
 pass. That merge is the decision to ship; everything after it is unattended.
 
+Marketplace publication uploads the exact VSIX that the packaging step built, tested, and
+checksummed. It must not repackage the workspace after creating the checksum: doing so could produce
+a different Marketplace artifact than the VSIX attached to the GitHub Release.
+
 ## The path from merge to Marketplace
 
 ```text

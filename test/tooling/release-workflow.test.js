@@ -327,3 +327,30 @@ test('publishing verifies the artifact instead of repeating CI', () => {
     'Publication must still build and verify the artifact customers install.',
   );
 });
+
+test('Marketplace receives the validated VSIX instead of a repackaged workspace', () => {
+  const publishStart = publishWorkflow.indexOf('      - name: Publish extension');
+  const attachStart = publishWorkflow.indexOf(
+    '      - name: Attach release assets',
+    publishStart,
+  );
+  assert.notEqual(publishStart, -1, 'The publish workflow must contain the publish step.');
+  assert.notEqual(attachStart, -1, 'The publish workflow must contain the attach step.');
+  const publish = publishWorkflow.slice(publishStart, attachStart);
+
+  assert.match(
+    publish,
+    /VSIX: \$\{\{ steps\.package\.outputs\.vsix \}\}/,
+    'The publish step must receive the VSIX selected and checksummed by packaging.',
+  );
+  assert.match(
+    publish,
+    /npm run publish:marketplace -- --packagePath "\$VSIX"/,
+    'Marketplace publication must upload the validated VSIX package path.',
+  );
+  assert.doesNotMatch(
+    publish,
+    /npm run publish:marketplace\s+\|\|/,
+    'Publishing without --packagePath repackages the workspace after its checksum is created.',
+  );
+});

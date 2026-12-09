@@ -120,8 +120,9 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
           PACKAGE_VERSION: ${{ steps.release.outputs.package_version }}
+          VSIX: ${{ steps.package.outputs.vsix }}
         run: |
-          npm run publish:marketplace || {
+          npm run publish:marketplace -- --packagePath "$VSIX" || {
             echo "::error::Marketplace did not accept version $PACKAGE_VERSION. No release asset or result was marked as published."
             exit 1
           }
