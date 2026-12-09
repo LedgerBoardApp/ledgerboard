@@ -627,7 +627,7 @@ suite('Extension Test Suite', function () {
 					saveBoard: true,
 					saveConfig: false,
 				}),
-				/KANBAN-CONFIG\.md is stale/,
+				/KANBAN-CONFIG\.md changed outside LedgerBoard/,
 			);
 			assert.equal((await repository.readFromDisk()).boardSource, base.boardSource);
 		});
