@@ -33,10 +33,11 @@ async function installStandaloneFolder(page, initial, name = 'offline-board', fa
       },
     ]));
     window.__standaloneSources = sources;
+    window.__standaloneMissing = new Set();
     const directory = {
       name: initial.name,
       getFileHandle: async (name) => {
-        if (!handles[name]) throw new window.DOMException(`${name} missing`, 'NotFoundError');
+        if (!handles[name] || window.__standaloneMissing.has(name)) throw new window.DOMException(`${name} missing`, 'NotFoundError');
         return handles[name];
       },
     };
@@ -99,6 +100,11 @@ function readStoredZip(bytes) {
   return files;
 }
 
+async function confirmReviewed(page) {
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#replaceReviewedButton').click();
+}
+
 function zipCrc32(bytes) {
   let crc = 0xffffffff;
   for (const byte of bytes) {
@@ -143,6 +149,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await page.locator('#cardTitle').fill('Saved in the air-gapped board');
   await page.locator('#submitCardButton').click();
   await page.locator('#saveButton').click();
+  await confirmReviewed(page);
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
@@ -150,7 +157,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   expect(saved['KANBAN-HISTORY.md']).toContain('"event":"updated"');
 });
 
-test('resumes a partial folder save and reports only completed files', async ({ page }) => {
+test('preserves an ambiguous partial folder save and forbids an unsafe retry', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md']);
   await page.goto('/?standalone=1');
@@ -160,6 +167,7 @@ test('resumes a partial folder save and reports only completed files', async ({ 
   await page.locator('#cardTitle').fill('Resume the unfinished bundle save');
   await page.locator('#submitCardButton').click();
   await page.locator('#saveButton').click();
+  await confirmReviewed(page);
 
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
   await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
@@ -170,11 +178,57 @@ test('resumes a partial folder save and reports only completed files', async ({ 
   expect(partial['BOARD.md']).toContain('Resume the unfinished bundle save');
   expect(partial['KANBAN-HISTORY.md']).not.toContain('Resume the unfinished bundle save');
 
-  await page.locator('#saveButton').click();
-  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+  await expect(page.locator('#retryReviewedButton')).toBeHidden();
+  await expect(page.locator('#saveReviewNotice')).toContainText('result of writing KANBAN-HISTORY.md is unknown');
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
   const recovered = await page.evaluate(() => ({ ...window.__standaloneSources }));
-  expect(recovered['BOARD.md']).toContain('Resume the unfinished bundle save');
-  expect(recovered['KANBAN-HISTORY.md']).toContain('Resume the unfinished bundle save');
+  expect(recovered).toEqual(partial);
+});
+
+test('blocks a reviewed save when a required file disappears', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneFolder(page, bundle);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Pending after deletion');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.evaluate(() => window.__standaloneMissing.add('KANBAN-CONFIG.md'));
+  await page.locator('#replaceReviewedButton').click();
+  await expect(page.locator('#saveReviewNotice')).toContainText('KANBAN-CONFIG.md is missing');
+  await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+  const actual = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(actual['BOARD.md']).toBe(bundle.boardSource);
+  expect(actual['KANBAN-HISTORY.md']).toBe(bundle.historySource);
+});
+
+test('blocks a reviewed folder write when multiple files change after review', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneFolder(page, bundle);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Pending folder change');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.evaluate(() => {
+    window.__standaloneSources['KANBAN-CONFIG.md'] += '\n';
+    window.__standaloneSources['KANBAN-HISTORY.md'] += '\n';
+  });
+  await page.locator('#replaceReviewedButton').click();
+  await expect(page.locator('#saveReviewNotice')).toContainText('KANBAN-CONFIG.md');
+  await expect(page.locator('#saveReviewNotice')).toContainText('KANBAN-HISTORY.md');
+  await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+  const actual = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(actual['BOARD.md']).toBe(bundle.boardSource);
+  expect(actual['KANBAN-CONFIG.md']).toBe(`${bundle.configSource}\n`);
+  expect(actual['KANBAN-HISTORY.md']).toBe(`${bundle.historySource}\n`);
 });
 
 test('reconnects after a partial save without claiming the bundle was saved', async ({ page }) => {
@@ -187,8 +241,10 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await page.locator('#cardTitle').fill('Visible after reconnect');
   await page.locator('#submitCardButton').click();
   await page.locator('#saveButton').click();
+  await confirmReviewed(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
 
+  await page.locator('#keepLocalButton').click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#disconnectBoardButton').click();
   await expect(page.locator('#welcomePanel')).toBeVisible();
@@ -214,6 +270,7 @@ test('duplicates a ticket and records its source in a local Markdown bundle', as
   await expect(page.locator('[data-card-id="AO-007"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#saveButton').click();
+  await confirmReviewed(page);
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
@@ -397,6 +454,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await page.locator('#cardTitle').fill('Exported from the fallback browser');
   await page.locator('#submitCardButton').click();
   await page.locator('#saveButton').click();
+  await confirmReviewed(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.locator('#disconnectBoardButton').click();

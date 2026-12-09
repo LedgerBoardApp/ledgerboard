@@ -13,6 +13,7 @@
   const initial = JSON.parse(element ? element.textContent : "{}");
   const state = { ...initial };
   const posted = [];
+  let reviewedSave = null;
   const storage = {
     adapterId: "vscode-workspace",
     capabilities: {
@@ -22,6 +23,7 @@
       offlineQueueing: false,
       deletion: false,
       multiFileTransactions: false,
+      conditionalWrite: false,
     },
   };
 
@@ -59,22 +61,62 @@
     }
   }
 
-  function save(request) {
+  function stageSave(request) {
     const model = window.LedgerBoardModel;
     if (!request || !request.base) {
       throw new Error("The harness received an empty save request.");
     }
     const plan = model.planBundleSave({
       ...request,
-      current: {
+      current: request.base,
+      at: "2026-04-03T12:00:00.000Z",
+    });
+    const current = {
         boardSource: state.boardSource,
         configSource: state.configSource,
         historySource: state.historySource,
+    };
+    reviewedSave = {
+      operationId: "harness-save",
+      base: request.base,
+      current,
+      next: plan.bundle,
+      events: plan.events,
+      changedFiles: window.LedgerBoardStorage.BUNDLE_FILES.filter((name) =>
+        window.LedgerBoardStorage.bundleSource(current, name)
+        !== window.LedgerBoardStorage.bundleSource(plan.bundle, name)),
+      eventTimestamp: "2026-04-03T12:00:00.000Z",
+    };
+    return reviewedSave;
+  }
+
+  async function saveReviewed(operationId) {
+    const stage = reviewedSave;
+    if (!stage || stage.operationId !== operationId) throw new Error("Review is no longer available.");
+    if (stage.base.historySource !== stage.current.historySource) throw new Error("History changed.");
+    const contract = window.LedgerBoardStorage;
+    await contract.commitReviewedBundle({
+      adapterId: storage.adapterId,
+      capabilities: storage.capabilities,
+      operationId,
+      eventTimestamp: stage.eventTimestamp,
+      base: stage.base,
+      reviewed: stage.current,
+      next: stage.next,
+      events: stage.events,
+      changedFiles: stage.changedFiles,
+      validate: (bundle) => window.LedgerBoardModel.validateBundleSources(
+        bundle.boardSource, bundle.configSource, bundle.historySource,
+      ),
+      read: async () => ({ ...state }),
+      writeFile: async (name, value) => {
+        if (name === "BOARD.md") state.boardSource = value;
+        if (name === "KANBAN-CONFIG.md") state.configSource = value;
+        if (name === "KANBAN-HISTORY.md") state.historySource = value;
       },
-      at: new Date().toISOString(),
     });
-    Object.assign(state, plan.bundle);
-    return { ...state, events: plan.events };
+    reviewedSave = null;
+    return { ...state, events: stage.events };
   }
 
   const vscode = {
@@ -117,12 +159,20 @@
         load();
         return;
       }
-      if (message.type === "save") {
+      if (message.type === "stageSave") {
         try {
-          dispatch({ type: "saveResult", result: save(message.request) });
+          dispatch({ type: "saveReview", review: stageSave(message.request) });
         } catch (error) {
           dispatch({ type: "saveError", message: error.message });
         }
+      }
+      if (message.type === "confirmSave") {
+        void saveReviewed(message.operationId)
+          .then((result) => dispatch({ type: "saveResult", result }))
+          .catch((error) => dispatch({
+            type: "saveError",
+            ...window.LedgerBoardStorage.serializeError(error),
+          }));
       }
     },
   };
@@ -142,5 +192,6 @@
       ? { type: "saveError", message: failure }
       : { type: "saveError", ...failure }),
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
+    replaceSources: (sources) => { Object.assign(state, sources); },
   };
 })();

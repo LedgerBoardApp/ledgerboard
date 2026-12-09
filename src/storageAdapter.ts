@@ -27,6 +27,7 @@ export interface StorageAdapterCapabilities {
   offlineQueueing: boolean;
   deletion: boolean;
   multiFileTransactions: boolean;
+  conditionalWrite: boolean;
 }
 
 export interface StorageAdapterDescriptor {
@@ -63,6 +64,33 @@ export interface BundleSaveRequest {
   recovery?: BundleSaveRecovery;
 }
 
+export interface ReviewedBundleSave {
+  operationId: string;
+  base: BundleSnapshot;
+  current: BundleSnapshot;
+  next: BoardBundle;
+  events: HistoryEvent[];
+  changedFiles: StorageBundleFile[];
+  eventTimestamp: string;
+}
+
+export interface ReviewedSaveRecovery {
+  adapterId: string;
+  operationId: string;
+  eventTimestamp: string;
+  base: BundleSnapshot;
+  reviewed: BundleSnapshot;
+  next: BundleSnapshot;
+  events: HistoryEvent[];
+  persistedFiles: StorageBundleFile[];
+  failedFile: StorageBundleFile;
+  expected: BundleSnapshot;
+  observed?: BundleSnapshot | null;
+  ambiguous: boolean;
+  observationUnavailable?: boolean;
+  canRetry: boolean;
+}
+
 export interface BundleSaveResult extends BundleSnapshot {
   events: HistoryEvent[];
 }
@@ -81,6 +109,9 @@ export interface StorageAdapterContract {
   read(): Promise<BundleSnapshot>;
   validate(bundle: BoardBundle): BundleValidationResult;
   save(request: BundleSaveRequest): Promise<BundleSaveResult>;
+  stageSave(request: BundleSaveRequest): Promise<ReviewedBundleSave>;
+  saveReviewed(operationId: string, retry?: boolean): Promise<BundleSaveResult>;
+  discardStagedSave(): void;
   reload(): Promise<BundleSnapshot>;
   disconnect(): Promise<void>;
   export(): Promise<BundleExport>;
@@ -88,6 +119,7 @@ export interface StorageAdapterContract {
 
 interface StorageContractRuntime {
   AmbiguousSaveError: new (options: BundleSaveRecovery) => Error;
+  PartialSaveError: new (options: BundleSaveRecovery) => Error;
   BundleStorageError: new (
     message: string,
     code: string,
@@ -96,6 +128,13 @@ interface StorageContractRuntime {
   DisconnectedStorageError: new (
     adapterId: string,
     operation: string,
+  ) => Error;
+  MissingBundleFileError: new (fileName: StorageBundleFile) => Error;
+  SaveConflictError: new (
+    current: BundleSnapshot,
+    expected: BundleSnapshot,
+    base: BundleSnapshot,
+    next: BoardBundle,
   ) => Error;
   UnsupportedStorageOperationError: new (
     adapterId: string,
@@ -116,11 +155,26 @@ interface StorageContractRuntime {
     base: BundleSnapshot,
     recovery?: BundleSaveRecovery,
   ): void;
+  commitReviewedBundle(options: {
+    adapterId: string;
+    capabilities: StorageAdapterCapabilities;
+    operationId: string;
+    eventTimestamp: string;
+    base: BundleSnapshot;
+    reviewed?: BundleSnapshot;
+    next: BoardBundle;
+    events: HistoryEvent[];
+    changedFiles: StorageBundleFile[];
+    validate(bundle: BoardBundle): unknown;
+    read(): Promise<BundleSnapshot>;
+    writeFile(fileName: StorageBundleFile, source: string, revision?: BundleRevision): Promise<BundleRevision | void>;
+    recovery?: ReviewedSaveRecovery;
+  }): Promise<{ snapshot: BundleSnapshot; persistedFiles: StorageBundleFile[] }>;
   serializeError(error: unknown): {
     message: string;
     code: string;
     canRetry: boolean;
-    recovery: BundleSaveRecovery | null;
+    recovery: BundleSaveRecovery | ReviewedSaveRecovery | null;
   };
   createDescriptor(
     adapterId: string,

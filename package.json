@@ -1,7 +1,7 @@
 {
   "name": "ledgerboard",
   "displayName": "LedgerBoard",
-  "description": "Local-first Markdown Kanban with conflict-safe autosave, actionable validation, safe formatting repair, and append-only analytics.",
+  "description": "Local-first Markdown Kanban with reviewed saves, actionable validation, safe formatting repair, and append-only analytics.",
   "version": "0.11.1",
   "publisher": "ricky-g",
   "license": "MIT",

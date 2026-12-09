@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
-import { storageContract, type BundleSaveRecovery } from './storageAdapter';
+import {
+  storageContract,
+  type BundleSaveRecovery,
+  type ReviewedSaveRecovery,
+} from './storageAdapter';
 
 export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
-  private static readonly saveRecoveries = new Map<string, BundleSaveRecovery>();
+  private static readonly saveRecoveries = new Map<string, BundleSaveRecovery | ReviewedSaveRecovery>();
 
   private repository: BoardRepository;
   private readonly panel: vscode.WebviewPanel;
@@ -102,6 +106,7 @@ export class BoardPanel implements vscode.Disposable {
   private async handleMessage(message: {
     type?: string;
     request?: SaveRequest;
+    operationId?: string;
     discardRecovery?: boolean;
   }): Promise<void> {
     try {
@@ -119,17 +124,30 @@ export class BoardPanel implements vscode.Disposable {
             BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           }
           await this.load();
+          this.repository.discardStagedSave();
           break;
-        case 'save': {
+        case 'stageSave':
           if (!message.request) {throw new Error('The webview sent an empty save request.');}
-          const saveResult = await this.repository.save(message.request);
+          await this.panel.webview.postMessage({
+            type: 'saveReview',
+            review: await this.repository.stageSave(message.request),
+          });
+          break;
+        case 'save':
+          throw new storageContract.UnsupportedStorageOperationError(this.repository.descriptor.adapterId, 'unreviewed save');
+        case 'confirmSave':
+        case 'retrySave':
+          if (!message.operationId) {throw new Error('The reviewed save has no operation ID.');}
+          const result = await this.repository.saveReviewed(
+            message.operationId,
+            message.type === 'retrySave',
+          );
           BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           await this.panel.webview.postMessage({
             type: 'saveResult',
-            result: saveResult,
+            result,
           });
           break;
-        }
         case 'selectBoard':
           await vscode.commands.executeCommand('ledgerBoard.openBoard');
           break;
@@ -142,7 +160,9 @@ export class BoardPanel implements vscode.Disposable {
       }
     } catch (error) {
       const messageText = errorMessage(error);
-      const messageType = message.type === 'save' ? 'saveError' : 'loadError';
+      const messageType = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '')
+        ? 'saveError'
+        : 'loadError';
       const saveFailure = messageType === 'saveError'
         ? storageContract.serializeError(error)
         : null;

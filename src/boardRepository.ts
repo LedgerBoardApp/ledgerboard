@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   boardModel,
@@ -13,6 +14,8 @@ import {
   storageContract,
   type BoardBundle,
   type BundleSaveRequest,
+  type ReviewedBundleSave,
+  type ReviewedSaveRecovery,
   type BundleSnapshot,
   type StorageAdapterContract,
   type StorageAdapterDescriptor,
@@ -118,6 +121,8 @@ export class OwnWriteTracker {
 export class BoardRepository implements StorageAdapterContract {
   private readonly ownWriteTracker = new OwnWriteTracker();
   private connected = true;
+  private stagedSave: ReviewedBundleSave | undefined;
+  private stagedRecovery: ReviewedSaveRecovery | undefined;
   public readonly descriptor: StorageAdapterDescriptor = storageContract.createDescriptor(
     'vscode-workspace',
     {
@@ -127,6 +132,7 @@ export class BoardRepository implements StorageAdapterContract {
       offlineQueueing: false,
       deletion: false,
       multiFileTransactions: false,
+      conditionalWrite: false,
     },
   );
 
@@ -177,7 +183,16 @@ export class BoardRepository implements StorageAdapterContract {
 
   public async read(): Promise<BoardBundle> {
     this.assertConnected('read');
-    const documents = await Promise.all(BUNDLE_FILES.map((fileName) => vscode.workspace.openTextDocument(this.uri(fileName))));
+    const documents = await Promise.all(BUNDLE_FILES.map(async (fileName) => {
+      try {
+        return await vscode.workspace.openTextDocument(this.uri(fileName));
+      } catch (error) {
+        if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
+          throw new storageContract.MissingBundleFileError(fileName);
+        }
+        throw error;
+      }
+    }));
     return {
       boardSource: documents[0].getText(),
       configSource: documents[1].getText(),
@@ -212,7 +227,16 @@ export class BoardRepository implements StorageAdapterContract {
 
   public async readFromDisk(): Promise<BoardBundle> {
     this.assertConnected('read');
-    const contents = await Promise.all(BUNDLE_FILES.map((fileName) => vscode.workspace.fs.readFile(this.uri(fileName))));
+    const contents = await Promise.all(BUNDLE_FILES.map(async (fileName) => {
+      try {
+        return await vscode.workspace.fs.readFile(this.uri(fileName));
+      } catch (error) {
+        if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
+          throw new storageContract.MissingBundleFileError(fileName);
+        }
+        throw error;
+      }
+    }));
     return {
       boardSource: decoder.decode(contents[0]),
       configSource: decoder.decode(contents[1]),
@@ -353,33 +377,104 @@ export class BoardRepository implements StorageAdapterContract {
     return parsed.bundle;
   }
 
-  public async save(request: SaveRequest): Promise<SaveResult> {
+  public async stageSave(request: SaveRequest): Promise<ReviewedBundleSave> {
+    if (this.stagedRecovery) {
+      throw new Error('Resolve the incomplete save before staging another replacement.');
+    }
+    const eventTimestamp = localIsoTimestamp();
+    let plan;
+    try {
+      plan = boardModel.planBundleSave({
+        ...request,
+        recovery: undefined,
+        current: request.base,
+        at: eventTimestamp,
+      });
+    } catch (error) {
+      if (error instanceof Error) {
+        throw new storageContract.BundleStorageError(error.message, 'validation-failure');
+      }
+      throw error;
+    }
     const current = await this.read();
-    storageContract.assertSaveBase(
-      await this.readFromDisk(),
-      request.base,
-      request.recovery,
-    );
-    const eventTimestamp = request.recovery?.eventTimestamp ?? localIsoTimestamp();
-    const plan = boardModel.planBundleSave({
-      ...request,
-      current,
-      at: eventTimestamp,
-    });
-    await storageContract.persistBundleChanges({
-      adapterId: this.descriptor.adapterId,
+    const disk = await this.readFromDisk();
+    if (!bundlesMatch(current, disk)) {
+      throw new storageContract.SaveConflictError(disk, current, request.base, plan.bundle);
+    }
+    const stage = {
+      operationId: randomUUID(),
       base: request.base,
+      current,
       next: plan.bundle,
-      changedFiles: plan.changedFiles,
+      events: plan.events,
+      changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
-      recovery: request.recovery,
-      read: () => this.readFromDisk(),
-      writeFile: async (fileName, source) => {
-        await this.applyChanges(new Map<BundleFileName, string>([[fileName, source]]));
-      },
-    });
+    };
+    this.stagedSave = stage;
+    return stage;
+  }
 
-    return { ...plan.bundle, events: plan.events };
+  public async save(_request: SaveRequest): Promise<SaveResult> {
+    throw new storageContract.UnsupportedStorageOperationError(
+      this.descriptor.adapterId,
+      'unreviewed save',
+    );
+  }
+
+  public async saveReviewed(operationId: string, retry = false): Promise<SaveResult> {
+    const stage = this.stagedSave;
+    if (!stage || stage.operationId !== operationId) {
+      throw new Error('The reviewed save is no longer available. Review it again.');
+    }
+    if (stage.current.historySource !== stage.base.historySource) {
+      throw new Error('KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.');
+    }
+    if (retry && (!this.stagedRecovery || this.stagedRecovery.ambiguous)) {
+      throw new Error('This save cannot be retried safely. Compare or export before reloading.');
+    }
+    if (!retry && this.stagedRecovery) {
+      throw new Error('Resolve the incomplete save before replacing the bundle.');
+    }
+    try {
+      await storageContract.commitReviewedBundle({
+        adapterId: this.descriptor.adapterId,
+        capabilities: this.descriptor.capabilities,
+        operationId,
+        eventTimestamp: stage.eventTimestamp,
+        base: stage.base,
+        reviewed: stage.current,
+        next: stage.next,
+        events: stage.events,
+        changedFiles: stage.changedFiles,
+        validate: (bundle) => this.validate(bundle),
+        recovery: retry ? this.stagedRecovery : undefined,
+        read: async () => {
+          const document = await this.read();
+          const disk = await this.readFromDisk();
+          if (!bundlesMatch(document, disk)) {
+            throw new storageContract.SaveConflictError(disk, document, stage.base, stage.next);
+          }
+          return document;
+        },
+        writeFile: async (fileName, source) => {
+          await this.applyChanges(new Map<BundleFileName, string>([[fileName, source]]));
+        },
+      });
+    } catch (error) {
+      const failure = storageContract.serializeError(error);
+      if (failure.recovery && 'operationId' in failure.recovery) {
+        this.stagedRecovery = failure.recovery;
+      }
+      throw error;
+    }
+    this.stagedSave = undefined;
+    this.stagedRecovery = undefined;
+    return { ...stage.next, events: stage.events };
+  }
+
+  public discardStagedSave(): void {
+    this.stagedSave = undefined;
+    this.stagedRecovery = undefined;
   }
 
   public watch(onChange: (fileName: string) => void): vscode.Disposable {

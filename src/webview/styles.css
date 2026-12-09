@@ -2328,6 +2328,21 @@ dialog::backdrop {
   width: min(460px, calc(100vw - 28px));
 }
 
+#saveReviewDialog {
+  width: min(900px, calc(100vw - 28px));
+}
+
+#saveReviewDialog .dialog-footer {
+  flex-wrap: wrap;
+}
+
+#saveReviewComparison {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .confirmation-body {
   display: grid;
   gap: 12px;

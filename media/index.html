@@ -2341,6 +2341,21 @@
         width: min(460px, calc(100vw - 28px));
       }
 
+      #saveReviewDialog {
+        width: min(900px, calc(100vw - 28px));
+      }
+
+      #saveReviewDialog .dialog-footer {
+        flex-wrap: wrap;
+      }
+
+      #saveReviewComparison {
+        max-height: 40vh;
+        overflow: auto;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+
       .confirmation-body {
         display: grid;
         gap: 12px;
@@ -3734,6 +3749,28 @@
       </form>
     </dialog>
 
+    <dialog class="confirmation-dialog" id="saveReviewDialog" aria-labelledby="saveReviewTitle" aria-describedby="saveReviewNotice">
+      <div class="dialog-header">
+        <h2 id="saveReviewTitle">Review bundle replacement</h2>
+      </div>
+      <div class="dialog-body">
+        <p id="saveReviewNotice">This adapter cannot atomically check and replace files. Another application can change them during the write.</p>
+        <p id="saveReviewDetails"></p>
+        <details>
+          <summary>Compare original, current, and intended files</summary>
+          <pre id="saveReviewComparison"></pre>
+        </details>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="exportRecoveryButton" type="button">Export comparison</button>
+        <button class="secondary-button" id="reviewReloadButton" type="button">Reload</button>
+        <button class="secondary-button" id="keepLocalButton" type="button" autofocus>Keep local</button>
+        <button class="secondary-button" id="reviewLatestButton" type="button" hidden>Review latest bundle</button>
+        <button class="secondary-button" id="retryReviewedButton" type="button" hidden>Retry remaining files</button>
+        <button class="primary-button" id="replaceReviewedButton" type="button">Replace reviewed bundle</button>
+      </div>
+    </dialog>
+
     <dialog class="confirmation-dialog" id="deleteConfirmationDialog" aria-labelledby="deleteConfirmationTitle" aria-describedby="deleteConfirmationMessage">
       <div class="confirmation-body">
         <p class="eyebrow">Deletion</p>
@@ -3837,6 +3874,7 @@
           "offlineQueueing",
           "deletion",
           "multiFileTransactions",
+          "conditionalWrite",
         ]);
 
         const CAPABILITY_DEFAULTS = Object.freeze(
@@ -4017,6 +4055,249 @@
               },
             );
             this.name = "PartialSaveError";
+          }
+        }
+
+        function snapshotChangedFiles(current, expected) {
+          assertBundle(current, "The current bundle");
+          assertBundle(expected, "The expected bundle");
+          const changed = BUNDLE_FILES.filter((fileName) => (
+            bundleSource(current, fileName) !== bundleSource(expected, fileName)
+            || current.revision?.files?.[fileName] !== expected.revision?.files?.[fileName]
+          ));
+          if (current.revision?.aggregate !== expected.revision?.aggregate) {
+            const completeFileRevisions = BUNDLE_FILES.every((name) =>
+              typeof current.revision?.files?.[name] === "string"
+              && typeof expected.revision?.files?.[name] === "string");
+            if (!completeFileRevisions || changed.length === 0) return [...BUNDLE_FILES];
+          }
+          return changed;
+        }
+
+        function assertRevisions(snapshot, capabilities) {
+          if (!capabilities.revisions) return;
+          const revision = snapshot.revision;
+          const aggregate = typeof revision?.aggregate === "string" && revision.aggregate.length > 0;
+          const perFile = BUNDLE_FILES.every((name) =>
+            typeof revision?.files?.[name] === "string" && revision.files[name].length > 0);
+          if (!aggregate && !perFile) {
+            throw new BundleStorageError("The adapter did not provide a complete bundle revision.", "revision-mismatch");
+          }
+        }
+
+        class SaveConflictError extends BundleStorageError {
+          constructor(current, expected, base, next, recovery = null) {
+            const changedFiles = snapshotChangedFiles(current, expected);
+            super(
+              `The reviewed bundle changed: ${changedFiles.join(", ")}. Keep local changes, reload, or compare/export before replacing.`,
+              "stale-conflict",
+              { recovery },
+            );
+            this.expected = expected;
+            this.changedFiles = changedFiles;
+            this.current = current;
+            this.base = base;
+            this.next = next;
+          }
+        }
+
+        class IncompleteWriteError extends BundleStorageError {
+          constructor(message, code, recovery, canRetry, current) {
+            super(message, code, { recovery, canRetry });
+            this.current = current;
+          }
+        }
+
+        async function commitReviewedBundle({
+          adapterId, capabilities, operationId, eventTimestamp, base, reviewed, next, events,
+          changedFiles, validate, read, writeFile, recovery = null,
+        }) {
+          assertBundle(base, "The save base");
+          assertBundle(next, "The save destination");
+          if (typeof validate !== "function") {
+            throw new TypeError("A save requires complete bundle validation.");
+          }
+          try {
+            validate(next);
+          } catch (error) {
+            if (error instanceof Error) throw new BundleStorageError(error.message, "validation-failure");
+            throw error;
+          }
+          if (capabilities.conditionalWrite && !capabilities.revisions) {
+            throw new BundleStorageError("Conditional replacement requires provider revisions.", "unsupported-operation");
+          }
+          assertRevisions(base, capabilities);
+          if (typeof operationId !== "string" || !operationId || typeof eventTimestamp !== "string"
+            || !eventTimestamp || !Array.isArray(events)) {
+            throw new TypeError("A save requires an operation ID, event timestamp, and prepared history events.");
+          }
+          if (!capabilities.conditionalWrite && !reviewed && !recovery) {
+            throw new BundleStorageError(
+              "This adapter requires explicit review before replacing files.",
+              "review-required",
+            );
+          }
+          const expected = recovery ? recovery.expected : (reviewed || base);
+          assertBundle(expected, "The reviewed bundle");
+          assertRevisions(expected, capabilities);
+          if (recovery && (recovery.adapterId !== adapterId || recovery.operationId !== operationId
+            || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || JSON.stringify(recovery.base) !== JSON.stringify(base)
+            || JSON.stringify(recovery.next) !== JSON.stringify(next)
+            || JSON.stringify(recovery.events) !== JSON.stringify(events))) {
+            throw new BundleStorageError("This save cannot be retried safely. Compare or export the recovery data.", "retry-ineligible");
+          }
+          const persistedFiles = [...(recovery?.persistedFiles || [])];
+          const files = BUNDLE_FILES.filter((name) => changedFiles.includes(name));
+          const originalReview = reviewed || recovery?.reviewed || base;
+          const requiredFiles = BUNDLE_FILES.filter((name) =>
+            bundleSource(originalReview, name) !== bundleSource(next, name));
+          if (JSON.stringify(files) !== JSON.stringify(requiredFiles)) {
+            throw new BundleStorageError("The save does not include every changed file.", "validation-failure");
+          }
+          if (persistedFiles.some((file, index) => files[index] !== file)) {
+            throw new BundleStorageError("The completed files are not a valid save prefix.", "retry-ineligible");
+          }
+          if (recovery && (
+            snapshotChangedFiles(recovery.reviewed, originalReview).length > 0
+            || files[persistedFiles.length] !== recovery.failedFile
+            || BUNDLE_FILES.some((name) =>
+              bundleSource(expected, name) !== bundleSource(persistedFiles.includes(name) ? next : originalReview, name)
+              || (!persistedFiles.includes(name)
+                && expected.revision?.files?.[name] !== originalReview.revision?.files?.[name]))
+          )) {
+            throw new BundleStorageError("The recorded partial state is not a valid save prefix.", "retry-ineligible");
+          }
+          let expectedSnapshot = expected;
+          if (files.length === persistedFiles.length) {
+            const current = await read();
+            assertRevisions(current, capabilities);
+            if (snapshotChangedFiles(current, expectedSnapshot).length) {
+              throw new SaveConflictError(current, expectedSnapshot, base, next, recovery);
+            }
+            return { snapshot: current, persistedFiles };
+          }
+          for (const fileName of files.slice(persistedFiles.length)) {
+            let current;
+            try {
+              current = await read();
+              assertRevisions(current, capabilities);
+            } catch (error) {
+              if (!persistedFiles.length) throw error;
+              const record = {
+                adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events,
+                persistedFiles: [...persistedFiles], failedFile: fileName, expected: expectedSnapshot,
+                ambiguous: true, observationUnavailable: true,
+              };
+              if (error instanceof SaveConflictError) {
+                record.observationUnavailable = false;
+                error.recovery = record;
+                throw error;
+              }
+              throw new IncompleteWriteError(
+                `The save stopped before ${fileName}; the current bundle could not be read. Compare or export before continuing.`,
+                "write-ambiguous", record, false, null,
+              );
+            }
+            if (snapshotChangedFiles(current, expectedSnapshot).length) {
+              const partial = persistedFiles.length ? {
+                adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
+                failedFile: fileName, expected: expectedSnapshot, ambiguous: false,
+              } : recovery;
+              throw new SaveConflictError(current, expectedSnapshot, base, next, partial);
+            }
+            const record = {
+              adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
+              failedFile: fileName, expected: current, ambiguous: false,
+            };
+            let committedRevision;
+            try {
+              committedRevision = await writeFile(fileName, bundleSource(next, fileName), current.revision);
+            } catch (error) {
+              const notCommitted = Boolean(error && typeof error === "object" && error.notCommitted === true);
+              record.ambiguous = !notCommitted;
+              const persisted = persistedFiles.length ? persistedFiles.join(", ") : "none";
+              const remaining = files.slice(persistedFiles.length).join(", ");
+              let observed = null;
+              try {
+                observed = await read();
+              } catch (readError) {
+                if (readError instanceof SaveConflictError) {
+                  observed = readError.current;
+                } else {
+                  record.observationUnavailable = true;
+                }
+              }
+              throw new IncompleteWriteError(
+                error instanceof ProviderEventError
+                  ? `${error.message} Persisted files: ${persisted}. Remaining files: ${remaining}. Compare or export before continuing.`
+                  : notCommitted
+                  ? `The save stopped at ${fileName}. Persisted files: ${persisted}. Remaining files: ${remaining}. Retry is available after checking the complete bundle.`
+                  : `The result of writing ${fileName} is unknown. Persisted files: ${persisted}. Remaining files: ${remaining}. Reload, compare, or export before continuing.`,
+                error instanceof ProviderEventError ? error.code : notCommitted ? "partial-write" : "write-ambiguous",
+                record, notCommitted, observed,
+              );
+            }
+            let after;
+            try {
+              after = await read();
+              assertRevisions(after, capabilities);
+              if (capabilities.conditionalWrite) {
+                assertRevisions({ ...after, revision: committedRevision }, capabilities);
+              }
+            } catch (error) {
+              record.ambiguous = true;
+              record.observationUnavailable = true;
+              if (error instanceof SaveConflictError) {
+                record.observationUnavailable = false;
+                error.recovery = record;
+                throw error;
+              }
+              throw new IncompleteWriteError(
+                `The result of writing ${fileName} could not be verified. Reload, compare, or export before continuing.`,
+                "write-ambiguous",
+                record, false, null,
+              );
+            }
+            const expectedAfter = { ...current };
+            if (fileName === BUNDLE_FILES[0]) expectedAfter.boardSource = next.boardSource;
+            if (fileName === BUNDLE_FILES[1]) expectedAfter.configSource = next.configSource;
+            if (fileName === BUNDLE_FILES[2]) expectedAfter.historySource = next.historySource;
+            if (committedRevision) {
+              expectedAfter.revision = committedRevision;
+            } else if (current.revision) {
+              expectedAfter.revision = {
+                aggregate: after.revision?.aggregate,
+                files: { ...current.revision.files, [fileName]: after.revision?.files?.[fileName] },
+              };
+            }
+            if (snapshotChangedFiles(after, expectedAfter).length) {
+              record.ambiguous = true;
+              throw new SaveConflictError(after, expectedAfter, base, next, record);
+            }
+            persistedFiles.push(fileName);
+            expectedSnapshot = after;
+          }
+          return { snapshot: expectedSnapshot, persistedFiles };
+        }
+
+        class MissingBundleFileError extends BundleStorageError {
+          constructor(fileName) {
+            super(`${fileName} is missing from the selected bundle.`, "missing-bundle-file");
+            this.fileName = fileName;
+          }
+        }
+
+        class ProviderEventError extends BundleStorageError {
+          constructor(code, notCommitted = false) {
+            const messages = {
+              "revision-mismatch": "The provider revision changed.",
+              "provider-conflict": "The provider reported a conflicting change.",
+              "reconnect-required": "The storage connection needs to be restored.",
+              "offline-pending": "Changes remain pending while storage is offline.",
+            };
+            if (!Object.hasOwn(messages, code)) throw new TypeError("Unknown provider event.");
+            super(messages[code], code);
+            this.notCommitted = notCommitted === true;
           }
         }
 
@@ -4380,6 +4661,13 @@
               code: error.code,
               canRetry: error.canRetry,
               recovery: error.recovery,
+              ...(error instanceof SaveConflictError ? {
+                changedFiles: error.changedFiles,
+                current: error.current,
+                base: error.base,
+                next: error.next,
+              } : error instanceof IncompleteWriteError ? { current: error.current }
+                : error instanceof MissingBundleFileError ? { fileName: error.fileName } : {}),
             };
           }
           return {
@@ -4398,12 +4686,16 @@
           PartialSaveError,
           StaleBundleError,
           UnsupportedStorageOperationError,
+          MissingBundleFileError,
+          ProviderEventError,
+          SaveConflictError,
           assertBundle,
           assertSaveBase,
           bundleSource,
           createCapabilities,
           createDescriptor,
           persistBundleChanges,
+          commitReviewedBundle,
           serializeError,
         });
       });
@@ -6881,6 +7173,9 @@
         let directoryPersistenceAvailable = canRememberDirectories();
         let pendingSaveRecovery = null;
         let viewState = null;
+        let stagedSave = null;
+        let stagedRecovery = null;
+        let nextOperation = 0;
 
         function storageDescriptor(imported = Boolean(importedBundle)) {
           return storage.createDescriptor(
@@ -6892,6 +7187,7 @@
               offlineQueueing: false,
               deletion: false,
               multiFileTransactions: false,
+              conditionalWrite: false,
             },
           );
         }
@@ -7016,7 +7312,7 @@
             return await directory.getFileHandle(fileName);
           } catch (error) {
             if (error instanceof DOMException && error.name === "NotFoundError") {
-              throw new Error(`${fileName} is missing from the selected folder.`);
+              throw new storage.MissingBundleFileError(fileName);
             }
             throw error;
           }
@@ -7086,7 +7382,7 @@
           );
           let recovery = null;
           if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
-            if (!pendingSaveRecovery.recovery.ambiguous) {
+            if (pendingSaveRecovery.recovery.canRetry) {
               storage.assertSaveBase(
                 loaded.bundle,
                 pendingSaveRecovery.recovery.base,
@@ -7094,12 +7390,19 @@
               );
             }
             recovery = pendingSaveRecovery.recovery;
+            stagedRecovery = recovery;
           } else if (pendingSaveRecovery) {
             pendingSaveRecovery = null;
+            stagedRecovery = null;
+            stagedSave = null;
           }
           const displayedBundle = recovery
             ? { ...loaded.bundle, ...recovery.next }
             : loaded.bundle;
+          if (!recovery) {
+            stagedSave = null;
+            stagedRecovery = null;
+          }
           dispatch({
             type: "load",
             bundle: {
@@ -7366,53 +7669,107 @@
           }
         }
 
-        async function save(request) {
+        async function stageSave(request) {
           if (!request || !request.base) {
             throw new Error("LedgerBoard received an empty save request.");
           }
+          if (stagedRecovery) throw new Error("Resolve the incomplete save before staging another replacement.");
 
           const current = await readBundle();
           const model = window.LedgerBoardModel;
-          const { bundle, handles } = current;
-          const eventTimestamp = request.recovery?.eventTimestamp || new Date().toISOString();
-          const plan = model.planBundleSave({
-            ...request,
-            current: bundle,
-            at: eventTimestamp,
-          });
-          const descriptor = storageDescriptor();
-
-          if (importedBundle) {
-            importedBundle.boardSource = plan.bundle.boardSource;
-            importedBundle.configSource = plan.bundle.configSource;
-            importedBundle.historySource = plan.bundle.historySource;
-            importedBundle.needsExport = importedBundle.needsExport
-              || plan.changedFiles.length > 0;
-          } else {
-            const fileHandles = {
-              [FILES.board]: handles.boardHandle,
-              [FILES.config]: handles.configHandle,
-              [FILES.history]: handles.historyHandle,
-            };
-            await storage.persistBundleChanges({
-              adapterId: descriptor.adapterId,
-              base: request.base,
-              next: plan.bundle,
-              changedFiles: plan.changedFiles,
-              eventTimestamp,
-              recovery: request.recovery,
-              read: async () => (await readBundle()).bundle,
-              writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
+          const eventTimestamp = new Date().toISOString();
+          let plan;
+          try {
+            plan = model.planBundleSave({
+              ...request,
+              recovery: null,
+              current: request.base,
+              at: eventTimestamp,
             });
-            pendingSaveRecovery = null;
+          } catch (error) {
+            if (error instanceof Error) throw new storage.BundleStorageError(error.message, "validation-failure");
+            throw error;
           }
-
-          return {
-            ...plan.bundle,
+          stagedSave = {
+            operationId: `browser-${++nextOperation}`,
+            base: request.base,
+            current: current.bundle,
+            next: plan.bundle,
             events: plan.events,
+            changedFiles: storage.BUNDLE_FILES.filter(
+              (name) => storage.bundleSource(current.bundle, name) !== storage.bundleSource(plan.bundle, name),
+            ),
+            eventTimestamp,
+            adapterId: storageDescriptor().adapterId,
+          };
+          return stagedSave;
+        }
+
+        async function saveReviewed(operationId, retry = false) {
+          const stage = stagedSave;
+          if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
+            throw new Error("The reviewed save is no longer available. Review it again.");
+          }
+          if (stage.current.historySource !== stage.base.historySource) {
+            throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
+          }
+          if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+            throw new Error("This save cannot be retried safely. Compare or export before reloading.");
+          }
+          if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
+          let lastHandles = null;
+          try {
+            await storage.commitReviewedBundle({
+              adapterId: stage.adapterId,
+              capabilities: storageDescriptor().capabilities,
+              operationId,
+              eventTimestamp: stage.eventTimestamp,
+              base: stage.base,
+              reviewed: stage.current,
+              next: stage.next,
+              events: stage.events,
+              changedFiles: stage.changedFiles,
+              validate: (bundle) => window.LedgerBoardModel.validateBundleSources(
+                bundle.boardSource, bundle.configSource, bundle.historySource,
+              ),
+              recovery: retry ? stagedRecovery : null,
+              read: async () => {
+                const loaded = await readBundle();
+                lastHandles = loaded.handles;
+                return loaded.bundle;
+              },
+              writeFile: async (fileName, source) => {
+                if (importedBundle) {
+                  if (fileName === FILES.board) importedBundle.boardSource = source;
+                  if (fileName === FILES.config) importedBundle.configSource = source;
+                  if (fileName === FILES.history) importedBundle.historySource = source;
+                  importedBundle.needsExport = true;
+                  return;
+                }
+                const fileHandles = {
+                  [FILES.board]: lastHandles.boardHandle,
+                  [FILES.config]: lastHandles.configHandle,
+                  [FILES.history]: lastHandles.historyHandle,
+                };
+                await writeText(fileHandles[fileName], source);
+              },
+            });
+          } catch (error) {
+            if (error instanceof storage.BundleStorageError && error.recovery) {
+              stagedRecovery = error.recovery;
+              pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
+            }
+            throw error;
+          }
+          stagedSave = null;
+          stagedRecovery = null;
+          pendingSaveRecovery = null;
+          return {
+            ...stage.next,
+            events: stage.events,
             storageMode: importedBundle ? "imported" : "direct",
             needsExport: Boolean(importedBundle?.needsExport),
-            storage: descriptor,
+            storage: storageDescriptor(),
           };
         }
 
@@ -7460,8 +7817,14 @@
             case "normalize":
               await normalize();
               return;
+            case "stageSave":
+              dispatch({ type: "saveReview", review: await stageSave(message.request) });
+              return;
             case "save":
-              dispatch({ type: "saveResult", result: await save(message.request) });
+              throw new storage.UnsupportedStorageOperationError(storageDescriptor().adapterId, "unreviewed save");
+            case "confirmSave":
+            case "retrySave":
+              dispatch({ type: "saveResult", result: await saveReviewed(message.operationId, message.type === "retrySave") });
               return;
           }
         }
@@ -7475,12 +7838,10 @@
           postMessage: (message) => {
             void handleMessage(message).catch((error) => {
               if (error instanceof DOMException && error.name === "AbortError") return;
-              const saveFailure = message.type === "save";
+              const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
               if (saveFailure && error?.recovery) {
-                pendingSaveRecovery = {
-                  directory: directoryHandle,
-                  recovery: error.recovery,
-                };
+                stagedRecovery = error.recovery;
+                pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
               }
               const failure = saveFailure
                 ? storage.serializeError(error)
@@ -7581,6 +7942,9 @@
           needsExport: false,
           storage: null,
           storageRecovery: null,
+          saveReview: null,
+          recoveryFailure: null,
+          retryPending: null,
           baseRevision: null,
           requiresMigration: false,
           exportPending: false,
@@ -7605,6 +7969,8 @@
             "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
             "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
             "saveButton", "boardView", "settingsView",
+            "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
+            "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
             "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
             "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
             "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
@@ -7699,6 +8065,19 @@
           elements.reloadButton.addEventListener("click", reloadRepository);
           elements.saveButton.addEventListener("click", () => persistChanges({ manual: true }));
           elements.settingsSaveButton.addEventListener("click", () => persistChanges({ manual: true }));
+          elements.keepLocalButton.addEventListener("click", cancelSaveReview);
+          elements.saveReviewDialog.addEventListener("cancel", (event) => {
+            event.preventDefault();
+            cancelSaveReview();
+          });
+          elements.reviewReloadButton.addEventListener("click", () => {
+            cancelSaveReview();
+            reloadRepository();
+          });
+          elements.exportRecoveryButton.addEventListener("click", exportRecovery);
+          elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
+          elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
+          elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
           elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
           elements.searchInput.addEventListener("input", renderBoard);
           elements.areaFilter.addEventListener("change", renderBoard);
@@ -7942,6 +8321,9 @@
           state.needsExport = needsExport;
           state.storage = payload.storage || null;
           state.storageRecovery = payload.recovery || null;
+          state.saveReview = null;
+          state.recoveryFailure = null;
+          state.retryPending = null;
           state.baseRevision = payload.revision || null;
           state.requiresMigration = requiresMigration;
           state.exportPending = false;
@@ -8094,6 +8476,8 @@
             }
           } else if (message.type === "saveResult") {
             completeSave(message.result);
+          } else if (message.type === "saveReview") {
+            showSaveReview(message.review);
           } else if (message.type === "saveError") {
             failSave(message);
           } else if (message.type === "loadError") {
@@ -10703,7 +11087,6 @@
         }
 
         function markDirty(target, { autosave = true } = {}) {
-          state.storageRecovery = null;
           if (target === "board") {
             state.dirtyBoard = true;
             state.boardRevision += 1;
@@ -10753,6 +11136,10 @@
             return;
           }
           clearAutosaveTimer();
+          if (!state.storage?.capabilities?.conditionalWrite) {
+            updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+            return;
+          }
           updateSaveState("pending", "Unsaved changes", "Saving shortly");
           state.autosaveTimer = window.setTimeout(() => {
             state.autosaveTimer = null;
@@ -10776,6 +11163,12 @@
             state.saveQueued = true;
             return;
           }
+          if (!manual && !state.storage?.capabilities?.conditionalWrite) return;
+          if (state.storageRecovery) {
+            updateSaveState("error", "Recovery required", "Compare or export the incomplete save before reloading");
+            if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+            return;
+          }
 
           clearAutosaveTimer();
           const saveBoard = state.dirtyBoard;
@@ -10793,6 +11186,8 @@
             showError(new Error(message));
             return;
           }
+          state.saveReview = null;
+          state.recoveryFailure = null;
           state.saveInFlight = true;
           state.saveQueued = false;
           const boardRevision = state.boardRevision;
@@ -10822,7 +11217,7 @@
               state.duplicateSources = {};
             }
             vscode.postMessage({
-              type: "save",
+              type: "stageSave",
               request: {
                 base: state.storageRecovery?.base || {
                   boardSource: state.boardSource,
@@ -10858,6 +11253,9 @@
           state.needsExport = Boolean(result.needsExport);
           state.storage = result.storage || state.storage;
           state.storageRecovery = null;
+          state.saveReview = null;
+          state.recoveryFailure = null;
+          state.retryPending = null;
           state.baseRevision = result.revision || null;
           if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
           if (pending.saveConfig && state.configRevision === pending.configRevision) {
@@ -10906,24 +11304,135 @@
         function failSave(failure) {
           const message = typeof failure === "string" ? failure : failure?.message;
           const pending = state.pendingSave;
+          const previousFailure = state.recoveryFailure;
+          const previousRecovery = previousFailure?.recovery || null;
+          if (failure?.recovery && pending) state.retryPending = pending;
+          if (pending?.duplicateSources && !failure?.recovery) {
+            state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
+          }
+          state.pendingSave = null;
+          state.saveInFlight = false;
+          state.storageRecovery = failure?.recovery || previousRecovery
+            || (["stale-conflict", "missing-bundle-file", "revision-mismatch", "reconnect-required", "offline-pending"]
+              .includes(failure?.code) ? { conflict: true } : null);
+          state.recoveryFailure = state.storageRecovery
+            ? { ...(typeof failure === "object" ? failure : { message }), recovery: failure?.recovery || previousRecovery, previousFailure }
+            : null;
+          if (!state.saveReview && failure?.base && failure?.current && failure?.next) {
+            state.saveReview = {
+              base: failure.base,
+              current: failure.current,
+              next: failure.next,
+              changedFiles: failure.changedFiles || [],
+              events: [],
+              operationId: null,
+            };
+          }
+          updateDirtyState();
+          updateSaveState(
+            "error",
+            ["partial-save", "partial-write", "write-ambiguous"].includes(failure?.code)
+              ? "Save incomplete" : "Save blocked",
+            message || "Could not save",
+          );
+          elements.repairButton.hidden = standalone;
+          showError(new Error(message || "Could not save"));
+          if (state.storageRecovery && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+        }
+
+        function showSaveReview(review, failure = null) {
+          state.saveReview = review;
+          const names = window.LedgerBoardStorage.BUNDLE_FILES;
+          const source = window.LedgerBoardStorage.bundleSource;
+          const current = failure?.current || review.current;
+          const currentLabel = failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current";
+          const changed = names.filter((name) => source(review.base, name) !== source(current, name)
+            || review.base.revision?.files?.[name] !== current.revision?.files?.[name]);
+          if (review.base.revision?.aggregate !== current.revision?.aggregate) {
+            const completeFileRevisions = names.every((name) =>
+              typeof review.base.revision?.files?.[name] === "string"
+              && typeof current.revision?.files?.[name] === "string");
+            if (!completeFileRevisions || changed.length === 0) changed.splice(0, changed.length, ...names);
+          }
+          const historyChanged = source(review.base, names[2]) !== source(current, names[2]);
+          elements.saveReviewDetails.textContent = `Files to replace: ${review.changedFiles.join(", ") || "none"}. `
+            + `Changes since the original base: ${changed.join(", ") || "none"}. `
+            + "Provider revisions: " + (current.revision ? JSON.stringify(current.revision) : "unavailable") + ".";
+          elements.saveReviewComparison.textContent = names.map((name) =>
+            `${name}\n--- Original ---\n${source(review.base, name)}\n--- ${currentLabel} ---\n${source(current, name)}\n--- Intended ---\n${source(review.next, name)}`,
+          ).join("\n\n");
+          elements.saveReviewNotice.textContent = failure
+            ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
+            : historyChanged
+              ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
+              : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
+          elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged;
+          elements.retryReviewedButton.hidden = !failure?.canRetry || !failure?.recovery || Boolean(failure.recovery.ambiguous);
+          elements.reviewLatestButton.hidden = failure?.code !== "stale-conflict" || Boolean(failure.recovery);
+          if (!elements.saveReviewDialog.open) elements.saveReviewDialog.showModal();
+          elements.keepLocalButton.focus();
+        }
+
+        function cancelSaveReview() {
+          if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
+          const pending = state.pendingSave;
           if (pending?.duplicateSources) {
             state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
           }
           state.pendingSave = null;
           state.saveInFlight = false;
-          state.storageRecovery = failure?.recovery || null;
           updateDirtyState();
-          updateSaveState(
-            "error",
-            failure?.code === "partial-save"
-              ? "Save incomplete"
-              : failure?.code === "write-ambiguous"
-                ? "Save outcome unknown"
-                : "Save blocked",
-            message || "Could not save",
-          );
-          elements.repairButton.hidden = standalone;
-          showError(new Error(message || "Could not save"));
+          if (!state.storageRecovery) updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+          elements.saveButton.focus();
+        }
+
+        function confirmReviewedSave() {
+          const review = state.saveReview;
+          if (!review || elements.replaceReviewedButton.disabled) return;
+          const source = window.LedgerBoardStorage.bundleSource;
+          const changed = window.LedgerBoardStorage.BUNDLE_FILES.some((name) =>
+            source(review.base, name) !== source(review.current, name)
+            || review.base.revision?.files?.[name] !== review.current.revision?.files?.[name])
+            || review.base.revision?.aggregate !== review.current.revision?.aggregate;
+          if (changed && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
+          elements.saveReviewDialog.close();
+          vscode.postMessage({ type: "confirmSave", operationId: review.operationId });
+        }
+
+        function exportRecovery() {
+          if (!state.saveReview) return;
+          const content = {
+            review: state.saveReview,
+            failure: state.recoveryFailure,
+            pendingLocal: {
+              boardSource: model.serializeBoard(state.board),
+              configSource: model.serializeConfig(state.configSource, state.config),
+            },
+          };
+          const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "ledgerboard-recovery.json";
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+
+        function retryReviewedSave() {
+          if (!state.saveReview || !state.retryPending || !state.recoveryFailure?.canRetry) return;
+          state.pendingSave = state.retryPending;
+          state.saveInFlight = true;
+          updateDirtyState();
+          updateSaveState("saving", "Retrying…", "Checking the complete bundle");
+          elements.saveReviewDialog.close();
+          vscode.postMessage({ type: "retrySave", operationId: state.saveReview.operationId });
+        }
+
+        function reviewLatestBundle() {
+          if (elements.reviewLatestButton.hidden) return;
+          elements.saveReviewDialog.close();
+          state.storageRecovery = null;
+          state.recoveryFailure = null;
+          persistChanges({ manual: true });
         }
 
         function updateSaveState(status, label, detail) {

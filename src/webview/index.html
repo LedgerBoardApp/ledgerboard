@@ -650,6 +650,28 @@
       </form>
     </dialog>
 
+    <dialog class="confirmation-dialog" id="saveReviewDialog" aria-labelledby="saveReviewTitle" aria-describedby="saveReviewNotice">
+      <div class="dialog-header">
+        <h2 id="saveReviewTitle">Review bundle replacement</h2>
+      </div>
+      <div class="dialog-body">
+        <p id="saveReviewNotice">This adapter cannot atomically check and replace files. Another application can change them during the write.</p>
+        <p id="saveReviewDetails"></p>
+        <details>
+          <summary>Compare original, current, and intended files</summary>
+          <pre id="saveReviewComparison"></pre>
+        </details>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="exportRecoveryButton" type="button">Export comparison</button>
+        <button class="secondary-button" id="reviewReloadButton" type="button">Reload</button>
+        <button class="secondary-button" id="keepLocalButton" type="button" autofocus>Keep local</button>
+        <button class="secondary-button" id="reviewLatestButton" type="button" hidden>Review latest bundle</button>
+        <button class="secondary-button" id="retryReviewedButton" type="button" hidden>Retry remaining files</button>
+        <button class="primary-button" id="replaceReviewedButton" type="button">Replace reviewed bundle</button>
+      </div>
+    </dialog>
+
     <dialog class="confirmation-dialog" id="deleteConfirmationDialog" aria-labelledby="deleteConfirmationTitle" aria-describedby="deleteConfirmationMessage">
       <div class="confirmation-body">
         <p class="eyebrow">Deletion</p>
