@@ -444,7 +444,14 @@ test('CRLF input round-trips as CRLF', () => {
 });
 
 test('mixed line endings produce a specific normalizable error', () => {
-  const source = boardWithTwoCards('\n\n').replace('\n', '\r\n');
+  const lfSource = boardWithTwoCards('\n\n');
+  const firstLineFeed = lfSource.indexOf('\n');
+  assert.notEqual(firstLineFeed, -1);
+
+  // Convert one line ending only; the remaining LF endings make this a mixed-input fixture.
+  const source = `${lfSource.slice(0, firstLineFeed)}\r\n${lfSource.slice(firstLineFeed + 1)}`;
+  assert.match(source, /\r\n/);
+  assert.match(source, /[^\r]\n/);
   const report = model.analyzeBoardSource(source);
 
   assert.equal(report.errors[0].code, 'mixed-line-endings');

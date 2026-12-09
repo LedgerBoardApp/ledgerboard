@@ -227,8 +227,9 @@ After `LedgerBoardApp/ledgerboard` exists:
 - confirm `main` is still the default branch;
 - confirm issues, Discussions, security advisories, Actions, Releases, tags, rulesets,
   and the repository Website are enabled as intended;
-- recreate or verify the main ruleset using the source baseline and resolve the live
-  required-check discrepancy;
+- verify the main ruleset using the documented baseline: `CI / quality` as the only
+  required status context, separate CodeQL merge protection, one approving review,
+  and blocked branch deletion and force pushes;
 - verify the owner/team and pull-request-only administrator bypass mapping; and
 - confirm destination Actions policy permits the pinned workflows without broadening
   `GITHUB_TOKEN` permissions.
@@ -317,7 +318,7 @@ Stop before the first destination publication if:
 - the marketplace environment permits a ref other than the explicit `main` policy;
 - a pull request, fork, or unrelated workflow can reach `VSCE_PAT`;
 - publisher membership, ownership, or recovery is not owner-confirmed;
-- the main ruleset and documented required-check policy remain unresolved;
+- the live main ruleset diverges from the documented required-check and review policy;
 - tag, package version, merge commit, or required checks do not match; or
 - a proposed change would create or rename the publisher instead of moving only
   repository ownership.

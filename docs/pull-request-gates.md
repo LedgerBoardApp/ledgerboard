@@ -1,16 +1,17 @@
 # Pull Request Quality and Security Gates
 
-Every pull request to `main` runs the following validation checks. The names are stable; `CI /
-quality` is the aggregate status check selected in the `main` branch rule, while the other
-workflows provide independent dependency, secret, and code-scanning evidence.
+Every pull request to `main` runs the validation workflows below. The names are stable, but they do
+not all configure branch protection: `CI / quality` is the aggregate status check selected in the
+`main` branch rule, while CodeQL is enforced separately through the ruleset's code-scanning
+protection. The dependency and secret workflows provide independent security evidence.
 
-| Validation check | Purpose | Blocking policy |
+| Validation check | Purpose | GitHub enforcement |
 | --- | --- | --- |
-| `CI / quality` | Aggregates every CI layer: static checks, unit and tooling tests with coverage thresholds, webview tests, Extension Host integration tests, performance budgets, and packaging | Any layer that does not succeed blocks the pull request. |
-| `Dependency review / dependency-review` | Newly introduced dependency advisories | High and critical advisories in runtime, development, or unknown scopes block the pull request unless they match an active, documented exception. |
-| `Dependency security / dependency-security` | Resolved lockfile integrity and `npm audit` | Production high and critical findings block the pull request. Development findings also block unless they match an active, documented, expiring exception. |
-| `Secret scan / secret-scan` | Gitleaks scan of the pull request history | Every detected secret blocks the pull request. Revoke the credential before removing it from source. |
-| `CodeQL / analyze` | GitHub CodeQL JavaScript and TypeScript analysis | GitHub code-scanning merge protection blocks errors and high or critical security alerts. |
+| `CI / quality` | Aggregates every CI layer: static checks, unit and tooling tests with coverage thresholds, webview tests, Extension Host integration tests, performance budgets, and packaging | This is the only required status context. Any layer that does not succeed blocks the pull request. |
+| `Dependency review / dependency-review` | Newly introduced dependency advisories | The workflow reports high and critical advisories as failures, subject to documented exceptions; it is not a required status context. |
+| `Dependency security / dependency-security` | Resolved lockfile integrity and `npm audit` | The workflow fails on unaccepted high or critical findings. It is not a required status context, but the release workflow independently requires it to succeed on `main`. |
+| `Secret scan / secret-scan` | Gitleaks scan of the pull request history | The workflow fails on every detected secret and is not a required status context. The release workflow independently requires it to succeed on `main`. Revoke credentials before removing them from source. |
+| `CodeQL / analyze` | GitHub CodeQL JavaScript and TypeScript analysis | A separate GitHub code-scanning rule blocks merge on CodeQL errors and high-or-higher security alerts; `analyze` is not a required status context. |
 
 `quality` is the only CI entry in the branch rule. It depends on every test layer, so adding a layer
 means adding a job and listing it under the `quality` job's `needs:`, and branch protection never has

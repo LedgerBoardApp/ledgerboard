@@ -173,6 +173,7 @@
   },
   "overrides": {
     "diff": "^8.0.4",
+    "minimatch": "^11.0.10",
     "serialize-javascript": "^7.0.6"
   }
 }
