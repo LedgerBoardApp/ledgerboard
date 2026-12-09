@@ -28,7 +28,7 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
 
   for (const [action, sha] of [
     ['actions/configure-pages', '983d7736d9b0ae728b81ab479565c72886d7745b'],
-    ['actions/upload-pages-artifact', '56afc609e74202658d3ffba0e8f6dda462b719fa'],
+    ['actions/upload-artifact', 'cf430e030ddbb5b0abf93d22962f4752f3646cd9'],
     ['actions/deploy-pages', 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e'],
   ]) {
     assert.match(workflow, new RegExp(`${action}@${sha}`));
@@ -43,7 +43,12 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
   assert.match(workflow, /"secret-scan"/);
   assert.match(workflow, /"analyze"/);
   assert.match(workflow, /npm run build:pages -- --source-ref "\$DEPLOY_SHA"/);
-  assert.match(workflow, /path: \.pages-site/);
+  assert.doesNotMatch(workflow, /actions\/upload-pages-artifact/);
+  assert.match(workflow, /tar --directory \.pages-site --create --file "\$RUNNER_TEMP\/artifact.tar" \./);
+  assert.match(workflow, /name: github-pages/);
+  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/artifact\.tar/);
+  assert.match(workflow, /if-no-files-found: error/);
+  assert.match(workflow, /retention-days: 1/);
   assert.match(workflow, /environment:\n\s+name: github-pages/m);
   assert.match(workflow, /node scripts\/check-pages-live\.js --url "\$DEPLOYED_URL"/);
   assert.match(
