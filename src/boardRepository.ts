@@ -10,6 +10,15 @@ import {
   type KanbanConfig,
 } from './model';
 import {
+  storageContract,
+  type BoardBundle,
+  type BundleSaveRequest,
+  type BundleSnapshot,
+  type StorageAdapterContract,
+  type StorageAdapterDescriptor,
+  type StorageTarget,
+} from './storageAdapter';
+import {
   BOARD_FILE,
   BOARD_TEMPLATE,
   BUNDLE_FILES,
@@ -25,11 +34,7 @@ const encoder = new TextEncoder();
 export const REPAIR_BACKUP_FILE = '.ledgerboard-repair-backup.json';
 export type BundleFileName = typeof BUNDLE_FILES[number];
 
-export interface BoardBundle {
-  boardSource: string;
-  configSource: string;
-  historySource: string;
-}
+export type { BoardBundle, BundleSnapshot } from './storageAdapter';
 
 export interface BundleValidation {
   board: BoardDocument;
@@ -44,14 +49,7 @@ export interface BundleValidation {
   warnings: BoardDiagnostic[];
 }
 
-export interface SaveRequest {
-  base: BoardBundle;
-  nextBoardSource: string;
-  nextConfigSource: string;
-  saveBoard: boolean;
-  saveConfig: boolean;
-  duplicateSources?: Record<string, string>;
-}
+export type SaveRequest = BundleSaveRequest;
 
 export interface SaveResult extends BoardBundle {
   events: HistoryEvent[];
@@ -117,8 +115,19 @@ export class OwnWriteTracker {
   }
 }
 
-export class BoardRepository {
+export class BoardRepository implements StorageAdapterContract {
   private readonly ownWriteTracker = new OwnWriteTracker();
+  public readonly descriptor: StorageAdapterDescriptor = storageContract.createDescriptor(
+    'vscode-workspace',
+    {
+      directoryPersistence: true,
+      externalChangeDetection: true,
+      revisions: false,
+      offlineQueueing: false,
+      deletion: false,
+      multiFileTransactions: false,
+    },
+  );
 
   public constructor(public readonly root: vscode.Uri) {}
 
@@ -155,6 +164,10 @@ export class BoardRepository {
     return { created, preserved };
   }
 
+  public async create(): Promise<{ created: string[]; preserved: string[] }> {
+    return this.initialize();
+  }
+
   public async exists(timeoutMs?: number): Promise<boolean> {
     const results = await Promise.all(BUNDLE_FILES.map((fileName) => fileExists(this.uri(fileName), timeoutMs)));
     return results.every(Boolean);
@@ -169,6 +182,25 @@ export class BoardRepository {
     };
   }
 
+  public async discover(): Promise<StorageTarget[]> {
+    if (!await this.exists()) {
+      return [];
+    }
+    return [{ id: this.root.toString(), name: this.name }];
+  }
+
+  public async open(target?: StorageTarget): Promise<BundleSnapshot> {
+    if (target && target.id !== this.root.toString()) {
+      throw new storageContract.UnsupportedStorageOperationError(
+        this.descriptor.adapterId,
+        'open',
+      );
+    }
+    const bundle = await this.read();
+    this.validate(bundle);
+    return bundle;
+  }
+
   public async readFromDisk(): Promise<BoardBundle> {
     const contents = await Promise.all(BUNDLE_FILES.map((fileName) => vscode.workspace.fs.readFile(this.uri(fileName))));
     return {
@@ -180,6 +212,23 @@ export class BoardRepository {
 
   public validate(bundle: BoardBundle): BundleValidation {
     return boardModel.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+  }
+
+  public async reload(): Promise<BundleSnapshot> {
+    const bundle = await this.read();
+    this.validate(bundle);
+    return bundle;
+  }
+
+  public async disconnect(): Promise<void> {
+    // Disconnecting closes the panel; the workspace adapter never deletes files.
+  }
+
+  public async export(): Promise<never> {
+    throw new storageContract.UnsupportedStorageOperationError(
+      this.descriptor.adapterId,
+      'export',
+    );
   }
 
   public async normalizeBoard(expectedSource?: string): Promise<{ changed: boolean; diagnostics: BoardDiagnostic[] }> {
@@ -291,54 +340,25 @@ export class BoardRepository {
 
   public async save(request: SaveRequest): Promise<SaveResult> {
     const current = await this.read();
-    if (request.saveBoard && current.boardSource !== request.base.boardSource) {
-      throw new Error(`${BOARD_FILE} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig && current.configSource !== request.base.configSource) {
-      throw new Error(`${CONFIG_FILE} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig) {
-      const contract = this.validate(current);
-      if (contract.requiresMigration) {
-        throw new Error(
-          `${CONFIG_FILE} requires a previewed bundle format migration. `
-          + 'Review and apply Repair Board Bundle before saving configuration changes.',
-        );
-      }
-    }
+    const eventTimestamp = request.recovery?.eventTimestamp ?? localIsoTimestamp();
+    const plan = boardModel.planBundleSave({
+      ...request,
+      current,
+      at: eventTimestamp,
+    });
+    await storageContract.persistBundleChanges({
+      adapterId: this.descriptor.adapterId,
+      base: request.base,
+      next: plan.bundle,
+      changedFiles: plan.changedFiles,
+      eventTimestamp,
+      recovery: request.recovery,
+      writeFile: async (fileName, source) => {
+        await this.applyChanges(new Map<BundleFileName, string>([[fileName, source]]));
+      },
+    });
 
-    const nextBoardSource = request.saveBoard ? request.nextBoardSource : current.boardSource;
-    const nextConfigSource = request.saveConfig ? request.nextConfigSource : current.configSource;
-    const beforeBoard = boardModel.parseBoard(current.boardSource);
-    const afterBoard = boardModel.parseBoard(nextBoardSource);
-    boardModel.parseConfig(nextConfigSource);
-    if (!request.saveBoard && request.duplicateSources && Object.keys(request.duplicateSources).length > 0) {
-      throw new Error('Duplicate source metadata requires a board save.');
-    }
-    const events = request.saveBoard
-      ? boardModel.diffBoardEvents(
-        beforeBoard,
-        afterBoard,
-        localIsoTimestamp(),
-        request.duplicateSources,
-      )
-      : [];
-
-    if (events.length > 0 && current.historySource !== request.base.historySource) {
-      throw new Error(`${HISTORY_FILE} changed outside LedgerBoard. Reload before saving.`);
-    }
-
-    const nextHistorySource = boardModel.appendHistory(current.historySource, events);
-    const nextBundle = { boardSource: nextBoardSource, configSource: nextConfigSource, historySource: nextHistorySource };
-    this.validate(nextBundle);
-
-    const changes = new Map<BundleFileName, string>();
-    if (request.saveBoard) {changes.set(BOARD_FILE, nextBoardSource);}
-    if (request.saveConfig) {changes.set(CONFIG_FILE, nextConfigSource);}
-    if (events.length > 0) {changes.set(HISTORY_FILE, nextHistorySource);}
-    await this.applyChanges(changes);
-
-    return { ...nextBundle, events };
+    return { ...plan.bundle, events: plan.events };
   }
 
   public watch(onChange: (fileName: string) => void): vscode.Disposable {
@@ -378,30 +398,29 @@ export class BoardRepository {
   }
 
   private async applyChanges(changes: ReadonlyMap<BundleFileName, string>): Promise<void> {
-    if (changes.size === 0) {return;}
-
-    this.ownWriteTracker.remember(changes);
-    let completed = false;
-    try {
-      const edit = new vscode.WorkspaceEdit();
-      const documents: vscode.TextDocument[] = [];
-      for (const [fileName, content] of changes) {
+    for (const [fileName, content] of changes) {
+      const change = new Map<BundleFileName, string>([[fileName, content]]);
+      this.ownWriteTracker.remember(change);
+      let completed = false;
+      try {
+        const edit = new vscode.WorkspaceEdit();
         const document = await vscode.workspace.openTextDocument(this.uri(fileName));
-        documents.push(document);
-        edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), content);
-      }
-
-      if (!await vscode.workspace.applyEdit(edit)) {
-        throw new Error('VS Code rejected the Markdown workspace edit.');
-      }
-      const saved = await Promise.all(documents.map((document) => document.save()));
-      if (saved.some((result) => !result)) {
-        throw new Error('One or more Markdown files could not be saved.');
-      }
-      completed = true;
-    } finally {
-      if (!completed) {
-        this.ownWriteTracker.forgetAll(changes.keys());
+        edit.replace(
+          document.uri,
+          new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+          content,
+        );
+        if (!await vscode.workspace.applyEdit(edit)) {
+          throw new Error('VS Code rejected the Markdown workspace edit.');
+        }
+        if (!await document.save()) {
+          throw new Error(`${fileName} could not be saved.`);
+        }
+        completed = true;
+      } finally {
+        if (!completed) {
+          this.ownWriteTracker.forget(fileName);
+        }
       }
     }
   }

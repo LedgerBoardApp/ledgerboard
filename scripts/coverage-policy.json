@@ -6,6 +6,7 @@
   ],
   "include": [
     "src/webview/board-model.js",
+    "src/webview/storage-contract.js",
     "src/webview/context-menu-position.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
@@ -19,8 +20,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 97.50,
-    "branches": 94.25,
-    "functions": 98.75
+    "lines": 97.70,
+    "branches": 94.40,
+    "functions": 98.80
   }
 }

@@ -1,15 +1,18 @@
 // Shared by the extension host and the generated self-contained web app.
 (function initBoardModel(root, factory) {
-  const api = factory();
+  const api = factory(root);
 
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
 
   root.LedgerBoardModel = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function createBoardModel() {
+})(typeof globalThis !== "undefined" ? globalThis : this, function createBoardModel(root) {
   "use strict";
 
+  const storage = typeof module === "object" && module.exports
+    ? require("./storage-contract.js")
+    : root.LedgerBoardStorage;
   const COLUMNS = [
     { id: "inbox", label: "Inbox", heading: /^## Inbox\s*$/ },
     { id: "next", label: "Next", heading: /^## Next\s*$/ },
@@ -179,6 +182,58 @@
         ...history.warnings,
       ],
     };
+  }
+
+  function planBundleSave({
+    current,
+    base,
+    nextBoardSource,
+    nextConfigSource,
+    saveBoard,
+    saveConfig,
+    duplicateSources,
+    recovery = null,
+    at,
+  }) {
+    const eventTimestamp = recovery?.eventTimestamp || at;
+    if (!eventTimestamp) {
+      throw new TypeError("A bundle save requires its event timestamp.");
+    }
+    storage.assertSaveBase(current, base, recovery);
+    if (!saveBoard && duplicateSources && Object.keys(duplicateSources).length > 0) {
+      throw new Error("Duplicate source metadata requires a board save.");
+    }
+
+    const baseValidation = validateBundleSources(
+      base.boardSource,
+      base.configSource,
+      base.historySource,
+    );
+    if (saveConfig && baseValidation.requiresMigration) {
+      throw new Error(
+        "KANBAN-CONFIG.md requires a previewed bundle format migration. "
+          + "Review and apply Repair Board Bundle before saving configuration changes.",
+      );
+    }
+
+    const boardSource = saveBoard ? nextBoardSource : base.boardSource;
+    const configSource = saveConfig ? nextConfigSource : base.configSource;
+    const events = saveBoard
+      ? diffBoardEvents(
+        parseBoard(base.boardSource),
+        parseBoard(boardSource),
+        eventTimestamp,
+        duplicateSources,
+      )
+      : [];
+    const historySource = appendHistory(base.historySource, events);
+    const next = { boardSource, configSource, historySource };
+    validateBundleSources(next.boardSource, next.configSource, next.historySource);
+
+    const changedFiles = storage.BUNDLE_FILES.filter(
+      (fileName) => storage.bundleSource(base, fileName) !== storage.bundleSource(next, fileName),
+    );
+    return { bundle: next, events, changedFiles };
   }
 
   function normalizeBoardSource(markdown) {
@@ -2368,6 +2423,7 @@
     normalizeBoardSource,
     planBundleMigration,
     planBundleRepair,
+    planBundleSave,
     parseBoard,
     parseConfig,
     parseHistory,

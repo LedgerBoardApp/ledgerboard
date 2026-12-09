@@ -103,6 +103,30 @@ test.describe('load, save, and recovery states', () => {
     expect(await boardSource(page)).toContain('Renamed ticket');
   });
 
+  test('shows adapter capabilities and an actionable partial-save state', async ({ page }) => {
+    await openBoard(page);
+    await expect(page.locator('#statusMessage')).toContainText('VS Code workspace adapter');
+    await expect(page.locator('#statusMessage')).toContainText('Live external-change detection');
+
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Pending provider write');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate(() => window.ledgerboardHarness.saveError({
+      code: 'partial-save',
+      message: 'Persisted files: BOARD.md. Remaining files: KANBAN-HISTORY.md. Retry or reload.',
+      canRetry: true,
+      recovery: {
+        persistedFiles: ['BOARD.md'],
+        failedFile: 'KANBAN-HISTORY.md',
+        eventTimestamp: '2026-04-03T12:00:00.000Z',
+      },
+    }));
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+    await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Pending provider write');
+  });
+
   test('saves with the keyboard shortcut', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');

@@ -29,6 +29,7 @@ function inlineScript(source) {
 function buildWebviewHtml() {
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
+    ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],

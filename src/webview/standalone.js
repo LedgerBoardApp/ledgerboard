@@ -3,6 +3,7 @@
 
   if (typeof window.acquireVsCodeApi === "function") return;
 
+  const storage = window.LedgerBoardStorage;
   const FILES = {
     board: "BOARD.md",
     config: "KANBAN-CONFIG.md",
@@ -15,6 +16,21 @@
   let importedBundle = null;
   let rememberedHandle = null;
   let viewState = null;
+
+  function storageDescriptor() {
+    const imported = Boolean(importedBundle);
+    return storage.createDescriptor(
+      imported ? "browser-import" : "browser-folder",
+      {
+        directoryPersistence: !imported && canRememberDirectories(),
+        externalChangeDetection: false,
+        revisions: false,
+        offlineQueueing: false,
+        deletion: false,
+        multiFileTransactions: false,
+      },
+    );
+  }
 
   function dispatch(data) {
     window.dispatchEvent(new MessageEvent("message", { data }));
@@ -126,6 +142,7 @@
       folderName: rememberedHandle?.name || "",
       permission,
       message,
+      storage: storageDescriptor(),
     });
   }
 
@@ -196,6 +213,7 @@
       type: "load",
       bundle: {
         ...loaded.bundle,
+        storage: storageDescriptor(),
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
@@ -451,64 +469,43 @@
     const current = await readBundle();
     const model = window.LedgerBoardModel;
     const { bundle, handles } = current;
-    if (request.saveBoard && bundle.boardSource !== request.base.boardSource) {
-      throw new Error(`${FILES.board} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig && bundle.configSource !== request.base.configSource) {
-      throw new Error(`${FILES.config} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig) {
-      const contract = model.validateBundleSources(
-        bundle.boardSource,
-        bundle.configSource,
-        bundle.historySource,
-      );
-      if (contract.requiresMigration) {
-        throw new Error(
-          `${FILES.config} requires a previewed bundle format migration. `
-          + "Repair it with LedgerBoard before saving configuration changes.",
-        );
-      }
-    }
-
-    const nextBoardSource = request.saveBoard ? request.nextBoardSource : bundle.boardSource;
-    const nextConfigSource = request.saveConfig ? request.nextConfigSource : bundle.configSource;
-    const events = request.saveBoard
-      ? model.diffBoardEvents(
-        model.parseBoard(bundle.boardSource),
-        model.parseBoard(nextBoardSource),
-        new Date().toISOString(),
-        request.duplicateSources,
-      )
-      : [];
-    if (events.length > 0 && bundle.historySource !== request.base.historySource) {
-      throw new Error(`${FILES.history} changed outside LedgerBoard. Reload before saving.`);
-    }
-    const nextHistorySource = model.appendHistory(bundle.historySource, events);
-    model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
+    const eventTimestamp = request.recovery?.eventTimestamp || new Date().toISOString();
+    const plan = model.planBundleSave({
+      ...request,
+      current: bundle,
+      at: eventTimestamp,
+    });
+    const descriptor = storageDescriptor();
 
     if (importedBundle) {
-      if (request.saveBoard) importedBundle.boardSource = nextBoardSource;
-      if (request.saveConfig) importedBundle.configSource = nextConfigSource;
-      if (events.length > 0) importedBundle.historySource = nextHistorySource;
-      if (request.saveBoard || request.saveConfig || events.length > 0) {
-        importedBundle.needsExport = true;
-      }
+      importedBundle.boardSource = plan.bundle.boardSource;
+      importedBundle.configSource = plan.bundle.configSource;
+      importedBundle.historySource = plan.bundle.historySource;
+      importedBundle.needsExport = importedBundle.needsExport
+        || plan.changedFiles.length > 0;
     } else {
-      const writes = [];
-      if (request.saveBoard) writes.push(writeText(handles.boardHandle, nextBoardSource));
-      if (request.saveConfig) writes.push(writeText(handles.configHandle, nextConfigSource));
-      if (events.length > 0) writes.push(writeText(handles.historyHandle, nextHistorySource));
-      await Promise.all(writes);
+      const fileHandles = {
+        [FILES.board]: handles.boardHandle,
+        [FILES.config]: handles.configHandle,
+        [FILES.history]: handles.historyHandle,
+      };
+      await storage.persistBundleChanges({
+        adapterId: descriptor.adapterId,
+        base: request.base,
+        next: plan.bundle,
+        changedFiles: plan.changedFiles,
+        eventTimestamp,
+        recovery: request.recovery,
+        writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
+      });
     }
 
     return {
-      boardSource: nextBoardSource,
-      configSource: nextConfigSource,
-      historySource: nextHistorySource,
-      events,
+      ...plan.bundle,
+      events: plan.events,
       storageMode: importedBundle ? "imported" : "direct",
       needsExport: Boolean(importedBundle?.needsExport),
+      storage: descriptor,
     };
   }
 
@@ -570,10 +567,15 @@
       void handleMessage(message).catch((error) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         const saveFailure = message.type === "save";
+        const failure = saveFailure
+          ? storage.serializeError(error)
+          : {
+            message: errorMessage(error),
+            canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          };
         dispatch({
           type: saveFailure ? "saveError" : "loadError",
-          message: errorMessage(error),
-          canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          ...failure,
         });
       });
     },

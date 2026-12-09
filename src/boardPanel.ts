@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
+import { storageContract } from './storageAdapter';
 
 export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
@@ -130,11 +131,13 @@ export class BoardPanel implements vscode.Disposable {
     } catch (error) {
       const messageText = errorMessage(error);
       const messageType = message.type === 'save' ? 'saveError' : 'loadError';
-      await this.panel.webview.postMessage({
-        type: messageType,
-        message: messageText,
-        canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
-      });
+      await this.panel.webview.postMessage(messageType === 'saveError'
+        ? { type: messageType, ...storageContract.serializeError(error) }
+        : {
+          type: messageType,
+          message: messageText,
+          canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
+        });
       if (messageType === 'loadError') {
         void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository.name}: ${messageText}`);
       }
@@ -158,6 +161,7 @@ export class BoardPanel implements vscode.Disposable {
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
         warnings: validation.warnings,
+        storage: repository.descriptor,
       },
     });
   }

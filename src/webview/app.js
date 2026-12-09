@@ -39,6 +39,9 @@
     draggedCardId: null,
     storageMode: "direct",
     needsExport: false,
+    storage: null,
+    storageRecovery: null,
+    baseRevision: null,
     requiresMigration: false,
     exportPending: false,
     directoryCanChoose: true,
@@ -391,6 +394,9 @@
     state.historyEvents = history.events;
     state.storageMode = storageMode;
     state.needsExport = needsExport;
+    state.storage = payload.storage || null;
+    state.storageRecovery = null;
+    state.baseRevision = payload.revision || null;
     state.requiresMigration = requiresMigration;
     state.exportPending = false;
     state.dirtyBoard = false;
@@ -431,9 +437,16 @@
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = standalone || !requiresMigration;
-    elements.browserNote.textContent = standalone
-      ? "Changes save directly to the selected Markdown files. LedgerBoard makes no network requests."
-      : "Files stay in your workspace and remain readable without this extension.";
+    const storageName = state.storage?.adapterId === "browser-import"
+      ? "Imported-bundle adapter"
+      : state.storage?.adapterId === "browser-folder"
+        ? "Browser-folder adapter"
+        : "VS Code workspace adapter";
+    const externalChanges = state.storage?.capabilities?.externalChangeDetection
+      ? "Live external-change detection is available."
+      : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+    elements.browserNote.textContent = `${storageName}. ${externalChanges} `
+      + "No credentials enter the board model, and local mode makes no network requests.";
     elements.connectButton.textContent = storageMode === "imported"
       ? "Import another bundle"
       : rootName;
@@ -485,9 +498,9 @@
       ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
       : "";
     setStatus(
-      compatibilityMessage || (storageMode === "imported"
+      `${compatibilityMessage || (storageMode === "imported"
         ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-        : `Reading bundle format v${bundleVersion} from ${rootName}.`),
+        : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`,
       compatibilityWarnings.length > 0 ? "warning" : "online",
     );
     showToast(
@@ -513,7 +526,7 @@
     } else if (message.type === "saveResult") {
       completeSave(message.result);
     } else if (message.type === "saveError") {
-      failSave(message.message);
+      failSave(message);
     } else if (message.type === "loadError") {
       showLoadError(message.message, message.canNormalize);
     } else if (message.type === "externalChange") {
@@ -576,6 +589,7 @@
     state.saveInFlight = false;
     state.pendingSave = null;
     state.duplicateSources = {};
+    state.storageRecovery = null;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -597,6 +611,9 @@
     elements.exportBundleButton.hidden = true;
     state.storageMode = "direct";
     state.needsExport = false;
+    state.storage = null;
+    state.storageRecovery = null;
+    state.baseRevision = null;
     state.requiresMigration = false;
     state.exportPending = false;
     updateStats();
@@ -630,6 +647,8 @@
     state.saveInFlight = false;
     state.pendingSave = null;
     state.duplicateSources = {};
+    state.storageRecovery = null;
+    state.baseRevision = null;
     state.editingColumnId = null;
     state.editingColumnValue = "";
     state.editingColumnError = "";
@@ -3102,6 +3121,7 @@
   }
 
   function markDirty(target, { autosave = true } = {}) {
+    state.storageRecovery = null;
     if (target === "board") {
       state.dirtyBoard = true;
       state.boardRevision += 1;
@@ -3217,16 +3237,18 @@
             boardSource: state.boardSource,
             configSource: state.configSource,
             historySource: state.historySource,
+            revision: state.baseRevision || undefined,
           },
           nextBoardSource,
           nextConfigSource,
           saveBoard,
           saveConfig,
           duplicateSources,
+          recovery: state.storageRecovery || undefined,
         },
       });
     } catch (error) {
-      failSave(error.message || String(error));
+      failSave({ message: error.message || String(error) });
     }
   }
 
@@ -3240,6 +3262,9 @@
     state.historyEvents.push(...result.events);
     state.storageMode = result.storageMode || state.storageMode;
     state.needsExport = Boolean(result.needsExport);
+    state.storage = result.storage || state.storage;
+    state.storageRecovery = null;
+    state.baseRevision = result.revision || null;
     if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
     if (pending.saveConfig && state.configRevision === pending.configRevision) {
       state.dirtyConfig = false;
@@ -3284,15 +3309,21 @@
     if (state.saveQueued || state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
   }
 
-  function failSave(message) {
+  function failSave(failure) {
+    const message = typeof failure === "string" ? failure : failure?.message;
     const pending = state.pendingSave;
     if (pending?.duplicateSources) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
     state.pendingSave = null;
     state.saveInFlight = false;
+    state.storageRecovery = failure?.recovery || null;
     updateDirtyState();
-    updateSaveState("error", "Save blocked", message || "Could not save");
+    updateSaveState(
+      "error",
+      failure?.code === "partial-save" ? "Save incomplete" : "Save blocked",
+      message || "Could not save",
+    );
     elements.repairButton.hidden = standalone;
     showError(new Error(message || "Could not save"));
   }

@@ -1,5 +1,8 @@
 # LedgerBoard web privacy and trust boundary
 
+The host-neutral storage boundary and credential ownership for VS Code, browser folders, browser
+imports, and future providers are documented in [Storage adapters](storage-adapters.md).
+
 ## Local mode
 
 The LedgerBoard web application has two distinct pieces of data flow:

@@ -3818,18 +3818,264 @@
 
     <!-- LEDGERBOARD_HOST -->
     <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initStorageContract(root, factory) {
+        "use strict";
+
+        const api = factory();
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardStorage = api;
+      })(typeof globalThis !== "undefined" ? globalThis : this, function createStorageContract() {
+        "use strict";
+
+        const BUNDLE_FILES = Object.freeze(["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"]);
+        const CAPABILITY_KEYS = Object.freeze([
+          "directoryPersistence",
+          "externalChangeDetection",
+          "revisions",
+          "offlineQueueing",
+          "deletion",
+          "multiFileTransactions",
+        ]);
+
+        const CAPABILITY_DEFAULTS = Object.freeze(
+          Object.fromEntries(CAPABILITY_KEYS.map((key) => [key, false])),
+        );
+
+        function bundleSource(bundle, fileName) {
+          if (fileName === BUNDLE_FILES[0]) return bundle.boardSource;
+          if (fileName === BUNDLE_FILES[1]) return bundle.configSource;
+          if (fileName === BUNDLE_FILES[2]) return bundle.historySource;
+          throw new Error(`Unknown bundle file: ${fileName}`);
+        }
+
+        function createCapabilities(overrides = {}) {
+          const capabilities = { ...CAPABILITY_DEFAULTS };
+          for (const key of CAPABILITY_KEYS) {
+            capabilities[key] = overrides[key] === true;
+          }
+          return Object.freeze(capabilities);
+        }
+
+        function createDescriptor(adapterId, capabilities) {
+          if (typeof adapterId !== "string" || adapterId.length === 0) {
+            throw new TypeError("Storage adapter IDs must be non-empty strings.");
+          }
+          return Object.freeze({
+            adapterId,
+            capabilities: createCapabilities(capabilities),
+          });
+        }
+
+        class BundleStorageError extends Error {
+          constructor(message, code, options = {}) {
+            super(message);
+            this.name = "BundleStorageError";
+            this.code = code;
+            this.recovery = options.recovery ?? null;
+            this.canRetry = options.canRetry === true;
+          }
+        }
+
+        class StaleBundleError extends BundleStorageError {
+          constructor(fileName, recovery) {
+            const recoveryText = recovery
+              ? `${fileName} is stale. The partial-save recovery state no longer matches the stored files. Reload before retrying.`
+              : `${fileName} changed outside LedgerBoard. The complete base bundle is stale. Reload before saving.`;
+            super(
+              recoveryText,
+              "stale-bundle",
+              { canRetry: false },
+            );
+            this.name = "StaleBundleError";
+            this.fileName = fileName;
+          }
+        }
+
+        class UnsupportedStorageOperationError extends BundleStorageError {
+          constructor(adapterId, operation) {
+            super(
+              `${adapterId} does not support the "${operation}" storage operation.`,
+              "unsupported-operation",
+              { canRetry: false },
+            );
+            this.name = "UnsupportedStorageOperationError";
+            this.adapterId = adapterId;
+            this.operation = operation;
+          }
+        }
+
+        class PartialSaveError extends BundleStorageError {
+          constructor({ adapterId, base, next, persistedFiles, failedFile, eventTimestamp }) {
+            const persisted = persistedFiles.length > 0 ? persistedFiles.join(", ") : "none";
+            const remaining = BUNDLE_FILES
+              .filter((fileName) => bundleSource(base, fileName) !== bundleSource(next, fileName))
+              .filter((fileName) => !persistedFiles.includes(fileName));
+            super(
+              `The bundle save is incomplete because ${failedFile} could not be saved. `
+                + `Persisted files: ${persisted}. Remaining files: ${remaining.join(", ")}. `
+                + "Retry completes only the unfinished files, or reload to discard the pending changes.",
+              "partial-save",
+              {
+                canRetry: true,
+                recovery: {
+                  adapterId,
+                  base,
+                  next,
+                  persistedFiles: [...persistedFiles],
+                  failedFile,
+                  eventTimestamp,
+                },
+              },
+            );
+            this.name = "PartialSaveError";
+          }
+        }
+
+        function assertBundle(bundle, label) {
+          if (!bundle || typeof bundle !== "object") {
+            throw new TypeError(`${label} must contain the complete Markdown bundle.`);
+          }
+          for (const fileName of BUNDLE_FILES) {
+            if (typeof bundleSource(bundle, fileName) !== "string") {
+              throw new TypeError(`${label} must contain ${fileName} as a string.`);
+            }
+          }
+        }
+
+        function assertSaveBase(current, base, recovery = null) {
+          assertBundle(current, "The current bundle");
+          assertBundle(base, "The save base");
+          if (!recovery) {
+            for (const fileName of BUNDLE_FILES) {
+              if (bundleSource(current, fileName) !== bundleSource(base, fileName)) {
+                throw new StaleBundleError(fileName);
+              }
+            }
+            return;
+          }
+
+          assertBundle(recovery.base, "The partial-save recovery base");
+          assertBundle(recovery.next, "The partial-save recovery destination");
+          if (!Array.isArray(recovery.persistedFiles)) {
+            throw new TypeError("Partial-save recovery must report persisted files.");
+          }
+          const persisted = new Set(recovery.persistedFiles);
+          for (const fileName of recovery.persistedFiles) {
+            if (!BUNDLE_FILES.includes(fileName)) {
+              throw new TypeError(`Partial-save recovery contains unknown file ${fileName}.`);
+            }
+          }
+          for (const fileName of BUNDLE_FILES) {
+            if (bundleSource(recovery.base, fileName) !== bundleSource(base, fileName)) {
+              throw new StaleBundleError(fileName, recovery);
+            }
+            const expected = persisted.has(fileName)
+              ? bundleSource(recovery.next, fileName)
+              : bundleSource(base, fileName);
+            if (bundleSource(current, fileName) !== expected) {
+              throw new StaleBundleError(fileName, recovery);
+            }
+          }
+        }
+
+        async function persistBundleChanges({
+          adapterId,
+          base,
+          next,
+          changedFiles,
+          eventTimestamp,
+          recovery = null,
+          writeFile,
+        }) {
+          assertBundle(base, "The save base");
+          assertBundle(next, "The save destination");
+          if (recovery && recovery.adapterId !== adapterId) {
+            throw new StaleBundleError(recovery.failedFile || BUNDLE_FILES[0], recovery);
+          }
+          if (recovery && recovery.eventTimestamp !== eventTimestamp) {
+            throw new StaleBundleError(recovery.failedFile || BUNDLE_FILES[0], recovery);
+          }
+          if (recovery) {
+            assertBundle(recovery.next, "The partial-save recovery destination");
+            for (const fileName of BUNDLE_FILES) {
+              if (bundleSource(recovery.next, fileName) !== bundleSource(next, fileName)) {
+                throw new StaleBundleError(fileName, recovery);
+              }
+            }
+          }
+
+          const persistedFiles = [...(recovery?.persistedFiles ?? [])];
+          const changes = BUNDLE_FILES.filter((fileName) => changedFiles.includes(fileName));
+          for (const fileName of changes) {
+            if (persistedFiles.includes(fileName)) continue;
+            try {
+              await writeFile(fileName, bundleSource(next, fileName));
+              persistedFiles.push(fileName);
+            } catch {
+              throw new PartialSaveError({
+                adapterId,
+                base,
+                next,
+                persistedFiles,
+                failedFile: fileName,
+                eventTimestamp,
+              });
+            }
+          }
+          return [...persistedFiles];
+        }
+
+        function serializeError(error) {
+          if (error instanceof BundleStorageError) {
+            return {
+              message: error.message,
+              code: error.code,
+              canRetry: error.canRetry,
+              recovery: error.recovery,
+            };
+          }
+          return {
+            message: error instanceof Error ? error.message : String(error),
+            code: "storage-error",
+            canRetry: false,
+            recovery: null,
+          };
+        }
+
+        return Object.freeze({
+          BUNDLE_FILES,
+          BundleStorageError,
+          PartialSaveError,
+          StaleBundleError,
+          UnsupportedStorageOperationError,
+          assertBundle,
+          assertSaveBase,
+          bundleSource,
+          createCapabilities,
+          createDescriptor,
+          persistBundleChanges,
+          serializeError,
+        });
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
       // Shared by the extension host and the generated self-contained web app.
       (function initBoardModel(root, factory) {
-        const api = factory();
+        const api = factory(root);
 
         if (typeof module === "object" && module.exports) {
           module.exports = api;
         }
 
         root.LedgerBoardModel = api;
-      })(typeof globalThis !== "undefined" ? globalThis : this, function createBoardModel() {
+      })(typeof globalThis !== "undefined" ? globalThis : this, function createBoardModel(root) {
         "use strict";
 
+        const storage = typeof module === "object" && module.exports
+          ? require("./storage-contract.js")
+          : root.LedgerBoardStorage;
         const COLUMNS = [
           { id: "inbox", label: "Inbox", heading: /^## Inbox\s*$/ },
           { id: "next", label: "Next", heading: /^## Next\s*$/ },
@@ -3999,6 +4245,58 @@
               ...history.warnings,
             ],
           };
+        }
+
+        function planBundleSave({
+          current,
+          base,
+          nextBoardSource,
+          nextConfigSource,
+          saveBoard,
+          saveConfig,
+          duplicateSources,
+          recovery = null,
+          at,
+        }) {
+          const eventTimestamp = recovery?.eventTimestamp || at;
+          if (!eventTimestamp) {
+            throw new TypeError("A bundle save requires its event timestamp.");
+          }
+          storage.assertSaveBase(current, base, recovery);
+          if (!saveBoard && duplicateSources && Object.keys(duplicateSources).length > 0) {
+            throw new Error("Duplicate source metadata requires a board save.");
+          }
+
+          const baseValidation = validateBundleSources(
+            base.boardSource,
+            base.configSource,
+            base.historySource,
+          );
+          if (saveConfig && baseValidation.requiresMigration) {
+            throw new Error(
+              "KANBAN-CONFIG.md requires a previewed bundle format migration. "
+                + "Review and apply Repair Board Bundle before saving configuration changes.",
+            );
+          }
+
+          const boardSource = saveBoard ? nextBoardSource : base.boardSource;
+          const configSource = saveConfig ? nextConfigSource : base.configSource;
+          const events = saveBoard
+            ? diffBoardEvents(
+              parseBoard(base.boardSource),
+              parseBoard(boardSource),
+              eventTimestamp,
+              duplicateSources,
+            )
+            : [];
+          const historySource = appendHistory(base.historySource, events);
+          const next = { boardSource, configSource, historySource };
+          validateBundleSources(next.boardSource, next.configSource, next.historySource);
+
+          const changedFiles = storage.BUNDLE_FILES.filter(
+            (fileName) => storage.bundleSource(base, fileName) !== storage.bundleSource(next, fileName),
+          );
+          return { bundle: next, events, changedFiles };
         }
 
         function normalizeBoardSource(markdown) {
@@ -6188,6 +6486,7 @@
           normalizeBoardSource,
           planBundleMigration,
           planBundleRepair,
+          planBundleSave,
           parseBoard,
           parseConfig,
           parseHistory,
@@ -6207,6 +6506,7 @@
 
         if (typeof window.acquireVsCodeApi === "function") return;
 
+        const storage = window.LedgerBoardStorage;
         const FILES = {
           board: "BOARD.md",
           config: "KANBAN-CONFIG.md",
@@ -6219,6 +6519,21 @@
         let importedBundle = null;
         let rememberedHandle = null;
         let viewState = null;
+
+        function storageDescriptor() {
+          const imported = Boolean(importedBundle);
+          return storage.createDescriptor(
+            imported ? "browser-import" : "browser-folder",
+            {
+              directoryPersistence: !imported && canRememberDirectories(),
+              externalChangeDetection: false,
+              revisions: false,
+              offlineQueueing: false,
+              deletion: false,
+              multiFileTransactions: false,
+            },
+          );
+        }
 
         function dispatch(data) {
           window.dispatchEvent(new MessageEvent("message", { data }));
@@ -6330,6 +6645,7 @@
             folderName: rememberedHandle?.name || "",
             permission,
             message,
+            storage: storageDescriptor(),
           });
         }
 
@@ -6400,6 +6716,7 @@
             type: "load",
             bundle: {
               ...loaded.bundle,
+              storage: storageDescriptor(),
               bundleVersion: validation.bundleVersion,
               declaredBundleVersion: validation.declaredBundleVersion,
               requiresMigration: validation.requiresMigration,
@@ -6655,64 +6972,43 @@
           const current = await readBundle();
           const model = window.LedgerBoardModel;
           const { bundle, handles } = current;
-          if (request.saveBoard && bundle.boardSource !== request.base.boardSource) {
-            throw new Error(`${FILES.board} changed outside LedgerBoard. Reload before saving.`);
-          }
-          if (request.saveConfig && bundle.configSource !== request.base.configSource) {
-            throw new Error(`${FILES.config} changed outside LedgerBoard. Reload before saving.`);
-          }
-          if (request.saveConfig) {
-            const contract = model.validateBundleSources(
-              bundle.boardSource,
-              bundle.configSource,
-              bundle.historySource,
-            );
-            if (contract.requiresMigration) {
-              throw new Error(
-                `${FILES.config} requires a previewed bundle format migration. `
-                + "Repair it with LedgerBoard before saving configuration changes.",
-              );
-            }
-          }
-
-          const nextBoardSource = request.saveBoard ? request.nextBoardSource : bundle.boardSource;
-          const nextConfigSource = request.saveConfig ? request.nextConfigSource : bundle.configSource;
-          const events = request.saveBoard
-            ? model.diffBoardEvents(
-              model.parseBoard(bundle.boardSource),
-              model.parseBoard(nextBoardSource),
-              new Date().toISOString(),
-              request.duplicateSources,
-            )
-            : [];
-          if (events.length > 0 && bundle.historySource !== request.base.historySource) {
-            throw new Error(`${FILES.history} changed outside LedgerBoard. Reload before saving.`);
-          }
-          const nextHistorySource = model.appendHistory(bundle.historySource, events);
-          model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
+          const eventTimestamp = request.recovery?.eventTimestamp || new Date().toISOString();
+          const plan = model.planBundleSave({
+            ...request,
+            current: bundle,
+            at: eventTimestamp,
+          });
+          const descriptor = storageDescriptor();
 
           if (importedBundle) {
-            if (request.saveBoard) importedBundle.boardSource = nextBoardSource;
-            if (request.saveConfig) importedBundle.configSource = nextConfigSource;
-            if (events.length > 0) importedBundle.historySource = nextHistorySource;
-            if (request.saveBoard || request.saveConfig || events.length > 0) {
-              importedBundle.needsExport = true;
-            }
+            importedBundle.boardSource = plan.bundle.boardSource;
+            importedBundle.configSource = plan.bundle.configSource;
+            importedBundle.historySource = plan.bundle.historySource;
+            importedBundle.needsExport = importedBundle.needsExport
+              || plan.changedFiles.length > 0;
           } else {
-            const writes = [];
-            if (request.saveBoard) writes.push(writeText(handles.boardHandle, nextBoardSource));
-            if (request.saveConfig) writes.push(writeText(handles.configHandle, nextConfigSource));
-            if (events.length > 0) writes.push(writeText(handles.historyHandle, nextHistorySource));
-            await Promise.all(writes);
+            const fileHandles = {
+              [FILES.board]: handles.boardHandle,
+              [FILES.config]: handles.configHandle,
+              [FILES.history]: handles.historyHandle,
+            };
+            await storage.persistBundleChanges({
+              adapterId: descriptor.adapterId,
+              base: request.base,
+              next: plan.bundle,
+              changedFiles: plan.changedFiles,
+              eventTimestamp,
+              recovery: request.recovery,
+              writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
+            });
           }
 
           return {
-            boardSource: nextBoardSource,
-            configSource: nextConfigSource,
-            historySource: nextHistorySource,
-            events,
+            ...plan.bundle,
+            events: plan.events,
             storageMode: importedBundle ? "imported" : "direct",
             needsExport: Boolean(importedBundle?.needsExport),
+            storage: descriptor,
           };
         }
 
@@ -6774,10 +7070,15 @@
             void handleMessage(message).catch((error) => {
               if (error instanceof DOMException && error.name === "AbortError") return;
               const saveFailure = message.type === "save";
+              const failure = saveFailure
+                ? storage.serializeError(error)
+                : {
+                  message: errorMessage(error),
+                  canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+                };
               dispatch({
                 type: saveFailure ? "saveError" : "loadError",
-                message: errorMessage(error),
-                canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+                ...failure,
               });
             });
           },
@@ -6866,6 +7167,9 @@
           draggedCardId: null,
           storageMode: "direct",
           needsExport: false,
+          storage: null,
+          storageRecovery: null,
+          baseRevision: null,
           requiresMigration: false,
           exportPending: false,
           directoryCanChoose: true,
@@ -7218,6 +7522,9 @@
           state.historyEvents = history.events;
           state.storageMode = storageMode;
           state.needsExport = needsExport;
+          state.storage = payload.storage || null;
+          state.storageRecovery = null;
+          state.baseRevision = payload.revision || null;
           state.requiresMigration = requiresMigration;
           state.exportPending = false;
           state.dirtyBoard = false;
@@ -7258,9 +7565,16 @@
           elements.welcomeNormalizeButton.hidden = true;
           elements.welcomeRepairButton.hidden = true;
           elements.repairButton.hidden = standalone || !requiresMigration;
-          elements.browserNote.textContent = standalone
-            ? "Changes save directly to the selected Markdown files. LedgerBoard makes no network requests."
-            : "Files stay in your workspace and remain readable without this extension.";
+          const storageName = state.storage?.adapterId === "browser-import"
+            ? "Imported-bundle adapter"
+            : state.storage?.adapterId === "browser-folder"
+              ? "Browser-folder adapter"
+              : "VS Code workspace adapter";
+          const externalChanges = state.storage?.capabilities?.externalChangeDetection
+            ? "Live external-change detection is available."
+            : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+          elements.browserNote.textContent = `${storageName}. ${externalChanges} `
+            + "No credentials enter the board model, and local mode makes no network requests.";
           elements.connectButton.textContent = storageMode === "imported"
             ? "Import another bundle"
             : rootName;
@@ -7312,9 +7626,9 @@
             ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
             : "";
           setStatus(
-            compatibilityMessage || (storageMode === "imported"
+            `${compatibilityMessage || (storageMode === "imported"
               ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-              : `Reading bundle format v${bundleVersion} from ${rootName}.`),
+              : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`,
             compatibilityWarnings.length > 0 ? "warning" : "online",
           );
           showToast(
@@ -7340,7 +7654,7 @@
           } else if (message.type === "saveResult") {
             completeSave(message.result);
           } else if (message.type === "saveError") {
-            failSave(message.message);
+            failSave(message);
           } else if (message.type === "loadError") {
             showLoadError(message.message, message.canNormalize);
           } else if (message.type === "externalChange") {
@@ -7403,6 +7717,7 @@
           state.saveInFlight = false;
           state.pendingSave = null;
           state.duplicateSources = {};
+          state.storageRecovery = null;
           elements.welcomePanel.hidden = false;
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -7424,6 +7739,9 @@
           elements.exportBundleButton.hidden = true;
           state.storageMode = "direct";
           state.needsExport = false;
+          state.storage = null;
+          state.storageRecovery = null;
+          state.baseRevision = null;
           state.requiresMigration = false;
           state.exportPending = false;
           updateStats();
@@ -7457,6 +7775,8 @@
           state.saveInFlight = false;
           state.pendingSave = null;
           state.duplicateSources = {};
+          state.storageRecovery = null;
+          state.baseRevision = null;
           state.editingColumnId = null;
           state.editingColumnValue = "";
           state.editingColumnError = "";
@@ -9929,6 +10249,7 @@
         }
 
         function markDirty(target, { autosave = true } = {}) {
+          state.storageRecovery = null;
           if (target === "board") {
             state.dirtyBoard = true;
             state.boardRevision += 1;
@@ -10044,16 +10365,18 @@
                   boardSource: state.boardSource,
                   configSource: state.configSource,
                   historySource: state.historySource,
+                  revision: state.baseRevision || undefined,
                 },
                 nextBoardSource,
                 nextConfigSource,
                 saveBoard,
                 saveConfig,
                 duplicateSources,
+                recovery: state.storageRecovery || undefined,
               },
             });
           } catch (error) {
-            failSave(error.message || String(error));
+            failSave({ message: error.message || String(error) });
           }
         }
 
@@ -10067,6 +10390,9 @@
           state.historyEvents.push(...result.events);
           state.storageMode = result.storageMode || state.storageMode;
           state.needsExport = Boolean(result.needsExport);
+          state.storage = result.storage || state.storage;
+          state.storageRecovery = null;
+          state.baseRevision = result.revision || null;
           if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
           if (pending.saveConfig && state.configRevision === pending.configRevision) {
             state.dirtyConfig = false;
@@ -10111,15 +10437,21 @@
           if (state.saveQueued || state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
         }
 
-        function failSave(message) {
+        function failSave(failure) {
+          const message = typeof failure === "string" ? failure : failure?.message;
           const pending = state.pendingSave;
           if (pending?.duplicateSources) {
             state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
           }
           state.pendingSave = null;
           state.saveInFlight = false;
+          state.storageRecovery = failure?.recovery || null;
           updateDirtyState();
-          updateSaveState("error", "Save blocked", message || "Could not save");
+          updateSaveState(
+            "error",
+            failure?.code === "partial-save" ? "Save incomplete" : "Save blocked",
+            message || "Could not save",
+          );
           elements.repairButton.hidden = standalone;
           showError(new Error(message || "Could not save"));
         }

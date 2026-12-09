@@ -139,6 +139,16 @@ export interface BundleValidationResult {
   warnings: BoardDiagnostic[];
 }
 
+export interface BundleSavePlan {
+  bundle: {
+    boardSource: string;
+    configSource: string;
+    historySource: string;
+  };
+  events: HistoryEvent[];
+  changedFiles: Array<'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md'>;
+}
+
 interface BoardModelApi {
   BUNDLE_FORMAT_VERSION: number;
   COLUMNS: Array<{ id: ColumnId; label: string }>;
@@ -169,6 +179,32 @@ interface BoardModelApi {
     events: HistoryEvent[];
     warnings: BoardDiagnostic[];
   };
+  planBundleSave(request: {
+    current: { boardSource: string; configSource: string; historySource: string };
+    base: {
+      boardSource: string;
+      configSource: string;
+      historySource: string;
+      revision?: { aggregate?: string; files?: Partial<Record<
+        'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md',
+        string
+      >> };
+    };
+    nextBoardSource: string;
+    nextConfigSource: string;
+    saveBoard: boolean;
+    saveConfig: boolean;
+    duplicateSources?: Record<string, string>;
+    recovery?: {
+      adapterId: string;
+      base: { boardSource: string; configSource: string; historySource: string };
+      next: { boardSource: string; configSource: string; historySource: string };
+      persistedFiles: Array<'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md'>;
+      failedFile: 'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md';
+      eventTimestamp: string;
+    };
+    at: string;
+  }): BundleSavePlan;
   planBundleMigration(
     boardSource: string,
     configSource: string,
