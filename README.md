@@ -77,6 +77,13 @@ people, tickets, and analytics remain on the selected device. See the
 The [browser support matrix](docs/browser-support.md) distinguishes direct folder access from
 fallback import/export and PWA installation support.
 
+An optional OneDrive proof-of-concept artifact uses a separate reviewed browser origin, delegated
+`Files.ReadWrite.AppFolder`, explicit consent, per-file revision checks, and the same
+conflict/recovery workflow. Tokens stay in current-tab memory. The connector is disabled until
+the user connects and is removed from the local-only public Pages build. See the
+[OneDrive storage proof of concept](docs/onedrive-storage.md) for authentication, hosting, privacy,
+revision, Files On-Demand, and disconnect details.
+
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and
 service worker from an exact, validated `main` commit and provides the same path for rollback.

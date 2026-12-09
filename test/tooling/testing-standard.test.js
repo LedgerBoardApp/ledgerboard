@@ -56,8 +56,8 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 97.80, 'Line coverage must retain the storage-adapter baseline.');
-  assert.equal(policy.thresholds.branches, 95.00);
+  assert.equal(policy.thresholds.lines, 98.35, 'Line coverage must retain the OneDrive adapter baseline.');
+  assert.equal(policy.thresholds.branches, 95.05);
   assert.equal(policy.thresholds.functions, 98.85);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
@@ -71,6 +71,10 @@ test('the coverage ratchet is configured and enforced', () => {
   assert.ok(
     policy.include.includes('src/webview/storage-contract.js'),
     'Coverage must include the host-neutral storage adapter runtime.',
+  );
+  assert.ok(
+    policy.include.includes('src/webview/onedrive-storage.js'),
+    'Coverage must include the OneDrive auth, Graph, upload, and recovery runtime.',
   );
   assert.equal(packageJson.scripts['test:coverage'], 'node scripts/run-coverage.mjs');
 });

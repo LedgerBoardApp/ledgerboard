@@ -48,6 +48,10 @@ function validatePagesHtml(html) {
   if (/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/.test(html)) {
     findings.push('Pages artifact contains an application network client.');
   }
+  if (/data-ledgerboard-module=["']onedrive-storage["']/.test(html)
+      || /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/.test(html)) {
+    findings.push('Pages artifact contains the opt-in OneDrive connector.');
+  }
   if (/\bcoming soon\b/i.test(html)) {
     findings.push('Pages artifact is still the placeholder shell.');
   }
@@ -90,7 +94,15 @@ function inlineScript(source) {
 }
 
 function buildPagesHtml(sourceRef) {
-  const baseHtml = readPagesHtml(sourceRef);
+  const baseHtml = readPagesHtml(sourceRef)
+    .replace(
+      /\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/,
+      '',
+    )
+    .replace(
+      /connect-src [^;"]*;/,
+      "connect-src 'none';",
+    );
   const pwaCss = readPagesAsset('pwa.css', sourceRef).toString('utf8');
   const pwaScript = readPagesAsset('pwa.js', sourceRef).toString('utf8');
   const tags = [

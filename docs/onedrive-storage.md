@@ -1,0 +1,183 @@
+# OneDrive storage proof of concept
+
+The OneDrive connector is an opt-in browser adapter for the complete three-file LedgerBoard
+bundle. Local folder, ZIP import/export, and VS Code storage remain the default workflows. The
+connector does not run until a user explicitly chooses **Connect OneDrive**, enters a public
+Microsoft app client ID, and completes consent in a Microsoft-controlled popup.
+
+## Hosting boundary
+
+`media/index.html` is a self-contained proof-of-concept artifact with the reviewed OneDrive module
+and narrowly allowlisted Microsoft identity, Graph, and upload origins. It must be served from a
+separate reviewed origin before use as a connector, and that exact HTTPS origin must be registered
+as a Single-page application redirect URI. Opening the module does not request a token or contact
+OneDrive until the explicit connect action.
+
+The public GitHub Pages build remains local-only. `scripts/pages-site.js` removes the tagged
+OneDrive module from the deployed artifact and restores `connect-src 'none'`. The Pages UI therefore
+does not expose the connector, even though the same local folder and import/export application
+code is shared. VS Code webviews also remain in local workspace mode.
+
+## App registration and public configuration
+
+Register the browser client as an SPA public client in Microsoft Entra:
+
+1. Add the exact connector origin and path as an SPA redirect URI. The request uses the same
+   origin and pathname for authorization and code exchange.
+2. Enable delegated `Files.ReadWrite.AppFolder` for Microsoft Graph.
+3. Select the intended account types, then use `common`, `organizations`, `consumers`, or an allowed
+   tenant identifier as the connector tenant mode.
+4. Supply the registered Application (client) ID in the Connect dialog. It is public
+   configuration, not a credential.
+5. Do not create or embed a client secret, certificate, or password. A public SPA cannot keep one
+   securely.
+
+The proof of concept fixes the authority at `https://login.microsoftonline.com`. A different
+authority, national cloud, broad Graph permission, backend token mediator, or long-lived token
+store requires a separate security and deployment review.
+
+Official Microsoft guidance requires the SPA authorization-code flow and PKCE for a public
+browser client. The connector uses a cryptographically random verifier and state, S256 challenge,
+and authorization code redemption without a client secret. It requests only
+`Files.ReadWrite.AppFolder`; it does not request `offline_access`, `Files.ReadWrite.All`, profile,
+mail, or directory scopes.
+
+The injected auth seam does not add `@azure/msal-browser` at runtime. This keeps the reviewed
+proof of concept dependency-free and makes token ownership testable. Microsoft Graph and Entra
+behavior still follows the current official MSAL Browser model. A production release that needs
+MSAL's redirect bridge, broader account-management behavior, or additional resilience should
+replace this seam with the reviewed MSAL Browser implementation rather than placing a secret in
+static files.
+
+Official references:
+
+- [Using an app folder in OneDrive and SharePoint](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online)
+- [Microsoft identity authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+- [MSAL Browser sign-in and token guidance](https://learn.microsoft.com/en-us/entra/msal/javascript/browser/login-user)
+- [Create an upload session for a drive item](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0)
+
+## Data access and token ownership
+
+The registered app receives access only to its dedicated `special/approot` folder. That folder
+normally appears under the user's OneDrive `Apps` folder and contains exactly:
+
+```text
+BOARD.md
+KANBAN-CONFIG.md
+KANBAN-HISTORY.md
+```
+
+Drive item IDs, ETags, upload-session URLs, operation IDs, public client configuration, and pending
+recovery state are adapter-local metadata. They are never added to Markdown, parsed board objects,
+history events, analytics, exports, public configuration, or logs.
+
+The access token exists only in current-tab JavaScript memory. It is not put in IndexedDB,
+localStorage, sessionStorage, service-worker caches, save payloads, recovery data, or a downloaded
+bundle. The connector reads the token's `expires_in` lifetime, reconnects before use when expiry is
+near, and deliberately requests no refresh token. Closing, reloading, or disconnecting the tab
+ends the connector session.
+
+## Revisions, upload sessions, and save recovery
+
+Every read returns the three sources plus the current ETag for each item. The adapter verifies
+listing revisions before accepting a snapshot. Each changed file is replaced through a resumable
+Graph upload session created with `If-Match` on the reviewed ETag. Upload bytes go to Microsoft's
+preauthenticated upload URL without the bearer token.
+
+Uploads retry from the last Graph-reported byte range after a connection interruption. Rate limits
+and temporary 5xx responses use bounded exponential backoff and `Retry-After` when supplied. An
+expired session is an explicit recoverable error, never a saved result. A lost final response is
+read back before the connector decides whether the target changed.
+
+Microsoft Graph can conditionally protect one item but provides no three-file transaction for the
+complete bundle. The descriptor therefore reports:
+
+| Capability | OneDrive app folder |
+| --- | --- |
+| Directory persistence | No |
+| Live external-change detection | No |
+| Revisions | Yes, per-item ETag |
+| Offline queue | No |
+| Provider deletion | No |
+| Conditional write | Yes, `If-Match` |
+| Three-file transaction | No |
+
+Every save uses `commitReviewedBundle` from the shared `StorageAdapterContract`:
+
+1. validate the complete intended bundle before any write;
+2. compare all three sources and ETags with the reviewed base;
+3. write in canonical `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md` order;
+4. bind every replacement to the latest reviewed ETag;
+5. reread and validate the complete bundle after every confirmed write; and
+6. retain only a proven completed prefix plus the failed file, fixed operation ID, fixed history
+   events, and original/intended snapshots.
+
+A failed write with a confirmed non-commit result can be retried from that prefix without appending
+history twice. A lost acknowledgement remains ambiguous and cannot be retried automatically.
+The shared recovery dialog offers compare, export, reload, and eligible retry actions. Automatic
+rollback is not used because it could overwrite a later external edit.
+
+Empty app-folder creation uses the same prefix discipline. An existing partial bundle is accepted
+only when it is the exact canonical prefix and every existing source byte matches the validated
+initial template. Unknown, folder, duplicate, reordered, or modified items are rejected without
+writes. A creation interruption records the operation ID, expected initial bundle, verified
+completed prefix, failed filename, and whether the provider result is ambiguous. A reconnect writes
+only the still-missing suffix; an ambiguous acknowledgement requires external comparison or
+cleanup instead of an automatic retry.
+
+## Error behavior
+
+No provider response is rendered as **Saved** until all changed files are verified.
+
+| Condition | Required state and user action |
+| --- | --- |
+| Consent denial or blocked popup | Keep OneDrive disconnected; reconnect after reviewing consent. |
+| 401 or expired/revoked token | Show reconnect required; preserve pending local changes. |
+| 403 permission mismatch | Show the required `Files.ReadWrite.AppFolder` scope and reconnect. |
+| 404 or missing canonical file | Identify the missing file; reload, export, or repair the app folder outside a save. |
+| 409 or 412 | Mark a stale/provider conflict; compare or reload before any replacement. |
+| 429 or temporary 5xx | Retry with a bounded delay when safe; keep the save pending on uncertainty. |
+| Upload-session 404/expiry | Re-establish a reviewed upload session or compare/reload before retry. |
+| Network interruption/offline | Preserve local intent and show offline/pending; do not report success. |
+| Partial independent writes | Preserve the verified prefix and fixed events; retry only if the complete state still matches. |
+
+## Files On-Demand and a direct connector
+
+A folder synchronized by OneDrive Files On-Demand is ordinary local filesystem storage. LedgerBoard
+can open that folder through the existing browser-folder or VS Code adapter; OneDrive may download,
+cache, or conflict files outside LedgerBoard's control.
+
+The proof-of-concept connector is different. It directly calls Microsoft Graph after explicit
+consent, accesses the registered app folder, and does not enumerate the user's other OneDrive
+folders. A local conflict copy, cached placeholder, or synchronized folder permission never grants
+this connector access or overwrite authority.
+
+## Disconnect, deletion, and revocation
+
+**Disconnect OneDrive** clears access-token and in-memory adapter state, including staged review and
+drive-item IDs. It does not delete, move, or rename provider files, and it does not delete a
+remembered local board-folder handle.
+
+The user can remove the delegated consent through Microsoft account permission management and
+delete the app-folder files or app folder in OneDrive. If the folder or a required file is removed,
+the connector reports the missing item explicitly and never adopts a mixed bundle. Recreating an
+empty app folder or its exact verified prefix requires the explicit creation checkbox in the
+connection dialog.
+
+The local ZIP export contains the complete three-file bundle and should be treated as the same
+sensitive data class as the source files.
+
+## Testing and limitations
+
+Deterministic fake auth and Graph transport tests cover PKCE, consent denial, token expiry, all
+required status mappings, exact three-file ETags, backoff, upload interruption/resume, session
+expiry, stale writes, idempotent partial-history retry, ambiguous acknowledgements, disconnection,
+and credential-free serialized state. Standalone Playwright coverage exercises connect, save,
+export, reconnect, and disconnect with an injected adapter while Pages tooling proves that the
+network module is absent.
+
+An actual Graph integration test is opt-in for an external synthetic tenant through
+`LEDGERBOARD_ONEDRIVE_E2E=1` and `LEDGERBOARD_ONEDRIVE_E2E_ACCESS_TOKEN`. It is skipped in the
+normal suite and is never represented as passing without that environment. No production or user
+credentials, account IDs, board data, or access tokens belong in source control, test snapshots,
+logs, or pull request validation output.

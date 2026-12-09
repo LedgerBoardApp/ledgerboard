@@ -6,6 +6,7 @@ const test = require('node:test');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 const {
+  buildPagesHtml,
   buildPagesSite,
   parseArguments,
   validatePagesHtml,
@@ -82,6 +83,12 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.notEqual(html, baseHtml);
   assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
   assert.match(html, /serviceWorker\.register/);
+  assert.match(html, /connect-src 'none'/);
+  assert.doesNotMatch(html, /data-ledgerboard-module=["']onedrive-storage["']/);
+  assert.doesNotMatch(
+    html,
+    /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/,
+  );
   assert.deepEqual(validatePagesHtml(html), []);
 
   const manifest = JSON.parse(
@@ -106,7 +113,7 @@ test('Pages build defaults to the exact current commit when no rollback is suppl
 });
 
 test('Pages validator rejects remote app assets and network-capable policy', () => {
-  const valid = fs.readFileSync(repositoryPath('media', 'index.html'), 'utf8');
+  const valid = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(valid), []);
 
   const findings = validatePagesHtml(
@@ -120,7 +127,7 @@ test('Pages validator rejects remote app assets and network-capable policy', () 
 });
 
 test('production Pages smoke check retries an unavailable deployment without exposing content', async () => {
-  const valid = fs.readFileSync(repositoryPath('media', 'index.html'), 'utf8');
+  const valid = buildPagesHtml();
   let attempts = 0;
   const result = await checkLivePage(new URL('https://ledgerboard.app/'), {
     deadline: Date.now() + 10_000,

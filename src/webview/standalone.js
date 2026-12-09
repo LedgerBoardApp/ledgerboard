@@ -4,6 +4,11 @@
   if (typeof window.acquireVsCodeApi === "function") return;
 
   const storage = window.LedgerBoardStorage;
+  const oneDrive = window.LedgerBoardOneDrive;
+  if (oneDrive && oneDrive.captureOAuthCallback()) {
+    window.__ledgerboardOneDriveOAuthCallback = true;
+    return;
+  }
   const FILES = {
     board: "BOARD.md",
     config: "KANBAN-CONFIG.md",
@@ -14,6 +19,8 @@
   const DIRECTORY_KEY = "selected-directory";
   let directoryHandle = null;
   let importedBundle = null;
+  let providerAdapter = null;
+  let providerConnected = false;
   let rememberedHandle = null;
   let directoryPersistenceAvailable = canRememberDirectories();
   let pendingSaveRecovery = null;
@@ -23,6 +30,7 @@
   let nextOperation = 0;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
+    if (providerAdapter) return providerAdapter.descriptor;
     return storage.createDescriptor(
       imported ? "browser-import" : "browser-folder",
       {
@@ -143,7 +151,7 @@
       type: "directoryState",
       canChoose: canChooseDirectories(),
       canPersist,
-      storageMode: importedBundle ? "imported" : "direct",
+      storageMode: providerAdapter ? "onedrive" : importedBundle ? "imported" : "direct",
       hasSavedBoard: Boolean(rememberedHandle),
       folderName: rememberedHandle?.name || "",
       permission,
@@ -168,6 +176,18 @@
   }
 
   async function readBundle(directory = directoryHandle) {
+    if (providerAdapter) {
+      const bundle = await providerAdapter.read();
+      return {
+        handles: null,
+        bundle: {
+          ...bundle,
+          rootName: "OneDrive app folder",
+          storageMode: "onedrive",
+          needsExport: false,
+        },
+      };
+    }
     if (!directory && importedBundle) {
       return {
         handles: null,
@@ -269,6 +289,11 @@
       );
     }
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
+    if (providerAdapter) {
+      await providerAdapter.disconnect();
+      providerAdapter = null;
+      providerConnected = false;
+    }
     await load(selected);
     importedBundle = null;
     await rememberLoadedDirectory();
@@ -313,6 +338,11 @@
     if (permission !== "granted" && permission !== "unknown") {
       throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
     }
+    if (providerAdapter) {
+      await providerAdapter.disconnect();
+      providerAdapter = null;
+      providerConnected = false;
+    }
     await load(rememberedHandle);
     importedBundle = null;
     await reportDirectoryState();
@@ -342,6 +372,11 @@
       selectedFiles.get(FILES.config).text(),
       selectedFiles.get(FILES.history).text(),
     ]);
+    if (providerAdapter) {
+      await providerAdapter.disconnect();
+      providerAdapter = null;
+      providerConnected = false;
+    }
     window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
     const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
     directoryHandle = null;
@@ -368,6 +403,20 @@
   }
 
   async function disconnectBoard() {
+    if (providerAdapter) {
+      await providerAdapter.disconnect();
+      providerAdapter = null;
+      providerConnected = false;
+      dispatch({ type: "disconnected" });
+      await reportDirectoryState({
+        message: `OneDrive was disconnected. Provider files were not changed.${
+          rememberedHandle
+            ? ` ${rememberedHandle.name || "The remembered local board folder"} remains available.`
+            : ""
+        }`,
+      });
+      return;
+    }
     await forgetDirectory();
     dispatch({ type: "disconnected" });
     await reportDirectoryState({
@@ -485,6 +534,18 @@
   }
 
   async function exportBundle() {
+    if (providerAdapter) {
+      const exported = await providerAdapter.export();
+      dispatch({
+        type: "exportBundle",
+        archive: exported.bytes,
+        fileName: exported.fileName,
+      });
+      await reportDirectoryState({
+        message: "A complete OneDrive bundle was exported. Provider content was not changed.",
+      });
+      return;
+    }
     const archive = createBundleArchive();
     importedBundle.needsExport = false;
     dispatch({
@@ -515,6 +576,10 @@
   }
 
   async function stageSave(request) {
+    if (providerAdapter) {
+      const review = await providerAdapter.stageSave(request);
+      return { ...review, adapterId: providerAdapter.descriptor.adapterId };
+    }
     if (!request || !request.base) {
       throw new Error("LedgerBoard received an empty save request.");
     }
@@ -555,6 +620,14 @@
   }
 
   async function saveReviewed(operationId, retry = false) {
+    if (providerAdapter) {
+      const result = await providerAdapter.saveReviewed(operationId, retry);
+      return {
+        ...result,
+        storageMode: "onedrive",
+        needsExport: false,
+      };
+    }
     const stage = stagedSave;
     if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
       throw new Error("The reviewed save is no longer available. Review it again.");
@@ -627,6 +700,9 @@
   }
 
   async function normalize() {
+    if (providerAdapter) {
+      throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
+    }
     const current = await readBundle();
     const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
     if (normalized.changed && importedBundle) {
@@ -649,6 +725,9 @@
         return;
       case "openSavedBoard":
         await openRememberedBoard();
+        return;
+      case "connectOneDrive":
+        await connectOneDrive(message.config);
         return;
       case "disconnectBoard":
         if (message.discardRecovery) pendingSaveRecovery = null;
@@ -682,6 +761,83 @@
     }
   }
 
+  async function connectOneDrive(config) {
+    if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
+    const reconnecting = providerConnected;
+    let adapter = providerAdapter;
+    if (!adapter) {
+      const initialBundle = oneDrive.createInitialBundle(window.LedgerBoardModel);
+      if (typeof window.__ledgerboardOneDriveAdapterFactory === "function") {
+        adapter = window.__ledgerboardOneDriveAdapterFactory({ config, initialBundle });
+        if (adapter instanceof Promise) adapter = await adapter;
+      } else {
+        const auth = oneDrive.createPublicClientAuth({ storage });
+        const graph = oneDrive.createGraphTransport({
+          auth,
+          storage,
+        });
+        adapter = oneDrive.createAdapter({
+          storage,
+          model: window.LedgerBoardModel,
+          auth,
+          graph,
+          initialBundle,
+          archiveBundle: (bundle) => createStoredZip([
+            { name: FILES.board, source: bundle.boardSource },
+            { name: FILES.config, source: bundle.configSource },
+            { name: FILES.history, source: bundle.historySource },
+          ]),
+        });
+      }
+    }
+    try {
+      await adapter.connect(config);
+      let snapshot;
+      try {
+        snapshot = await adapter.open();
+      } catch (error) {
+        if (!(error instanceof storage.MissingBundleFileError) || !config?.create) {
+          throw error;
+        }
+        await adapter.create();
+        snapshot = await adapter.open();
+      }
+      window.LedgerBoardModel.validateBundleSources(
+        snapshot.boardSource,
+        snapshot.configSource,
+        snapshot.historySource,
+      );
+    } catch (error) {
+      if (!reconnecting && error?.recovery?.kind === "incomplete-create") {
+        providerAdapter = adapter;
+        providerConnected = false;
+      } else if (!reconnecting) {
+        await adapter.disconnect();
+      }
+      throw error;
+    }
+    providerAdapter = adapter;
+    providerConnected = true;
+    directoryHandle = null;
+    importedBundle = null;
+    if (reconnecting) {
+      dispatch({
+        type: "oneDriveState",
+        connected: true,
+        message: "OneDrive was reconnected. Local edits and any recoverable save state were preserved.",
+      });
+    } else {
+      stagedSave = null;
+      stagedRecovery = null;
+      await load();
+    }
+    await reportDirectoryState({
+      message: reconnecting
+        ? "OneDrive was reconnected after explicit Microsoft consent."
+        : "Connected to the OneDrive app folder after explicit Microsoft consent.",
+    });
+  }
+
   const api = {
     mode: "standalone",
     getState: () => viewState,
@@ -696,14 +852,17 @@
           stagedRecovery = error.recovery;
           pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
         }
+        const oneDriveFailure = ["connectOneDrive", "reload"].includes(message.type)
+          && (message.type === "connectOneDrive" || Boolean(providerAdapter));
         const failure = saveFailure
           ? storage.serializeError(error)
           : {
             message: errorMessage(error),
+            ...storage.serializeError(error),
             canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
           };
         dispatch({
-          type: saveFailure ? "saveError" : "loadError",
+          type: saveFailure ? "saveError" : oneDriveFailure ? "oneDriveError" : "loadError",
           ...failure,
         });
       });

@@ -40,3 +40,6 @@ flows. Its Chromium project exercises File System Access API mocks/OPFS and real
 behavior. Firefox and WebKit runs exercise the capability-free fallback using the same import,
 validation, edit, and ZIP export path. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
+
+The optional OneDrive proof of concept is tested only when served from a separately registered
+connector origin. The public Pages artifact removes that module and remains local-only.

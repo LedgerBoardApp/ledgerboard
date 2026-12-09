@@ -21,9 +21,10 @@ function inlineStyle(source) {
   return `    <style nonce="${INLINE_NONCE}">\n${indent(source, 6)}\n    </style>`;
 }
 
-function inlineScript(source) {
+function inlineScript(source, moduleName) {
+  const moduleAttribute = moduleName ? ` data-ledgerboard-module="${moduleName}"` : '';
   const safeSource = source.replaceAll('</script', '<\\/script');
-  return `    <script nonce="${INLINE_NONCE}">\n${indent(safeSource, 6)}\n    </script>`;
+  return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, 6)}\n    </script>`;
 }
 
 function buildWebviewHtml() {
@@ -31,6 +32,7 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
+    ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],

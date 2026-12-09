@@ -563,6 +563,26 @@ suite('Extension Test Suite', function () {
 		);
 	});
 
+	test('keeps the OneDrive proof-of-concept host disabled in the VS Code webview', async () => {
+		const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+		assert.ok(extension, 'LedgerBoard extension was not discovered by the test host.');
+		const html = new TextDecoder().decode(await vscode.workspace.fs.readFile(
+			vscode.Uri.joinPath(extension.extensionUri, 'media', 'index.html'),
+		));
+
+		assert.match(
+			html,
+			/if \(typeof window\.acquireVsCodeApi === "function"\) return;/,
+			'The standalone OneDrive host must stop before selecting an adapter inside VS Code.',
+		);
+		assert.match(
+			html,
+			/oneDriveAvailable = Boolean\(window\.LedgerBoardOneDrive\)/,
+			'The shared UI must keep the connector opt-in and capability-driven.',
+		);
+		assert.match(html, /data-ledgerboard-module="onedrive-storage"/);
+	});
+
 	test('initialization preserves files that already exist', async () => {
 		await withWorkspace('preserve', async (root) => {
 			const repository = new BoardRepository(root);

@@ -14,10 +14,15 @@ The LedgerBoard web application has two distinct pieces of data flow:
    not upload `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md`, folder names, ticket content,
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
-The production document keeps `connect-src 'none'`. Scripts, styles, and the icon are bundled in
-the one HTML document or use data URLs. A connector, sync service, hosted API, or analytics
-service is therefore not a small exception to local mode: it requires a separate reviewed mode,
-origin, policy, credential boundary, and user decision.
+The production Pages document keeps `connect-src 'none'`. The Pages build strips the optional
+OneDrive module and restores that local-only policy. The separate `media/index.html`
+proof-of-concept artifact can allow only the reviewed Microsoft identity and Microsoft Graph origins,
+plus the upload origins supplied by Graph, when a reviewed non-Pages origin serves it; it makes no
+request until the explicit connector action.
+Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
+A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
+it requires a separately reviewed mode, origin, scope, credential boundary, disclosure, and user
+decision.
 
 ## Selected-folder permission
 
@@ -52,7 +57,8 @@ data, not instructions.
 The Pages shell and the VS Code webview retain the strict Content Security Policy. In particular:
 
 - `default-src 'none'` denies unreviewed resource classes;
-- `connect-src 'none'` blocks fetch, XHR, WebSocket, and EventSource calls;
+- `connect-src 'none'` blocks network clients in the public Pages artifact; the separately hosted
+  proof-of-concept artifact replaces it only with the exact reviewed Microsoft origins;
 - `script-src` permits only the reviewed nonce-bearing inline script;
 - `style-src` permits only the reviewed nonce-bearing inline style;
 - `object-src 'none'` and `form-action 'none'` block plugin and form exfiltration paths;
@@ -105,6 +111,10 @@ They must:
 - receive their own threat model, CSP, credential handling, retention policy, and incident
   response before publication.
 
+The separate-origin OneDrive proof of concept is documented in
+[OneDrive storage](onedrive-storage.md). Its explicit connector mode uses only the app-folder
+scope and keeps the access token in current-tab memory. The public Pages build removes that mode
+and its provider code entirely.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

@@ -25,9 +25,11 @@ test('media contains one self-contained offline HTML application', () => {
   assert.match(html, /id="importBoardFolderInput"[^>]*webkitdirectory/);
   assert.match(html, /id="welcomeDropzone"/);
   assert.match(html, /id="exportBundleButton"/);
+  assert.match(html, /id="connectOneDriveButton"/);
+  assert.match(html, /LedgerBoardOneDrive/);
   assert.match(
     html,
-    /default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'/,
+    /default-src 'none'; base-uri 'none'; connect-src https:\/\/graph\.microsoft\.com https:\/\/login\.microsoftonline\.com https:\/\/\*\.1drv\.com https:\/\/\*\.sharepoint\.com; form-action 'none'/,
   );
   assert.match(html, /img-src data:; object-src 'none'/);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/);
@@ -110,6 +112,50 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
   assert.match(documentation, /vscode-workspace/);
   assert.match(documentation, /browser-folder/);
   assert.match(documentation, /browser-import/);
+  assert.match(documentation, /onedrive-app-folder/);
+});
+
+test('OneDrive stays opt-in, least privilege, and credential-free in board state', () => {
+  const oneDrive = fs.readFileSync(
+    repositoryPath('src', 'webview', 'onedrive-storage.js'),
+    'utf8',
+  );
+  const host = fs.readFileSync(
+    repositoryPath('src', 'webview', 'standalone.js'),
+    'utf8',
+  );
+  const app = fs.readFileSync(
+    repositoryPath('src', 'webview', 'app.js'),
+    'utf8',
+  );
+  const typeFacade = fs.readFileSync(
+    repositoryPath('src', 'oneDriveAdapter.ts'),
+    'utf8',
+  );
+  const documentation = fs.readFileSync(
+    repositoryPath('docs', 'onedrive-storage.md'),
+    'utf8',
+  );
+
+  assert.match(oneDrive, /Files\.ReadWrite\.AppFolder/);
+  assert.match(oneDrive, /code_challenge_method:\s*"S256"/);
+  assert.doesNotMatch(oneDrive, /client_secret|refresh_token[^)]*boardSource|accessToken[^}]*boardSource/s);
+  assert.match(oneDrive, /"If-Match": expectedEtag/);
+  assert.match(oneDrive, /revision-mismatch/);
+  assert.match(oneDrive, /writeFile:.*replaceFile/s);
+  assert.match(host, /case "connectOneDrive":/);
+  assert.match(host, /providerAdapter\.stageSave/);
+  assert.match(host, /providerAdapter\.saveReviewed/);
+  assert.match(host, /oneDrive && oneDrive\.captureOAuthCallback/);
+  assert.match(app, /oneDriveAvailable = Boolean\(window\.LedgerBoardOneDrive\)/);
+  assert.doesNotMatch(typeFacade, /class OneDriveAdapter/);
+  assert.doesNotMatch(typeFacade, /commitReviewedBundle/);
+  assert.match(documentation, /public client/);
+  assert.match(documentation, /Files\.ReadWrite\.AppFolder/);
+  assert.match(documentation, /current-tab JavaScript memory/);
+  assert.match(documentation, /three-file transaction/);
+  assert.match(documentation, /Files On-Demand/);
+  assert.match(documentation, /Pages build/);
 });
 
 test('web privacy note states the hosting, folder, connector, and analytics boundaries', () => {
@@ -126,6 +172,8 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /Telemetry and product analytics remain disabled/);
   assert.match(privacy, /fallback import workflow stores a validated bundle only in JavaScript memory/);
   assert.match(privacy, /Storage adapters/);
+  assert.match(privacy, /Microsoft identity and Microsoft Graph origins/);
+  assert.match(privacy, /OneDrive storage/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
   assert.match(browserSupport, /Import\/edit\/export fallback/);

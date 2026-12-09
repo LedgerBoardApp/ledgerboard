@@ -7,6 +7,7 @@
   "include": [
     "src/webview/board-model.js",
     "src/webview/storage-contract.js",
+    "src/webview/onedrive-storage.js",
     "src/webview/context-menu-position.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
@@ -20,8 +21,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 97.80,
-    "branches": 95.00,
+    "lines": 98.35,
+    "branches": 95.05,
     "functions": 98.85
   }
 }
