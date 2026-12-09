@@ -148,9 +148,17 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private async postBundle(repository: BoardRepository, bundle: BoardBundle): Promise<void> {
+    const validation = repository.validate(bundle);
     await this.panel.webview.postMessage({
       type: 'load',
-      bundle: { rootName: repository.name, ...bundle },
+      bundle: {
+        rootName: repository.name,
+        ...bundle,
+        bundleVersion: validation.bundleVersion,
+        declaredBundleVersion: validation.declaredBundleVersion,
+        requiresMigration: validation.requiresMigration,
+        warnings: validation.warnings,
+      },
     });
   }
 

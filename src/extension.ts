@@ -80,9 +80,23 @@ async function validateBoard(context: vscode.ExtensionContext): Promise<void> {
 
   try {
     const validation = repository.validate(await repository.read());
-    const warningDetail = validation.warnings.length > 0 ? ` ${validation.warnings.length} warning(s) were preserved.` : '';
+    const warningDetail = validation.warnings.length > 0
+      ? ` ${validation.warnings.length} compatibility warning(s) require review.`
+      : '';
+    const summary = `LedgerBoard bundle format v${validation.bundleVersion} is valid: ${validation.cardCount} ticket${validation.cardCount === 1 ? '' : 's'}, ${validation.config.entities.length} label${validation.config.entities.length === 1 ? '' : 's'}, ${validation.config.people.length} people, ${validation.historyEvents.length} history events.${warningDetail}`;
+    if (validation.requiresMigration) {
+      const action = await vscode.window.showWarningMessage(
+        `${summary} A deterministic config migration is available; no files changed.`,
+        'Review migration',
+        'Dismiss',
+      );
+      if (action === 'Review migration') {
+        await repairRepository(context, repository);
+      }
+      return;
+    }
     await vscode.window.showInformationMessage(
-      `LedgerBoard is valid: ${validation.cardCount} ticket${validation.cardCount === 1 ? '' : 's'}, ${validation.config.entities.length} label${validation.config.entities.length === 1 ? '' : 's'}, ${validation.config.people.length} people, ${validation.historyEvents.length} history events.${warningDetail}`,
+      summary,
     );
   } catch (error) {
     const actions = ['Review repair', 'Open BOARD.md'];

@@ -23,6 +23,48 @@ test.describe('load, save, and recovery states', () => {
     await expect(page.locator('#addCardButton')).toBeDisabled();
   });
 
+  test('blocks a newer bundle version without rewriting it', async ({ page }) => {
+    await openBoard(page, { scenario: 'future-version' });
+
+    await expect(page.locator('#welcomeCopy')).toContainText('Bundle format 2 is not supported');
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#addCardButton')).toBeDisabled();
+  });
+
+  test('surfaces and preserves same-version extension fields', async ({ page }) => {
+    await openBoard(page, { scenario: 'future-fields' });
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Compatibility review');
+    await expect(page.locator('#statusMessage')).toContainText('compatibility warning');
+    await expect(page.locator('#toastRegion')).toContainText('Unknown extension fields are preserved');
+    const config = await page.evaluate(() => window.ledgerboardHarness.configSource());
+    expect(config).toContain('"futureBundleField": true');
+    expect(config).toContain('"futureWorkspaceField": "preserve"');
+  });
+
+  test('offers an explicit repair for an unversioned legacy declaration', async ({ page }) => {
+    await openBoard(page, { scenario: 'legacy-version' });
+    const originalConfig = await page.evaluate(() => window.ledgerboardHarness.configSource());
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Compatibility review');
+    await expect(page.locator('#repairButton')).toBeVisible();
+    await page.locator('.view-tab[data-view="settings"]').click();
+    await page.locator('#configWorkspaceName').fill('Silent migration attempt');
+    await page.locator('#configWorkspaceName').blur();
+    await page.locator('#settingsSaveButton').click();
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Migration required');
+    expect(await page.evaluate(() => window.ledgerboardHarness.configSource())).toBe(originalConfig);
+
+    await page.locator('#repairButton').click();
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Up to date');
+    const config = await page.evaluate(() => window.ledgerboardHarness.configSource());
+    expect(config).toContain('"version": 1');
+    expect(config).toContain('"entities"');
+    expect(config).not.toContain('"customers"');
+  });
+
   test('offers normalization only when the model says it is safe', async ({ page }) => {
     await openBoard(page, { scenario: 'invalid' });
     await expect(page.locator('#welcomeNormalizeButton')).toBeHidden();

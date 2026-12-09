@@ -79,6 +79,13 @@ export interface HistoryEvent {
   actor?: string;
 }
 
+export interface BundleMigration {
+  code: 'declare-version' | 'rename-customers-to-entities' | 'materialize-v1-defaults';
+  description: string;
+  fromVersion: number | null;
+  toVersion: number;
+}
+
 export interface BoardDiagnostic {
   code: string;
   severity: 'error' | 'warning';
@@ -88,6 +95,7 @@ export interface BoardDiagnostic {
   cards?: string[];
   field?: string;
   found?: number;
+  migration?: string;
 }
 
 export interface BoardSourceAnalysis {
@@ -123,15 +131,21 @@ export interface BundleValidationResult {
   config: KanbanConfig;
   historyEvents: HistoryEvent[];
   cardCount: number;
+  bundleVersion: number;
+  declaredBundleVersion: number | null;
+  requiresMigration: boolean;
+  migrations: BundleMigration[];
   diagnostics: BoardDiagnostic[];
   warnings: BoardDiagnostic[];
 }
 
 interface BoardModelApi {
+  BUNDLE_FORMAT_VERSION: number;
   COLUMNS: Array<{ id: ColumnId; label: string }>;
   MIN_COLUMNS: number;
   MAX_COLUMNS: number;
   MAX_COLUMN_NAME_LENGTH: number;
+  SUPPORTED_BUNDLE_VERSIONS: readonly number[];
   analyzeBoardSource(markdown: string): BoardSourceAnalysis;
   normalizeBoardSource(markdown: string): { source: string; diagnostics: BoardDiagnostic[]; changed: boolean };
   planBundleRepair(boardSource: string, configSource: string, historySource: string): BoardRepairPlan;
@@ -149,11 +163,30 @@ interface BoardModelApi {
   findCard(document: BoardDocument, cardId: string): { column: BoardColumn; card: Card; cardIndex: number } | null;
   parseBoard(markdown: string): BoardDocument;
   parseConfig(markdown: string): KanbanConfig;
-  parseHistory(markdown: string): { source: string; newline: string; events: HistoryEvent[] };
+  parseHistory(markdown: string): {
+    source: string;
+    newline: string;
+    events: HistoryEvent[];
+    warnings: BoardDiagnostic[];
+  };
+  planBundleMigration(
+    boardSource: string,
+    configSource: string,
+    historySource: string,
+  ): {
+    boardSource: string;
+    configSource: string;
+    historySource: string;
+    sourceVersion: number | null;
+    targetVersion: number;
+    migrations: BundleMigration[];
+    changed: boolean;
+    warnings: BoardDiagnostic[];
+  };
   reconfigureColumns(document: BoardDocument, columns: ColumnDefinition[]): BoardDocument;
   serializeBoard(document: BoardDocument): string;
   serializeConfig(markdown: string, config: KanbanConfig): string;
-    validateBundleSources(boardSource: string, configSource: string, historySource: string): BundleValidationResult;
+  validateBundleSources(boardSource: string, configSource: string, historySource: string): BundleValidationResult;
   validateBoard(document: BoardDocument): true;
   validateConfig(config: KanbanConfig): true;
 }

@@ -128,7 +128,7 @@ lead-time, cycle-time, and time-in-status calculations.
 | **LedgerBoard: Add Ticket** | Open the board directly in the new-ticket dialog |
 | **LedgerBoard: Validate Board Bundle** | Validate syntax, labels, history, and round-trip safety |
 | **LedgerBoard: Normalize BOARD.md Formatting** | Safely fix card separators and mixed line endings |
-| **LedgerBoard: Repair Board Bundle** | Preview and apply safe repairs for formatting and missing label or person entries |
+| **LedgerBoard: Repair Board Bundle** | Preview and apply safe formatting, directory, and bundle-format migrations |
 | **LedgerBoard: Restore Latest Board Repair Backup** | Restore the bundle saved before the most recent repair |
 | **LedgerBoard: Open Board Standard** | Open the complete format and agent-generation contract |
 
@@ -149,7 +149,9 @@ A card is deliberately small:
 
 Status is the section containing the card. Description and Assignee are optional details. The full,
 versioned contract is in [BOARD-STANDARDS.md](BOARD-STANDARDS.md), including a ready-to-paste prompt
-for coding agents that generate compatible boards.
+for coding agents that generate compatible boards. The current bundle format is v1. Legacy v1
+bundles without a declaration remain readable, same-version extension fields are preserved, and
+newer unsupported formats are rejected without changing any file.
 
 Adjacent cards require exactly one blank physical line:
 
@@ -175,8 +177,9 @@ numbers for separator, description-continuation, mixed-line-ending, and first-di
 ### Board does not open
 
 Run **LedgerBoard: Validate Board Bundle**. The error identifies the first actionable issue. If the
-issue is formatting-only or a ticket references a missing label or person, choose **Review repair**.
-LedgerBoard shows every proposed change before writing, saves the original three-file bundle in
+issue is formatting-only, a ticket references a missing label or person, or a legacy bundle needs a
+format declaration, choose **Review repair**. LedgerBoard shows every proposed change before
+writing, saves the original three-file bundle in
 `.ledgerboard-repair-backup.json`, and validates the repaired result. Restore that snapshot with
 **LedgerBoard: Restore Latest Board Repair Backup** if the repaired board is unexpected.
 

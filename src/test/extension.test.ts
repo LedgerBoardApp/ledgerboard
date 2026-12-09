@@ -7,6 +7,10 @@ import { BoardRepository, OwnWriteTracker } from '../boardRepository';
 import { boardModel } from '../model';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
 
+const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
+	LEGACY_CONFIG: string;
+};
+
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: false });
@@ -171,6 +175,73 @@ suite('Extension Test Suite', function () {
 			assert.deepEqual(backup, invalid);
 			await repository.restoreLatestRepairBackup();
 			assert.deepEqual(await repository.readFromDisk(), invalid);
+		});
+	});
+
+	test('previews and restores a bundle format migration with a configuration backup', async () => {
+		await withWorkspace('format-migration', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const initial = await repository.read();
+			const configDocument = await vscode.workspace.openTextDocument(repository.uri(CONFIG_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(
+				configDocument.uri,
+				new vscode.Range(configDocument.positionAt(0), configDocument.positionAt(configDocument.getText().length)),
+				LEGACY_CONFIG,
+			);
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			assert.equal(await configDocument.save(), true);
+			const legacy = await repository.read();
+
+			assert.equal(repository.validate(legacy).requiresMigration, true);
+			await assert.rejects(
+				repository.save({
+					base: legacy,
+					nextBoardSource: legacy.boardSource,
+					nextConfigSource: legacy.configSource,
+					saveBoard: false,
+					saveConfig: true,
+				}),
+				/requires a previewed bundle format migration/,
+			);
+			const preview = await repository.previewRepair();
+			assert.equal(preview.canApply, true);
+			assert.ok(preview.repairs.some((step) => step.fileName === CONFIG_FILE));
+			assert.equal(preview.repaired.boardSource, legacy.boardSource);
+			assert.equal(preview.repaired.historySource, legacy.historySource);
+			assert.deepEqual(await repository.readFromDisk(), legacy);
+
+			const originalValidate = repository.validate.bind(repository);
+			let validationCalls = 0;
+			repository.validate = (bundle) => {
+				const validation = originalValidate(bundle);
+				validationCalls += 1;
+				if (validationCalls === 2) {
+					throw new Error('Post-write validation fixture failed.');
+				}
+				return validation;
+			};
+			await assert.rejects(
+				repository.applyRepair(preview),
+				/Post-write validation fixture failed/,
+			);
+			assert.equal(validationCalls, 2);
+			assert.deepEqual(await repository.readFromDisk(), legacy);
+			repository.validate = originalValidate;
+
+			const result = await repository.applyRepair(preview);
+			assert.deepEqual(result.changedFiles, [CONFIG_FILE]);
+			assert.equal(result.validation.bundleVersion, 1);
+			assert.equal(result.validation.requiresMigration, false);
+			const migrated = await repository.readFromDisk();
+			assert.equal(boardModel.parseConfig(migrated.configSource).version, 1);
+			assert.equal(migrated.boardSource, legacy.boardSource);
+			assert.equal(migrated.historySource, legacy.historySource);
+			assert.deepEqual(await repository.readRepairBackup(), legacy);
+
+			await repository.restoreLatestRepairBackup();
+			assert.deepEqual(await repository.readFromDisk(), legacy);
 		});
 	});
 

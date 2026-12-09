@@ -22,6 +22,36 @@
   const MAX_COLUMN_NAME_LENGTH = 40;
   const COLUMN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
   const COLUMN_MARKER_PATTERN = /^##\s+(.+?)\s*<!--\s*ledgerboard-column:([a-z0-9][a-z0-9-]*)\s*-->\s*$/;
+  const BUNDLE_FORMAT_VERSION = 1;
+  const SUPPORTED_BUNDLE_VERSIONS = Object.freeze([BUNDLE_FORMAT_VERSION]);
+  const CONFIG_FIELDS = new Set([
+    "version",
+    "workspace",
+    "appearance",
+    "entities",
+    "customers",
+    "people",
+    "columns",
+  ]);
+  const WORKSPACE_FIELDS = new Set(["name", "boardTitle", "timezone"]);
+  const APPEARANCE_FIELDS = new Set(["accent", "density"]);
+  const DIRECTORY_FIELDS = new Set(["id", "name", "color"]);
+  const COLUMN_FIELDS = new Set(["id", "name"]);
+  const HISTORY_EVENT_FIELDS = new Set([
+    "at",
+    "card",
+    "event",
+    "duplicatedFrom",
+    "from",
+    "to",
+    "area",
+    "priority",
+    "title",
+    "changes",
+    "assignee",
+    "previousAssignee",
+    "actor",
+  ]);
 
   const CARD_PATTERN = /^- \[([ xX])\] (AO-\d{3,}) — (.+) · (P[1-4]) · area:([a-z0-9][a-z0-9-]*)$/;
   const DETAIL_PATTERN = /^\s{4}- \*\*([^*]+):\*\*\s*(.*)$/;
@@ -110,12 +140,13 @@
   }
 
   function validateBundleSources(boardSource, configSource, historySource) {
+    const configAnalysis = analyzeConfigSource(configSource);
     const analysis = analyzeBoardSource(boardSource);
     if (analysis.errors.length > 0) {
       throw diagnosticError(analysis);
     }
 
-    const config = parseConfig(configSource);
+    const config = configAnalysis.config;
     validateBoardColumnsAgainstConfig(analysis.board, config.columns);
     const history = parseHistory(historySource);
     const cards = analysis.board.columns.flatMap((column) => column.cards);
@@ -137,8 +168,16 @@
       config,
       historyEvents: history.events,
       cardCount: cards.length,
+      bundleVersion: configAnalysis.config.version,
+      declaredBundleVersion: configAnalysis.declaredVersion,
+      requiresMigration: configAnalysis.migrations.length > 0,
+      migrations: configAnalysis.migrations,
       diagnostics: analysis.diagnostics,
-      warnings: analysis.warnings,
+      warnings: [
+        ...analysis.warnings,
+        ...configAnalysis.warnings,
+        ...history.warnings,
+      ],
     };
   }
 
@@ -157,9 +196,22 @@
   function planBundleRepair(boardSource, configSource, historySource) {
     const repairs = [];
     const remainingIssues = [];
-    const analysis = analyzeBoardSource(boardSource);
     let nextBoardSource = boardSource;
     let nextConfigSource = configSource;
+    let configAnalysis;
+    try {
+      configAnalysis = analyzeConfigSource(configSource);
+    } catch (error) {
+      remainingIssues.push(repairIssue(
+        "KANBAN-CONFIG.md",
+        sourceErrorLine(error),
+        error.message || String(error),
+        "Correct the configuration entry manually because its intended value is ambiguous.",
+      ));
+      return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
+    }
+
+    const analysis = analyzeBoardSource(boardSource);
 
     if (analysis.errors.length > 0) {
       if (!analysis.canNormalize) {
@@ -183,17 +235,17 @@
 
     const board = analysis.board;
 
-    let config;
-    try {
-      config = parseConfig(nextConfigSource);
-    } catch (error) {
-      remainingIssues.push(repairIssue(
-        "KANBAN-CONFIG.md",
-        sourceErrorLine(error),
-        error.message || String(error),
-        "Correct the configuration entry manually because its intended value is ambiguous.",
-      ));
-      return repairPlan(nextBoardSource, nextConfigSource, historySource, repairs, remainingIssues);
+    let config = configAnalysis.config;
+    if (configAnalysis.migrations.length > 0) {
+      nextConfigSource = serializeConfig(nextConfigSource, config);
+      configAnalysis.migrations.forEach((migration) => {
+        repairs.push(repairIssue(
+          "KANBAN-CONFIG.md",
+          null,
+          migration.description,
+          `Apply the deterministic bundle format ${BUNDLE_FORMAT_VERSION} migration without changing ticket, label, person, or column IDs.`,
+        ));
+      });
     }
 
     try {
@@ -950,6 +1002,8 @@
     }
 
     const events = [];
+    const warnings = [];
+    const reportedFields = new Set();
     markdown.split(/\r?\n/).forEach((line, index) => {
       const match = line.match(/^ {4}(\{.*\})$/);
       if (!match) {
@@ -963,6 +1017,18 @@
         throw new Error(`Invalid history JSON on line ${index + 1}: ${error.message}`);
       }
       validateHistoryEvent(event, index + 1);
+      Object.keys(event).forEach((field) => {
+        if (!HISTORY_EVENT_FIELDS.has(field) && !reportedFields.has(field)) {
+          warnings.push(createDiagnostic(
+            "unknown-history-field",
+            "warning",
+            `KANBAN-HISTORY.md field "${field}" is not interpreted by bundle format ${BUNDLE_FORMAT_VERSION}; LedgerBoard preserves the append-only source.`,
+            index + 1,
+            { field },
+          ));
+          reportedFields.add(field);
+        }
+      });
       events.push(event);
     });
 
@@ -970,6 +1036,7 @@
       source: markdown,
       newline: markdown.includes("\r\n") ? "\r\n" : "\n",
       events,
+      warnings,
     };
   }
 
@@ -1909,6 +1976,10 @@
   }
 
   function parseConfig(markdown) {
+    return analyzeConfigSource(markdown).config;
+  }
+
+  function parseConfigJson(markdown) {
     if (typeof markdown !== "string") {
       throw new TypeError("Configuration content must be a string.");
     }
@@ -1916,14 +1987,151 @@
     if (!match) {
       throw new Error("KANBAN-CONFIG.md must contain one fenced JSON block.");
     }
-    const config = normalizeConfig(JSON.parse(match[1]));
+    return JSON.parse(match[1]);
+  }
+
+  function analyzeConfigSource(markdown) {
+    const source = parseConfigJson(markdown);
+    const declaredVersion = validateBundleVersion(source?.version, true);
+    if (source && typeof source === "object"
+      && Object.hasOwn(source, "entities") && Object.hasOwn(source, "customers")) {
+      throw new Error(
+        "KANBAN-CONFIG.md cannot contain both \"entities\" and legacy \"customers\"; "
+        + "resolve the duplicate label directory before migrating.",
+      );
+    }
+
+    const migrations = [];
+    if (declaredVersion === null) {
+      migrations.push(bundleMigration(
+        "declare-version",
+        `KANBAN-CONFIG.md does not declare a bundle version; it will be migrated to format ${BUNDLE_FORMAT_VERSION}.`,
+        null,
+      ));
+    }
+    let hasLegacyLabelField = false;
+    if (source && typeof source === "object"
+      && !Array.isArray(source.entities) && Array.isArray(source.customers)) {
+      hasLegacyLabelField = true;
+      migrations.push(bundleMigration(
+        "rename-customers-to-entities",
+        "KANBAN-CONFIG.md uses the legacy \"customers\" label directory; migrate it to the stable \"entities\" field.",
+        declaredVersion,
+      ));
+    }
+    if ((declaredVersion === null || hasLegacyLabelField)
+      && (!Array.isArray(source?.people) || !Array.isArray(source?.columns))) {
+      migrations.push(bundleMigration(
+        "materialize-v1-defaults",
+        "KANBAN-CONFIG.md omits canonical people or column defaults; materialize them without changing their stable IDs.",
+        declaredVersion,
+      ));
+    }
+
+    const config = normalizeConfig(source);
     validateConfig(config);
-    return config;
+    const warnings = [
+      ...unknownConfigFieldWarnings(source),
+      ...migrations.map((migration) => createDiagnostic(
+        "bundle-migration-available",
+        "warning",
+        `${migration.description} Run LedgerBoard: Repair Board Bundle to preview it before writing.`,
+        null,
+        { migration: migration.code },
+      )),
+    ];
+    return {
+      source,
+      config,
+      declaredVersion,
+      migrations,
+      warnings,
+    };
+  }
+
+  function bundleMigration(code, description, fromVersion) {
+    return {
+      code,
+      description,
+      fromVersion,
+      toVersion: BUNDLE_FORMAT_VERSION,
+    };
+  }
+
+  function validateBundleVersion(version, allowMissing = false) {
+    if (version === undefined && allowMissing) {
+      return null;
+    }
+    if (!Number.isInteger(version) || version < 1) {
+      const error = new Error("KANBAN-CONFIG.md bundle version must be a positive integer.");
+      error.code = "invalid-bundle-version";
+      throw error;
+    }
+    if (!SUPPORTED_BUNDLE_VERSIONS.includes(version)) {
+      const supported = SUPPORTED_BUNDLE_VERSIONS.join(", ");
+      const error = new Error(
+        `Bundle format ${version} is not supported by this LedgerBoard; it supports version ${supported}. `
+        + "Open the bundle with a compatible LedgerBoard release. No files were changed.",
+      );
+      error.code = "unsupported-bundle-version";
+      error.bundleVersion = version;
+      error.supportedBundleVersions = [...SUPPORTED_BUNDLE_VERSIONS];
+      throw error;
+    }
+    return version;
+  }
+
+  function unknownConfigFieldWarnings(source) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      return [];
+    }
+
+    const paths = [];
+    collectUnknownPaths(source, CONFIG_FIELDS, "", paths);
+    collectUnknownPaths(source.workspace, WORKSPACE_FIELDS, "workspace.", paths);
+    collectUnknownPaths(source.appearance, APPEARANCE_FIELDS, "appearance.", paths);
+    collectArrayUnknownPaths(source.entities, DIRECTORY_FIELDS, "entities", paths);
+    collectArrayUnknownPaths(source.customers, DIRECTORY_FIELDS, "customers", paths);
+    collectArrayUnknownPaths(source.people, DIRECTORY_FIELDS, "people", paths);
+    collectArrayUnknownPaths(source.columns, COLUMN_FIELDS, "columns", paths);
+    return paths.map((field) => createDiagnostic(
+      "unknown-config-field",
+      "warning",
+      `KANBAN-CONFIG.md field "${field}" is not interpreted by bundle format ${BUNDLE_FORMAT_VERSION}; LedgerBoard preserves it during serialization.`,
+      null,
+      { field },
+    ));
+  }
+
+  function collectUnknownPaths(value, known, prefix, paths) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return;
+    }
+    Object.keys(value).forEach((field) => {
+      if (!known.has(field)) {
+        paths.push(`${prefix}${field}`);
+      }
+    });
+  }
+
+  function collectArrayUnknownPaths(values, known, prefix, paths) {
+    if (!Array.isArray(values)) {
+      return;
+    }
+    values.forEach((value, index) => collectUnknownPaths(
+      value,
+      known,
+      `${prefix}[${index}].`,
+      paths,
+    ));
   }
 
   function serializeConfig(markdown, config) {
     const normalized = normalizeConfig(config);
     validateConfig(normalized);
+    if (/```json\s*[\s\S]*?```/i.test(markdown)) {
+      analyzeConfigSource(markdown);
+    }
     const json = JSON.stringify(normalized, null, 2);
     if (/```json\s*[\s\S]*?```/i.test(markdown)) {
       return markdown.replace(/```json\s*[\s\S]*?```/i, `\`\`\`json\n${json}\n\`\`\``);
@@ -1938,6 +2146,7 @@
     if (!config.workspace || typeof config.workspace.name !== "string") {
       throw new Error("Configuration requires workspace.name.");
     }
+    validateBundleVersion(config.version, true);
     if (!Array.isArray(config.entities)) {
       throw new Error("Configuration requires the stable entities array used to store labels.");
     }
@@ -2042,8 +2251,19 @@
     if (!config || typeof config !== "object") {
       return config;
     }
+    if (Object.hasOwn(config, "entities") && Object.hasOwn(config, "customers")) {
+      throw new Error(
+        "KANBAN-CONFIG.md cannot contain both \"entities\" and legacy \"customers\"; "
+        + "resolve the duplicate label directory before migrating.",
+      );
+    }
 
-    const normalized = { ...config };
+    const normalized = Object.hasOwn(config, "version") && config.version !== undefined
+      ? { ...config }
+      : { version: BUNDLE_FORMAT_VERSION, ...config };
+    if (config.version === undefined) {
+      normalized.version = BUNDLE_FORMAT_VERSION;
+    }
     if (!Array.isArray(normalized.entities) && Array.isArray(normalized.customers)) {
       normalized.entities = normalized.customers;
     }
@@ -2088,7 +2308,7 @@
 
   function createDefaultConfig() {
     return {
-      version: 1,
+      version: BUNDLE_FORMAT_VERSION,
       workspace: {
         name: "My Workspace",
         boardTitle: "LedgerBoard",
@@ -2106,7 +2326,30 @@
     };
   }
 
+  function planBundleMigration(boardSource, configSource, historySource) {
+    const configAnalysis = analyzeConfigSource(configSource);
+    const migratedConfigSource = configAnalysis.migrations.length > 0
+      ? serializeConfig(configSource, configAnalysis.config)
+      : configSource;
+    const validation = validateBundleSources(
+      boardSource,
+      migratedConfigSource,
+      historySource,
+    );
+    return {
+      boardSource,
+      configSource: migratedConfigSource,
+      historySource,
+      sourceVersion: configAnalysis.declaredVersion,
+      targetVersion: configAnalysis.config.version,
+      migrations: configAnalysis.migrations,
+      changed: migratedConfigSource !== configSource,
+      warnings: validation.warnings,
+    };
+  }
+
   return {
+    BUNDLE_FORMAT_VERSION,
     COLUMNS,
     MAX_COLUMNS,
     MAX_COLUMN_NAME_LENGTH,
@@ -2123,6 +2366,7 @@
     moveCard,
     nextCardId,
     normalizeBoardSource,
+    planBundleMigration,
     planBundleRepair,
     parseBoard,
     parseConfig,
@@ -2130,6 +2374,7 @@
     reconfigureColumns,
     serializeBoard,
     serializeConfig,
+    SUPPORTED_BUNDLE_VERSIONS,
     validateBundleSources,
     validateBoard,
     validateConfig,
