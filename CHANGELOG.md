@@ -2,6 +2,27 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [0.11.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.10.0...v0.11.0) (2026-12-09)
+
+
+### Added
+
+* add browser fallback bundle import and export ([#173](https://github.com/LedgerBoardApp/ledgerboard/issues/173)) ([81ec431](https://github.com/LedgerBoardApp/ledgerboard/commit/81ec43137ba150f52e58f7fbc40171a76940c386))
+* deploy the standalone web app to GitHub Pages ([#169](https://github.com/LedgerBoardApp/ledgerboard/issues/169)) ([1ad0604](https://github.com/LedgerBoardApp/ledgerboard/commit/1ad0604e820ed5f2337a2ede4c8ebee44ecc99b9))
+* make the standalone web app installable offline ([#171](https://github.com/LedgerBoardApp/ledgerboard/issues/171)) ([142120b](https://github.com/LedgerBoardApp/ledgerboard/commit/142120b555e18f4446c250e0fd61b3818ec6e132))
+* safely remember the standalone board folder ([#172](https://github.com/LedgerBoardApp/ledgerboard/issues/172)) ([710b4aa](https://github.com/LedgerBoardApp/ledgerboard/commit/710b4aab927e250267931d3f23204aef72f064f8))
+
+
+### Fixed
+
+* enforce the web app privacy boundary ([#170](https://github.com/LedgerBoardApp/ledgerboard/issues/170)) ([243b15c](https://github.com/LedgerBoardApp/ledgerboard/commit/243b15c5f23f0aecf547dbde57e65871929d4925))
+* pin the Pages artifact upload path ([#176](https://github.com/LedgerBoardApp/ledgerboard/issues/176)) ([1517002](https://github.com/LedgerBoardApp/ledgerboard/commit/1517002de48089a1819be4781a0aaef8a55c6d49))
+
+
+### Documentation
+
+* update public repository links after transfer ([#168](https://github.com/LedgerBoardApp/ledgerboard/issues/168)) ([2aaaadd](https://github.com/LedgerBoardApp/ledgerboard/commit/2aaaadd9f4817c663e50fd5f35335ecac5cdfd27))
+
 ## [0.10.0](https://github.com/Ricky-G/ledgerboard/compare/v0.9.0...v0.10.0) (2026-12-06)
 
 
