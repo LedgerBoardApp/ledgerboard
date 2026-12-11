@@ -20,7 +20,7 @@
   const FILE_NAMES = Object.freeze(["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"]);
   const DEFAULT_RETRY_ATTEMPTS = 3;
   const DEFAULT_RETRY_DELAY_MS = 250;
-  const UPLOAD_FRAGMENT_BYTES = 5 * 1024 * 1024;
+  const MAX_RETRY_DELAY_MS = 30_000;
 
   function sourceFor(bundle, fileName) {
     if (fileName === FILE_NAMES[0]) return bundle.boardSource;
@@ -238,6 +238,14 @@
             "provider-error",
           );
         }
+        const scopes = authorizationUrl.searchParams.getAll("scope");
+        if (scopes.length !== 1 || scopes[0].trim() !== DRIVE_SCOPE) {
+          throw errorWithCode(
+            storage,
+            "The Google Drive authorization URL must request only the reviewed app-data scope.",
+            "provider-error",
+          );
+        }
         const popup = windowObject.open(
           authorizationUrl.toString(),
           "ledgerboard-google-drive-auth",
@@ -407,18 +415,15 @@
     sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
     retryAttempts = DEFAULT_RETRY_ATTEMPTS,
     retryDelayMs = DEFAULT_RETRY_DELAY_MS,
-    uploadFragmentBytes = UPLOAD_FRAGMENT_BYTES,
   }) {
     if (!auth || typeof auth.accessToken !== "function" || typeof fetchImpl !== "function" || !storage?.BundleStorageError) {
       throw new TypeError("Google Drive transport requires auth, fetch, and the storage contract.");
     }
     if (!Number.isInteger(retryAttempts) || retryAttempts < 1
-        || !Number.isInteger(uploadFragmentBytes) || uploadFragmentBytes < 256 * 1024
-        || uploadFragmentBytes % (256 * 1024) !== 0
+        || !Number.isFinite(retryDelayMs) || retryDelayMs < 0
         || typeof sleep !== "function") {
-      throw new TypeError("Google Drive retry and fragment settings are invalid.");
+      throw new TypeError("Google Drive retry settings are invalid.");
     }
-    const itemIds = new Map();
 
     function storageError(message, code, options = {}) {
       return errorWithCode(storage, message, code, options);
@@ -430,27 +435,59 @@
         : undefined;
       if (header) {
         const seconds = Number(header);
-        if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+        if (Number.isFinite(seconds) && seconds >= 0) {
+          return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+        }
         const date = Date.parse(header);
-        if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+        if (Number.isFinite(date)) {
+          return Math.min(Math.max(0, date - Date.now()), MAX_RETRY_DELAY_MS);
+        }
       }
-      return retryDelayMs * (2 ** attempt);
+      return Math.min(retryDelayMs * (2 ** attempt), MAX_RETRY_DELAY_MS);
     }
 
-    function normalizeStatus(response, { upload = false } = {}) {
+    async function providerReason(response) {
+      try {
+        const payload = await response.json();
+        const reason = payload?.error?.errors?.find(
+          (entry) => typeof entry?.reason === "string",
+        )?.reason;
+        return typeof reason === "string" ? reason : "";
+      } catch {
+        return "";
+      }
+    }
+
+    async function normalizeStatus(response) {
       const status = response.status;
       if (status === 401) {
         return storageError("Google Drive authorization expired. Reconnect before continuing.", "reconnect-required", { status });
       }
       if (status === 403) {
-        return storageError("Google denied app-data access or Drive permissions.", "consent-denied", { status });
+        const reason = await providerReason(response);
+        if (reason === "rateLimitExceeded" || reason === "userRateLimitExceeded") {
+          return storageError("Google Drive is temporarily rate limited.", "provider-rate-limited", {
+            canRetry: true,
+            status,
+          });
+        }
+        if (reason === "dailyLimitExceeded" || reason === "storageQuotaExceeded") {
+          return storageError(
+            "Google Drive rejected the request because a provider quota was exceeded.",
+            "provider-quota-exceeded",
+            { canRetry: false, status },
+          );
+        }
+        return storageError(
+          "Google Drive denied the requested app-data operation. Review consent and provider policy.",
+          "provider-access-denied",
+          { canRetry: false, status },
+        );
       }
       if (status === 404) {
         return storageError(
-          upload
-            ? "The Drive upload session expired. Compare the complete bundle before reviewing a new save."
-            : "A required Google Drive app-data file is missing.",
-          upload ? "upload-session-expired" : "missing-provider-item",
+          "A required Google Drive app-data file is missing.",
+          "missing-provider-item",
           { canRetry: false, status },
         );
       }
@@ -478,11 +515,9 @@
       method = "GET",
       headers = {},
       body,
-      upload = false,
       retries = retryAttempts - 1,
     } = {}) {
-      let token = "";
-      if (!upload) token = await auth.accessToken();
+      const token = await auth.accessToken();
       const actualHeaders = { ...headers };
       if (token) actualHeaders.Authorization = `Bearer ${token}`;
       for (let attempt = 0; ; attempt += 1) {
@@ -491,11 +526,9 @@
           response = await fetchImpl(url, { method, headers: actualHeaders, body });
         } catch {
           const error = storageError(
-            upload
-              ? "The Google Drive upload was interrupted. Its result must be observed before continuing."
-              : "Google Drive could not be reached. Pending changes remain local.",
+            "Google Drive could not be reached. Pending changes remain local.",
             "offline-pending",
-            { canRetry: true, notCommitted: !upload },
+            { canRetry: true, notCommitted: true },
           );
           if (attempt < retries) {
             await sleep(retryDelayMs * (2 ** attempt));
@@ -503,9 +536,10 @@
           }
           throw error;
         }
-        if (response.ok || (upload && response.status === 308)) return response;
-        const error = normalizeStatus(response, { upload });
-        if ((response.status === 429 || response.status >= 500) && attempt < retries) {
+        if (response.ok) return response;
+        const error = await normalizeStatus(response);
+        if ((error.code === "provider-rate-limited" || error.code === "provider-unavailable")
+            && attempt < retries) {
           await sleep(retryAfter(response, attempt));
           continue;
         }
@@ -559,7 +593,6 @@
             });
           }
           entries.set(item.name, item);
-          itemIds.set(item.name, item.id);
         }
         pageToken = typeof page?.nextPageToken === "string" ? page.nextPageToken : "";
         if (pageToken) {
@@ -635,156 +668,37 @@
             "Content-Type": `multipart/related; boundary=${multipart.boundary}`,
           },
           body: multipart.body,
-          unknownCommit: true,
           retries: 0,
         },
       );
       return assertDriveItem(await response.json());
     }
 
-    async function uploadStatus(uploadUrl, totalBytes) {
-      const response = await request(uploadUrl, {
-        method: "PUT",
-        upload: true,
-        retries: retryAttempts - 1,
-        headers: {
-          "Content-Length": "0",
-          "Content-Range": `bytes */${totalBytes}`,
-        },
-      });
-      if (response.status === 308) {
-        return response.headers?.get?.("Range") || response.headers?.get?.("range") || "";
-      }
-      return response.json();
-    }
-
-    function uploadResumeOffset(range, currentOffset, totalBytes) {
-      const value = typeof range === "string" ? range.trim() : "";
-      if (!value) {
-        if (currentOffset === 0) return 0;
-        throw storageError(
-          "Google Drive returned an invalid resumable upload range.",
-          "provider-error",
-        );
-      }
-      const match = /^bytes=0-(\d+)$/i.exec(value);
-      const last = match ? Number(match[1]) : Number.NaN;
-      const nextOffset = last + 1;
-      if (!Number.isSafeInteger(last)
-          || nextOffset < currentOffset
-          || nextOffset > totalBytes) {
-        throw storageError(
-          "Google Drive returned an invalid resumable upload range.",
-          "provider-error",
-        );
-      }
-      return nextOffset;
-    }
-
-    async function uploadBytes(uploadUrl, bytes) {
-      let offset = 0;
-      let stalledResponses = 0;
-      const resume = (range) => {
-        const nextOffset = uploadResumeOffset(range, offset, bytes.length);
-        if (nextOffset === offset) {
-          stalledResponses += 1;
-          if (stalledResponses >= retryAttempts) {
-            throw storageError(
-              "Google Drive did not acknowledge resumable upload progress.",
-              "provider-unavailable",
-              { canRetry: true, notCommitted: true },
-            );
-          }
-          return;
-        }
-        offset = nextOffset;
-        stalledResponses = 0;
-      };
-      while (offset < bytes.length) {
-        const end = Math.min(offset + uploadFragmentBytes, bytes.length);
-        const chunk = bytes.subarray(offset, end);
-        try {
-          const response = await request(uploadUrl, {
-            method: "PUT",
-            upload: true,
-            retries: 0,
-            headers: {
-              "Content-Length": String(chunk.length),
-              "Content-Range": `bytes ${offset}-${end - 1}/${bytes.length}`,
-            },
-            body: chunk,
-          });
-          if (response.status === 200 || response.status === 201) return response.json();
-          const range = response.headers?.get?.("Range") || response.headers?.get?.("range") || "";
-          resume(range);
-        } catch (error) {
-          if (!["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(error?.code)) {
-            throw error;
-          }
-          const status = await uploadStatus(uploadUrl, bytes.length);
-          if (typeof status === "string") {
-            resume(status);
-            continue;
-          }
-          return status;
-        }
-      }
-      throw storageError("Google Drive did not acknowledge the final upload fragment.", "write-ambiguous", {
-        canRetry: false,
-      });
-    }
-
     async function replaceFile(fileName, source, revision) {
-      const itemId = itemIds.get(fileName);
-      if (!itemId || !revision?.files?.[fileName]) {
+      const expectedRevision = revision?.files?.[fileName];
+      if (!FILE_NAMES.includes(fileName) || !expectedRevision) {
         throw new storage.MissingBundleFileError(fileName);
-      }
-      const sessionResponse = await request(
-        `${uploadRoot}/files/${encodeURIComponent(itemId)}?uploadType=resumable&fields=id,name,version,headRevisionId,modifiedTime`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json; charset=UTF-8",
-            "X-Upload-Content-Type": "text/markdown; charset=UTF-8",
-          },
-          body: "{}",
-          retries: retryAttempts - 1,
-        },
-      );
-      const uploadUrl = sessionResponse.headers?.get?.("Location") || sessionResponse.headers?.get?.("location");
-      if (!uploadUrl) {
-        throw storageError("Google Drive did not return a resumable upload location.", "provider-error", {
-          canRetry: true,
-          notCommitted: true,
-        });
-      }
-      let parsed;
-      try {
-        parsed = new URL(uploadUrl);
-      } catch {
-        parsed = null;
-      }
-      if (!parsed || parsed.protocol !== "https:" || parsed.origin !== "https://www.googleapis.com") {
-        throw storageError("Google Drive returned an unsafe upload location.", "provider-error", {
-          notCommitted: true,
-        });
       }
       const bytes = new TextEncoder().encode(source);
       if (bytes.length === 0) {
-        throw storageError("LedgerBoard will not upload an empty bundle file.", "validation-failure", {
+        throw storageError("LedgerBoard will not replace a bundle file with empty content.", "validation-failure", {
+          canRetry: false,
           notCommitted: true,
         });
       }
-      await uploadBytes(uploadUrl, bytes);
-      const snapshot = await read();
-      if (sourceFor(snapshot, fileName) !== source) {
-        throw storageError(
-          `Google Drive did not persist the reviewed ${fileName} content.`,
-          "write-ambiguous",
-          { canRetry: false },
-        );
+      const currentItem = (await list()).get(fileName);
+      if (!currentItem) {
+        throw new storage.MissingBundleFileError(fileName);
       }
-      return snapshot.revision;
+      if (itemRevision(currentItem) !== expectedRevision) {
+        const error = new storage.ProviderEventError("revision-mismatch", true);
+        throw error;
+      }
+      throw storageError(
+        "Google Drive does not provide a documented conditional write for app-data files. No file was replaced.",
+        "unsafe-provider-write",
+        { canRetry: false, notCommitted: true },
+      );
     }
 
     return Object.freeze({
@@ -793,9 +707,7 @@
       list,
       createFile,
       replaceFile,
-      reset() {
-        itemIds.clear();
-      },
+      reset() {},
     });
   }
 
@@ -822,7 +734,6 @@
     }
     let operationNumber = 0;
     let stagedSave = null;
-    let stagedRecovery = null;
     let creationRecovery = null;
     const descriptor = storage.createDescriptor(ADAPTER_ID, {
       directoryPersistence: false,
@@ -951,9 +862,6 @@
 
     async function stageSave(request) {
       if (!request?.base) throw new TypeError("Google Drive save requires the complete base bundle.");
-      if (stagedRecovery) {
-        throw errorWithCode(storage, "Resolve the incomplete Google Drive save first.", "recovery-required");
-      }
       const eventTimestamp = new Date().toISOString();
       const plan = model.planBundleSave({
         ...request,
@@ -985,36 +893,24 @@
       if (!stage || stage.operationId !== operationId) {
         throw errorWithCode(storage, "The Google Drive review is no longer available. Review the save again.", "review-expired");
       }
-      if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+      if (retry) {
         throw errorWithCode(storage, "This Google Drive save cannot be retried safely. Compare or export first.", "retry-ineligible");
       }
-      if (!retry && stagedRecovery) {
-        throw errorWithCode(storage, "Resolve the incomplete Google Drive save before replacing the bundle.", "recovery-required");
+      const current = await read();
+      if (!storageSnapshotMatches(storage, current, stage.current)) {
+        throw new storage.SaveConflictError(
+          current,
+          stage.current,
+          stage.base,
+          stage.next,
+        );
       }
-      try {
-        const committed = await storage.commitReviewedBundle({
-          adapterId: descriptor.adapterId,
-          capabilities: descriptor.capabilities,
-          operationId,
-          eventTimestamp: stage.eventTimestamp,
-          base: stage.base,
-          reviewed: stage.current,
-          next: stage.next,
-          events: stage.events,
-          changedFiles: stage.changedFiles,
-          validate,
-          recovery: retry ? stagedRecovery : undefined,
-          read,
-          writeFile: (fileName, source, revision) => graph.replaceFile(fileName, source, revision),
-        });
-        stagedSave = null;
-        stagedRecovery = null;
-        return { ...committed.snapshot, events: stage.events, storage: descriptor };
-      } catch (error) {
-        const serialized = storage.serializeError(error);
-        if (serialized.recovery?.operationId) stagedRecovery = serialized.recovery;
-        throw error;
-      }
+      throw errorWithCode(
+        storage,
+        "Google Drive does not provide a documented conditional app-data write. No Drive file was replaced; export the reviewed bundle or use safe storage.",
+        "unsafe-provider-write",
+        { canRetry: false, notCommitted: true },
+      );
     }
 
     return Object.freeze({
@@ -1042,13 +938,11 @@
       saveReviewed,
       discardStagedSave() {
         stagedSave = null;
-        stagedRecovery = null;
         creationRecovery = null;
       },
       reload: read,
       async disconnect() {
         stagedSave = null;
-        stagedRecovery = null;
         creationRecovery = null;
         graph.reset?.();
         try {

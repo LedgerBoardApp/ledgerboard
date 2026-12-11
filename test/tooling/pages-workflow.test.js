@@ -91,6 +91,11 @@ test('Pages artifact contains only the validated self-contained application', (t
     html,
     /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/,
   );
+  assert.doesNotMatch(
+    html,
+    /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/,
+    'Pages must not retain the Google Drive broker or API origin.',
+  );
   assert.deepEqual(validatePagesHtml(html), []);
 
   const manifest = JSON.parse(

@@ -42,6 +42,13 @@ function initialBundle() {
   };
 }
 
+function authorizationUrl(state) {
+  const url = new URL('https://accounts.google.com/oauth');
+  url.searchParams.set('state', state);
+  url.searchParams.set('scope', googleDrive.DRIVE_SCOPE);
+  return url.toString();
+}
+
 function snapshot(revisions = {
   'BOARD.md': '7:rev-board:2026-01-01',
   'KANBAN-CONFIG.md': '3:rev-config:2026-01-01',
@@ -154,6 +161,162 @@ test('advertises truthful app-data capabilities without claiming conditional wri
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(adapter.descriptor)));
 });
 
+test('blocks a reviewed Drive replacement without starting a provider upload', async () => {
+  const fixture = fakeAdapter();
+  const review = await fixture.adapter.stageSave(saveRequest(snapshot()));
+
+  await assert.rejects(
+    fixture.adapter.saveReviewed(review.operationId),
+    (error) => error.code === 'unsafe-provider-write'
+      && error.notCommitted === true
+      && error.canRetry === false,
+  );
+  assert.deepEqual(fixture.calls.replacements, []);
+});
+
+test('detects a Drive writer interleaving before rejecting the unsafe replacement', async () => {
+  const base = snapshot();
+  let listCalls = 0;
+  let uploadStarted = false;
+  const graph = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'token' },
+    retryAttempts: 1,
+    fetchImpl: async (url) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/files?')) {
+        listCalls += 1;
+        return response({ files: googleDrive.FILE_NAMES.map((name) => ({
+          id: `${name}-id`,
+          name,
+          version: listCalls === 1 ? base.revision.files[name].split(':')[0] : '12',
+          headRevisionId: listCalls === 1 ? base.revision.files[name].split(':')[1] : 'external',
+          modifiedTime: listCalls === 1 ? base.revision.files[name].split(':')[2] : 'external',
+        })) });
+      }
+      if (requestUrl.includes('/upload/drive/v3/')) {
+        uploadStarted = true;
+        throw new Error('An unsafe replacement must not start an upload.');
+      }
+      throw new Error(`Unexpected Drive request: ${requestUrl}`);
+    },
+  });
+
+  await graph.list();
+  await assert.rejects(
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'revision-mismatch' && error.notCommitted === true,
+  );
+  assert.equal(uploadStarted, false);
+});
+
+test('refuses exact-origin broker authorization URLs without the sole app-data scope', async () => {
+  for (const scope of [
+    null,
+    'https://www.googleapis.com/auth/drive',
+    'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.readonly',
+  ]) {
+    let popupOpened = false;
+    const authorizationUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authorizationUrl.searchParams.set('state', 'expected');
+    if (scope) authorizationUrl.searchParams.set('scope', scope);
+    const auth = googleDrive.createBrokerAuth({
+      storage,
+      windowObject: {
+        location: { origin: 'https://ledgerboard.app' },
+        open() {
+          popupOpened = true;
+          return null;
+        },
+        setTimeout: () => 1,
+        clearTimeout() {},
+        clearInterval() {},
+      },
+      fetchImpl: async (url) => String(url).endsWith('/sessions')
+        ? response({
+          authorizationUrl: authorizationUrl.toString(),
+          sessionId: 'session',
+          state: 'expected',
+        })
+        : response({}),
+    });
+
+    await assert.rejects(
+      auth.connect({ brokerUrl: 'https://api.ledgerboard.app/google-drive' }),
+      (error) => error.code === 'provider-error',
+    );
+    assert.equal(popupOpened, false, `Scope ${scope ?? 'missing'} must be rejected before popup.`);
+  }
+});
+
+test('retries Drive 403 rate-limit reasons and distinguishes quota or permission failures', async () => {
+  for (const reason of ['rateLimitExceeded', 'userRateLimitExceeded']) {
+    let calls = 0;
+    const delays = [];
+    const graph = googleDrive.createDriveTransport({
+      storage,
+      auth: { accessToken: async () => 'token' },
+      retryAttempts: 2,
+      retryDelayMs: 5,
+      sleep: async (milliseconds) => { delays.push(milliseconds); },
+      fetchImpl: async () => {
+        calls += 1;
+        return calls === 1
+          ? response({ error: { errors: [{ reason }] } }, { status: 403 })
+          : response({ files: [] });
+      },
+    });
+
+    assert.equal((await graph.list()).size, 0);
+    assert.equal(calls, 2);
+    assert.deepEqual(delays, [5]);
+  }
+
+  for (const [reason, code] of [
+    ['storageQuotaExceeded', 'provider-quota-exceeded'],
+    ['dailyLimitExceeded', 'provider-quota-exceeded'],
+    ['insufficientFilePermissions', 'provider-access-denied'],
+    ['domainPolicy', 'provider-access-denied'],
+  ]) {
+    let calls = 0;
+    const graph = googleDrive.createDriveTransport({
+      storage,
+      auth: { accessToken: async () => 'token' },
+      retryAttempts: 2,
+      sleep: async () => assert.fail('Non-retryable Drive 403 must not be retried.'),
+      fetchImpl: async () => {
+        calls += 1;
+        return response({ error: { errors: [{ reason }] } }, { status: 403 });
+      },
+    });
+    await assert.rejects(graph.list(), (error) => error.code === code && error.canRetry === false);
+    assert.equal(calls, 1);
+  }
+});
+
+test('caps numeric and HTTP-date Retry-After values', async () => {
+  for (const retryAfter of ['999999', 'Tue, 01 Jan 2999 00:00:01 GMT']) {
+    let calls = 0;
+    const delays = [];
+    const graph = googleDrive.createDriveTransport({
+      storage,
+      auth: { accessToken: async () => 'token' },
+      retryAttempts: 2,
+      retryDelayMs: 10,
+      sleep: async (milliseconds) => { delays.push(milliseconds); },
+      fetchImpl: async () => {
+        calls += 1;
+        return calls === 1
+          ? response({}, { status: 429, headers: { 'Retry-After': retryAfter } })
+          : response({ files: [] });
+      },
+    });
+
+    await graph.list();
+    assert.deepEqual(delays, [30_000]);
+  }
+});
+
 test('requires the reviewed LedgerBoard broker and rejects arbitrary origins', () => {
   assert.deepEqual(
     googleDrive.assertBrokerConfig({}),
@@ -243,7 +406,7 @@ test('accepts OAuth completion only from the popup started for the session', asy
     windowObject,
     fetchImpl: async (url) => String(url).endsWith('/sessions')
       ? response({
-        authorizationUrl: 'https://accounts.google.com/oauth?state=expected',
+        authorizationUrl: authorizationUrl('expected'),
         sessionId: 'session',
         state: 'expected',
       })
@@ -316,7 +479,7 @@ test('uses browser and default clock/sleep paths when options are omitted', asyn
     requests += 1;
     if (String(url).endsWith('/sessions')) {
       return response({
-        authorizationUrl: 'https://accounts.google.com/oauth?state=state',
+        authorizationUrl: authorizationUrl('state'),
         sessionId: 'session',
         state: 'state',
       });
@@ -387,211 +550,137 @@ test('covers retry date fallback and missing Drive metadata/content paths', asyn
   await assert.rejects(missing.read(), (error) => error.code === 'missing-bundle-file');
 });
 
-test('covers resumable range fallbacks, missing sessions, and reset paths', async () => {
+test('blocks unchanged Drive replacement and resets only local transport state', async () => {
   const base = snapshot();
   const files = googleDrive.FILE_NAMES.map((name) => ({
     id: `${name}-id`,
     name,
-    version: '1',
-    headRevisionId: 'revision',
+    version: base.revision.files[name].split(':')[0],
+    headRevisionId: base.revision.files[name].split(':')[1],
+    modifiedTime: base.revision.files[name].split(':')[2],
   }));
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/range-fallback';
-  let uploadCalls = 0;
-  let persistedBoardSource = base.boardSource;
+  let listCalls = 0;
+  let uploadStarted = false;
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'token' },
     retryAttempts: 1,
     fetchImpl: async (url) => {
       const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
+      if (requestUrl.includes('/files?')) {
+        listCalls += 1;
+        return response({ files });
+      }
       if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: sessionUrl } });
+        uploadStarted = true;
+        throw new Error('Replacement must not start an upload.');
       }
-      if (requestUrl === sessionUrl) {
-        uploadCalls += 1;
-        if (uploadCalls === 1) {
-          return response({}, {
-            status: 308,
-            headers: { get: () => null, range: 'bytes=0-0' },
-          });
-        }
-        persistedBoardSource = `${base.boardSource}\n`;
-        return response({ id: 'BOARD.md-id', name: 'BOARD.md', version: '2' });
-      }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(
-        name === 'BOARD.md' ? persistedBoardSource : storage.bundleSource(base, name),
-        { text: true },
-      );
+      throw new Error(`Unexpected Drive request: ${requestUrl}`);
     },
   });
   await graph.list();
-  await assert.doesNotReject(
+  await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'unsafe-provider-write' && error.notCommitted === true,
   );
+  assert.equal(uploadStarted, false);
   graph.reset();
-
-  const noSession = googleDrive.createDriveTransport({
-    storage,
-    auth: { accessToken: async () => 'token' },
-    fetchImpl: async (url) => String(url).includes('/files?')
-      ? response({ files })
-      : response({}, { headers: {} }),
-  });
-  await noSession.list();
-  await assert.rejects(
-    noSession.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'provider-error',
-  );
+  await graph.list();
+  assert.equal(listCalls, 3);
 });
 
-test('restarts a zero-byte upload instead of advancing through an absent status range', async () => {
+test('rejects an empty Drive replacement before reading or uploading', async () => {
   const base = snapshot();
-  const nextBoardSource = `${base.boardSource}\n`;
-  const nextBoardBytes = new TextEncoder().encode(nextBoardSource);
-  const files = googleDrive.FILE_NAMES.map((name) => ({
-    id: `${name}-id`,
-    name,
-    version: '1',
-    headRevisionId: 'revision',
-    modifiedTime: 'time',
-  }));
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/empty-status-range';
-  let persistedBoardSource = base.boardSource;
-  let uploadAttempts = 0;
+  let requestCount = 0;
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'token' },
-    retryAttempts: 2,
-    uploadFragmentBytes: 256 * 1024,
-    fetchImpl: async (url, options = {}) => {
-      const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: sessionUrl } });
-      }
-      if (requestUrl === sessionUrl) {
-        if (options.headers?.['Content-Length'] === '0') {
-          return response({}, { status: 308, headers: {} });
-        }
-        uploadAttempts += 1;
-        if (uploadAttempts === 1) throw new Error('lost upload acknowledgement');
-        assert.equal(
-          options.headers?.['Content-Range'],
-          `bytes 0-${nextBoardBytes.length - 1}/${nextBoardBytes.length}`,
-        );
-        assert.deepEqual(options.body, nextBoardBytes);
-        persistedBoardSource = nextBoardSource;
-        return response({ id: 'BOARD.md-id', name: 'BOARD.md', version: '2' });
-      }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(
-        name === 'BOARD.md' ? persistedBoardSource : storage.bundleSource(base, name),
-        { text: true },
-      );
+    fetchImpl: async () => {
+      requestCount += 1;
+      throw new Error('Empty replacements must not make a request.');
     },
   });
 
-  await graph.list();
-  await assert.doesNotReject(graph.replaceFile('BOARD.md', nextBoardSource, base.revision));
+  await assert.rejects(
+    graph.replaceFile('BOARD.md', '', base.revision),
+    (error) => error.code === 'validation-failure' && error.notCommitted === true,
+  );
+  assert.equal(requestCount, 0);
 });
 
-test('verifies an upload that completed before its lost acknowledgement', async () => {
+test('detects a changed Drive head revision without starting a replacement', async () => {
   const base = snapshot();
-  const nextBoardSource = `${base.boardSource}\n`;
-  const files = googleDrive.FILE_NAMES.map((name) => ({
-    id: `${name}-id`,
-    name,
-    version: '1',
-    headRevisionId: 'revision',
-    modifiedTime: 'time',
-  }));
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/completed-status';
-  let persistedBoardSource = base.boardSource;
-  let uploaded = false;
+  let listCalls = 0;
+  let uploadStarted = false;
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'token' },
-    uploadFragmentBytes: 256 * 1024,
     retryAttempts: 1,
-    fetchImpl: async (url, options = {}) => {
+    fetchImpl: async (url) => {
       const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: sessionUrl } });
+      if (requestUrl.includes('/files?')) {
+        listCalls += 1;
+        return response({ files: googleDrive.FILE_NAMES.map((name) => ({
+          id: `${name}-id`,
+          name,
+          version: base.revision.files[name].split(':')[0],
+          headRevisionId: listCalls === 1
+            ? base.revision.files[name].split(':')[1]
+            : `external-${name}`,
+          modifiedTime: base.revision.files[name].split(':')[2],
+        })) });
       }
-      if (requestUrl === sessionUrl) {
-        if (options.headers?.['Content-Length'] === '0') {
-          assert.equal(uploaded, true);
-          return response({ id: 'BOARD.md-id', name: 'BOARD.md', version: '2' });
-        }
-        uploaded = true;
-        persistedBoardSource = nextBoardSource;
-        throw new Error('lost final acknowledgement');
+      if (requestUrl.includes('/upload/drive/v3/')) {
+        uploadStarted = true;
+        throw new Error('Stale replacement must not start an upload.');
       }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(
-        name === 'BOARD.md' ? persistedBoardSource : storage.bundleSource(base, name),
-        { text: true },
-      );
-    },
-  });
-
-  await graph.list();
-  await assert.doesNotReject(graph.replaceFile('BOARD.md', nextBoardSource, base.revision));
-});
-
-test('rejects a status response that loses a previously acknowledged upload prefix', async () => {
-  const base = snapshot();
-  const source = 'x'.repeat((256 * 1024) + 1);
-  const files = googleDrive.FILE_NAMES.map((name) => ({
-    id: `${name}-id`,
-    name,
-    version: '1',
-    headRevisionId: 'revision',
-  }));
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/regressed-status';
-  let uploadCalls = 0;
-  const graph = googleDrive.createDriveTransport({
-    storage,
-    auth: { accessToken: async () => 'token' },
-    uploadFragmentBytes: 256 * 1024,
-    retryAttempts: 2,
-    fetchImpl: async (url, options = {}) => {
-      const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: sessionUrl } });
-      }
-      if (requestUrl === sessionUrl) {
-        if (options.headers?.['Content-Length'] === '0') {
-          return response({}, { status: 308, headers: {} });
-        }
-        uploadCalls += 1;
-        if (uploadCalls === 1) {
-          return response({}, {
-            status: 308,
-            headers: { Range: `bytes=0-${(256 * 1024) - 1}` },
-          });
-        }
-        throw new Error('lost continuation acknowledgement');
-      }
-      return response(storage.bundleSource(base, 'BOARD.md'), { text: true });
+      throw new Error(`Unexpected Drive request: ${requestUrl}`);
     },
   });
 
   await graph.list();
   await assert.rejects(
-    graph.replaceFile('BOARD.md', source, base.revision),
-    (error) => error.code === 'provider-error',
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'revision-mismatch' && error.notCommitted === true,
+  );
+  assert.equal(uploadStarted, false);
+});
+
+test('treats a missing Drive item as a stale conflict before replacement', async () => {
+  const base = snapshot();
+  let listCalls = 0;
+  const graph = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'token' },
+    retryAttempts: 1,
+    fetchImpl: async (url) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/files?')) {
+        listCalls += 1;
+        return response({
+          files: googleDrive.FILE_NAMES
+            .filter((name) => listCalls === 1 || name !== 'BOARD.md')
+            .map((name) => ({
+              id: `${name}-id`,
+              name,
+              version: base.revision.files[name].split(':')[0],
+              headRevisionId: base.revision.files[name].split(':')[1],
+              modifiedTime: base.revision.files[name].split(':')[2],
+            })),
+        });
+      }
+      throw new Error('Missing-item checks must not start an upload.');
+    },
+  });
+
+  await graph.list();
+  await assert.rejects(
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'missing-bundle-file',
   );
 });
 
-test('covers creation recovery observation failure and adapter review retry state', async () => {
+test('covers creation recovery observation failure without creating a write recovery path', async () => {
   const base = initialBundle();
   let listCalls = 0;
   const state = new Map();
@@ -623,28 +712,12 @@ test('covers creation recovery observation failure and adapter review retry stat
 
   const changed = fakeAdapter();
   const stage = await changed.adapter.stageSave(saveRequest(snapshot()));
-  let first = true;
-  changed.graph.replaceFile = async (name, source) => {
-    if (first) {
-      first = false;
-      throw Object.assign(new Error('known failure'), {
-        notCommitted: true,
-        code: 'provider-unavailable',
-        canRetry: true,
-      });
-    }
-    const stored = changed.stored();
-    if (name === 'BOARD.md') stored.boardSource = source;
-    if (name === 'KANBAN-HISTORY.md') stored.historySource = source;
-    const version = Number(stored.revision.files[name].split(':')[0]) + 1;
-    stored.revision.files[name] = `${version}:next`;
-    stored.revision.aggregate = googleDrive.FILE_NAMES
-      .map((fileName) => stored.revision.files[fileName]).join('|');
-    return structuredClone(stored.revision);
-  };
-  await assert.rejects(changed.adapter.saveReviewed(stage.operationId), (error) => Boolean(error));
-  const recovered = await changed.adapter.saveReviewed(stage.operationId, true);
-  assert.equal(recovered.events.length, 1);
+  await assert.rejects(
+    changed.adapter.saveReviewed(stage.operationId),
+    (error) => error.code === 'unsafe-provider-write' && error.recovery === null,
+  );
+  assert.equal(changed.adapter.stagedRecovery, undefined);
+  assert.equal(changed.calls.replacements.length, 0);
 });
 
 test('covers broker defaults, missing configuration, and popup duplicate completion', async () => {
@@ -706,7 +779,7 @@ test('covers broker refresh failure, fallback expiry, revoke, and malformed clai
     fetchImpl: async (url) => {
       if (String(url).endsWith('/sessions')) {
         return response({
-          authorizationUrl: 'https://accounts.google.com/oauth?state=state',
+          authorizationUrl: authorizationUrl('state'),
           sessionId: 'session',
           state: 'state',
         });
@@ -763,7 +836,7 @@ test('handles Drive response header fallbacks, retries, and generic errors', asy
   );
 });
 
-test('rejects unknown Drive revisions, ranges, and upload sessions', async () => {
+test('rejects missing and stale Drive revisions before replacement', async () => {
   const base = snapshot();
   const files = googleDrive.FILE_NAMES.map((name) => ({
     id: `${name}-id`,
@@ -803,8 +876,7 @@ test('rejects unknown Drive revisions, ranges, and upload sessions', async () =>
   );
   await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'provider-error'
-      || error.code === 'write-ambiguous',
+    (error) => error.code === 'revision-mismatch' && error.notCommitted === true,
   );
 });
 
@@ -849,32 +921,24 @@ test('records changed, ambiguous, and failed partial creation recovery paths', a
   );
 });
 
-test('covers staged save recovery and review guards before replacement', async () => {
+test('keeps replacement blocked without creating partial-write recovery', async () => {
   const fixture = fakeAdapter();
   const base = snapshot();
   const stage = await fixture.adapter.stageSave(saveRequest(base));
-  fixture.graph.replaceFile = async () => {
-    throw Object.assign(
-      new storage.BundleStorageError('known failure', 'provider-unavailable', { canRetry: true }),
-      { notCommitted: true },
-    );
-  };
   await assert.rejects(
     fixture.adapter.saveReviewed(stage.operationId),
-    (error) => error.code === 'partial-write',
+    (error) => error.code === 'unsafe-provider-write' && error.canRetry === false,
   );
-  await assert.rejects(
-    fixture.adapter.stageSave(saveRequest(base)),
-    (error) => error.code === 'recovery-required',
-  );
+  assert.equal(fixture.calls.replacements.length, 0);
+  assert.equal(fixture.adapter.stagedRecovery, undefined);
+  const secondReview = await fixture.adapter.stageSave(saveRequest(base));
   await assert.rejects(
     fixture.adapter.saveReviewed(stage.operationId, false),
-    (error) => error.code === 'recovery-required',
+    (error) => error.code === 'review-expired',
   );
   await assert.rejects(
-    fixture.adapter.saveReviewed(stage.operationId, true),
-    (error) => error.code === 'partial-write'
-      || error.code === 'retry-ineligible',
+    fixture.adapter.saveReviewed(secondReview.operationId, true),
+    (error) => error.code === 'retry-ineligible',
   );
 });
 
@@ -942,7 +1006,7 @@ test('covers broker configure, popup response, refresh, and revoke edge branches
       if (String(url).endsWith('/sessions')) {
         const expectedState = `state-${authorize + 1}`;
         return response({
-          authorizationUrl: `https://accounts.google.com/oauth?state=${expectedState}`,
+          authorizationUrl: authorizationUrl(expectedState),
           sessionId: 'session',
           state: expectedState,
         });
@@ -1000,74 +1064,33 @@ test('retries Drive network requests and maps generic/JSON-independent provider 
   await assert.rejects(generic.list(), (error) => error.code === 'provider-error');
 });
 
-test('handles Drive upload continuation status, invalid ranges, and final ambiguity', async () => {
+test('never contacts a Drive upload endpoint for a reviewed replacement', async () => {
   const base = snapshot();
   const files = googleDrive.FILE_NAMES.map((name) => ({
     id: `${name}-id`,
     name,
-    version: '1',
-    headRevisionId: 'r',
-    modifiedTime: 't',
+    version: base.revision.files[name].split(':')[0],
+    headRevisionId: base.revision.files[name].split(':')[1],
+    modifiedTime: base.revision.files[name].split(':')[2],
   }));
-  let uploadCalls = 0;
-  const statusUrl = 'https://www.googleapis.com/upload/drive/v3/status';
+  let writeRequests = 0;
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'token' },
-    retryAttempts: 2,
-    uploadFragmentBytes: 256 * 1024,
-    sleep: async () => undefined,
+    retryAttempts: 1,
     fetchImpl: async (url, options = {}) => {
       const requestUrl = String(url);
       if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: statusUrl } });
-      }
-      if (requestUrl === statusUrl) {
-        uploadCalls += 1;
-        if (options.headers?.['Content-Range']?.startsWith('bytes */')) {
-          return response({}, { status: 308, headers: { Range: 'bytes=0-19' } });
-        }
-        if (uploadCalls === 1) {
-          return response({}, { status: 308, headers: { Range: 'not-a-range' } });
-        }
-        return response({ id: 'BOARD.md-id', name: 'BOARD.md', version: '2' });
-      }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(storage.bundleSource(base, name), { text: true });
+      if (options.method !== 'GET' || requestUrl.includes('/upload/drive/v3/')) writeRequests += 1;
+      throw new Error(`Unexpected provider request: ${requestUrl}`);
     },
   });
   await graph.list();
   await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'provider-error'
-      || error.code === 'write-ambiguous',
+    (error) => error.code === 'unsafe-provider-write',
   );
-
-  const finalAmbiguous = googleDrive.createDriveTransport({
-    storage,
-    auth: { accessToken: async () => 'token' },
-    fetchImpl: async (url, options = {}) => {
-      const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: statusUrl } });
-      }
-      if (requestUrl === statusUrl && options.method === 'PUT') {
-        const lastByte = new TextEncoder().encode(`${base.boardSource}\n`).length - 1;
-        return response({}, { status: 308, headers: { Range: `bytes=0-${lastByte}` } });
-      }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(storage.bundleSource(base, name), { text: true });
-    },
-  });
-  await finalAmbiguous.list();
-  await assert.rejects(
-    finalAmbiguous.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'write-ambiguous',
-  );
+  assert.equal(writeRequests, 0);
 });
 
 test('guards every adapter review/recovery operation and unsupported target/export path', async () => {
@@ -1080,21 +1103,13 @@ test('guards every adapter review/recovery operation and unsupported target/expo
 
   const base = snapshot();
   const stage = await fixture.adapter.stageSave(saveRequest(base));
-  fixture.graph.replaceFile = async () => {
-    throw Object.assign(
-      new storage.BundleStorageError('not committed', 'provider-unavailable'),
-      { notCommitted: true },
-    );
-  };
   await assert.rejects(
     fixture.adapter.saveReviewed(stage.operationId),
-    (error) => ['partial-write', 'write-ambiguous', 'provider-unavailable'].includes(error.code),
+    (error) => error.code === 'unsafe-provider-write',
   );
-  await assert.rejects(
-    fixture.adapter.stageSave(saveRequest(base)),
-    (error) => error.code === 'recovery-required'
-      || error.code === 'retry-ineligible',
-  );
+  assert.equal(fixture.calls.replacements.length, 0);
+  assert.equal(fixture.adapter.stagedRecovery, undefined);
+  await assert.doesNotReject(fixture.adapter.stageSave(saveRequest(base)));
 
   fixture.adapter.discardStagedSave();
   assert.deepEqual(await fixture.adapter.discover(), [
@@ -1143,17 +1158,20 @@ test('handles failed and changed partial creation recovery states', async () => 
   );
 });
 
-test('stages a full-bundle reviewed replacement and rejects stale Drive revisions', async () => {
+test('stages a reviewed Drive replacement but blocks unsafe publication and stale revisions', async () => {
   const fixture = fakeAdapter();
   const base = snapshot();
   await fixture.adapter.connect({ brokerUrl: 'https://api.ledgerboard.app/google-drive' });
   const review = await fixture.adapter.stageSave(saveRequest(base));
 
   assert.deepEqual(review.changedFiles, ['BOARD.md', 'KANBAN-HISTORY.md']);
-  const result = await fixture.adapter.saveReviewed(review.operationId);
-  assert.deepEqual(fixture.calls.replacements.map((item) => item.name), review.changedFiles);
-  assert.equal(result.events.length, 1);
-  assert.equal(result.events[0].at, review.eventTimestamp);
+  assert.equal(review.events.length, 1);
+  assert.equal(review.events[0].at, review.eventTimestamp);
+  await assert.rejects(
+    fixture.adapter.saveReviewed(review.operationId),
+    (error) => error.code === 'unsafe-provider-write' && error.notCommitted === true,
+  );
+  assert.equal(fixture.calls.replacements.length, 0);
 
   const stale = structuredClone(base);
   stale.revision.files['BOARD.md'] = '8:external:newer';
@@ -1161,10 +1179,34 @@ test('stages a full-bundle reviewed replacement and rejects stale Drive revision
     .map((name) => stale.revision.files[name]).join('|');
   fixture.replace(stale);
   await assert.rejects(
+    fixture.adapter.saveReviewed(review.operationId),
+    (error) => error.code === 'stale-conflict'
+      && error.changedFiles.includes('BOARD.md'),
+  );
+  await assert.rejects(
     fixture.adapter.stageSave(saveRequest(base)),
     (error) => error.code === 'stale-conflict'
       && error.changedFiles.includes('BOARD.md'),
   );
+});
+
+test('blocks an unchanged reviewed Drive operation without claiming success', async () => {
+  const fixture = fakeAdapter();
+  const base = snapshot();
+  const review = await fixture.adapter.stageSave({
+    base,
+    nextBoardSource: base.boardSource,
+    nextConfigSource: base.configSource,
+    saveBoard: false,
+    saveConfig: false,
+  });
+  assert.deepEqual(review.changedFiles, []);
+
+  await assert.rejects(
+    fixture.adapter.saveReviewed(review.operationId),
+    (error) => error.code === 'unsafe-provider-write' && error.notCommitted === true,
+  );
+  assert.equal(fixture.calls.replacements.length, 0);
 });
 
 test('refuses an unreviewed Google Drive save for the non-conditional adapter', async () => {
@@ -1212,7 +1254,7 @@ test('uses a broker session popup and stores only a current-tab token', async ()
       requests.push({ url: String(url), options });
       if (String(url).endsWith("/sessions")) {
         return response({
-          authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=broker-state",
+          authorizationUrl: authorizationUrl('broker-state'),
           sessionId: "session-1",
           state: "broker-state",
         });
@@ -1251,7 +1293,7 @@ test('normalizes broker denial, popup block, and rate-limited token failures', a
     fetchImpl: async (url) => {
       blockedRequests.push(String(url));
       return response({
-        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=x",
+        authorizationUrl: authorizationUrl('x'),
         sessionId: "session",
         state: "x",
       });
@@ -1271,7 +1313,7 @@ test('normalizes broker denial, popup block, and rate-limited token failures', a
     windowObject: blockedWindow,
     fetchImpl: async (url) => String(url).endsWith('/sessions')
       ? response({
-        authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=x",
+        authorizationUrl: authorizationUrl('x'),
         sessionId: "cleanup-session",
         state: "x",
       })
@@ -1318,10 +1360,40 @@ test('lists only canonical app-data items and detects duplicate revisions', asyn
   await assert.rejects(graph.list(), (error) => error.code === 'provider-conflict');
 });
 
+test('reads a complete Drive bundle twice and returns a verified snapshot', async () => {
+  const base = snapshot();
+  const metadata = googleDrive.FILE_NAMES.map((name) => ({
+    id: `${name}-id`,
+    name,
+    version: base.revision.files[name].split(':')[0],
+    headRevisionId: base.revision.files[name].split(':')[1],
+    modifiedTime: base.revision.files[name].split(':')[2],
+  }));
+  let listCalls = 0;
+  const graph = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'memory-token' },
+    fetchImpl: async (url) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/files?')) {
+        listCalls += 1;
+        return response({ files: metadata });
+      }
+      const name = googleDrive.FILE_NAMES.find((candidate) =>
+        requestUrl.includes(`/files/${encodeURIComponent(`${candidate}-id`)}?alt=media`));
+      assert.ok(name, `Unexpected Drive content request: ${requestUrl}`);
+      return response(storage.bundleSource(base, name), { text: true });
+    },
+  });
+
+  assert.deepEqual(await graph.read(), base);
+  assert.equal(listCalls, 2);
+});
+
 test('maps Drive provider errors without leaking token or provider account detail', async () => {
   const cases = [
     [401, 'reconnect-required'],
-    [403, 'consent-denied'],
+    [403, 'provider-access-denied'],
     [404, 'missing-provider-item'],
     [409, 'revision-mismatch'],
     [429, 'provider-rate-limited'],
@@ -1346,61 +1418,79 @@ test('maps Drive provider errors without leaking token or provider account detai
       },
     );
   }
+
+  const malformedReason = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'private-token' },
+    retryAttempts: 1,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      headers: { get: () => null },
+      json: async () => { throw new Error('private provider detail'); },
+    }),
+  });
+  await assert.rejects(
+    malformedReason.list(),
+    (error) => error.code === 'provider-access-denied'
+      && !error.message.includes('private provider detail'),
+  );
+
+  const failedRequests = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'private-token' },
+    retryAttempts: 1,
+    fetchImpl: async () => { throw new Error('private network detail'); },
+  });
+  await assert.rejects(
+    failedRequests.list(),
+    (error) => error.code === 'offline-pending'
+      && !error.message.includes('private network detail'),
+  );
 });
 
-test('uploads a reviewed Drive file through a resumable session without moving the auth token to the upload URL', async () => {
+test('blocks reviewed Drive replacement without issuing a resumable request or leaking the token', async () => {
+  const base = snapshot();
   const files = {
-    'BOARD.md': { id: 'board-id', version: '1', headRevisionId: 'r1', modifiedTime: 't1' },
-    'KANBAN-CONFIG.md': { id: 'config-id', version: '1', headRevisionId: 'r2', modifiedTime: 't1' },
-    'KANBAN-HISTORY.md': { id: 'history-id', version: '1', headRevisionId: 'r3', modifiedTime: 't1' },
+    'BOARD.md': { id: 'board-id' },
+    'KANBAN-CONFIG.md': { id: 'config-id' },
+    'KANBAN-HISTORY.md': { id: 'history-id' },
   };
+  for (const [name, item] of Object.entries(files)) {
+    const [version, headRevisionId, modifiedTime] = base.revision.files[name].split(':');
+    Object.assign(item, { version, headRevisionId, modifiedTime });
+  }
   const requests = [];
-  const sources = {
-    'BOARD.md': `${snapshot().boardSource}\n`,
-    'KANBAN-CONFIG.md': snapshot().configSource,
-    'KANBAN-HISTORY.md': snapshot().historySource,
-  };
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'memory-token' },
-    uploadFragmentBytes: 256 * 1024,
     fetchImpl: async (url, options = {}) => {
       requests.push({ url: String(url), options });
       const requestUrl = String(url);
       if (requestUrl.includes('/files?')) {
         return response({ files: googleDrive.FILE_NAMES.map((name) => ({ name, ...files[name] })) });
       }
-      if (requestUrl.includes('/upload/drive/v3/files/board-id')) {
-        return response({}, {
-          status: 200,
-          headers: { Location: 'https://www.googleapis.com/upload/drive/v3/upload-session' },
-        });
-      }
-      if (requestUrl.endsWith('/upload-session')) {
-        files['BOARD.md'].version = '2';
-        return response({ ...files['BOARD.md'], name: 'BOARD.md' });
-      }
-      const contentName = googleDrive.FILE_NAMES.find((name) =>
-        requestUrl.includes(`/files/${files[name].id}?alt=media`));
-      if (contentName) {
-        return response(sources[contentName], { text: true });
-      }
       throw new Error(`Unexpected request: ${requestUrl}`);
     },
   });
   await graph.list();
-  const next = `${snapshot().boardSource}\n`;
-  await graph.replaceFile('BOARD.md', next, snapshot().revision);
-
-  const session = requests.find((request) => request.url.includes('/upload/drive/v3/files/'));
-  const upload = requests.find((request) => request.url.endsWith('/upload-session'));
-  assert.equal(session.options.headers.Authorization, 'Bearer memory-token');
-  assert.equal(upload.options.headers.Authorization, undefined);
-  assert.match(upload.options.headers['Content-Range'], /^bytes 0-/);
+  await assert.rejects(
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'unsafe-provider-write',
+  );
+  assert.equal(requests.some((request) => request.url.includes('/upload/drive/v3/')), false);
+  assert.equal(requests.every((request) => request.options.method === 'GET'), true);
 });
 
-test('reports an interrupted Drive upload as ambiguous and never claims Saved', async () => {
-  const item = { id: 'board-id', name: 'BOARD.md', version: '1', headRevisionId: 'r1', modifiedTime: 't1' };
+test('reports any Drive replacement as not committed and never claims Saved', async () => {
+  const base = snapshot();
+  const item = {
+    id: 'board-id',
+    name: 'BOARD.md',
+    version: base.revision.files['BOARD.md'].split(':')[0],
+    headRevisionId: base.revision.files['BOARD.md'].split(':')[1],
+    modifiedTime: base.revision.files['BOARD.md'].split(':')[2],
+  };
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'memory-token' },
@@ -1408,53 +1498,36 @@ test('reports an interrupted Drive upload as ambiguous and never claims Saved', 
     fetchImpl: async (url, options = {}) => {
       const requestUrl = String(url);
       if (requestUrl.includes('/files?')) return response({ files: [item] });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: 'https://www.googleapis.com/upload/drive/v3/lost' } });
-      }
-      if (requestUrl.endsWith('/lost')) {
-        if (options.headers?.['Content-Range']?.startsWith('bytes */')) {
-          return response({}, { status: 404 });
-        }
-        throw new Error('network interrupted');
-      }
+      assert.equal(options.method, 'GET');
       throw new Error(`Unexpected request: ${requestUrl}`);
     },
   });
   await graph.list();
   await assert.rejects(
-    graph.replaceFile('BOARD.md', `${snapshot().boardSource}\n`, snapshot().revision),
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
     (error) => {
-      assert.equal(error.code, 'upload-session-expired');
-      assert.notEqual(error.notCommitted, true);
+      assert.equal(error.code, 'unsafe-provider-write');
+      assert.equal(error.notCommitted, true);
       assert.equal(error.canRetry, false);
       return true;
     },
   );
 });
 
-test('keeps an expired Drive upload session ambiguous in shared save recovery', async () => {
+test('does not create shared save recovery for an unsupported Drive replacement', async () => {
   const fixture = fakeAdapter();
   const review = await fixture.adapter.stageSave(saveRequest(snapshot()));
-  fixture.graph.replaceFile = async () => {
-    const error = new storage.BundleStorageError(
-      'The Drive upload session expired.',
-      'upload-session-expired',
-      { canRetry: false },
-    );
-    error.status = 404;
-    throw error;
-  };
 
   await assert.rejects(
     fixture.adapter.saveReviewed(review.operationId),
     (error) => {
-      assert.equal(error.code, 'write-ambiguous');
+      assert.equal(error.code, 'unsafe-provider-write');
       assert.equal(error.canRetry, false);
-      assert.equal(error.recovery.ambiguous, true);
-      assert.deepEqual(error.recovery.persistedFiles, []);
+      assert.equal(error.recovery, null);
       return true;
     },
   );
+  assert.equal(fixture.adapter.stagedRecovery, undefined);
 });
 
 test('keeps broker tokens and account metadata out of exports and snapshots', async () => {
@@ -1501,6 +1574,91 @@ test('creates a canonical initial bundle and rejects unknown source fields', () 
   );
 });
 
+test('runs a stateful Drive lifecycle without ever replacing a reviewed file', async () => {
+  const providerFiles = new Map();
+  const initial = initialBundle();
+  let version = 0;
+  const revisions = () => Object.fromEntries(
+    googleDrive.FILE_NAMES.map((name) => [
+      name,
+      `${providerFiles.get(name)?.version}:${providerFiles.get(name)?.headRevisionId}:fixed`,
+    ]),
+  );
+  const graph = {
+    list: async () => new Map([...providerFiles].map(([name, item]) => [name, { ...item }])),
+    readFile: async (name) => {
+      const item = providerFiles.get(name);
+      if (!item) throw new storage.MissingBundleFileError(name);
+      return item.source;
+    },
+    read: async () => {
+      for (const name of googleDrive.FILE_NAMES) {
+        if (!providerFiles.has(name)) throw new storage.MissingBundleFileError(name);
+      }
+      const revisionFiles = revisions();
+      return {
+        boardSource: providerFiles.get('BOARD.md').source,
+        configSource: providerFiles.get('KANBAN-CONFIG.md').source,
+        historySource: providerFiles.get('KANBAN-HISTORY.md').source,
+        revision: {
+          aggregate: googleDrive.FILE_NAMES.map((name) => revisionFiles[name]).join('|'),
+          files: revisionFiles,
+        },
+      };
+    },
+    createFile: async (name, source) => {
+      version += 1;
+      const item = {
+        id: `${name}-id`,
+        name,
+        source,
+        version: String(version),
+        headRevisionId: `revision-${version}`,
+        modifiedTime: 'fixed',
+      };
+      providerFiles.set(name, item);
+      return { ...item };
+    },
+    replaceFile: async () => assert.fail('Stateful lifecycle must not replace Drive files.'),
+    reset: () => undefined,
+  };
+  let revocations = 0;
+  let disconnects = 0;
+  const archive = new Uint8Array([4, 5, 6]);
+  const adapter = googleDrive.createAdapter({
+    storage,
+    model,
+    graph,
+    auth: {
+      connect: async () => true,
+      accessToken: async () => 'memory-token',
+      revoke: async () => { revocations += 1; },
+      disconnect: async () => { disconnects += 1; },
+    },
+    initialBundle: initial,
+    archiveBundle: () => archive,
+  });
+
+  await assert.rejects(
+    adapter.open(),
+    (error) => error.code === 'missing-bundle-file',
+  );
+  await adapter.create();
+  const opened = await adapter.open();
+  const review = await adapter.stageSave(saveRequest(opened));
+  await assert.rejects(
+    adapter.saveReviewed(review.operationId),
+    (error) => error.code === 'unsafe-provider-write' && error.notCommitted === true,
+  );
+  assert.equal(providerFiles.get('BOARD.md').source, initial.boardSource);
+  assert.deepEqual(await adapter.reload(), opened);
+  const exported = await adapter.export();
+  assert.deepEqual(exported.bytes, archive);
+  await adapter.disconnect();
+  assert.equal(revocations, 1);
+  assert.equal(disconnects, 1);
+});
+
 test('validates broker configuration and auth dependencies explicitly', () => {
   assert.throws(
     () => googleDrive.assertBrokerConfig(null),
@@ -1529,16 +1687,16 @@ test('validates broker configuration and auth dependencies explicitly', () => {
       fetchImpl: async () => response({}),
       retryAttempts: 0,
     }),
-    /retry and fragment settings/,
+    /retry settings/,
   );
   assert.throws(
     () => googleDrive.createDriveTransport({
       auth: { accessToken: async () => 'token' },
       storage,
       fetchImpl: async () => response({}),
-      uploadFragmentBytes: 100,
+      retryDelayMs: Number.POSITIVE_INFINITY,
     }),
-    /retry and fragment settings/,
+    /retry settings/,
   );
 });
 
@@ -1640,7 +1798,7 @@ test('rejects unsafe broker authorization URLs and popup lifecycle failures', as
     storage,
     windowObject: makeWindow(() => ({ closed: false })),
     fetchImpl: async () => response({
-      authorizationUrl: 'https://accounts.google.com/oauth',
+      authorizationUrl: authorizationUrl('state'),
       sessionId: 'session',
       state: 'state',
     }),
@@ -1661,7 +1819,7 @@ test('rejects unsafe broker authorization URLs and popup lifecycle failures', as
       },
     },
     fetchImpl: async () => response({
-      authorizationUrl: 'https://accounts.google.com/oauth',
+      authorizationUrl: authorizationUrl('state'),
       sessionId: 'session',
       state: 'state',
     }),
@@ -1744,7 +1902,7 @@ test('uses bounded Retry-After parsing and plain response headers for Drive requ
     fetchImpl: async () => {
       calls += 1;
       if (calls === 1) {
-        return response({}, { status: 429, headers: { 'Retry-After': 'Tue, 01 Jan 2030 00:00:01 GMT' } });
+        return response({}, { status: 429, headers: { 'Retry-After': 'Tue, 01 Jan 2999 00:00:01 GMT' } });
       }
       if (calls === 2) return response({}, { status: 429 });
       return response({ files: [] });
@@ -1880,7 +2038,7 @@ test('exercises broker token failure, refresh, interactive reconnect, and revoke
       const requestUrl = String(url);
       if (requestUrl.endsWith('/sessions')) {
         return response({
-          authorizationUrl: `https://accounts.google.com/oauth?state=state-${authorize + 1}`,
+          authorizationUrl: authorizationUrl(`state-${authorize + 1}`),
           sessionId: 'session-refresh',
           state: `state-${authorize + 1}`,
         });
@@ -1991,86 +2149,42 @@ test('supports Drive pagination, metadata validation, and generic provider failu
   await assert.rejects(generic.list(), (error) => error.code === 'provider-error');
 });
 
-test('covers resumable upload ranges, ambiguous completion, and invalid locations', async () => {
+test('validates exact replacements without using provider upload locations', async () => {
   const base = snapshot();
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/session';
-  const makeGraph = (uploadResponses) => {
-    const queue = [...uploadResponses];
-    return googleDrive.createDriveTransport({
-      storage,
-      auth: { accessToken: async () => 'token' },
-      uploadFragmentBytes: 256 * 1024,
-      retryAttempts: 1,
-      fetchImpl: async (url) => {
-        const requestUrl = String(url);
-        if (requestUrl.includes('/files?')) {
-          return response({ files: googleDrive.FILE_NAMES.map((name) => ({
-            id: `${name}-id`,
-            name,
-            version: base.revision.files[name].split(':')[0],
-            headRevisionId: name,
-            modifiedTime: 't',
-          })) });
-        }
-        if (requestUrl.includes('/upload/drive/v3/files/')) {
-          return response({}, { headers: { Location: sessionUrl } });
-        }
-        if (requestUrl === sessionUrl) {
-          const next = queue.shift();
-          if (next instanceof Error) throw next;
-          return next;
-        }
-        const name = googleDrive.FILE_NAMES.find((item) =>
-          requestUrl.includes(encodeURIComponent(`${item}-id`)));
-        return response(storage.bundleSource(base, name), { text: true });
-      },
-    });
-  };
-
-  const rangeGraph = makeGraph([
-    response({}, { status: 308, headers: { Range: 'bytes=0-10' } }),
-    response({ id: 'board-id', name: 'BOARD.md', version: '2' }),
-  ]);
-  await rangeGraph.list();
+  let uploadRequests = 0;
+  const graph = googleDrive.createDriveTransport({
+    storage,
+    auth: { accessToken: async () => 'token' },
+    retryAttempts: 1,
+    fetchImpl: async (url) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/files?')) {
+        return response({ files: googleDrive.FILE_NAMES.map((name) => ({
+          id: `${name}-id`,
+          name,
+          version: base.revision.files[name].split(':')[0],
+          headRevisionId: base.revision.files[name].split(':')[1],
+          modifiedTime: base.revision.files[name].split(':')[2],
+        })) });
+      }
+      if (requestUrl.includes('/upload/drive/v3/')) uploadRequests += 1;
+      throw new Error(`Unexpected request: ${requestUrl}`);
+    },
+  });
+  await graph.list();
   await assert.rejects(
-    rangeGraph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'provider-error'
-      || error.code === 'write-ambiguous',
+    graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
+    (error) => error.code === 'unsafe-provider-write',
   );
-
-  for (const uploadLocation of ['', 'not-a-url', 'http://example.com/upload']) {
-    const graph = googleDrive.createDriveTransport({
-      storage,
-      auth: { accessToken: async () => 'token' },
-      fetchImpl: async (url) => {
-        if (String(url).includes('/files?')) {
-          return response({ files: googleDrive.FILE_NAMES.map((name) => ({
-            id: `${name}-id`, name, version: '1',
-          })) });
-        }
-        if (String(url).includes('/upload/drive/v3/files/')) {
-          return response({}, { headers: uploadLocation ? { Location: uploadLocation } : {} });
-        }
-        throw new Error('unexpected');
-      },
-    });
-    await graph.list();
-    await assert.rejects(
-      graph.replaceFile('BOARD.md', base.boardSource, base.revision),
-      (error) => error.code === 'provider-error',
-    );
-  }
-
-  const missingRevision = makeGraph([]);
-  await missingRevision.list();
   await assert.rejects(
-    missingRevision.replaceFile('BOARD.md', base.boardSource, { files: {} }),
+    graph.replaceFile('BOARD.md', base.boardSource, { files: {} }),
     (error) => error.code === 'missing-bundle-file',
   );
   await assert.rejects(
-    missingRevision.replaceFile('BOARD.md', '', base.revision),
+    graph.replaceFile('BOARD.md', '', base.revision),
     (error) => error.code === 'validation-failure',
   );
+  assert.equal(uploadRequests, 0);
 });
 
 test('covers adapter discovery, review guards, recovery guards, reload, and unsupported export', async () => {
@@ -2126,7 +2240,7 @@ test('normalizes callback consent errors, missing token claims, and broker token
     },
   });
   const challenge = {
-    authorizationUrl: 'https://accounts.google.com/oauth?state=broker-state',
+    authorizationUrl: authorizationUrl('broker-state'),
     sessionId: 'session',
     state: 'broker-state',
   };
@@ -2187,52 +2301,41 @@ test('retries Drive metadata network failures and returns a bounded generic erro
   await assert.rejects(generic.list(), (error) => error.code === 'provider-error');
 });
 
-test('handles resumable 308 ranges, status continuation, and final acknowledgement uncertainty', async () => {
+test('keeps replacement blocked after transient metadata retries', async () => {
   const base = snapshot();
-  const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/session-ranges';
-  let uploadCalls = 0;
   const files = googleDrive.FILE_NAMES.map((name) => ({
     id: `${name}-id`,
     name,
-    version: '1',
-    headRevisionId: 'revision',
-    modifiedTime: 'time',
+    version: base.revision.files[name].split(':')[0],
+    headRevisionId: base.revision.files[name].split(':')[1],
+    modifiedTime: base.revision.files[name].split(':')[2],
   }));
+  let metadataCalls = 0;
+  let uploadCalls = 0;
   const graph = googleDrive.createDriveTransport({
     storage,
     auth: { accessToken: async () => 'token' },
-    uploadFragmentBytes: 256 * 1024,
     retryAttempts: 2,
     sleep: async () => undefined,
-    fetchImpl: async (url, options = {}) => {
+    fetchImpl: async (url) => {
       const requestUrl = String(url);
-      if (requestUrl.includes('/files?')) return response({ files });
-      if (requestUrl.includes('/upload/drive/v3/files/')) {
-        return response({}, { headers: { Location: sessionUrl } });
+      if (requestUrl.includes('/files?')) {
+        metadataCalls += 1;
+        return metadataCalls === 1
+          ? response({}, { status: 503 })
+          : response({ files });
       }
-      if (requestUrl === sessionUrl) {
-        if (options.method === 'PUT' && options.headers['Content-Length'] === '0') {
-          return response({}, { status: 308, headers: { Range: 'bytes=0-9' } });
-        }
-        uploadCalls += 1;
-        if (uploadCalls === 1) {
-          return response({}, { status: 308, headers: { Range: 'bytes=0-9' } });
-        }
-        if (uploadCalls === 2) throw new Error('lost final acknowledgement');
-        return response({ id: 'board-id', name: 'BOARD.md', version: '2' });
-      }
-      const name = googleDrive.FILE_NAMES.find((item) =>
-        requestUrl.includes(encodeURIComponent(`${item}-id`)));
-      return response(storage.bundleSource(base, name), { text: true });
+      if (requestUrl.includes('/upload/drive/v3/')) uploadCalls += 1;
+      throw new Error(`Unexpected request: ${requestUrl}`);
     },
   });
   await graph.list();
   await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'offline-pending'
-      || error.code === 'write-ambiguous'
-      || error.code === 'provider-error',
+    (error) => error.code === 'unsafe-provider-write',
   );
+  assert.equal(metadataCalls, 3);
+  assert.equal(uploadCalls, 0);
 });
 
 test('records and resumes a partial app-data creation without rewriting a prefix', async () => {

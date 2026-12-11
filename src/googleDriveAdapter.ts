@@ -135,7 +135,6 @@ interface GoogleDriveBrowserModule {
     sleep?: (milliseconds: number) => Promise<void>;
     retryAttempts?: number;
     retryDelayMs?: number;
-    uploadFragmentBytes?: number;
   }): GoogleDriveTransport;
   createBrokerAuth(options?: {
     fetchImpl?: typeof fetch;

@@ -3953,7 +3953,9 @@
       ? state.storage?.capabilities?.multiFileTransactions
         ? "Every replacement is bound to one provider transaction."
         : "Each file replacement is bound to the reviewed provider revision. The three-file commit still uses recoverable per-file writes."
-      : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
+      : state.storage?.adapterId === "google-drive-appdata"
+        ? "This adapter cannot atomically check and replace files. Google Drive replacement is blocked before upload; export the reviewed local bundle instead."
+        : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
     elements.saveReviewNotice.textContent = failure
       ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
       : historyChanged
@@ -3993,16 +3995,70 @@
     vscode.postMessage({ type: "confirmSave", operationId: review.operationId });
   }
 
+  function sanitizeRecoveryExport(value, seen = new WeakSet()) {
+    if (Array.isArray(value)) {
+      if (seen.has(value)) return undefined;
+      seen.add(value);
+      const result = value.map((entry) => sanitizeRecoveryExport(entry, seen));
+      seen.delete(value);
+      return result;
+    }
+    if (!value || typeof value !== "object") return value;
+    if (seen.has(value)) return undefined;
+    seen.add(value);
+    if (typeof value.boardSource === "string"
+        && typeof value.configSource === "string"
+        && typeof value.historySource === "string") {
+      const bundle = {
+        boardSource: value.boardSource,
+        configSource: value.configSource,
+        historySource: value.historySource,
+      };
+      seen.delete(value);
+      return bundle;
+    }
+    const sensitiveKeys = new Set([
+      "accessToken",
+      "account",
+      "accountId",
+      "authorizationUrl",
+      "brokerUrl",
+      "clientSecret",
+      "email",
+      "etag",
+      "eTag",
+      "fileId",
+      "driveId",
+      "headRevisionId",
+      "itemId",
+      "itemIds",
+      "modifiedTime",
+      "provider",
+      "refreshToken",
+      "revision",
+      "sessionId",
+      "uploadUrl",
+    ]);
+    const sanitized = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (sensitiveKeys.has(key)) continue;
+      const next = sanitizeRecoveryExport(entry, seen);
+      if (next !== undefined) sanitized[key] = next;
+    }
+    seen.delete(value);
+    return sanitized;
+  }
+
   function exportRecovery() {
     if (!state.saveReview) return;
-    const content = {
+    const content = sanitizeRecoveryExport({
       review: state.saveReview,
       failure: state.recoveryFailure,
       pendingLocal: {
         boardSource: model.serializeBoard(state.board),
         configSource: model.serializeConfig(state.configSource, state.config),
       },
-    };
+    });
     const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;

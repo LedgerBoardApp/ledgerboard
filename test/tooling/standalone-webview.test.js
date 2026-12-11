@@ -185,14 +185,15 @@ test('Google Drive uses app data and a reviewed token broker without claiming co
   assert.match(googleDrive, /conditionalWrite: false/);
   assert.match(googleDrive, /reviewed LedgerBoard Google Drive token broker/);
   assert.doesNotMatch(googleDrive, /client_secret|clientSecret/);
-  assert.match(googleDrive, /commitReviewedBundle/);
-  assert.match(googleDrive, /uploadType=resumable/);
+  assert.match(googleDrive, /unsafe-provider-write/);
+  assert.doesNotMatch(googleDrive, /uploadType=resumable/);
   assert.match(googleDrive, /params\.get\("openerOrigin"\)/);
   assert.doesNotMatch(googleDrive, /opener\.location/);
   assert.match(host, /case "connectGoogleDrive":/);
   assert.match(host, /providerAdapter\.stageSave/);
   assert.match(host, /providerAdapter\.saveReviewed/);
-  assert.match(host, /providerAdapter\?\.discardStagedSave/);
+  assert.match(host, /providerAdapter\?\.stagedRecovery/);
+  assert.match(host, /retainedIncompleteAdapter/);
   assert.doesNotMatch(typeFacade, /class GoogleDriveAdapter/);
   assert.match(typeFacade, /GoogleDriveBrokerSessionRequest/);
   assert.match(typeFacade, /GoogleDriveBrokerToken/);

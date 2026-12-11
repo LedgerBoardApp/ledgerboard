@@ -67,14 +67,16 @@ first.
 ## Save and revision model
 
 Google Drive v3 exposes file `version`, `headRevisionId`, and modification metadata for an
-app-data file. It supports `PATCH` metadata/content update and resumable upload for file writes.
-The API reference does not document the `If-Match`/`412` conditional replacement contract used by
-providers such as Microsoft Graph. LedgerBoard therefore reports:
+app-data file. Those fields support change detection, but the Drive API reference does not
+document an `If-Match`/`412` conditional replacement boundary for a resumable upload. The
+connector therefore treats Drive revisions as observations, not as a compare-and-write
+guarantee. LedgerBoard reports:
 
 | Capability | Google Drive POC |
 | --- | --- |
 | Revisions | Yes, per-file version and head revision metadata |
 | Conditional write | **No** |
+| Reviewed replacement | Blocked; export instead |
 | Multi-file transaction | **No** |
 | Live external-change detection | No |
 | Offline queue | No |
@@ -82,38 +84,31 @@ providers such as Microsoft Graph. LedgerBoard therefore reports:
 | Export | Yes, complete local ZIP |
 | Deletion | No; revoke/disconnect never deletes provider content |
 
-Every save uses the shared explicit review workflow:
+Every attempted save uses the shared explicit review workflow:
 
 1. validate the complete intended bundle;
 2. read all three current sources and Drive revisions;
 3. compare all three with the complete base, not only changed files;
 4. show original, current, and intended data for explicit approval;
-5. write `BOARD.md`, then `KANBAN-CONFIG.md`, then `KANBAN-HISTORY.md`;
-6. re-read after each write and record a deterministic partial prefix; and
-7. report Saved only after the complete read validates.
+5. reread the complete provider state immediately before publication;
+6. report a stale conflict if the reviewed revisions changed; and
+7. otherwise reject the replacement as unsafe without starting a Drive upload.
 
-A known Drive revision change is a stale conflict and blocks the review. Because no documented
-conditional Drive write is assumed, another non-cooperating application can still change a file
-between the final read and upload. The UI calls this an explicit reviewed replacement, not an
-atomic compare-and-write. The shared recovery record preserves original base, intended next
-bundle, fixed history events, completed files, failed file, and ambiguity.
+LedgerBoard does not initiate `PATCH`, `PUT`, or resumable-upload requests for an existing
+app-data file. The explicit review and final reread preserve user intent and detect known changes,
+but they cannot make an unconditional Drive write safe. Pending local changes remain available
+for ZIP or recovery export, and the UI never reports Saved for a blocked replacement.
 
-## Upload and retry behavior
+## Request and retry behavior
 
-Small Markdown writes use Drive's resumable upload session:
+Creation uses a bounded Drive multipart request only for a missing file in the app-data folder.
+Replacement requests cannot start, including when the current revision still matches the review.
 
-- initialize a `PATCH` upload for the selected file;
-- send the bytes in bounded chunks with `Content-Range`;
-- resume at the provider's acknowledged range after a supported transient failure;
-- reread the complete three-file bundle after acknowledgement; and
-- mark lost acknowledgement or unverifiable final state as ambiguous rather than retrying blindly.
-
-`401`/expired sessions require reconnect. `403` maps to consent/permission review. `404` identifies
-a missing app-data file or expired upload session. `409`/revision mismatch blocks stale state.
-An upload-session `404` is ambiguous because a completed session can also have disappeared after
-the client lost its final acknowledgement. It is not marked as a proven non-commit and cannot be
-retried automatically. `429` and temporary `5xx` responses use bounded backoff and never report
-Saved prematurely.
+`401` requires reconnect. For `403`, Drive's response reason distinguishes retryable
+`rateLimitExceeded`/`userRateLimitExceeded`, quota exhaustion, and access or policy denial.
+`404` identifies a missing app-data file. Known `409`/`412` responses map to revision mismatch.
+`429` and temporary `5xx` responses use bounded backoff; both numeric and HTTP-date
+`Retry-After` values are capped.
 
 ## Creation and recovery
 
@@ -139,7 +134,9 @@ shared. Users can delete it or disconnect the app through their Google account c
 
 **Disconnect Google Drive** revokes the broker session when possible and clears the current-tab
 adapter, token, and pending connection state. It does not delete the provider's files. A local ZIP
-export is the deliberate offline copy and remains the user's responsibility.
+export is the deliberate offline copy and remains the user's responsibility. Recovery JSON
+preserves reviewed Markdown, history events, and repair evidence, but strips Drive versions, head
+revision IDs, modification times, item IDs, upload URLs, broker sessions, and tokens.
 
 ## Production prerequisites
 
