@@ -15,13 +15,15 @@
   let directoryHandle = null;
   let importedBundle = null;
   let rememberedHandle = null;
+  let directoryPersistenceAvailable = canRememberDirectories();
+  let pendingSaveRecovery = null;
   let viewState = null;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
     return storage.createDescriptor(
       imported ? "browser-import" : "browser-folder",
       {
-        directoryPersistence: !imported && canRememberDirectories(),
+        directoryPersistence: !imported && directoryPersistenceAvailable,
         externalChangeDetection: false,
         revisions: false,
         offlineQueueing: false,
@@ -118,13 +120,14 @@
   }
 
   async function reportDirectoryState({ refresh = false, message = "" } = {}) {
-    let canPersist = canRememberDirectories();
+    let canPersist = directoryPersistenceAvailable;
     if (refresh && canPersist) {
       try {
         const saved = await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
       } catch {
         canPersist = false;
+        directoryPersistenceAvailable = false;
         rememberedHandle = null;
         message ||= "This browser could not read a remembered folder handle.";
       }
@@ -200,6 +203,16 @@
     };
   }
 
+  async function sameDirectory(left, right) {
+    if (left === right) return true;
+    if (!left || !right || typeof left.isSameEntry !== "function") return false;
+    try {
+      return await left.isSameEntry(right);
+    } catch {
+      return false;
+    }
+  }
+
   async function load(directory = directoryHandle) {
     const loaded = await readBundle(directory);
     directoryHandle = directory;
@@ -208,15 +221,32 @@
       loaded.bundle.configSource,
       loaded.bundle.historySource,
     );
+    let recovery = null;
+    if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
+      if (!pendingSaveRecovery.recovery.ambiguous) {
+        storage.assertSaveBase(
+          loaded.bundle,
+          pendingSaveRecovery.recovery.base,
+          pendingSaveRecovery.recovery,
+        );
+      }
+      recovery = pendingSaveRecovery.recovery;
+    } else if (pendingSaveRecovery) {
+      pendingSaveRecovery = null;
+    }
+    const displayedBundle = recovery
+      ? { ...loaded.bundle, ...recovery.next }
+      : loaded.bundle;
     dispatch({
       type: "load",
       bundle: {
-        ...loaded.bundle,
+        ...displayedBundle,
         storage: storageDescriptor(!directory && Boolean(importedBundle)),
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
         warnings: validation.warnings,
+        recovery,
       },
     });
   }
@@ -246,8 +276,10 @@
     }
     try {
       await rememberDirectory(directoryHandle);
+      directoryPersistenceAvailable = true;
       await reportDirectoryState();
     } catch {
+      directoryPersistenceAvailable = false;
       rememberedHandle = null;
       await reportDirectoryState({
         message: "The folder is open, but the browser could not remember it. It remains usable for this session.",
@@ -456,8 +488,19 @@
 
   async function writeText(handle, content) {
     const writable = await handle.createWritable();
-    await writable.write(content);
-    await writable.close();
+    try {
+      await writable.write(content);
+      await writable.close();
+    } catch (error) {
+      if (typeof writable.abort === "function") {
+        try {
+          await writable.abort();
+        } catch {
+          // Preserve the write error; readback classifies whether the commit is known.
+        }
+      }
+      throw error;
+    }
   }
 
   async function save(request) {
@@ -495,8 +538,10 @@
         changedFiles: plan.changedFiles,
         eventTimestamp,
         recovery: request.recovery,
+        read: async () => (await readBundle()).bundle,
         writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
       });
+      pendingSaveRecovery = null;
     }
 
     return {
@@ -533,6 +578,7 @@
         await openRememberedBoard();
         return;
       case "disconnectBoard":
+        if (message.discardRecovery) pendingSaveRecovery = null;
         await disconnectBoard();
         return;
       case "closeImportedBoard":
@@ -545,6 +591,7 @@
         await exportBundle();
         return;
       case "reload":
+        if (message.discardRecovery) pendingSaveRecovery = null;
         await load();
         return;
       case "normalize":
@@ -566,6 +613,12 @@
       void handleMessage(message).catch((error) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         const saveFailure = message.type === "save";
+        if (saveFailure && error?.recovery) {
+          pendingSaveRecovery = {
+            directory: directoryHandle,
+            recovery: error.recovery,
+          };
+        }
         const failure = saveFailure
           ? storage.serializeError(error)
           : {

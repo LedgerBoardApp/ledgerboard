@@ -99,7 +99,11 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
   assert.match(storageContract, /persistedFiles/);
   assert.match(storageContract, /failedFile/);
   assert.match(storageContract, /stale-bundle/);
+  assert.match(storageContract, /write-ambiguous/);
+  assert.match(storageContract, /expected: snapshot/);
+  assert.match(storageContract, /canRetry: false/);
   assert.match(typeContract, /StorageAdapterContract/);
+  assert.match(typeContract, /observationUnavailable/);
   assert.match(documentation, /vscode-workspace/);
   assert.match(documentation, /browser-folder/);
   assert.match(documentation, /browser-import/);

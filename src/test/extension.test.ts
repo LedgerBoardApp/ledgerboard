@@ -605,6 +605,19 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('the VS Code repository does not report a no-op disconnect as successful', async () => {
+		await withWorkspace('adapter-disconnect', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.create();
+
+			const target = (await repository.discover())[0];
+			await repository.disconnect();
+			await assert.rejects(repository.read(), /no longer connected/);
+			const reopened = await repository.open(target);
+			assert.doesNotThrow(() => repository.validate(reopened));
+		});
+	});
+
 	test('saving a board rejects a changed file outside the edited pair', async () => {
 		await withWorkspace('complete-stale-base', async (root) => {
 			const repository = new BoardRepository(root);

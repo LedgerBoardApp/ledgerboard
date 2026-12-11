@@ -17,7 +17,9 @@ The contract uses serializable records:
 - `BundleSaveRequest`: the complete base snapshot, intended board/configuration sources, change
   selectors, optional duplicate-card provenance, and optional partial-save recovery state.
 - `BundleSaveRecovery`: the exact base, intended next bundle, completed filenames, failed
-  filename, original event timestamp, and adapter ID required to resume an incomplete save.
+  filename, original event timestamp, adapter ID, expected and observed snapshots, ambiguity
+  classification, and retry eligibility required to recover an incomplete save. Recovery state
+  remains in current-host memory and is never stored with the remembered browser handle.
 
 Adapter data must not contain access tokens, refresh tokens, cookies, provider account identifiers,
 mail addresses, or credential material. The board model accepts only the three Markdown sources
@@ -67,22 +69,26 @@ them in addition to the full source comparison. The shared `planBundleSave` oper
    `KANBAN-HISTORY.md`.
 
 No file is written until the complete intended bundle validates. Adapters that lack provider
-transactions commit that ordered list one file at a time. A normalized partial-save error records
-exactly the writes that completed, the original base, the intended next bundle, and the failed
-filename. Provider exception text is not copied into the recovery record.
+transactions commit that ordered list one file at a time. The host rereads the complete bundle
+before and after each write. A rejected acknowledgement is safe to continue only when readback
+proves that the intended file committed. A known non-commit becomes a deterministic partial-save
+error; an unobservable or mismatched result becomes an ambiguous, non-retryable error. Recovery
+records include the exact expected and observed snapshots without provider exception text.
 
-Retry is allowed only while the stored bundle still has the intended next content for completed
-files and original base content for unfinished files. The retry writes only unfinished files.
-If any file changed, the recovery becomes a stale-write error and the UI requires reload. Reload
-discards unsaved UI state and opens the files actually present; it must not display a false
-successful-save state. This protocol does not pretend that three independent writes are atomic.
+Retry is allowed only while the stored bundle still matches the verified partial state. The retry
+writes only unfinished files and rejects any revision or source mismatch. Hosts retain retryable
+and ambiguous recovery state across an in-session disconnect and display the restored intended
+bundle as incomplete, never as `Up to date`. An explicit reload can discard that in-memory state
+and inspect the files actually present. Unknown provider errors are reduced to a stable storage
+message before they enter the UI. This protocol does not pretend that three independent writes
+are atomic.
 
 ## Existing reference adapters
 
 | Host | Adapter ID | Capabilities and ownership |
 | --- | --- | --- |
 | VS Code | `vscode-workspace` | Uses workspace URIs and the extension file watcher. It persists workspace directories and detects external changes, but has no provider revisions, offline queue, deletion, or multi-file transaction. `BoardDiscovery` owns discovery; `BoardRepository` owns validation and file commits. The browser receives only the serializable descriptor. |
-| Standalone browser folder | `browser-folder` | Uses File System Access API handles. IndexedDB can remember the handle alone when the browser supports it. It has no live external-change notifications, revisions, queue, deletion, or multi-file transaction. The browser owns permission requests and handle storage. |
+| Standalone browser folder | `browser-folder` | Uses File System Access API handles. IndexedDB can remember the handle alone when the browser supports and successfully stores it; a persistence failure changes the reported capability. It has no live external-change notifications, revisions, queue, deletion, or multi-file transaction. The browser owns permission requests and handle storage. |
 | Standalone browser import | `browser-import` | Keeps the complete validated bundle only in current-tab JavaScript memory. It cannot persist a directory, watch a source, queue, delete, or commit a provider transaction. Export creates the complete local ZIP; download and replacement are explicit user actions. |
 
 These adapters are capability-specific wiring around the shared contract. A future provider should

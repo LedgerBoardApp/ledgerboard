@@ -46,6 +46,11 @@ export interface BundleSaveRecovery {
   persistedFiles: StorageBundleFile[];
   failedFile: StorageBundleFile;
   eventTimestamp: string;
+  expected: BundleSnapshot;
+  observed?: BundleSnapshot | null;
+  ambiguous: boolean;
+  observationUnavailable?: boolean;
+  canRetry: boolean;
 }
 
 export interface BundleSaveRequest {
@@ -82,6 +87,16 @@ export interface StorageAdapterContract {
 }
 
 interface StorageContractRuntime {
+  AmbiguousSaveError: new (options: BundleSaveRecovery) => Error;
+  BundleStorageError: new (
+    message: string,
+    code: string,
+    options?: { canRetry?: boolean; recovery?: BundleSaveRecovery | null },
+  ) => Error;
+  DisconnectedStorageError: new (
+    adapterId: string,
+    operation: string,
+  ) => Error;
   UnsupportedStorageOperationError: new (
     adapterId: string,
     operation: string,
@@ -93,6 +108,7 @@ interface StorageContractRuntime {
     changedFiles: StorageBundleFile[];
     eventTimestamp: string;
     recovery?: BundleSaveRecovery;
+    read(): Promise<BundleSnapshot>;
     writeFile(fileName: StorageBundleFile, source: string): Promise<void>;
   }): Promise<StorageBundleFile[]>;
   assertSaveBase(

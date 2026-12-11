@@ -326,12 +326,15 @@
   }
 
   function disconnectRepository() {
-    if (hasPendingBoardChanges()
-        && !window.confirm("Close this board after discarding unsaved or unexported changes?")) {
+    const message = state.storageRecovery
+      ? "Close this board and retain the unfinished storage recovery in this tab?"
+      : "Close this board after discarding unsaved or unexported changes?";
+    if (hasPendingBoardChanges() && !window.confirm(message)) {
       return;
     }
     vscode.postMessage({
       type: state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
+      discardRecovery: !state.storageRecovery,
     });
   }
 
@@ -369,7 +372,10 @@
     if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
       return;
     }
-    vscode.postMessage({ type: "reload" });
+    vscode.postMessage({
+      type: "reload",
+      discardRecovery: Boolean(state.storageRecovery),
+    });
   }
 
   function loadRepository(payload) {
@@ -395,12 +401,18 @@
     state.storageMode = storageMode;
     state.needsExport = needsExport;
     state.storage = payload.storage || null;
-    state.storageRecovery = null;
+    state.storageRecovery = payload.recovery || null;
     state.baseRevision = payload.revision || null;
     state.requiresMigration = requiresMigration;
     state.exportPending = false;
-    state.dirtyBoard = false;
-    state.dirtyConfig = false;
+    state.dirtyBoard = Boolean(
+      state.storageRecovery
+      && state.storageRecovery.base.boardSource !== state.storageRecovery.next.boardSource,
+    );
+    state.dirtyConfig = Boolean(
+      state.storageRecovery
+      && state.storageRecovery.base.configSource !== state.storageRecovery.next.configSource,
+    );
     state.boardRevision = 0;
     state.configRevision = 0;
     state.saveInFlight = false;
@@ -480,11 +492,25 @@
       "unknown-history-field",
       "unsupported-detail",
     ].includes(warning.code));
-    updateSaveState(
-      "saved",
-      compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
-      `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
-    );
+    if (state.storageRecovery) {
+      updateSaveState(
+        "error",
+        state.storageRecovery.ambiguous
+          ? "Save outcome unknown"
+          : state.storageRecovery.canRetry === false
+            ? "Save blocked"
+            : "Save incomplete",
+        state.storageRecovery.canRetry === false
+          ? "The unfinished storage operation could not be verified. Reload or compare before continuing."
+          : "An unfinished storage operation survived reconnect. Retry to finish it or reload to discard it.",
+      );
+    } else {
+      updateSaveState(
+        "saved",
+        compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
+        `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
+      );
+    }
     const hasUnknownFields = compatibilityWarnings.some((warning) => [
       "unknown-config-field",
       "unknown-history-field",
@@ -500,12 +526,15 @@
     setStatus(
       `${compatibilityMessage || (storageMode === "imported"
         ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-        : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`,
-      compatibilityWarnings.length > 0 ? "warning" : "online",
+        : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+        + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
+      compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
     );
     showToast(
-      compatibilityMessage || "Markdown files loaded.",
-      compatibilityWarnings.length > 0 ? "warning" : "success",
+      state.storageRecovery
+        ? "An unfinished storage operation was restored for review."
+        : compatibilityMessage || "Markdown files loaded.",
+      state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
     );
   }
 
@@ -545,6 +574,19 @@
   function updateDirectoryState(message) {
     if (!standalone) return;
     state.directoryCanChoose = Boolean(message.canChoose);
+    if (message.storage) {
+      state.storage = message.storage;
+      if (state.board) {
+        const externalChanges = state.storage.capabilities.externalChangeDetection
+          ? "Live external-change detection is available."
+          : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+        const persistence = state.storage.capabilities.directoryPersistence
+          ? "Folder persistence is available."
+          : "Folder persistence is unavailable for this session.";
+        elements.browserNote.textContent = `${persistence} ${externalChanges} `
+          + "No credentials enter the board model, and local mode makes no network requests.";
+      }
+    }
     const hasSavedBoard = Boolean(message.hasSavedBoard);
     elements.welcomeConnectButton.hidden = !message.canChoose;
     elements.welcomeConnectButton.disabled = !message.canChoose;
@@ -3143,8 +3185,9 @@
 
   function updateDirtyState() {
     const dirty = state.dirtyBoard || state.dirtyConfig;
-    elements.saveButton.disabled = !dirty || state.saveInFlight;
-    elements.settingsSaveButton.disabled = !dirty || state.saveInFlight;
+    const retryBlocked = state.storageRecovery?.canRetry === false;
+    elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
+    elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.exportBundleButton.hidden = state.storageMode !== "imported";
     elements.exportBundleButton.disabled = state.storageMode !== "imported"
       || dirty
@@ -3179,6 +3222,14 @@
 
   function persistChanges({ manual = false } = {}) {
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
+      return;
+    }
+    if (state.storageRecovery?.canRetry === false) {
+      updateSaveState(
+        "error",
+        state.storageRecovery.ambiguous ? "Save outcome unknown" : "Save blocked",
+        "Reload or compare the files before continuing.",
+      );
       return;
     }
     if (state.saveInFlight) {
@@ -3233,7 +3284,7 @@
       vscode.postMessage({
         type: "save",
         request: {
-          base: {
+          base: state.storageRecovery?.base || {
             boardSource: state.boardSource,
             configSource: state.configSource,
             historySource: state.historySource,
@@ -3255,11 +3306,14 @@
   function completeSave(result) {
     const pending = state.pendingSave;
     if (!pending) return;
+    const recoveredStorageOperation = Boolean(state.storageRecovery);
 
     state.boardSource = result.boardSource;
     state.configSource = result.configSource;
     state.historySource = result.historySource;
-    state.historyEvents.push(...result.events);
+    state.historyEvents = recoveredStorageOperation
+      ? model.parseHistory(result.historySource).events
+      : [...state.historyEvents, ...result.events];
     state.storageMode = result.storageMode || state.storageMode;
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
@@ -3321,7 +3375,11 @@
     updateDirtyState();
     updateSaveState(
       "error",
-      failure?.code === "partial-save" ? "Save incomplete" : "Save blocked",
+      failure?.code === "partial-save"
+        ? "Save incomplete"
+        : failure?.code === "write-ambiguous"
+          ? "Save outcome unknown"
+          : "Save blocked",
       message || "Could not save",
     );
     elements.repairButton.hidden = standalone;

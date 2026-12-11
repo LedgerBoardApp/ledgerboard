@@ -33,13 +33,15 @@ async function installStandaloneFolder(page, initial, name = 'offline-board', fa
       },
     ]));
     window.__standaloneSources = sources;
-    window.showDirectoryPicker = async () => ({
+    const directory = {
       name: initial.name,
       getFileHandle: async (name) => {
         if (!handles[name]) throw new window.DOMException(`${name} missing`, 'NotFoundError');
         return handles[name];
       },
-    });
+    };
+    window.__standaloneDirectory = directory;
+    window.showDirectoryPicker = async () => directory;
   }, { initial: { bundle: initial, name }, failOnce });
 }
 
@@ -134,6 +136,8 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await expect(page.locator('#statusMessage')).toContainText(
     'live external-change detection is unavailable',
   );
+  await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
+  await expect(page.locator('#browserNote')).toContainText('Folder persistence is unavailable');
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved in the air-gapped board');
@@ -191,10 +195,12 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await page.locator('#welcomeConnectButton').click();
 
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Visible after reconnect');
-  await expect(page.locator('#saveStateLabel')).toHaveText('Up to date');
-  await expect(page.locator('#saveStateDetail')).toContainText('Loaded bundle format v1');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveStateDetail')).toContainText('unfinished storage operation');
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
   const reconnected = await page.evaluate(() => ({ ...window.__standaloneSources }));
-  expect(reconnected['KANBAN-HISTORY.md']).not.toContain('Visible after reconnect');
+  expect(reconnected['KANBAN-HISTORY.md']).toContain('Visible after reconnect');
 });
 
 test('duplicates a ticket and records its source in a local Markdown bundle', async ({ page }) => {

@@ -197,11 +197,40 @@ interface BoardModelApi {
     duplicateSources?: Record<string, string>;
     recovery?: {
       adapterId: string;
-      base: { boardSource: string; configSource: string; historySource: string };
+      base: {
+        boardSource: string;
+        configSource: string;
+        historySource: string;
+        revision?: { aggregate?: string; files?: Partial<Record<
+          'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md',
+          string
+        >> };
+      };
       next: { boardSource: string; configSource: string; historySource: string };
       persistedFiles: Array<'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md'>;
       failedFile: 'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md';
       eventTimestamp: string;
+      expected: {
+        boardSource: string;
+        configSource: string;
+        historySource: string;
+        revision?: { aggregate?: string; files?: Partial<Record<
+          'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md',
+          string
+        >> };
+      };
+      observed?: {
+        boardSource: string;
+        configSource: string;
+        historySource: string;
+        revision?: { aggregate?: string; files?: Partial<Record<
+          'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md',
+          string
+        >> };
+      } | null;
+      ambiguous: boolean;
+      observationUnavailable?: boolean;
+      canRetry: boolean;
     };
     at: string;
   }): BundleSavePlan;

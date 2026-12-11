@@ -184,7 +184,19 @@
     };
   }
 
-  function planBundleSave({
+  function planBundleSave(request) {
+    try {
+      return planBundleSaveUnchecked(request);
+    } catch (error) {
+      if (error instanceof storage.BundleStorageError) throw error;
+      throw new storage.BundleStorageError(
+        error instanceof Error ? error.message : "The bundle save is invalid.",
+        "validation-error",
+      );
+    }
+  }
+
+  function planBundleSaveUnchecked({
     current,
     base,
     nextBoardSource,

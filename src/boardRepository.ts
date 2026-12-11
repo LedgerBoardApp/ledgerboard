@@ -117,6 +117,7 @@ export class OwnWriteTracker {
 
 export class BoardRepository implements StorageAdapterContract {
   private readonly ownWriteTracker = new OwnWriteTracker();
+  private connected = true;
   public readonly descriptor: StorageAdapterDescriptor = storageContract.createDescriptor(
     'vscode-workspace',
     {
@@ -140,6 +141,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async initialize(): Promise<{ created: string[]; preserved: string[] }> {
+    this.connected = true;
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC';
     const templates: Record<typeof BUNDLE_FILES[number], string> = {
       [BOARD_FILE]: BOARD_TEMPLATE,
@@ -174,6 +176,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async read(): Promise<BoardBundle> {
+    this.assertConnected('read');
     const documents = await Promise.all(BUNDLE_FILES.map((fileName) => vscode.workspace.openTextDocument(this.uri(fileName))));
     return {
       boardSource: documents[0].getText(),
@@ -196,12 +199,19 @@ export class BoardRepository implements StorageAdapterContract {
         'open',
       );
     }
-    const bundle = await this.read();
-    this.validate(bundle);
-    return bundle;
+    this.connected = true;
+    try {
+      const bundle = await this.read();
+      this.validate(bundle);
+      return bundle;
+    } catch (error) {
+      this.connected = false;
+      throw error;
+    }
   }
 
   public async readFromDisk(): Promise<BoardBundle> {
+    this.assertConnected('read');
     const contents = await Promise.all(BUNDLE_FILES.map((fileName) => vscode.workspace.fs.readFile(this.uri(fileName))));
     return {
       boardSource: decoder.decode(contents[0]),
@@ -221,7 +231,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async disconnect(): Promise<void> {
-    // Disconnecting closes the panel; the workspace adapter never deletes files.
+    this.connected = false;
   }
 
   public async export(): Promise<never> {
@@ -232,6 +242,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async normalizeBoard(expectedSource?: string): Promise<{ changed: boolean; diagnostics: BoardDiagnostic[] }> {
+    this.assertConnected('normalize');
     const current = await this.read();
     if (expectedSource !== undefined && current.boardSource !== expectedSource) {
       throw new Error(`${BOARD_FILE} changed outside LedgerBoard. Reload before normalizing.`);
@@ -247,6 +258,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async previewRepair(): Promise<BoardRepairPreview> {
+    this.assertConnected('repair');
     const base = await this.read();
     const plan = boardModel.planBundleRepair(base.boardSource, base.configSource, base.historySource);
     return {
@@ -263,6 +275,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async applyRepair(preview: BoardRepairPreview): Promise<BoardRepairResult> {
+    this.assertConnected('repair');
     const current = await this.read();
     if (!bundlesMatch(current, preview.base)) {
       throw new Error('A board file changed outside LedgerBoard. Review the repair plan again before applying it.');
@@ -306,6 +319,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async restoreLatestRepairBackup(): Promise<BoardBundle> {
+    this.assertConnected('restore');
     const backup = await this.readRepairBackup();
     await this.applyChanges(new Map<BundleFileName, string>([
       [BOARD_FILE, backup.boardSource],
@@ -316,6 +330,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public async readRepairBackup(): Promise<BoardBundle> {
+    this.assertConnected('restore');
     let source: string;
     try {
       source = decoder.decode(await vscode.workspace.fs.readFile(this.repairBackupUri()));
@@ -358,6 +373,7 @@ export class BoardRepository implements StorageAdapterContract {
       changedFiles: plan.changedFiles,
       eventTimestamp,
       recovery: request.recovery,
+      read: () => this.readFromDisk(),
       writeFile: async (fileName, source) => {
         await this.applyChanges(new Map<BundleFileName, string>([[fileName, source]]));
       },
@@ -367,6 +383,7 @@ export class BoardRepository implements StorageAdapterContract {
   }
 
   public watch(onChange: (fileName: string) => void): vscode.Disposable {
+    this.assertConnected('watch');
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(this.root, '*.md'));
     const reportChange = (uri: vscode.Uri) => {
       const fileName = bundleFileName(uri);
@@ -407,9 +424,11 @@ export class BoardRepository implements StorageAdapterContract {
       const change = new Map<BundleFileName, string>([[fileName, content]]);
       this.ownWriteTracker.remember(change);
       let completed = false;
+      let committed = false;
       try {
         const edit = new vscode.WorkspaceEdit();
         const document = await vscode.workspace.openTextDocument(this.uri(fileName));
+        const originalSource = document.getText();
         edit.replace(
           document.uri,
           new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
@@ -418,15 +437,40 @@ export class BoardRepository implements StorageAdapterContract {
         if (!await vscode.workspace.applyEdit(edit)) {
           throw new Error('VS Code rejected the Markdown workspace edit.');
         }
-        if (!await document.save()) {
-          throw new Error(`${fileName} could not be saved.`);
+        try {
+          if (!await document.save()) {
+            throw new Error(`${fileName} could not be saved.`);
+          }
+          completed = true;
+        } catch (error) {
+          const persistedSource = decoder.decode(
+            await vscode.workspace.fs.readFile(this.uri(fileName)),
+          );
+          committed = persistedSource === content;
+          if (!committed && document.getText() !== originalSource) {
+            const revert = new vscode.WorkspaceEdit();
+            revert.replace(
+              document.uri,
+              new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+              originalSource,
+            );
+            if (!await vscode.workspace.applyEdit(revert)) {
+              throw new Error(`The in-memory ${fileName} edit could not be restored after a failed save.`);
+            }
+          }
+          throw error;
         }
-        completed = true;
       } finally {
-        if (!completed) {
+        if (!completed && !committed) {
           this.ownWriteTracker.forget(fileName);
         }
       }
+    }
+  }
+
+  private assertConnected(operation: string): void {
+    if (!this.connected) {
+      throw new storageContract.DisconnectedStorageError(this.descriptor.adapterId, operation);
     }
   }
 
