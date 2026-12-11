@@ -75,6 +75,9 @@ are permanent and visible to everyone, so write for a reader who has no other co
 ## Pull requests
 
 - Fill in the testing section of the pull request template. It is the part reviewers read first.
+- Use the [Git-backed collaboration workflow](docs/git-collaboration.md) for board repositories
+  edited by more than one person or by a coding agent. Treat the three Markdown files as one
+  reviewed bundle and preserve the documented recovery and stale-save boundaries.
 - Write the title as the changelog entry you want readers to see. Squash merging turns it into the
   first bullet of the next release, and that release ships inside the VSIX as the Marketplace
   Changelog tab. Add a nested commit block per additional user-visible change, as described in

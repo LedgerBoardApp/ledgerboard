@@ -46,6 +46,12 @@ KANBAN-HISTORY.md
 Run **LedgerBoard: Open Board** whenever you want to return. In a multi-root workspace, LedgerBoard
 checks workspace roots first, validates candidates in parallel, and lets you choose when needed.
 
+Before sharing a board repository, follow the
+[Git-backed collaboration workflow](docs/git-collaboration.md) for access, branch ownership,
+stale saves, pull requests, conflicts, rollback, and command-line or agent edits. It keeps two
+people and an agent on a reviewed sequential path without promising transactional simultaneous
+direct writes.
+
 ### Standalone browser app
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped

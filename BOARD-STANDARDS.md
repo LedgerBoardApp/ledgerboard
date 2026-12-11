@@ -544,6 +544,11 @@ It does not send cards, assignments, history, or aggregates to a remote service.
 
 ## Agent workflow
 
+For repository access, branch ownership, stale replacement decisions, review, conflicts, rollback,
+and the two-person plus agent collaboration model, follow the
+[Git-backed collaboration workflow](https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/git-collaboration.md).
+This workflow does not change the Markdown contract or add format metadata.
+
 When an agent creates or updates a bundle, it must follow this sequence:
 
 1. Read all three existing files when they exist.
