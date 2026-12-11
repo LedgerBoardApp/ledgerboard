@@ -116,6 +116,15 @@ test('ships every webview asset the panel loads', () => {
   assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
 });
 
+test('ships a resolvable collaboration link in the installed board standard', () => {
+  const standard = readEntry('extension/BOARD-STANDARDS.md');
+  assert.match(
+    standard,
+    /\[Git-backed collaboration workflow\]\(https:\/\/github\.com\/LedgerBoardApp\/ledgerboard\/blob\/main\/docs\/git-collaboration\.md\)/,
+    'The installed board standard must link to the collaboration guide in the repository.',
+  );
+});
+
 test('ships the marketplace metadata files', () => {
   // `vsce` lowercases the readme and changelog when it packages them.
   const lowercased = new Set([...names].map((name) => name.toLowerCase()));

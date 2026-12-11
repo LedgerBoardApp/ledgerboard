@@ -546,8 +546,8 @@ It does not send cards, assignments, history, or aggregates to a remote service.
 
 For repository access, branch ownership, stale replacement decisions, review, conflicts, rollback,
 and the two-person plus agent collaboration model, follow the
-[Git-backed collaboration workflow](docs/git-collaboration.md). This workflow does not change the
-Markdown contract or add format metadata.
+[Git-backed collaboration workflow](https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/git-collaboration.md).
+This workflow does not change the Markdown contract or add format metadata.
 
 When an agent creates or updates a bundle, it must follow this sequence:
 

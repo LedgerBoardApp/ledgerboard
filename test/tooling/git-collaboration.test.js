@@ -156,6 +156,16 @@ test('the workflow makes stale recovery and non-transactional writes explicit', 
   assert.match(guide, /compare/i);
   assert.match(guide, /export/i);
   assert.match(guide, /partial write/i);
+  assert.doesNotMatch(
+    guide,
+    /automatic\s+retry\s+is\s+available/i,
+    'The workflow must not describe recovery retries as automatic.',
+  );
+  assert.match(
+    guide,
+    /manual,\s*user-confirmed\s+retry.*verified,\s*non-ambiguous\s+prefix.*fresh\s+complete-bundle\s+read/is,
+    'The workflow must require a manual retry only after verified, non-ambiguous recovery.',
+  );
   assert.match(
     guide,
     /Git(?:'s)?\s+concurrency,\s+review,\s+merge,\s+or\s+access model/i,
@@ -187,6 +197,16 @@ test('the workflow includes the exact validation command and reviewable PR summa
   );
   assert.match(guide, /git diff --stat/);
   assert.match(guide, /git diff --numstat/);
+  assert.doesNotMatch(
+    guide,
+    /first four commands summarize/i,
+    'The workflow must not describe the whitespace safety check as a change summary.',
+  );
+  assert.match(
+    guide,
+    /first command checks diff whitespace and safety.*next three summarize file and line/is,
+    'The workflow must distinguish the whitespace check from the summary commands.',
+  );
   assert.match(
     guide,
     /future hosted collaboration tier/i,

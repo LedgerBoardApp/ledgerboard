@@ -258,11 +258,12 @@ LedgerBoard refuses to replace history that changed since the original base in t
 flow. A stale save must not be forced by repeatedly pressing save or by copying a single intended
 file over the latest state.
 
-If a partial write is reported, read the recovery result before acting. Automatic retry is
-available only for a verified, non-ambiguous prefix after the current bundle has been checked
-again. If the acknowledgement is unknown, the state cannot be safely retried. Compare or export
-the partial state, then restore, rebase, or reapply the complete three-file change. Do not manually
-finish an uncertain write by guessing that an unreported file succeeded.
+If a partial write is reported, read the recovery result before acting. A manual, user-confirmed
+retry is available only for a verified, non-ambiguous prefix after a fresh complete-bundle read
+matches the recorded partial state. If the acknowledgement is unknown, the state cannot be safely
+retried. Compare or export the partial state, then restore, rebase, or reapply the complete
+three-file change. Do not manually finish an uncertain write by guessing that an unreported file
+succeeded.
 
 ## Pull request workflow
 
@@ -408,11 +409,12 @@ git diff --name-status "$BaseSha" "$HeadSha" -- "$BundleDir/BOARD.md" "$BundleDi
 git diff --unified=0 "$BaseSha" "$HeadSha" -- "$BundleDir/KANBAN-CONFIG.md" | grep -E '^[+-][[:space:]]*"version"' || true
 ```
 
-The first four commands summarize file and line changes; the final command reports only an added
-or removed contract-version line. These summaries do not reproduce the full sensitive board
-content in a CI job summary. Reviewers still need the access-controlled Markdown diff to inspect
-semantics, history, IDs, and unknown fields. Do not publish a full board diff in public logs,
-comments, or artifacts for a private board.
+The first command checks diff whitespace and safety. The next three summarize file and line
+changes; the final command reports only an added or removed contract-version line. These checks
+and summaries do not reproduce the full sensitive board content in a CI job summary. Reviewers
+still need the access-controlled Markdown diff to inspect semantics, history, IDs, and unknown
+fields. Do not publish a full board diff in public logs, comments, or artifacts for a private
+board.
 
 The repository includes
 [`test/fixtures/git-collaboration`](../test/fixtures/git-collaboration) as a deterministic complete
