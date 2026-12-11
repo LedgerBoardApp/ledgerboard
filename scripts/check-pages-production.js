@@ -281,6 +281,8 @@ async function smokeFallbackContext(browser, url) {
     await page.locator('#cardTitle').fill('Synthetic production smoke');
     await page.locator('#submitCardButton').click();
     await page.locator('#saveButton').click();
+    await page.locator('#saveReviewDialog').waitFor({ state: 'visible' });
+    await page.locator('#replaceReviewedButton').click();
     await page.waitForFunction(() => {
       const label = globalThis.document.querySelector('#saveStateLabel');
       return label?.textContent === 'Saved in this tab';

@@ -9,6 +9,9 @@
     "host": "www.ledgerboard.app",
     "target": "https://ledgerboard.app"
   },
+  "approvedServiceOrigins": [
+    "https://api.ledgerboard.app"
+  ],
   "github": {
     "organization": "LedgerBoardApp",
     "pagesHost": "ledgerboardapp.github.io",

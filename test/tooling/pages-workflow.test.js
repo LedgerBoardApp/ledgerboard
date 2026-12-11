@@ -85,9 +85,16 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(html, /serviceWorker\.register/);
   assert.match(html, /connect-src 'none'/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']onedrive-storage["']/);
+  assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
+  assert.doesNotMatch(html, /data-ledgerboard-module=["'](?:onedrive-storage|google-drive-storage)["']/);
   assert.doesNotMatch(
     html,
     /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/,
+  );
+  assert.doesNotMatch(
+    html,
+    /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/,
+    'Pages must not retain the Google Drive broker or API origin.',
   );
   assert.deepEqual(validatePagesHtml(html), []);
 

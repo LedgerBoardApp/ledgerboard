@@ -7,6 +7,7 @@
   "include": [
     "src/webview/board-model.js",
     "src/webview/storage-contract.js",
+    "src/webview/google-drive-storage.js",
     "src/webview/onedrive-storage.js",
     "src/webview/context-menu-position.js",
     "scripts/audit-dependencies.js",
@@ -21,8 +22,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 98.35,
-    "branches": 95.05,
-    "functions": 98.85
+    "lines": 98.65,
+    "branches": 95.42,
+    "functions": 99.01
   }
 }

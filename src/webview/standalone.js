@@ -5,8 +5,13 @@
 
   const storage = window.LedgerBoardStorage;
   const oneDrive = window.LedgerBoardOneDrive;
+  const googleDrive = window.LedgerBoardGoogleDrive;
   if (oneDrive && oneDrive.captureOAuthCallback()) {
     window.__ledgerboardOneDriveOAuthCallback = true;
+    return;
+  }
+  if (googleDrive?.captureOAuthCallback?.()) {
+    window.__ledgerboardGoogleDriveOAuthCallback = true;
     return;
   }
   const FILES = {
@@ -46,23 +51,34 @@
   }
 
   function providerName(adapter = providerAdapter) {
-    return adapter?.descriptor?.adapterId === "onedrive-app-folder"
-      ? "OneDrive"
-      : "Connected provider";
+    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive";
+    if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive";
+    return "Connected provider";
   }
 
   function providerStorageMode(adapter = providerAdapter) {
-    return adapter?.descriptor?.adapterId === "onedrive-app-folder"
-      ? "onedrive"
-      : "provider";
+    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "onedrive";
+    if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "google-drive";
+    return "provider";
+  }
+
+  function providerRootName(adapter = providerAdapter) {
+    if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive app data";
+    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive app folder";
+    return "Connected provider";
   }
 
   async function disconnectProviderAdapter() {
     const adapter = providerAdapter;
     if (!adapter) return;
-    await adapter.disconnect();
-    providerAdapter = null;
-    providerConnected = false;
+    try {
+      await adapter.disconnect();
+    } finally {
+      if (providerAdapter === adapter) {
+        providerAdapter = null;
+        providerConnected = false;
+      }
+    }
   }
 
   function dispatch(data) {
@@ -202,7 +218,7 @@
         handles: null,
         bundle: {
           ...bundle,
-          rootName: `${providerName()} app folder`,
+          rootName: providerRootName(),
           storageMode: providerStorageMode(),
           needsExport: false,
         },
@@ -448,12 +464,18 @@
   async function disconnectBoard() {
     if (providerAdapter) {
       const name = providerName();
-      await disconnectProviderAdapter();
+      let revocationWarning = "";
+      try {
+        await disconnectProviderAdapter();
+      } catch {
+        revocationWarning = " The local connection was cleared, but provider session "
+          + "revocation could not be confirmed. Use the provider account controls to revoke access if needed.";
+      }
       pendingSaveRecovery = null;
       stagedRecovery = null;
       dispatch({ type: "disconnected" });
       await reportDirectoryState({
-        message: `${name} was disconnected. Provider files were not changed.${
+        message: `${name} was disconnected. Provider files were not changed.${revocationWarning}${
           rememberedHandle
             ? ` ${rememberedHandle.name || "The remembered local board folder"} remains available.`
             : ""
@@ -795,6 +817,9 @@
       case "connectOneDrive":
         await connectOneDrive(message.config);
         return;
+      case "connectGoogleDrive":
+        await connectGoogleDrive(message.config);
+        return;
       case "disconnectBoard":
         if (message.discardRecovery) pendingSaveRecovery = null;
         await disconnectBoard();
@@ -914,6 +939,88 @@
     });
   }
 
+  async function connectGoogleDrive(config) {
+    if (!googleDrive) throw new Error("The Google Drive connector is unavailable in this build.");
+    if (providerAdapter
+        && providerAdapter.descriptor.adapterId !== googleDrive.ADAPTER_ID) {
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+    }
+    const reconnecting = providerConnected;
+    const retainedIncompleteAdapter = Boolean(providerAdapter && !providerConnected);
+    let adapter = providerAdapter;
+    if (!adapter) {
+      const initialBundle = googleDrive.createInitialBundle(window.LedgerBoardModel);
+      if (typeof window.__ledgerboardGoogleDriveAdapterFactory === "function") {
+        adapter = window.__ledgerboardGoogleDriveAdapterFactory({ config, initialBundle });
+        if (adapter instanceof Promise) adapter = await adapter;
+      } else {
+        const auth = googleDrive.createBrokerAuth({ storage });
+        const graph = googleDrive.createDriveTransport({ auth, storage });
+        adapter = googleDrive.createAdapter({
+          storage,
+          model: window.LedgerBoardModel,
+          auth,
+          graph,
+          initialBundle,
+          archiveBundle: (bundle) => createStoredZip([
+            { name: FILES.board, source: bundle.boardSource },
+            { name: FILES.config, source: bundle.configSource },
+            { name: FILES.history, source: bundle.historySource },
+          ]),
+        });
+      }
+    }
+    try {
+      await adapter.connect(config);
+      let snapshot;
+      try {
+        snapshot = await adapter.open();
+      } catch (error) {
+        if (!(error instanceof storage.MissingBundleFileError) || !config?.create) throw error;
+        await adapter.create();
+        snapshot = await adapter.open();
+      }
+      window.LedgerBoardModel.validateBundleSources(
+        snapshot.boardSource,
+        snapshot.configSource,
+        snapshot.historySource,
+      );
+    } catch (error) {
+      if (!reconnecting && (
+        error?.recovery?.kind === "incomplete-create"
+        || retainedIncompleteAdapter
+      )) {
+        providerAdapter = adapter;
+        providerConnected = false;
+      } else if (!reconnecting) {
+        await adapter.disconnect();
+        if (providerAdapter === adapter) providerAdapter = null;
+      }
+      throw error;
+    }
+    providerAdapter = adapter;
+    providerConnected = true;
+    directoryHandle = null;
+    importedBundle = null;
+    if (reconnecting) {
+      dispatch({
+        type: "googleDriveState",
+        connected: true,
+        message: "Google Drive was reconnected. Local edits and recovery state were preserved.",
+      });
+    } else {
+      stagedSave = null;
+      stagedRecovery = null;
+      await load();
+    }
+    await reportDirectoryState({
+      message: reconnecting
+        ? "Google Drive was reconnected through the reviewed token broker."
+        : "Connected to the Google Drive app-data folder.",
+    });
+  }
+
   const api = {
     mode: "standalone",
     getState: () => viewState,
@@ -932,8 +1039,11 @@
             recovery: error.recovery,
           };
         }
-        const oneDriveFailure = ["connectOneDrive", "reload"].includes(message.type)
-          && (message.type === "connectOneDrive" || Boolean(providerAdapter));
+        const providerId = providerAdapter?.descriptor?.adapterId || "";
+        const oneDriveFailure = message.type === "connectOneDrive"
+          || (message.type === "reload" && providerId === "onedrive-app-folder");
+        const googleDriveFailure = message.type === "connectGoogleDrive"
+          || (message.type === "reload" && providerId === "google-drive-appdata");
         const structuredFailure = error instanceof storage.BundleStorageError
           ? storage.serializeError(error)
           : null;
@@ -945,7 +1055,13 @@
             canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
           };
         dispatch({
-          type: saveFailure ? "saveError" : oneDriveFailure ? "oneDriveError" : "loadError",
+          type: saveFailure
+            ? "saveError"
+            : oneDriveFailure
+              ? "oneDriveError"
+              : googleDriveFailure
+                ? "googleDriveError"
+                : "loadError",
           ...failure,
         });
       });

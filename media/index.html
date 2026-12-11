@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f4f5f2">
     <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
     <link rel="canonical" href="https://ledgerboard.app/">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <style nonce="bGVkZ2VyYm9hcmQ">
@@ -2341,22 +2341,26 @@
         width: min(460px, calc(100vw - 28px));
       }
 
-      #oneDriveConnectDialog {
+      #oneDriveConnectDialog,
+      #googleDriveConnectDialog {
         width: min(620px, calc(100vw - 28px));
       }
 
-      #oneDriveConnectDialog > p {
+      #oneDriveConnectDialog > p,
+      #googleDriveConnectDialog > p {
         margin: 0;
         padding: 4px 24px 12px;
         color: var(--ink-soft);
       }
 
-      #oneDriveConnectDialog .dialog-header {
+      #oneDriveConnectDialog .dialog-header,
+      #googleDriveConnectDialog .dialog-header {
         display: block;
         padding-bottom: 8px;
       }
 
-      #oneDriveConnectDialog .field-grid {
+      #oneDriveConnectDialog .field-grid,
+      #googleDriveConnectDialog .field-grid {
         padding: 0 24px;
       }
 
@@ -2380,7 +2384,8 @@
         padding-left: 20px;
       }
 
-      #oneDriveConnectDialog .onedrive-create-option {
+      #oneDriveConnectDialog .onedrive-create-option,
+      #googleDriveConnectDialog .google-drive-create-option {
         margin: 16px 24px 0;
         align-items: flex-start;
       }
@@ -3291,6 +3296,9 @@
                 <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
                   Connect OneDrive
                 </button>
+                <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
+                  Connect Google Drive
+                </button>
                 <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
                   Normalize formatting
                 </button>
@@ -3880,6 +3888,36 @@
         <div class="dialog-actions">
           <button class="secondary-button" id="cancelOneDriveButton" type="button">Cancel</button>
           <button class="primary-button" id="submitOneDriveButton" type="submit">Review consent &amp; connect</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="confirmation-dialog" id="googleDriveConnectDialog" aria-labelledby="googleDriveConnectTitle" aria-describedby="googleDriveConnectCopy">
+      <div class="dialog-header">
+        <p class="eyebrow">Opt-in cloud connector</p>
+        <h2 id="googleDriveConnectTitle">Connect Google Drive app data</h2>
+      </div>
+      <p id="googleDriveConnectCopy">
+        LedgerBoard requests only the non-sensitive <code>drive.appdata</code> scope. Google
+        OAuth client credentials and any refresh token stay with the reviewed LedgerBoard token
+        broker; this browser receives only a short-lived access token. No secret or account
+        identifier is written to the board.
+      </p>
+      <form method="dialog" id="googleDriveConnectForm">
+        <div class="field-grid">
+          <label class="field">
+            <span>Reviewed token broker</span>
+            <input id="googleDriveBrokerUrl" type="url" autocomplete="off" spellcheck="false"
+              value="https://api.ledgerboard.app/google-drive" required>
+          </label>
+        </div>
+        <label class="analytics-toggle google-drive-create-option">
+          <input id="googleDriveCreateBundle" type="checkbox" checked>
+          <span>Create the three-file bundle when the app-data folder is empty</span>
+        </label>
+        <div class="dialog-actions">
+          <button class="secondary-button" id="cancelGoogleDriveButton" type="button">Cancel</button>
+          <button class="primary-button" id="submitGoogleDriveButton" type="submit">Review consent &amp; connect</button>
         </div>
       </form>
     </dialog>
@@ -8487,6 +8525,998 @@
         });
       });
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="google-drive-storage">
+      (function initGoogleDriveStorage(root, factory) {
+        "use strict";
+
+        const api = factory();
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardGoogleDrive = api;
+      })(typeof globalThis !== "undefined" ? globalThis : this, function createGoogleDriveStorage() {
+        "use strict";
+
+        const ADAPTER_ID = "google-drive-appdata";
+        const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+        const DRIVE_ROOT = "https://www.googleapis.com/drive/v3";
+        const DRIVE_UPLOAD_ROOT = "https://www.googleapis.com/upload/drive/v3";
+        const CANONICAL_APP_ORIGIN = "https://ledgerboard.app";
+        const DEFAULT_BROKER_ORIGIN = "https://api.ledgerboard.app";
+        const DEFAULT_BROKER_URL = `${DEFAULT_BROKER_ORIGIN}/google-drive`;
+        const OAUTH_MESSAGE_TYPE = "ledgerboard-google-drive-oauth";
+        const FILE_NAMES = Object.freeze(["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"]);
+        const DEFAULT_RETRY_ATTEMPTS = 3;
+        const DEFAULT_RETRY_DELAY_MS = 250;
+        const MAX_RETRY_DELAY_MS = 30_000;
+
+        function sourceFor(bundle, fileName) {
+          if (fileName === FILE_NAMES[0]) return bundle.boardSource;
+          if (fileName === FILE_NAMES[1]) return bundle.configSource;
+          if (fileName === FILE_NAMES[2]) return bundle.historySource;
+          throw new Error(`Unknown Google Drive bundle file: ${fileName}`);
+        }
+
+        function bundleFromSources(sources, revision) {
+          return {
+            boardSource: sources[FILE_NAMES[0]],
+            configSource: sources[FILE_NAMES[1]],
+            historySource: sources[FILE_NAMES[2]],
+            revision,
+          };
+        }
+
+        function createInitialBundle(model) {
+          const config = model.createDefaultConfig();
+          config.workspace.name = "Google Drive board";
+          config.workspace.boardTitle = "Google Drive board";
+          const columns = config.columns.map((column) => [
+            `## ${column.name} <!-- ledgerboard-column:${column.id} -->`,
+            "",
+            "<!-- empty -->",
+          ].join("\n")).join("\n\n---\n\n");
+          return {
+            boardSource: `# Kanban Board\n\n---\n\n${columns}\n`,
+            configSource: model.serializeConfig("", config).replace(
+              "Managed by the local Kanban page.",
+              "Created in the LedgerBoard Google Drive app-data folder.",
+            ),
+            historySource: "# Kanban History\n\nAppend-only semantic event ledger for LedgerBoard.\n\n## Events\n",
+          };
+        }
+
+        function errorWithCode(storage, message, code, options = {}) {
+          const error = storage?.BundleStorageError
+            ? new storage.BundleStorageError(message, code, options)
+            : new Error(message);
+          if (!storage?.BundleStorageError) {
+            error.code = code;
+            error.canRetry = options.canRetry === true;
+            error.recovery = options.recovery ?? null;
+          }
+          if (options.notCommitted === true) error.notCommitted = true;
+          if (options.status !== undefined) error.status = options.status;
+          return error;
+        }
+
+        function assertBrokerConfig(config, storage) {
+          if (!config || typeof config !== "object") {
+            throw new TypeError("Google Drive broker configuration must be an object.");
+          }
+          if (config.brokerUrl !== undefined && typeof config.brokerUrl !== "string") {
+            throw errorWithCode(
+              storage,
+              "Enter a valid HTTPS Google Drive broker URL.",
+              "configuration-error",
+            );
+          }
+          const raw = typeof config.brokerUrl === "string" ? config.brokerUrl.trim() : DEFAULT_BROKER_URL;
+          let brokerUrl;
+          try {
+            brokerUrl = new URL(raw);
+          } catch {
+            throw errorWithCode(storage, "Enter a valid HTTPS Google Drive broker URL.", "configuration-error");
+          }
+          const normalizedPath = brokerUrl.pathname.replace(/\/+$/, "");
+          if (brokerUrl.protocol !== "https:"
+              || brokerUrl.origin !== DEFAULT_BROKER_ORIGIN
+              || brokerUrl.username
+              || brokerUrl.password
+              || normalizedPath !== "/google-drive"
+              || brokerUrl.search
+              || brokerUrl.hash) {
+            throw errorWithCode(
+              storage,
+              "This build accepts only the reviewed LedgerBoard Google Drive token broker.",
+              "configuration-error",
+            );
+          }
+          brokerUrl.pathname = normalizedPath;
+          return { brokerUrl: brokerUrl.href.replace(/\/$/, "") };
+        }
+
+        function createBrokerAuth({
+          fetchImpl = typeof fetch === "function" ? fetch : null,
+          windowObject = typeof window !== "undefined" ? window : null,
+          storage = null,
+          now = () => Date.now(),
+        } = {}) {
+          if (typeof fetchImpl !== "function" || !windowObject) {
+            throw new TypeError("Google Drive broker auth requires window and fetch.");
+          }
+          let broker = null;
+          let sessionId = "";
+          let accessToken = "";
+          let expiresAt = 0;
+
+          function clearSession() {
+            sessionId = "";
+            accessToken = "";
+            expiresAt = 0;
+          }
+
+          async function brokerRequest(path, body) {
+            let response;
+            try {
+              response = await fetchImpl(`${broker.brokerUrl}${path}`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Requested-With": "LedgerBoard",
+                },
+                credentials: "include",
+                body: JSON.stringify(body),
+              });
+            } catch {
+              throw errorWithCode(
+                storage,
+                "The Google Drive token broker could not be reached. Local board changes remain unchanged.",
+                "offline-pending",
+                { canRetry: true, notCommitted: true },
+              );
+            }
+            if (!response.ok) {
+              if (response.status === 401) {
+                throw errorWithCode(
+                  storage,
+                  "Google Drive authorization expired. Reconnect before continuing.",
+                  "reconnect-required",
+                  { status: response.status },
+                );
+              }
+              if (response.status === 403) {
+                throw errorWithCode(
+                  storage,
+                  "Google consent was not granted to the LedgerBoard Drive connector.",
+                  "consent-denied",
+                  { status: response.status },
+                );
+              }
+              if (response.status === 429 || response.status >= 500) {
+                throw errorWithCode(
+                  storage,
+                  "The Google Drive token broker is temporarily unavailable. Try again after reviewing local changes.",
+                  "provider-unavailable",
+                  { canRetry: true, status: response.status },
+                );
+              }
+              throw errorWithCode(
+                storage,
+                "The Google Drive token broker rejected this connection.",
+                "reconnect-required",
+                { status: response.status },
+              );
+            }
+            try {
+              return await response.json();
+            } catch {
+              throw errorWithCode(
+                storage,
+                "The Google Drive token broker returned an invalid response.",
+                "provider-error",
+              );
+            }
+          }
+
+          async function beginAuthorization() {
+            if (!broker) {
+              throw errorWithCode(storage, "Configure the reviewed Google Drive token broker first.", "configuration-error");
+            }
+            if (windowObject.location.origin !== CANONICAL_APP_ORIGIN) {
+              throw errorWithCode(
+                storage,
+                "The Google Drive connector must run from the reviewed LedgerBoard origin.",
+                "configuration-error",
+              );
+            }
+            if (sessionId) await revokeSession();
+            const redirectOrigin = windowObject.location.origin;
+            const challenge = await brokerRequest("/sessions", {
+              scope: DRIVE_SCOPE,
+              redirectOrigin,
+            });
+            if (typeof challenge?.sessionId === "string" && challenge.sessionId) {
+              sessionId = challenge.sessionId;
+            }
+            try {
+              if (typeof challenge.authorizationUrl !== "string"
+                  || typeof challenge.sessionId !== "string"
+                  || typeof challenge.state !== "string") {
+                throw errorWithCode(
+                  storage,
+                  "The Google Drive token broker returned an incomplete authorization session.",
+                  "provider-error",
+                );
+              }
+              let authorizationUrl;
+              try {
+                authorizationUrl = new URL(challenge.authorizationUrl);
+              } catch {
+                throw errorWithCode(
+                  storage,
+                  "The Google Drive broker returned an unsafe authorization URL.",
+                  "provider-error",
+                );
+              }
+              if (authorizationUrl.protocol !== "https:"
+                  || authorizationUrl.origin !== "https://accounts.google.com") {
+                throw errorWithCode(
+                  storage,
+                  "The Google Drive broker did not return a Google authorization origin.",
+                  "provider-error",
+                );
+              }
+              const scopes = authorizationUrl.searchParams.getAll("scope");
+              if (scopes.length !== 1 || scopes[0].trim() !== DRIVE_SCOPE) {
+                throw errorWithCode(
+                  storage,
+                  "The Google Drive authorization URL must request only the reviewed app-data scope.",
+                  "provider-error",
+                );
+              }
+              const popup = windowObject.open(
+                authorizationUrl.toString(),
+                "ledgerboard-google-drive-auth",
+                "popup,width=520,height=680",
+              );
+              if (!popup) {
+                throw errorWithCode(
+                  storage,
+                  "The Google sign-in popup was blocked. Allow it and reconnect.",
+                  "reconnect-required",
+                );
+              }
+
+              const completion = await new Promise((resolve, reject) => {
+                const brokerOrigin = new URL(broker.brokerUrl).origin;
+                let settled = false;
+                const finish = (callback) => {
+                  if (settled) return;
+                  settled = true;
+                  windowObject.clearTimeout(timeout);
+                  windowObject.clearInterval?.(interval);
+                  windowObject.removeEventListener("message", receive);
+                  callback();
+                };
+                const timeout = windowObject.setTimeout(() => finish(() => reject(errorWithCode(
+                  storage,
+                  "Google authorization did not complete. No board files changed.",
+                  "reconnect-required",
+                ))), 180_000);
+                const receive = (event) => {
+                  if ((event.source && event.source !== popup)
+                      || event.origin !== brokerOrigin
+                      || event.data?.type !== OAUTH_MESSAGE_TYPE
+                      || event.data?.state !== challenge.state
+                      || event.data?.sessionId !== challenge.sessionId) {
+                    return;
+                  }
+                  finish(() => resolve(event.data));
+                };
+                windowObject.addEventListener("message", receive);
+                const interval = typeof windowObject.setInterval === "function"
+                  ? windowObject.setInterval(() => {
+                    if (popup.closed) {
+                      finish(() => reject(errorWithCode(
+                        storage,
+                        "The Google sign-in window was closed. Drive remains disconnected.",
+                        "consent-denied",
+                      )));
+                    }
+                  }, 200)
+                  : null;
+              });
+              if (completion.error) {
+                throw errorWithCode(
+                  storage,
+                  "Google consent was not granted. Drive remains disconnected.",
+                  "consent-denied",
+                );
+              }
+              return await claimToken(sessionId);
+            } catch (error) {
+              try {
+                await revokeSession();
+              } catch {
+                throw errorWithCode(
+                  storage,
+                  "Google authorization did not complete, and broker-session cleanup could not be confirmed. Retry or disconnect the connector.",
+                  "provider-unavailable",
+                  { canRetry: true },
+                );
+              }
+              throw error;
+            }
+          }
+
+          async function claimToken(id) {
+            const result = await brokerRequest(`/sessions/${encodeURIComponent(id)}/token`, {});
+            if (typeof result.accessToken !== "string" || !result.accessToken) {
+              throw errorWithCode(
+                storage,
+                "The Google Drive token broker did not return a usable access token.",
+                "reconnect-required",
+              );
+            }
+            accessToken = result.accessToken;
+            expiresAt = now() + ((Number(result.expiresIn) || 300) * 1000);
+            return accessToken;
+          }
+
+          async function revokeSession() {
+            if (sessionId) {
+              await brokerRequest(`/sessions/${encodeURIComponent(sessionId)}/revoke`, {});
+            }
+            clearSession();
+          }
+
+          return Object.freeze({
+            configure(config) {
+              broker = assertBrokerConfig(config, storage);
+            },
+            async connect(config) {
+              broker = assertBrokerConfig(config, storage);
+              accessToken = "";
+              expiresAt = 0;
+              await beginAuthorization();
+              return true;
+            },
+            async accessToken({ interactive = false } = {}) {
+              if (accessToken && expiresAt - now() > 30_000) return accessToken;
+              if (sessionId) {
+                try {
+                  return await claimToken(sessionId);
+                } catch (error) {
+                  if (!interactive) throw error;
+                }
+              }
+              if (interactive) {
+                await beginAuthorization();
+                return accessToken;
+              }
+              throw errorWithCode(
+                storage,
+                "The Google Drive sign-in expired. Reconnect before saving.",
+                "reconnect-required",
+              );
+            },
+            revoke: revokeSession,
+            async disconnect() {
+              clearSession();
+              broker = null;
+            },
+            get configured() {
+              return Boolean(broker);
+            },
+          });
+        }
+
+        function captureOAuthCallback(windowObject = typeof window !== "undefined" ? window : null) {
+          if (!windowObject?.opener) return false;
+          if (windowObject.location.origin !== DEFAULT_BROKER_ORIGIN) return false;
+          const params = new URLSearchParams(windowObject.location.search);
+          const sessionId = params.get("sessionId");
+          const state = params.get("state");
+          const error = params.get("error");
+          const openerOrigin = params.get("openerOrigin");
+          if (!sessionId || !state || !openerOrigin) return false;
+          try {
+            const parsed = new URL(openerOrigin);
+            if (parsed.origin !== openerOrigin || openerOrigin !== CANONICAL_APP_ORIGIN) return false;
+          } catch {
+            return false;
+          }
+          windowObject.opener.postMessage(
+            { type: OAUTH_MESSAGE_TYPE, sessionId, state, error },
+            openerOrigin,
+          );
+          windowObject.close();
+          return true;
+        }
+
+        function createDriveTransport({
+          auth,
+          fetchImpl = typeof fetch === "function" ? fetch : null,
+          storage,
+          driveRoot = DRIVE_ROOT,
+          uploadRoot = DRIVE_UPLOAD_ROOT,
+          sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+          retryAttempts = DEFAULT_RETRY_ATTEMPTS,
+          retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+        }) {
+          if (!auth || typeof auth.accessToken !== "function" || typeof fetchImpl !== "function" || !storage?.BundleStorageError) {
+            throw new TypeError("Google Drive transport requires auth, fetch, and the storage contract.");
+          }
+          if (!Number.isInteger(retryAttempts) || retryAttempts < 1
+              || !Number.isFinite(retryDelayMs) || retryDelayMs < 0
+              || typeof sleep !== "function") {
+            throw new TypeError("Google Drive retry settings are invalid.");
+          }
+
+          function storageError(message, code, options = {}) {
+            return errorWithCode(storage, message, code, options);
+          }
+
+          function retryAfter(response, attempt) {
+            const header = typeof response.headers?.get === "function"
+              ? response.headers.get("Retry-After")
+              : undefined;
+            if (header) {
+              const seconds = Number(header);
+              if (Number.isFinite(seconds) && seconds >= 0) {
+                return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+              }
+              const date = Date.parse(header);
+              if (Number.isFinite(date)) {
+                return Math.min(Math.max(0, date - Date.now()), MAX_RETRY_DELAY_MS);
+              }
+            }
+            return Math.min(retryDelayMs * (2 ** attempt), MAX_RETRY_DELAY_MS);
+          }
+
+          async function providerReason(response) {
+            try {
+              const payload = await response.json();
+              const reason = payload?.error?.errors?.find(
+                (entry) => typeof entry?.reason === "string",
+              )?.reason;
+              return typeof reason === "string" ? reason : "";
+            } catch {
+              return "";
+            }
+          }
+
+          async function normalizeStatus(response) {
+            const status = response.status;
+            if (status === 401) {
+              return storageError("Google Drive authorization expired. Reconnect before continuing.", "reconnect-required", { status });
+            }
+            if (status === 403) {
+              const reason = await providerReason(response);
+              if (reason === "rateLimitExceeded" || reason === "userRateLimitExceeded") {
+                return storageError("Google Drive is temporarily rate limited.", "provider-rate-limited", {
+                  canRetry: true,
+                  status,
+                });
+              }
+              if (reason === "dailyLimitExceeded" || reason === "storageQuotaExceeded") {
+                return storageError(
+                  "Google Drive rejected the request because a provider quota was exceeded.",
+                  "provider-quota-exceeded",
+                  { canRetry: false, status },
+                );
+              }
+              return storageError(
+                "Google Drive denied the requested app-data operation. Review consent and provider policy.",
+                "provider-access-denied",
+                { canRetry: false, status },
+              );
+            }
+            if (status === 404) {
+              return storageError(
+                "A required Google Drive app-data file is missing.",
+                "missing-provider-item",
+                { canRetry: false, status },
+              );
+            }
+            if (status === 409 || status === 412) {
+              const error = new storage.ProviderEventError("revision-mismatch", true);
+              error.status = status;
+              return error;
+            }
+            if (status === 429) {
+              return storageError("Google Drive is temporarily rate limited.", "provider-rate-limited", {
+                canRetry: true,
+                status,
+              });
+            }
+            if (status >= 500) {
+              return storageError("Google Drive is temporarily unavailable.", "provider-unavailable", {
+                canRetry: true,
+                status,
+              });
+            }
+            return storageError("Google Drive rejected the request. Review the connector and selected bundle.", "provider-error", { status });
+          }
+
+          async function request(url, {
+            method = "GET",
+            headers = {},
+            body,
+            retries = retryAttempts - 1,
+          } = {}) {
+            const token = await auth.accessToken();
+            const actualHeaders = { ...headers };
+            if (token) actualHeaders.Authorization = `Bearer ${token}`;
+            for (let attempt = 0; ; attempt += 1) {
+              let response;
+              try {
+                response = await fetchImpl(url, { method, headers: actualHeaders, body });
+              } catch {
+                const error = storageError(
+                  "Google Drive could not be reached. Pending changes remain local.",
+                  "offline-pending",
+                  { canRetry: true, notCommitted: true },
+                );
+                if (attempt < retries) {
+                  await sleep(retryDelayMs * (2 ** attempt));
+                  continue;
+                }
+                throw error;
+              }
+              if (response.ok) return response;
+              const error = await normalizeStatus(response);
+              if ((error.code === "provider-rate-limited" || error.code === "provider-unavailable")
+                  && attempt < retries) {
+                await sleep(retryAfter(response, attempt));
+                continue;
+              }
+              throw error;
+            }
+          }
+
+          function itemRevision(item) {
+            if (!item || typeof item.id !== "string") return "";
+            const version = typeof item.version === "string" || typeof item.version === "number"
+              ? String(item.version)
+              : "";
+            if (!version) return "";
+            return `${version}:${item.headRevisionId || ""}:${item.modifiedTime || ""}`;
+          }
+
+          function assertDriveItem(item) {
+            if (!item || typeof item !== "object"
+                || typeof item.id !== "string"
+                || !item.id
+                || !FILE_NAMES.includes(item.name)
+                || !itemRevision(item)) {
+              throw storageError("Google Drive returned invalid app-data metadata.", "provider-error", { notCommitted: true });
+            }
+            return item;
+          }
+
+          async function list() {
+            const entries = new Map();
+            let pageToken = "";
+            const pageTokens = new Set();
+            do {
+              const query = new URLSearchParams({
+                spaces: "appDataFolder",
+                q: "trashed=false",
+                fields: "nextPageToken,files(id,name,version,headRevisionId,modifiedTime)",
+                pageSize: "100",
+              });
+              if (pageToken) query.set("pageToken", pageToken);
+              const response = await request(`${driveRoot}/files?${query}`);
+              const page = await response.json();
+              if (!Array.isArray(page?.files)) {
+                throw storageError("Google Drive returned invalid app-data file metadata.", "provider-error");
+              }
+              for (const raw of page.files) {
+                if (!FILE_NAMES.includes(raw?.name)) continue;
+                const item = assertDriveItem(raw);
+                if (entries.has(item.name)) {
+                  throw storageError("The Drive app-data folder contains duplicate bundle filenames.", "provider-conflict", {
+                    notCommitted: true,
+                  });
+                }
+                entries.set(item.name, item);
+              }
+              pageToken = typeof page?.nextPageToken === "string" ? page.nextPageToken : "";
+              if (pageToken) {
+                if (pageTokens.has(pageToken)) {
+                  throw storageError("Google Drive repeated an app-data pagination token.", "provider-error");
+                }
+                pageTokens.add(pageToken);
+              }
+            } while (pageToken);
+            return entries;
+          }
+
+          async function readFile(fileName, item) {
+            const current = item ?? (await list()).get(fileName);
+            if (!current) throw new storage.MissingBundleFileError(fileName);
+            const response = await request(`${driveRoot}/files/${encodeURIComponent(current.id)}?alt=media`);
+            return response.text();
+          }
+
+          async function read() {
+            const entries = await list();
+            const sources = {};
+            const revisions = {};
+            for (const fileName of FILE_NAMES) {
+              const item = entries.get(fileName);
+              if (!item) throw new storage.MissingBundleFileError(fileName);
+              sources[fileName] = await readFile(fileName, item);
+              revisions[fileName] = itemRevision(item);
+            }
+            const verified = await list();
+            for (const fileName of FILE_NAMES) {
+              if (!verified.has(fileName)
+                  || itemRevision(verified.get(fileName)) !== revisions[fileName]) {
+                throw new storage.ProviderEventError("revision-mismatch", true);
+              }
+            }
+            return bundleFromSources(sources, {
+              aggregate: FILE_NAMES.map((name) => revisions[name]).join("|"),
+              files: revisions,
+            });
+          }
+
+          function multipartBody(fileName, source) {
+            const boundary = `ledgerboard-${crypto.randomUUID?.() || Date.now()}`;
+            const metadata = JSON.stringify({
+              name: fileName,
+              parents: ["appDataFolder"],
+            });
+            return {
+              boundary,
+              body: [
+                `--${boundary}`,
+                "Content-Type: application/json; charset=UTF-8",
+                "",
+                metadata,
+                `--${boundary}`,
+                "Content-Type: text/markdown; charset=UTF-8",
+                "",
+                source,
+                `--${boundary}--`,
+                "",
+              ].join("\r\n"),
+            };
+          }
+
+          async function createFile(fileName, source) {
+            const multipart = multipartBody(fileName, source);
+            const response = await request(
+              `${uploadRoot}/files?uploadType=multipart&fields=id,name,version,headRevisionId,modifiedTime`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": `multipart/related; boundary=${multipart.boundary}`,
+                },
+                body: multipart.body,
+                retries: 0,
+              },
+            );
+            return assertDriveItem(await response.json());
+          }
+
+          async function replaceFile(fileName, source, revision) {
+            const expectedRevision = revision?.files?.[fileName];
+            if (!FILE_NAMES.includes(fileName) || !expectedRevision) {
+              throw new storage.MissingBundleFileError(fileName);
+            }
+            const bytes = new TextEncoder().encode(source);
+            if (bytes.length === 0) {
+              throw storageError("LedgerBoard will not replace a bundle file with empty content.", "validation-failure", {
+                canRetry: false,
+                notCommitted: true,
+              });
+            }
+            const currentItem = (await list()).get(fileName);
+            if (!currentItem) {
+              throw new storage.MissingBundleFileError(fileName);
+            }
+            if (itemRevision(currentItem) !== expectedRevision) {
+              const error = new storage.ProviderEventError("revision-mismatch", true);
+              throw error;
+            }
+            throw storageError(
+              "Google Drive does not provide a documented conditional write for app-data files. No file was replaced.",
+              "unsafe-provider-write",
+              { canRetry: false, notCommitted: true },
+            );
+          }
+
+          return Object.freeze({
+            read,
+            readFile,
+            list,
+            createFile,
+            replaceFile,
+            reset() {},
+          });
+        }
+
+        function createAdapter({
+          storage,
+          model,
+          auth,
+          graph,
+          initialBundle,
+          archiveBundle,
+          operationPrefix = "google-drive",
+        }) {
+          if (!storage || !model
+              || typeof auth?.connect !== "function"
+              || typeof auth?.accessToken !== "function"
+              || typeof auth?.revoke !== "function"
+              || typeof auth?.disconnect !== "function"
+              || typeof graph?.read !== "function"
+              || typeof graph?.list !== "function"
+              || typeof graph?.readFile !== "function"
+              || typeof graph?.createFile !== "function"
+              || typeof graph?.replaceFile !== "function") {
+            throw new TypeError("Google Drive adapter requires complete storage, model, auth, and Graph dependencies.");
+          }
+          let operationNumber = 0;
+          let stagedSave = null;
+          let creationRecovery = null;
+          const descriptor = storage.createDescriptor(ADAPTER_ID, {
+            directoryPersistence: false,
+            externalChangeDetection: false,
+            revisions: true,
+            offlineQueueing: false,
+            deletion: false,
+            multiFileTransactions: false,
+            conditionalWrite: false,
+          });
+
+          function validate(bundle) {
+            return model.validateBundleSources(
+              bundle.boardSource,
+              bundle.configSource,
+              bundle.historySource,
+            );
+          }
+
+          function bundleMatches(left, right) {
+            return FILE_NAMES.every((fileName) => sourceFor(left, fileName) === sourceFor(right, fileName));
+          }
+
+          function namesFormPrefix(names) {
+            return names.every((name, index) => name === FILE_NAMES[index]);
+          }
+
+          async function read() {
+            const snapshot = await graph.read();
+            validate(snapshot);
+            return snapshot;
+          }
+
+          async function create() {
+            if (!initialBundle) {
+              throw errorWithCode(storage, "No initial bundle is available for Google Drive creation.", "validation-failure");
+            }
+            validate(initialBundle);
+            if (creationRecovery?.ambiguous) {
+              throw errorWithCode(
+                storage,
+                "The previous Google Drive creation result is ambiguous. Compare the app-data folder before reconnecting.",
+                "retry-ineligible",
+                { recovery: creationRecovery },
+              );
+            }
+            const existing = await graph.list();
+            const existingNames = FILE_NAMES.filter((name) => existing.has(name));
+            if (!namesFormPrefix(existingNames)) {
+              throw errorWithCode(
+                storage,
+                "The Google Drive app-data folder contains a non-prefix bundle state. No files were changed.",
+                "provider-conflict",
+                { notCommitted: true },
+              );
+            }
+            if (creationRecovery
+                && JSON.stringify(existingNames) !== JSON.stringify(creationRecovery.createdFiles)) {
+              throw errorWithCode(
+                storage,
+                "The partial Google Drive creation changed since recovery. Compare it before retrying.",
+                "retry-ineligible",
+                { recovery: creationRecovery },
+              );
+            }
+            for (const fileName of existingNames) {
+              const source = await graph.readFile(fileName, existing.get(fileName));
+              if (source !== sourceFor(initialBundle, fileName)) {
+                throw errorWithCode(
+                  storage,
+                  `${fileName} differs from the expected initial bundle. Nothing was overwritten.`,
+                  "provider-conflict",
+                  { notCommitted: true },
+                );
+              }
+            }
+            const operationId = creationRecovery?.operationId
+              ?? `${operationPrefix}-create-${++operationNumber}`;
+            const createdFiles = [...existingNames];
+            const createdNow = [];
+            for (const fileName of FILE_NAMES.slice(existingNames.length)) {
+              try {
+                await graph.createFile(fileName, sourceFor(initialBundle, fileName));
+                createdFiles.push(fileName);
+                createdNow.push(fileName);
+              } catch {
+                let ambiguous = true;
+                try {
+                  const observed = await graph.list();
+                  const observedNames = FILE_NAMES.filter((name) => observed.has(name));
+                  ambiguous = !namesFormPrefix(observedNames)
+                    || JSON.stringify(observedNames) !== JSON.stringify(createdFiles);
+                } catch {
+                  ambiguous = true;
+                }
+                creationRecovery = {
+                  kind: "incomplete-create",
+                  adapterId: descriptor.adapterId,
+                  operationId,
+                  expected: { ...initialBundle },
+                  createdFiles: [...createdFiles],
+                  failedFile: fileName,
+                  ambiguous,
+                };
+                throw errorWithCode(
+                  storage,
+                  ambiguous
+                    ? `The Google Drive app-data creation result at ${fileName} is unknown. Compare before reconnecting.`
+                    : `The Google Drive creation stopped at ${fileName}. Retry the missing suffix after reviewing the exact prefix.`,
+                  ambiguous ? "create-ambiguous" : "partial-create",
+                  { recovery: creationRecovery, canRetry: !ambiguous },
+                );
+              }
+            }
+            const snapshot = await read();
+            if (!bundleMatches(snapshot, initialBundle)) {
+              throw errorWithCode(
+                storage,
+                "The created Google Drive app-data folder does not match the validated initial bundle.",
+                "provider-conflict",
+              );
+            }
+            creationRecovery = null;
+            return { created: createdNow, preserved: existingNames };
+          }
+
+          async function stageSave(request) {
+            if (!request?.base) throw new TypeError("Google Drive save requires the complete base bundle.");
+            const eventTimestamp = new Date().toISOString();
+            const plan = model.planBundleSave({
+              ...request,
+              recovery: null,
+              current: request.base,
+              at: eventTimestamp,
+            });
+            validate(plan.bundle);
+            const current = await read();
+            if (!storageSnapshotMatches(storage, current, request.base)) {
+              throw new storage.SaveConflictError(current, request.base, request.base, plan.bundle);
+            }
+            const review = {
+              operationId: `${operationPrefix}-${++operationNumber}`,
+              base: request.base,
+              current,
+              next: plan.bundle,
+              events: plan.events,
+              changedFiles: FILE_NAMES.filter((name) =>
+                sourceFor(current, name) !== sourceFor(plan.bundle, name)),
+              eventTimestamp,
+            };
+            stagedSave = review;
+            return review;
+          }
+
+          async function saveReviewed(operationId, retry = false) {
+            const stage = stagedSave;
+            if (!stage || stage.operationId !== operationId) {
+              throw errorWithCode(storage, "The Google Drive review is no longer available. Review the save again.", "review-expired");
+            }
+            if (retry) {
+              throw errorWithCode(storage, "This Google Drive save cannot be retried safely. Compare or export first.", "retry-ineligible");
+            }
+            const current = await read();
+            if (!storageSnapshotMatches(storage, current, stage.current)) {
+              throw new storage.SaveConflictError(
+                current,
+                stage.current,
+                stage.base,
+                stage.next,
+              );
+            }
+            throw errorWithCode(
+              storage,
+              "Google Drive does not provide a documented conditional app-data write. No Drive file was replaced; export the reviewed bundle or use safe storage.",
+              "unsafe-provider-write",
+              { canRetry: false, notCommitted: true },
+            );
+          }
+
+          return Object.freeze({
+            descriptor,
+            connect(config) {
+              return auth.connect(config);
+            },
+            create,
+            async discover() {
+              await auth.accessToken();
+              return [{ id: "appDataFolder", name: "Google Drive app data" }];
+            },
+            async open(target) {
+              if (target && target.id !== "appDataFolder") {
+                throw new storage.UnsupportedStorageOperationError(descriptor.adapterId, "open target");
+              }
+              return read();
+            },
+            read,
+            validate,
+            async save() {
+              throw new storage.UnsupportedStorageOperationError(descriptor.adapterId, "unreviewed save");
+            },
+            stageSave,
+            saveReviewed,
+            discardStagedSave() {
+              stagedSave = null;
+              creationRecovery = null;
+            },
+            reload: read,
+            async disconnect() {
+              stagedSave = null;
+              creationRecovery = null;
+              graph.reset?.();
+              try {
+                await auth.revoke();
+              } finally {
+                await auth.disconnect();
+              }
+            },
+            async export() {
+              const bundle = await read();
+              if (typeof archiveBundle !== "function") {
+                throw new storage.UnsupportedStorageOperationError(descriptor.adapterId, "export");
+              }
+              return {
+                fileName: "ledgerboard-google-drive-bundle.zip",
+                mimeType: "application/zip",
+                bytes: archiveBundle(bundle),
+              };
+            },
+          });
+        }
+
+        function storageSnapshotMatches(storage, left, right) {
+          storage.assertBundle(left, "The current Google Drive bundle");
+          storage.assertBundle(right, "The requested Google Drive base");
+          if (left.revision?.aggregate !== right.revision?.aggregate) return false;
+          return FILE_NAMES.every((fileName) =>
+            sourceFor(left, fileName) === sourceFor(right, fileName)
+            && left.revision?.files?.[fileName] === right.revision?.files?.[fileName]);
+        }
+
+        return Object.freeze({
+          ADAPTER_ID,
+          DEFAULT_BROKER_ORIGIN,
+          DRIVE_SCOPE,
+          FILE_NAMES,
+          assertBrokerConfig,
+          bundleSource: sourceFor,
+          captureOAuthCallback,
+          createAdapter,
+          createBrokerAuth,
+          createDriveTransport,
+          createInitialBundle,
+        });
+      });
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ">
       (function initializeStandaloneHost() {
         "use strict";
@@ -8495,8 +9525,13 @@
 
         const storage = window.LedgerBoardStorage;
         const oneDrive = window.LedgerBoardOneDrive;
+        const googleDrive = window.LedgerBoardGoogleDrive;
         if (oneDrive && oneDrive.captureOAuthCallback()) {
           window.__ledgerboardOneDriveOAuthCallback = true;
+          return;
+        }
+        if (googleDrive?.captureOAuthCallback?.()) {
+          window.__ledgerboardGoogleDriveOAuthCallback = true;
           return;
         }
         const FILES = {
@@ -8536,23 +9571,34 @@
         }
 
         function providerName(adapter = providerAdapter) {
-          return adapter?.descriptor?.adapterId === "onedrive-app-folder"
-            ? "OneDrive"
-            : "Connected provider";
+          if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive";
+          if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive";
+          return "Connected provider";
         }
 
         function providerStorageMode(adapter = providerAdapter) {
-          return adapter?.descriptor?.adapterId === "onedrive-app-folder"
-            ? "onedrive"
-            : "provider";
+          if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "onedrive";
+          if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "google-drive";
+          return "provider";
+        }
+
+        function providerRootName(adapter = providerAdapter) {
+          if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive app data";
+          if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive app folder";
+          return "Connected provider";
         }
 
         async function disconnectProviderAdapter() {
           const adapter = providerAdapter;
           if (!adapter) return;
-          await adapter.disconnect();
-          providerAdapter = null;
-          providerConnected = false;
+          try {
+            await adapter.disconnect();
+          } finally {
+            if (providerAdapter === adapter) {
+              providerAdapter = null;
+              providerConnected = false;
+            }
+          }
         }
 
         function dispatch(data) {
@@ -8692,7 +9738,7 @@
               handles: null,
               bundle: {
                 ...bundle,
-                rootName: `${providerName()} app folder`,
+                rootName: providerRootName(),
                 storageMode: providerStorageMode(),
                 needsExport: false,
               },
@@ -8938,12 +9984,18 @@
         async function disconnectBoard() {
           if (providerAdapter) {
             const name = providerName();
-            await disconnectProviderAdapter();
+            let revocationWarning = "";
+            try {
+              await disconnectProviderAdapter();
+            } catch {
+              revocationWarning = " The local connection was cleared, but provider session "
+                + "revocation could not be confirmed. Use the provider account controls to revoke access if needed.";
+            }
             pendingSaveRecovery = null;
             stagedRecovery = null;
             dispatch({ type: "disconnected" });
             await reportDirectoryState({
-              message: `${name} was disconnected. Provider files were not changed.${
+              message: `${name} was disconnected. Provider files were not changed.${revocationWarning}${
                 rememberedHandle
                   ? ` ${rememberedHandle.name || "The remembered local board folder"} remains available.`
                   : ""
@@ -9285,6 +10337,9 @@
             case "connectOneDrive":
               await connectOneDrive(message.config);
               return;
+            case "connectGoogleDrive":
+              await connectGoogleDrive(message.config);
+              return;
             case "disconnectBoard":
               if (message.discardRecovery) pendingSaveRecovery = null;
               await disconnectBoard();
@@ -9404,6 +10459,88 @@
           });
         }
 
+        async function connectGoogleDrive(config) {
+          if (!googleDrive) throw new Error("The Google Drive connector is unavailable in this build.");
+          if (providerAdapter
+              && providerAdapter.descriptor.adapterId !== googleDrive.ADAPTER_ID) {
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
+          }
+          const reconnecting = providerConnected;
+          const retainedIncompleteAdapter = Boolean(providerAdapter && !providerConnected);
+          let adapter = providerAdapter;
+          if (!adapter) {
+            const initialBundle = googleDrive.createInitialBundle(window.LedgerBoardModel);
+            if (typeof window.__ledgerboardGoogleDriveAdapterFactory === "function") {
+              adapter = window.__ledgerboardGoogleDriveAdapterFactory({ config, initialBundle });
+              if (adapter instanceof Promise) adapter = await adapter;
+            } else {
+              const auth = googleDrive.createBrokerAuth({ storage });
+              const graph = googleDrive.createDriveTransport({ auth, storage });
+              adapter = googleDrive.createAdapter({
+                storage,
+                model: window.LedgerBoardModel,
+                auth,
+                graph,
+                initialBundle,
+                archiveBundle: (bundle) => createStoredZip([
+                  { name: FILES.board, source: bundle.boardSource },
+                  { name: FILES.config, source: bundle.configSource },
+                  { name: FILES.history, source: bundle.historySource },
+                ]),
+              });
+            }
+          }
+          try {
+            await adapter.connect(config);
+            let snapshot;
+            try {
+              snapshot = await adapter.open();
+            } catch (error) {
+              if (!(error instanceof storage.MissingBundleFileError) || !config?.create) throw error;
+              await adapter.create();
+              snapshot = await adapter.open();
+            }
+            window.LedgerBoardModel.validateBundleSources(
+              snapshot.boardSource,
+              snapshot.configSource,
+              snapshot.historySource,
+            );
+          } catch (error) {
+            if (!reconnecting && (
+              error?.recovery?.kind === "incomplete-create"
+              || retainedIncompleteAdapter
+            )) {
+              providerAdapter = adapter;
+              providerConnected = false;
+            } else if (!reconnecting) {
+              await adapter.disconnect();
+              if (providerAdapter === adapter) providerAdapter = null;
+            }
+            throw error;
+          }
+          providerAdapter = adapter;
+          providerConnected = true;
+          directoryHandle = null;
+          importedBundle = null;
+          if (reconnecting) {
+            dispatch({
+              type: "googleDriveState",
+              connected: true,
+              message: "Google Drive was reconnected. Local edits and recovery state were preserved.",
+            });
+          } else {
+            stagedSave = null;
+            stagedRecovery = null;
+            await load();
+          }
+          await reportDirectoryState({
+            message: reconnecting
+              ? "Google Drive was reconnected through the reviewed token broker."
+              : "Connected to the Google Drive app-data folder.",
+          });
+        }
+
         const api = {
           mode: "standalone",
           getState: () => viewState,
@@ -9422,8 +10559,11 @@
                   recovery: error.recovery,
                 };
               }
-              const oneDriveFailure = ["connectOneDrive", "reload"].includes(message.type)
-                && (message.type === "connectOneDrive" || Boolean(providerAdapter));
+              const providerId = providerAdapter?.descriptor?.adapterId || "";
+              const oneDriveFailure = message.type === "connectOneDrive"
+                || (message.type === "reload" && providerId === "onedrive-app-folder");
+              const googleDriveFailure = message.type === "connectGoogleDrive"
+                || (message.type === "reload" && providerId === "google-drive-appdata");
               const structuredFailure = error instanceof storage.BundleStorageError
                 ? storage.serializeError(error)
                 : null;
@@ -9435,7 +10575,13 @@
                   canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
                 };
               dispatch({
-                type: saveFailure ? "saveError" : oneDriveFailure ? "oneDriveError" : "loadError",
+                type: saveFailure
+                  ? "saveError"
+                  : oneDriveFailure
+                    ? "oneDriveError"
+                    : googleDriveFailure
+                      ? "googleDriveError"
+                      : "loadError",
                 ...failure,
               });
             });
@@ -9493,7 +10639,8 @@
         const menuPosition = window.LedgerBoardMenuPosition;
         const vscode = acquireVsCodeApi();
         const standalone = vscode.mode === "standalone";
-        const oneDriveAvailable = Boolean(window.LedgerBoardOneDrive);
+        const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive);
+        const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
         const BOARD_FILE = "BOARD.md";
         const AUTOSAVE_DELAY_MS = 1000;
         const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
@@ -9562,6 +10709,9 @@
             "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
             "oneDriveClientId", "oneDriveTenant", "oneDriveCreateBundle", "cancelOneDriveButton",
             "submitOneDriveButton",
+            "connectGoogleDriveButton", "googleDriveConnectDialog", "googleDriveConnectForm",
+            "googleDriveBrokerUrl", "googleDriveCreateBundle", "cancelGoogleDriveButton",
+            "submitGoogleDriveButton",
             "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
             "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
             "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
@@ -9620,6 +10770,7 @@
           elements.connectButton.textContent = "Open board folder";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
+          elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
           elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
           elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
         }
@@ -9634,6 +10785,15 @@
             elements.oneDriveConnectDialog.addEventListener("cancel", (event) => {
               event.preventDefault();
               closeOneDriveConnection();
+            });
+          }
+          if (googleDriveAvailable) {
+            elements.connectGoogleDriveButton.addEventListener("click", openGoogleDriveConnection);
+            elements.cancelGoogleDriveButton.addEventListener("click", closeGoogleDriveConnection);
+            elements.googleDriveConnectForm.addEventListener("submit", connectGoogleDrive);
+            elements.googleDriveConnectDialog.addEventListener("cancel", (event) => {
+              event.preventDefault();
+              closeGoogleDriveConnection();
             });
           }
           elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
@@ -9836,6 +10996,10 @@
             openOneDriveConnection();
             return;
           }
+          if (state.storageMode === "google-drive") {
+            openGoogleDriveConnection();
+            return;
+          }
           if (hasPendingBoardChanges()
               && !window.confirm("Discard unsaved or unexported board changes?")) {
             return;
@@ -9892,6 +11056,46 @@
           });
         }
 
+        function openGoogleDriveConnection() {
+          if (!googleDriveAvailable) return;
+          if (state.storageMode !== "google-drive"
+              && hasPendingBoardChanges()
+              && !window.confirm("Discard unsaved or unexported board changes before connecting Google Drive?")) {
+            return;
+          }
+          if (!elements.googleDriveConnectDialog.open) {
+            state.googleDriveFocusTarget = document.activeElement;
+            elements.googleDriveConnectDialog.showModal();
+            elements.googleDriveBrokerUrl.focus();
+          }
+        }
+
+        function closeGoogleDriveConnection() {
+          if (elements.googleDriveConnectDialog.open) elements.googleDriveConnectDialog.close();
+          state.googleDriveFocusTarget?.focus?.();
+          state.googleDriveFocusTarget = null;
+        }
+
+        function connectGoogleDrive(event) {
+          event.preventDefault();
+          if (!googleDriveAvailable) return;
+          const brokerUrl = elements.googleDriveBrokerUrl.value.trim();
+          if (!brokerUrl) {
+            elements.googleDriveBrokerUrl.focus();
+            return;
+          }
+          closeGoogleDriveConnection();
+          updateSaveState("saving", "Connecting…", "Waiting for Google consent");
+          vscode.postMessage({
+            type: "connectGoogleDrive",
+            config: {
+              brokerUrl,
+              create: elements.googleDriveCreateBundle.checked,
+              reconnect: state.storageMode === "google-drive",
+            },
+          });
+        }
+
         function disconnectRepository() {
           const message = hasProviderStorage() && state.storageRecovery
             ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
@@ -9935,9 +11139,9 @@
         }
 
         function providerName() {
-          return state.storage?.adapterId === "onedrive-app-folder"
-            ? "OneDrive"
-            : "Connected provider";
+          if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive";
+          if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive";
+          return "Connected provider";
         }
 
         function pendingProviderBundle() {
@@ -9989,7 +11193,8 @@
         }
 
         function exportBundle() {
-          if (!["imported", "onedrive", "provider"].includes(state.storageMode) || state.saveInFlight) return;
+          if (!["imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
+              || state.saveInFlight) return;
           if (hasProviderStorage()
               && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
             try {
@@ -10148,18 +11353,21 @@
           );
           elements.welcomeConnectButton.textContent = "Choose board folder";
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
+          elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
           elements.welcomeNormalizeButton.hidden = true;
           elements.welcomeRepairButton.hidden = true;
           elements.repairButton.hidden = standalone || !requiresMigration;
           const storageName = state.storage?.adapterId === "onedrive-app-folder"
             ? "OneDrive app-folder adapter"
-            : hasProviderStorage()
-              ? "Connected provider adapter"
-            : state.storage?.adapterId === "browser-import"
-              ? "Imported-bundle adapter"
-              : state.storage?.adapterId === "browser-folder"
-                ? "Browser-folder adapter"
-                : "VS Code workspace adapter";
+            : state.storage?.adapterId === "google-drive-appdata"
+              ? "Google Drive app-data adapter"
+              : hasProviderStorage()
+                ? "Connected provider adapter"
+                : state.storage?.adapterId === "browser-import"
+                  ? "Imported-bundle adapter"
+                  : state.storage?.adapterId === "browser-folder"
+                    ? "Browser-folder adapter"
+                    : "VS Code workspace adapter";
           const externalChanges = state.storage?.capabilities?.externalChangeDetection
             ? "Live external-change detection is available."
             : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
@@ -10167,36 +11375,38 @@
             + "No credentials enter the board model, and local mode makes no network requests.";
           elements.connectButton.textContent = storageMode === "imported"
             ? "Import another bundle"
-            : storageMode === "onedrive"
-              ? "Reconnect OneDrive"
-              : storageMode === "provider"
-                ? "Reconnect provider"
+            : hasProviderStorage()
+              ? `Reconnect ${providerName()}`
               : rootName;
           elements.connectButton.hidden = false;
           elements.connectionState.dataset.state = "online";
           elements.connectionLabel.textContent = hasProviderStorage()
-            ? `${providerName()} app folder connected`
+            ? state.storage?.adapterId === "google-drive-appdata"
+              ? "Google Drive app data connected"
+              : `${providerName()} app folder connected`
             : `${BOARD_FILE} connected`;
           elements.reloadButton.disabled = false;
           elements.addCardButton.disabled = false;
           elements.settingsSaveButton.disabled = true;
           elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
           elements.openSavedBoardButton.hidden = true;
-          elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(storageMode);
+          elements.exportBundleButton.hidden = ![
+            "imported", "onedrive", "google-drive", "provider",
+          ].includes(storageMode);
           elements.disconnectBoardButton.textContent = storageMode === "imported"
             ? "Close imported board"
-            : storageMode === "onedrive"
-              ? "Disconnect OneDrive"
-              : storageMode === "provider"
-                ? "Disconnect provider"
+            : hasProviderStorage()
+              ? `Disconnect ${providerName()}`
               : "Forget board folder";
           elements.fallbackImportActions.hidden = true;
           elements.welcomeDropzone.hidden = true;
           if (standalone) {
             elements.disconnectBoardButton.hidden = false;
-            elements.directoryPermissionNote.textContent = hasProviderStorage()
-              ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
-              : "The remembered permission covers this entire folder and its subdirectories.";
+            elements.directoryPermissionNote.textContent = state.storage?.adapterId === "google-drive-appdata"
+              ? "The reviewed broker owns Google OAuth credentials; this tab holds only a short-lived token."
+              : hasProviderStorage()
+                ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
+                : "The remembered permission covers this entire folder and its subdirectories.";
             elements.directoryPermissionNote.hidden = false;
           }
 
@@ -10290,6 +11500,10 @@
             handleOneDriveState(message);
           } else if (message.type === "oneDriveError") {
             handleOneDriveError(message);
+          } else if (message.type === "googleDriveState") {
+            handleGoogleDriveState(message);
+          } else if (message.type === "googleDriveError") {
+            handleGoogleDriveError(message);
           } else if (message.type === "disconnected") {
             showDisconnectedBoard();
           } else if (message.type === "exportBundle") {
@@ -10414,9 +11628,77 @@
           }
         }
 
+        function handleGoogleDriveState(message) {
+          if (!standalone) return;
+          elements.connectButton.textContent = "Reconnect Google Drive";
+          elements.connectButton.hidden = false;
+          elements.connectionState.dataset.state = "online";
+          elements.connectionLabel.textContent = "Google Drive app data connected";
+          state.saveInFlight = false;
+          state.providerFailure = null;
+          updateDirtyState();
+          if (state.dirtyBoard || state.dirtyConfig) {
+            updateSaveState("pending", "Google Drive reconnected", "Review or retry the pending save");
+          } else if (state.board) {
+            updateSaveState("saved", "Google Drive reconnected", "The loaded bundle remains unchanged");
+          }
+          setStatus(
+            message.message || "Google Drive was reconnected. Pending local work remains in this tab.",
+            "online",
+          );
+          showToast("Google Drive reconnected.", "success");
+          elements.connectButton.focus();
+        }
+
+        function handleGoogleDriveError(failure) {
+          if (!standalone) return;
+          state.saveInFlight = false;
+          state.pendingSave = null;
+          state.providerFailure = failure;
+          updateDirtyState();
+          const creationFailure = failure?.recovery?.kind === "incomplete-create";
+          const reconnect = ["consent-denied", "reconnect-required", "configuration-error"].includes(failure?.code);
+          updateSaveState(
+            "error",
+            creationFailure
+              ? failure?.canRetry ? "Google Drive setup incomplete" : "Google Drive setup needs review"
+              : reconnect ? "Google Drive reconnect required" : "Google Drive operation blocked",
+            creationFailure
+              ? failure?.canRetry
+                ? "Reconnect to retry the missing app-data files"
+                : "The app-data result is ambiguous; compare or resolve it with the provider"
+              : reconnect
+                ? "Review broker consent and reconnect Google Drive"
+                : "Reload, export, or retry after reviewing the complete bundle",
+          );
+          elements.connectionState.dataset.state = reconnect || failure?.code === "provider-conflict"
+            ? "warning"
+            : "offline";
+          elements.connectionLabel.textContent = reconnect
+            ? "Google consent required"
+            : failure?.code === "offline-pending"
+              ? "Google Drive offline"
+              : "Google Drive needs review";
+          if (state.storageMode === "google-drive") {
+            elements.connectButton.textContent = "Reconnect Google Drive";
+          }
+          setStatus(failure?.message || "The Google Drive operation did not complete.", "warning");
+          showToast(failure?.message || "The Google Drive operation did not complete.", "error");
+          if (!state.board) {
+            elements.connectGoogleDriveButton.hidden = false;
+            elements.connectGoogleDriveButton.textContent = creationFailure
+              ? failure?.canRetry ? "Retry Google Drive setup" : "Review Google Drive setup"
+              : "Connect Google Drive";
+            elements.connectGoogleDriveButton.focus();
+          } else {
+            elements.connectButton.focus();
+          }
+        }
+
         function showDisconnectedBoard() {
           if (!standalone) return;
-          const disconnectedOneDrive = state.storageMode === "onedrive";
+          const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
+          const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
           clearAutosaveTimer();
           state.rootName = "";
           state.boardSource = "";
@@ -10435,6 +11717,7 @@
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
           elements.connectOneDriveButton.hidden = !standalone || !oneDriveAvailable;
+          elements.connectGoogleDriveButton.hidden = !standalone || !googleDriveAvailable;
           elements.welcomeNormalizeButton.hidden = true;
           elements.welcomeRepairButton.hidden = true;
           elements.repairButton.hidden = true;
@@ -10462,15 +11745,15 @@
           updateStats();
           updateSaveState("idle", "Not connected", "Choose a local board folder");
           setStatus(
-            disconnectedOneDrive
-              ? "OneDrive was disconnected. Provider files and the remembered local folder were not deleted."
+            disconnectedProvider
+              ? `${disconnectedName} was disconnected. Provider files and the remembered local folder were not deleted.`
               : "The remembered folder was disconnected. Local files were not deleted.",
             "offline",
           );
           setView("board");
           showToast(
-            disconnectedOneDrive
-              ? "OneDrive disconnected. Provider files were not deleted."
+            disconnectedProvider
+              ? `${disconnectedName} disconnected. Provider files were not deleted.`
               : "Board folder disconnected. Local files were not deleted.",
             "success",
           );
@@ -12998,8 +14281,12 @@
           const retryBlocked = state.storageRecovery?.canRetry === false;
           elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
           elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
-          elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(state.storageMode);
-          elements.exportBundleButton.disabled = !["imported", "onedrive", "provider"].includes(state.storageMode)
+          elements.exportBundleButton.hidden = ![
+            "imported", "onedrive", "google-drive", "provider",
+          ].includes(state.storageMode);
+          elements.exportBundleButton.disabled = ![
+            "imported", "onedrive", "google-drive", "provider",
+          ].includes(state.storageMode)
             || (dirty && !hasProviderStorage())
             || state.saveInFlight;
           elements.unsavedIndicator.hidden = !dirty;
@@ -13019,7 +14306,9 @@
                   ? `${providerName()} reconnect required`
                   : offline
                     ? `${providerName()} needs network or retry`
-                    : `${providerName()} app folder connected`
+                    : state.storage?.adapterId === "google-drive-appdata"
+                      ? "Google Drive app data connected"
+                      : `${providerName()} app folder connected`
                 : `${BOARD_FILE} connected`;
           }
         }
@@ -13173,7 +14462,7 @@
             state.storageMode === "imported"
               ? "Changes saved in this tab. Export the complete bundle to keep them."
               : hasProviderStorage()
-                ? `The complete bundle was saved to the ${providerName()} app folder after review and readback.`
+                ? `The complete bundle was saved to ${providerName()} after review and readback.`
                 : standalone
                   ? "Markdown files saved to the selected folder."
                   : "Markdown files saved. Source control has the authoritative diff.",
@@ -13296,7 +14585,9 @@
             ? state.storage?.capabilities?.multiFileTransactions
               ? "Every replacement is bound to one provider transaction."
               : "Each file replacement is bound to the reviewed provider revision. The three-file commit still uses recoverable per-file writes."
-            : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
+            : state.storage?.adapterId === "google-drive-appdata"
+              ? "This adapter cannot atomically check and replace files. Google Drive replacement is blocked before upload; export the reviewed local bundle instead."
+              : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
           elements.saveReviewNotice.textContent = failure
             ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
             : historyChanged
@@ -13336,16 +14627,70 @@
           vscode.postMessage({ type: "confirmSave", operationId: review.operationId });
         }
 
+        function sanitizeRecoveryExport(value, seen = new WeakSet()) {
+          if (Array.isArray(value)) {
+            if (seen.has(value)) return undefined;
+            seen.add(value);
+            const result = value.map((entry) => sanitizeRecoveryExport(entry, seen));
+            seen.delete(value);
+            return result;
+          }
+          if (!value || typeof value !== "object") return value;
+          if (seen.has(value)) return undefined;
+          seen.add(value);
+          if (typeof value.boardSource === "string"
+              && typeof value.configSource === "string"
+              && typeof value.historySource === "string") {
+            const bundle = {
+              boardSource: value.boardSource,
+              configSource: value.configSource,
+              historySource: value.historySource,
+            };
+            seen.delete(value);
+            return bundle;
+          }
+          const sensitiveKeys = new Set([
+            "accessToken",
+            "account",
+            "accountId",
+            "authorizationUrl",
+            "brokerUrl",
+            "clientSecret",
+            "email",
+            "etag",
+            "eTag",
+            "fileId",
+            "driveId",
+            "headRevisionId",
+            "itemId",
+            "itemIds",
+            "modifiedTime",
+            "provider",
+            "refreshToken",
+            "revision",
+            "sessionId",
+            "uploadUrl",
+          ]);
+          const sanitized = {};
+          for (const [key, entry] of Object.entries(value)) {
+            if (sensitiveKeys.has(key)) continue;
+            const next = sanitizeRecoveryExport(entry, seen);
+            if (next !== undefined) sanitized[key] = next;
+          }
+          seen.delete(value);
+          return sanitized;
+        }
+
         function exportRecovery() {
           if (!state.saveReview) return;
-          const content = {
+          const content = sanitizeRecoveryExport({
             review: state.saveReview,
             failure: state.recoveryFailure,
             pendingLocal: {
               boardSource: model.serializeBoard(state.board),
               configSource: model.serializeConfig(state.configSource, state.config),
             },
-          };
+          });
           const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }));
           const link = document.createElement("a");
           link.href = url;

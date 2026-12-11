@@ -4,6 +4,9 @@
 
 The canonical application URL is `https://ledgerboard.app/`.
 `https://www.ledgerboard.app/` is redirect-only, not a second application origin.
+`https://api.ledgerboard.app` is the reviewed Google Drive OAuth-broker service origin;
+it is not a second application origin and no application storage or service worker state
+belongs to it.
 `clouddev.blog` remains the blog origin; `ricky-g.com` remains the maintainer site.
 Neither is a product runtime or a fallback for folder access.
 
@@ -105,14 +108,16 @@ confirm the DS record matches the provider's active signing keys after any provi
 
 `scripts/product-origin-policy.json` is the machine-readable DNS and runtime policy for this
 design. It fixes the apex, redirect-only `www` alias, GitHub Pages host, A and AAAA sets, CAA
-authorization, and the rule that `clouddev.blog` and `ricky-g.com` remain outside the product
-runtime role.
+authorization, the exact `https://api.ledgerboard.app` broker origin approved for Google Drive
+authentication, and the rule that `clouddev.blog` and `ricky-g.com` remain outside the product
+runtime role. Other LedgerBoard subdomains are not approved implicitly.
 
 Run `npm run check:origin` before changing origin-related source. The check scans tracked and
-untracked repository content, rejects a drifted policy, rejects noncanonical product runtime URLs,
-and rejects committed environment files or recognizable registrar, DNS, GitHub, and generic
-provider credential material without echoing a matched value. `npm run privacy:scan` remains a
-separate public-repository privacy gate.
+untracked repository content, rejects a drifted policy, rejects product runtime URLs outside the
+canonical application origin and explicitly approved service origins, and rejects committed
+environment files or recognizable registrar, DNS, GitHub, and generic provider credential material
+without echoing a matched value. `npm run privacy:scan` remains a separate public-repository privacy
+gate.
 
 ## HTTPS and certificate expectations
 

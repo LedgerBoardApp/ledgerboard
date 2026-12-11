@@ -116,7 +116,7 @@ test('the policy rejects malformed or incomplete DNS sets and canonical objects'
   }
 });
 
-test('runtime checks allow only the canonical HTTPS origin', () => {
+test('runtime checks allow the canonical and explicitly approved HTTPS origins', () => {
   const userinfoOrigin = ['https://user', 'ledgerboard.app'].join('@');
   const spoofedUserinfoOrigin = ['https://ledgerboard.app', 'evil.example'].join('@');
   assert.deepEqual(
@@ -135,6 +135,17 @@ test('runtime checks allow only the canonical HTTPS origin', () => {
     checkRuntimeOrigin('src/webview/app.js', 'const origin = "//%";'),
     [],
   );
+  assert.deepEqual(
+    checkRuntimeOrigin(
+      'src/webview/google-drive-storage.js',
+      'const origin = "https://api.ledgerboard.app/google-drive";',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    checkRuntimeOrigin('src/webview/app.js', 'const host = "api.ledgerboard.app";'),
+    [],
+  );
 
   for (const [content, expected] of [
     ['const origin = "http://ledgerboard.app";', /must use https:\/\/ledgerboard\.app/],
@@ -144,6 +155,9 @@ test('runtime checks allow only the canonical HTTPS origin', () => {
     ['const origin = "https://ledgerboard.app.evil.example";', /must use https:\/\/ledgerboard\.app/],
     [`const origin = "${userinfoOrigin}";`, /must use https:\/\/ledgerboard\.app/],
     [`const origin = "${spoofedUserinfoOrigin}";`, /must use https:\/\/ledgerboard\.app/],
+    ['const origin = "http://api.ledgerboard.app";', /must use https:\/\/api\.ledgerboard\.app/],
+    ['const origin = "https://api.ledgerboard.app:8443";', /must use https:\/\/api\.ledgerboard\.app/],
+    ['const origin = "https://oauth.ledgerboard.app";', /must use https:\/\/ledgerboard\.app/],
     ['const origin = "https://clouddev.blog";', /outside the product runtime role/],
     ['const host = "clouddev.blog";', /outside the product runtime role/],
     ['const origin = "https://ricky-g.com";', /outside the product runtime role/],

@@ -52,6 +52,10 @@ function validatePagesHtml(html) {
       || /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/.test(html)) {
     findings.push('Pages artifact contains the opt-in OneDrive connector.');
   }
+  if (/data-ledgerboard-module=["']google-drive-storage["']/.test(html)
+      || /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/.test(html)) {
+    findings.push('Pages artifact contains the opt-in Google Drive connector.');
+  }
   if (/\bcoming soon\b/i.test(html)) {
     findings.push('Pages artifact is still the placeholder shell.');
   }
@@ -98,6 +102,14 @@ function buildPagesHtml(sourceRef) {
     .replace(
       /\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/,
       '',
+    )
+    .replace(
+      /\s*<script nonce="[^"]+" data-ledgerboard-module="google-drive-storage">[\s\S]*?<\/script>/,
+      '',
+    )
+    .replace(
+      /value="https:\/\/api\.ledgerboard\.app\/google-drive"/,
+      'value=""',
     )
     .replace(
       /connect-src [^;"]*;/,
