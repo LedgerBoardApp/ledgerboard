@@ -187,12 +187,21 @@
   async function load(directory = directoryHandle) {
     const loaded = await readBundle(directory);
     directoryHandle = directory;
-    window.LedgerBoardModel.validateBundleSources(
+    const validation = window.LedgerBoardModel.validateBundleSources(
       loaded.bundle.boardSource,
       loaded.bundle.configSource,
       loaded.bundle.historySource,
     );
-    dispatch({ type: "load", bundle: loaded.bundle });
+    dispatch({
+      type: "load",
+      bundle: {
+        ...loaded.bundle,
+        bundleVersion: validation.bundleVersion,
+        declaredBundleVersion: validation.declaredBundleVersion,
+        requiresMigration: validation.requiresMigration,
+        warnings: validation.warnings,
+      },
+    });
   }
 
   async function selectBoard() {
@@ -447,6 +456,19 @@
     }
     if (request.saveConfig && bundle.configSource !== request.base.configSource) {
       throw new Error(`${FILES.config} changed outside LedgerBoard. Reload before saving.`);
+    }
+    if (request.saveConfig) {
+      const contract = model.validateBundleSources(
+        bundle.boardSource,
+        bundle.configSource,
+        bundle.historySource,
+      );
+      if (contract.requiresMigration) {
+        throw new Error(
+          `${FILES.config} requires a previewed bundle format migration. `
+          + "Repair it with LedgerBoard before saving configuration changes.",
+        );
+      }
     }
 
     const nextBoardSource = request.saveBoard ? request.nextBoardSource : bundle.boardSource;

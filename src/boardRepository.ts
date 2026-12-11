@@ -4,6 +4,7 @@ import {
   boardModel,
   type BoardDiagnostic,
   type BoardDocument,
+  type BundleMigration,
   type BoardRepairStep,
   type HistoryEvent,
   type KanbanConfig,
@@ -35,6 +36,10 @@ export interface BundleValidation {
   config: KanbanConfig;
   historyEvents: HistoryEvent[];
   cardCount: number;
+  bundleVersion: number;
+  declaredBundleVersion: number | null;
+  requiresMigration: boolean;
+  migrations: BundleMigration[];
   diagnostics: BoardDiagnostic[];
   warnings: BoardDiagnostic[];
 }
@@ -217,15 +222,21 @@ export class BoardRepository {
       throw new Error('LedgerBoard cannot apply a repair plan that still has unresolved issues.');
     }
 
-    const validation = this.validate(preview.repaired);
+    this.validate(preview.repaired);
     const changes = changedBundleFiles(current, preview.repaired);
     if (changes.size === 0) {
       throw new Error('LedgerBoard repair plan does not change any board files.');
     }
 
     await this.writeRepairBackup(current);
+    let validation: BundleValidation;
     try {
       await this.applyChanges(changes);
+      const applied = await this.readFromDisk();
+      if (!bundlesMatch(applied, preview.repaired)) {
+        throw new Error('The persisted board bundle differs from the reviewed repair preview.');
+      }
+      validation = this.validate(applied);
     } catch (error) {
       try {
         await this.restoreLatestRepairBackup();
@@ -285,6 +296,15 @@ export class BoardRepository {
     }
     if (request.saveConfig && current.configSource !== request.base.configSource) {
       throw new Error(`${CONFIG_FILE} changed outside LedgerBoard. Reload before saving.`);
+    }
+    if (request.saveConfig) {
+      const contract = this.validate(current);
+      if (contract.requiresMigration) {
+        throw new Error(
+          `${CONFIG_FILE} requires a previewed bundle format migration. `
+          + 'Review and apply Repair Board Bundle before saving configuration changes.',
+        );
+      }
     }
 
     const nextBoardSource = request.saveBoard ? request.nextBoardSource : current.boardSource;

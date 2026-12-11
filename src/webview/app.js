@@ -39,6 +39,7 @@
     draggedCardId: null,
     storageMode: "direct",
     needsExport: false,
+    requiresMigration: false,
     exportPending: false,
     directoryCanChoose: true,
     suppressCardClick: false,
@@ -373,6 +374,9 @@
     const {
       rootName, boardSource, configSource, historySource,
       storageMode = "direct", needsExport = false,
+      bundleVersion = model.BUNDLE_FORMAT_VERSION,
+      requiresMigration = false,
+      warnings = [],
     } = payload;
     const config = model.parseConfig(configSource);
     const board = model.parseBoard(boardSource);
@@ -387,6 +391,7 @@
     state.historyEvents = history.events;
     state.storageMode = storageMode;
     state.needsExport = needsExport;
+    state.requiresMigration = requiresMigration;
     state.exportPending = false;
     state.dirtyBoard = false;
     state.dirtyConfig = false;
@@ -425,7 +430,7 @@
     elements.welcomeConnectButton.textContent = "Choose board folder";
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
-    elements.repairButton.hidden = true;
+    elements.repairButton.hidden = standalone || !requiresMigration;
     elements.browserNote.textContent = standalone
       ? "Changes save directly to the selected Markdown files. LedgerBoard makes no network requests."
       : "Files stay in your workspace and remain readable without this extension.";
@@ -456,14 +461,39 @@
     applyConfig();
     renderAll();
     updateDirtyState();
-    updateSaveState("saved", "Up to date", `Loaded ${formatTime(new Date())}`);
-    setStatus(
-      storageMode === "imported"
-        ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-        : `Reading board, configuration, and history from ${rootName}.`,
-      "online",
+    const compatibilityWarnings = warnings.filter((warning) => [
+      "bundle-migration-available",
+      "unknown-config-field",
+      "unknown-history-field",
+      "unsupported-detail",
+    ].includes(warning.code));
+    updateSaveState(
+      "saved",
+      compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
+      `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
     );
-    showToast("Markdown files loaded.", "success");
+    const hasUnknownFields = compatibilityWarnings.some((warning) => [
+      "unknown-config-field",
+      "unknown-history-field",
+      "unsupported-detail",
+    ].includes(warning.code));
+    const compatibilityDetail = [
+      requiresMigration ? "A previewed migration is available; no files changed." : "",
+      hasUnknownFields ? "Unknown extension fields are preserved." : "",
+    ].filter(Boolean).join(" ");
+    const compatibilityMessage = compatibilityWarnings.length > 0
+      ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
+      : "";
+    setStatus(
+      compatibilityMessage || (storageMode === "imported"
+        ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+        : `Reading bundle format v${bundleVersion} from ${rootName}.`),
+      compatibilityWarnings.length > 0 ? "warning" : "online",
+    );
+    showToast(
+      compatibilityMessage || "Markdown files loaded.",
+      compatibilityWarnings.length > 0 ? "warning" : "success",
+    );
   }
 
   function createBoldText(value) {
@@ -567,6 +597,7 @@
     elements.exportBundleButton.hidden = true;
     state.storageMode = "direct";
     state.needsExport = false;
+    state.requiresMigration = false;
     state.exportPending = false;
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
@@ -612,9 +643,11 @@
     elements.welcomeCopy.textContent = message || "The Markdown bundle is invalid.";
     elements.welcomeConnectButton.textContent = "Choose another board";
     elements.welcomeNormalizeButton.hidden = !canNormalize;
-    elements.welcomeRepairButton.hidden = false;
-    elements.repairButton.hidden = false;
-    elements.browserNote.textContent = "Review a safe repair plan before changing files, or fix the reported Markdown issue manually.";
+    elements.welcomeRepairButton.hidden = standalone;
+    elements.repairButton.hidden = standalone;
+    elements.browserNote.textContent = standalone
+      ? "Correct the reported Markdown issue or open the bundle in the VS Code extension for a backed-up repair plan."
+      : "Review a safe repair plan before changing files, or fix the reported Markdown issue manually.";
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = true;
     setView("board");
@@ -3134,10 +3167,23 @@
     }
 
     clearAutosaveTimer();
-    state.saveInFlight = true;
-    state.saveQueued = false;
     const saveBoard = state.dirtyBoard;
     const saveConfig = state.dirtyConfig;
+    if (saveConfig && state.requiresMigration) {
+      const message = standalone
+        ? "This legacy bundle requires a previewed format migration before configuration changes can be saved. Open it in the VS Code extension to review the backed-up repair. No Markdown file changed."
+        : "This legacy bundle requires a previewed format migration before configuration changes can be saved. No Markdown file changed.";
+      updateSaveState(
+        "error",
+        "Migration required",
+        standalone ? "Open in VS Code to review the repair" : "Review the bundle repair first",
+      );
+      elements.repairButton.hidden = standalone;
+      showError(new Error(message));
+      return;
+    }
+    state.saveInFlight = true;
+    state.saveQueued = false;
     const boardRevision = state.boardRevision;
     const configRevision = state.configRevision;
     updateDirtyState();
@@ -3247,7 +3293,7 @@
     state.saveInFlight = false;
     updateDirtyState();
     updateSaveState("error", "Save blocked", message || "Could not save");
-    elements.repairButton.hidden = false;
+    elements.repairButton.hidden = standalone;
     showError(new Error(message || "Could not save"));
   }
 

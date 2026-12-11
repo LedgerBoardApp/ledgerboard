@@ -31,6 +31,65 @@ The selected folder can be any workspace folder, but it must contain these exact
 
 Do not rename the three board data files. The extension opens those fixed names.
 
+## Bundle format versioning
+
+Current bundle format: **v1**.
+
+`KANBAN-CONFIG.md` owns the bundle capability marker. Its top-level `version` applies to all three
+files, not only to the configuration block. New and migrated bundles must write:
+
+```json
+"version": 1
+```
+
+The current compatibility window is deliberately small:
+
+- Readers accept an explicit `version: 1` and an unversioned legacy bundle with the same v1 shape.
+  The unversioned case is treated as an older declaration, not as a version to guess.
+- New writers emit v1. A writer must preserve the existing version unless it is applying a reviewed
+  migration through the process below.
+- Bundle versions newer than v1 are rejected before any file is changed. The reader names the
+  unsupported version and the only supported version. It never attempts a silent in-place downgrade.
+- Unknown fields within v1 are extension data. Readers preserve them and report warnings because
+  they do not interpret them. Unknown card grammar, history event types, or version values are
+  blocking validation errors because their semantics are not safe to infer.
+
+The v1 shape is inventoried by this standard:
+
+| Surface | Stable identity or event shape | Compatibility rule |
+| --- | --- | --- |
+| `BOARD.md` | `AO-NNN` card IDs, checked state by column, stable column marker IDs, and optional Description and Assignee detail lines | Card IDs and ticket references are never renumbered. Unsupported detail fields remain source-preserved with a warning. |
+| `KANBAN-CONFIG.md` | `workspace`, `appearance`, `columns`, label directory `entities`, and people directory `people` | Label, person, and column IDs remain stable. Legacy `customers` is accepted only as an input alias for `entities`. |
+| `KANBAN-HISTORY.md` | `baseline`, `created`, `moved`, `updated`, and `deleted` event objects keyed by card ID | History remains append-only. Unknown event fields stay in the original source; unsupported event types and malformed known fields fail validation. |
+
+### Migration and downgrade policy
+
+A migration is allowed to advance only to the documented target version. Every migration must be
+monotonic, deterministic, and independently reviewable:
+
+1. Plan the complete change without writing. The current v1 migration preview covers the missing
+   `version` declaration, the legacy `customers` to `entities` rename, and omitted canonical
+   people or column defaults that become explicit with that migration.
+2. Preserve `BOARD.md`, every existing history row, and all ticket, label, person, and column IDs.
+   A migration must never renumber cards, infer history timestamps, or reinterpret references.
+3. Preview the exact destination, write a restorable backup, apply the files, and validate the full
+   three-file result before reporting success.
+4. If any source changes after the preview, or if validation fails, do not apply the stale plan.
+5. Restore `.ledgerboard-repair-backup.json` with **Restore Latest Board Repair Backup** when the
+   editor applies a repair. Agents and other clients must create an equivalent complete
+   three-file snapshot before writing.
+
+LedgerBoard does not provide a downgrade operation. Do not remove a newer version number or strip
+unknown fields to make data look old enough for a client. Use a compatible client, or make a reviewed
+export from the original data model while retaining a backup.
+
+### Contract release gate
+
+Every bundle contract change updates the parser, serializer, compatibility fixtures and round-trip
+tests, `BOARD-STANDARDS.md`, the validation command, and the generated agent prompt in one release.
+`test/tooling/board-contract.test.js` checks the committed policy version against each of those
+surfaces so a version-only code change cannot pass on its own.
+
 ## Non-negotiable rules
 
 1. `BOARD.md` is authoritative for current cards and status.
@@ -363,6 +422,9 @@ People rules:
 
 Older configuration using `customers` can be read and migrated by the current parser. New board
 bundles must use the stable serialized field `entities`; LedgerBoard presents those entries as labels.
+The top-level `version` is required for new files and is the capability marker for the complete
+bundle. A legacy file without it remains readable and produces a migration warning; apply that
+change only from a previewed repair plan with a complete backup.
 
 The analytics JSON export uses `labels` as its canonical distribution key and retains an `entities`
 alias for integrations that consume the existing export shape.
@@ -448,6 +510,8 @@ History rules:
 - A direct Markdown mutation must append the corresponding semantic event at the same time.
 - The visual application automatically appends events when it saves changes.
 - Never invent past timestamps from email dates, file dates, Git history, or narrative text.
+- Unknown same-version event fields are preserved in the append-only source and reported as warnings.
+  Do not silently rewrite old rows to remove them.
 
 ## Analytics calculation rules
 
@@ -483,17 +547,21 @@ It does not send cards, assignments, history, or aggregates to a remote service.
 When an agent creates or updates a bundle, it must follow this sequence:
 
 1. Read all three existing files when they exist.
-2. Parse all current cards and history events.
-3. Determine the highest card ID across the board and history.
-4. Dedupe proposed tickets against the complete board.
-5. Normalize vague task text into observable ticket titles.
-6. Choose a valid priority and status using explicit evidence; when uncertain, use `Inbox` and `P3`.
-7. Add missing labels and people to `KANBAN-CONFIG.md` before using them.
-8. Preserve existing cards, descriptions, assignees, IDs, colors, and all prior history events.
-9. Separate adjacent cards with exactly one blank physical line.
-10. Write the three files atomically where possible.
-11. Run the validation command below.
-12. Do not report completion unless validation succeeds.
+2. Inspect the bundle version before parsing or changing data. Stop without writes on an unsupported
+   or newer version. Treat an omitted version only as the documented legacy alias for v1.
+3. Parse all current cards, configuration, and history events. Preserve unknown same-version fields.
+4. If a version or legacy field migration is needed, produce a complete deterministic preview and
+   restore backup before writing it. Never downgrade or disguise a newer bundle as v1.
+5. Determine the highest card ID across the board and history.
+6. Dedupe proposed tickets against the complete board.
+7. Normalize vague task text into observable ticket titles.
+8. Choose a valid priority and status using explicit evidence; when uncertain, use `Inbox` and `P3`.
+9. Add missing labels and people to `KANBAN-CONFIG.md` before using them.
+10. Preserve existing cards, descriptions, assignees, IDs, colors, and all prior history events.
+11. Separate adjacent cards with exactly one blank physical line.
+12. Write the three files atomically where possible.
+13. Validate the migrated destination and the complete bundle before replacing the backup boundary.
+14. Do not report completion unless validation succeeds.
 
 Do not invent work, completion, priorities, label assignments, or transition timestamps.
 
@@ -518,32 +586,36 @@ The target folder must contain these exact files:
 
 PROCESS
 1. Read all three files if they already exist. Preserve existing data and treat history as append-only.
-2. Extract only real, evidence-backed tickets from the supplied source material.
-3. Dedupe against every existing board card before adding anything.
-4. Rewrite vague tasks as concise observable ticket titles.
-5. Use exactly P1, P2, P3, or P4.
-6. Use the configured column names and order from `KANBAN-CONFIG.md`. New board headings include
+2. Inspect `KANBAN-CONFIG.md` first. Use version 1 for a new bundle. Stop without writes if a newer
+   or unsupported bundle version is declared. Preserve unknown fields at version 1.
+3. Treat an omitted version as the documented legacy v1 alias. Only migrate it through a complete
+   preview and restorable three-file backup; never perform or simulate a downgrade.
+4. Extract only real, evidence-backed tickets from the supplied source material.
+5. Dedupe against every existing board card before adding anything.
+6. Rewrite vague tasks as concise observable ticket titles.
+7. Use exactly P1, P2, P3, or P4.
+8. Use the configured column names and order from `KANBAN-CONFIG.md`. New board headings include
    `<!-- ledgerboard-column:<id> -->` markers.
-7. Use exactly this card grammar:
+9. Use exactly this card grammar:
    - [ ] AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>
-8. Description and Assignee are optional details:
+10. Description and Assignee are optional details:
     - **Description:** Concise context.
       Additional context on a continuation line.
     - **Assignee:** <person-id>
    Description continuations use exactly six leading spaces. Assignees must stay on one physical
    Markdown line.
-9. Separate every pair of adjacent cards with exactly one blank physical line.
-10. Use checked boxes only in Done.
-11. Allocate monotonic IDs by scanning both current cards and history. Never reuse an ID.
-12. Ensure every card area resolves to a stable label in KANBAN-CONFIG.md. New configuration uses
+11. Separate every pair of adjacent cards with exactly one blank physical line.
+12. Use checked boxes only in Done.
+13. Allocate monotonic IDs by scanning both current cards and history. Never reuse an ID.
+14. Ensure every card area resolves to a stable label in KANBAN-CONFIG.md. New configuration uses
     the stable serialized field `entities`, not `customers`.
-13. Ensure every Assignee value resolves to a stable person in the `people` configuration array.
-14. For a new/imported board with unknown transition history, append baseline events using the actual
+15. Ensure every Assignee value resolves to a stable person in the `people` configuration array.
+16. For a new/imported board with unknown transition history, append baseline events using the actual
     current timestamp. For updates, append created, moved, updated, or deleted events. Never rewrite
     prior history and never infer historical timestamps. Record previous and new person IDs for
     assignment changes.
-15. Do not add due dates, source fields, estimates, tags, or other card metadata.
-16. Validate the completed bundle with the command in BOARD-STANDARDS.md.
+17. Do not add due dates, source fields, estimates, tags, or other card metadata.
+18. Validate the completed bundle with the command in BOARD-STANDARDS.md.
 
 SOURCE MATERIAL
 <paste or identify the task source here>
@@ -566,7 +638,7 @@ npm run validate:board -- "$BoardFolder"
 Expected result:
 
 ```text
-Kanban bundle valid: <ticket-count> tickets, <label-count> labels, <person-count> people, <event-count> history events
+Kanban bundle valid: bundle format v1, <ticket-count> tickets, <label-count> labels, <person-count> people, <event-count> history events
 ```
 
 ## Common failure modes
@@ -588,5 +660,7 @@ Kanban bundle valid: <ticket-count> tickets, <label-count> labels, <person-count
 - Marking non-Done cards with `[x]` or Done cards with `[ ]`.
 - Rewriting old history rows or inventing transition timestamps.
 - Creating only `BOARD.md`; the viewer also requires config and history files.
+- Declaring a future version with a v1 client, or removing a version and unknown fields to fake a
+  downgrade.
 
 When validation succeeds, run **LedgerBoard: Open Board** and select the generated board folder.

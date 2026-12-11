@@ -159,11 +159,25 @@ const EVENTS = [
 
 const HISTORY_HEADER = '# Kanban History\n\nAppend-only fixture ledger.\n\n## Events\n';
 
-export const SCENARIOS = ['default', 'empty', 'invalid', 'label-id-collision', 'duplicate-labels', 'missing-directory'];
+export const SCENARIOS = [
+  'default',
+  'empty',
+  'invalid',
+  'label-id-collision',
+  'duplicate-labels',
+  'missing-directory',
+  'future-fields',
+  'legacy-version',
+  'future-version',
+];
 
 /** Build the bundle a scenario should serve, validating it through the model. */
 export function createBundle(model, scenario = 'default') {
   const config = structuredClone(CONFIG);
+  if (scenario === 'future-fields') {
+    config.futureBundleField = true;
+    config.workspace.futureWorkspaceField = 'preserve';
+  }
   if (scenario === 'label-id-collision') {
     config.entities.push({ id: 'label-4', name: 'Release planning', color: '#b52f42' });
   }
@@ -176,7 +190,27 @@ export function createBundle(model, scenario = 'default') {
       historySource: HISTORY_HEADER,
     };
   }
-  const configSource = model.serializeConfig('', config);
+  let configSource = model.serializeConfig('', config);
+  if (scenario === 'legacy-version') {
+    delete config.version;
+    config.customers = config.entities;
+    delete config.entities;
+    delete config.columns;
+    configSource = `# Kanban Configuration
+
+\`\`\`json
+${JSON.stringify(config, null, 2)}
+\`\`\`
+`;
+  } else if (scenario === 'future-version') {
+    config.version = 2;
+    configSource = `# Kanban Configuration
+
+\`\`\`json
+${JSON.stringify(config, null, 2)}
+\`\`\`
+`;
+  }
 
   if (scenario === 'invalid') {
     return {
@@ -197,10 +231,16 @@ export function createBundle(model, scenario = 'default') {
   }
 
   const boardSource = scenario === 'empty' ? EMPTY_BOARD_SOURCE : BOARD_SOURCE;
+  const events = structuredClone(EVENTS);
+  if (scenario === 'future-fields') {
+    events[0].futureEventField = 'preserve';
+  }
   const historySource = scenario === 'empty'
     ? HISTORY_HEADER
-    : model.appendHistory(HISTORY_HEADER, structuredClone(EVENTS));
+    : model.appendHistory(HISTORY_HEADER, events);
 
-  model.validateBundleSources(boardSource, configSource, historySource);
+  if (scenario !== 'future-version') {
+    model.validateBundleSources(boardSource, configSource, historySource);
+  }
   return { rootName: 'harness', boardSource, configSource, historySource };
 }

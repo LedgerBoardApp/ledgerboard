@@ -4,7 +4,12 @@ import { expect } from '@playwright/test';
 export async function openBoard(page, { scenario = 'default' } = {}) {
   const query = scenario === 'default' ? '' : `?scenario=${scenario}`;
   await page.goto(`/${query}`);
-  if (scenario === 'invalid' || scenario === 'duplicate-labels' || scenario === 'missing-directory') {
+  if ([
+    'invalid',
+    'duplicate-labels',
+    'missing-directory',
+    'future-version',
+  ].includes(scenario)) {
     await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
     return;
   }

@@ -12,8 +12,11 @@ try {
   const configSource = read('KANBAN-CONFIG.md');
   const historySource = read('KANBAN-HISTORY.md');
   const result = model.validateBundleSources(boardSource, configSource, historySource);
+  const versionDetail = result.declaredBundleVersion === null
+    ? `bundle format v${result.bundleVersion} (legacy unversioned declaration)`
+    : `bundle format v${result.bundleVersion}`;
 
-  console.log(`Kanban bundle valid: ${result.cardCount} ticket${result.cardCount === 1 ? '' : 's'}, ${result.config.entities.length} label${result.config.entities.length === 1 ? '' : 's'}, ${result.config.people.length} people, ${result.historyEvents.length} history events`);
+  console.log(`Kanban bundle valid: ${versionDetail}, ${result.cardCount} ticket${result.cardCount === 1 ? '' : 's'}, ${result.config.entities.length} label${result.config.entities.length === 1 ? '' : 's'}, ${result.config.people.length} people, ${result.historyEvents.length} history events`);
   result.warnings.forEach((warning) => console.warn(`Warning: ${warning.message}`));
 } catch (error) {
   console.error(`Kanban bundle invalid: ${error instanceof Error ? error.message : String(error)}`);

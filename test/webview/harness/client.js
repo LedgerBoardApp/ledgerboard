@@ -23,20 +23,28 @@
     // with a normalization hint when the bundle is unusable. Mirror that here
     // so specs exercise the same webview code paths.
     try {
-      window.LedgerBoardModel.validateBundleSources(
+      const validation = window.LedgerBoardModel.validateBundleSources(
         state.boardSource,
         state.configSource,
         state.historySource,
       );
+      dispatch({
+        type: "load",
+        bundle: {
+          ...state,
+          bundleVersion: validation.bundleVersion,
+          declaredBundleVersion: validation.declaredBundleVersion,
+          requiresMigration: validation.requiresMigration,
+          warnings: validation.warnings,
+        },
+      });
     } catch (error) {
       dispatch({
         type: "loadError",
         message: error.message,
         canNormalize: Boolean(error.canNormalize),
       });
-      return;
     }
-    dispatch({ type: "load", bundle: { ...state } });
   }
 
   function save(request) {

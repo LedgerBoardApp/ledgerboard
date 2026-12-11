@@ -1,0 +1,16 @@
+{
+  "bundleVersion": 1,
+  "supportedBundleVersions": [
+    1
+  ],
+  "legacyUnversionedBundleVersion": 1,
+  "requiredSurfaces": [
+    "src/webview/board-model.js",
+    "scripts/validate-board.js",
+    "scripts/board-contract-policy.json",
+    "test/fixtures/board-fixtures.js",
+    "test/unit/board-contract.test.js",
+    "test/tooling/board-contract.test.js",
+    "BOARD-STANDARDS.md"
+  ]
+}

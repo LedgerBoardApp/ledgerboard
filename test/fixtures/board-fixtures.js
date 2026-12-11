@@ -21,6 +21,115 @@ const CONFIG = `# Config
 \`\`\`
 `;
 
+const CURRENT_COLUMNS = [
+  { id: 'inbox', name: 'Inbox' },
+  { id: 'next', name: 'Next' },
+  { id: 'doing', name: 'Doing' },
+  { id: 'blocked', name: 'Review / Blocked' },
+  { id: 'done', name: 'Done' },
+];
+
+function configMarkdown(config) {
+  return `# Kanban Configuration
+
+\`\`\`json
+${JSON.stringify(config, null, 2)}
+\`\`\`
+`;
+}
+
+const CURRENT_CONFIG = configMarkdown({
+  version: 1,
+  workspace: {
+    name: 'Current board',
+    boardTitle: 'Current board',
+    timezone: 'Etc/UTC',
+  },
+  appearance: {
+    accent: '#e24a35',
+    density: 'comfortable',
+  },
+  columns: CURRENT_COLUMNS,
+  entities: [
+    { id: 'internal', name: 'Internal', color: '#167d74' },
+  ],
+  people: [
+    { id: 'alex-smith', name: 'Alex Smith', color: '#7257b5' },
+  ],
+});
+
+const LEGACY_CONFIG = configMarkdown({
+  workspace: {
+    name: 'Legacy board',
+  },
+  appearance: {
+    accent: '#e24a35',
+    density: 'comfortable',
+  },
+  customers: [
+    { id: 'internal', name: 'Internal', color: '#167d74' },
+  ],
+  people: [
+    { id: 'alex-smith', name: 'Alex Smith', color: '#7257b5' },
+  ],
+});
+
+const FUTURE_FIELDS_CONFIG = configMarkdown({
+  version: 1,
+  workspace: {
+    name: 'Extension-capable board',
+    boardTitle: 'Extension-capable board',
+    timezone: 'Etc/UTC',
+    futureWorkspaceField: { mode: 'preserve' },
+  },
+  appearance: {
+    accent: '#e24a35',
+    density: 'comfortable',
+  },
+  columns: CURRENT_COLUMNS,
+  entities: [
+    {
+      id: 'internal',
+      name: 'Internal',
+      color: '#167d74',
+      futureLabelField: 'preserve',
+    },
+  ],
+  people: [],
+  futureBundleField: true,
+});
+
+const FUTURE_VERSION_CONFIG = configMarkdown({
+  version: 2,
+  workspace: {
+    name: 'Future board',
+  },
+  appearance: {
+    accent: '#e24a35',
+    density: 'comfortable',
+  },
+  columns: CURRENT_COLUMNS,
+  entities: [
+    { id: 'internal', name: 'Internal', color: '#167d74' },
+  ],
+  people: [],
+});
+
+const AMBIGUOUS_MIGRATION_CONFIG = configMarkdown({
+  version: 1,
+  workspace: {
+    name: 'Ambiguous board',
+  },
+  entities: [
+    { id: 'internal', name: 'Internal', color: '#167d74' },
+  ],
+  customers: [
+    { id: 'legacy-internal', name: 'Legacy Internal', color: '#7257b5' },
+  ],
+  people: [],
+  columns: CURRENT_COLUMNS,
+});
+
 const HISTORY = '# History\n\n## Events\n';
 
 const EMPTY_BOARD = `# Test Board\n\n${COLUMN_HEADINGS
@@ -90,11 +199,17 @@ function card({ id, title, priority = 'P2', area = 'internal', done = false, det
 }
 
 module.exports = {
+  AMBIGUOUS_MIGRATION_CONFIG,
   CONFIG,
   COLUMN_HEADINGS,
+  CURRENT_COLUMNS,
+  CURRENT_CONFIG,
   EMPTY_BOARD,
   EMPTY_MARKER,
+  FUTURE_FIELDS_CONFIG,
+  FUTURE_VERSION_CONFIG,
   HISTORY,
+  LEGACY_CONFIG,
   boardWith,
   boardWithTwoCards,
   buildBoard,
