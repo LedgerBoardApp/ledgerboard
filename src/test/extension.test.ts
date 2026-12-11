@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
-import { BoardRepository, OwnWriteTracker, type SaveRequest } from '../boardRepository';
+import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
@@ -700,6 +700,7 @@ suite('Extension Test Suite', function () {
 					edit.insert(document.uri, document.positionAt(document.getText().length), '\n');
 				}
 				assert.equal(await vscode.workspace.applyEdit(edit), true);
+				const editorBundle = await repository.read();
 				await assert.rejects(repository.stageSave({
 					base,
 					nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Pending · P1 · area:meta'),
@@ -711,8 +712,22 @@ suite('Extension Test Suite', function () {
 					assert.equal(failure.code, 'stale-conflict');
 					assert.match(failure.message, /KANBAN-CONFIG\.md/);
 					assert.match(failure.message, /KANBAN-HISTORY\.md/);
+					const conflict = failure as typeof failure & {
+						current: BoardBundle;
+						expected: BoardBundle;
+						currentLabel: string;
+						expectedLabel: string;
+					};
+					assert.deepEqual(conflict.current, base, 'The stored bundle must be preserved as evidence.');
+					assert.deepEqual(conflict.expected, editorBundle, 'Unsaved editor text must survive recovery.');
+					assert.equal(conflict.currentLabel, 'Stored files');
+					assert.equal(conflict.expectedLabel, 'Open editor buffers');
 					return true;
 				});
+				await assert.rejects(
+					repository.assertDocumentDiskSynchronized(),
+					(error: unknown) => storageContract.serializeError(error).documentDiskDivergence === true,
+				);
 				assert.deepEqual(await repository.readFromDisk(), base);
 			});
 		});
@@ -779,7 +794,7 @@ suite('Extension Test Suite', function () {
 			);
 		});
 
-		test('retains reviewed intent after an uncertain partial workspace write', async () => {
+		test('retains reviewed intent and retries a proven partial workspace write', async () => {
 			await withWorkspace('reviewed-partial-write', async (root) => {
 				const repository = new BoardRepository(root);
 				await repository.initialize();
@@ -801,10 +816,12 @@ suite('Extension Test Suite', function () {
 				};
 				await assert.rejects(repository.saveReviewed(stage.operationId), (error) => {
 					const failure = storageContract.serializeError(error);
-					assert.equal(failure.code, 'write-ambiguous');
-					assert.equal(failure.canRetry, false);
+					assert.equal(failure.code, 'partial-write');
+					assert.equal(failure.canRetry, true);
 					assert.ok(failure.recovery && 'operationId' in failure.recovery);
 					assert.equal(failure.recovery.operationId, stage.operationId);
+					assert.equal(failure.recovery.ambiguous, false);
+					assert.equal(failure.recovery.canRetry, true);
 					assert.deepEqual(failure.recovery.persistedFiles, [BOARD_FILE]);
 					assert.deepEqual(failure.recovery.base, base);
 					assert.deepEqual(failure.recovery.next, stage.next);
@@ -814,8 +831,17 @@ suite('Extension Test Suite', function () {
 				const partial = await repository.readFromDisk();
 				assert.equal(partial.boardSource, stage.next.boardSource);
 				assert.equal(partial.historySource, base.historySource);
-				await assert.rejects(repository.saveReviewed(stage.operationId, true), /cannot be retried safely/);
-				assert.deepEqual(await repository.readFromDisk(), partial);
+				repository['applyChanges'] = applyChanges;
+				const recovered = await repository.saveReviewed(stage.operationId, true);
+				assert.deepEqual(await repository.readFromDisk(), {
+					boardSource: recovered.boardSource,
+					configSource: recovered.configSource,
+					historySource: recovered.historySource,
+				});
+				assert.equal(
+					boardModel.parseHistory(recovered.historySource).events.length,
+					boardModel.parseHistory(base.historySource).events.length + stage.events.length,
+				);
 			});
 		});
 	});

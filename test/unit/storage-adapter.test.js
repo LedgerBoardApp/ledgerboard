@@ -244,7 +244,12 @@ test('rejects a partial retry if an unchanged source has changed', async () => {
   }), (error) => {
     assert.equal(error.code, 'stale-conflict');
     assert.deepEqual(error.changedFiles, ['KANBAN-CONFIG.md']);
-    assert.deepEqual(error.recovery, recovery);
+    assert.deepEqual(error.recovery, {
+      ...recovery,
+      observed: stored,
+      observationUnavailable: false,
+      canRetry: false,
+    });
     assert.deepEqual(error.current, stored);
     return true;
   });
@@ -521,6 +526,9 @@ test('rejects a changed or malformed recovery before writing', async () => {
     ...options, recovery: { ...recovery, ambiguous: true },
   }), (error) => error.code === 'retry-ineligible');
   await assert.rejects(commitReviewedBundle({
+    ...options, recovery: { ...recovery, canRetry: false },
+  }), (error) => error.code === 'retry-ineligible');
+  await assert.rejects(commitReviewedBundle({
     ...options,
     recovery: { ...recovery, persistedFiles: ['BOARD.md'], failedFile: 'KANBAN-HISTORY.md' },
   }), (error) => error.code === 'retry-ineligible');
@@ -741,6 +749,25 @@ test('the shared commit refuses an invalid destination before any write', async 
   });
 });
 
+test('normalizes a non-Error validation failure before storage serialization', async () => {
+  const options = reviewedOptions();
+  await assert.rejects(
+    commitReviewedBundle({
+      ...options,
+      validate: () => {
+        const failure = { message: 'provider validation detail' };
+        throw failure;
+      },
+    }),
+    (error) => {
+      assert.equal(error.code, 'validation-failure');
+      assert.equal(error.message, 'The intended bundle could not be validated.');
+      assert.doesNotMatch(JSON.stringify(storage.serializeError(error)), /provider validation detail/);
+      return true;
+    },
+  );
+});
+
 test('normalizes unsupported operations and invalid contract data', () => {
   const unsupported = new storage.UnsupportedStorageOperationError(
     'test-adapter',
@@ -768,6 +795,50 @@ test('normalizes unsupported operations and invalid contract data', () => {
   assert.throws(
     () => storage.assertBundle({ ...baseBundle(), boardSource: null }, 'Test bundle'),
     /BOARD\.md as a string/,
+  );
+});
+
+test('serializes optional partial evidence and explicit document labels safely', () => {
+  const base = {
+    ...baseBundle(),
+    revision: {
+      files: {
+        'BOARD.md': 'board-1',
+        'KANBAN-CONFIG.md': 'config-1',
+        'KANBAN-HISTORY.md': 'history-1',
+      },
+    },
+  };
+  const plan = model.planBundleSave(saveRequest(base));
+  const partial = new storage.PartialSaveError({
+    adapterId: 'test-adapter',
+    base,
+    next: plan.bundle,
+    persistedFiles: ['KANBAN-HISTORY.md'],
+    failedFile: 'BOARD.md',
+    eventTimestamp: AT,
+    observed: null,
+  });
+  assert.equal(partial.recovery.observed, null);
+  assert.equal(partial.recovery.expected.revision, undefined);
+  assert.equal(partial.recovery.expected.historySource, plan.bundle.historySource);
+
+  const conflict = new storage.SaveConflictError(
+    base,
+    plan.bundle,
+    base,
+    plan.bundle,
+    null,
+    { currentLabel: 'Stored files', expectedLabel: 'Reviewed bundle' },
+  );
+  assert.equal(storage.serializeError(conflict).documentDiskDivergence, false);
+  assert.throws(
+    () => storage.assertSaveBase(base, base, {
+      ...partial.recovery,
+      observed: undefined,
+      ambiguous: true,
+    }),
+    (error) => error.code === 'write-ambiguous',
   );
 });
 
@@ -972,6 +1043,34 @@ test('persists a configuration-only save through the same verified write path', 
   assert.deepEqual(stored, plan.bundle);
 });
 
+test('classifies a proven non-commit as retryable persistence recovery', async () => {
+  const base = baseBundle();
+  const plan = model.planBundleSave(saveRequest(base));
+  const stored = { ...base };
+  await assert.rejects(
+    storage.persistBundleChanges({
+      adapterId: 'test-adapter',
+      base,
+      next: plan.bundle,
+      changedFiles: plan.changedFiles,
+      eventTimestamp: AT,
+      read: async () => ({ ...stored }),
+      writeFile: async () => {
+        throw new Error('Write rejected before commit');
+      },
+    }),
+    (error) => {
+      assert.equal(error.code, 'partial-save');
+      assert.equal(error.canRetry, true);
+      assert.equal(error.recovery.canRetry, true);
+      assert.deepEqual(error.recovery.persistedFiles, []);
+      assert.deepEqual(error.recovery.expected, base);
+      assert.deepEqual(error.recovery.observed, base);
+      return true;
+    },
+  );
+});
+
 test('resumes a deterministic partial save without rewriting completed files', async () => {
   const base = baseBundle();
   const plan = model.planBundleSave(saveRequest(base));
@@ -1077,6 +1176,41 @@ test('rejects malformed, mismatched, or obsolete partial-save recovery data', as
   const base = baseBundle();
   const plan = model.planBundleSave(saveRequest(base));
   const current = { ...base, boardSource: plan.bundle.boardSource };
+  const persistenceOptions = {
+    adapterId: 'test-adapter',
+    base,
+    next: plan.bundle,
+    changedFiles: plan.changedFiles,
+    eventTimestamp: AT,
+    read: async () => current,
+    writeFile: async () => undefined,
+  };
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...persistenceOptions,
+      adapterId: 'other-adapter',
+      recovery: recoveryFor(base, plan.bundle),
+    }),
+    /partial-save recovery state no longer matches/,
+  );
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...persistenceOptions,
+      eventTimestamp: '2026-04-04T00:00:00.000Z',
+      recovery: recoveryFor(base, plan.bundle),
+    }),
+    /partial-save recovery state no longer matches/,
+  );
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...persistenceOptions,
+      recovery: recoveryFor(base, {
+        ...plan.bundle,
+        historySource: `${plan.bundle.historySource}\n`,
+      }),
+    }),
+    /partial-save recovery state no longer matches/,
+  );
   assert.throws(
     () => storage.assertSaveBase(
       current,
@@ -1315,6 +1449,83 @@ test('rejects incomplete persistence driver contracts before writing', async () 
       writeFile: async () => undefined,
     }),
     /partial-save recovery state no longer matches/,
+  );
+});
+
+test('uses deterministic fallback filenames for malformed recovery and empty commits', async () => {
+  const base = baseBundle();
+  const plan = model.planBundleSave(saveRequest(base));
+  const noFailedFile = {
+    ...recoveryFor(base, plan.bundle),
+    failedFile: undefined,
+  };
+  const options = {
+    adapterId: 'test-adapter',
+    base,
+    next: plan.bundle,
+    changedFiles: plan.changedFiles,
+    eventTimestamp: AT,
+    read: async () => base,
+    writeFile: async () => undefined,
+  };
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...options,
+      adapterId: 'other-adapter',
+      recovery: noFailedFile,
+    }),
+    /partial-save recovery state no longer matches/,
+  );
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...options,
+      eventTimestamp: '2026-04-04T00:00:00.000Z',
+      recovery: noFailedFile,
+    }),
+    /partial-save recovery state no longer matches/,
+  );
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...options,
+      recovery: {
+        ...noFailedFile,
+        persistedFiles: ['KANBAN-HISTORY.md'],
+      },
+    }),
+    /partial-save recovery state no longer matches/,
+  );
+
+  let firstRead = true;
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...options,
+      recovery: undefined,
+      read: async () => {
+        if (firstRead) {
+          firstRead = false;
+          return base;
+        }
+        throw new Error('Pre-write observation unavailable');
+      },
+    }),
+    /Pre-write observation unavailable/,
+  );
+
+  let finalRead = 0;
+  await assert.rejects(
+    storage.persistBundleChanges({
+      ...options,
+      changedFiles: [],
+      recovery: undefined,
+      next: base,
+      read: async () => {
+        finalRead += 1;
+        if (finalRead === 1) return base;
+        throw new Error('Final no-op observation unavailable');
+      },
+    }),
+    (error) => error.code === 'write-ambiguous'
+      && error.recovery.failedFile === 'BOARD.md',
   );
 });
 

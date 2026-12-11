@@ -4086,7 +4086,14 @@
         }
 
         class SaveConflictError extends BundleStorageError {
-          constructor(current, expected, base, next, recovery = null) {
+          constructor(
+            current,
+            expected,
+            base,
+            next,
+            recovery = null,
+            { currentLabel = "Stored bundle", expectedLabel = "Reviewed bundle" } = {},
+          ) {
             const changedFiles = snapshotChangedFiles(current, expected);
             super(
               `The reviewed bundle changed: ${changedFiles.join(", ")}. Keep local changes, reload, or compare/export before replacing.`,
@@ -4096,6 +4103,10 @@
             this.expected = expected;
             this.changedFiles = changedFiles;
             this.current = current;
+            this.currentLabel = currentLabel;
+            this.expectedLabel = expectedLabel;
+            this.documentDiskDivergence = currentLabel === "Stored files"
+              && expectedLabel === "Open editor buffers";
             this.base = base;
             this.next = next;
           }
@@ -4120,8 +4131,12 @@
           try {
             validate(next);
           } catch (error) {
-            if (error instanceof Error) throw new BundleStorageError(error.message, "validation-failure");
-            throw error;
+            throw new BundleStorageError(
+              error instanceof Error
+                ? error.message
+                : "The intended bundle could not be validated.",
+              "validation-failure",
+            );
           }
           if (capabilities.conditionalWrite && !capabilities.revisions) {
             throw new BundleStorageError("Conditional replacement requires provider revisions.", "unsupported-operation");
@@ -4141,7 +4156,8 @@
           assertBundle(expected, "The reviewed bundle");
           assertRevisions(expected, capabilities);
           if (recovery && (recovery.adapterId !== adapterId || recovery.operationId !== operationId
-            || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || JSON.stringify(recovery.base) !== JSON.stringify(base)
+            || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || recovery.canRetry === false
+            || JSON.stringify(recovery.base) !== JSON.stringify(base)
             || JSON.stringify(recovery.next) !== JSON.stringify(next)
             || JSON.stringify(recovery.events) !== JSON.stringify(events))) {
             throw new BundleStorageError("This save cannot be retried safely. Compare or export the recovery data.", "retry-ineligible");
@@ -4186,7 +4202,7 @@
               const record = {
                 adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events,
                 persistedFiles: [...persistedFiles], failedFile: fileName, expected: expectedSnapshot,
-                ambiguous: true, observationUnavailable: true,
+                observed: null, ambiguous: true, observationUnavailable: true, canRetry: false,
               };
               if (error instanceof SaveConflictError) {
                 record.observationUnavailable = false;
@@ -4201,20 +4217,20 @@
             if (snapshotChangedFiles(current, expectedSnapshot).length) {
               const partial = persistedFiles.length ? {
                 adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
-                failedFile: fileName, expected: expectedSnapshot, ambiguous: false,
+                failedFile: fileName, expected: expectedSnapshot, observed: current,
+                ambiguous: false, observationUnavailable: false, canRetry: false,
               } : recovery;
               throw new SaveConflictError(current, expectedSnapshot, base, next, partial);
             }
             const record = {
               adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
-              failedFile: fileName, expected: current, ambiguous: false,
+              failedFile: fileName, expected: current, observed: current,
+              ambiguous: false, observationUnavailable: false, canRetry: false,
             };
             let committedRevision;
             try {
               committedRevision = await writeFile(fileName, bundleSource(next, fileName), current.revision);
             } catch (error) {
-              const notCommitted = Boolean(error && typeof error === "object" && error.notCommitted === true);
-              record.ambiguous = !notCommitted;
               const persisted = persistedFiles.length ? persistedFiles.join(", ") : "none";
               const remaining = files.slice(persistedFiles.length).join(", ");
               let observed = null;
@@ -4227,14 +4243,24 @@
                   record.observationUnavailable = true;
                 }
               }
+              record.observed = observed;
+              const unchangedAfterFailure = observed !== null
+                && snapshotChangedFiles(observed, current).length === 0;
+              record.canRetry = unchangedAfterFailure
+                && (!(error instanceof ProviderEventError) || error.notCommitted);
+              record.ambiguous = !record.canRetry;
               throw new IncompleteWriteError(
                 error instanceof ProviderEventError
                   ? `${error.message} Persisted files: ${persisted}. Remaining files: ${remaining}. Compare or export before continuing.`
-                  : notCommitted
+                  : record.canRetry
                   ? `The save stopped at ${fileName}. Persisted files: ${persisted}. Remaining files: ${remaining}. Retry is available after checking the complete bundle.`
                   : `The result of writing ${fileName} is unknown. Persisted files: ${persisted}. Remaining files: ${remaining}. Reload, compare, or export before continuing.`,
-                error instanceof ProviderEventError ? error.code : notCommitted ? "partial-write" : "write-ambiguous",
-                record, notCommitted, observed,
+                error instanceof ProviderEventError && !record.canRetry
+                  ? error.code
+                  : record.canRetry
+                    ? "partial-write"
+                    : "write-ambiguous",
+                record, record.canRetry, observed,
               );
             }
             let after;
@@ -4247,6 +4273,8 @@
             } catch (error) {
               record.ambiguous = true;
               record.observationUnavailable = true;
+              record.observed = null;
+              record.canRetry = false;
               if (error instanceof SaveConflictError) {
                 record.observationUnavailable = false;
                 error.recovery = record;
@@ -4272,6 +4300,8 @@
             }
             if (snapshotChangedFiles(after, expectedAfter).length) {
               record.ambiguous = true;
+              record.observed = after;
+              record.canRetry = false;
               throw new SaveConflictError(after, expectedAfter, base, next, record);
             }
             persistedFiles.push(fileName);
@@ -4664,6 +4694,10 @@
               ...(error instanceof SaveConflictError ? {
                 changedFiles: error.changedFiles,
                 current: error.current,
+                expected: error.expected,
+                currentLabel: error.currentLabel,
+                expectedLabel: error.expectedLabel,
+                documentDiskDivergence: error.documentDiskDivergence,
                 base: error.base,
                 next: error.next,
               } : error instanceof IncompleteWriteError ? { current: error.current }
@@ -7687,8 +7721,12 @@
               at: eventTimestamp,
             });
           } catch (error) {
-            if (error instanceof Error) throw new storage.BundleStorageError(error.message, "validation-failure");
-            throw error;
+            throw new storage.BundleStorageError(
+              error instanceof Error
+                ? error.message
+                : "The intended bundle could not be validated.",
+              "validation-failure",
+            );
           }
           stagedSave = {
             operationId: `browser-${++nextOperation}`,
@@ -7713,7 +7751,11 @@
           if (stage.current.historySource !== stage.base.historySource) {
             throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
           }
-          if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+          if (retry && (
+            !stagedRecovery
+            || stagedRecovery.ambiguous
+            || !stagedRecovery.canRetry
+          )) {
             throw new Error("This save cannot be retried safely. Compare or export before reloading.");
           }
           if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
@@ -8288,6 +8330,17 @@
         }
 
         function reloadRepository() {
+          if (state.recoveryFailure?.documentDiskDivergence) {
+            updateSaveState(
+              "error",
+              "Resolve editor changes",
+              "Save or close the dirty editor buffers, then review the latest bundle",
+            );
+            if (state.saveReview) {
+              showSaveReview(state.saveReview, state.recoveryFailure);
+            }
+            return;
+          }
           if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
             return;
           }
@@ -8321,9 +8374,6 @@
           state.needsExport = needsExport;
           state.storage = payload.storage || null;
           state.storageRecovery = payload.recovery || null;
-          state.saveReview = null;
-          state.recoveryFailure = null;
-          state.retryPending = null;
           state.baseRevision = payload.revision || null;
           state.requiresMigration = requiresMigration;
           state.exportPending = false;
@@ -8335,6 +8385,47 @@
             state.storageRecovery
             && state.storageRecovery.base.configSource !== state.storageRecovery.next.configSource,
           );
+          if (state.storageRecovery?.operationId) {
+            const names = window.LedgerBoardStorage.BUNDLE_FILES;
+            const source = window.LedgerBoardStorage.bundleSource;
+            state.saveReview = {
+              operationId: state.storageRecovery.operationId,
+              base: state.storageRecovery.base,
+              current: state.storageRecovery.reviewed,
+              next: state.storageRecovery.next,
+              events: state.storageRecovery.events,
+              changedFiles: names.filter((name) =>
+                source(state.storageRecovery.reviewed, name)
+                !== source(state.storageRecovery.next, name)),
+              eventTimestamp: state.storageRecovery.eventTimestamp,
+            };
+            state.recoveryFailure = {
+              code: state.storageRecovery.ambiguous ? "write-ambiguous" : "partial-write",
+              message: state.storageRecovery.ambiguous
+                ? "The unfinished save outcome is still unknown."
+                : "The unfinished save has a verified partial state.",
+              canRetry: state.storageRecovery.canRetry === true,
+              recovery: state.storageRecovery,
+              current: state.storageRecovery.observed ?? null,
+              expected: state.storageRecovery.expected,
+              currentLabel: state.storageRecovery.observed
+                ? "Observed stored bundle"
+                : "Current state unavailable; showing reviewed bundle",
+              expectedLabel: "Expected partial bundle",
+            };
+            state.retryPending = state.storageRecovery.canRetry ? {
+              saveBoard: state.dirtyBoard,
+              saveConfig: state.dirtyConfig,
+              boardRevision: 0,
+              configRevision: 0,
+              manual: true,
+              duplicateSources: undefined,
+            } : null;
+          } else {
+            state.saveReview = null;
+            state.recoveryFailure = null;
+            state.retryPending = null;
+          }
           state.boardRevision = 0;
           state.configRevision = 0;
           state.saveInFlight = false;
@@ -8458,6 +8549,9 @@
               : compatibilityMessage || "Markdown files loaded.",
             state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
           );
+          if (state.saveReview && state.recoveryFailure) {
+            showSaveReview(state.saveReview, state.recoveryFailure);
+          }
         }
 
         function createBoldText(value) {
@@ -11331,8 +11425,11 @@
           updateDirtyState();
           updateSaveState(
             "error",
-            ["partial-save", "partial-write", "write-ambiguous"].includes(failure?.code)
-              ? "Save incomplete" : "Save blocked",
+            failure?.code === "write-ambiguous"
+              ? "Save outcome unknown"
+              : ["partial-save", "partial-write"].includes(failure?.code)
+                ? "Save incomplete"
+                : "Save blocked",
             message || "Could not save",
           );
           elements.repairButton.hidden = standalone;
@@ -11345,8 +11442,12 @@
           const names = window.LedgerBoardStorage.BUNDLE_FILES;
           const source = window.LedgerBoardStorage.bundleSource;
           const current = failure?.current || review.current;
-          const currentLabel = failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current";
-          const changed = names.filter((name) => source(review.base, name) !== source(current, name)
+          const currentLabel = failure?.currentLabel
+            || (failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current");
+          const expected = failure?.expected || review.current;
+          const expectedLabel = failure?.expectedLabel || "Reviewed";
+          const changed = names.filter((name) => source(review.base, name) !== source(expected, name)
+            || source(current, name) !== source(expected, name)
             || review.base.revision?.files?.[name] !== current.revision?.files?.[name]);
           if (review.base.revision?.aggregate !== current.revision?.aggregate) {
             const completeFileRevisions = names.every((name) =>
@@ -11354,19 +11455,27 @@
               && typeof current.revision?.files?.[name] === "string");
             if (!completeFileRevisions || changed.length === 0) changed.splice(0, changed.length, ...names);
           }
-          const historyChanged = source(review.base, names[2]) !== source(current, names[2]);
+          const historyChanged = source(review.base, names[2]) !== source(expected, names[2])
+            || source(current, names[2]) !== source(expected, names[2]);
           elements.saveReviewDetails.textContent = `Files to replace: ${review.changedFiles.join(", ") || "none"}. `
             + `Changes since the original base: ${changed.join(", ") || "none"}. `
             + "Provider revisions: " + (current.revision ? JSON.stringify(current.revision) : "unavailable") + ".";
-          elements.saveReviewComparison.textContent = names.map((name) =>
-            `${name}\n--- Original ---\n${source(review.base, name)}\n--- ${currentLabel} ---\n${source(current, name)}\n--- Intended ---\n${source(review.next, name)}`,
-          ).join("\n\n");
+          elements.saveReviewComparison.textContent = names.map((name) => [
+            name,
+            `--- Original ---\n${source(review.base, name)}`,
+            `--- ${currentLabel} ---\n${source(current, name)}`,
+            expected !== current
+              ? `--- ${expectedLabel} ---\n${source(expected, name)}`
+              : null,
+            `--- Intended ---\n${source(review.next, name)}`,
+          ].filter(Boolean).join("\n")).join("\n\n");
           elements.saveReviewNotice.textContent = failure
             ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
             : historyChanged
               ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
               : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
           elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged;
+          elements.reviewReloadButton.disabled = failure?.documentDiskDivergence === true;
           elements.retryReviewedButton.hidden = !failure?.canRetry || !failure?.recovery || Boolean(failure.recovery.ambiguous);
           elements.reviewLatestButton.hidden = failure?.code !== "stale-conflict" || Boolean(failure.recovery);
           if (!elements.saveReviewDialog.open) elements.saveReviewDialog.showModal();

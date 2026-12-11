@@ -9,14 +9,21 @@ import { openCardDialog } from './helpers.mjs';
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
 
-async function installStandaloneFolder(page, initial, name = 'offline-board', failOnce = []) {
-  await page.addInitScript(({ initial, failOnce }) => {
+async function installStandaloneFolder(
+  page,
+  initial,
+  name = 'offline-board',
+  failOnce = [],
+  failAfterWrite = [],
+) {
+  await page.addInitScript(({ initial, failOnce, failAfterWrite }) => {
     const sources = {
       'BOARD.md': initial.bundle.boardSource,
       'KANBAN-CONFIG.md': initial.bundle.configSource,
       'KANBAN-HISTORY.md': initial.bundle.historySource,
     };
     const failures = new Set(failOnce);
+    const ambiguousFailures = new Set(failAfterWrite);
     const handles = Object.fromEntries(Object.keys(sources).map((name) => [
       name,
       {
@@ -24,6 +31,9 @@ async function installStandaloneFolder(page, initial, name = 'offline-board', fa
         createWritable: async () => ({
           write: async (content) => {
             if (failures.delete(name)) {
+              if (ambiguousFailures.has(name)) {
+                sources[name] = String(content);
+              }
               throw new Error(`Injected provider failure for ${name}`);
             }
             sources[name] = String(content);
@@ -43,7 +53,7 @@ async function installStandaloneFolder(page, initial, name = 'offline-board', fa
     };
     window.__standaloneDirectory = directory;
     window.showDirectoryPicker = async () => directory;
-  }, { initial: { bundle: initial, name }, failOnce });
+  }, { initial: { bundle: initial, name }, failOnce, failAfterWrite });
 }
 
 async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
@@ -159,7 +169,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
 
 test('preserves an ambiguous partial folder save and forbids an unsafe retry', async ({ page }) => {
   const bundle = createBundle(model);
-  await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md']);
+  await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md'], ['KANBAN-HISTORY.md']);
   await page.goto('/?standalone=1');
   await page.locator('#welcomeConnectButton').click();
 
@@ -169,14 +179,14 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
 
-  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save outcome unknown');
   await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
   await expect(page.locator('#saveStateDetail')).toContainText(
     'Remaining files: KANBAN-HISTORY.md',
   );
   const partial = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(partial['BOARD.md']).toContain('Resume the unfinished bundle save');
-  expect(partial['KANBAN-HISTORY.md']).not.toContain('Resume the unfinished bundle save');
+  expect(partial['KANBAN-HISTORY.md']).toContain('Resume the unfinished bundle save');
 
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
@@ -253,7 +263,8 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Visible after reconnect');
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
   await expect(page.locator('#saveStateDetail')).toContainText('unfinished storage operation');
-  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#retryReviewedButton').click();
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
   const reconnected = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(reconnected['KANBAN-HISTORY.md']).toContain('Visible after reconnect');

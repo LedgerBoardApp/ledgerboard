@@ -532,8 +532,12 @@
         at: eventTimestamp,
       });
     } catch (error) {
-      if (error instanceof Error) throw new storage.BundleStorageError(error.message, "validation-failure");
-      throw error;
+      throw new storage.BundleStorageError(
+        error instanceof Error
+          ? error.message
+          : "The intended bundle could not be validated.",
+        "validation-failure",
+      );
     }
     stagedSave = {
       operationId: `browser-${++nextOperation}`,
@@ -558,7 +562,11 @@
     if (stage.current.historySource !== stage.base.historySource) {
       throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
     }
-    if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+    if (retry && (
+      !stagedRecovery
+      || stagedRecovery.ambiguous
+      || !stagedRecovery.canRetry
+    )) {
       throw new Error("This save cannot be retried safely. Compare or export before reloading.");
     }
     if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");

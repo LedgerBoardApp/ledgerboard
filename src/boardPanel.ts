@@ -120,11 +120,12 @@ export class BoardPanel implements vscode.Disposable {
           }
           break;
         case 'reload':
+          await this.repository.assertDocumentDiskSynchronized();
           if (message.discardRecovery) {
             BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           }
-          await this.load();
           this.repository.discardStagedSave();
+          await this.load();
           break;
         case 'stageSave':
           if (!message.request) {throw new Error('The webview sent an empty save request.');}
@@ -160,11 +161,17 @@ export class BoardPanel implements vscode.Disposable {
       }
     } catch (error) {
       const messageText = errorMessage(error);
-      const messageType = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '')
+      const isSaveMessage = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '');
+      const serialized = isSaveMessage || message.type === 'reload'
+        ? storageContract.serializeError(error)
+        : null;
+      const blockedReload = message.type === 'reload'
+        && serialized?.documentDiskDivergence === true;
+      const messageType = isSaveMessage || blockedReload
         ? 'saveError'
         : 'loadError';
       const saveFailure = messageType === 'saveError'
-        ? storageContract.serializeError(error)
+        ? serialized
         : null;
       if (saveFailure?.recovery) {
         BoardPanel.saveRecoveries.set(
@@ -193,6 +200,9 @@ export class BoardPanel implements vscode.Disposable {
 
   private async postBundle(repository: BoardRepository, bundle: BoardBundle): Promise<void> {
     const recovery = BoardPanel.saveRecoveries.get(repository.root.toString());
+    if (recovery && 'operationId' in recovery) {
+      repository.restoreReviewedSave(recovery);
+    }
     if (recovery && recovery.canRetry) {
       storageContract.assertSaveBase(bundle, recovery.base, recovery);
     }

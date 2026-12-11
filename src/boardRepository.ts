@@ -244,6 +244,21 @@ export class BoardRepository implements StorageAdapterContract {
     };
   }
 
+  public async assertDocumentDiskSynchronized(): Promise<void> {
+    const document = await this.read();
+    const disk = await this.readFromDisk();
+    if (!bundlesMatch(document, disk)) {
+      throw new storageContract.SaveConflictError(
+        disk,
+        document,
+        document,
+        document,
+        null,
+        { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
+      );
+    }
+  }
+
   public validate(bundle: BoardBundle): BundleValidation {
     return boardModel.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
   }
@@ -391,15 +406,24 @@ export class BoardRepository implements StorageAdapterContract {
         at: eventTimestamp,
       });
     } catch (error) {
-      if (error instanceof Error) {
-        throw new storageContract.BundleStorageError(error.message, 'validation-failure');
-      }
-      throw error;
+      throw new storageContract.BundleStorageError(
+        error instanceof Error
+          ? error.message
+          : 'The intended bundle could not be validated.',
+        'validation-failure',
+      );
     }
     const current = await this.read();
     const disk = await this.readFromDisk();
     if (!bundlesMatch(current, disk)) {
-      throw new storageContract.SaveConflictError(disk, current, request.base, plan.bundle);
+      throw new storageContract.SaveConflictError(
+        disk,
+        current,
+        request.base,
+        plan.bundle,
+        null,
+        { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
+      );
     }
     const stage = {
       operationId: randomUUID(),
@@ -429,7 +453,11 @@ export class BoardRepository implements StorageAdapterContract {
     if (stage.current.historySource !== stage.base.historySource) {
       throw new Error('KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.');
     }
-    if (retry && (!this.stagedRecovery || this.stagedRecovery.ambiguous)) {
+    if (retry && (
+      !this.stagedRecovery
+      || this.stagedRecovery.ambiguous
+      || !this.stagedRecovery.canRetry
+    )) {
       throw new Error('This save cannot be retried safely. Compare or export before reloading.');
     }
     if (!retry && this.stagedRecovery) {
@@ -452,7 +480,14 @@ export class BoardRepository implements StorageAdapterContract {
           const document = await this.read();
           const disk = await this.readFromDisk();
           if (!bundlesMatch(document, disk)) {
-            throw new storageContract.SaveConflictError(disk, document, stage.base, stage.next);
+            throw new storageContract.SaveConflictError(
+              disk,
+              document,
+              stage.base,
+              stage.next,
+              null,
+              { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
+            );
           }
           return document;
         },
@@ -475,6 +510,19 @@ export class BoardRepository implements StorageAdapterContract {
   public discardStagedSave(): void {
     this.stagedSave = undefined;
     this.stagedRecovery = undefined;
+  }
+
+  public restoreReviewedSave(recovery: ReviewedSaveRecovery): void {
+    this.stagedSave = {
+      operationId: recovery.operationId,
+      base: recovery.base,
+      current: recovery.reviewed,
+      next: recovery.next,
+      events: recovery.events,
+      changedFiles: [...changedBundleFiles(recovery.reviewed, recovery.next).keys()],
+      eventTimestamp: recovery.eventTimestamp,
+    };
+    this.stagedRecovery = recovery;
   }
 
   public watch(onChange: (fileName: string) => void): vscode.Disposable {

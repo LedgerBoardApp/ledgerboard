@@ -135,6 +135,8 @@ interface StorageContractRuntime {
     expected: BundleSnapshot,
     base: BundleSnapshot,
     next: BoardBundle,
+    recovery?: ReviewedSaveRecovery | null,
+    labels?: { currentLabel?: string; expectedLabel?: string },
   ) => Error;
   UnsupportedStorageOperationError: new (
     adapterId: string,
@@ -175,6 +177,15 @@ interface StorageContractRuntime {
     code: string;
     canRetry: boolean;
     recovery: BundleSaveRecovery | ReviewedSaveRecovery | null;
+    changedFiles?: StorageBundleFile[];
+    current?: BundleSnapshot;
+    expected?: BundleSnapshot;
+    currentLabel?: string;
+    expectedLabel?: string;
+    documentDiskDivergence?: boolean;
+    base?: BundleSnapshot;
+    next?: BoardBundle;
+    fileName?: StorageBundleFile;
   };
   createDescriptor(
     adapterId: string,

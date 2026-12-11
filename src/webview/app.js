@@ -387,6 +387,17 @@
   }
 
   function reloadRepository() {
+    if (state.recoveryFailure?.documentDiskDivergence) {
+      updateSaveState(
+        "error",
+        "Resolve editor changes",
+        "Save or close the dirty editor buffers, then review the latest bundle",
+      );
+      if (state.saveReview) {
+        showSaveReview(state.saveReview, state.recoveryFailure);
+      }
+      return;
+    }
     if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
       return;
     }
@@ -420,9 +431,6 @@
     state.needsExport = needsExport;
     state.storage = payload.storage || null;
     state.storageRecovery = payload.recovery || null;
-    state.saveReview = null;
-    state.recoveryFailure = null;
-    state.retryPending = null;
     state.baseRevision = payload.revision || null;
     state.requiresMigration = requiresMigration;
     state.exportPending = false;
@@ -434,6 +442,47 @@
       state.storageRecovery
       && state.storageRecovery.base.configSource !== state.storageRecovery.next.configSource,
     );
+    if (state.storageRecovery?.operationId) {
+      const names = window.LedgerBoardStorage.BUNDLE_FILES;
+      const source = window.LedgerBoardStorage.bundleSource;
+      state.saveReview = {
+        operationId: state.storageRecovery.operationId,
+        base: state.storageRecovery.base,
+        current: state.storageRecovery.reviewed,
+        next: state.storageRecovery.next,
+        events: state.storageRecovery.events,
+        changedFiles: names.filter((name) =>
+          source(state.storageRecovery.reviewed, name)
+          !== source(state.storageRecovery.next, name)),
+        eventTimestamp: state.storageRecovery.eventTimestamp,
+      };
+      state.recoveryFailure = {
+        code: state.storageRecovery.ambiguous ? "write-ambiguous" : "partial-write",
+        message: state.storageRecovery.ambiguous
+          ? "The unfinished save outcome is still unknown."
+          : "The unfinished save has a verified partial state.",
+        canRetry: state.storageRecovery.canRetry === true,
+        recovery: state.storageRecovery,
+        current: state.storageRecovery.observed ?? null,
+        expected: state.storageRecovery.expected,
+        currentLabel: state.storageRecovery.observed
+          ? "Observed stored bundle"
+          : "Current state unavailable; showing reviewed bundle",
+        expectedLabel: "Expected partial bundle",
+      };
+      state.retryPending = state.storageRecovery.canRetry ? {
+        saveBoard: state.dirtyBoard,
+        saveConfig: state.dirtyConfig,
+        boardRevision: 0,
+        configRevision: 0,
+        manual: true,
+        duplicateSources: undefined,
+      } : null;
+    } else {
+      state.saveReview = null;
+      state.recoveryFailure = null;
+      state.retryPending = null;
+    }
     state.boardRevision = 0;
     state.configRevision = 0;
     state.saveInFlight = false;
@@ -557,6 +606,9 @@
         : compatibilityMessage || "Markdown files loaded.",
       state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
     );
+    if (state.saveReview && state.recoveryFailure) {
+      showSaveReview(state.saveReview, state.recoveryFailure);
+    }
   }
 
   function createBoldText(value) {
@@ -3430,8 +3482,11 @@
     updateDirtyState();
     updateSaveState(
       "error",
-      ["partial-save", "partial-write", "write-ambiguous"].includes(failure?.code)
-        ? "Save incomplete" : "Save blocked",
+      failure?.code === "write-ambiguous"
+        ? "Save outcome unknown"
+        : ["partial-save", "partial-write"].includes(failure?.code)
+          ? "Save incomplete"
+          : "Save blocked",
       message || "Could not save",
     );
     elements.repairButton.hidden = standalone;
@@ -3444,8 +3499,12 @@
     const names = window.LedgerBoardStorage.BUNDLE_FILES;
     const source = window.LedgerBoardStorage.bundleSource;
     const current = failure?.current || review.current;
-    const currentLabel = failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current";
-    const changed = names.filter((name) => source(review.base, name) !== source(current, name)
+    const currentLabel = failure?.currentLabel
+      || (failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current");
+    const expected = failure?.expected || review.current;
+    const expectedLabel = failure?.expectedLabel || "Reviewed";
+    const changed = names.filter((name) => source(review.base, name) !== source(expected, name)
+      || source(current, name) !== source(expected, name)
       || review.base.revision?.files?.[name] !== current.revision?.files?.[name]);
     if (review.base.revision?.aggregate !== current.revision?.aggregate) {
       const completeFileRevisions = names.every((name) =>
@@ -3453,19 +3512,27 @@
         && typeof current.revision?.files?.[name] === "string");
       if (!completeFileRevisions || changed.length === 0) changed.splice(0, changed.length, ...names);
     }
-    const historyChanged = source(review.base, names[2]) !== source(current, names[2]);
+    const historyChanged = source(review.base, names[2]) !== source(expected, names[2])
+      || source(current, names[2]) !== source(expected, names[2]);
     elements.saveReviewDetails.textContent = `Files to replace: ${review.changedFiles.join(", ") || "none"}. `
       + `Changes since the original base: ${changed.join(", ") || "none"}. `
       + "Provider revisions: " + (current.revision ? JSON.stringify(current.revision) : "unavailable") + ".";
-    elements.saveReviewComparison.textContent = names.map((name) =>
-      `${name}\n--- Original ---\n${source(review.base, name)}\n--- ${currentLabel} ---\n${source(current, name)}\n--- Intended ---\n${source(review.next, name)}`,
-    ).join("\n\n");
+    elements.saveReviewComparison.textContent = names.map((name) => [
+      name,
+      `--- Original ---\n${source(review.base, name)}`,
+      `--- ${currentLabel} ---\n${source(current, name)}`,
+      expected !== current
+        ? `--- ${expectedLabel} ---\n${source(expected, name)}`
+        : null,
+      `--- Intended ---\n${source(review.next, name)}`,
+    ].filter(Boolean).join("\n")).join("\n\n");
     elements.saveReviewNotice.textContent = failure
       ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
       : historyChanged
         ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
         : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
     elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged;
+    elements.reviewReloadButton.disabled = failure?.documentDiskDivergence === true;
     elements.retryReviewedButton.hidden = !failure?.canRetry || !failure?.recovery || Boolean(failure.recovery.ambiguous);
     elements.reviewLatestButton.hidden = failure?.code !== "stale-conflict" || Boolean(failure.recovery);
     if (!elements.saveReviewDialog.open) elements.saveReviewDialog.showModal();

@@ -98,7 +98,8 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
     assert.match(documentation, new RegExp(`\\b${capability}\\b`));
   }
   assert.match(storageContract, /persistedFiles/);
-  assert.doesNotMatch(storageContract, /persistBundleChanges/);
+  assert.match(storageContract, /persistBundleChanges/);
+  assert.match(storageContract, /commitReviewedBundle/);
   assert.match(storageContract, /failedFile/);
   assert.match(storageContract, /stale-bundle/);
   assert.match(storageContract, /write-ambiguous/);

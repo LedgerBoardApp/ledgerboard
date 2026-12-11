@@ -60,6 +60,65 @@ test.describe('load, save, and recovery states', () => {
     expect(payload.failure.current.historySource.endsWith('\n\n')).toBe(true);
   });
 
+  test('preserves and labels stored files and dirty editor buffers before reload', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Pending while editor is dirty');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const stored = {
+        boardSource: harness.boardSource(),
+        configSource: harness.configSource(),
+        historySource: harness.historySource(),
+      };
+      const editorBuffers = {
+        ...stored,
+        configSource: `${stored.configSource}\n# Unsaved editor change`,
+      };
+      harness.saveError({
+        code: 'stale-conflict',
+        message: 'The reviewed bundle changed: KANBAN-CONFIG.md.',
+        canRetry: false,
+        changedFiles: ['KANBAN-CONFIG.md'],
+        current: stored,
+        expected: editorBuffers,
+        currentLabel: 'Stored files',
+        expectedLabel: 'Open editor buffers',
+        documentDiskDivergence: true,
+      });
+    });
+
+    await expect(page.locator('#saveReviewComparison')).toContainText('Stored files');
+    await expect(page.locator('#saveReviewComparison')).toContainText('Open editor buffers');
+    await expect(page.locator('#saveReviewComparison')).toContainText('# Unsaved editor change');
+    await expect(page.locator('#reviewReloadButton')).toBeDisabled();
+
+    let dialogs = 0;
+    page.on('dialog', async (dialog) => {
+      dialogs += 1;
+      await dialog.dismiss();
+    });
+    await page.locator('#keepLocalButton').click();
+    await page.locator('#reloadButton').click();
+    expect(dialogs).toBe(0);
+    expect(await page.evaluate(() =>
+      window.ledgerboardHarness.posted.filter((message) => message.type === 'reload').length)).toBe(0);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportRecoveryButton').click();
+    const download = await downloadPromise;
+    const payload = JSON.parse(await (await download.createReadStream()).toArray().then(
+      (chunks) => Buffer.concat(chunks).toString(),
+    ));
+    expect(payload.failure.currentLabel).toBe('Stored files');
+    expect(payload.failure.expectedLabel).toBe('Open editor buffers');
+    expect(payload.failure.current.configSource).not.toContain('# Unsaved editor change');
+    expect(payload.failure.expected.configSource).toContain('# Unsaved editor change');
+  });
+
   test('requires a new review and separate confirmation before replacing a changed board', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');

@@ -95,6 +95,11 @@ still match the recorded partial state before any remaining files are written. T
 be exported before an explicit reload discards in-memory work. Unknown provider errors are reduced
 to a stable storage message before they enter the UI. This protocol does not pretend that three
 independent writes are atomic.
+
+Conflict errors preserve both expected and observed snapshots with labels. For the VS Code
+adapter, a comparison that differs between stored files and open editor buffers retains both
+representations and blocks reload or discard until the editor state and disk have been reconciled.
+Recovery export includes those snapshots plus the pending local model state.
 Automatic rollback is unavailable for these adapters because it could overwrite a later edit.
 Revisions for the intended files are not invented: the adapter records the revisions it observes
 after confirmed writes.

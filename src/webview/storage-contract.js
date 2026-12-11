@@ -229,7 +229,14 @@
   }
 
   class SaveConflictError extends BundleStorageError {
-    constructor(current, expected, base, next, recovery = null) {
+    constructor(
+      current,
+      expected,
+      base,
+      next,
+      recovery = null,
+      { currentLabel = "Stored bundle", expectedLabel = "Reviewed bundle" } = {},
+    ) {
       const changedFiles = snapshotChangedFiles(current, expected);
       super(
         `The reviewed bundle changed: ${changedFiles.join(", ")}. Keep local changes, reload, or compare/export before replacing.`,
@@ -239,6 +246,10 @@
       this.expected = expected;
       this.changedFiles = changedFiles;
       this.current = current;
+      this.currentLabel = currentLabel;
+      this.expectedLabel = expectedLabel;
+      this.documentDiskDivergence = currentLabel === "Stored files"
+        && expectedLabel === "Open editor buffers";
       this.base = base;
       this.next = next;
     }
@@ -263,8 +274,12 @@
     try {
       validate(next);
     } catch (error) {
-      if (error instanceof Error) throw new BundleStorageError(error.message, "validation-failure");
-      throw error;
+      throw new BundleStorageError(
+        error instanceof Error
+          ? error.message
+          : "The intended bundle could not be validated.",
+        "validation-failure",
+      );
     }
     if (capabilities.conditionalWrite && !capabilities.revisions) {
       throw new BundleStorageError("Conditional replacement requires provider revisions.", "unsupported-operation");
@@ -284,7 +299,8 @@
     assertBundle(expected, "The reviewed bundle");
     assertRevisions(expected, capabilities);
     if (recovery && (recovery.adapterId !== adapterId || recovery.operationId !== operationId
-      || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || JSON.stringify(recovery.base) !== JSON.stringify(base)
+      || recovery.eventTimestamp !== eventTimestamp || recovery.ambiguous || recovery.canRetry === false
+      || JSON.stringify(recovery.base) !== JSON.stringify(base)
       || JSON.stringify(recovery.next) !== JSON.stringify(next)
       || JSON.stringify(recovery.events) !== JSON.stringify(events))) {
       throw new BundleStorageError("This save cannot be retried safely. Compare or export the recovery data.", "retry-ineligible");
@@ -329,7 +345,7 @@
         const record = {
           adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events,
           persistedFiles: [...persistedFiles], failedFile: fileName, expected: expectedSnapshot,
-          ambiguous: true, observationUnavailable: true,
+          observed: null, ambiguous: true, observationUnavailable: true, canRetry: false,
         };
         if (error instanceof SaveConflictError) {
           record.observationUnavailable = false;
@@ -344,20 +360,20 @@
       if (snapshotChangedFiles(current, expectedSnapshot).length) {
         const partial = persistedFiles.length ? {
           adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
-          failedFile: fileName, expected: expectedSnapshot, ambiguous: false,
+          failedFile: fileName, expected: expectedSnapshot, observed: current,
+          ambiguous: false, observationUnavailable: false, canRetry: false,
         } : recovery;
         throw new SaveConflictError(current, expectedSnapshot, base, next, partial);
       }
       const record = {
         adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events, persistedFiles: [...persistedFiles],
-        failedFile: fileName, expected: current, ambiguous: false,
+        failedFile: fileName, expected: current, observed: current,
+        ambiguous: false, observationUnavailable: false, canRetry: false,
       };
       let committedRevision;
       try {
         committedRevision = await writeFile(fileName, bundleSource(next, fileName), current.revision);
       } catch (error) {
-        const notCommitted = Boolean(error && typeof error === "object" && error.notCommitted === true);
-        record.ambiguous = !notCommitted;
         const persisted = persistedFiles.length ? persistedFiles.join(", ") : "none";
         const remaining = files.slice(persistedFiles.length).join(", ");
         let observed = null;
@@ -370,14 +386,24 @@
             record.observationUnavailable = true;
           }
         }
+        record.observed = observed;
+        const unchangedAfterFailure = observed !== null
+          && snapshotChangedFiles(observed, current).length === 0;
+        record.canRetry = unchangedAfterFailure
+          && (!(error instanceof ProviderEventError) || error.notCommitted);
+        record.ambiguous = !record.canRetry;
         throw new IncompleteWriteError(
           error instanceof ProviderEventError
             ? `${error.message} Persisted files: ${persisted}. Remaining files: ${remaining}. Compare or export before continuing.`
-            : notCommitted
+            : record.canRetry
             ? `The save stopped at ${fileName}. Persisted files: ${persisted}. Remaining files: ${remaining}. Retry is available after checking the complete bundle.`
             : `The result of writing ${fileName} is unknown. Persisted files: ${persisted}. Remaining files: ${remaining}. Reload, compare, or export before continuing.`,
-          error instanceof ProviderEventError ? error.code : notCommitted ? "partial-write" : "write-ambiguous",
-          record, notCommitted, observed,
+          error instanceof ProviderEventError && !record.canRetry
+            ? error.code
+            : record.canRetry
+              ? "partial-write"
+              : "write-ambiguous",
+          record, record.canRetry, observed,
         );
       }
       let after;
@@ -390,6 +416,8 @@
       } catch (error) {
         record.ambiguous = true;
         record.observationUnavailable = true;
+        record.observed = null;
+        record.canRetry = false;
         if (error instanceof SaveConflictError) {
           record.observationUnavailable = false;
           error.recovery = record;
@@ -415,6 +443,8 @@
       }
       if (snapshotChangedFiles(after, expectedAfter).length) {
         record.ambiguous = true;
+        record.observed = after;
+        record.canRetry = false;
         throw new SaveConflictError(after, expectedAfter, base, next, record);
       }
       persistedFiles.push(fileName);
@@ -807,6 +837,10 @@
         ...(error instanceof SaveConflictError ? {
           changedFiles: error.changedFiles,
           current: error.current,
+          expected: error.expected,
+          currentLabel: error.currentLabel,
+          expectedLabel: error.expectedLabel,
+          documentDiskDivergence: error.documentDiskDivergence,
           base: error.base,
           next: error.next,
         } : error instanceof IncompleteWriteError ? { current: error.current }
