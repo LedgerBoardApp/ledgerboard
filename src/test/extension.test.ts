@@ -3,8 +3,9 @@ import * as assert from 'node:assert/strict';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
-import { BoardRepository, OwnWriteTracker } from '../boardRepository';
+import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { boardModel } from '../model';
+import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
 
 const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
@@ -14,6 +15,14 @@ const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: false });
+}
+
+async function saveReviewed(repository: BoardRepository, request: SaveRequest) {
+	const stage = await repository.stageSave(request);
+	assert.equal(stage.current.boardSource, request.base.boardSource);
+	assert.equal(stage.current.configSource, request.base.configSource);
+	assert.equal(stage.current.historySource, request.base.historySource);
+	return repository.saveReviewed(stage.operationId);
 }
 
 /**
@@ -196,7 +205,7 @@ suite('Extension Test Suite', function () {
 
 			assert.equal(repository.validate(legacy).requiresMigration, true);
 			await assert.rejects(
-				repository.save({
+				repository.stageSave({
 					base: legacy,
 					nextBoardSource: legacy.boardSource,
 					nextConfigSource: legacy.configSource,
@@ -268,7 +277,7 @@ suite('Extension Test Suite', function () {
 				return boardModel.serializeConfig(source, config);
 			};
 			const createdConfigSource = withLabel(base.configSource, 'release', 'Release');
-			const created = await repository.save({
+			const created = await saveReviewed(repository, {
 				base,
 				nextBoardSource: base.boardSource,
 				nextConfigSource: createdConfigSource,
@@ -296,11 +305,20 @@ suite('Extension Test Suite', function () {
 					saveBoard: false,
 					saveConfig: true,
 				}),
-				/changed outside LedgerBoard/,
+				/does not support the "unreviewed save"/,
 			);
+			const staged = await repository.stageSave({
+				base: created,
+				nextBoardSource: created.boardSource,
+				nextConfigSource: withLabel(created.configSource, 'incident', 'Incident'),
+				saveBoard: false,
+				saveConfig: true,
+			});
+			assert.equal(staged.current.configSource, externalConfigSource);
+			assert.equal((await repository.readFromDisk()).configSource, externalConfigSource);
 
 			const reloaded = await repository.read();
-			const retried = await repository.save({
+			const retried = await saveReviewed(repository, {
 				base: reloaded,
 				nextBoardSource: reloaded.boardSource,
 				nextConfigSource: withLabel(reloaded.configSource, 'incident', 'Incident'),
@@ -347,7 +365,7 @@ suite('Extension Test Suite', function () {
 				'- [ ] AO-001 — Prepare review · P2 · area:meta\n'
 					+ '    - **Assignee:** alex-smith',
 			);
-			const assigned = await repository.save({
+			const assigned = await saveReviewed(repository, {
 				base,
 				nextBoardSource: assignedBoardSource,
 				nextConfigSource: boardModel.serializeConfig(base.configSource, config),
@@ -358,7 +376,7 @@ suite('Extension Test Suite', function () {
 
 			const board = boardModel.parseBoard(assigned.boardSource);
 			board.columns[0].cards[0].detailValues.assignee = '';
-			const unassigned = await repository.save({
+			const unassigned = await saveReviewed(repository, {
 				base: assigned,
 				nextBoardSource: boardModel.serializeBoard(board),
 				nextConfigSource: assigned.configSource,
@@ -378,7 +396,7 @@ suite('Extension Test Suite', function () {
 			const repository = new BoardRepository(root);
 			await repository.initialize();
 			const base = await repository.read();
-			const created = await repository.save({
+			const created = await saveReviewed(repository, {
 				base,
 				nextBoardSource: base.boardSource.replace(
 					'<!-- empty -->',
@@ -396,7 +414,7 @@ suite('Extension Test Suite', function () {
 				boardModel.parseHistory(created.historySource).events,
 			);
 
-			const saved = await repository.save({
+			const saved = await saveReviewed(repository, {
 				base: created,
 				nextBoardSource: boardModel.serializeBoard(board),
 				nextConfigSource: created.configSource,
@@ -591,6 +609,7 @@ suite('Extension Test Suite', function () {
 				offlineQueueing: false,
 				deletion: false,
 				multiFileTransactions: false,
+				conditionalWrite: false,
 			});
 			const targets = await repository.discover();
 			assert.deepEqual(targets.map((target) => target.name), [repository.name]);
@@ -627,20 +646,21 @@ suite('Extension Test Suite', function () {
 				'<!-- empty -->',
 				'- [ ] AO-001 — Complete-base ticket · P1 · area:meta',
 			);
+			const staged = await repository.stageSave({
+				base,
+				nextBoardSource,
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+			});
 			await vscode.workspace.fs.writeFile(
 				repository.uri(CONFIG_FILE),
 				new TextEncoder().encode(`${base.configSource}\n`),
 			);
 
 			await assert.rejects(
-				repository.save({
-					base,
-					nextBoardSource,
-					nextConfigSource: base.configSource,
-					saveBoard: true,
-					saveConfig: false,
-				}),
-				/KANBAN-CONFIG\.md changed outside LedgerBoard/,
+				repository.saveReviewed(staged.operationId),
+				/changed.*KANBAN-CONFIG\.md|KANBAN-CONFIG\.md.*changed/,
 			);
 			assert.equal((await repository.readFromDisk()).boardSource, base.boardSource);
 		});
@@ -668,6 +688,49 @@ suite('Extension Test Suite', function () {
 			assert.equal(await document.save(), true);
 			assert.match((await repository.readFromDisk()).boardSource, /AO-001 — Unsaved ticket/);
 		});
+
+		test('staging reports all disk and editor differences without writing', async () => {
+			await withWorkspace('multi-file-review-conflict', async (root) => {
+				const repository = new BoardRepository(root);
+				await repository.initialize();
+				const base = await repository.read();
+				const edit = new vscode.WorkspaceEdit();
+				for (const file of [CONFIG_FILE, HISTORY_FILE] as const) {
+					const document = await vscode.workspace.openTextDocument(repository.uri(file));
+					edit.insert(document.uri, document.positionAt(document.getText().length), '\n');
+				}
+				assert.equal(await vscode.workspace.applyEdit(edit), true);
+				const editorBundle = await repository.read();
+				await assert.rejects(repository.stageSave({
+					base,
+					nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Pending · P1 · area:meta'),
+					nextConfigSource: base.configSource,
+					saveBoard: true,
+					saveConfig: false,
+				}), (error: unknown) => {
+					const failure = storageContract.serializeError(error);
+					assert.equal(failure.code, 'stale-conflict');
+					assert.match(failure.message, /KANBAN-CONFIG\.md/);
+					assert.match(failure.message, /KANBAN-HISTORY\.md/);
+					const conflict = failure as typeof failure & {
+						current: BoardBundle;
+						expected: BoardBundle;
+						currentLabel: string;
+						expectedLabel: string;
+					};
+					assert.deepEqual(conflict.current, base, 'The stored bundle must be preserved as evidence.');
+					assert.deepEqual(conflict.expected, editorBundle, 'Unsaved editor text must survive recovery.');
+					assert.equal(conflict.currentLabel, 'Stored files');
+					assert.equal(conflict.expectedLabel, 'Open editor buffers');
+					return true;
+				});
+				await assert.rejects(
+					repository.assertDocumentDiskSynchronized(),
+					(error: unknown) => storageContract.serializeError(error).documentDiskDivergence === true,
+				);
+				assert.deepEqual(await repository.readFromDisk(), base);
+			});
+		});
 	});
 
 	test('saving a board rejects an externally rewritten history ledger', async () => {
@@ -679,6 +742,13 @@ suite('Extension Test Suite', function () {
 				'<!-- empty -->',
 				'- [ ] AO-001 — Recorded ticket · P1 · area:meta',
 			);
+			const staged = await repository.stageSave({
+				base,
+				nextBoardSource,
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+			});
 
 			const historyDocument = await vscode.workspace.openTextDocument(repository.uri(HISTORY_FILE));
 			const edit = new vscode.WorkspaceEdit();
@@ -687,14 +757,8 @@ suite('Extension Test Suite', function () {
 			assert.equal(await historyDocument.save(), true);
 
 			await assert.rejects(
-				repository.save({
-					base,
-					nextBoardSource,
-					nextConfigSource: base.configSource,
-					saveBoard: true,
-					saveConfig: false,
-				}),
-				new RegExp(`${HISTORY_FILE} changed outside LedgerBoard`),
+				repository.saveReviewed(staged.operationId),
+				new RegExp(`changed.*${HISTORY_FILE}|${HISTORY_FILE}.*changed`),
 			);
 		});
 	});
@@ -705,7 +769,7 @@ suite('Extension Test Suite', function () {
 			await repository.initialize();
 			const base = await repository.read();
 
-			await assert.rejects(repository.save({
+			await assert.rejects(repository.stageSave({
 				base,
 				// area:not-a-real-label is not present in KANBAN-CONFIG.md.
 				nextBoardSource: base.boardSource.replace(
@@ -715,7 +779,10 @@ suite('Extension Test Suite', function () {
 				nextConfigSource: base.configSource,
 				saveBoard: true,
 				saveConfig: false,
-			}));
+			}), (error: unknown) => {
+				assert.equal(storageContract.serializeError(error).code, 'validation-failure');
+				return true;
+			});
 
 			const afterFailure = await repository.readFromDisk();
 			assert.equal(afterFailure.boardSource, base.boardSource);
@@ -725,6 +792,57 @@ suite('Extension Test Suite', function () {
 				base.historySource,
 				'A rejected save must not append history events.',
 			);
+		});
+
+		test('retains reviewed intent and retries a proven partial workspace write', async () => {
+			await withWorkspace('reviewed-partial-write', async (root) => {
+				const repository = new BoardRepository(root);
+				await repository.initialize();
+				const base = await repository.read();
+				const stage = await repository.stageSave({
+					base,
+					nextBoardSource: base.boardSource.replace(
+						'<!-- empty -->',
+						'- [ ] AO-001 — Recovery ticket · P1 · area:meta',
+					),
+					nextConfigSource: base.configSource,
+					saveBoard: true,
+					saveConfig: false,
+				});
+				const applyChanges = repository['applyChanges'].bind(repository);
+				repository['applyChanges'] = async (changes) => {
+					if (changes.has(HISTORY_FILE)) { throw new Error('Injected interruption'); }
+					await applyChanges(changes);
+				};
+				await assert.rejects(repository.saveReviewed(stage.operationId), (error) => {
+					const failure = storageContract.serializeError(error);
+					assert.equal(failure.code, 'partial-write');
+					assert.equal(failure.canRetry, true);
+					assert.ok(failure.recovery && 'operationId' in failure.recovery);
+					assert.equal(failure.recovery.operationId, stage.operationId);
+					assert.equal(failure.recovery.ambiguous, false);
+					assert.equal(failure.recovery.canRetry, true);
+					assert.deepEqual(failure.recovery.persistedFiles, [BOARD_FILE]);
+					assert.deepEqual(failure.recovery.base, base);
+					assert.deepEqual(failure.recovery.next, stage.next);
+					assert.deepEqual(failure.recovery.events, stage.events);
+					return true;
+				});
+				const partial = await repository.readFromDisk();
+				assert.equal(partial.boardSource, stage.next.boardSource);
+				assert.equal(partial.historySource, base.historySource);
+				repository['applyChanges'] = applyChanges;
+				const recovered = await repository.saveReviewed(stage.operationId, true);
+				assert.deepEqual(await repository.readFromDisk(), {
+					boardSource: recovered.boardSource,
+					configSource: recovered.configSource,
+					historySource: recovered.historySource,
+				});
+				assert.equal(
+					boardModel.parseHistory(recovered.historySource).events.length,
+					boardModel.parseHistory(base.historySource).events.length + stage.events.length,
+				);
+			});
 		});
 	});
 

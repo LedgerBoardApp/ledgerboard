@@ -56,9 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 97.70, 'Line coverage must retain the storage-adapter baseline.');
-  assert.equal(policy.thresholds.branches, 94.40);
-  assert.equal(policy.thresholds.functions, 98.80);
+  assert.equal(policy.thresholds.lines, 97.80, 'Line coverage must retain the storage-adapter baseline.');
+  assert.equal(policy.thresholds.branches, 95.00);
+  assert.equal(policy.thresholds.functions, 98.85);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);

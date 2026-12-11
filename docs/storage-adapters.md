@@ -13,13 +13,17 @@ The contract uses serializable records:
   optional adapter revision. A revision may contain an aggregate token or one token per filename.
 - `StorageTarget`: an opaque adapter-owned target ID and user-facing name. It is discovery data,
   not board content.
-- `StorageAdapterDescriptor`: a stable adapter ID and six capability flags.
+- `StorageAdapterDescriptor`: a stable adapter ID and capability flags.
 - `BundleSaveRequest`: the complete base snapshot, intended board/configuration sources, change
   selectors, optional duplicate-card provenance, and optional partial-save recovery state.
 - `BundleSaveRecovery`: the exact base, intended next bundle, completed filenames, failed
   filename, original event timestamp, adapter ID, expected and observed snapshots, ambiguity
   classification, and retry eligibility required to recover an incomplete save. Recovery state
   remains in current-host memory and is never stored with the remembered browser handle.
+- `ReviewedSaveRecovery`: operation ID, original base, intended bundle, prepared events and
+  their timestamp, ordered completed filenames, failed filename, expected and observed partial
+  snapshots, ambiguity classification, and retry eligibility. An uncertain acknowledgement is
+  marked ambiguous and cannot be retried automatically.
 
 Adapter data must not contain access tokens, refresh tokens, cookies, provider account identifiers,
 mail addresses, or credential material. The board model accepts only the three Markdown sources
@@ -37,7 +41,10 @@ listed above. Adapter credentials never belong in `BOARD.md`, `KANBAN-CONFIG.md`
 | `open` | Resolve a target, read all three files, validate them together, and return one snapshot. |
 | `read` / `reload` | Read the currently connected target. Reload does not merge pending UI edits. |
 | `validate` | Apply the shared model validator to a complete three-file bundle. |
-| `save` | Plan and validate the complete next bundle, compare the complete base, and commit only after both succeed. |
+| `save` | Commit only when the adapter supports conditional replacement; otherwise reject unreviewed writes. |
+| `stageSave` | Validate and prepare fixed events, then read the complete current bundle for review. |
+| `saveReviewed` | Recheck the reviewed state and commit, or retry a verified partial prefix. |
+| `discardStagedSave` | Discard session-only review and recovery state after an explicit reload. |
 | `disconnect` | Forget the current adapter connection reference without deleting provider content. |
 | `export` | Produce a complete local export when supported; otherwise throw an explicit unsupported-operation error. |
 
@@ -51,6 +58,7 @@ An adapter reports what it can actually provide:
 | `offlineQueueing` | The adapter can durably queue a write while disconnected. |
 | `deletion` | The adapter supports deleting provider content as an explicit operation. |
 | `multiFileTransactions` | One provider operation atomically commits all three files. |
+| `conditionalWrite` | Each replacement can be made conditional on the supplied provider revision. |
 
 Unsupported operations and false capabilities must remain explicit. A host must not emulate
 directory selection, revision comparison, deletion, queueing, or atomic persistence by silently
@@ -58,8 +66,8 @@ reporting success.
 
 ## Save and recovery rules
 
-Every save carries the complete base bundle. If revisions are available, an adapter can compare
-them in addition to the full source comparison. The shared `planBundleSave` operation:
+Every save carries the complete base bundle. Adapters with revisions compare them as well as file
+sources. The shared `planBundleSave` operation:
 
 1. compares every base file, including files the current edit did not change;
 2. parses and serializes the requested model change;
@@ -68,20 +76,48 @@ them in addition to the full source comparison. The shared `planBundleSave` oper
 5. returns the deterministic file order: `BOARD.md`, `KANBAN-CONFIG.md`, then
    `KANBAN-HISTORY.md`.
 
-No file is written until the complete intended bundle validates. Adapters that lack provider
-transactions commit that ordered list one file at a time. The host rereads the complete bundle
-before and after each write. A rejected acknowledgement is safe to continue only when readback
-proves that the intended file committed. A known non-commit becomes a deterministic partial-save
-error; an unobservable or mismatched result becomes an ambiguous, non-retryable error. Recovery
-records include the exact expected and observed snapshots without provider exception text.
+No file is written until the complete intended bundle validates. When conditional writes are
+unavailable, changes remain pending in the current session. A manual save reads the complete bundle
+and opens a comparison showing original, current, and intended content. The user must explicitly
+confirm replacement. History changes cannot be overwritten by this action. The adapter rereads all
+files before each write and aborts if the reviewed state no longer matches.
 
-Retry is allowed only while the stored bundle still matches the verified partial state. The retry
-writes only unfinished files and rejects any revision or source mismatch. Hosts retain retryable
-and ambiguous recovery state across an in-session disconnect and display the restored intended
-bundle as incomplete, never as `Up to date`. An explicit reload can discard that in-memory state
-and inspect the files actually present. Unknown provider errors are reduced to a stable storage
-message before they enter the UI. This protocol does not pretend that three independent writes
-are atomic.
+When independent writes cannot be atomic, the shared commit logic records the verified prefix and
+the failed file. Hosts reread the complete bundle before and after each write. A rejected
+acknowledgement is retryable only when readback proves that the intended file did not commit; a
+proven commit is continued without replaying that file's write. A lost acknowledgement or
+mismatched result is ambiguous and non-retryable. Recovery records include the exact expected and
+observed snapshots without provider exception text or credentials.
+
+Hosts retain retryable and ambiguous recovery state across an in-session disconnect and display the
+restored intended bundle as incomplete, never as `Up to date`. A fresh complete-bundle read must
+still match the recorded partial state before any remaining files are written. The comparison can
+be exported before an explicit reload discards in-memory work. Unknown provider errors are reduced
+to a stable storage message before they enter the UI. This protocol does not pretend that three
+independent writes are atomic.
+
+Conflict errors preserve both expected and observed snapshots with labels. For the VS Code
+adapter, a comparison that differs between stored files and open editor buffers retains both
+representations and blocks reload or discard until the editor state and disk have been reconciled.
+Recovery export includes those snapshots plus the pending local model state.
+Automatic rollback is unavailable for these adapters because it could overwrite a later edit.
+Revisions for the intended files are not invented: the adapter records the revisions it observes
+after confirmed writes.
+
+Provider integrations normalize revision changes, conflict copies, disconnection, and offline
+state into recoverable adapter events. The shared records contain no provider credentials or
+account identifiers. Offline edits stay pending; a pending status does not mean server sync.
+
+| Provider behavior | Unreviewed save | Reviewed replacement | Atomic stale-write protection |
+| --- | --- | --- | --- |
+| Revision-conditional write | Requires a future adapter implementation | Available to an implementing adapter | Per conditional write |
+| Atomic multi-file transaction | Requires a future adapter implementation | Available to an implementing adapter | Complete transaction |
+| Neither capability | Unavailable; changes remain pending | Explicit confirmation after complete-bundle review | Unavailable |
+
+A reread is not an atomic compare-and-write. Even after review, non-cooperating applications can
+change files between a reread and replacement. Absolute stale-write prevention requires a
+provider-supported conditional write or transaction. VS Code and browser folder adapters do not
+offer that guarantee. Imported bundles are in-memory only and require an explicit export.
 
 ## Existing reference adapters
 

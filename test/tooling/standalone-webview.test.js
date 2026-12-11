@@ -64,7 +64,7 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /case "importBoardFiles":/);
   assert.match(standalone, /createBundleArchive/);
   assert.match(standalone, /planBundleSave/);
-  assert.match(standalone, /persistBundleChanges/);
+  assert.match(standalone, /commitReviewedBundle/);
   assert.match(standalone, /serializeError/);
   assert.match(standalone, /storageMode: "imported"/);
 });
@@ -91,12 +91,15 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
     'offlineQueueing',
     'deletion',
     'multiFileTransactions',
+    'conditionalWrite',
   ]) {
     assert.match(storageContract, new RegExp(`["']${capability}["']`));
     assert.match(typeContract, new RegExp(`\\b${capability}\\b`));
     assert.match(documentation, new RegExp(`\\b${capability}\\b`));
   }
   assert.match(storageContract, /persistedFiles/);
+  assert.match(storageContract, /persistBundleChanges/);
+  assert.match(storageContract, /commitReviewedBundle/);
   assert.match(storageContract, /failedFile/);
   assert.match(storageContract, /stale-bundle/);
   assert.match(storageContract, /write-ambiguous/);

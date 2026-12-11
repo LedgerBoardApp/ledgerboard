@@ -41,6 +41,9 @@
     needsExport: false,
     storage: null,
     storageRecovery: null,
+    saveReview: null,
+    recoveryFailure: null,
+    retryPending: null,
     baseRevision: null,
     requiresMigration: false,
     exportPending: false,
@@ -65,6 +68,8 @@
       "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView",
+      "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
+      "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
       "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
@@ -159,6 +164,19 @@
     elements.reloadButton.addEventListener("click", reloadRepository);
     elements.saveButton.addEventListener("click", () => persistChanges({ manual: true }));
     elements.settingsSaveButton.addEventListener("click", () => persistChanges({ manual: true }));
+    elements.keepLocalButton.addEventListener("click", cancelSaveReview);
+    elements.saveReviewDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      cancelSaveReview();
+    });
+    elements.reviewReloadButton.addEventListener("click", () => {
+      cancelSaveReview();
+      reloadRepository();
+    });
+    elements.exportRecoveryButton.addEventListener("click", exportRecovery);
+    elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
+    elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
+    elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
     elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
     elements.searchInput.addEventListener("input", renderBoard);
     elements.areaFilter.addEventListener("change", renderBoard);
@@ -369,6 +387,17 @@
   }
 
   function reloadRepository() {
+    if (state.recoveryFailure?.documentDiskDivergence) {
+      updateSaveState(
+        "error",
+        "Resolve editor changes",
+        "Save or close the dirty editor buffers, then review the latest bundle",
+      );
+      if (state.saveReview) {
+        showSaveReview(state.saveReview, state.recoveryFailure);
+      }
+      return;
+    }
     if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
       return;
     }
@@ -413,6 +442,47 @@
       state.storageRecovery
       && state.storageRecovery.base.configSource !== state.storageRecovery.next.configSource,
     );
+    if (state.storageRecovery?.operationId) {
+      const names = window.LedgerBoardStorage.BUNDLE_FILES;
+      const source = window.LedgerBoardStorage.bundleSource;
+      state.saveReview = {
+        operationId: state.storageRecovery.operationId,
+        base: state.storageRecovery.base,
+        current: state.storageRecovery.reviewed,
+        next: state.storageRecovery.next,
+        events: state.storageRecovery.events,
+        changedFiles: names.filter((name) =>
+          source(state.storageRecovery.reviewed, name)
+          !== source(state.storageRecovery.next, name)),
+        eventTimestamp: state.storageRecovery.eventTimestamp,
+      };
+      state.recoveryFailure = {
+        code: state.storageRecovery.ambiguous ? "write-ambiguous" : "partial-write",
+        message: state.storageRecovery.ambiguous
+          ? "The unfinished save outcome is still unknown."
+          : "The unfinished save has a verified partial state.",
+        canRetry: state.storageRecovery.canRetry === true,
+        recovery: state.storageRecovery,
+        current: state.storageRecovery.observed ?? null,
+        expected: state.storageRecovery.expected,
+        currentLabel: state.storageRecovery.observed
+          ? "Observed stored bundle"
+          : "Current state unavailable; showing reviewed bundle",
+        expectedLabel: "Expected partial bundle",
+      };
+      state.retryPending = state.storageRecovery.canRetry ? {
+        saveBoard: state.dirtyBoard,
+        saveConfig: state.dirtyConfig,
+        boardRevision: 0,
+        configRevision: 0,
+        manual: true,
+        duplicateSources: undefined,
+      } : null;
+    } else {
+      state.saveReview = null;
+      state.recoveryFailure = null;
+      state.retryPending = null;
+    }
     state.boardRevision = 0;
     state.configRevision = 0;
     state.saveInFlight = false;
@@ -536,6 +606,9 @@
         : compatibilityMessage || "Markdown files loaded.",
       state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
     );
+    if (state.saveReview && state.recoveryFailure) {
+      showSaveReview(state.saveReview, state.recoveryFailure);
+    }
   }
 
   function createBoldText(value) {
@@ -554,6 +627,8 @@
       }
     } else if (message.type === "saveResult") {
       completeSave(message.result);
+    } else if (message.type === "saveReview") {
+      showSaveReview(message.review);
     } else if (message.type === "saveError") {
       failSave(message);
     } else if (message.type === "loadError") {
@@ -3163,7 +3238,6 @@
   }
 
   function markDirty(target, { autosave = true } = {}) {
-    state.storageRecovery = null;
     if (target === "board") {
       state.dirtyBoard = true;
       state.boardRevision += 1;
@@ -3213,6 +3287,10 @@
       return;
     }
     clearAutosaveTimer();
+    if (!state.storage?.capabilities?.conditionalWrite) {
+      updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+      return;
+    }
     updateSaveState("pending", "Unsaved changes", "Saving shortly");
     state.autosaveTimer = window.setTimeout(() => {
       state.autosaveTimer = null;
@@ -3236,6 +3314,12 @@
       state.saveQueued = true;
       return;
     }
+    if (!manual && !state.storage?.capabilities?.conditionalWrite) return;
+    if (state.storageRecovery) {
+      updateSaveState("error", "Recovery required", "Compare or export the incomplete save before reloading");
+      if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+      return;
+    }
 
     clearAutosaveTimer();
     const saveBoard = state.dirtyBoard;
@@ -3253,6 +3337,8 @@
       showError(new Error(message));
       return;
     }
+    state.saveReview = null;
+    state.recoveryFailure = null;
     state.saveInFlight = true;
     state.saveQueued = false;
     const boardRevision = state.boardRevision;
@@ -3282,7 +3368,7 @@
         state.duplicateSources = {};
       }
       vscode.postMessage({
-        type: "save",
+        type: "stageSave",
         request: {
           base: state.storageRecovery?.base || {
             boardSource: state.boardSource,
@@ -3318,6 +3404,9 @@
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
     state.storageRecovery = null;
+    state.saveReview = null;
+    state.recoveryFailure = null;
+    state.retryPending = null;
     state.baseRevision = result.revision || null;
     if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
     if (pending.saveConfig && state.configRevision === pending.configRevision) {
@@ -3366,24 +3455,150 @@
   function failSave(failure) {
     const message = typeof failure === "string" ? failure : failure?.message;
     const pending = state.pendingSave;
-    if (pending?.duplicateSources) {
+    const previousFailure = state.recoveryFailure;
+    const previousRecovery = previousFailure?.recovery || null;
+    if (failure?.recovery && pending) state.retryPending = pending;
+    if (pending?.duplicateSources && !failure?.recovery) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
     state.pendingSave = null;
     state.saveInFlight = false;
-    state.storageRecovery = failure?.recovery || null;
+    state.storageRecovery = failure?.recovery || previousRecovery
+      || (["stale-conflict", "missing-bundle-file", "revision-mismatch", "reconnect-required", "offline-pending"]
+        .includes(failure?.code) ? { conflict: true } : null);
+    state.recoveryFailure = state.storageRecovery
+      ? { ...(typeof failure === "object" ? failure : { message }), recovery: failure?.recovery || previousRecovery, previousFailure }
+      : null;
+    if (!state.saveReview && failure?.base && failure?.current && failure?.next) {
+      state.saveReview = {
+        base: failure.base,
+        current: failure.current,
+        next: failure.next,
+        changedFiles: failure.changedFiles || [],
+        events: [],
+        operationId: null,
+      };
+    }
     updateDirtyState();
     updateSaveState(
       "error",
-      failure?.code === "partial-save"
-        ? "Save incomplete"
-        : failure?.code === "write-ambiguous"
-          ? "Save outcome unknown"
+      failure?.code === "write-ambiguous"
+        ? "Save outcome unknown"
+        : ["partial-save", "partial-write"].includes(failure?.code)
+          ? "Save incomplete"
           : "Save blocked",
       message || "Could not save",
     );
     elements.repairButton.hidden = standalone;
     showError(new Error(message || "Could not save"));
+    if (state.storageRecovery && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+  }
+
+  function showSaveReview(review, failure = null) {
+    state.saveReview = review;
+    const names = window.LedgerBoardStorage.BUNDLE_FILES;
+    const source = window.LedgerBoardStorage.bundleSource;
+    const current = failure?.current || review.current;
+    const currentLabel = failure?.currentLabel
+      || (failure && !failure.current ? "Last reviewed (current state unavailable)" : "Current");
+    const expected = failure?.expected || review.current;
+    const expectedLabel = failure?.expectedLabel || "Reviewed";
+    const changed = names.filter((name) => source(review.base, name) !== source(expected, name)
+      || source(current, name) !== source(expected, name)
+      || review.base.revision?.files?.[name] !== current.revision?.files?.[name]);
+    if (review.base.revision?.aggregate !== current.revision?.aggregate) {
+      const completeFileRevisions = names.every((name) =>
+        typeof review.base.revision?.files?.[name] === "string"
+        && typeof current.revision?.files?.[name] === "string");
+      if (!completeFileRevisions || changed.length === 0) changed.splice(0, changed.length, ...names);
+    }
+    const historyChanged = source(review.base, names[2]) !== source(expected, names[2])
+      || source(current, names[2]) !== source(expected, names[2]);
+    elements.saveReviewDetails.textContent = `Files to replace: ${review.changedFiles.join(", ") || "none"}. `
+      + `Changes since the original base: ${changed.join(", ") || "none"}. `
+      + "Provider revisions: " + (current.revision ? JSON.stringify(current.revision) : "unavailable") + ".";
+    elements.saveReviewComparison.textContent = names.map((name) => [
+      name,
+      `--- Original ---\n${source(review.base, name)}`,
+      `--- ${currentLabel} ---\n${source(current, name)}`,
+      expected !== current
+        ? `--- ${expectedLabel} ---\n${source(expected, name)}`
+        : null,
+      `--- Intended ---\n${source(review.next, name)}`,
+    ].filter(Boolean).join("\n")).join("\n\n");
+    elements.saveReviewNotice.textContent = failure
+      ? `${failure.message} ${failure.current ? "" : "The current bundle could not be read. "}No automatic retry or replacement will be attempted.`
+      : historyChanged
+        ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
+        : "This adapter cannot atomically check and replace files. Another application can change them during the write.";
+    elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged;
+    elements.reviewReloadButton.disabled = failure?.documentDiskDivergence === true;
+    elements.retryReviewedButton.hidden = !failure?.canRetry || !failure?.recovery || Boolean(failure.recovery.ambiguous);
+    elements.reviewLatestButton.hidden = failure?.code !== "stale-conflict" || Boolean(failure.recovery);
+    if (!elements.saveReviewDialog.open) elements.saveReviewDialog.showModal();
+    elements.keepLocalButton.focus();
+  }
+
+  function cancelSaveReview() {
+    if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
+    const pending = state.pendingSave;
+    if (pending?.duplicateSources) {
+      state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
+    }
+    state.pendingSave = null;
+    state.saveInFlight = false;
+    updateDirtyState();
+    if (!state.storageRecovery) updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+    elements.saveButton.focus();
+  }
+
+  function confirmReviewedSave() {
+    const review = state.saveReview;
+    if (!review || elements.replaceReviewedButton.disabled) return;
+    const source = window.LedgerBoardStorage.bundleSource;
+    const changed = window.LedgerBoardStorage.BUNDLE_FILES.some((name) =>
+      source(review.base, name) !== source(review.current, name)
+      || review.base.revision?.files?.[name] !== review.current.revision?.files?.[name])
+      || review.base.revision?.aggregate !== review.current.revision?.aggregate;
+    if (changed && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
+    elements.saveReviewDialog.close();
+    vscode.postMessage({ type: "confirmSave", operationId: review.operationId });
+  }
+
+  function exportRecovery() {
+    if (!state.saveReview) return;
+    const content = {
+      review: state.saveReview,
+      failure: state.recoveryFailure,
+      pendingLocal: {
+        boardSource: model.serializeBoard(state.board),
+        configSource: model.serializeConfig(state.configSource, state.config),
+      },
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "ledgerboard-recovery.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function retryReviewedSave() {
+    if (!state.saveReview || !state.retryPending || !state.recoveryFailure?.canRetry) return;
+    state.pendingSave = state.retryPending;
+    state.saveInFlight = true;
+    updateDirtyState();
+    updateSaveState("saving", "Retrying…", "Checking the complete bundle");
+    elements.saveReviewDialog.close();
+    vscode.postMessage({ type: "retrySave", operationId: state.saveReview.operationId });
+  }
+
+  function reviewLatestBundle() {
+    if (elements.reviewLatestButton.hidden) return;
+    elements.saveReviewDialog.close();
+    state.storageRecovery = null;
+    state.recoveryFailure = null;
+    persistChanges({ manual: true });
   }
 
   function updateSaveState(status, label, detail) {

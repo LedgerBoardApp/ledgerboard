@@ -18,6 +18,9 @@
   let directoryPersistenceAvailable = canRememberDirectories();
   let pendingSaveRecovery = null;
   let viewState = null;
+  let stagedSave = null;
+  let stagedRecovery = null;
+  let nextOperation = 0;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
     return storage.createDescriptor(
@@ -29,6 +32,7 @@
         offlineQueueing: false,
         deletion: false,
         multiFileTransactions: false,
+        conditionalWrite: false,
       },
     );
   }
@@ -153,7 +157,7 @@
       return await directory.getFileHandle(fileName);
     } catch (error) {
       if (error instanceof DOMException && error.name === "NotFoundError") {
-        throw new Error(`${fileName} is missing from the selected folder.`);
+        throw new storage.MissingBundleFileError(fileName);
       }
       throw error;
     }
@@ -223,7 +227,7 @@
     );
     let recovery = null;
     if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
-      if (!pendingSaveRecovery.recovery.ambiguous) {
+      if (pendingSaveRecovery.recovery.canRetry) {
         storage.assertSaveBase(
           loaded.bundle,
           pendingSaveRecovery.recovery.base,
@@ -231,12 +235,19 @@
         );
       }
       recovery = pendingSaveRecovery.recovery;
+      stagedRecovery = recovery;
     } else if (pendingSaveRecovery) {
       pendingSaveRecovery = null;
+      stagedRecovery = null;
+      stagedSave = null;
     }
     const displayedBundle = recovery
       ? { ...loaded.bundle, ...recovery.next }
       : loaded.bundle;
+    if (!recovery) {
+      stagedSave = null;
+      stagedRecovery = null;
+    }
     dispatch({
       type: "load",
       bundle: {
@@ -503,53 +514,115 @@
     }
   }
 
-  async function save(request) {
+  async function stageSave(request) {
     if (!request || !request.base) {
       throw new Error("LedgerBoard received an empty save request.");
     }
+    if (stagedRecovery) throw new Error("Resolve the incomplete save before staging another replacement.");
 
     const current = await readBundle();
     const model = window.LedgerBoardModel;
-    const { bundle, handles } = current;
-    const eventTimestamp = request.recovery?.eventTimestamp || new Date().toISOString();
-    const plan = model.planBundleSave({
-      ...request,
-      current: bundle,
-      at: eventTimestamp,
-    });
-    const descriptor = storageDescriptor();
-
-    if (importedBundle) {
-      importedBundle.boardSource = plan.bundle.boardSource;
-      importedBundle.configSource = plan.bundle.configSource;
-      importedBundle.historySource = plan.bundle.historySource;
-      importedBundle.needsExport = importedBundle.needsExport
-        || plan.changedFiles.length > 0;
-    } else {
-      const fileHandles = {
-        [FILES.board]: handles.boardHandle,
-        [FILES.config]: handles.configHandle,
-        [FILES.history]: handles.historyHandle,
-      };
-      await storage.persistBundleChanges({
-        adapterId: descriptor.adapterId,
-        base: request.base,
-        next: plan.bundle,
-        changedFiles: plan.changedFiles,
-        eventTimestamp,
-        recovery: request.recovery,
-        read: async () => (await readBundle()).bundle,
-        writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
+    const eventTimestamp = new Date().toISOString();
+    let plan;
+    try {
+      plan = model.planBundleSave({
+        ...request,
+        recovery: null,
+        current: request.base,
+        at: eventTimestamp,
       });
-      pendingSaveRecovery = null;
+    } catch (error) {
+      throw new storage.BundleStorageError(
+        error instanceof Error
+          ? error.message
+          : "The intended bundle could not be validated.",
+        "validation-failure",
+      );
     }
-
-    return {
-      ...plan.bundle,
+    stagedSave = {
+      operationId: `browser-${++nextOperation}`,
+      base: request.base,
+      current: current.bundle,
+      next: plan.bundle,
       events: plan.events,
+      changedFiles: storage.BUNDLE_FILES.filter(
+        (name) => storage.bundleSource(current.bundle, name) !== storage.bundleSource(plan.bundle, name),
+      ),
+      eventTimestamp,
+      adapterId: storageDescriptor().adapterId,
+    };
+    return stagedSave;
+  }
+
+  async function saveReviewed(operationId, retry = false) {
+    const stage = stagedSave;
+    if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
+      throw new Error("The reviewed save is no longer available. Review it again.");
+    }
+    if (stage.current.historySource !== stage.base.historySource) {
+      throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
+    }
+    if (retry && (
+      !stagedRecovery
+      || stagedRecovery.ambiguous
+      || !stagedRecovery.canRetry
+    )) {
+      throw new Error("This save cannot be retried safely. Compare or export before reloading.");
+    }
+    if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
+    let lastHandles = null;
+    try {
+      await storage.commitReviewedBundle({
+        adapterId: stage.adapterId,
+        capabilities: storageDescriptor().capabilities,
+        operationId,
+        eventTimestamp: stage.eventTimestamp,
+        base: stage.base,
+        reviewed: stage.current,
+        next: stage.next,
+        events: stage.events,
+        changedFiles: stage.changedFiles,
+        validate: (bundle) => window.LedgerBoardModel.validateBundleSources(
+          bundle.boardSource, bundle.configSource, bundle.historySource,
+        ),
+        recovery: retry ? stagedRecovery : null,
+        read: async () => {
+          const loaded = await readBundle();
+          lastHandles = loaded.handles;
+          return loaded.bundle;
+        },
+        writeFile: async (fileName, source) => {
+          if (importedBundle) {
+            if (fileName === FILES.board) importedBundle.boardSource = source;
+            if (fileName === FILES.config) importedBundle.configSource = source;
+            if (fileName === FILES.history) importedBundle.historySource = source;
+            importedBundle.needsExport = true;
+            return;
+          }
+          const fileHandles = {
+            [FILES.board]: lastHandles.boardHandle,
+            [FILES.config]: lastHandles.configHandle,
+            [FILES.history]: lastHandles.historyHandle,
+          };
+          await writeText(fileHandles[fileName], source);
+        },
+      });
+    } catch (error) {
+      if (error instanceof storage.BundleStorageError && error.recovery) {
+        stagedRecovery = error.recovery;
+        pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
+      }
+      throw error;
+    }
+    stagedSave = null;
+    stagedRecovery = null;
+    pendingSaveRecovery = null;
+    return {
+      ...stage.next,
+      events: stage.events,
       storageMode: importedBundle ? "imported" : "direct",
       needsExport: Boolean(importedBundle?.needsExport),
-      storage: descriptor,
+      storage: storageDescriptor(),
     };
   }
 
@@ -597,8 +670,14 @@
       case "normalize":
         await normalize();
         return;
+      case "stageSave":
+        dispatch({ type: "saveReview", review: await stageSave(message.request) });
+        return;
       case "save":
-        dispatch({ type: "saveResult", result: await save(message.request) });
+        throw new storage.UnsupportedStorageOperationError(storageDescriptor().adapterId, "unreviewed save");
+      case "confirmSave":
+      case "retrySave":
+        dispatch({ type: "saveResult", result: await saveReviewed(message.operationId, message.type === "retrySave") });
         return;
     }
   }
@@ -612,12 +691,10 @@
     postMessage: (message) => {
       void handleMessage(message).catch((error) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        const saveFailure = message.type === "save";
+        const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
         if (saveFailure && error?.recovery) {
-          pendingSaveRecovery = {
-            directory: directoryHandle,
-            recovery: error.recovery,
-          };
+          stagedRecovery = error.recovery;
+          pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
         }
         const failure = saveFailure
           ? storage.serializeError(error)

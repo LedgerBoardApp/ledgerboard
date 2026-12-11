@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
 const test = require('node:test');
 const model = require('../../src/webview/board-model.js');
+const storage = require('../../src/webview/storage-contract.js');
+const { CURRENT_CONFIG, HISTORY } = require('../fixtures/board-fixtures.js');
 
 function createBoard(cardCount) {
   const cards = Array.from({ length: cardCount }, (_, index) => {
@@ -72,9 +74,37 @@ test('builds analytics for 10,000 history events within the performance budget',
     now: '2026-01-31T23:59:59+00:00',
     days: 30,
   });
+
   const durationMs = performance.now() - started;
 
   assert.equal(analytics.total, 100);
   assert.equal(analytics.historyEvents, 10_000);
   assert.ok(durationMs < 2_000, `10,000-event analytics took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
+test('prepares and verifies a reviewed 1,000-card save within the performance budget', async () => {
+  const base = { boardSource: createBoard(1_000), configSource: CURRENT_CONFIG, historySource: HISTORY };
+  const nextBoardSource = base.boardSource.replace('Ticket 1000', 'Reviewed ticket 1000');
+  const started = performance.now();
+  const plan = model.planBundleSave({
+    base, current: base, nextBoardSource, nextConfigSource: base.configSource,
+    saveBoard: true, saveConfig: false, at: '2026-04-03T12:00:00.000Z',
+  });
+  const stored = { ...base };
+  await storage.commitReviewedBundle({
+    adapterId: 'performance-fixture',
+    capabilities: storage.createCapabilities(),
+    operationId: 'performance-save',
+    eventTimestamp: '2026-04-03T12:00:00.000Z',
+    base, reviewed: base, next: plan.bundle, events: plan.events, changedFiles: plan.changedFiles,
+    validate: (bundle) => model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource),
+    read: async () => ({ ...stored }),
+    writeFile: async (name, value) => {
+      if (name === 'BOARD.md') stored.boardSource = value;
+      if (name === 'KANBAN-HISTORY.md') stored.historySource = value;
+    },
+  });
+  const durationMs = performance.now() - started;
+  assert.deepEqual(stored, plan.bundle);
+  assert.ok(durationMs < 2_000, `Reviewed 1,000-card save took ${Math.round(durationMs)}ms; budget is 2000ms.`);
 });

@@ -3,6 +3,187 @@ import { expect, test } from '@playwright/test';
 import { boardSource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('load, save, and recovery states', () => {
+  test('queues edits until the reviewed replacement is explicitly confirmed', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Review before writing');
+    await page.locator('#submitCardButton').click();
+    await page.clock.fastForward(3000);
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Review required');
+
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#saveReviewDetails')).toContainText('BOARD.md');
+    await expect(page.locator('#saveReviewDetails')).toContainText('KANBAN-HISTORY.md');
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
+    await expect(page.locator('#keepLocalButton')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    await expect(page.locator('#saveButton')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.locator('#replaceReviewedButton').focus();
+    await page.keyboard.press('Enter');
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('Review before writing');
+  });
+
+  test('blocks a changed preflight and exports both pending and current bundles', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Pending local change');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const current = window.ledgerboardHarness;
+      current.replaceSources({
+        configSource: `${current.configSource()}\n`,
+        historySource: `${current.historySource()}\n`,
+      });
+    });
+    await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#saveReviewNotice')).toContainText('KANBAN-CONFIG.md');
+    await expect(page.locator('#saveReviewNotice')).toContainText('KANBAN-HISTORY.md');
+    await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Pending local change');
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportRecoveryButton').click();
+    const download = await downloadPromise;
+    const payload = JSON.parse(await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString()));
+    expect(payload.review.next.boardSource).toContain('Pending local change');
+    expect(payload.failure.current.configSource.endsWith('\n\n')).toBe(true);
+    expect(payload.failure.current.historySource.endsWith('\n\n')).toBe(true);
+  });
+
+  test('preserves and labels stored files and dirty editor buffers before reload', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Pending while editor is dirty');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const stored = {
+        boardSource: harness.boardSource(),
+        configSource: harness.configSource(),
+        historySource: harness.historySource(),
+      };
+      const editorBuffers = {
+        ...stored,
+        configSource: `${stored.configSource}\n# Unsaved editor change`,
+      };
+      harness.saveError({
+        code: 'stale-conflict',
+        message: 'The reviewed bundle changed: KANBAN-CONFIG.md.',
+        canRetry: false,
+        changedFiles: ['KANBAN-CONFIG.md'],
+        current: stored,
+        expected: editorBuffers,
+        currentLabel: 'Stored files',
+        expectedLabel: 'Open editor buffers',
+        documentDiskDivergence: true,
+      });
+    });
+
+    await expect(page.locator('#saveReviewComparison')).toContainText('Stored files');
+    await expect(page.locator('#saveReviewComparison')).toContainText('Open editor buffers');
+    await expect(page.locator('#saveReviewComparison')).toContainText('# Unsaved editor change');
+    await expect(page.locator('#reviewReloadButton')).toBeDisabled();
+
+    let dialogs = 0;
+    page.on('dialog', async (dialog) => {
+      dialogs += 1;
+      await dialog.dismiss();
+    });
+    await page.locator('#keepLocalButton').click();
+    await page.locator('#reloadButton').click();
+    expect(dialogs).toBe(0);
+    expect(await page.evaluate(() =>
+      window.ledgerboardHarness.posted.filter((message) => message.type === 'reload').length)).toBe(0);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportRecoveryButton').click();
+    const download = await downloadPromise;
+    const payload = JSON.parse(await (await download.createReadStream()).toArray().then(
+      (chunks) => Buffer.concat(chunks).toString(),
+    ));
+    expect(payload.failure.currentLabel).toBe('Stored files');
+    expect(payload.failure.expectedLabel).toBe('Open editor buffers');
+    expect(payload.failure.current.configSource).not.toContain('# Unsaved editor change');
+    expect(payload.failure.expected.configSource).toContain('# Unsaved editor change');
+  });
+
+  test('requires a new review and separate confirmation before replacing a changed board', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Pending local replacement');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.replaceSources({ boardSource: `${harness.boardSource()}\n` });
+    });
+    await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#reviewLatestButton')).toBeVisible();
+    await page.locator('#reviewLatestButton').click();
+    await expect(page.locator('#saveReviewDetails')).toContainText('Changes since the original base: BOARD.md');
+    await expect(page.locator('#replaceReviewedButton')).toBeEnabled();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#replaceReviewedButton').click();
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('Pending local replacement');
+  });
+
+  test('retains the original partial evidence when a later recovery read fails', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Recovery evidence');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => {
+      window.ledgerboardHarness.saveError({
+        code: 'partial-write', message: 'A file failed.', canRetry: true,
+        recovery: { operationId: 'original-operation', persistedFiles: ['BOARD.md'], ambiguous: false },
+      });
+      window.ledgerboardHarness.saveError({
+        code: 'missing-bundle-file', message: 'KANBAN-HISTORY.md is missing.', canRetry: false,
+      });
+    });
+    await expect(page.locator('#retryReviewedButton')).toBeHidden();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportRecoveryButton').click();
+    const download = await downloadPromise;
+    const payload = JSON.parse(await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString()));
+    expect(payload.failure.recovery.operationId).toBe('original-operation');
+    expect(payload.failure.recovery.persistedFiles).toEqual(['BOARD.md']);
+    expect(payload.review.next.boardSource).toContain('Recovery evidence');
+  });
+
+  test('keeps review controls and comparison usable at a narrow viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 720 });
+    await openBoard(page);
+    await openCardDialog(page, 'AO-004');
+    await page.locator('#cardTitle').fill('Narrow review');
+    await page.locator('#submitCardButton').click();
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.locator('#saveReviewDialog summary').click();
+    const horizontalOverflow = await page.locator('#saveReviewDialog').evaluate(
+      (dialog) => dialog.scrollWidth > dialog.clientWidth,
+    );
+    expect(horizontalOverflow).toBe(false);
+    await expect(page.locator('#keepLocalButton')).toBeVisible();
+    await expect(page.locator('#replaceReviewedButton')).toBeVisible();
+  });
+
   test('shows the error panel when the bundle cannot be loaded', async ({ page }) => {
     await openBoard(page, { scenario: 'invalid' });
 
@@ -161,6 +342,8 @@ test.describe('load, save, and recovery states', () => {
 
     await page.keyboard.press('Control+s');
 
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.locator('#replaceReviewedButton').click();
     await waitForSaved(page);
     expect(await boardSource(page)).toContain('Saved by shortcut');
   });
@@ -175,9 +358,10 @@ test.describe('load, save, and recovery states', () => {
     await page.evaluate(() => window.ledgerboardHarness.corruptDisk('# Rewritten elsewhere\n'));
     await page.locator('#saveButton').click();
 
-    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
-    await expect(page.locator('#toastRegion')).toContainText('Reload before saving');
-    await expect(page.locator('#repairButton')).toBeVisible();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#saveReviewDetails')).toContainText('BOARD.md');
+    await expect(page.locator('#saveReviewComparison')).toContainText('# Rewritten elsewhere');
+    expect(await boardSource(page)).toBe('# Rewritten elsewhere\n');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Conflicting edit');
   });
 

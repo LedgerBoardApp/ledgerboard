@@ -6,7 +6,7 @@ Your Kanban board should survive the tool that displays it.
 
 LedgerBoard is a local-first VS Code board whose source of truth is three readable Markdown files.
 It adds a polished drag-and-drop workflow, named task assignees, flexible label palettes,
-conflict-safe autosave, and append-only analytics without an account, database, server,
+reviewed bundle replacement, and append-only analytics without an account, database, server,
 or proprietary export.
 
 ![LedgerBoard board](images/board.png)
@@ -25,7 +25,7 @@ or proprietary export.
 - **Local-first by design.** No telemetry, cloud sync, login, or hosted service.
 - **Useful beyond software teams.** Labels can represent projects, clients, products, teams, or workstreams.
 - **History without a database.** Semantic create, move, update, and delete events append to a readable ledger.
-- **Safe around human edits.** Saves stop when a Markdown buffer changed outside the board.
+- **Review around human edits.** Compare current and intended files before explicitly replacing them.
 - **Fast at runtime.** The extension has no runtime package dependencies.
 
 ## Quick Start
@@ -33,7 +33,7 @@ or proprietary export.
 1. Open a folder in VS Code.
 2. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette.
 3. Add people and labels, assign tickets, and drag cards between columns.
-4. Commit the resulting Markdown diff when you are ready.
+4. Choose **Save**, review the complete bundle, and confirm replacement. Commit the resulting Markdown diff when ready.
 
 Initialization creates only missing files and never overwrites an existing one:
 
@@ -90,7 +90,8 @@ remain available independently, including before a hosted deployment.
 - Search and label, assignee, and priority filters
 - Responsive desktop and narrow-editor layouts
 - Clear destination and insertion indicators while dragging tickets
-- One-second autosave with visible pending, saving, saved, and blocked states
+- Pending changes and explicit bundle review before replacing files
+- Conflict comparison and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for contextual edit and confirmed delete actions
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 

@@ -36,14 +36,14 @@ export async function waitForSaved(page) {
 /**
  * Persist pending edits and wait for the write to land.
  *
- * Autosave has a 1 second debounce, so the manual save button may already have
- * been disabled by an autosave that fired first. Invoking `persistChanges`
- * directly keeps the helper deterministic either way.
+ * The keyboard shortcut opens a review, and the explicit confirmation commits it.
  */
 export async function saveNow(page) {
   await page.evaluate(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
   });
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#replaceReviewedButton').click();
   await waitForSaved(page);
 }
 
