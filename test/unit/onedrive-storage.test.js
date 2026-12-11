@@ -42,6 +42,21 @@ function textResponse(value, { status = 200, headers = {} } = {}) {
   };
 }
 
+function graphItem(name, eTag) {
+  return {
+    id: `${name}-id`,
+    name,
+    eTag,
+    '@microsoft.graph.downloadUrl':
+      `https://tenant.files.1drv.com/LedgerBoard/${encodeURIComponent(name)}`,
+  };
+}
+
+function graphDownloadName(value) {
+  const encodedName = new URL(String(value)).pathname.split('/').at(-1);
+  return oneDrive.FILE_NAMES.find((name) => encodeURIComponent(name) === encodedName);
+}
+
 function initialBundle() {
   return {
     boardSource: EMPTY_BOARD,
@@ -147,7 +162,7 @@ test('advertises truthful OneDrive capabilities and scope', () => {
     offlineQueueing: false,
     deletion: false,
     multiFileTransactions: false,
-    conditionalWrite: true,
+    conditionalWrite: false,
   });
   assert.equal(oneDrive.REQUIRED_SCOPE, 'Files.ReadWrite.AppFolder');
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(adapter.descriptor)));
@@ -323,7 +338,7 @@ test('rejects mismatched and non-prefix app-folder content without writes', asyn
   }
 });
 
-test('stages and conditionally saves a complete valid bundle with stable eTags', async () => {
+test('stages and saves a complete reviewed bundle with stable eTags', async () => {
   const fixture = fakeAdapter();
   await fixture.adapter.connect({ clientId: '11111111-2222-3333-4444-555555555555', tenant: 'common' });
   const stage = await fixture.adapter.stageSave(saveRequest(snapshot()));
@@ -415,18 +430,13 @@ test('resumes an interrupted Graph upload and keeps the reviewed eTag and auth b
     }
     if (String(url).includes('/children')) {
       return jsonResponse({
-        value: oneDrive.FILE_NAMES.map((name) => ({
-          id: `${name}-id`,
-          name,
-          eTag: stored.revision.files[name],
-        })),
+        value: oneDrive.FILE_NAMES.map((name) =>
+          graphItem(name, stored.revision.files[name])),
       });
     }
-    if (String(url).includes('/content')) {
-      const name = oneDrive.FILE_NAMES.find((item) => item.startsWith(
-        decodeURIComponent(String(url).split('/items/')[1]).split('/')[0].split('-id')[0],
-      ));
-      return textResponse(name ? storage.bundleSource(stored, name) : stored.boardSource);
+    if (String(url).includes('.files.1drv.com/')) {
+      const name = graphDownloadName(url);
+      return textResponse(storage.bundleSource(stored, name));
     }
     throw new Error(`Unexpected request: ${url}`);
   };
@@ -562,9 +572,13 @@ test('uses authorization code plus PKCE without a client secret and expires acce
 
   await auth.connect({
     clientId: '11111111-2222-3333-4444-555555555555',
-    tenant: 'common',
+    tenant: 'tenant-example.onmicrosoft.com',
   });
   const authorize = new URL(authorizeUrl);
+  assert.equal(
+    authorize.pathname,
+    '/tenant-example.onmicrosoft.com/oauth2/v2.0/authorize',
+  );
   assert.equal(authorize.searchParams.get('response_type'), 'code');
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
   assert.ok(authorize.searchParams.get('code_challenge'));
@@ -711,15 +725,11 @@ test('reads one consistent three-file snapshot with matching drive item revision
         listReads += 1;
         const suffix = listReads >= 2 ? '-stable' : '';
         return jsonResponse({
-          value: oneDrive.FILE_NAMES.map((name) => ({
-            id: `${name}-id`,
-            name,
-            eTag: stored.revision.files[name] + suffix,
-          })),
+            value: oneDrive.FILE_NAMES.map((name) =>
+              graphItem(name, stored.revision.files[name] + suffix)),
         });
       }
-      const id = requestUrl.split('/items/')[1].split('/content')[0];
-      const name = oneDrive.FILE_NAMES.find((fileName) => id === `${fileName}-id`);
+        const name = graphDownloadName(requestUrl);
       contentRequests.push({ name, headers: options.headers });
       return textResponse(storage.bundleSource(stored, name));
     },
@@ -735,16 +745,66 @@ test('reads one consistent three-file snapshot with matching drive item revision
   assert.equal(bundle.revision.aggregate,
     'board-1-stable|config-1-stable|history-1-stable');
   assert.equal(contentRequests.length, 6);
-  assert.deepEqual(
-    contentRequests.map((request) => request.headers['If-Match']),
-    [
-      'board-1',
-      'config-1',
-      'history-1',
-      'board-1-stable',
-      'config-1-stable',
-      'history-1-stable',
-    ],
+  assert.ok(contentRequests.every(({ headers }) =>
+    headers.Authorization === undefined && headers['If-Match'] === undefined));
+});
+
+test('reads browser bundle files from preauthenticated Graph download URLs', async () => {
+  const stored = snapshot();
+  const downloads = [];
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'private-test-token' },
+    storage,
+    retryAttempts: 1,
+    fetchImpl: async (url, options = {}) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/children')) {
+        return jsonResponse({
+          value: oneDrive.FILE_NAMES.map((name) => ({
+            id: `${name}-id`,
+            name,
+            eTag: stored.revision.files[name],
+            '@microsoft.graph.downloadUrl':
+              `https://tenant.files.1drv.com/LedgerBoard/${encodeURIComponent(name)}`,
+          })),
+        });
+      }
+      assert.doesNotMatch(requestUrl, /\/content$/);
+      downloads.push({ url: requestUrl, options });
+      const name = oneDrive.FILE_NAMES.find((candidate) =>
+        requestUrl.endsWith(encodeURIComponent(candidate)));
+      assert.ok(name, 'The direct download URL must name a canonical bundle file.');
+      return textResponse(storage.bundleSource(stored, name));
+    },
+  });
+
+  const bundle = await graph.read();
+
+  assert.deepEqual(bundle.boardSource, stored.boardSource);
+  assert.equal(downloads.length, oneDrive.FILE_NAMES.length);
+  assert.ok(downloads.every(({ options }) =>
+    options.headers?.Authorization === undefined
+      && options.headers?.['If-Match'] === undefined
+      && options.redirect === 'error'));
+});
+
+test('rejects download URLs outside Microsoft OneDrive and SharePoint hosts', async () => {
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'private-test-token' },
+    storage,
+    retryAttempts: 1,
+    fetchImpl: async () => assert.fail('An unsafe download URL must not be fetched.'),
+  });
+
+  await assert.rejects(
+    graph.readFile('BOARD.md', {
+      id: 'board-id',
+      name: 'BOARD.md',
+      eTag: 'board-1',
+      '@microsoft.graph.downloadUrl': 'https://attacker.example/BOARD.md',
+    }),
+    (error) => error.code === 'provider-error'
+      && /unsafe download URL/.test(error.message),
   );
 });
 
@@ -759,15 +819,10 @@ test('identifies every missing canonical app-folder file explicitly', async () =
         return jsonResponse({
           value: oneDrive.FILE_NAMES
             .filter((name) => name !== 'KANBAN-CONFIG.md')
-            .map((name) => ({
-              id: `${name}-id`,
-              name,
-              eTag: stored.revision.files[name],
-            })),
+            .map((name) => graphItem(name, stored.revision.files[name])),
         });
       }
-      const name = oneDrive.FILE_NAMES.find((fileName) =>
-        String(url).includes(encodeURIComponent(`${fileName}-id`)));
+      const name = graphDownloadName(url);
       return textResponse(storage.bundleSource(stored, name));
     },
   });
@@ -815,6 +870,7 @@ test('retries an acknowledged partial OneDrive prefix without duplicating histor
       return true;
     },
   );
+  assert.deepEqual(fixture.adapter.stagedRecovery.persistedFiles, ['BOARD.md']);
   await assert.rejects(
     fixture.adapter.stageSave(saveRequest(stage.base)),
     (error) => error.code === 'recovery-required',
@@ -861,7 +917,7 @@ test('retains an ambiguous first-file result as unsafe to retry', async () => {
   assert.equal(writes, 1);
 });
 
-test('reports an expired upload session as not committed before retry or reload', async () => {
+test('reports an unobservable expired upload as ambiguous before retry or reload', async () => {
   const stored = snapshot();
   const fetchImpl = async (url, options = {}) => {
     const requestUrl = String(url);
@@ -874,15 +930,11 @@ test('reports an expired upload session as not committed before retry or reload'
     }
     if (requestUrl.includes('/children')) {
       return jsonResponse({
-        value: oneDrive.FILE_NAMES.map((name) => ({
-          id: `${name}-id`,
-          name,
-          eTag: stored.revision.files[name],
-        })),
+        value: oneDrive.FILE_NAMES.map((name) =>
+          graphItem(name, stored.revision.files[name])),
       });
     }
-    const id = requestUrl.split('/items/')[1].split('/content')[0];
-    const name = oneDrive.FILE_NAMES.find((fileName) => id === `${fileName}-id`);
+    const name = graphDownloadName(requestUrl);
     return textResponse(storage.bundleSource(stored, name));
   };
   const graph = oneDrive.createGraphTransport({
@@ -897,11 +949,45 @@ test('reports an expired upload session as not committed before retry or reload'
   await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
     (error) => {
-      assert.equal(error.code, 'upload-session-expired');
-      assert.equal(error.notCommitted, true);
-      assert.equal(error.canRetry, true);
+      assert.equal(error.code, 'write-ambiguous');
+      assert.equal(error.notCommitted, undefined);
+      assert.equal(error.canRetry, false);
       return true;
     },
+  );
+});
+
+test('treats a direct final-fragment 404 as ambiguous until readback proves a commit', async () => {
+  const stored = snapshot();
+  const uploadUrl = 'https://upload.example.test/direct-404';
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'token' },
+    storage,
+    retryAttempts: 1,
+    fetchImpl: async (url) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/children')) {
+        return jsonResponse({
+          value: oneDrive.FILE_NAMES.map((name) =>
+            graphItem(name, stored.revision.files[name])),
+        });
+      }
+      if (requestUrl.includes('/createUploadSession')) {
+        return jsonResponse({ uploadUrl });
+      }
+      if (requestUrl === uploadUrl) {
+        return jsonResponse({}, { status: 404 });
+      }
+      return textResponse(storage.bundleSource(stored, graphDownloadName(requestUrl)));
+    },
+  });
+  await graph.list();
+
+  await assert.rejects(
+    graph.replaceFile('BOARD.md', `${stored.boardSource}\n`, stored.revision),
+    (error) => error.code === 'write-ambiguous'
+      && error.canRetry === false
+      && error.notCommitted !== true,
   );
 });
 
@@ -1484,11 +1570,8 @@ test('uploads multiple Graph fragments in order and returns the verified revisio
       const requestUrl = String(url);
       if (requestUrl.includes('/children')) {
         return jsonResponse({
-          value: oneDrive.FILE_NAMES.map((name) => ({
-            id: `${name}-id`,
-            name,
-            eTag: stored.revision.files[name],
-          })),
+          value: oneDrive.FILE_NAMES.map((name) =>
+            graphItem(name, stored.revision.files[name])),
         });
       }
       if (requestUrl.includes('/createUploadSession')) {
@@ -1513,8 +1596,7 @@ test('uploads multiple Graph fragments in order and returns the verified revisio
           { status: 201 },
         );
       }
-      const id = requestUrl.split('/items/')[1].split('/content')[0];
-      const name = oneDrive.FILE_NAMES.find((fileName) => id === `${fileName}-id`);
+      const name = graphDownloadName(requestUrl);
       return textResponse(storage.bundleSource(stored, name));
     },
   });
@@ -1630,11 +1712,8 @@ test('confirms a committed upload after a lost acknowledgement by reading it bac
       const requestUrl = String(url);
       if (requestUrl.includes('/children')) {
         return jsonResponse({
-          value: oneDrive.FILE_NAMES.map((name) => ({
-            id: `${name}-id`,
-            name,
-            eTag: stored.revision.files[name],
-          })),
+          value: oneDrive.FILE_NAMES.map((name) =>
+            graphItem(name, stored.revision.files[name])),
         });
       }
       if (requestUrl.includes('/createUploadSession')) {
@@ -1648,8 +1727,7 @@ test('confirms a committed upload after a lost acknowledgement by reading it bac
           .map((name) => stored.revision.files[name]).join('|');
         throw new Error('lost final acknowledgement');
       }
-      const id = requestUrl.split('/items/')[1].split('/content')[0];
-      const name = oneDrive.FILE_NAMES.find((fileName) => id === `${fileName}-id`);
+      const name = graphDownloadName(requestUrl);
       return textResponse(storage.bundleSource(stored, name));
     },
   });
@@ -1730,8 +1808,9 @@ test('keeps an expired upload uncommitted when its final state cannot be observe
 
   await assert.rejects(
     graph.replaceFile('BOARD.md', `${base.boardSource}\n`, base.revision),
-    (error) => error.code === 'upload-session-expired'
-      && error.notCommitted === true,
+    (error) => error.code === 'write-ambiguous'
+      && error.canRetry === false
+      && error.notCommitted !== true,
   );
 });
 

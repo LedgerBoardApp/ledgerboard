@@ -116,7 +116,7 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
 });
 
 test('OneDrive stays opt-in, least privilege, and credential-free in board state', () => {
-  const oneDrive = fs.readFileSync(
+  const connector = fs.readFileSync(
     repositoryPath('src', 'webview', 'onedrive-storage.js'),
     'utf8',
   );
@@ -137,12 +137,15 @@ test('OneDrive stays opt-in, least privilege, and credential-free in board state
     'utf8',
   );
 
-  assert.match(oneDrive, /Files\.ReadWrite\.AppFolder/);
-  assert.match(oneDrive, /code_challenge_method:\s*"S256"/);
-  assert.doesNotMatch(oneDrive, /client_secret|refresh_token[^)]*boardSource|accessToken[^}]*boardSource/s);
-  assert.match(oneDrive, /"If-Match": expectedEtag/);
-  assert.match(oneDrive, /revision-mismatch/);
-  assert.match(oneDrive, /writeFile:.*replaceFile/s);
+  assert.match(connector, /Files\.ReadWrite\.AppFolder/);
+  assert.match(connector, /code_challenge_method:\s*"S256"/);
+  assert.match(connector, /@microsoft\.graph\.downloadUrl/);
+  assert.match(connector, /redirect: "error"/);
+  assert.doesNotMatch(connector, /graphRequest\(\s*`\/me\/drive\/items\/.*\/content`/);
+  assert.doesNotMatch(connector, /client_secret|refresh_token[^)]*boardSource|accessToken[^}]*boardSource/s);
+  assert.match(connector, /"If-Match": expectedEtag/);
+  assert.match(connector, /revision-mismatch/);
+  assert.match(connector, /writeFile:.*replaceFile/s);
   assert.match(host, /case "connectOneDrive":/);
   assert.match(host, /providerAdapter\.stageSave/);
   assert.match(host, /providerAdapter\.saveReviewed/);

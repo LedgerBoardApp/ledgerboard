@@ -91,17 +91,22 @@ async function installOneDriveProvider(page, initial) {
     };
     window.__oneDriveSources = provider;
     window.__oneDriveConfig = null;
+    window.__oneDriveAdapterFactoryCalls = 0;
+    window.__oneDriveDisconnectedAdapters = [];
+    window.__oneDriveWriteFailure = null;
+    window.__oneDriveAdapterId = 'onedrive-app-folder';
     window.__ledgerboardOneDriveAdapterFactory = () => {
+      window.__oneDriveAdapterFactoryCalls += 1;
       const storage = window.LedgerBoardStorage;
       const model = window.LedgerBoardModel;
-      const descriptor = storage.createDescriptor('onedrive-app-folder', {
+      const descriptor = storage.createDescriptor(window.__oneDriveAdapterId, {
         directoryPersistence: false,
         externalChangeDetection: false,
         revisions: true,
         offlineQueueing: false,
         deletion: false,
         multiFileTransactions: false,
-        conditionalWrite: true,
+        conditionalWrite: false,
       });
       let review = null;
       let recovery = null;
@@ -177,36 +182,56 @@ async function installOneDriveProvider(page, initial) {
           return review;
         },
         async saveReviewed(operationId, retry = false) {
-          const result = await storage.commitReviewedBundle({
-            adapterId: descriptor.adapterId,
-            capabilities: descriptor.capabilities,
-            operationId,
-            eventTimestamp: review.eventTimestamp,
-            base: review.base,
-            reviewed: review.current,
-            next: review.next,
-            events: review.events,
-            changedFiles: review.changedFiles,
-            validate: (bundle) => model.validateBundleSources(
-              bundle.boardSource, bundle.configSource, bundle.historySource,
-            ),
-            recovery: retry ? recovery : null,
-            read: async () => structuredClone(provider),
-            writeFile: async (fileName, source) => {
-              if (fileName === 'BOARD.md') provider.boardSource = source;
-              if (fileName === 'KANBAN-CONFIG.md') provider.configSource = source;
-              if (fileName === 'KANBAN-HISTORY.md') provider.historySource = source;
-              provider.revision.files[fileName] += '-next';
-              provider.revision.aggregate = storage.BUNDLE_FILES
-                .map((name) => provider.revision.files[name]).join('|');
-              return structuredClone(provider.revision);
-            },
-          });
-          return { ...result.snapshot, events: review.events, storage: descriptor };
+          try {
+            const result = await storage.commitReviewedBundle({
+              adapterId: descriptor.adapterId,
+              capabilities: descriptor.capabilities,
+              operationId,
+              eventTimestamp: review.eventTimestamp,
+              base: review.base,
+              reviewed: review.current,
+              next: review.next,
+              events: review.events,
+              changedFiles: review.changedFiles,
+              validate: (bundle) => model.validateBundleSources(
+                bundle.boardSource, bundle.configSource, bundle.historySource,
+              ),
+              recovery: retry ? recovery : null,
+              read: async () => structuredClone(provider),
+              writeFile: async (fileName, source) => {
+                if (fileName === window.__oneDriveWriteFailure) {
+                  throw Object.assign(
+                    new storage.BundleStorageError(
+                      `Injected ${fileName} provider failure.`,
+                      'provider-unavailable',
+                      { canRetry: true },
+                    ),
+                    { notCommitted: true },
+                  );
+                }
+                if (fileName === 'BOARD.md') provider.boardSource = source;
+                if (fileName === 'KANBAN-CONFIG.md') provider.configSource = source;
+                if (fileName === 'KANBAN-HISTORY.md') provider.historySource = source;
+                provider.revision.files[fileName] += '-next';
+                provider.revision.aggregate = storage.BUNDLE_FILES
+                  .map((name) => provider.revision.files[name]).join('|');
+                return structuredClone(provider.revision);
+              },
+            });
+            recovery = null;
+            return { ...result.snapshot, events: review.events, storage: descriptor };
+          } catch (error) {
+            if (error?.recovery) recovery = error.recovery;
+            throw error;
+          }
         },
         discardStagedSave() { review = null; recovery = null; },
         async reload() { return structuredClone(provider); },
-        async disconnect() { window.__oneDriveDisconnected = true; },
+        async disconnect() {
+          window.__oneDriveDisconnected = true;
+          window.__oneDriveDisconnectedAdapters.push(descriptor.adapterId);
+        },
+        get stagedRecovery() { return recovery; },
         async export() {
           return {
             fileName: 'onedrive-export.zip',
@@ -269,6 +294,66 @@ function zipCrc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+test('uses Microsoft download URLs without bearer headers in a browser', async ({ page }) => {
+  await page.goto('/?standalone=1');
+  const result = await page.evaluate(async () => {
+    const names = [...window.LedgerBoardOneDrive.FILE_NAMES];
+    const sources = {
+      'BOARD.md': '# Browser download',
+      'KANBAN-CONFIG.md': '# Browser config',
+      'KANBAN-HISTORY.md': '# Browser history',
+    };
+    const requests = [];
+    const graph = window.LedgerBoardOneDrive.createGraphTransport({
+      storage: window.LedgerBoardStorage,
+      auth: { accessToken: async () => 'private-browser-token' },
+      retryAttempts: 1,
+      fetchImpl: async (url, options = {}) => {
+        const requestUrl = String(url);
+        requests.push({
+          url: requestUrl,
+          authorization: options.headers?.Authorization,
+          ifMatch: options.headers?.['If-Match'],
+          redirect: options.redirect,
+        });
+        if (requestUrl.includes('/children')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              value: names.map((name) => ({
+                id: `${name}-id`,
+                name,
+                eTag: `${name}-etag`,
+                '@microsoft.graph.downloadUrl':
+                  `https://tenant.files.1drv.com/LedgerBoard/${encodeURIComponent(name)}`,
+              })),
+            }),
+          };
+        }
+        const name = names.find((candidate) =>
+          requestUrl.endsWith(encodeURIComponent(candidate)));
+        return {
+          ok: true,
+          status: 200,
+          text: async () => sources[name],
+        };
+      },
+    });
+    const bundle = await graph.read();
+    return { requests, bundle };
+  });
+
+  expect(result.bundle.boardSource).toBe('# Browser download');
+  expect(result.requests.filter(({ url }) => url.includes('/children'))).toHaveLength(2);
+  const downloads = result.requests.filter(({ url }) =>
+    url.includes('.files.1drv.com/'));
+  expect(downloads).toHaveLength(3);
+  expect(downloads.every(({ authorization, ifMatch, redirect }) =>
+    authorization === undefined && ifMatch === undefined && redirect === 'error')).toBe(true);
+  expect(result.requests.every(({ url }) => !/\/items\/[^/]+\/content$/.test(url))).toBe(true);
+});
+
 test('opens, styles, edits, and saves a local Markdown bundle without companion assets', async ({ page }) => {
   const bundle = createBundle(model);
   const assetRequests = [];
@@ -322,6 +407,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   await expect(page.locator('#connectOneDriveButton')).toBeFocused();
   await page.locator('#connectOneDriveButton').click();
   await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
+  await page.locator('#oneDriveTenant').fill('contoso.onmicrosoft.com');
   await page.locator('#submitOneDriveButton').click();
 
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -331,7 +417,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   expect(await page.evaluate(() => window.__oneDriveConfig)).toEqual({
     clientId: '11111111-2222-3333-4444-555555555555',
-    tenant: 'common',
+    tenant: 'contoso.onmicrosoft.com',
   });
 
   await openCardDialog(page, 'AO-001');
@@ -348,6 +434,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   const download = page.waitForEvent('download');
   await page.locator('#exportBundleButton').click();
   await expect.poll(async () => (await download).suggestedFilename()).toBe('onedrive-export.zip');
+  await expect(page.locator('#directoryPermissionNote')).toContainText('provider bundle');
 
   await page.locator('#disconnectBoardButton').click();
   await expect(page.locator('#welcomePanel')).toBeVisible();
@@ -375,6 +462,16 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#statusMessage')).toContainText('No network route is available');
 
+  await expect(page.locator('#exportBundleButton')).toBeEnabled();
+  const pendingDownloadPromise = page.waitForEvent('download');
+  await page.locator('#exportBundleButton').click();
+  const pendingDownload = await pendingDownloadPromise;
+  expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-bundle.zip');
+  const pendingArchive = await readFile(await pendingDownload.path());
+  expect(readStoredZip(pendingArchive).get('BOARD.md')).toContain(
+    'Preserved while OneDrive is offline',
+  );
+
   await page.evaluate(() => { window.__oneDriveSaveFailure = null; });
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
@@ -395,6 +492,77 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
   await expect(page.locator('#connectionState')).toHaveAttribute('data-state', 'online');
   await expect(page.locator('#connectionLabel')).toContainText('OneDrive app folder connected');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
+});
+
+test('keeps OneDrive partial-write recovery actionable after reload', async ({ page }) => {
+  await installOneDriveProvider(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#connectOneDriveButton').click();
+  await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
+  await page.locator('#submitOneDriveButton').click();
+
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Recover after provider reload');
+  await page.locator('#submitCardButton').click();
+  await page.evaluate(() => { window.__oneDriveWriteFailure = 'KANBAN-HISTORY.md'; });
+  await page.locator('#saveButton').click();
+  await confirmReviewed(page);
+
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#reviewReloadButton').click();
+
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#retryReviewedButton')).toBeVisible();
+  await expect(page.locator('#saveReviewComparison')).toContainText(
+    'Recover after provider reload',
+  );
+
+  await page.locator('#keepLocalButton').click();
+  const recoveryDownloadPromise = page.waitForEvent('download');
+  await page.locator('#exportBundleButton').click();
+  const recoveryDownload = await recoveryDownloadPromise;
+  const recoveryFiles = readStoredZip(
+    await readFile(await recoveryDownload.path()),
+  );
+  expect(recoveryFiles.get('BOARD.md')).toContain('Recover after provider reload');
+  expect(recoveryFiles.get('KANBAN-HISTORY.md')).toContain('Recover after provider reload');
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#retryReviewedButton')).toBeVisible();
+
+  await page.evaluate(() => { window.__oneDriveWriteFailure = null; });
+  await page.locator('#retryReviewedButton').click();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  const saved = await page.evaluate(() => window.__oneDriveSources);
+  expect(saved.historySource).toContain('Recover after provider reload');
+});
+
+test('reuses an incomplete OneDrive adapter and disconnects a replaced provider', async ({ page }) => {
+  await installOneDriveProvider(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.evaluate(() => { window.__oneDriveAdapterId = 'future-provider'; });
+  await page.locator('#connectOneDriveButton').click();
+  await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
+  await page.locator('#submitOneDriveButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#statusMessage')).toContainText('Connected provider adapter');
+
+  await page.evaluate(() => {
+    window.__oneDriveAdapterId = 'onedrive-app-folder';
+    window.acquireVsCodeApi().postMessage({
+      type: 'connectOneDrive',
+      config: {
+        clientId: '11111111-2222-3333-4444-555555555555',
+        tenant: 'common',
+        create: true,
+      },
+    });
+  });
+  await expect(page.locator('#connectButton')).toHaveText('Reconnect OneDrive');
+  expect(await page.evaluate(() => window.__oneDriveAdapterFactoryCalls)).toBe(2);
+  expect(await page.evaluate(() => window.__oneDriveDisconnectedAdapters))
+    .toContain('future-provider');
 });
 
 test('disconnecting OneDrive preserves a remembered local board handle', async ({ page }) => {
@@ -441,6 +609,7 @@ test('resumes a recoverable OneDrive app-folder initialization without losing th
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Reconnect OneDrive');
   await expect(page.locator('#connectionState')).toHaveAttribute('data-state', 'online');
+  expect(await page.evaluate(() => window.__oneDriveAdapterFactoryCalls)).toBe(1);
 });
 
 test('preserves an ambiguous partial folder save and forbids an unsafe retry', async ({ page }) => {

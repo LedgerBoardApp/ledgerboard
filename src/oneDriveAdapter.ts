@@ -33,6 +33,7 @@ export interface OneDriveDriveItem {
   id: string;
   name: StorageBundleFile;
   eTag: string;
+  '@microsoft.graph.downloadUrl'?: string;
 }
 
 export interface OneDriveGraph {

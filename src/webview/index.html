@@ -706,12 +706,19 @@
               placeholder="00000000-0000-0000-0000-000000000000">
           </label>
           <label class="field">
-            <span>Microsoft account mode</span>
-            <select id="oneDriveTenant">
+            <span>Microsoft tenant or account mode</span>
+            <input id="oneDriveTenant" type="text" value="common" autocomplete="off"
+              spellcheck="false" list="oneDriveTenantModes"
+              aria-describedby="oneDriveTenantHint" required
+              placeholder="common, organizations, consumers, tenant ID, or domain">
+            <datalist id="oneDriveTenantModes">
               <option value="common">Personal and work or school accounts</option>
               <option value="organizations">Work or school accounts</option>
               <option value="consumers">Personal Microsoft accounts</option>
-            </select>
+            </datalist>
+            <span id="oneDriveTenantHint">
+              Use the tenant GUID or verified domain for a single-tenant app registration.
+            </span>
           </label>
         </div>
         <label class="analytics-toggle onedrive-create-option">

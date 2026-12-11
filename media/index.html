@@ -3858,12 +3858,19 @@
               placeholder="00000000-0000-0000-0000-000000000000">
           </label>
           <label class="field">
-            <span>Microsoft account mode</span>
-            <select id="oneDriveTenant">
+            <span>Microsoft tenant or account mode</span>
+            <input id="oneDriveTenant" type="text" value="common" autocomplete="off"
+              spellcheck="false" list="oneDriveTenantModes"
+              aria-describedby="oneDriveTenantHint" required
+              placeholder="common, organizations, consumers, tenant ID, or domain">
+            <datalist id="oneDriveTenantModes">
               <option value="common">Personal and work or school accounts</option>
               <option value="organizations">Work or school accounts</option>
               <option value="consumers">Personal Microsoft accounts</option>
-            </select>
+            </datalist>
+            <span id="oneDriveTenantHint">
+              Use the tenant GUID or verified domain for a single-tenant app registration.
+            </span>
           </label>
         </div>
         <label class="analytics-toggle onedrive-create-option">
@@ -4352,7 +4359,11 @@
               record.observed = observed;
               const unchangedAfterFailure = observed !== null
                 && snapshotChangedFiles(observed, current).length === 0;
-              record.canRetry = unchangedAfterFailure
+              const explicitlyAmbiguous = error instanceof BundleStorageError
+                && error.code === "write-ambiguous"
+                && error.canRetry === false;
+              record.canRetry = !explicitlyAmbiguous
+                && unchangedAfterFailure
                 && (!(error instanceof ProviderEventError) || error.notCommitted);
               record.ambiguous = !record.canRetry;
               throw new IncompleteWriteError(
@@ -7797,16 +7808,17 @@
               headers = {},
               body,
               upload = false,
+              direct = false,
               unknownCommit = false,
               retries = upload ? 0 : retryAttempts - 1,
             } = {},
           ) {
-            const url = upload ? String(path) : `${graphRoot}${path}`;
+            const url = upload || direct ? String(path) : `${graphRoot}${path}`;
             if (!url.startsWith("https://")) {
               throw new TypeError("OneDrive transport URLs must use HTTPS.");
             }
             let token = "";
-            if (!upload) token = await auth.accessToken();
+            if (!upload && !direct) token = await auth.accessToken();
             const actualHeaders = { ...headers };
             if (token) actualHeaders.Authorization = `Bearer ${token}`;
             for (let attempt = 0; ; attempt += 1) {
@@ -7816,6 +7828,7 @@
                   method,
                   headers: actualHeaders,
                   body,
+                  ...(direct ? { redirect: "error" } : {}),
                 });
               } catch {
                 const error = storageError(
@@ -7843,7 +7856,7 @@
 
           async function listMetadata() {
             const entries = new Map();
-            let path = "/me/drive/special/approot/children?$select=id,name,eTag,size,file,folder";
+            let path = "/me/drive/special/approot/children?$select=id,name,eTag,size,file,folder,@microsoft.graph.downloadUrl";
             while (path) {
               const response = await graphRequest(path);
               const page = await response.json();
@@ -7903,10 +7916,38 @@
             if (!currentItem || typeof currentItem.eTag !== "string" || !currentItem.eTag) {
               throw new storage.MissingBundleFileError(fileName);
             }
-            const response = await graphRequest(
-              `/me/drive/items/${encodeURIComponent(currentItem.id)}/content`,
-              { headers: { "If-Match": currentItem.eTag } },
-            );
+            const rawDownloadUrl = currentItem["@microsoft.graph.downloadUrl"];
+            if (typeof rawDownloadUrl !== "string" || !rawDownloadUrl) {
+              throw storageError(
+                `Microsoft Graph did not return a downloadable ${fileName} URL.`,
+                "provider-error",
+                { notCommitted: true },
+              );
+            }
+            let downloadUrl;
+            try {
+              downloadUrl = new URL(rawDownloadUrl);
+            } catch {
+              throw storageError(
+                "Microsoft Graph returned an unsafe download URL.",
+                "provider-error",
+                { notCommitted: true },
+              );
+            }
+            const host = downloadUrl.hostname.toLowerCase();
+            const microsoftHost = host.endsWith(".1drv.com") || host.endsWith(".sharepoint.com");
+            if (downloadUrl.protocol !== "https:"
+                || !microsoftHost
+                || downloadUrl.username
+                || downloadUrl.password
+                || (downloadUrl.port && downloadUrl.port !== "443")) {
+              throw storageError(
+                "Microsoft Graph returned an unsafe download URL.",
+                "provider-error",
+                { notCommitted: true },
+              );
+            }
+            const response = await graphRequest(downloadUrl.toString(), { direct: true });
             return response.text();
           }
 
@@ -8000,6 +8041,16 @@
             return null;
           }
 
+          async function reconcileExpiredUpload(fileName, source, expectedEtag) {
+            const committed = await uploadedFileCommitted(fileName, source, expectedEtag);
+            if (committed) return committed;
+            throw storageError(
+              "The OneDrive upload session ended before the final result could be reconciled. Compare or export before continuing.",
+              "write-ambiguous",
+              { canRetry: false },
+            );
+          }
+
           async function uploadBytes(uploadUrl, bytes, { fileName, source, expectedEtag }) {
             let offset = 0;
             let interrupted = 0;
@@ -8023,6 +8074,9 @@
                 const status = await response.json();
                 offset = nextExpectedOffset(status);
               } catch (error) {
+                if (error?.code === "upload-session-expired") {
+                  return reconcileExpiredUpload(fileName, source, expectedEtag);
+                }
                 if (!["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(error?.code)
                     || interrupted >= retryAttempts) {
                   throw error;
@@ -8034,9 +8088,7 @@
                   offset = nextExpectedOffset(status);
                 } catch (statusError) {
                   if (statusError?.code === "upload-session-expired") {
-                    const committed = await uploadedFileCommitted(fileName, source, expectedEtag);
-                    if (committed) return committed;
-                    throw statusError;
+                    return reconcileExpiredUpload(fileName, source, expectedEtag);
                   }
                   if (interrupted >= retryAttempts) throw statusError;
                 }
@@ -8149,7 +8201,7 @@
             offlineQueueing: false,
             deletion: false,
             multiFileTransactions: false,
-            conditionalWrite: true,
+            conditionalWrite: false,
           });
 
           function validate(bundle) {
@@ -8325,7 +8377,11 @@
             if (!stage || stage.operationId !== operationId) {
               throw redactedError(storage, "The OneDrive review is no longer available. Review the save again.", "review-expired");
             }
-            if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+            if (retry && (
+              !stagedRecovery
+              || stagedRecovery.ambiguous
+              || stagedRecovery.canRetry === false
+            )) {
               throw redactedError(storage, "This OneDrive save cannot be retried safely. Compare or export first.", "retry-ineligible");
             }
             if (!retry && stagedRecovery) {
@@ -8382,6 +8438,11 @@
             },
             stageSave,
             saveReviewed,
+            get stagedRecovery() {
+              return stagedRecovery
+                ? { ...stagedRecovery }
+                : undefined;
+            },
             discardStagedSave() {
               stagedSave = null;
               stagedRecovery = null;
@@ -8472,6 +8533,26 @@
               conditionalWrite: false,
             },
           );
+        }
+
+        function providerName(adapter = providerAdapter) {
+          return adapter?.descriptor?.adapterId === "onedrive-app-folder"
+            ? "OneDrive"
+            : "Connected provider";
+        }
+
+        function providerStorageMode(adapter = providerAdapter) {
+          return adapter?.descriptor?.adapterId === "onedrive-app-folder"
+            ? "onedrive"
+            : "provider";
+        }
+
+        async function disconnectProviderAdapter() {
+          const adapter = providerAdapter;
+          if (!adapter) return;
+          await adapter.disconnect();
+          providerAdapter = null;
+          providerConnected = false;
         }
 
         function dispatch(data) {
@@ -8580,7 +8661,7 @@
             type: "directoryState",
             canChoose: canChooseDirectories(),
             canPersist,
-            storageMode: providerAdapter ? "onedrive" : importedBundle ? "imported" : "direct",
+            storageMode: providerAdapter ? providerStorageMode() : importedBundle ? "imported" : "direct",
             hasSavedBoard: Boolean(rememberedHandle),
             folderName: rememberedHandle?.name || "",
             permission,
@@ -8611,8 +8692,8 @@
               handles: null,
               bundle: {
                 ...bundle,
-                rootName: "OneDrive app folder",
-                storageMode: "onedrive",
+                rootName: `${providerName()} app folder`,
+                storageMode: providerStorageMode(),
                 needsExport: false,
               },
             };
@@ -8674,16 +8755,42 @@
             loaded.bundle.configSource,
             loaded.bundle.historySource,
           );
+          if (providerAdapter?.stagedRecovery && (
+            !pendingSaveRecovery || pendingSaveRecovery.provider !== providerAdapter
+          )) {
+            pendingSaveRecovery = {
+              provider: providerAdapter,
+              directory: null,
+              recovery: providerAdapter.stagedRecovery,
+            };
+          }
+          const recoveryMatchesTarget = pendingSaveRecovery && (
+            providerAdapter
+              ? pendingSaveRecovery.provider === providerAdapter
+                && pendingSaveRecovery.recovery?.adapterId === providerAdapter.descriptor.adapterId
+              : await sameDirectory(pendingSaveRecovery.directory, directory)
+          );
           let recovery = null;
-          if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
-            if (pendingSaveRecovery.recovery.canRetry) {
-              storage.assertSaveBase(
-                loaded.bundle,
-                pendingSaveRecovery.recovery.base,
-                pendingSaveRecovery.recovery,
-              );
-            }
+          if (recoveryMatchesTarget) {
             recovery = pendingSaveRecovery.recovery;
+            if (recovery.canRetry) {
+              try {
+                storage.assertSaveBase(
+                  loaded.bundle,
+                  recovery.base,
+                  recovery,
+                );
+              } catch {
+                recovery = {
+                  ...recovery,
+                  observed: loaded.bundle,
+                  observationUnavailable: false,
+                  ambiguous: false,
+                  canRetry: false,
+                };
+                pendingSaveRecovery = { ...pendingSaveRecovery, recovery };
+              }
+            }
             stagedRecovery = recovery;
           } else if (pendingSaveRecovery) {
             pendingSaveRecovery = null;
@@ -8719,9 +8826,8 @@
           }
           const selected = await window.showDirectoryPicker({ mode: "readwrite" });
           if (providerAdapter) {
-            await providerAdapter.disconnect();
-            providerAdapter = null;
-            providerConnected = false;
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
           }
           await load(selected);
           importedBundle = null;
@@ -8768,9 +8874,8 @@
             throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
           }
           if (providerAdapter) {
-            await providerAdapter.disconnect();
-            providerAdapter = null;
-            providerConnected = false;
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
           }
           await load(rememberedHandle);
           importedBundle = null;
@@ -8802,9 +8907,8 @@
             selectedFiles.get(FILES.history).text(),
           ]);
           if (providerAdapter) {
-            await providerAdapter.disconnect();
-            providerAdapter = null;
-            providerConnected = false;
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
           }
           window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
           const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
@@ -8833,12 +8937,13 @@
 
         async function disconnectBoard() {
           if (providerAdapter) {
-            await providerAdapter.disconnect();
-            providerAdapter = null;
-            providerConnected = false;
+            const name = providerName();
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
+            stagedRecovery = null;
             dispatch({ type: "disconnected" });
             await reportDirectoryState({
-              message: `OneDrive was disconnected. Provider files were not changed.${
+              message: `${name} was disconnected. Provider files were not changed.${
                 rememberedHandle
                   ? ` ${rememberedHandle.name || "The remembered local board folder"} remains available.`
                   : ""
@@ -8962,7 +9067,27 @@
           ]);
         }
 
-        async function exportBundle() {
+        async function exportBundle(pendingBundle) {
+          if (pendingBundle) {
+            window.LedgerBoardModel.validateBundleSources(
+              pendingBundle.boardSource,
+              pendingBundle.configSource,
+              pendingBundle.historySource,
+            );
+            dispatch({
+              type: "exportBundle",
+              archive: createStoredZip([
+                { name: FILES.board, source: pendingBundle.boardSource },
+                { name: FILES.config, source: pendingBundle.configSource },
+                { name: FILES.history, source: pendingBundle.historySource },
+              ]),
+              fileName: "ledgerboard-pending-bundle.zip",
+            });
+            await reportDirectoryState({
+              message: "A complete pending provider bundle was exported locally. Provider content was not changed.",
+            });
+            return;
+          }
           if (providerAdapter) {
             const exported = await providerAdapter.export();
             dispatch({
@@ -8971,7 +9096,7 @@
               fileName: exported.fileName,
             });
             await reportDirectoryState({
-              message: "A complete OneDrive bundle was exported. Provider content was not changed.",
+              message: "A complete connected-provider bundle was exported. Provider content was not changed.",
             });
             return;
           }
@@ -9051,9 +9176,11 @@
         async function saveReviewed(operationId, retry = false) {
           if (providerAdapter) {
             const result = await providerAdapter.saveReviewed(operationId, retry);
+            stagedRecovery = null;
+            pendingSaveRecovery = null;
             return {
               ...result,
-              storageMode: "onedrive",
+              storageMode: providerStorageMode(),
               needsExport: false,
             };
           }
@@ -9169,10 +9296,10 @@
               await importBoardFiles(message.files);
               return;
             case "exportBundle":
-              await exportBundle();
+              await exportBundle(message.pendingBundle);
               return;
             case "reload":
-              if (message.discardRecovery) pendingSaveRecovery = null;
+              if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
               await load();
               return;
             case "normalize":
@@ -9192,7 +9319,13 @@
 
         async function connectOneDrive(config) {
           if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
+          if (providerAdapter
+              && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
+          }
           const reconnecting = providerConnected;
+          const retainedIncompleteAdapter = Boolean(providerAdapter && !providerConnected);
           let adapter = providerAdapter;
           if (!adapter) {
             const initialBundle = oneDrive.createInitialBundle(window.LedgerBoardModel);
@@ -9237,11 +9370,15 @@
               snapshot.historySource,
             );
           } catch (error) {
-            if (!reconnecting && error?.recovery?.kind === "incomplete-create") {
+            if (!reconnecting && (
+              error?.recovery?.kind === "incomplete-create"
+              || retainedIncompleteAdapter
+            )) {
               providerAdapter = adapter;
               providerConnected = false;
             } else if (!reconnecting) {
               await adapter.disconnect();
+              if (providerAdapter === adapter) providerAdapter = null;
             }
             throw error;
           }
@@ -9279,15 +9416,22 @@
               const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
               if (saveFailure && error?.recovery) {
                 stagedRecovery = error.recovery;
-                pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
+                pendingSaveRecovery = {
+                  provider: providerAdapter,
+                  directory: directoryHandle,
+                  recovery: error.recovery,
+                };
               }
               const oneDriveFailure = ["connectOneDrive", "reload"].includes(message.type)
                 && (message.type === "connectOneDrive" || Boolean(providerAdapter));
+              const structuredFailure = error instanceof storage.BundleStorageError
+                ? storage.serializeError(error)
+                : null;
               const failure = saveFailure
                 ? storage.serializeError(error)
                 : {
                   message: errorMessage(error),
-                  ...storage.serializeError(error),
+                  ...structuredFailure,
                   canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
                 };
               dispatch({
@@ -9749,8 +9893,10 @@
         }
 
         function disconnectRepository() {
-          const message = state.storageRecovery
-            ? "Close this board and retain the unfinished storage recovery in this tab?"
+          const message = hasProviderStorage() && state.storageRecovery
+            ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
+            : state.storageRecovery
+              ? "Close this board and retain the unfinished storage recovery in this tab?"
             : "Close this board after discarding unsaved or unexported changes?";
           if (hasPendingBoardChanges() && !window.confirm(message)) {
             return;
@@ -9781,8 +9927,81 @@
             || (state.storageMode === "imported" && state.needsExport);
         }
 
+        function hasProviderStorage() {
+          return Boolean(state.storage?.adapterId)
+            && !["vscode-workspace", "browser-folder", "browser-import"].includes(
+              state.storage.adapterId,
+            );
+        }
+
+        function providerName() {
+          return state.storage?.adapterId === "onedrive-app-folder"
+            ? "OneDrive"
+            : "Connected provider";
+        }
+
+        function pendingProviderBundle() {
+          const currentBoardSource = model.serializeBoard(state.board);
+          const currentConfigSource = model.serializeConfig(state.configSource, state.config);
+          const review = state.saveReview;
+          const recovery = state.storageRecovery;
+          const reviewedIntent = review?.next || recovery?.next;
+          if (reviewedIntent
+              && currentBoardSource === reviewedIntent.boardSource
+              && currentConfigSource === reviewedIntent.configSource) {
+            return {
+              boardSource: reviewedIntent.boardSource,
+              configSource: reviewedIntent.configSource,
+              historySource: reviewedIntent.historySource,
+            };
+          }
+          if (reviewedIntent) {
+            return model.planBundleSave({
+              base: reviewedIntent,
+              current: reviewedIntent,
+              nextBoardSource: currentBoardSource,
+              nextConfigSource: currentConfigSource,
+              saveBoard: currentBoardSource !== reviewedIntent.boardSource,
+              saveConfig: currentConfigSource !== reviewedIntent.configSource,
+              duplicateSources: state.duplicateSources,
+              at: new Date().toISOString(),
+            }).bundle;
+          }
+          const base = review?.base || recovery?.base || {
+            boardSource: state.boardSource,
+            configSource: state.configSource,
+            historySource: state.historySource,
+            revision: state.baseRevision || undefined,
+          };
+          const saveBoard = currentBoardSource !== base.boardSource;
+          const saveConfig = currentConfigSource !== base.configSource;
+          const plan = model.planBundleSave({
+            base,
+            current: base,
+            nextBoardSource: currentBoardSource,
+            nextConfigSource: currentConfigSource,
+            saveBoard,
+            saveConfig,
+            duplicateSources: state.retryPending?.duplicateSources || state.duplicateSources,
+            at: review?.eventTimestamp || recovery?.eventTimestamp || new Date().toISOString(),
+          });
+          return plan.bundle;
+        }
+
         function exportBundle() {
-          if (!["imported", "onedrive"].includes(state.storageMode) || state.saveInFlight) return;
+          if (!["imported", "onedrive", "provider"].includes(state.storageMode) || state.saveInFlight) return;
+          if (hasProviderStorage()
+              && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
+            try {
+              vscode.postMessage({
+                type: "exportBundle",
+                pendingBundle: pendingProviderBundle(),
+              });
+            } catch (error) {
+              showError(error);
+            }
+            return;
+          }
           if (state.dirtyBoard || state.dirtyConfig) {
             state.exportPending = true;
             persistChanges({ manual: true });
@@ -9803,12 +10022,15 @@
             }
             return;
           }
-          if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
+          const preserveProviderRecovery = hasProviderStorage() && Boolean(state.storageRecovery);
+          if ((state.dirtyBoard || state.dirtyConfig)
+              && !preserveProviderRecovery
+              && !window.confirm("Discard unsaved board and configuration changes?")) {
             return;
           }
           vscode.postMessage({
             type: "reload",
-            discardRecovery: Boolean(state.storageRecovery),
+            discardRecovery: Boolean(state.storageRecovery) && !preserveProviderRecovery,
           });
         }
 
@@ -9931,6 +10153,8 @@
           elements.repairButton.hidden = standalone || !requiresMigration;
           const storageName = state.storage?.adapterId === "onedrive-app-folder"
             ? "OneDrive app-folder adapter"
+            : hasProviderStorage()
+              ? "Connected provider adapter"
             : state.storage?.adapterId === "browser-import"
               ? "Imported-bundle adapter"
               : state.storage?.adapterId === "browser-folder"
@@ -9945,29 +10169,33 @@
             ? "Import another bundle"
             : storageMode === "onedrive"
               ? "Reconnect OneDrive"
+              : storageMode === "provider"
+                ? "Reconnect provider"
               : rootName;
           elements.connectButton.hidden = false;
           elements.connectionState.dataset.state = "online";
-          elements.connectionLabel.textContent = storageMode === "onedrive"
-            ? "OneDrive app folder connected"
+          elements.connectionLabel.textContent = hasProviderStorage()
+            ? `${providerName()} app folder connected`
             : `${BOARD_FILE} connected`;
           elements.reloadButton.disabled = false;
           elements.addCardButton.disabled = false;
           elements.settingsSaveButton.disabled = true;
           elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
           elements.openSavedBoardButton.hidden = true;
-          elements.exportBundleButton.hidden = !["imported", "onedrive"].includes(storageMode);
+          elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(storageMode);
           elements.disconnectBoardButton.textContent = storageMode === "imported"
             ? "Close imported board"
             : storageMode === "onedrive"
               ? "Disconnect OneDrive"
+              : storageMode === "provider"
+                ? "Disconnect provider"
               : "Forget board folder";
           elements.fallbackImportActions.hidden = true;
           elements.welcomeDropzone.hidden = true;
           if (standalone) {
             elements.disconnectBoardButton.hidden = false;
-            elements.directoryPermissionNote.textContent = storageMode === "onedrive"
-              ? "This session owns the OneDrive token in memory. Disconnect clears the connector token."
+            elements.directoryPermissionNote.textContent = hasProviderStorage()
+              ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
               : "The remembered permission covers this entire folder and its subdirectories.";
             elements.directoryPermissionNote.hidden = false;
           }
@@ -12770,28 +12998,28 @@
           const retryBlocked = state.storageRecovery?.canRetry === false;
           elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
           elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
-          elements.exportBundleButton.hidden = !["imported", "onedrive"].includes(state.storageMode);
-          elements.exportBundleButton.disabled = !["imported", "onedrive"].includes(state.storageMode)
-            || dirty
+          elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(state.storageMode);
+          elements.exportBundleButton.disabled = !["imported", "onedrive", "provider"].includes(state.storageMode)
+            || (dirty && !hasProviderStorage())
             || state.saveInFlight;
           elements.unsavedIndicator.hidden = !dirty;
           if (state.board) {
             const providerFailure = state.providerFailure?.code;
             const reconnect = ["consent-denied", "reconnect-required"].includes(providerFailure);
             const offline = ["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(providerFailure);
-            if (state.storageMode !== "onedrive" || (!reconnect && !offline)) {
+            if (!hasProviderStorage() || (!reconnect && !offline)) {
               elements.connectionState.dataset.state = "online";
             } else {
               elements.connectionState.dataset.state = offline ? "offline" : "warning";
             }
             elements.connectionLabel.textContent = state.storageMode === "imported"
               ? "Imported bundle in this tab"
-              : state.storageMode === "onedrive"
+              : hasProviderStorage()
                 ? reconnect
-                  ? "OneDrive reconnect required"
+                  ? `${providerName()} reconnect required`
                   : offline
-                    ? "OneDrive needs network or retry"
-                    : "OneDrive app folder connected"
+                    ? `${providerName()} needs network or retry`
+                    : `${providerName()} app folder connected`
                 : `${BOARD_FILE} connected`;
           }
         }
@@ -12944,8 +13172,8 @@
           setStatus(
             state.storageMode === "imported"
               ? "Changes saved in this tab. Export the complete bundle to keep them."
-              : state.storageMode === "onedrive"
-                ? "The complete bundle was conditionally saved to the OneDrive app folder."
+              : hasProviderStorage()
+                ? `The complete bundle was saved to the ${providerName()} app folder after review and readback.`
                 : standalone
                   ? "Markdown files saved to the selected folder."
                   : "Markdown files saved. Source control has the authoritative diff.",
@@ -12964,8 +13192,8 @@
             showToast(
               state.storageMode === "imported"
                 ? "Changes saved in this tab. Export the bundle before closing."
-                : state.storageMode === "onedrive"
-                  ? "The OneDrive bundle was saved after revision checks."
+                : hasProviderStorage()
+                  ? `The ${providerName()} bundle was saved after review and readback.`
                   : "Markdown changes saved.",
               "success",
             );
@@ -13018,16 +13246,16 @@
           );
           elements.repairButton.hidden = standalone;
           showError(new Error(message || "Could not save"));
-          if (state.storageMode === "onedrive") {
+          if (hasProviderStorage()) {
             const reconnect = ["consent-denied", "reconnect-required"].includes(failure?.code);
             const offline = ["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(failure?.code);
             elements.connectionState.dataset.state = reconnect ? "warning" : offline ? "offline" : "warning";
             elements.connectionLabel.textContent = reconnect
-              ? "OneDrive reconnect required"
+              ? `${providerName()} reconnect required`
               : offline
-                ? "OneDrive needs network or retry"
-                : "OneDrive needs review";
-            elements.connectButton.textContent = "Reconnect OneDrive";
+                ? `${providerName()} needs network or retry`
+                : `${providerName()} needs review`;
+            elements.connectButton.textContent = `Reconnect ${providerName()}`;
           }
           if (state.storageRecovery && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
         }

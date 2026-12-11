@@ -407,8 +407,10 @@
   }
 
   function disconnectRepository() {
-    const message = state.storageRecovery
-      ? "Close this board and retain the unfinished storage recovery in this tab?"
+    const message = hasProviderStorage() && state.storageRecovery
+      ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
+      : state.storageRecovery
+        ? "Close this board and retain the unfinished storage recovery in this tab?"
       : "Close this board after discarding unsaved or unexported changes?";
     if (hasPendingBoardChanges() && !window.confirm(message)) {
       return;
@@ -439,8 +441,81 @@
       || (state.storageMode === "imported" && state.needsExport);
   }
 
+  function hasProviderStorage() {
+    return Boolean(state.storage?.adapterId)
+      && !["vscode-workspace", "browser-folder", "browser-import"].includes(
+        state.storage.adapterId,
+      );
+  }
+
+  function providerName() {
+    return state.storage?.adapterId === "onedrive-app-folder"
+      ? "OneDrive"
+      : "Connected provider";
+  }
+
+  function pendingProviderBundle() {
+    const currentBoardSource = model.serializeBoard(state.board);
+    const currentConfigSource = model.serializeConfig(state.configSource, state.config);
+    const review = state.saveReview;
+    const recovery = state.storageRecovery;
+    const reviewedIntent = review?.next || recovery?.next;
+    if (reviewedIntent
+        && currentBoardSource === reviewedIntent.boardSource
+        && currentConfigSource === reviewedIntent.configSource) {
+      return {
+        boardSource: reviewedIntent.boardSource,
+        configSource: reviewedIntent.configSource,
+        historySource: reviewedIntent.historySource,
+      };
+    }
+    if (reviewedIntent) {
+      return model.planBundleSave({
+        base: reviewedIntent,
+        current: reviewedIntent,
+        nextBoardSource: currentBoardSource,
+        nextConfigSource: currentConfigSource,
+        saveBoard: currentBoardSource !== reviewedIntent.boardSource,
+        saveConfig: currentConfigSource !== reviewedIntent.configSource,
+        duplicateSources: state.duplicateSources,
+        at: new Date().toISOString(),
+      }).bundle;
+    }
+    const base = review?.base || recovery?.base || {
+      boardSource: state.boardSource,
+      configSource: state.configSource,
+      historySource: state.historySource,
+      revision: state.baseRevision || undefined,
+    };
+    const saveBoard = currentBoardSource !== base.boardSource;
+    const saveConfig = currentConfigSource !== base.configSource;
+    const plan = model.planBundleSave({
+      base,
+      current: base,
+      nextBoardSource: currentBoardSource,
+      nextConfigSource: currentConfigSource,
+      saveBoard,
+      saveConfig,
+      duplicateSources: state.retryPending?.duplicateSources || state.duplicateSources,
+      at: review?.eventTimestamp || recovery?.eventTimestamp || new Date().toISOString(),
+    });
+    return plan.bundle;
+  }
+
   function exportBundle() {
-    if (!["imported", "onedrive"].includes(state.storageMode) || state.saveInFlight) return;
+    if (!["imported", "onedrive", "provider"].includes(state.storageMode) || state.saveInFlight) return;
+    if (hasProviderStorage()
+        && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
+      try {
+        vscode.postMessage({
+          type: "exportBundle",
+          pendingBundle: pendingProviderBundle(),
+        });
+      } catch (error) {
+        showError(error);
+      }
+      return;
+    }
     if (state.dirtyBoard || state.dirtyConfig) {
       state.exportPending = true;
       persistChanges({ manual: true });
@@ -461,12 +536,15 @@
       }
       return;
     }
-    if ((state.dirtyBoard || state.dirtyConfig) && !window.confirm("Discard unsaved board and configuration changes?")) {
+    const preserveProviderRecovery = hasProviderStorage() && Boolean(state.storageRecovery);
+    if ((state.dirtyBoard || state.dirtyConfig)
+        && !preserveProviderRecovery
+        && !window.confirm("Discard unsaved board and configuration changes?")) {
       return;
     }
     vscode.postMessage({
       type: "reload",
-      discardRecovery: Boolean(state.storageRecovery),
+      discardRecovery: Boolean(state.storageRecovery) && !preserveProviderRecovery,
     });
   }
 
@@ -589,6 +667,8 @@
     elements.repairButton.hidden = standalone || !requiresMigration;
     const storageName = state.storage?.adapterId === "onedrive-app-folder"
       ? "OneDrive app-folder adapter"
+      : hasProviderStorage()
+        ? "Connected provider adapter"
       : state.storage?.adapterId === "browser-import"
         ? "Imported-bundle adapter"
         : state.storage?.adapterId === "browser-folder"
@@ -603,29 +683,33 @@
       ? "Import another bundle"
       : storageMode === "onedrive"
         ? "Reconnect OneDrive"
+        : storageMode === "provider"
+          ? "Reconnect provider"
         : rootName;
     elements.connectButton.hidden = false;
     elements.connectionState.dataset.state = "online";
-    elements.connectionLabel.textContent = storageMode === "onedrive"
-      ? "OneDrive app folder connected"
+    elements.connectionLabel.textContent = hasProviderStorage()
+      ? `${providerName()} app folder connected`
       : `${BOARD_FILE} connected`;
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = false;
     elements.settingsSaveButton.disabled = true;
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
-    elements.exportBundleButton.hidden = !["imported", "onedrive"].includes(storageMode);
+    elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(storageMode);
     elements.disconnectBoardButton.textContent = storageMode === "imported"
       ? "Close imported board"
       : storageMode === "onedrive"
         ? "Disconnect OneDrive"
+        : storageMode === "provider"
+          ? "Disconnect provider"
         : "Forget board folder";
     elements.fallbackImportActions.hidden = true;
     elements.welcomeDropzone.hidden = true;
     if (standalone) {
       elements.disconnectBoardButton.hidden = false;
-      elements.directoryPermissionNote.textContent = storageMode === "onedrive"
-        ? "This session owns the OneDrive token in memory. Disconnect clears the connector token."
+      elements.directoryPermissionNote.textContent = hasProviderStorage()
+        ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
         : "The remembered permission covers this entire folder and its subdirectories.";
       elements.directoryPermissionNote.hidden = false;
     }
@@ -3428,28 +3512,28 @@
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
-    elements.exportBundleButton.hidden = !["imported", "onedrive"].includes(state.storageMode);
-    elements.exportBundleButton.disabled = !["imported", "onedrive"].includes(state.storageMode)
-      || dirty
+    elements.exportBundleButton.hidden = !["imported", "onedrive", "provider"].includes(state.storageMode);
+    elements.exportBundleButton.disabled = !["imported", "onedrive", "provider"].includes(state.storageMode)
+      || (dirty && !hasProviderStorage())
       || state.saveInFlight;
     elements.unsavedIndicator.hidden = !dirty;
     if (state.board) {
       const providerFailure = state.providerFailure?.code;
       const reconnect = ["consent-denied", "reconnect-required"].includes(providerFailure);
       const offline = ["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(providerFailure);
-      if (state.storageMode !== "onedrive" || (!reconnect && !offline)) {
+      if (!hasProviderStorage() || (!reconnect && !offline)) {
         elements.connectionState.dataset.state = "online";
       } else {
         elements.connectionState.dataset.state = offline ? "offline" : "warning";
       }
       elements.connectionLabel.textContent = state.storageMode === "imported"
         ? "Imported bundle in this tab"
-        : state.storageMode === "onedrive"
+        : hasProviderStorage()
           ? reconnect
-            ? "OneDrive reconnect required"
+            ? `${providerName()} reconnect required`
             : offline
-              ? "OneDrive needs network or retry"
-              : "OneDrive app folder connected"
+              ? `${providerName()} needs network or retry`
+              : `${providerName()} app folder connected`
           : `${BOARD_FILE} connected`;
     }
   }
@@ -3602,8 +3686,8 @@
     setStatus(
       state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
-        : state.storageMode === "onedrive"
-          ? "The complete bundle was conditionally saved to the OneDrive app folder."
+        : hasProviderStorage()
+          ? `The complete bundle was saved to the ${providerName()} app folder after review and readback.`
           : standalone
             ? "Markdown files saved to the selected folder."
             : "Markdown files saved. Source control has the authoritative diff.",
@@ -3622,8 +3706,8 @@
       showToast(
         state.storageMode === "imported"
           ? "Changes saved in this tab. Export the bundle before closing."
-          : state.storageMode === "onedrive"
-            ? "The OneDrive bundle was saved after revision checks."
+          : hasProviderStorage()
+            ? `The ${providerName()} bundle was saved after review and readback.`
             : "Markdown changes saved.",
         "success",
       );
@@ -3676,16 +3760,16 @@
     );
     elements.repairButton.hidden = standalone;
     showError(new Error(message || "Could not save"));
-    if (state.storageMode === "onedrive") {
+    if (hasProviderStorage()) {
       const reconnect = ["consent-denied", "reconnect-required"].includes(failure?.code);
       const offline = ["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(failure?.code);
       elements.connectionState.dataset.state = reconnect ? "warning" : offline ? "offline" : "warning";
       elements.connectionLabel.textContent = reconnect
-        ? "OneDrive reconnect required"
+        ? `${providerName()} reconnect required`
         : offline
-          ? "OneDrive needs network or retry"
-          : "OneDrive needs review";
-      elements.connectButton.textContent = "Reconnect OneDrive";
+          ? `${providerName()} needs network or retry`
+          : `${providerName()} needs review`;
+      elements.connectButton.textContent = `Reconnect ${providerName()}`;
     }
     if (state.storageRecovery && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
   }

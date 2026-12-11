@@ -187,6 +187,37 @@ test('preserves a lost acknowledgement as ambiguous rather than retrying it', as
   });
 });
 
+test('does not reinterpret an explicitly ambiguous provider result as retryable', async () => {
+  const base = baseBundle();
+  const plan = model.planBundleSave(saveRequest(base));
+
+  await assert.rejects(commitReviewedBundle({
+    adapterId: 'provider',
+    capabilities: storage.createCapabilities({ revisions: false }),
+    operationId: 'operation-ambiguous-provider',
+    eventTimestamp: AT,
+    base,
+    reviewed: base,
+    next: plan.bundle,
+    events: plan.events,
+    changedFiles: plan.changedFiles,
+    read: async () => ({ ...base }),
+    writeFile: async () => {
+      throw new storage.BundleStorageError(
+        'The provider could not prove the final write outcome.',
+        'write-ambiguous',
+        { canRetry: false },
+      );
+    },
+  }), (error) => {
+    assert.equal(error.code, 'write-ambiguous');
+    assert.equal(error.canRetry, false);
+    assert.equal(error.recovery.ambiguous, true);
+    assert.equal(error.recovery.canRetry, false);
+    return true;
+  });
+});
+
 test('resumes only a proven partial prefix without appending history twice', async () => {
   const base = baseBundle();
   const plan = model.planBundleSave(saveRequest(base));

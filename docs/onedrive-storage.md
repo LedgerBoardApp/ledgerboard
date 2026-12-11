@@ -26,7 +26,7 @@ Register the browser client as an SPA public client in Microsoft Entra:
    origin and pathname for authorization and code exchange.
 2. Enable delegated `Files.ReadWrite.AppFolder` for Microsoft Graph.
 3. Select the intended account types, then use `common`, `organizations`, `consumers`, or an allowed
-   tenant identifier as the connector tenant mode.
+   tenant identifier or verified domain as the connector tenant mode.
 4. Supply the registered Application (client) ID in the Connect dialog. It is public
    configuration, not a credential.
 5. Do not create or embed a client secret, certificate, or password. A public SPA cannot keep one
@@ -69,28 +69,40 @@ KANBAN-HISTORY.md
 
 Drive item IDs, ETags, upload-session URLs, operation IDs, public client configuration, and pending
 recovery state are adapter-local metadata. They are never added to Markdown, parsed board objects,
-history events, analytics, exports, public configuration, or logs.
+history events, analytics, public configuration, or logs. Complete bundle exports contain only the
+three Markdown files.
 
 The access token exists only in current-tab JavaScript memory. It is not put in IndexedDB,
 localStorage, sessionStorage, service-worker caches, save payloads, recovery data, or a downloaded
-bundle. The connector reads the token's `expires_in` lifetime, reconnects before use when expiry is
-near, and deliberately requests no refresh token. Closing, reloading, or disconnecting the tab
-ends the connector session.
+bundle. The connector reads the token's `expires_in` lifetime, blocks use when expiry is near, and
+deliberately requests no refresh token. The user must reconnect explicitly. Closing, reloading, or
+disconnecting the tab ends the connector session.
 
 ## Revisions, upload sessions, and save recovery
 
-Every read returns the three sources plus the current ETag for each item. The adapter verifies
-listing revisions before accepting a snapshot. Each changed file is replaced through a resumable
-Graph upload session created with `If-Match` on the reviewed ETag. Upload bytes go to Microsoft's
-preauthenticated upload URL without the bearer token.
+Every read returns the three sources plus the current ETag for each item. The metadata request also
+selects each item's `@microsoft.graph.downloadUrl`. JavaScript fetches that short-lived,
+preauthenticated HTTPS URL directly without the bearer token or an unsupported `/content` redirect.
+The adapter accepts only OneDrive and SharePoint download hosts, then compares a second complete
+metadata listing with the first item IDs and ETags before accepting the snapshot.
+
+Each changed file is replaced through a resumable Graph upload session created with `If-Match` on
+the reviewed ETag. Microsoft documents that precondition when the session is created. The published
+v1.0 contract does not guarantee that the same condition is retained and rechecked atomically when
+the final fragment publishes the replacement. The adapter therefore does not claim a conditional
+write capability. A fresh complete read detects state before session creation, and readback detects
+observable post-write divergence, but it cannot restore a concurrent external version already
+overwritten during an upload.
 
 Uploads retry from the last Graph-reported byte range after a connection interruption. Rate limits
-and temporary 5xx responses use bounded exponential backoff and `Retry-After` when supplied. An
-expired session is an explicit recoverable error, never a saved result. A lost final response is
-read back before the connector decides whether the target changed.
+and temporary 5xx responses use bounded exponential backoff and `Retry-After` when supplied. A lost
+final response is reconciled by reading the complete target. An exact new content and ETag proves a
+commit; an unavailable or divergent result remains `write-ambiguous` and cannot be retried
+automatically.
 
-Microsoft Graph can conditionally protect one item but provides no three-file transaction for the
-complete bundle. The descriptor therefore reports:
+Microsoft Graph provides no three-file transaction for the complete bundle, and the upload-session
+contract does not provide a documented final-commit ETag guarantee. The descriptor therefore
+reports:
 
 | Capability | OneDrive app folder |
 | --- | --- |
@@ -99,7 +111,7 @@ complete bundle. The descriptor therefore reports:
 | Revisions | Yes, per-item ETag |
 | Offline queue | No |
 | Provider deletion | No |
-| Conditional write | Yes, `If-Match` |
+| Conditional write | No; `If-Match` is best effort at session creation only |
 | Three-file transaction | No |
 
 Every save uses `commitReviewedBundle` from the shared `StorageAdapterContract`:
@@ -107,7 +119,7 @@ Every save uses `commitReviewedBundle` from the shared `StorageAdapterContract`:
 1. validate the complete intended bundle before any write;
 2. compare all three sources and ETags with the reviewed base;
 3. write in canonical `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md` order;
-4. bind every replacement to the latest reviewed ETag;
+4. create each upload session from the latest reviewed ETag;
 5. reread and validate the complete bundle after every confirmed write; and
 6. retain only a proven completed prefix plus the failed file, fixed operation ID, fixed history
    events, and original/intended snapshots.
@@ -116,6 +128,10 @@ A failed write with a confirmed non-commit result can be retried from that prefi
 history twice. A lost acknowledgement remains ambiguous and cannot be retried automatically.
 The shared recovery dialog offers compare, export, reload, and eligible retry actions. Automatic
 rollback is not used because it could overwrite a later external edit.
+Reloading a provider board preserves the adapter's recovery record and shows the expected partial
+bundle as pending. The host never labels a mixed result saved merely because the fresh read is
+valid. If the stored bundle no longer matches the expected prefix, retry is disabled and the
+observed, expected, and intended bundles remain available for comparison.
 
 Empty app-folder creation uses the same prefix discipline. An existing partial bundle is accepted
 only when it is the exact canonical prefix and every existing source byte matches the validated
@@ -137,7 +153,7 @@ No provider response is rendered as **Saved** until all changed files are verifi
 | 404 or missing canonical file | Identify the missing file; reload, export, or repair the app folder outside a save. |
 | 409 or 412 | Mark a stale/provider conflict; compare or reload before any replacement. |
 | 429 or temporary 5xx | Retry with a bounded delay when safe; keep the save pending on uncertainty. |
-| Upload-session 404/expiry | Re-establish a reviewed upload session or compare/reload before retry. |
+| Upload-session 404/expiry after an interrupted request | Reconcile the target; keep the result ambiguous and non-retryable unless the new content and ETag are observed. |
 | Network interruption/offline | Preserve local intent and show offline/pending; do not report success. |
 | Partial independent writes | Preserve the verified prefix and fixed events; retry only if the complete state still matches. |
 
@@ -165,7 +181,9 @@ empty app folder or its exact verified prefix requires the explicit creation che
 connection dialog.
 
 The local ZIP export contains the complete three-file bundle and should be treated as the same
-sensitive data class as the source files.
+sensitive data class as the source files. While provider reads or writes are unavailable, the
+export action packages the current pending intent and prepared history locally without making a
+Graph request. Disconnecting still clears in-memory connector state and the retry record.
 
 ## Testing and limitations
 
@@ -176,8 +194,10 @@ and credential-free serialized state. Standalone Playwright coverage exercises c
 export, reconnect, and disconnect with an injected adapter while Pages tooling proves that the
 network module is absent.
 
-An actual Graph integration test is opt-in for an external synthetic tenant through
-`LEDGERBOARD_ONEDRIVE_E2E=1` and `LEDGERBOARD_ONEDRIVE_E2E_ACCESS_TOKEN`. It is skipped in the
-normal suite and is never represented as passing without that environment. No production or user
-credentials, account IDs, board data, or access tokens belong in source control, test snapshots,
-logs, or pull request validation output.
+An actual Graph read test is opt-in for an external synthetic tenant through
+`LEDGERBOARD_ONEDRIVE_E2E=1` and `LEDGERBOARD_ONEDRIVE_E2E_ACCESS_TOKEN`. A separate, explicitly
+mutating lifecycle test additionally requires `LEDGERBOARD_ONEDRIVE_E2E_ALLOW_MUTATIONS=1`. Both
+are skipped in the normal suite and are never represented as passing without that environment. The
+mutation test restores the original Markdown when it succeeds. No production or user credentials,
+account IDs, board data, or access tokens belong in source control, test snapshots, logs, or pull
+request validation output.

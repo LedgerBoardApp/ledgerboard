@@ -143,6 +143,8 @@ test('streams a large OneDrive board through bounded upload fragments', async ()
               id: `${name}-id`,
               name,
               eTag: stored.revision.files[name],
+              '@microsoft.graph.downloadUrl':
+                `https://tenant.files.1drv.com/LedgerBoard/${encodeURIComponent(name)}`,
             })),
           }),
         };
@@ -170,8 +172,9 @@ test('streams a large OneDrive board through bounded upload fragments', async ()
             : { nextExpectedRanges: [`${Number(range) + 1}-`] },
         };
       }
-      const id = requestUrl.split('/items/')[1].split('/content')[0];
-      const name = oneDrive.FILE_NAMES.find((fileName) => id === `${fileName}-id`);
+      const encodedName = new URL(requestUrl).pathname.split('/').at(-1);
+      const name = oneDrive.FILE_NAMES.find((fileName) =>
+        encodeURIComponent(fileName) === encodedName);
       return {
         ok: true,
         status: 200,

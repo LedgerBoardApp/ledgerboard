@@ -502,16 +502,17 @@
         headers = {},
         body,
         upload = false,
+        direct = false,
         unknownCommit = false,
         retries = upload ? 0 : retryAttempts - 1,
       } = {},
     ) {
-      const url = upload ? String(path) : `${graphRoot}${path}`;
+      const url = upload || direct ? String(path) : `${graphRoot}${path}`;
       if (!url.startsWith("https://")) {
         throw new TypeError("OneDrive transport URLs must use HTTPS.");
       }
       let token = "";
-      if (!upload) token = await auth.accessToken();
+      if (!upload && !direct) token = await auth.accessToken();
       const actualHeaders = { ...headers };
       if (token) actualHeaders.Authorization = `Bearer ${token}`;
       for (let attempt = 0; ; attempt += 1) {
@@ -521,6 +522,7 @@
             method,
             headers: actualHeaders,
             body,
+            ...(direct ? { redirect: "error" } : {}),
           });
         } catch {
           const error = storageError(
@@ -548,7 +550,7 @@
 
     async function listMetadata() {
       const entries = new Map();
-      let path = "/me/drive/special/approot/children?$select=id,name,eTag,size,file,folder";
+      let path = "/me/drive/special/approot/children?$select=id,name,eTag,size,file,folder,@microsoft.graph.downloadUrl";
       while (path) {
         const response = await graphRequest(path);
         const page = await response.json();
@@ -608,10 +610,38 @@
       if (!currentItem || typeof currentItem.eTag !== "string" || !currentItem.eTag) {
         throw new storage.MissingBundleFileError(fileName);
       }
-      const response = await graphRequest(
-        `/me/drive/items/${encodeURIComponent(currentItem.id)}/content`,
-        { headers: { "If-Match": currentItem.eTag } },
-      );
+      const rawDownloadUrl = currentItem["@microsoft.graph.downloadUrl"];
+      if (typeof rawDownloadUrl !== "string" || !rawDownloadUrl) {
+        throw storageError(
+          `Microsoft Graph did not return a downloadable ${fileName} URL.`,
+          "provider-error",
+          { notCommitted: true },
+        );
+      }
+      let downloadUrl;
+      try {
+        downloadUrl = new URL(rawDownloadUrl);
+      } catch {
+        throw storageError(
+          "Microsoft Graph returned an unsafe download URL.",
+          "provider-error",
+          { notCommitted: true },
+        );
+      }
+      const host = downloadUrl.hostname.toLowerCase();
+      const microsoftHost = host.endsWith(".1drv.com") || host.endsWith(".sharepoint.com");
+      if (downloadUrl.protocol !== "https:"
+          || !microsoftHost
+          || downloadUrl.username
+          || downloadUrl.password
+          || (downloadUrl.port && downloadUrl.port !== "443")) {
+        throw storageError(
+          "Microsoft Graph returned an unsafe download URL.",
+          "provider-error",
+          { notCommitted: true },
+        );
+      }
+      const response = await graphRequest(downloadUrl.toString(), { direct: true });
       return response.text();
     }
 
@@ -705,6 +735,16 @@
       return null;
     }
 
+    async function reconcileExpiredUpload(fileName, source, expectedEtag) {
+      const committed = await uploadedFileCommitted(fileName, source, expectedEtag);
+      if (committed) return committed;
+      throw storageError(
+        "The OneDrive upload session ended before the final result could be reconciled. Compare or export before continuing.",
+        "write-ambiguous",
+        { canRetry: false },
+      );
+    }
+
     async function uploadBytes(uploadUrl, bytes, { fileName, source, expectedEtag }) {
       let offset = 0;
       let interrupted = 0;
@@ -728,6 +768,9 @@
           const status = await response.json();
           offset = nextExpectedOffset(status);
         } catch (error) {
+          if (error?.code === "upload-session-expired") {
+            return reconcileExpiredUpload(fileName, source, expectedEtag);
+          }
           if (!["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(error?.code)
               || interrupted >= retryAttempts) {
             throw error;
@@ -739,9 +782,7 @@
             offset = nextExpectedOffset(status);
           } catch (statusError) {
             if (statusError?.code === "upload-session-expired") {
-              const committed = await uploadedFileCommitted(fileName, source, expectedEtag);
-              if (committed) return committed;
-              throw statusError;
+              return reconcileExpiredUpload(fileName, source, expectedEtag);
             }
             if (interrupted >= retryAttempts) throw statusError;
           }
@@ -854,7 +895,7 @@
       offlineQueueing: false,
       deletion: false,
       multiFileTransactions: false,
-      conditionalWrite: true,
+      conditionalWrite: false,
     });
 
     function validate(bundle) {
@@ -1030,7 +1071,11 @@
       if (!stage || stage.operationId !== operationId) {
         throw redactedError(storage, "The OneDrive review is no longer available. Review the save again.", "review-expired");
       }
-      if (retry && (!stagedRecovery || stagedRecovery.ambiguous)) {
+      if (retry && (
+        !stagedRecovery
+        || stagedRecovery.ambiguous
+        || stagedRecovery.canRetry === false
+      )) {
         throw redactedError(storage, "This OneDrive save cannot be retried safely. Compare or export first.", "retry-ineligible");
       }
       if (!retry && stagedRecovery) {
@@ -1087,6 +1132,11 @@
       },
       stageSave,
       saveReviewed,
+      get stagedRecovery() {
+        return stagedRecovery
+          ? { ...stagedRecovery }
+          : undefined;
+      },
       discardStagedSave() {
         stagedSave = null;
         stagedRecovery = null;
