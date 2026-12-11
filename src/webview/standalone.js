@@ -3,6 +3,7 @@
 
   if (typeof window.acquireVsCodeApi === "function") return;
 
+  const storage = window.LedgerBoardStorage;
   const FILES = {
     board: "BOARD.md",
     config: "KANBAN-CONFIG.md",
@@ -14,7 +15,23 @@
   let directoryHandle = null;
   let importedBundle = null;
   let rememberedHandle = null;
+  let directoryPersistenceAvailable = canRememberDirectories();
+  let pendingSaveRecovery = null;
   let viewState = null;
+
+  function storageDescriptor(imported = Boolean(importedBundle)) {
+    return storage.createDescriptor(
+      imported ? "browser-import" : "browser-folder",
+      {
+        directoryPersistence: !imported && directoryPersistenceAvailable,
+        externalChangeDetection: false,
+        revisions: false,
+        offlineQueueing: false,
+        deletion: false,
+        multiFileTransactions: false,
+      },
+    );
+  }
 
   function dispatch(data) {
     window.dispatchEvent(new MessageEvent("message", { data }));
@@ -103,13 +120,14 @@
   }
 
   async function reportDirectoryState({ refresh = false, message = "" } = {}) {
-    let canPersist = canRememberDirectories();
+    let canPersist = directoryPersistenceAvailable;
     if (refresh && canPersist) {
       try {
         const saved = await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
       } catch {
         canPersist = false;
+        directoryPersistenceAvailable = false;
         rememberedHandle = null;
         message ||= "This browser could not read a remembered folder handle.";
       }
@@ -126,6 +144,7 @@
       folderName: rememberedHandle?.name || "",
       permission,
       message,
+      storage: storageDescriptor(),
     });
   }
 
@@ -184,6 +203,16 @@
     };
   }
 
+  async function sameDirectory(left, right) {
+    if (left === right) return true;
+    if (!left || !right || typeof left.isSameEntry !== "function") return false;
+    try {
+      return await left.isSameEntry(right);
+    } catch {
+      return false;
+    }
+  }
+
   async function load(directory = directoryHandle) {
     const loaded = await readBundle(directory);
     directoryHandle = directory;
@@ -192,14 +221,32 @@
       loaded.bundle.configSource,
       loaded.bundle.historySource,
     );
+    let recovery = null;
+    if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
+      if (!pendingSaveRecovery.recovery.ambiguous) {
+        storage.assertSaveBase(
+          loaded.bundle,
+          pendingSaveRecovery.recovery.base,
+          pendingSaveRecovery.recovery,
+        );
+      }
+      recovery = pendingSaveRecovery.recovery;
+    } else if (pendingSaveRecovery) {
+      pendingSaveRecovery = null;
+    }
+    const displayedBundle = recovery
+      ? { ...loaded.bundle, ...recovery.next }
+      : loaded.bundle;
     dispatch({
       type: "load",
       bundle: {
-        ...loaded.bundle,
+        ...displayedBundle,
+        storage: storageDescriptor(!directory && Boolean(importedBundle)),
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
         warnings: validation.warnings,
+        recovery,
       },
     });
   }
@@ -229,8 +276,10 @@
     }
     try {
       await rememberDirectory(directoryHandle);
+      directoryPersistenceAvailable = true;
       await reportDirectoryState();
     } catch {
+      directoryPersistenceAvailable = false;
       rememberedHandle = null;
       await reportDirectoryState({
         message: "The folder is open, but the browser could not remember it. It remains usable for this session.",
@@ -439,8 +488,19 @@
 
   async function writeText(handle, content) {
     const writable = await handle.createWritable();
-    await writable.write(content);
-    await writable.close();
+    try {
+      await writable.write(content);
+      await writable.close();
+    } catch (error) {
+      if (typeof writable.abort === "function") {
+        try {
+          await writable.abort();
+        } catch {
+          // Preserve the write error; readback classifies whether the commit is known.
+        }
+      }
+      throw error;
+    }
   }
 
   async function save(request) {
@@ -451,64 +511,45 @@
     const current = await readBundle();
     const model = window.LedgerBoardModel;
     const { bundle, handles } = current;
-    if (request.saveBoard && bundle.boardSource !== request.base.boardSource) {
-      throw new Error(`${FILES.board} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig && bundle.configSource !== request.base.configSource) {
-      throw new Error(`${FILES.config} changed outside LedgerBoard. Reload before saving.`);
-    }
-    if (request.saveConfig) {
-      const contract = model.validateBundleSources(
-        bundle.boardSource,
-        bundle.configSource,
-        bundle.historySource,
-      );
-      if (contract.requiresMigration) {
-        throw new Error(
-          `${FILES.config} requires a previewed bundle format migration. `
-          + "Repair it with LedgerBoard before saving configuration changes.",
-        );
-      }
-    }
-
-    const nextBoardSource = request.saveBoard ? request.nextBoardSource : bundle.boardSource;
-    const nextConfigSource = request.saveConfig ? request.nextConfigSource : bundle.configSource;
-    const events = request.saveBoard
-      ? model.diffBoardEvents(
-        model.parseBoard(bundle.boardSource),
-        model.parseBoard(nextBoardSource),
-        new Date().toISOString(),
-        request.duplicateSources,
-      )
-      : [];
-    if (events.length > 0 && bundle.historySource !== request.base.historySource) {
-      throw new Error(`${FILES.history} changed outside LedgerBoard. Reload before saving.`);
-    }
-    const nextHistorySource = model.appendHistory(bundle.historySource, events);
-    model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
+    const eventTimestamp = request.recovery?.eventTimestamp || new Date().toISOString();
+    const plan = model.planBundleSave({
+      ...request,
+      current: bundle,
+      at: eventTimestamp,
+    });
+    const descriptor = storageDescriptor();
 
     if (importedBundle) {
-      if (request.saveBoard) importedBundle.boardSource = nextBoardSource;
-      if (request.saveConfig) importedBundle.configSource = nextConfigSource;
-      if (events.length > 0) importedBundle.historySource = nextHistorySource;
-      if (request.saveBoard || request.saveConfig || events.length > 0) {
-        importedBundle.needsExport = true;
-      }
+      importedBundle.boardSource = plan.bundle.boardSource;
+      importedBundle.configSource = plan.bundle.configSource;
+      importedBundle.historySource = plan.bundle.historySource;
+      importedBundle.needsExport = importedBundle.needsExport
+        || plan.changedFiles.length > 0;
     } else {
-      const writes = [];
-      if (request.saveBoard) writes.push(writeText(handles.boardHandle, nextBoardSource));
-      if (request.saveConfig) writes.push(writeText(handles.configHandle, nextConfigSource));
-      if (events.length > 0) writes.push(writeText(handles.historyHandle, nextHistorySource));
-      await Promise.all(writes);
+      const fileHandles = {
+        [FILES.board]: handles.boardHandle,
+        [FILES.config]: handles.configHandle,
+        [FILES.history]: handles.historyHandle,
+      };
+      await storage.persistBundleChanges({
+        adapterId: descriptor.adapterId,
+        base: request.base,
+        next: plan.bundle,
+        changedFiles: plan.changedFiles,
+        eventTimestamp,
+        recovery: request.recovery,
+        read: async () => (await readBundle()).bundle,
+        writeFile: (fileName, source) => writeText(fileHandles[fileName], source),
+      });
+      pendingSaveRecovery = null;
     }
 
     return {
-      boardSource: nextBoardSource,
-      configSource: nextConfigSource,
-      historySource: nextHistorySource,
-      events,
+      ...plan.bundle,
+      events: plan.events,
       storageMode: importedBundle ? "imported" : "direct",
       needsExport: Boolean(importedBundle?.needsExport),
+      storage: descriptor,
     };
   }
 
@@ -537,6 +578,7 @@
         await openRememberedBoard();
         return;
       case "disconnectBoard":
+        if (message.discardRecovery) pendingSaveRecovery = null;
         await disconnectBoard();
         return;
       case "closeImportedBoard":
@@ -549,6 +591,7 @@
         await exportBundle();
         return;
       case "reload":
+        if (message.discardRecovery) pendingSaveRecovery = null;
         await load();
         return;
       case "normalize":
@@ -570,10 +613,21 @@
       void handleMessage(message).catch((error) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         const saveFailure = message.type === "save";
+        if (saveFailure && error?.recovery) {
+          pendingSaveRecovery = {
+            directory: directoryHandle,
+            recovery: error.recovery,
+          };
+        }
+        const failure = saveFailure
+          ? storage.serializeError(error)
+          : {
+            message: errorMessage(error),
+            canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          };
         dispatch({
           type: saveFailure ? "saveError" : "loadError",
-          message: errorMessage(error),
-          canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          ...failure,
         });
       });
     },

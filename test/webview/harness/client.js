@@ -13,6 +13,17 @@
   const initial = JSON.parse(element ? element.textContent : "{}");
   const state = { ...initial };
   const posted = [];
+  const storage = {
+    adapterId: "vscode-workspace",
+    capabilities: {
+      directoryPersistence: true,
+      externalChangeDetection: true,
+      revisions: false,
+      offlineQueueing: false,
+      deletion: false,
+      multiFileTransactions: false,
+    },
+  };
 
   function dispatch(data) {
     window.dispatchEvent(new MessageEvent("message", { data }));
@@ -32,6 +43,7 @@
         type: "load",
         bundle: {
           ...state,
+          storage,
           bundleVersion: validation.bundleVersion,
           declaredBundleVersion: validation.declaredBundleVersion,
           requiresMigration: validation.requiresMigration,
@@ -52,31 +64,17 @@
     if (!request || !request.base) {
       throw new Error("The harness received an empty save request.");
     }
-    if (request.saveBoard && state.boardSource !== request.base.boardSource) {
-      throw new Error("BOARD.md changed on disk. Reload before saving.");
-    }
-    if (request.saveConfig && state.configSource !== request.base.configSource) {
-      throw new Error("KANBAN-CONFIG.md changed on disk. Reload before saving.");
-    }
-
-    const nextBoardSource = request.saveBoard ? request.nextBoardSource : state.boardSource;
-    const nextConfigSource = request.saveConfig ? request.nextConfigSource : state.configSource;
-    const events = request.saveBoard
-      ? model.diffBoardEvents(
-        model.parseBoard(state.boardSource),
-        model.parseBoard(nextBoardSource),
-        new Date().toISOString(),
-        request.duplicateSources,
-      )
-      : [];
-    model.parseConfig(nextConfigSource);
-    const nextHistorySource = model.appendHistory(state.historySource, events);
-    model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
-
-    state.boardSource = nextBoardSource;
-    state.configSource = nextConfigSource;
-    state.historySource = nextHistorySource;
-    return { ...state, events };
+    const plan = model.planBundleSave({
+      ...request,
+      current: {
+        boardSource: state.boardSource,
+        configSource: state.configSource,
+        historySource: state.historySource,
+      },
+      at: new Date().toISOString(),
+    });
+    Object.assign(state, plan.bundle);
+    return { ...state, events: plan.events };
   }
 
   const vscode = {
@@ -140,7 +138,9 @@
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName }),
     openNewCard: () => dispatch({ type: "openNewCard" }),
     loadError: (message, canNormalize) => dispatch({ type: "loadError", message, canNormalize }),
-    saveError: (message) => dispatch({ type: "saveError", message }),
+    saveError: (failure) => dispatch(typeof failure === "string"
+      ? { type: "saveError", message: failure }
+      : { type: "saveError", ...failure }),
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
   };
 })();

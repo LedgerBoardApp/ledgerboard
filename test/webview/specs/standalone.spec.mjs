@@ -9,19 +9,23 @@ import { openCardDialog } from './helpers.mjs';
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
 
-async function installStandaloneFolder(page, initial, name = 'offline-board') {
-  await page.addInitScript((initial) => {
+async function installStandaloneFolder(page, initial, name = 'offline-board', failOnce = []) {
+  await page.addInitScript(({ initial, failOnce }) => {
     const sources = {
       'BOARD.md': initial.bundle.boardSource,
       'KANBAN-CONFIG.md': initial.bundle.configSource,
       'KANBAN-HISTORY.md': initial.bundle.historySource,
     };
+    const failures = new Set(failOnce);
     const handles = Object.fromEntries(Object.keys(sources).map((name) => [
       name,
       {
         getFile: async () => ({ text: async () => sources[name] }),
         createWritable: async () => ({
           write: async (content) => {
+            if (failures.delete(name)) {
+              throw new Error(`Injected provider failure for ${name}`);
+            }
             sources[name] = String(content);
           },
           close: async () => undefined,
@@ -29,14 +33,16 @@ async function installStandaloneFolder(page, initial, name = 'offline-board') {
       },
     ]));
     window.__standaloneSources = sources;
-    window.showDirectoryPicker = async () => ({
+    const directory = {
       name: initial.name,
       getFileHandle: async (name) => {
         if (!handles[name]) throw new window.DOMException(`${name} missing`, 'NotFoundError');
         return handles[name];
       },
-    });
-  }, { bundle: initial, name });
+    };
+    window.__standaloneDirectory = directory;
+    window.showDirectoryPicker = async () => directory;
+  }, { initial: { bundle: initial, name }, failOnce });
 }
 
 async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
@@ -126,6 +132,12 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('offline-board');
+  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
+  await expect(page.locator('#statusMessage')).toContainText(
+    'live external-change detection is unavailable',
+  );
+  await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
+  await expect(page.locator('#browserNote')).toContainText('Folder persistence is unavailable');
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved in the air-gapped board');
@@ -136,6 +148,59 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(saved['BOARD.md']).toContain('Saved in the air-gapped board');
   expect(saved['KANBAN-HISTORY.md']).toContain('"event":"updated"');
+});
+
+test('resumes a partial folder save and reports only completed files', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md']);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Resume the unfinished bundle save');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveStateDetail')).toContainText('Persisted files: BOARD.md');
+  await expect(page.locator('#saveStateDetail')).toContainText(
+    'Remaining files: KANBAN-HISTORY.md',
+  );
+  const partial = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(partial['BOARD.md']).toContain('Resume the unfinished bundle save');
+  expect(partial['KANBAN-HISTORY.md']).not.toContain('Resume the unfinished bundle save');
+
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  const recovered = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(recovered['BOARD.md']).toContain('Resume the unfinished bundle save');
+  expect(recovered['KANBAN-HISTORY.md']).toContain('Resume the unfinished bundle save');
+});
+
+test('reconnects after a partial save without claiming the bundle was saved', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneFolder(page, bundle, 'reconnect-board', ['KANBAN-HISTORY.md']);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Visible after reconnect');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#disconnectBoardButton').click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await page.locator('#welcomeConnectButton').click();
+
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Visible after reconnect');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
+  await expect(page.locator('#saveStateDetail')).toContainText('unfinished storage operation');
+  await page.locator('#saveButton').click();
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  const reconnected = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(reconnected['KANBAN-HISTORY.md']).toContain('Visible after reconnect');
 });
 
 test('duplicates a ticket and records its source in a local Markdown bundle', async ({ page }) => {
@@ -326,6 +391,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
+  await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Exported from the fallback browser');
@@ -349,6 +415,56 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await page.reload();
   await expect(page.locator('#fallbackImportActions')).toBeVisible();
   await expect(page.locator('.kanban-column')).toHaveCount(0);
+});
+
+test('switches from an imported bundle to the browser-folder adapter when a folder is selected', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  await page.goto('/?standalone=1');
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
+  await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
+
+  await page.evaluate((initial) => {
+    const sources = {
+      'BOARD.md': initial.boardSource,
+      'KANBAN-CONFIG.md': initial.configSource,
+      'KANBAN-HISTORY.md': initial.historySource,
+    };
+    const handles = Object.fromEntries(Object.keys(sources).map((name) => [
+      name,
+      {
+        getFile: async () => ({ text: async () => sources[name] }),
+        createWritable: async () => ({
+          write: async (content) => {
+            sources[name] = String(content);
+          },
+          close: async () => undefined,
+        }),
+      },
+    ]));
+    window.showDirectoryPicker = async () => ({
+      name: 'direct-after-import',
+      getFileHandle: async (name) => handles[name],
+    });
+    window.dispatchEvent(new MessageEvent('message', {
+      data: {
+        type: 'directoryState',
+        canChoose: true,
+        canPersist: true,
+        hasSavedBoard: false,
+        folderName: '',
+        permission: 'unavailable',
+        message: 'Direct folder selection is now available.',
+      },
+    }));
+  }, bundle);
+
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('direct-after-import');
+  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
+  await expect(page.locator('#exportBundleButton')).toBeHidden();
 });
 
 test('rejects missing, duplicate, and malformed imported bundles', async ({ page }) => {

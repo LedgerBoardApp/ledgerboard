@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
+import { storageContract, type BundleSaveRecovery } from './storageAdapter';
 
 export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
+  private static readonly saveRecoveries = new Map<string, BundleSaveRecovery>();
 
   private repository: BoardRepository;
   private readonly panel: vscode.WebviewPanel;
@@ -83,6 +85,7 @@ export class BoardPanel implements vscode.Disposable {
 
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
+    void this.repository.disconnect();
     this.watcher?.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
   }
@@ -96,7 +99,11 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
-  private async handleMessage(message: { type?: string; request?: SaveRequest }): Promise<void> {
+  private async handleMessage(message: {
+    type?: string;
+    request?: SaveRequest;
+    discardRecovery?: boolean;
+  }): Promise<void> {
     try {
       switch (message.type) {
         case 'ready':
@@ -108,15 +115,21 @@ export class BoardPanel implements vscode.Disposable {
           }
           break;
         case 'reload':
+          if (message.discardRecovery) {
+            BoardPanel.saveRecoveries.delete(this.repository.root.toString());
+          }
           await this.load();
           break;
-        case 'save':
+        case 'save': {
           if (!message.request) {throw new Error('The webview sent an empty save request.');}
+          const saveResult = await this.repository.save(message.request);
+          BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           await this.panel.webview.postMessage({
             type: 'saveResult',
-            result: await this.repository.save(message.request),
+            result: saveResult,
           });
           break;
+        }
         case 'selectBoard':
           await vscode.commands.executeCommand('ledgerBoard.openBoard');
           break;
@@ -130,11 +143,22 @@ export class BoardPanel implements vscode.Disposable {
     } catch (error) {
       const messageText = errorMessage(error);
       const messageType = message.type === 'save' ? 'saveError' : 'loadError';
-      await this.panel.webview.postMessage({
-        type: messageType,
-        message: messageText,
-        canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
-      });
+      const saveFailure = messageType === 'saveError'
+        ? storageContract.serializeError(error)
+        : null;
+      if (saveFailure?.recovery) {
+        BoardPanel.saveRecoveries.set(
+          this.repository.root.toString(),
+          saveFailure.recovery,
+        );
+      }
+      await this.panel.webview.postMessage(saveFailure
+        ? { type: messageType, ...saveFailure }
+        : {
+          type: messageType,
+          message: messageText,
+          canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
+        });
       if (messageType === 'loadError') {
         void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository.name}: ${messageText}`);
       }
@@ -148,16 +172,23 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private async postBundle(repository: BoardRepository, bundle: BoardBundle): Promise<void> {
-    const validation = repository.validate(bundle);
+    const recovery = BoardPanel.saveRecoveries.get(repository.root.toString());
+    if (recovery && recovery.canRetry) {
+      storageContract.assertSaveBase(bundle, recovery.base, recovery);
+    }
+    const displayedBundle = recovery ? { ...bundle, ...recovery.next } : bundle;
+    const validation = repository.validate(displayedBundle);
     await this.panel.webview.postMessage({
       type: 'load',
       bundle: {
         rootName: repository.name,
-        ...bundle,
+        ...displayedBundle,
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
         warnings: validation.warnings,
+        storage: repository.descriptor,
+        recovery,
       },
     });
   }

@@ -18,6 +18,8 @@ test('media contains one self-contained offline HTML application', () => {
   assert.doesNotMatch(html, /<link\b[^>]*\brel=["']stylesheet["']/i);
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/i);
   assert.match(html, /showDirectoryPicker/);
+  assert.match(html, /LedgerBoardStorage/);
+  assert.match(html, /partial-save/);
   assert.match(html, /getFileHandle/);
   assert.match(html, /id="importBoardFilesInput"[^>]*multiple/);
   assert.match(html, /id="importBoardFolderInput"[^>]*webkitdirectory/);
@@ -61,7 +63,50 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /type: "disconnected"/);
   assert.match(standalone, /case "importBoardFiles":/);
   assert.match(standalone, /createBundleArchive/);
+  assert.match(standalone, /planBundleSave/);
+  assert.match(standalone, /persistBundleChanges/);
+  assert.match(standalone, /serializeError/);
   assert.match(standalone, /storageMode: "imported"/);
+});
+
+test('the host-neutral storage contract owns capabilities and save recovery', () => {
+  const storageContract = fs.readFileSync(
+    repositoryPath('src', 'webview', 'storage-contract.js'),
+    'utf8',
+  );
+  const typeContract = fs.readFileSync(
+    repositoryPath('src', 'storageAdapter.ts'),
+    'utf8',
+  );
+  const documentation = fs.readFileSync(
+    repositoryPath('docs', 'storage-adapters.md'),
+    'utf8',
+  );
+
+  assert.doesNotMatch(storageContract, /\b(?:vscode|Document|Window|FileSystemDirectoryHandle)\b/);
+  for (const capability of [
+    'directoryPersistence',
+    'externalChangeDetection',
+    'revisions',
+    'offlineQueueing',
+    'deletion',
+    'multiFileTransactions',
+  ]) {
+    assert.match(storageContract, new RegExp(`["']${capability}["']`));
+    assert.match(typeContract, new RegExp(`\\b${capability}\\b`));
+    assert.match(documentation, new RegExp(`\\b${capability}\\b`));
+  }
+  assert.match(storageContract, /persistedFiles/);
+  assert.match(storageContract, /failedFile/);
+  assert.match(storageContract, /stale-bundle/);
+  assert.match(storageContract, /write-ambiguous/);
+  assert.match(storageContract, /expected: snapshot/);
+  assert.match(storageContract, /canRetry: false/);
+  assert.match(typeContract, /StorageAdapterContract/);
+  assert.match(typeContract, /observationUnavailable/);
+  assert.match(documentation, /vscode-workspace/);
+  assert.match(documentation, /browser-folder/);
+  assert.match(documentation, /browser-import/);
 });
 
 test('web privacy note states the hosting, folder, connector, and analytics boundaries', () => {
@@ -77,6 +122,7 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /never receive a File System Access API handle/);
   assert.match(privacy, /Telemetry and product analytics remain disabled/);
   assert.match(privacy, /fallback import workflow stores a validated bundle only in JavaScript memory/);
+  assert.match(privacy, /Storage adapters/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
   assert.match(browserSupport, /Import\/edit\/export fallback/);

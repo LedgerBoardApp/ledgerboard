@@ -578,6 +578,74 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('the VS Code repository reports the shared adapter contract without claiming transactions', async () => {
+		await withWorkspace('adapter-contract', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.create();
+
+			assert.equal(repository.descriptor.adapterId, 'vscode-workspace');
+			assert.deepEqual(repository.descriptor.capabilities, {
+				directoryPersistence: true,
+				externalChangeDetection: true,
+				revisions: false,
+				offlineQueueing: false,
+				deletion: false,
+				multiFileTransactions: false,
+			});
+			const targets = await repository.discover();
+			assert.deepEqual(targets.map((target) => target.name), [repository.name]);
+			const opened = await repository.open(targets[0]);
+			assert.doesNotThrow(() => repository.validate(opened));
+			const reloaded = await repository.reload();
+			assert.doesNotThrow(() => repository.validate(reloaded));
+			await assert.rejects(
+				repository.export(),
+				/does not support the "export" storage operation/,
+			);
+		});
+	});
+
+	test('the VS Code repository does not report a no-op disconnect as successful', async () => {
+		await withWorkspace('adapter-disconnect', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.create();
+
+			const target = (await repository.discover())[0];
+			await repository.disconnect();
+			await assert.rejects(repository.read(), /no longer connected/);
+			const reopened = await repository.open(target);
+			assert.doesNotThrow(() => repository.validate(reopened));
+		});
+	});
+
+	test('saving a board rejects a changed file outside the edited pair', async () => {
+		await withWorkspace('complete-stale-base', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const nextBoardSource = base.boardSource.replace(
+				'<!-- empty -->',
+				'- [ ] AO-001 — Complete-base ticket · P1 · area:meta',
+			);
+			await vscode.workspace.fs.writeFile(
+				repository.uri(CONFIG_FILE),
+				new TextEncoder().encode(`${base.configSource}\n`),
+			);
+
+			await assert.rejects(
+				repository.save({
+					base,
+					nextBoardSource,
+					nextConfigSource: base.configSource,
+					saveBoard: true,
+					saveConfig: false,
+				}),
+				/KANBAN-CONFIG\.md changed outside LedgerBoard/,
+			);
+			assert.equal((await repository.readFromDisk()).boardSource, base.boardSource);
+		});
+	});
+
 	test('read observes unsaved editor text while readFromDisk observes the file', async () => {
 		await withWorkspace('dirty-editor', async (root) => {
 			const repository = new BoardRepository(root);

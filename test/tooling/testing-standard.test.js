@@ -56,7 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 97.50, 'Line coverage must retain the bundle-contract baseline.');
+  assert.equal(policy.thresholds.lines, 97.70, 'Line coverage must retain the storage-adapter baseline.');
+  assert.equal(policy.thresholds.branches, 94.40);
+  assert.equal(policy.thresholds.functions, 98.80);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);
@@ -65,6 +67,10 @@ test('the coverage ratchet is configured and enforced', () => {
   assert.ok(
     policy.include.includes('src/webview/context-menu-position.js'),
     'Coverage must include the ticket action menu positioning helper.',
+  );
+  assert.ok(
+    policy.include.includes('src/webview/storage-contract.js'),
+    'Coverage must include the host-neutral storage adapter runtime.',
   );
   assert.equal(packageJson.scripts['test:coverage'], 'node scripts/run-coverage.mjs');
 });
