@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
 const test = require('node:test');
 const model = require('../../src/webview/board-model.js');
+const oneDrive = require('../../src/webview/onedrive-storage.js');
 const storage = require('../../src/webview/storage-contract.js');
 const { CURRENT_CONFIG, HISTORY } = require('../fixtures/board-fixtures.js');
 
@@ -107,4 +108,90 @@ test('prepares and verifies a reviewed 1,000-card save within the performance bu
   const durationMs = performance.now() - started;
   assert.deepEqual(stored, plan.bundle);
   assert.ok(durationMs < 2_000, `Reviewed 1,000-card save took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
+test('streams a large OneDrive board through bounded upload fragments', async () => {
+  const stored = {
+    boardSource: createBoard(10_000),
+    configSource: CURRENT_CONFIG,
+    historySource: HISTORY,
+    revision: {
+      files: {
+        'BOARD.md': 'board-1',
+        'KANBAN-CONFIG.md': 'config-1',
+        'KANBAN-HISTORY.md': 'history-1',
+      },
+    },
+  };
+  const nextSource = stored.boardSource.replace('Ticket 10000', 'Reviewed ticket 10000');
+  const uploadUrl = 'https://upload.example.test/performance';
+  let fragments = 0;
+  const fragmentSize = 320 * 1024;
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'performance-token' },
+    storage,
+    retryAttempts: 1,
+    uploadFragmentBytes: fragmentSize,
+    fetchImpl: async (url, options = {}) => {
+      const requestUrl = String(url);
+      if (requestUrl.includes('/children')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            value: oneDrive.FILE_NAMES.map((name) => ({
+              id: `${name}-id`,
+              name,
+              eTag: stored.revision.files[name],
+              '@microsoft.graph.downloadUrl':
+                `https://tenant.files.1drv.com/LedgerBoard/${encodeURIComponent(name)}`,
+            })),
+          }),
+        };
+      }
+      if (requestUrl.includes('/createUploadSession')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ uploadUrl }),
+        };
+      }
+      if (requestUrl === uploadUrl) {
+        fragments += 1;
+        const [, range, total] = options.headers['Content-Range'].match(/^bytes \d+-(\d+)\/(\d+)$/);
+        const complete = Number(range) + 1 === Number(total);
+        if (complete) {
+          stored.boardSource = nextSource;
+          stored.revision.files['BOARD.md'] = 'board-2';
+        }
+        return {
+          ok: true,
+          status: complete ? 201 : 202,
+          json: async () => complete
+            ? { id: 'BOARD.md-id', eTag: 'board-2' }
+            : { nextExpectedRanges: [`${Number(range) + 1}-`] },
+        };
+      }
+      const encodedName = new URL(requestUrl).pathname.split('/').at(-1);
+      const name = oneDrive.FILE_NAMES.find((fileName) =>
+        encodeURIComponent(fileName) === encodedName);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => storage.bundleSource(stored, name),
+      };
+    },
+  });
+  await graph.list();
+
+  const started = performance.now();
+  const revision = await graph.replaceFile('BOARD.md', nextSource, stored.revision);
+  const durationMs = performance.now() - started;
+
+  assert.equal(revision.files['BOARD.md'], 'board-2');
+  assert.ok(fragments > 1, 'The performance fixture must exercise bounded fragments.');
+  assert.ok(
+    durationMs < 2_000,
+    `OneDrive ${Math.round(nextSource.length / 1024)} KiB upload took ${Math.round(durationMs)}ms; budget is 2000ms.`,
+  );
 });

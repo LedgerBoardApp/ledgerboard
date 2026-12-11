@@ -4,6 +4,11 @@
   if (typeof window.acquireVsCodeApi === "function") return;
 
   const storage = window.LedgerBoardStorage;
+  const oneDrive = window.LedgerBoardOneDrive;
+  if (oneDrive && oneDrive.captureOAuthCallback()) {
+    window.__ledgerboardOneDriveOAuthCallback = true;
+    return;
+  }
   const FILES = {
     board: "BOARD.md",
     config: "KANBAN-CONFIG.md",
@@ -14,6 +19,8 @@
   const DIRECTORY_KEY = "selected-directory";
   let directoryHandle = null;
   let importedBundle = null;
+  let providerAdapter = null;
+  let providerConnected = false;
   let rememberedHandle = null;
   let directoryPersistenceAvailable = canRememberDirectories();
   let pendingSaveRecovery = null;
@@ -23,6 +30,7 @@
   let nextOperation = 0;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
+    if (providerAdapter) return providerAdapter.descriptor;
     return storage.createDescriptor(
       imported ? "browser-import" : "browser-folder",
       {
@@ -35,6 +43,26 @@
         conditionalWrite: false,
       },
     );
+  }
+
+  function providerName(adapter = providerAdapter) {
+    return adapter?.descriptor?.adapterId === "onedrive-app-folder"
+      ? "OneDrive"
+      : "Connected provider";
+  }
+
+  function providerStorageMode(adapter = providerAdapter) {
+    return adapter?.descriptor?.adapterId === "onedrive-app-folder"
+      ? "onedrive"
+      : "provider";
+  }
+
+  async function disconnectProviderAdapter() {
+    const adapter = providerAdapter;
+    if (!adapter) return;
+    await adapter.disconnect();
+    providerAdapter = null;
+    providerConnected = false;
   }
 
   function dispatch(data) {
@@ -143,7 +171,7 @@
       type: "directoryState",
       canChoose: canChooseDirectories(),
       canPersist,
-      storageMode: importedBundle ? "imported" : "direct",
+      storageMode: providerAdapter ? providerStorageMode() : importedBundle ? "imported" : "direct",
       hasSavedBoard: Boolean(rememberedHandle),
       folderName: rememberedHandle?.name || "",
       permission,
@@ -168,6 +196,18 @@
   }
 
   async function readBundle(directory = directoryHandle) {
+    if (providerAdapter) {
+      const bundle = await providerAdapter.read();
+      return {
+        handles: null,
+        bundle: {
+          ...bundle,
+          rootName: `${providerName()} app folder`,
+          storageMode: providerStorageMode(),
+          needsExport: false,
+        },
+      };
+    }
     if (!directory && importedBundle) {
       return {
         handles: null,
@@ -225,16 +265,42 @@
       loaded.bundle.configSource,
       loaded.bundle.historySource,
     );
+    if (providerAdapter?.stagedRecovery && (
+      !pendingSaveRecovery || pendingSaveRecovery.provider !== providerAdapter
+    )) {
+      pendingSaveRecovery = {
+        provider: providerAdapter,
+        directory: null,
+        recovery: providerAdapter.stagedRecovery,
+      };
+    }
+    const recoveryMatchesTarget = pendingSaveRecovery && (
+      providerAdapter
+        ? pendingSaveRecovery.provider === providerAdapter
+          && pendingSaveRecovery.recovery?.adapterId === providerAdapter.descriptor.adapterId
+        : await sameDirectory(pendingSaveRecovery.directory, directory)
+    );
     let recovery = null;
-    if (pendingSaveRecovery && await sameDirectory(pendingSaveRecovery.directory, directory)) {
-      if (pendingSaveRecovery.recovery.canRetry) {
-        storage.assertSaveBase(
-          loaded.bundle,
-          pendingSaveRecovery.recovery.base,
-          pendingSaveRecovery.recovery,
-        );
-      }
+    if (recoveryMatchesTarget) {
       recovery = pendingSaveRecovery.recovery;
+      if (recovery.canRetry) {
+        try {
+          storage.assertSaveBase(
+            loaded.bundle,
+            recovery.base,
+            recovery,
+          );
+        } catch {
+          recovery = {
+            ...recovery,
+            observed: loaded.bundle,
+            observationUnavailable: false,
+            ambiguous: false,
+            canRetry: false,
+          };
+          pendingSaveRecovery = { ...pendingSaveRecovery, recovery };
+        }
+      }
       stagedRecovery = recovery;
     } else if (pendingSaveRecovery) {
       pendingSaveRecovery = null;
@@ -269,6 +335,10 @@
       );
     }
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
+    if (providerAdapter) {
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+    }
     await load(selected);
     importedBundle = null;
     await rememberLoadedDirectory();
@@ -313,6 +383,10 @@
     if (permission !== "granted" && permission !== "unknown") {
       throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
     }
+    if (providerAdapter) {
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+    }
     await load(rememberedHandle);
     importedBundle = null;
     await reportDirectoryState();
@@ -342,6 +416,10 @@
       selectedFiles.get(FILES.config).text(),
       selectedFiles.get(FILES.history).text(),
     ]);
+    if (providerAdapter) {
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+    }
     window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
     const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
     directoryHandle = null;
@@ -368,6 +446,21 @@
   }
 
   async function disconnectBoard() {
+    if (providerAdapter) {
+      const name = providerName();
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+      stagedRecovery = null;
+      dispatch({ type: "disconnected" });
+      await reportDirectoryState({
+        message: `${name} was disconnected. Provider files were not changed.${
+          rememberedHandle
+            ? ` ${rememberedHandle.name || "The remembered local board folder"} remains available.`
+            : ""
+        }`,
+      });
+      return;
+    }
     await forgetDirectory();
     dispatch({ type: "disconnected" });
     await reportDirectoryState({
@@ -484,7 +577,39 @@
     ]);
   }
 
-  async function exportBundle() {
+  async function exportBundle(pendingBundle) {
+    if (pendingBundle) {
+      window.LedgerBoardModel.validateBundleSources(
+        pendingBundle.boardSource,
+        pendingBundle.configSource,
+        pendingBundle.historySource,
+      );
+      dispatch({
+        type: "exportBundle",
+        archive: createStoredZip([
+          { name: FILES.board, source: pendingBundle.boardSource },
+          { name: FILES.config, source: pendingBundle.configSource },
+          { name: FILES.history, source: pendingBundle.historySource },
+        ]),
+        fileName: "ledgerboard-pending-bundle.zip",
+      });
+      await reportDirectoryState({
+        message: "A complete pending provider bundle was exported locally. Provider content was not changed.",
+      });
+      return;
+    }
+    if (providerAdapter) {
+      const exported = await providerAdapter.export();
+      dispatch({
+        type: "exportBundle",
+        archive: exported.bytes,
+        fileName: exported.fileName,
+      });
+      await reportDirectoryState({
+        message: "A complete connected-provider bundle was exported. Provider content was not changed.",
+      });
+      return;
+    }
     const archive = createBundleArchive();
     importedBundle.needsExport = false;
     dispatch({
@@ -515,6 +640,10 @@
   }
 
   async function stageSave(request) {
+    if (providerAdapter) {
+      const review = await providerAdapter.stageSave(request);
+      return { ...review, adapterId: providerAdapter.descriptor.adapterId };
+    }
     if (!request || !request.base) {
       throw new Error("LedgerBoard received an empty save request.");
     }
@@ -555,6 +684,16 @@
   }
 
   async function saveReviewed(operationId, retry = false) {
+    if (providerAdapter) {
+      const result = await providerAdapter.saveReviewed(operationId, retry);
+      stagedRecovery = null;
+      pendingSaveRecovery = null;
+      return {
+        ...result,
+        storageMode: providerStorageMode(),
+        needsExport: false,
+      };
+    }
     const stage = stagedSave;
     if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
       throw new Error("The reviewed save is no longer available. Review it again.");
@@ -627,6 +766,9 @@
   }
 
   async function normalize() {
+    if (providerAdapter) {
+      throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
+    }
     const current = await readBundle();
     const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
     if (normalized.changed && importedBundle) {
@@ -650,6 +792,9 @@
       case "openSavedBoard":
         await openRememberedBoard();
         return;
+      case "connectOneDrive":
+        await connectOneDrive(message.config);
+        return;
       case "disconnectBoard":
         if (message.discardRecovery) pendingSaveRecovery = null;
         await disconnectBoard();
@@ -661,10 +806,10 @@
         await importBoardFiles(message.files);
         return;
       case "exportBundle":
-        await exportBundle();
+        await exportBundle(message.pendingBundle);
         return;
       case "reload":
-        if (message.discardRecovery) pendingSaveRecovery = null;
+        if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
         await load();
         return;
       case "normalize":
@@ -682,6 +827,93 @@
     }
   }
 
+  async function connectOneDrive(config) {
+    if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
+    if (providerAdapter
+        && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
+      await disconnectProviderAdapter();
+      pendingSaveRecovery = null;
+    }
+    const reconnecting = providerConnected;
+    const retainedIncompleteAdapter = Boolean(providerAdapter && !providerConnected);
+    let adapter = providerAdapter;
+    if (!adapter) {
+      const initialBundle = oneDrive.createInitialBundle(window.LedgerBoardModel);
+      if (typeof window.__ledgerboardOneDriveAdapterFactory === "function") {
+        adapter = window.__ledgerboardOneDriveAdapterFactory({ config, initialBundle });
+        if (adapter instanceof Promise) adapter = await adapter;
+      } else {
+        const auth = oneDrive.createPublicClientAuth({ storage });
+        const graph = oneDrive.createGraphTransport({
+          auth,
+          storage,
+        });
+        adapter = oneDrive.createAdapter({
+          storage,
+          model: window.LedgerBoardModel,
+          auth,
+          graph,
+          initialBundle,
+          archiveBundle: (bundle) => createStoredZip([
+            { name: FILES.board, source: bundle.boardSource },
+            { name: FILES.config, source: bundle.configSource },
+            { name: FILES.history, source: bundle.historySource },
+          ]),
+        });
+      }
+    }
+    try {
+      await adapter.connect(config);
+      let snapshot;
+      try {
+        snapshot = await adapter.open();
+      } catch (error) {
+        if (!(error instanceof storage.MissingBundleFileError) || !config?.create) {
+          throw error;
+        }
+        await adapter.create();
+        snapshot = await adapter.open();
+      }
+      window.LedgerBoardModel.validateBundleSources(
+        snapshot.boardSource,
+        snapshot.configSource,
+        snapshot.historySource,
+      );
+    } catch (error) {
+      if (!reconnecting && (
+        error?.recovery?.kind === "incomplete-create"
+        || retainedIncompleteAdapter
+      )) {
+        providerAdapter = adapter;
+        providerConnected = false;
+      } else if (!reconnecting) {
+        await adapter.disconnect();
+        if (providerAdapter === adapter) providerAdapter = null;
+      }
+      throw error;
+    }
+    providerAdapter = adapter;
+    providerConnected = true;
+    directoryHandle = null;
+    importedBundle = null;
+    if (reconnecting) {
+      dispatch({
+        type: "oneDriveState",
+        connected: true,
+        message: "OneDrive was reconnected. Local edits and any recoverable save state were preserved.",
+      });
+    } else {
+      stagedSave = null;
+      stagedRecovery = null;
+      await load();
+    }
+    await reportDirectoryState({
+      message: reconnecting
+        ? "OneDrive was reconnected after explicit Microsoft consent."
+        : "Connected to the OneDrive app folder after explicit Microsoft consent.",
+    });
+  }
+
   const api = {
     mode: "standalone",
     getState: () => viewState,
@@ -694,16 +926,26 @@
         const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
         if (saveFailure && error?.recovery) {
           stagedRecovery = error.recovery;
-          pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
+          pendingSaveRecovery = {
+            provider: providerAdapter,
+            directory: directoryHandle,
+            recovery: error.recovery,
+          };
         }
+        const oneDriveFailure = ["connectOneDrive", "reload"].includes(message.type)
+          && (message.type === "connectOneDrive" || Boolean(providerAdapter));
+        const structuredFailure = error instanceof storage.BundleStorageError
+          ? storage.serializeError(error)
+          : null;
         const failure = saveFailure
           ? storage.serializeError(error)
           : {
             message: errorMessage(error),
+            ...structuredFailure,
             canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
           };
         dispatch({
-          type: saveFailure ? "saveError" : "loadError",
+          type: saveFailure ? "saveError" : oneDriveFailure ? "oneDriveError" : "loadError",
           ...failure,
         });
       });

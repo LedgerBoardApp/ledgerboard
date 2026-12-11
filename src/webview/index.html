@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f4f5f2">
     <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
     <link rel="canonical" href="https://ledgerboard.app/">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <!-- LEDGERBOARD_STYLES -->
@@ -135,6 +135,9 @@
                 </button>
                 <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
                   Open previous board
+                </button>
+                <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
+                  Connect OneDrive
                 </button>
                 <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
                   Normalize formatting
@@ -672,6 +675,63 @@
       </div>
     </dialog>
 
+    <dialog class="confirmation-dialog" id="oneDriveConnectDialog" aria-labelledby="oneDriveConnectTitle" aria-describedby="oneDriveConnectCopy">
+      <div class="dialog-header">
+        <p class="eyebrow">Opt-in cloud connector</p>
+        <h2 id="oneDriveConnectTitle">Connect the OneDrive app folder</h2>
+      </div>
+      <p id="oneDriveConnectCopy">
+        LedgerBoard requests only the delegated <code>Files.ReadWrite.AppFolder</code> Microsoft
+        Graph scope. Microsoft hosts the account and consent screen. Board Markdown is sent to
+        OneDrive only after the user completes consent.
+      </p>
+      <div class="onedrive-consent-details">
+        <h3>What this connection can access</h3>
+        <ul>
+          <li>Only BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md in this app's OneDrive folder.</li>
+          <li>No unrelated OneDrive folders, mail, profile, or tenant directory.</li>
+          <li>An access token kept in this tab's JavaScript memory, never in Markdown or browser storage.</li>
+        </ul>
+        <p>
+          This is a direct Graph connector, not OneDrive Files On-Demand or a locally synchronized
+          folder. Disconnecting clears the in-tab connector state and does not delete OneDrive files.
+        </p>
+      </div>
+      <form method="dialog" id="oneDriveConnectForm">
+        <div class="field-grid">
+          <label class="field">
+            <span>Public app client ID</span>
+            <input id="oneDriveClientId" type="text" autocomplete="off" spellcheck="false"
+              aria-describedby="oneDriveConnectCopy" required
+              placeholder="00000000-0000-0000-0000-000000000000">
+          </label>
+          <label class="field">
+            <span>Microsoft tenant or account mode</span>
+            <input id="oneDriveTenant" type="text" value="common" autocomplete="off"
+              spellcheck="false" list="oneDriveTenantModes"
+              aria-describedby="oneDriveTenantHint" required
+              placeholder="common, organizations, consumers, tenant ID, or domain">
+            <datalist id="oneDriveTenantModes">
+              <option value="common">Personal and work or school accounts</option>
+              <option value="organizations">Work or school accounts</option>
+              <option value="consumers">Personal Microsoft accounts</option>
+            </datalist>
+            <span id="oneDriveTenantHint">
+              Use the tenant GUID or verified domain for a single-tenant app registration.
+            </span>
+          </label>
+        </div>
+        <label class="analytics-toggle onedrive-create-option">
+          <input id="oneDriveCreateBundle" type="checkbox" checked>
+          <span>Create the three-file bundle when this app folder is empty</span>
+        </label>
+        <div class="dialog-actions">
+          <button class="secondary-button" id="cancelOneDriveButton" type="button">Cancel</button>
+          <button class="primary-button" id="submitOneDriveButton" type="submit">Review consent &amp; connect</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="confirmation-dialog" id="deleteConfirmationDialog" aria-labelledby="deleteConfirmationTitle" aria-describedby="deleteConfirmationMessage">
       <div class="confirmation-body">
         <p class="eyebrow">Deletion</p>
@@ -757,6 +817,7 @@
     <!-- LEDGERBOARD_HOST -->
     <!-- LEDGERBOARD_STORAGE -->
     <!-- LEDGERBOARD_MODEL -->
+    <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_STANDALONE -->
     <!-- LEDGERBOARD_MENU_POSITION -->
     <!-- LEDGERBOARD_APP -->

@@ -2328,6 +2328,59 @@ dialog::backdrop {
   width: min(460px, calc(100vw - 28px));
 }
 
+#oneDriveConnectDialog {
+  width: min(620px, calc(100vw - 28px));
+}
+
+#oneDriveConnectDialog > p {
+  margin: 0;
+  padding: 4px 24px 12px;
+  color: var(--ink-soft);
+}
+
+#oneDriveConnectDialog .dialog-header {
+  display: block;
+  padding-bottom: 8px;
+}
+
+#oneDriveConnectDialog .field-grid {
+  padding: 0 24px;
+}
+
+#oneDriveConnectDialog .onedrive-consent-details {
+  margin: 0 24px 18px;
+  padding: 14px 16px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+#oneDriveConnectDialog .onedrive-consent-details h3,
+#oneDriveConnectDialog .onedrive-consent-details p {
+  margin: 0;
+}
+
+#oneDriveConnectDialog .onedrive-consent-details ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+#oneDriveConnectDialog .onedrive-create-option {
+  margin: 16px 24px 0;
+  align-items: flex-start;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--line);
+}
+
 #saveReviewDialog {
   width: min(900px, calc(100vw - 28px));
 }

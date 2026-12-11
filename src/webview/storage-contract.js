@@ -389,7 +389,11 @@
         record.observed = observed;
         const unchangedAfterFailure = observed !== null
           && snapshotChangedFiles(observed, current).length === 0;
-        record.canRetry = unchangedAfterFailure
+        const explicitlyAmbiguous = error instanceof BundleStorageError
+          && error.code === "write-ambiguous"
+          && error.canRetry === false;
+        record.canRetry = !explicitlyAmbiguous
+          && unchangedAfterFailure
           && (!(error instanceof ProviderEventError) || error.notCommitted);
         record.ambiguous = !record.canRetry;
         throw new IncompleteWriteError(
