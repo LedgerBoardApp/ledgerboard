@@ -9,6 +9,20 @@ import { openCardDialog } from './helpers.mjs';
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
 
+function isOneDriveDownloadUrl(value) {
+  try {
+    const parsed = new URL(String(value));
+    const hostname = parsed.hostname.toLowerCase();
+    return parsed.protocol === 'https:' && (
+      hostname === 'files.1drv.com'
+      || hostname.endsWith('.files.1drv.com')
+      || hostname.endsWith('.sharepoint.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function installStandaloneFolder(
   page,
   initial,
@@ -346,9 +360,11 @@ test('uses Microsoft download URLs without bearer headers in a browser', async (
 
   expect(result.bundle.boardSource).toBe('# Browser download');
   expect(result.requests.filter(({ url }) => url.includes('/children'))).toHaveLength(2);
-  const downloads = result.requests.filter(({ url }) =>
-    url.includes('.files.1drv.com/'));
+  const downloads = result.requests.filter(({ url }) => isOneDriveDownloadUrl(url));
   expect(downloads).toHaveLength(3);
+  expect(isOneDriveDownloadUrl(
+    'https://evil.example/.files.1drv.com/BOARD.md?source=tenant.files.1drv.com',
+  )).toBe(false);
   expect(downloads.every(({ authorization, ifMatch, redirect }) =>
     authorization === undefined && ifMatch === undefined && redirect === 'error')).toBe(true);
   expect(result.requests.every(({ url }) => !/\/items\/[^/]+\/content$/.test(url))).toBe(true);

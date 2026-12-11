@@ -57,6 +57,20 @@ function graphDownloadName(value) {
   return oneDrive.FILE_NAMES.find((name) => encodeURIComponent(name) === encodedName);
 }
 
+function isOneDriveDownloadUrl(value) {
+  try {
+    const parsed = new URL(String(value));
+    const hostname = parsed.hostname.toLowerCase();
+    return parsed.protocol === 'https:' && (
+      hostname === 'files.1drv.com'
+      || hostname.endsWith('.files.1drv.com')
+      || hostname.endsWith('.sharepoint.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function initialBundle() {
   return {
     boardSource: EMPTY_BOARD,
@@ -434,7 +448,7 @@ test('resumes an interrupted Graph upload and keeps the reviewed eTag and auth b
           graphItem(name, stored.revision.files[name])),
       });
     }
-    if (String(url).includes('.files.1drv.com/')) {
+    if (isOneDriveDownloadUrl(url)) {
       const name = graphDownloadName(url);
       return textResponse(storage.bundleSource(stored, name));
     }
@@ -467,6 +481,17 @@ test('resumes an interrupted Graph upload and keeps the reviewed eTag and auth b
   assert.deepEqual(delays, [250]);
   assert.equal(wrote, true);
   assert.equal(revision.files['BOARD.md'], 'board-2');
+});
+
+test('classifies OneDrive downloads by an allowed host boundary', () => {
+  assert.equal(
+    isOneDriveDownloadUrl('https://tenant.files.1drv.com/LedgerBoard/BOARD.md'),
+    true,
+  );
+  assert.equal(
+    isOneDriveDownloadUrl('https://evil.example/.files.1drv.com/BOARD.md'),
+    false,
+  );
 });
 
 test('export keeps the complete bundle in a local archive and disconnect clears auth ownership', async () => {
