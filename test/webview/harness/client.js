@@ -14,6 +14,12 @@
   const state = { ...initial };
   const posted = [];
   let reviewedSave = null;
+  let operationNumber = 0;
+  let holdStageResponses = false;
+  let holdSaveResponses = false;
+  const queuedStageFailures = [];
+  const heldStageResponses = [];
+  const heldSaveResponses = [];
   const storage = {
     adapterId: "vscode-workspace",
     capabilities: {
@@ -77,7 +83,7 @@
         historySource: state.historySource,
     };
     reviewedSave = {
-      operationId: "harness-save",
+      operationId: `harness-save-${++operationNumber}`,
       base: request.base,
       current,
       next: plan.bundle,
@@ -160,17 +166,33 @@
         return;
       }
       if (message.type === "stageSave") {
+        const failure = queuedStageFailures.shift();
+        if (failure) {
+          dispatch({ type: "saveError", requestId: message.requestId, ...failure });
+          return;
+        }
         try {
-          dispatch({ type: "saveReview", review: stageSave(message.request) });
+          const review = stageSave(message.request);
+          const response = { type: "saveReview", requestId: message.requestId, review };
+          if (holdStageResponses) {
+            heldStageResponses.push(response);
+            return;
+          }
+          dispatch(response);
         } catch (error) {
-          dispatch({ type: "saveError", message: error.message });
+          dispatch({ type: "saveError", requestId: message.requestId, message: error.message });
         }
       }
       if (message.type === "confirmSave") {
+        if (holdSaveResponses) {
+          heldSaveResponses.push(message);
+          return;
+        }
         void saveReviewed(message.operationId)
-          .then((result) => dispatch({ type: "saveResult", result }))
+          .then((result) => dispatch({ type: "saveResult", requestId: message.requestId, result }))
           .catch((error) => dispatch({
             type: "saveError",
+            requestId: message.requestId,
             ...window.LedgerBoardStorage.serializeError(error),
           }));
       }
@@ -191,6 +213,27 @@
     saveError: (failure) => dispatch(typeof failure === "string"
       ? { type: "saveError", message: failure }
       : { type: "saveError", ...failure }),
+    holdStageSave: () => { holdStageResponses = true; },
+    resumeStageSave: () => { holdStageResponses = false; },
+    releaseStageSave: () => {
+      holdStageResponses = false;
+      heldStageResponses.splice(0).forEach(dispatch);
+    },
+    queueStageFailures: (failures) => { queuedStageFailures.push(...failures); },
+    holdConfirmedSave: () => { holdSaveResponses = true; },
+    releaseConfirmedSave: () => {
+      holdSaveResponses = false;
+      const messages = heldSaveResponses.splice(0);
+      messages.forEach((message) => {
+        void saveReviewed(message.operationId)
+          .then((result) => dispatch({ type: "saveResult", requestId: message.requestId, result }))
+          .catch((error) => dispatch({
+            type: "saveError",
+            requestId: message.requestId,
+            ...window.LedgerBoardStorage.serializeError(error),
+          }));
+      });
+    },
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
     replaceSources: (sources) => { Object.assign(state, sources); },
   };

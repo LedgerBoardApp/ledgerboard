@@ -335,6 +335,54 @@ suite('Extension Test Suite', function () {
 		}
 	});
 
+	test('cancellation does not replace the latest reviewed save with a stale stage', async () => {
+		await withWorkspace('cancelled-stage', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const validConfig = boardModel.parseConfig(base.configSource);
+			validConfig.workspace.name = 'Current reviewed name';
+			const validStage = await repository.stageSave({
+				base,
+				nextBoardSource: base.boardSource,
+				nextConfigSource: boardModel.serializeConfig(base.configSource, validConfig),
+				saveBoard: false,
+				saveConfig: true,
+			});
+
+			const staleConfig = boardModel.parseConfig(base.configSource);
+			staleConfig.workspace.name = 'Cancelled stale name';
+			const staleRequest = {
+				base,
+				nextBoardSource: base.boardSource,
+				nextConfigSource: boardModel.serializeConfig(base.configSource, staleConfig),
+				saveBoard: false,
+				saveConfig: true,
+			};
+			const originalRead = repository.read.bind(repository);
+			let releaseRead!: () => void;
+			let markReadStarted!: () => void;
+			const readGate = new Promise<void>((resolve) => { releaseRead = resolve; });
+			const readStarted = new Promise<void>((resolve) => { markReadStarted = resolve; });
+			repository.read = async () => {
+				const bundle = await originalRead();
+				markReadStarted();
+				await readGate;
+				return bundle;
+			};
+			const controller = new AbortController();
+			const staleStage = repository.stageSave(staleRequest, { signal: controller.signal });
+			await readStarted;
+			controller.abort();
+			releaseRead();
+			await assert.rejects(staleStage, (error) => error instanceof Error && error.name === 'AbortError');
+			repository.read = originalRead;
+
+			const saved = await repository.saveReviewed(validStage.operationId);
+			assert.equal(boardModel.parseConfig(saved.configSource).workspace.name, 'Current reviewed name');
+		});
+	});
+
 	test('self-write tracking suppresses delayed config notifications without hiding conflicts', () => {
 		const tracker = new OwnWriteTracker();
 		const internalSource = '# Config\n\n```json\n{"version":1}\n```\n';

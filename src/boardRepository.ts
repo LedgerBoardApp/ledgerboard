@@ -77,6 +77,16 @@ interface BoardRepairBackup {
   bundle: BoardBundle;
 }
 
+function throwIfSaveAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) {return;}
+  if (typeof signal.throwIfAborted === 'function') {
+    signal.throwIfAborted();
+  }
+  const error = new Error('The save operation was cancelled.');
+  error.name = 'AbortError';
+  throw error;
+}
+
 /**
  * Identifies file-watcher events caused by the sources LedgerBoard just saved.
  * Expected sources remain tracked so delayed and duplicate provider events do
@@ -392,7 +402,11 @@ export class BoardRepository implements StorageAdapterContract {
     return parsed.bundle;
   }
 
-  public async stageSave(request: SaveRequest): Promise<ReviewedBundleSave> {
+  public async stageSave(
+    request: SaveRequest,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ReviewedBundleSave> {
+    throwIfSaveAborted(options.signal);
     if (this.stagedRecovery) {
       throw new Error('Resolve the incomplete save before staging another replacement.');
     }
@@ -413,8 +427,11 @@ export class BoardRepository implements StorageAdapterContract {
         'validation-failure',
       );
     }
+    throwIfSaveAborted(options.signal);
     const current = await this.read();
+    throwIfSaveAborted(options.signal);
     const disk = await this.readFromDisk();
+    throwIfSaveAborted(options.signal);
     if (!bundlesMatch(current, disk)) {
       throw new storageContract.SaveConflictError(
         disk,
@@ -434,6 +451,7 @@ export class BoardRepository implements StorageAdapterContract {
       changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
     };
+    throwIfSaveAborted(options.signal);
     this.stagedSave = stage;
     return stage;
   }
@@ -445,7 +463,12 @@ export class BoardRepository implements StorageAdapterContract {
     );
   }
 
-  public async saveReviewed(operationId: string, retry = false): Promise<SaveResult> {
+  public async saveReviewed(
+    operationId: string,
+    retry = false,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<SaveResult> {
+    throwIfSaveAborted(options.signal);
     const stage = this.stagedSave;
     if (!stage || stage.operationId !== operationId) {
       throw new Error('The reviewed save is no longer available. Review it again.');
@@ -476,6 +499,7 @@ export class BoardRepository implements StorageAdapterContract {
         changedFiles: stage.changedFiles,
         validate: (bundle) => this.validate(bundle),
         recovery: retry ? this.stagedRecovery : undefined,
+        signal: options.signal,
         read: async () => {
           const document = await this.read();
           const disk = await this.readFromDisk();
@@ -502,6 +526,7 @@ export class BoardRepository implements StorageAdapterContract {
       }
       throw error;
     }
+    throwIfSaveAborted(options.signal);
     this.stagedSave = undefined;
     this.stagedRecovery = undefined;
     return { ...stage.next, events: stage.events };

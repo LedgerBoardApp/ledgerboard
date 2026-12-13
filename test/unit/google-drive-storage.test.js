@@ -144,6 +144,26 @@ function fakeAdapter(overrides = {}) {
   };
 }
 
+test('does not stage a cancelled Google Drive review', async () => {
+  let reads = 0;
+  const fixture = fakeAdapter({
+    graph: {
+      read: async () => {
+        reads += 1;
+        return snapshot();
+      },
+    },
+  });
+  const controller = new globalThis.AbortController();
+  controller.abort();
+
+  await assert.rejects(
+    fixture.adapter.stageSave(saveRequest(fixture.stored()), { signal: controller.signal }),
+    (error) => error.name === 'AbortError',
+  );
+  assert.equal(reads, 0);
+});
+
 test('advertises truthful app-data capabilities without claiming conditional writes', () => {
   const { adapter } = fakeAdapter();
 

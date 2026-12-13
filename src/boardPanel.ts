@@ -17,6 +17,10 @@ export class BoardPanel implements vscode.Disposable {
   private watcher: vscode.Disposable | undefined;
   private ready = false;
   private openNewCardWhenReady = false;
+  private activeSaveOperation: {
+    requestId: string;
+    controller: AbortController;
+  } | undefined;
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
@@ -89,6 +93,7 @@ export class BoardPanel implements vscode.Disposable {
 
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
+    this.activeSaveOperation?.controller.abort();
     void this.repository.disconnect();
     this.watcher?.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
@@ -108,7 +113,9 @@ export class BoardPanel implements vscode.Disposable {
     request?: SaveRequest;
     operationId?: string;
     discardRecovery?: boolean;
+    requestId?: string;
   }): Promise<void> {
+    let saveOperation: BoardPanel['activeSaveOperation'];
     try {
       switch (message.type) {
         case 'ready':
@@ -129,25 +136,43 @@ export class BoardPanel implements vscode.Disposable {
           break;
         case 'stageSave':
           if (!message.request) {throw new Error('The webview sent an empty save request.');}
+          saveOperation = this.beginSaveOperation(message.requestId);
+          const review = await this.repository.stageSave(message.request, {
+            signal: saveOperation?.controller.signal,
+          });
+          if (!this.isCurrentSaveOperation(saveOperation)) {return;}
           await this.panel.webview.postMessage({
             type: 'saveReview',
-            review: await this.repository.stageSave(message.request),
+            review,
+            ...(message.requestId ? { requestId: message.requestId } : {}),
           });
+          this.finishSaveOperation(saveOperation);
           break;
         case 'save':
           throw new storageContract.UnsupportedStorageOperationError(this.repository.descriptor.adapterId, 'unreviewed save');
         case 'confirmSave':
         case 'retrySave':
           if (!message.operationId) {throw new Error('The reviewed save has no operation ID.');}
+          saveOperation = this.beginSaveOperation(message.requestId);
           const result = await this.repository.saveReviewed(
             message.operationId,
             message.type === 'retrySave',
+            { signal: saveOperation?.controller.signal },
           );
+          if (!this.isCurrentSaveOperation(saveOperation)) {return;}
           BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           await this.panel.webview.postMessage({
             type: 'saveResult',
             result,
+            ...(message.requestId ? { requestId: message.requestId } : {}),
           });
+          this.finishSaveOperation(saveOperation);
+          break;
+        case 'cancelSave':
+          if (message.requestId === this.activeSaveOperation?.requestId) {
+            this.activeSaveOperation?.controller.abort();
+            this.activeSaveOperation = undefined;
+          }
           break;
         case 'selectBoard':
           await vscode.commands.executeCommand('ledgerBoard.openBoard');
@@ -160,6 +185,8 @@ export class BoardPanel implements vscode.Disposable {
           break;
       }
     } catch (error) {
+      if (saveOperation && !this.isCurrentSaveOperation(saveOperation)) {return;}
+      this.finishSaveOperation(saveOperation);
       const messageText = errorMessage(error);
       const isSaveMessage = ['save', 'stageSave', 'confirmSave', 'retrySave'].includes(message.type ?? '');
       const serialized = isSaveMessage || message.type === 'reload'
@@ -180,7 +207,11 @@ export class BoardPanel implements vscode.Disposable {
         );
       }
       await this.panel.webview.postMessage(saveFailure
-        ? { type: messageType, ...saveFailure }
+        ? {
+          type: messageType,
+          ...saveFailure,
+          ...(message.requestId ? { requestId: message.requestId } : {}),
+        }
         : {
           type: messageType,
           message: messageText,
@@ -189,6 +220,28 @@ export class BoardPanel implements vscode.Disposable {
       if (messageType === 'loadError') {
         void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository.name}: ${messageText}`);
       }
+    }
+  }
+
+  private beginSaveOperation(requestId: string | undefined): BoardPanel['activeSaveOperation'] {
+    this.activeSaveOperation?.controller.abort();
+    this.activeSaveOperation = undefined;
+    if (!requestId) {return undefined;}
+    const operation = {
+      requestId,
+      controller: new AbortController(),
+    };
+    this.activeSaveOperation = operation;
+    return operation;
+  }
+
+  private isCurrentSaveOperation(operation: BoardPanel['activeSaveOperation']): boolean {
+    return !operation || this.activeSaveOperation === operation;
+  }
+
+  private finishSaveOperation(operation: BoardPanel['activeSaveOperation']): void {
+    if (operation && this.activeSaveOperation === operation) {
+      this.activeSaveOperation = undefined;
     }
   }
 

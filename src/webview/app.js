@@ -11,6 +11,10 @@
   const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
   const BOARD_FILE = "BOARD.md";
   const AUTOSAVE_DELAY_MS = 1000;
+  const SAVE_CHECK_TIMEOUT_MS = 15_000;
+  const SAVE_WRITE_TIMEOUT_MS = 30_000;
+  const SAVE_STAGE_RETRY_LIMIT = 2;
+  const SAVE_STAGE_RETRY_DELAY_MS = 500;
   const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
 
   const state = {
@@ -26,8 +30,13 @@
     boardRevision: 0,
     configRevision: 0,
     autosaveTimer: null,
+    saveTimeoutTimer: null,
+    saveRetryTimer: null,
+    saveOperationSequence: 0,
+    activeSaveOperation: null,
     saveInFlight: false,
     saveQueued: false,
+    saveOutcomeUnknown: false,
     pendingSave: null,
     duplicateSources: {},
     pendingDeletionCardId: null,
@@ -609,6 +618,7 @@
 
   function loadRepository(payload) {
     clearAutosaveTimer();
+    abandonSaveOperation({ notifyHost: true });
     const {
       rootName, boardSource, configSource, historySource,
       storageMode = "direct", needsExport = false,
@@ -691,6 +701,7 @@
     state.configRevision = 0;
     state.saveInFlight = false;
     state.saveQueued = false;
+    state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
     state.editingColumnId = null;
@@ -850,11 +861,11 @@
       } catch (error) {
         showError(error);
       }
-    } else if (message.type === "saveResult") {
+    } else if (message.type === "saveResult" && acceptsSaveResponse(message)) {
       completeSave(message.result);
-    } else if (message.type === "saveReview") {
-      showSaveReview(message.review);
-    } else if (message.type === "saveError") {
+    } else if (message.type === "saveReview" && acceptsSaveResponse(message)) {
+      acceptSaveReview(message.review);
+    } else if (message.type === "saveError" && acceptsSaveResponse(message)) {
       failSave(message);
     } else if (message.type === "loadError") {
       showLoadError(message.message, message.canNormalize);
@@ -1068,6 +1079,7 @@
     const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
     const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
     clearAutosaveTimer();
+    abandonSaveOperation({ notifyHost: false });
     state.rootName = "";
     state.boardSource = "";
     state.configSource = "";
@@ -1078,6 +1090,7 @@
     state.dirtyBoard = false;
     state.dirtyConfig = false;
     state.saveInFlight = false;
+    state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
     state.storageRecovery = null;
@@ -1144,11 +1157,13 @@
 
   function showLoadError(message, canNormalize = false) {
     clearAutosaveTimer();
+    abandonSaveOperation({ notifyHost: false });
     state.board = null;
     state.historyEvents = [];
     state.dirtyBoard = false;
     state.dirtyConfig = false;
     state.saveInFlight = false;
+    state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
     state.storageRecovery = null;
@@ -3688,6 +3703,89 @@
     }
   }
 
+  function clearSaveOperationTimers() {
+    if (state.saveTimeoutTimer !== null) {
+      window.clearTimeout(state.saveTimeoutTimer);
+      state.saveTimeoutTimer = null;
+    }
+    if (state.saveRetryTimer !== null) {
+      window.clearTimeout(state.saveRetryTimer);
+      state.saveRetryTimer = null;
+    }
+  }
+
+  function abandonSaveOperation({ notifyHost = false } = {}) {
+    const operation = state.activeSaveOperation;
+    clearSaveOperationTimers();
+    state.activeSaveOperation = null;
+    if (notifyHost && operation) {
+      notifySaveCancellation(operation.id);
+    }
+  }
+
+  function notifySaveCancellation(requestId) {
+    try {
+      vscode.postMessage({ type: "cancelSave", requestId });
+    } catch (error) {
+      console.warn("Could not notify the save host that an operation was cancelled.", error);
+    }
+  }
+
+  function acceptsSaveResponse(message) {
+    return !message.requestId || state.activeSaveOperation?.id === message.requestId;
+  }
+
+  function startSaveOperation(phase, message) {
+    clearSaveOperationTimers();
+    state.saveOperationSequence += 1;
+    const operation = {
+      id: `ledgerboard-save-${state.saveOperationSequence}`,
+      phase,
+    };
+    state.activeSaveOperation = operation;
+    state.pendingSave.phase = phase;
+    state.saveTimeoutTimer = window.setTimeout(() => {
+      expireSaveOperation(operation);
+    }, phase === "stage" ? SAVE_CHECK_TIMEOUT_MS : SAVE_WRITE_TIMEOUT_MS);
+    try {
+      vscode.postMessage({ ...message, requestId: operation.id });
+    } catch (error) {
+      failSave({
+        message: error?.message || String(error),
+        code: "storage-error",
+        canRetry: false,
+      });
+    }
+  }
+
+  function finishSaveOperation(requestId) {
+    if (requestId && state.activeSaveOperation?.id !== requestId) return false;
+    clearSaveOperationTimers();
+    state.activeSaveOperation = null;
+    return true;
+  }
+
+  function expireSaveOperation(operation) {
+    if (state.activeSaveOperation?.id !== operation.id) return;
+    clearSaveOperationTimers();
+    state.activeSaveOperation = null;
+    notifySaveCancellation(operation.id);
+    if (operation.phase === "stage") {
+      failSave({
+        code: "save-timeout",
+        message: "Markdown file checks did not finish within 15 seconds. Your edits remain in this session. Select Save to retry.",
+        canRetry: true,
+      });
+      return;
+    }
+    state.saveOutcomeUnknown = true;
+    failSave({
+      code: "write-ambiguous",
+      message: "The save did not finish within 30 seconds. Its outcome is unknown. Your local edits are retained. Review or export the pending save before reloading.",
+      canRetry: false,
+    });
+  }
+
   function scheduleAutosave() {
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
@@ -3706,6 +3804,15 @@
 
   function persistChanges({ manual = false } = {}) {
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
+      return;
+    }
+    if (state.saveOutcomeUnknown) {
+      updateSaveState(
+        "error",
+        "Save outcome unknown",
+        "Review or export the pending save before reloading.",
+      );
+      if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
       return;
     }
     if (state.storageRecovery?.canRetry === false) {
@@ -3769,12 +3876,8 @@
         configRevision,
         manual,
         duplicateSources,
-      };
-      if (duplicateSources) {
-        state.duplicateSources = {};
-      }
-      vscode.postMessage({
-        type: "stageSave",
+        retryCount: 0,
+        phase: "stage",
         request: {
           base: state.storageRecovery?.base || {
             boardSource: state.boardSource,
@@ -3789,15 +3892,45 @@
           duplicateSources,
           recovery: state.storageRecovery || undefined,
         },
-      });
+      };
+      if (duplicateSources) {
+        state.duplicateSources = {};
+      }
+      stagePendingSave();
     } catch (error) {
       failSave({ message: error.message || String(error) });
     }
   }
 
+  function stagePendingSave() {
+    if (!state.pendingSave) return;
+    updateSaveState(
+      "saving",
+      state.pendingSave.retryCount > 0 ? "Retrying…" : "Saving…",
+      state.pendingSave.retryCount > 0
+        ? `Checking Markdown files (attempt ${state.pendingSave.retryCount + 1})`
+        : "Checking Markdown files",
+    );
+    startSaveOperation("stage", {
+      type: "stageSave",
+      request: state.pendingSave.request,
+    });
+  }
+
+  function acceptSaveReview(review) {
+    if (!state.pendingSave) return;
+    finishSaveOperation(state.activeSaveOperation?.id);
+    state.pendingSave.phase = "review";
+    state.saveInFlight = false;
+    updateDirtyState();
+    updateSaveState("pending", "Review required", "Confirm the reviewed bundle replacement");
+    showSaveReview(review);
+  }
+
   function completeSave(result) {
     const pending = state.pendingSave;
     if (!pending) return;
+    finishSaveOperation(state.activeSaveOperation?.id);
     const recoveredStorageOperation = Boolean(state.storageRecovery);
 
     state.boardSource = result.boardSource;
@@ -3810,6 +3943,7 @@
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
     state.providerFailure = null;
+    state.saveOutcomeUnknown = false;
     state.storageRecovery = null;
     state.saveReview = null;
     state.recoveryFailure = null;
@@ -3866,6 +4000,27 @@
   function failSave(failure) {
     const message = typeof failure === "string" ? failure : failure?.message;
     const pending = state.pendingSave;
+    finishSaveOperation(state.activeSaveOperation?.id);
+    const retryableStageFailure = pending?.phase === "stage"
+      && failure?.canRetry === true
+      && failure?.code !== "save-timeout"
+      && pending.retryCount < SAVE_STAGE_RETRY_LIMIT;
+    if (retryableStageFailure) {
+      pending.retryCount += 1;
+      state.pendingSave = pending;
+      state.saveInFlight = true;
+      updateDirtyState();
+      updateSaveState(
+        "saving",
+        "Retrying…",
+        `Temporary failure; checking Markdown files again in ${SAVE_STAGE_RETRY_DELAY_MS * (2 ** (pending.retryCount - 1))} ms`,
+      );
+      state.saveRetryTimer = window.setTimeout(
+        stagePendingSave,
+        SAVE_STAGE_RETRY_DELAY_MS * (2 ** (pending.retryCount - 1)),
+      );
+      return;
+    }
     const previousFailure = state.recoveryFailure;
     const previousRecovery = previousFailure?.recovery || null;
     if (failure?.recovery && pending) state.retryPending = pending;
@@ -3878,7 +4033,7 @@
     state.storageRecovery = failure?.recovery || previousRecovery
       || (["stale-conflict", "missing-bundle-file", "missing-provider-item", "revision-mismatch", "provider-conflict"]
         .includes(failure?.code) ? { conflict: true } : null);
-    state.recoveryFailure = state.storageRecovery
+    state.recoveryFailure = state.storageRecovery || state.saveOutcomeUnknown
       ? { ...(typeof failure === "object" ? failure : { message }), recovery: failure?.recovery || previousRecovery, previousFailure }
       : null;
     if (!state.saveReview && failure?.base && failure?.current && failure?.next) {
@@ -3894,7 +4049,9 @@
     updateDirtyState();
     updateSaveState(
       "error",
-      failure?.code === "write-ambiguous"
+      failure?.code === "save-timeout"
+        ? "Save timed out"
+        : failure?.code === "write-ambiguous"
         ? "Save outcome unknown"
         : ["partial-save", "partial-write"].includes(failure?.code)
           ? "Save incomplete"
@@ -3914,7 +4071,9 @@
           : `${providerName()} needs review`;
       elements.connectButton.textContent = `Reconnect ${providerName()}`;
     }
-    if (state.storageRecovery && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+    if ((state.storageRecovery || state.saveOutcomeUnknown) && state.saveReview) {
+      showSaveReview(state.saveReview, state.recoveryFailure);
+    }
   }
 
   function showSaveReview(review, failure = null) {
@@ -3978,7 +4137,9 @@
     state.pendingSave = null;
     state.saveInFlight = false;
     updateDirtyState();
-    if (!state.storageRecovery) updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+    if (!state.storageRecovery && !state.saveOutcomeUnknown) {
+      updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
+    }
     elements.saveButton.focus();
   }
 
@@ -3992,7 +4153,11 @@
       || review.base.revision?.aggregate !== review.current.revision?.aggregate;
     if (changed && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
     elements.saveReviewDialog.close();
-    vscode.postMessage({ type: "confirmSave", operationId: review.operationId });
+    if (!state.pendingSave) return;
+    state.saveInFlight = true;
+    updateDirtyState();
+    updateSaveState("saving", "Saving…", "Writing reviewed Markdown files");
+    startSaveOperation("write", { type: "confirmSave", operationId: review.operationId });
   }
 
   function sanitizeRecoveryExport(value, seen = new WeakSet()) {
@@ -4074,7 +4239,10 @@
     updateDirtyState();
     updateSaveState("saving", "Retrying…", "Checking the complete bundle");
     elements.saveReviewDialog.close();
-    vscode.postMessage({ type: "retrySave", operationId: state.saveReview.operationId });
+    startSaveOperation("retry", {
+      type: "retrySave",
+      operationId: state.saveReview.operationId,
+    });
   }
 
   function reviewLatestBundle() {

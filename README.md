@@ -35,6 +35,10 @@ or proprietary export.
 3. Add people and labels, assign tickets, and drag cards between columns.
 4. Choose **Save**, review the complete bundle, and confirm replacement. Commit the resulting Markdown diff when ready.
 
+Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
+write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
+requires review, export, or reload before another replacement can be attempted.
+
 Initialization creates only missing files and never overwrites an existing one:
 
 ```text

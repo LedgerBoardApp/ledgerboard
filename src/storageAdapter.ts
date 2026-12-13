@@ -109,8 +109,15 @@ export interface StorageAdapterContract {
   read(): Promise<BundleSnapshot>;
   validate(bundle: BoardBundle): BundleValidationResult;
   save(request: BundleSaveRequest): Promise<BundleSaveResult>;
-  stageSave(request: BundleSaveRequest): Promise<ReviewedBundleSave>;
-  saveReviewed(operationId: string, retry?: boolean): Promise<BundleSaveResult>;
+  stageSave(
+    request: BundleSaveRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ReviewedBundleSave>;
+  saveReviewed(
+    operationId: string,
+    retry?: boolean,
+    options?: { signal?: AbortSignal },
+  ): Promise<BundleSaveResult>;
   discardStagedSave(): void;
   reload(): Promise<BundleSnapshot>;
   disconnect(): Promise<void>;
@@ -171,6 +178,7 @@ interface StorageContractRuntime {
     read(): Promise<BundleSnapshot>;
     writeFile(fileName: StorageBundleFile, source: string, revision?: BundleRevision): Promise<BundleRevision | void>;
     recovery?: ReviewedSaveRecovery;
+    signal?: AbortSignal;
   }): Promise<{ snapshot: BundleSnapshot; persistedFiles: StorageBundleFile[] }>;
   serializeError(error: unknown): {
     message: string;

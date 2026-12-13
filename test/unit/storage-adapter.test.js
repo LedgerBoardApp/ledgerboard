@@ -187,6 +187,40 @@ test('preserves a lost acknowledgement as ambiguous rather than retrying it', as
   });
 });
 
+test('stops the remaining reviewed writes when the save operation is cancelled', async () => {
+  const base = baseBundle();
+  const plan = model.planBundleSave(saveRequest(base));
+  const stored = { ...base };
+  const writes = [];
+  const controller = new globalThis.AbortController();
+
+  await assert.rejects(commitReviewedBundle({
+    adapterId: 'local',
+    capabilities: storage.createCapabilities(),
+    operationId: 'operation-cancelled',
+    eventTimestamp: AT,
+    base,
+    reviewed: base,
+    next: plan.bundle,
+    events: plan.events,
+    changedFiles: plan.changedFiles,
+    signal: controller.signal,
+    read: async () => ({ ...stored }),
+    writeFile: async (name, source) => {
+      writes.push(name);
+      if (name === 'BOARD.md') {
+        stored.boardSource = source;
+        controller.abort();
+      }
+      if (name === 'KANBAN-HISTORY.md') stored.historySource = source;
+    },
+  }), (error) => error.name === 'AbortError');
+
+  assert.deepEqual(writes, ['BOARD.md']);
+  assert.equal(stored.boardSource, plan.bundle.boardSource);
+  assert.equal(stored.historySource, base.historySource);
+});
+
 test('does not reinterpret an explicitly ambiguous provider result as retryable', async () => {
   const base = baseBundle();
   const plan = model.planBundleSave(saveRequest(base));
