@@ -634,6 +634,19 @@
   function loadRepository(payload) {
     const externalRefresh = state.externalReloadPending;
     state.externalReloadPending = null;
+    if (externalRefresh) {
+      // Reading the bundle is asynchronous: a move, edit, or save can happen
+      // after the refresh request but before its response reaches this tab.
+      if (hasUnsavedLocalWork() || hasEditInProgress()) {
+        handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid" });
+        return;
+      }
+      if (state.boardRevision !== externalRefresh.boardRevision
+          || state.configRevision !== externalRefresh.configRevision) {
+        requestExternalRefresh(externalRefresh.fileNames);
+        return;
+      }
+    }
     state.externalChange = null;
     renderExternalNotice();
     clearAutosaveTimer();
@@ -1400,7 +1413,12 @@
       state.externalReloadPending.fileNames = mergeFileNames(state.externalReloadPending.fileNames, fileNames);
       return;
     }
-    state.externalReloadPending = { fileNames, view: captureViewState() };
+    state.externalReloadPending = {
+      fileNames,
+      view: captureViewState(),
+      boardRevision: state.boardRevision,
+      configRevision: state.configRevision,
+    };
     vscode.postMessage({ type: "reload", external: true, fileNames });
   }
 

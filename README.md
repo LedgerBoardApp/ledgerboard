@@ -46,6 +46,10 @@ before saving or load the external version instead. An open ticket dialog or inl
 refresh until it closes. Malformed external content leaves the last valid board on screen with an
 explanation until the file is fixed.
 
+Moves and edits made while an external refresh is loading are kept, including changes saved before
+the refresh finishes. A refresh arriving during a drag or ticket edit waits until that action ends;
+if it creates unsaved work, compare or load the external version instead of replacing that work.
+
 Initialization creates only missing files and never overwrites an existing one:
 
 ```text
