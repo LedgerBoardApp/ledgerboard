@@ -16,6 +16,9 @@
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
   const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
+  const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
+  const updateSafetyWaiters = new Set();
+  let updateSafetyCheckQueued = false;
 
   const state = {
     rootName: "",
@@ -38,6 +41,8 @@
     saveQueued: false,
     saveOutcomeUnknown: false,
     pendingSave: null,
+    saveFailureCount: 0,
+    aboutOpener: null,
     duplicateSources: {},
     pendingDeletionCardId: null,
     deleteConfirmationFocusTarget: null,
@@ -124,6 +129,8 @@
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
       "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
       "toastRegion",
+      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
+      "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
     ];
     return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
   }
@@ -136,6 +143,8 @@
     applyConfig();
     renderSettings();
     configureHostCopy();
+    renderAbout();
+    exposeUpdateSafety();
     window.addEventListener("message", handleExtensionMessage);
     vscode.postMessage({ type: "ready" });
   }
@@ -218,6 +227,13 @@
     elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
     elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
     elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
+    elements.aboutButton.addEventListener("click", openAbout);
+    elements.welcomeAboutButton.addEventListener("click", openAbout);
+    elements.closeAboutButton.addEventListener("click", () => elements.aboutDialog.close());
+    elements.aboutDialog.addEventListener("close", restoreAboutFocus);
+    document.querySelectorAll("dialog").forEach((dialog) => {
+      dialog.addEventListener("close", scheduleUpdateSafetyCheck);
+    });
     elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
     elements.searchInput.addEventListener("input", renderBoard);
     elements.areaFilter.addEventListener("change", renderBoard);
@@ -3660,6 +3676,7 @@
   }
 
   function updateDirtyState() {
+    scheduleUpdateSafetyCheck();
     const dirty = state.dirtyBoard || state.dirtyConfig;
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
@@ -4023,6 +4040,7 @@
     }
     const previousFailure = state.recoveryFailure;
     const previousRecovery = previousFailure?.recovery || null;
+    state.saveFailureCount += 1;
     if (failure?.recovery && pending) state.retryPending = pending;
     if (pending?.duplicateSources && !failure?.recovery) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
@@ -4131,6 +4149,7 @@
   function cancelSaveReview() {
     if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
     const pending = state.pendingSave;
+    if (pending) state.saveFailureCount += 1;
     if (pending?.duplicateSources) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
@@ -4253,12 +4272,189 @@
     persistChanges({ manual: true });
   }
 
+  function renderAbout() {
+    const contract = window.LedgerBoardBuildInfo;
+    const build = contract?.current ?? null;
+    const version = build?.version ?? null;
+    let channel;
+    if (build?.channel === "release") {
+      channel = standalone
+        ? `This is the published LedgerBoard ${version} release of the web app.`
+        : `This is version ${version} of the installed LedgerBoard VS Code extension.`;
+    } else if (build?.channel === "preview") {
+      channel = "This preview build is not a published LedgerBoard release, so it has no release notes.";
+    } else if (version) {
+      channel = `This development build of version ${version} is not a published release, so it has no release notes.`;
+    } else {
+      channel = "This copy does not identify a published release, so LedgerBoard cannot show release notes for it.";
+    }
+    elements.aboutVersion.textContent = contract && build
+      ? contract.describeBuild(build)
+      : "LedgerBoard development build";
+    elements.aboutChannel.textContent = channel;
+    const revision = contract?.shortRevision(build?.revision) ?? null;
+    elements.aboutRevision.hidden = !revision;
+    elements.aboutRevision.textContent = revision ? `Source revision ${revision}` : "";
+    const releaseUrl = build?.channel === "release" ? build.releaseUrl : null;
+    elements.aboutWhatsNewLink.hidden = !releaseUrl;
+    if (releaseUrl) {
+      elements.aboutWhatsNewLink.href = releaseUrl;
+    } else {
+      elements.aboutWhatsNewLink.removeAttribute("href");
+    }
+  }
+
+  function openAbout(event) {
+    const opener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
+    state.aboutOpener = opener instanceof HTMLElement ? opener : null;
+    renderAbout();
+    if (!elements.aboutDialog.open) elements.aboutDialog.showModal();
+  }
+
+  function restoreAboutFocus() {
+    const opener = state.aboutOpener;
+    state.aboutOpener = null;
+    const target = opener?.isConnected && opener.getClientRects().length > 0
+      ? opener
+      : elements.aboutButton;
+    target.focus();
+  }
+
+  // Lets the hosted app shell ask whether reloading this tab would lose work,
+  // and save or export first. Each tab answers only for its own board.
+  function exposeUpdateSafety() {
+    window.LedgerBoardSession = Object.freeze({
+      updateSafety,
+      saveBeforeUpdate: () => waitForUpdateSafety("save"),
+      exportBeforeUpdate: () => waitForUpdateSafety("export"),
+    });
+  }
+
+  function hasOpenEdit() {
+    return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+      || [
+        elements.cardDialog,
+        elements.deleteConfirmationDialog,
+        elements.columnRemovalDialog,
+        elements.labelRemovalDialog,
+        elements.oneDriveConnectDialog,
+        elements.googleDriveConnectDialog,
+      ].some((dialog) => dialog?.open);
+  }
+
+  function updateSafety() {
+    if (state.board && (state.storageRecovery || state.saveOutcomeUnknown)) {
+      return {
+        status: "blocked",
+        message: "A save needs review before this tab can update. Compare or export the pending save, then try again.",
+      };
+    }
+    if (hasOpenEdit()) {
+      return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
+    }
+    const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
+      || Boolean(state.pendingSave);
+    if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
+      return {
+        status: "unexported",
+        message: "This imported board exists only in this tab. Export the complete bundle before reloading.",
+      };
+    }
+    if (state.board && changesInTab) {
+      return { status: "unsaved", message: "This board has changes that are not saved yet." };
+    }
+    return { status: "clean", message: "" };
+  }
+
+  function waitForUpdateSafety(mode) {
+    return new Promise((resolve) => {
+      const waiter = {
+        mode,
+        resolve,
+        failures: state.saveFailureCount,
+        exportRequested: false,
+        exportTimer: null,
+      };
+      updateSafetyWaiters.add(waiter);
+      evaluateUpdateWaiter(waiter, { initial: true });
+    });
+  }
+
+  function settleUpdateWaiter(waiter, result) {
+    if (!updateSafetyWaiters.delete(waiter)) return;
+    if (waiter.exportTimer !== null) window.clearTimeout(waiter.exportTimer);
+    waiter.resolve(result);
+  }
+
+  function updateSaveFailureMessage() {
+    const detail = elements.saveStateDetail.textContent.trim().replace(/\.$/, "");
+    return `Your changes were not saved, so this tab did not reload.${detail ? ` ${detail}.` : ""}`;
+  }
+
+  function evaluateUpdateWaiter(waiter, { initial = false } = {}) {
+    const safety = updateSafety();
+    if (safety.status === "clean") {
+      settleUpdateWaiter(waiter, { ok: true, status: "clean" });
+      return;
+    }
+    if (state.saveFailureCount !== waiter.failures) {
+      const followUp = safety.status === "blocked" ? ` ${safety.message}` : "";
+      settleUpdateWaiter(waiter, {
+        ok: false,
+        status: "failed",
+        message: `${updateSaveFailureMessage()}${followUp}`,
+      });
+      return;
+    }
+    // An edit opened while the save runs is waited for; it is re-checked when
+    // the edit's dialog closes or its changes are recorded.
+    if (safety.status === "editing" && !initial) return;
+    if (safety.status === "blocked" || safety.status === "editing") {
+      settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+      return;
+    }
+    if (safety.status === "unexported" && waiter.mode !== "export") {
+      settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+      return;
+    }
+    if (state.saveInFlight || state.pendingSave || state.exportPending) return;
+    if (safety.status === "unexported") {
+      if (waiter.exportRequested) return;
+      waiter.exportRequested = true;
+      waiter.exportTimer = window.setTimeout(() => {
+        settleUpdateWaiter(waiter, {
+          ok: false,
+          status: "failed",
+          message: "The export did not finish, so this tab did not reload. Export the bundle from the toolbar, then try again.",
+        });
+      }, UPDATE_EXPORT_TIMEOUT_MS);
+      exportBundle();
+      return;
+    }
+    clearAutosaveTimer();
+    persistChanges({ manual: true });
+    if (!state.saveInFlight && !state.pendingSave) {
+      settleUpdateWaiter(waiter, { ok: false, status: "failed", message: updateSaveFailureMessage() });
+    }
+  }
+
+  function scheduleUpdateSafetyCheck() {
+    if (updateSafetyCheckQueued) return;
+    updateSafetyCheckQueued = true;
+    queueMicrotask(() => {
+      updateSafetyCheckQueued = false;
+      [...updateSafetyWaiters].forEach((waiter) => evaluateUpdateWaiter(waiter));
+      window.dispatchEvent(new CustomEvent("ledgerboard:update-safety", { detail: updateSafety() }));
+    });
+  }
+
   function updateSaveState(status, label, detail) {
     const icons = { idle: "•", pending: "•", saving: "", saved: "✓", error: "!" };
     elements.saveState.dataset.state = status;
     elements.saveStateIcon.textContent = icons[status] ?? "•";
     elements.saveStateLabel.textContent = label;
     elements.saveStateDetail.textContent = detail;
+    scheduleUpdateSafetyCheck();
   }
 
   function formatTime(date) {

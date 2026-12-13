@@ -48,6 +48,9 @@
             <span class="status-dot" aria-hidden="true"></span>
             <span id="connectionLabel">Folder not connected</span>
           </div>
+          <button class="icon-button about-button" id="aboutButton" type="button" title="About LedgerBoard" aria-label="About LedgerBoard" aria-haspopup="dialog">
+            <span aria-hidden="true">i</span>
+          </button>
           <button class="icon-button" id="reloadButton" type="button" title="Reload Markdown files" aria-label="Reload Markdown files" disabled>
             ↻
           </button>
@@ -168,6 +171,9 @@
                 Files stay in your workspace and remain readable without this extension.
               </p>
               <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
+              <button class="link-button welcome-about-button" id="welcomeAboutButton" type="button" aria-haspopup="dialog">
+                About LedgerBoard
+              </button>
             </div>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>
@@ -806,6 +812,31 @@
         <span class="dialog-spacer"></span>
         <button class="secondary-button" id="cancelLabelRemovalButton" type="button" autofocus>Cancel</button>
         <button class="danger-button" id="confirmLabelRemovalButton" type="button">Remove label</button>
+      </div>
+    </dialog>
+
+    <dialog class="confirmation-dialog about-dialog" id="aboutDialog" aria-labelledby="aboutTitle" aria-describedby="aboutVersion">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">About</p>
+          <h2 id="aboutTitle">About LedgerBoard</h2>
+        </div>
+        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
+      </div>
+      <div class="dialog-body about-body">
+        <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
+        <p class="about-channel" id="aboutChannel"></p>
+        <p class="about-revision" id="aboutRevision" hidden></p>
+        <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          What's new in this version
+        </a>
+        <section class="about-update" id="aboutUpdate" aria-labelledby="aboutUpdateTitle" hidden>
+          <h3 id="aboutUpdateTitle">Update available</h3>
+        </section>
+      </div>
+      <div class="dialog-footer">
+        <span class="dialog-spacer"></span>
+        <button class="secondary-button" id="closeAboutButton" type="button">Close</button>
       </div>
     </dialog>
 

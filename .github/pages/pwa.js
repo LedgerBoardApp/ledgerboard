@@ -3,6 +3,12 @@
 
   if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
 
+  const BuildInfo = window.LedgerBoardBuildInfo;
+  const currentBuild = BuildInfo?.current ?? null;
+  const ACTIVATION_TIMEOUT_MS = 10_000;
+  const RELOAD_TIMEOUT_MS = 10_000;
+  const EXPECTED_BUILD_KEY = 'ledgerboard:update-expected-build';
+
   const notices = document.createElement('div');
   notices.className = 'ledgerboard-pwa-notices';
   notices.setAttribute('aria-live', 'polite');
@@ -17,17 +23,29 @@
   installNotice.append(installButton);
   notices.append(installNotice);
 
-  const updateNotice = createNotice(
-    'A new LedgerBoard app version is ready. Save any pending changes before applying the update.',
-  );
-  updateNotice.id = 'ledgerboardUpdateNotice';
-  updateNotice.hidden = true;
-  const updateButton = document.createElement('button');
-  updateButton.id = 'ledgerboardUpdateButton';
-  updateButton.type = 'button';
-  updateButton.textContent = 'Reload after saving';
-  updateNotice.append(updateButton);
-  notices.append(updateNotice);
+  const noticeControls = createUpdateControls({
+    root: createNotice(),
+    idPrefix: 'ledgerboardUpdate',
+    headingTag: 'h2',
+    primaryId: 'ledgerboardUpdateButton',
+    laterId: 'ledgerboardUpdateLaterButton',
+  });
+  noticeControls.root.id = 'ledgerboardUpdateNotice';
+  noticeControls.root.classList.add('ledgerboard-update-notice');
+  noticeControls.root.hidden = true;
+  notices.append(noticeControls.root);
+
+  const updatedNotice = createNotice();
+  updatedNotice.id = 'ledgerboardUpdatedNotice';
+  updatedNotice.hidden = true;
+  const updatedDismiss = document.createElement('button');
+  updatedDismiss.type = 'button';
+  updatedDismiss.className = 'is-secondary';
+  updatedDismiss.textContent = 'Dismiss';
+  updatedDismiss.addEventListener('click', () => {
+    updatedNotice.hidden = true;
+  });
+  notices.append(updatedNotice);
 
   const offlineNotice = createNotice(
     'Offline. The installed LedgerBoard app shell is available; local Markdown files stay on this device.',
@@ -35,10 +53,9 @@
   offlineNotice.id = 'ledgerboardOfflineNotice';
   offlineNotice.hidden = navigator.onLine;
   notices.append(offlineNotice);
-  const build = window.LedgerBoardBuildInfo?.current ?? null;
-  if (build?.channel === 'preview') {
+  if (currentBuild?.channel === 'preview') {
     const previewNotice = createNotice(
-      `Preview build ${window.LedgerBoardBuildInfo.shortRevision(build.revision)}. `
+      `Preview build ${BuildInfo.shortRevision(currentBuild.revision)}. `
         + 'This is not a published LedgerBoard release.',
     );
     previewNotice.id = 'ledgerboardPreviewNotice';
@@ -46,9 +63,30 @@
   }
   document.body.append(notices);
 
+  const aboutSection = document.getElementById('aboutUpdate');
+  const aboutControls = aboutSection
+    ? createUpdateControls({ root: aboutSection, idPrefix: 'aboutUpdate', primaryId: 'aboutUpdateButton' })
+    : null;
+  const aboutButton = document.getElementById('aboutButton');
+
   let deferredInstallPrompt = null;
-  let waitingWorker = null;
-  const hadControllerAtLoad = Boolean(navigator.serviceWorker.controller);
+  let controlled = Boolean(navigator.serviceWorker.controller);
+  let activating = false;
+  // The update this tab can apply. `source` is "waiting" while a replacement
+  // worker waits, or "active" once another tab has activated it.
+  const update = {
+    available: false,
+    worker: null,
+    source: null,
+    build: null,
+    deferred: false,
+    busy: false,
+    cancelled: false,
+    failed: false,
+    status: '',
+    tone: 'info',
+    sequence: 0,
+  };
 
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault?.();
@@ -77,21 +115,317 @@
     offlineNotice.hidden = false;
   });
 
-  function showUpdate(worker) {
-    waitingWorker = worker;
-    updateNotice.hidden = false;
+  window.addEventListener('ledgerboard:update-safety', render);
+
+  for (const controls of [noticeControls, aboutControls]) {
+    controls?.primary.addEventListener('click', applyUpdate);
+  }
+  noticeControls.later.addEventListener('click', () => {
+    update.deferred = true;
+    update.cancelled = true;
+    render();
+    aboutButton?.focus();
+  });
+
+  function session() {
+    return window.LedgerBoardSession ?? null;
   }
 
-  updateButton.addEventListener('click', () => {
-    waitingWorker?.postMessage('SKIP_WAITING');
-  });
+  function safetyStatus() {
+    return session()?.updateSafety().status ?? 'clean';
+  }
 
-  window.addEventListener('ledgerboard-pwa-update-available', (event) => {
-    showUpdate(event.detail?.worker ?? waitingWorker);
-  });
+  function sameBuild(left, right) {
+    return Boolean(left && right)
+      && left.channel === right.channel
+      && left.version === right.version
+      && left.revision === right.revision;
+  }
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadControllerAtLoad) window.location.reload();
+  function describe(build) {
+    return BuildInfo && build ? BuildInfo.describeBuild(build) : 'a LedgerBoard build';
+  }
+
+  // Words the incoming build relative to the running one without assuming it
+  // is newer: a rollback can serve a lower version.
+  function updateCopy() {
+    const running = describe(currentBuild);
+    const incoming = update.build;
+    let copy;
+    if (!incoming) {
+      copy = `A LedgerBoard update is ready. You are using ${running}.`;
+    } else {
+      const order = BuildInfo.compareVersions(incoming.version, currentBuild?.version);
+      if (order === -1) {
+        copy = `${describe(incoming)} is ready to replace ${running}. It is an earlier version, `
+          + 'for example after a rollback.';
+      } else if (order === 0) {
+        copy = `A different build of ${describe(incoming)} is ready.`;
+      } else {
+        copy = `${describe(incoming)} is ready. You are using ${running}.`;
+      }
+    }
+    if (update.source === 'active') {
+      copy += ' Another LedgerBoard tab already switched to it. Reload this tab when your work here is safe.';
+    }
+    return copy;
+  }
+
+  function primaryLabel() {
+    if (update.failed) return 'Retry update';
+    const status = safetyStatus();
+    if (status === 'unsaved') return 'Save and reload';
+    if (status === 'unexported') return 'Export before reloading';
+    return 'Reload to update';
+  }
+
+  function render() {
+    const releaseUrl = update.build?.releaseUrl ?? null;
+    for (const controls of [noticeControls, aboutControls]) {
+      if (!controls) continue;
+      controls.copy.textContent = update.available ? updateCopy() : '';
+      controls.whatsNew.hidden = !releaseUrl;
+      if (releaseUrl) {
+        controls.whatsNew.href = releaseUrl;
+        controls.whatsNew.textContent = `What's new in ${update.build.version}`;
+      } else {
+        controls.whatsNew.removeAttribute('href');
+      }
+      controls.status.textContent = update.status;
+      controls.status.hidden = !update.status;
+      controls.status.dataset.tone = update.tone;
+      controls.primary.textContent = primaryLabel();
+      controls.primary.disabled = update.busy;
+    }
+    noticeControls.root.hidden = !update.available || update.deferred;
+    if (aboutSection) aboutSection.hidden = !update.available;
+    if (aboutButton) {
+      if (update.available) {
+        aboutButton.dataset.updateAvailable = 'true';
+        aboutButton.setAttribute('aria-label', 'About LedgerBoard (update available)');
+      } else {
+        delete aboutButton.dataset.updateAvailable;
+        aboutButton.setAttribute('aria-label', 'About LedgerBoard');
+      }
+    }
+  }
+
+  function setStatus(message, tone = 'info') {
+    update.status = message;
+    update.tone = tone;
+    render();
+  }
+
+  function offerUpdate(worker, source, { status = '' } = {}) {
+    const sameWorker = update.worker === worker;
+    update.available = true;
+    update.worker = worker;
+    update.source = source;
+    update.failed = false;
+    update.status = status;
+    update.tone = 'info';
+    if (!sameWorker) {
+      update.build = null;
+      update.sequence += 1;
+      const sequence = update.sequence;
+      describeWorker(worker).then((build) => {
+        if (update.sequence !== sequence) return;
+        update.build = build;
+        render();
+      });
+    }
+    render();
+  }
+
+  async function applyUpdate() {
+    if (update.busy || !update.available) return;
+    update.busy = true;
+    update.failed = false;
+    update.cancelled = false;
+    try {
+      const pending = session()?.updateSafety() ?? { status: 'clean' };
+      if (pending.status === 'editing' || pending.status === 'blocked') {
+        setStatus(pending.message, 'error');
+        return;
+      }
+      if (pending.status === 'unexported') {
+        setStatus('Exporting the complete bundle before updating…');
+        const result = await session().exportBeforeUpdate();
+        setStatus(
+          result.ok
+            ? 'Bundle exported. Keep the downloaded file, then select Reload to update.'
+            : `${result.message} The update is still waiting.`,
+          result.ok ? 'info' : 'error',
+        );
+        return;
+      }
+      if (pending.status === 'unsaved') {
+        setStatus('Saving your changes before updating…');
+        const result = await session().saveBeforeUpdate();
+        if (!result.ok) {
+          setStatus(`${result.message} The update is still waiting.`, 'error');
+          return;
+        }
+        if (update.cancelled) {
+          setStatus('Changes saved. The update will wait until you choose to reload.');
+          return;
+        }
+      }
+      await activateAndReload();
+    } finally {
+      update.busy = false;
+      render();
+    }
+  }
+
+  async function activateAndReload() {
+    if (update.source === 'waiting') {
+      let worker = update.worker;
+      if (worker.state === 'redundant') {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (!registration?.waiting) {
+          failUpdate('This update is no longer available. The current version is still running.');
+          return;
+        }
+        worker = registration.waiting;
+        offerUpdate(worker, 'waiting');
+      }
+      setStatus('Activating the update…');
+      activating = true;
+      const activated = waitForActivation(worker);
+      worker.postMessage('SKIP_WAITING');
+      const succeeded = await activated;
+      activating = false;
+      if (!succeeded) {
+        failUpdate(
+          `The update did not activate, so this tab is still running ${describe(currentBuild)}. `
+            + 'Your board is unchanged. Select Retry update to try again.',
+        );
+        return;
+      }
+      update.source = 'active';
+    }
+    const pending = session()?.updateSafety() ?? { status: 'clean' };
+    if (pending.status !== 'clean') {
+      setStatus(
+        'Your board changed while the update was activating, so this tab did not reload. '
+          + 'Select the update again when your work is safe.',
+        'error',
+      );
+      return;
+    }
+    rememberExpectedBuild(update.build);
+    setStatus('Reloading to finish the update…');
+    window.setTimeout(() => {
+      failUpdate(
+        `The reload did not finish, so this tab is still running ${describe(currentBuild)}. `
+          + 'Select Retry update to try again.',
+      );
+    }, RELOAD_TIMEOUT_MS);
+    window.location.reload();
+  }
+
+  function failUpdate(message) {
+    update.failed = true;
+    forgetExpectedBuild();
+    setStatus(message, 'error');
+  }
+
+  function waitForActivation(worker) {
+    return new Promise((resolve) => {
+      const isActive = () => navigator.serviceWorker.controller === worker;
+      const finish = (value) => {
+        window.clearTimeout(timer);
+        navigator.serviceWorker.removeEventListener('controllerchange', onChange);
+        worker.removeEventListener('statechange', onStateChange);
+        resolve(value);
+      };
+      const onChange = () => {
+        if (isActive()) finish(true);
+      };
+      const onStateChange = () => {
+        if (worker.state === 'redundant') finish(false);
+      };
+      const timer = window.setTimeout(() => finish(isActive()), ACTIVATION_TIMEOUT_MS);
+      navigator.serviceWorker.addEventListener('controllerchange', onChange);
+      worker.addEventListener('statechange', onStateChange);
+      if (isActive()) finish(true);
+    });
+  }
+
+  function rememberExpectedBuild(build) {
+    try {
+      window.sessionStorage.setItem(EXPECTED_BUILD_KEY, JSON.stringify({ build }));
+    } catch {
+      // Without session storage the reloaded tab simply shows the build it loaded.
+    }
+  }
+
+  function forgetExpectedBuild() {
+    try {
+      window.sessionStorage.removeItem(EXPECTED_BUILD_KEY);
+    } catch {
+      // Nothing was remembered.
+    }
+  }
+
+  function takeExpectedBuild() {
+    try {
+      const raw = window.sessionStorage.getItem(EXPECTED_BUILD_KEY);
+      window.sessionStorage.removeItem(EXPECTED_BUILD_KEY);
+      return raw === null ? undefined : JSON.parse(raw).build ?? null;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Confirms, after an update reload, which build actually loaded.
+  function reportReloadedBuild(registration) {
+    const expected = takeExpectedBuild();
+    if (expected === undefined) return;
+    if (expected && !sameBuild(expected, currentBuild)) {
+      const retryWorker = registration?.waiting ?? navigator.serviceWorker.controller;
+      if (retryWorker) {
+        offerUpdate(retryWorker, registration?.waiting ? 'waiting' : 'active');
+        update.build = expected;
+        failUpdate(
+          `The update to ${describe(expected)} did not finish loading, so this tab is running `
+            + `${describe(currentBuild)}. Select Retry update to try again.`,
+        );
+      }
+      return;
+    }
+    const copy = updatedNotice.querySelector('p');
+    copy.textContent = `LedgerBoard updated. This tab is now running ${describe(currentBuild)}.`;
+    updatedNotice.replaceChildren(copy);
+    if (currentBuild?.releaseUrl) {
+      const link = createWhatsNewLink('ledgerboardUpdatedWhatsNew');
+      link.href = currentBuild.releaseUrl;
+      link.textContent = `What's new in ${currentBuild.version}`;
+      link.hidden = false;
+      updatedNotice.append(link);
+    }
+    updatedNotice.append(updatedDismiss);
+    updatedNotice.hidden = false;
+  }
+
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    const wasControlled = controlled;
+    const controller = navigator.serviceWorker.controller;
+    controlled = Boolean(controller);
+    // This tab's own activation is handled by applyUpdate. The first install
+    // taking control is not an update, and no tab is ever reloaded here.
+    if (activating || !wasControlled || !controller) return;
+    if (update.worker === controller) {
+      update.source = 'active';
+      render();
+      return;
+    }
+    const build = await describeWorker(controller);
+    if (build && sameBuild(build, currentBuild)) return;
+    offerUpdate(controller, 'active');
+    update.build = build;
+    render();
   });
 
   // Asks an active, waiting, or installing worker which build it serves. Resolves
@@ -109,8 +443,8 @@
         channel.port1.close();
         const reported = event.data?.type === 'ledgerboard:build-info' ? event.data.build : null;
         const valid = reported
-          && window.LedgerBoardBuildInfo?.validateBuildInfo(reported).length === 0;
-        resolve(valid ? window.LedgerBoardBuildInfo.assertBuildInfo(reported) : null);
+          && BuildInfo?.validateBuildInfo(reported).length === 0;
+        resolve(valid ? BuildInfo.assertBuildInfo(reported) : null);
       };
       worker.postMessage({ type: 'ledgerboard:build-info' }, [channel.port2]);
     });
@@ -118,16 +452,17 @@
 
   window.LedgerBoardPwa = Object.freeze({
     describeWorker,
-    waitingWorker: () => waitingWorker,
+    waitingWorker: () => (update.source === 'waiting' ? update.worker : null),
   });
 
   navigator.serviceWorker.register('./sw.js').then((registration) => {
-    if (registration.waiting) showUpdate(registration.waiting);
+    reportReloadedBuild(registration);
+    if (registration.waiting && !update.failed) offerUpdate(registration.waiting, 'waiting');
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       worker?.addEventListener('statechange', () => {
         if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          showUpdate(worker);
+          offerUpdate(worker, 'waiting');
         }
       });
     });
@@ -135,12 +470,61 @@
     offlineNotice.hidden = true;
   });
 
+  render();
+
   function createNotice(message) {
     const notice = document.createElement('section');
     notice.className = 'ledgerboard-pwa-notice';
     const copy = document.createElement('p');
-    copy.textContent = message;
+    copy.textContent = message ?? '';
     notice.append(copy);
     return notice;
+  }
+
+  function createWhatsNewLink(id) {
+    const link = document.createElement('a');
+    link.id = id;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.hidden = true;
+    return link;
+  }
+
+  function createUpdateControls({ root, idPrefix, headingTag, primaryId, laterId }) {
+    if (headingTag) {
+      root.replaceChildren();
+      const heading = document.createElement(headingTag);
+      heading.id = `${idPrefix}Title`;
+      heading.textContent = 'Update available';
+      root.setAttribute('aria-labelledby', heading.id);
+      root.append(heading);
+    }
+    const copy = document.createElement('p');
+    copy.id = `${idPrefix}Copy`;
+    const whatsNew = createWhatsNewLink(`${idPrefix}WhatsNew`);
+    const status = document.createElement('p');
+    status.id = `${idPrefix}Status`;
+    status.className = 'ledgerboard-update-status';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    const actions = document.createElement('div');
+    actions.className = headingTag ? 'ledgerboard-pwa-actions' : 'about-update-actions';
+    let later = null;
+    if (laterId) {
+      later = document.createElement('button');
+      later.id = laterId;
+      later.type = 'button';
+      later.className = 'is-secondary';
+      later.textContent = 'Later';
+      actions.append(later);
+    }
+    const primary = document.createElement('button');
+    primary.id = primaryId;
+    primary.type = 'button';
+    if (!headingTag) primary.className = 'primary-button';
+    primary.textContent = 'Reload to update';
+    actions.append(primary);
+    root.append(copy, whatsNew, status, actions);
+    return { root, copy, whatsNew, status, primary, later };
   }
 }());

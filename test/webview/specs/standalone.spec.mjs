@@ -1239,6 +1239,8 @@ test('remembers a repairable folder after normalization succeeds', async ({ page
   await expect(page.locator('#welcomeNormalizeButton')).toBeVisible();
   await page.locator('#welcomeNormalizeButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
+  // The handle is remembered after the board renders; reload only once it is stored.
+  await expect(page.locator('#directoryPermissionNote')).toContainText('repaired-remembered-board');
 
   await page.reload();
   await expect(page.locator('#openSavedBoardButton')).toBeVisible();
@@ -1426,7 +1428,7 @@ test('imports a complete bundle by drag and drop in an unsupported browser', asy
   await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
 });
 
-test('offers installation and exposes a save-first update action in the Pages shell', async ({ page }) => {
+test('offers installation in the Pages shell', async ({ page }) => {
   await page.goto('/pwa/');
 
   await page.evaluate(() => {
@@ -1438,12 +1440,6 @@ test('offers installation and exposes a save-first update action in the Pages sh
   await expect(page.locator('#ledgerboardInstallButton')).toBeVisible();
   await page.locator('#ledgerboardInstallButton').click();
   await expect(page.locator('#ledgerboardInstallButton')).toBeHidden();
-
-  await page.evaluate(() => {
-    window.dispatchEvent(new CustomEvent('ledgerboard-pwa-update-available'));
-  });
-  await expect(page.locator('#ledgerboardUpdateNotice')).toBeVisible();
-  await expect(page.locator('#ledgerboardUpdateNotice')).toContainText('Save any pending changes');
 });
 
 test('opens the installed Pages app shell from cache while offline', async ({ page, context }) => {
@@ -1515,4 +1511,266 @@ test('the standalone file without a stamp reports an unknown development build',
     revision: null,
     releaseUrl: null,
   });
+});
+
+const releaseNotes = (version) => `https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v${version}`;
+
+// Each spec gets its own service-worker scope so parallel runs never share a
+// registration or a selected build.
+function swapScope() {
+  const info = test.info();
+  return `${info.testId}-${info.repeatEachIndex}-${info.retry}`.replace(/[^\w-]/g, '-').slice(0, 80);
+}
+
+async function serveSwapBuild(page, id, build) {
+  const response = await page.request.post(`/__harness/pwa-swap?id=${id}&build=${build}`);
+  expect(response.status(), `The harness rejected the ${build} swap build.`).toBe(204);
+}
+
+async function waitForController(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+}
+
+async function openSwapScope(page, build, id = swapScope()) {
+  await serveSwapBuild(page, id, build);
+  await page.goto(`/pwa-swap/${id}/`);
+  await waitForController(page);
+  return id;
+}
+
+async function deployReplacement(page, id, build) {
+  await serveSwapBuild(page, id, build);
+  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+  await expect(page.locator('#ledgerboardUpdateNotice')).toBeVisible();
+}
+
+function runningBuild(page) {
+  return page.evaluate(() => ({ ...window.LedgerBoardBuildInfo.current }));
+}
+
+async function editFirstCard(page, title) {
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill(title);
+  await page.locator('#submitCardButton').click();
+  await expect(page.locator('#unsavedIndicator')).toBeVisible();
+}
+
+test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
+  await page.goto('/pwa-release/');
+  await page.locator('#aboutButton').click();
+  await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
+  await expect(page.locator('#aboutChannel')).toContainText('published LedgerBoard 9.8.7 release');
+  await expect(page.getByRole('link', { name: "What's new in this version" }))
+    .toHaveAttribute('href', releaseNotes('9.8.7'));
+
+  await page.goto('/pwa/');
+  await page.locator('#aboutButton').click();
+  await expect(page.locator('#aboutVersion')).toHaveText(/^LedgerBoard preview [0-9a-f]{7}$/);
+  await expect(page.locator('#aboutChannel')).toContainText('not a published LedgerBoard release');
+  await expect(page.locator('#aboutWhatsNewLink')).toBeHidden();
+});
+
+test('installs a real replacement build, defers it with Later, and resumes it from About', async ({ page, context }) => {
+  const id = await openSwapScope(page, 'release-9.8.7');
+  // The first installation is not an update and must not prompt.
+  await expect(page.locator('#ledgerboardUpdateNotice')).toBeHidden();
+
+  await deployReplacement(page, id, 'release-9.9.0');
+  const notice = page.getByRole('region', { name: 'Update available' });
+  await expect(notice).toContainText('LedgerBoard 9.9.0 is ready. You are using LedgerBoard 9.8.7.');
+  await expect(notice.getByRole('link', { name: "What's new in 9.9.0" }))
+    .toHaveAttribute('href', releaseNotes('9.9.0'));
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
+
+  await page.locator('#ledgerboardUpdateLaterButton').click();
+  await expect(page.locator('#ledgerboardUpdateNotice')).toBeHidden();
+  await expect(page.locator('#aboutButton')).toBeFocused();
+  await expect(page.locator('#aboutButton')).toHaveAttribute('aria-label', 'About LedgerBoard (update available)');
+  await expect(page.locator('#welcomeConnectButton')).toBeEnabled();
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
+
+  await page.locator('#aboutButton').click();
+  await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
+  await expect(page.locator('#aboutUpdateCopy')).toContainText('LedgerBoard 9.9.0 is ready');
+  await page.locator('#aboutUpdateButton').click();
+
+  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+  expect(await runningBuild(page)).toMatchObject({ channel: 'release', version: '9.9.0' });
+  await page.locator('#aboutButton').click();
+  await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.9.0');
+  await expect(page.locator('#aboutUpdate')).toBeHidden();
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  expect(await runningBuild(page)).toMatchObject({ version: '9.9.0' });
+  await context.setOffline(false);
+});
+
+test('Save and reload waits for a confirmed save and keeps the remembered folder', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await editFirstCard(page, 'Saved before the update');
+
+  await deployReplacement(page, id, 'release-9.9.0');
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save and reload');
+  await page.locator('#ledgerboardUpdateButton').click();
+  // The reload waits until the reviewed write is confirmed.
+  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Saving your changes');
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
+  await confirmReviewed(page);
+
+  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+  const saved = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const directory = await root.getDirectoryHandle('remembered-board');
+    return (await (await directory.getFileHandle('BOARD.md')).getFile()).text();
+  });
+  expect(saved).toContain('Saved before the update');
+  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+});
+
+test('a failed save keeps the board open and the update waiting', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model), 'offline-board', ['BOARD.md']);
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await page.locator('#welcomeConnectButton').click();
+  await editFirstCard(page, 'Kept when the save fails');
+
+  await deployReplacement(page, id, 'release-9.9.0');
+  await page.locator('#ledgerboardUpdateButton').click();
+  await confirmReviewed(page);
+
+  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('not saved, so this tab did not reload');
+  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('The update is still waiting.');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept when the save fails');
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
+});
+
+test('an imported bundle is exported before an update can reload it', async ({ page }) => {
+  const bundle = createBundle(model);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+  });
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
+  await editFirstCard(page, 'Exported before the update');
+  await page.locator('#saveButton').click();
+  await confirmReviewed(page);
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+
+  await deployReplacement(page, id, 'release-9.9.0');
+  // Saved in this tab is not a disk save, so the update offers an export.
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#ledgerboardUpdateButton').click();
+  const download = await downloadPromise;
+  const files = readStoredZip(await readFile(await download.path()));
+  expect(files.get('BOARD.md')).toContain('Exported before the update');
+  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Bundle exported');
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
+
+  await page.locator('#ledgerboardUpdateButton').click();
+  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+});
+
+test('activating an update in one tab never reloads another tab that is still editing', async ({ context }) => {
+  const editing = await context.newPage();
+  await installStandaloneFolder(editing, createBundle(model));
+  const id = await openSwapScope(editing, 'release-9.8.7');
+  await editing.locator('#welcomeConnectButton').click();
+  await editFirstCard(editing, 'Still editing in the other tab');
+  await editing.evaluate(() => {
+    window.__originalDocument = true;
+  });
+  const updating = await context.newPage();
+  await updating.goto(`/pwa-swap/${id}/`);
+  await waitForController(updating);
+
+  await deployReplacement(editing, id, 'release-9.9.0');
+  await expect(updating.locator('#ledgerboardUpdateNotice')).toBeVisible();
+  await updating.locator('#ledgerboardUpdateButton').click();
+  await expect(updating.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+
+  await expect(editing.locator('#ledgerboardUpdateCopy')).toContainText('Another LedgerBoard tab already switched to it');
+  await expect(editing.locator('#ledgerboardUpdateButton')).toHaveText('Save and reload');
+  expect(await editing.evaluate(() => window.__originalDocument)).toBe(true);
+  expect(await runningBuild(editing)).toMatchObject({ version: '9.8.7' });
+  await expect(editing.locator('[data-card-id="AO-001"]')).toContainText('Still editing in the other tab');
+});
+
+for (const { build, copy, notes } of [
+  {
+    build: 'release-9.8.6',
+    copy: 'LedgerBoard 9.8.6 is ready to replace LedgerBoard 9.8.7. It is an earlier version',
+    notes: '9.8.6',
+  },
+  { build: 'preview', copy: /^LedgerBoard preview [0-9a-f]{7} is ready\. You are using LedgerBoard 9\.8\.7\.$/ },
+  { build: 'legacy', copy: 'A LedgerBoard update is ready. You are using LedgerBoard 9.8.7.' },
+]) {
+  test(`describes a ${build} replacement without calling it newer`, async ({ page }) => {
+    const id = await openSwapScope(page, 'release-9.8.7');
+    await deployReplacement(page, id, build);
+    if (build === 'legacy') {
+      // A worker without build metadata never answers, so no version is guessed.
+      await expect.poll(
+        () => page.evaluate(() => window.LedgerBoardPwa.describeWorker(window.LedgerBoardPwa.waitingWorker())),
+        { timeout: 10_000 },
+      ).toBeNull();
+    }
+
+    const updateCopy = page.locator('#ledgerboardUpdateCopy');
+    if (typeof copy === 'string') {
+      await expect(updateCopy).toContainText(copy);
+    } else {
+      await expect(updateCopy).toHaveText(copy);
+    }
+    await expect(updateCopy).not.toContainText(/newer/i);
+    if (notes) {
+      await expect(page.locator('#ledgerboardUpdateWhatsNew')).toHaveAttribute('href', releaseNotes(notes));
+    } else {
+      await expect(page.locator('#ledgerboardUpdateWhatsNew')).toBeHidden();
+    }
+  });
+}
+
+test('a rollback reloads into the earlier build it described', async ({ page }) => {
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await deployReplacement(page, id, 'release-9.8.6');
+  await page.locator('#ledgerboardUpdateButton').click();
+  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.8.6');
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.6' });
+});
+
+test('a failed activation keeps the current build running and offers a retry', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    window.__blockActivation = true;
+    const postMessage = window.ServiceWorker.prototype.postMessage;
+    window.ServiceWorker.prototype.postMessage = function blockSkipWaiting(message, ...rest) {
+      if (message === 'SKIP_WAITING' && window.__blockActivation) return undefined;
+      return postMessage.call(this, message, ...rest);
+    };
+  });
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await deployReplacement(page, id, 'release-9.9.0');
+  await page.locator('#ledgerboardUpdateButton').click();
+
+  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText(
+    'did not activate, so this tab is still running LedgerBoard 9.8.7',
+    { timeout: 20_000 },
+  );
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Retry update');
+  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
+
+  await page.evaluate(() => {
+    window.__blockActivation = false;
+  });
+  await page.locator('#ledgerboardUpdateButton').click();
+  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
 });
