@@ -18,6 +18,16 @@ can be opened and rendered on its own.
 
 ## How to review it
 
+Generate a copyable review from the repository root, without installing dependencies:
+
+```sh
+node scripts/review-draw.js --base-file docs/draw/examples/receipt-delivery/base/receipt-delivery.md --proposed-file docs/draw/examples/receipt-delivery/proposed/receipt-delivery.md
+```
+
+This two-file example exits 3 and explicitly reports unverified Git freshness. It still computes
+the connections below. See the [offline review command](../../../draw-review.md) for the local
+Git mode, JSON schema, exit codes and agent workflow.
+
 1. Open the [proposed note](proposed/receipt-delivery.md) and read its **Reason** and
    **Unchanged** sections. The author says receipt delivery moves to a queue and payment
    authorization stays synchronous.
