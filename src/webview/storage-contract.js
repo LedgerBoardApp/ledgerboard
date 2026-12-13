@@ -264,8 +264,9 @@
 
   async function commitReviewedBundle({
     adapterId, capabilities, operationId, eventTimestamp, base, reviewed, next, events,
-    changedFiles, validate, read, writeFile, recovery = null,
+    changedFiles, validate, read, writeFile, recovery = null, signal,
   }) {
+    throwIfSaveAborted(signal);
     assertBundle(base, "The save base");
     assertBundle(next, "The save destination");
     if (typeof validate !== "function") {
@@ -328,7 +329,9 @@
     }
     let expectedSnapshot = expected;
     if (files.length === persistedFiles.length) {
+      throwIfSaveAborted(signal);
       const current = await read();
+      throwIfSaveAborted(signal);
       assertRevisions(current, capabilities);
       if (snapshotChangedFiles(current, expectedSnapshot).length) {
         throw new SaveConflictError(current, expectedSnapshot, base, next, recovery);
@@ -336,11 +339,14 @@
       return { snapshot: current, persistedFiles };
     }
     for (const fileName of files.slice(persistedFiles.length)) {
+      throwIfSaveAborted(signal);
       let current;
       try {
         current = await read();
+        throwIfSaveAborted(signal);
         assertRevisions(current, capabilities);
       } catch (error) {
+        throwIfSaveAborted(signal);
         if (!persistedFiles.length) throw error;
         const record = {
           adapterId, operationId, eventTimestamp, base, reviewed: originalReview, next, events,
@@ -372,8 +378,11 @@
       };
       let committedRevision;
       try {
+        throwIfSaveAborted(signal);
         committedRevision = await writeFile(fileName, bundleSource(next, fileName), current.revision);
+        throwIfSaveAborted(signal);
       } catch (error) {
+        throwIfSaveAborted(signal);
         const persisted = persistedFiles.length ? persistedFiles.join(", ") : "none";
         const remaining = files.slice(persistedFiles.length).join(", ");
         let observed = null;
@@ -413,11 +422,13 @@
       let after;
       try {
         after = await read();
+        throwIfSaveAborted(signal);
         assertRevisions(after, capabilities);
         if (capabilities.conditionalWrite) {
           assertRevisions({ ...after, revision: committedRevision }, capabilities);
         }
       } catch (error) {
+        throwIfSaveAborted(signal);
         record.ambiguous = true;
         record.observationUnavailable = true;
         record.observed = null;
@@ -454,7 +465,12 @@
       persistedFiles.push(fileName);
       expectedSnapshot = after;
     }
+    throwIfSaveAborted(signal);
     return { snapshot: expectedSnapshot, persistedFiles };
+  }
+
+  function throwIfSaveAborted(signal) {
+    if (signal?.aborted) signal.throwIfAborted();
   }
 
   class MissingBundleFileError extends BundleStorageError {

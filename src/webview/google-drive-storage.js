@@ -71,6 +71,10 @@
     return error;
   }
 
+  function throwIfSaveAborted(signal) {
+    if (signal?.aborted) signal.throwIfAborted();
+  }
+
   function assertBrokerConfig(config, storage) {
     if (!config || typeof config !== "object") {
       throw new TypeError("Google Drive broker configuration must be an object.");
@@ -860,7 +864,8 @@
       return { created: createdNow, preserved: existingNames };
     }
 
-    async function stageSave(request) {
+    async function stageSave(request, options = {}) {
+      throwIfSaveAborted(options.signal);
       if (!request?.base) throw new TypeError("Google Drive save requires the complete base bundle.");
       const eventTimestamp = new Date().toISOString();
       const plan = model.planBundleSave({
@@ -871,6 +876,7 @@
       });
       validate(plan.bundle);
       const current = await read();
+      throwIfSaveAborted(options.signal);
       if (!storageSnapshotMatches(storage, current, request.base)) {
         throw new storage.SaveConflictError(current, request.base, request.base, plan.bundle);
       }
@@ -884,11 +890,13 @@
           sourceFor(current, name) !== sourceFor(plan.bundle, name)),
         eventTimestamp,
       };
+      throwIfSaveAborted(options.signal);
       stagedSave = review;
       return review;
     }
 
-    async function saveReviewed(operationId, retry = false) {
+    async function saveReviewed(operationId, retry = false, options = {}) {
+      throwIfSaveAborted(options.signal);
       const stage = stagedSave;
       if (!stage || stage.operationId !== operationId) {
         throw errorWithCode(storage, "The Google Drive review is no longer available. Review the save again.", "review-expired");
@@ -897,6 +905,7 @@
         throw errorWithCode(storage, "This Google Drive save cannot be retried safely. Compare or export first.", "retry-ineligible");
       }
       const current = await read();
+      throwIfSaveAborted(options.signal);
       if (!storageSnapshotMatches(storage, current, stage.current)) {
         throw new storage.SaveConflictError(
           current,

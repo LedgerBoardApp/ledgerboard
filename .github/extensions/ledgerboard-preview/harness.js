@@ -19,6 +19,22 @@
     window.dispatchEvent(new MessageEvent("message", { data }));
   }
 
+  const saveRequests = new Map();
+
+  function startSaveRequest(message, path, body) {
+    const controller = new window.AbortController();
+    saveRequests.set(message.requestId, controller);
+    return request(path, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    }).finally(() => {
+      if (saveRequests.get(message.requestId) === controller) {
+        saveRequests.delete(message.requestId);
+      }
+    });
+  }
+
   async function loadState() {
     try {
       const bundle = await request("/api/state");
@@ -36,14 +52,58 @@
         void loadState();
         return;
       }
-      if (message.type === "save") {
-        void request("/api/save", {
-          method: "POST",
-          body: JSON.stringify(message.request),
+      if (message.type === "stageSave") {
+        void startSaveRequest(message, "/api/stage", {
+          requestId: message.requestId,
+          request: message.request,
         }).then(
-          (result) => dispatch({ type: "saveResult", result }),
-          (error) => dispatch({ type: "saveError", message: error.message }),
+          (review) => dispatch({
+            type: "saveReview",
+            requestId: message.requestId,
+            review,
+          }),
+          (error) => {
+            if (error.name !== "AbortError") {
+              dispatch({
+                type: "saveError",
+                requestId: message.requestId,
+                message: error.message,
+              });
+            }
+          },
         );
+        return;
+      }
+      if (message.type === "confirmSave" || message.type === "retrySave") {
+        void startSaveRequest(message, "/api/save", {
+          requestId: message.requestId,
+          operationId: message.operationId,
+          retry: message.type === "retrySave",
+        }).then(
+          (result) => dispatch({
+            type: "saveResult",
+            requestId: message.requestId,
+            result,
+          }),
+          (error) => {
+            if (error.name !== "AbortError") {
+              dispatch({
+                type: "saveError",
+                requestId: message.requestId,
+                message: error.message,
+              });
+            }
+          },
+        );
+        return;
+      }
+      if (message.type === "cancelSave") {
+        saveRequests.get(message.requestId)?.abort();
+        saveRequests.delete(message.requestId);
+        void request("/api/cancel", {
+          method: "POST",
+          body: JSON.stringify({ requestId: message.requestId }),
+        }).catch(() => undefined);
         return;
       }
       if (message.type === "selectBoard") {

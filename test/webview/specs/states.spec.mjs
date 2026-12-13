@@ -15,6 +15,7 @@ test.describe('load, save, and recovery states', () => {
 
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Review required');
     await expect(page.locator('#saveReviewDetails')).toContainText('BOARD.md');
     await expect(page.locator('#saveReviewDetails')).toContainText('KANBAN-HISTORY.md');
     expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
@@ -282,6 +283,113 @@ test.describe('load, save, and recovery states', () => {
 
     await saveNow(page);
     expect(await boardSource(page)).toContain('Renamed ticket');
+  });
+
+  test('turns a stalled Markdown check into a retryable failure without losing edits', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Still local after timeout');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
+
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Saving…');
+    await page.clock.fastForward(15_001);
+
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Save timed out');
+    await expect(page.locator('#saveStateDetail')).toContainText('Select Save to retry');
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await expect(page.locator('#saveButton')).toBeEnabled();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still local after timeout');
+    expect(await page.evaluate(() =>
+      window.ledgerboardHarness.lastPosted('cancelSave')?.requestId)).toBeTruthy();
+  });
+
+  test('limits safe stage retries and keeps the pending edit after transient failures', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Retained after transient retries');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate(() => window.ledgerboardHarness.queueStageFailures([
+      { code: 'offline-pending', message: 'Temporary read failure.', canRetry: true },
+      { code: 'offline-pending', message: 'Temporary read failure.', canRetry: true },
+      { code: 'offline-pending', message: 'Temporary read failure.', canRetry: true },
+    ]));
+
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Retrying…');
+    await page.clock.fastForward(501);
+    await expect(page.locator('#saveStateLabel')).toHaveText('Retrying…');
+    await page.clock.fastForward(1001);
+
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#saveStateDetail')).toContainText('Temporary read failure');
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await expect(page.locator('#saveButton')).toBeEnabled();
+    const attempts = await page.evaluate(() =>
+      window.ledgerboardHarness.posted.filter((message) => message.type === 'stageSave').length);
+    expect(attempts).toBe(3);
+  });
+
+  test('ignores a late Markdown review after retrying a timed-out check', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Stalled first version');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
+    await page.locator('#saveButton').click();
+    await page.clock.fastForward(15_001);
+    await expect(page.locator('#saveStateLabel')).toHaveText('Save timed out');
+
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Fresh retry version');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate(() => window.ledgerboardHarness.resumeStageSave());
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => window.ledgerboardHarness.releaseStageSave());
+
+    await expect(page.locator('#saveReviewComparison')).toContainText('Fresh retry version');
+    await expect(page.locator('#saveReviewComparison')).not.toContainText('Stalled first version');
+    await page.locator('#replaceReviewedButton').click();
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('Fresh retry version');
+  });
+
+  test('reports an unknown outcome when a confirmed save stops responding', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Retained after write timeout');
+    await page.locator('#submitCardButton').click();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
+
+    await page.locator('#replaceReviewedButton').click();
+    await page.clock.fastForward(30_001);
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Save outcome unknown');
+    await expect(page.locator('#saveStateDetail')).toContainText('Review or export the pending save');
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#exportRecoveryButton')).toBeVisible();
+    await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+    await expect(page.locator('#saveButton')).toBeEnabled();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Retained after write timeout');
+
+    await page.locator('#keepLocalButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+
+    await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+    await expect(page.locator('#saveStateLabel')).toHaveText('Save outcome unknown');
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    expect(await boardSource(page)).toContain('Retained after write timeout');
   });
 
   test('shows adapter capabilities and an actionable partial-save state', async ({ page }) => {

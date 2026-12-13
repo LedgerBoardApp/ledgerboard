@@ -18,6 +18,7 @@ test('project canvas resolves the current repository without branch-specific pat
 test('project canvas scripts have valid JavaScript syntax', () => {
   [
     'extension.mjs',
+    'preview-save.mjs',
     'repository-path.mjs',
     'sample-data.mjs',
     'harness.js',
@@ -48,6 +49,15 @@ test('project canvas reports labels with an entities compatibility alias', () =>
   assert.match(source, /entities: validation\.config\.entities\.length/);
 });
 
+test('project canvas host correlates staged saves and cancellation responses', () => {
+  const source = require('node:fs').readFileSync(path.join(EXTENSION_ROOT, 'harness.js'), 'utf8');
+
+  assert.match(source, /message\.type === "stageSave"/);
+  assert.match(source, /message\.type === "confirmSave" \|\| message\.type === "retrySave"/);
+  assert.match(source, /message\.type === "cancelSave"/);
+  assert.match(source, /requestId: message\.requestId/);
+});
+
 test('project canvas sample data validates against the shared model', async () => {
   const moduleUrl = pathToFileURL(path.join(EXTENSION_ROOT, 'sample-data.mjs')).href;
   const { createSampleBundle } = await import(moduleUrl);
@@ -62,4 +72,77 @@ test('project canvas sample data validates against the shared model', async () =
   assert.equal(validation.config.entities.length, 3);
   assert.equal(validation.config.people.length, 4);
   assert.equal(validation.historyEvents.length, 5);
+});
+
+test('project canvas stages, confirms, and cancels correlated reviewed saves', async () => {
+  const sampleModuleUrl = pathToFileURL(path.join(EXTENSION_ROOT, 'sample-data.mjs')).href;
+  const saveModuleUrl = pathToFileURL(path.join(EXTENSION_ROOT, 'preview-save.mjs')).href;
+  const [{ createSampleBundle }, { stagePreviewSave, confirmPreviewSave, cancelPreviewSave }] =
+    await Promise.all([import(sampleModuleUrl), import(saveModuleUrl)]);
+  const entry = {
+    state: createSampleBundle(model),
+    nextSaveOperation: 0,
+    stagedSave: null,
+    cancelledSaveRequests: new Set(),
+    activeConfirmedSaveRequestId: null,
+  };
+  const originalBoard = entry.state.boardSource;
+  const nextBoardSource = originalBoard.replace(
+    'Confirm customer research themes',
+    'Confirm reviewed customer research themes',
+  );
+  const review = stagePreviewSave(
+    model,
+    entry,
+    {
+      requestId: 'preview-request-1',
+      request: {
+        base: structuredClone(entry.state),
+        nextBoardSource,
+        nextConfigSource: entry.state.configSource,
+        saveBoard: true,
+        saveConfig: false,
+      },
+    },
+    '2026-12-12T00:00:00.000Z',
+  );
+
+  assert.equal(entry.state.boardSource, originalBoard, 'Staging must not mutate preview files.');
+  assert.match(review.operationId, /^preview-save-/);
+  assert.deepEqual(review.changedFiles, ['BOARD.md', 'KANBAN-HISTORY.md']);
+  const saved = confirmPreviewSave(model, entry, {
+    requestId: 'preview-confirm-1',
+    operationId: review.operationId,
+  });
+  assert.match(saved.boardSource, /Confirm reviewed customer research themes/);
+  assert.equal(entry.stagedSave, null);
+
+  const secondReview = stagePreviewSave(
+    model,
+    entry,
+    {
+      requestId: 'preview-request-2',
+      request: {
+        base: structuredClone(entry.state),
+        nextBoardSource: entry.state.boardSource.replace(
+          'Review local-first privacy guidance',
+          'Review cancelled privacy guidance',
+        ),
+        nextConfigSource: entry.state.configSource,
+        saveBoard: true,
+        saveConfig: false,
+      },
+    },
+    '2026-12-12T00:01:00.000Z',
+  );
+  cancelPreviewSave(entry, { requestId: 'preview-request-2' });
+
+  assert.throws(
+    () => confirmPreviewSave(model, entry, {
+      requestId: 'preview-confirm-2',
+      operationId: secondReview.operationId,
+    }),
+    /no longer available/,
+  );
+  assert.doesNotMatch(entry.state.boardSource, /Review cancelled privacy guidance/);
 });

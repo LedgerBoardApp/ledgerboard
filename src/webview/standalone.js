@@ -33,6 +33,7 @@
   let stagedSave = null;
   let stagedRecovery = null;
   let nextOperation = 0;
+  let activeSaveOperation = null;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
     if (providerAdapter) return providerAdapter.descriptor;
@@ -83,6 +84,35 @@
 
   function dispatch(data) {
     window.dispatchEvent(new MessageEvent("message", { data }));
+  }
+
+  function throwIfSaveAborted(signal) {
+    if (!signal?.aborted) return;
+    if (typeof signal.throwIfAborted === "function") signal.throwIfAborted();
+    const error = new DOMException("The save operation was cancelled.", "AbortError");
+    throw error;
+  }
+
+  function beginSaveOperation(requestId) {
+    activeSaveOperation?.controller.abort();
+    activeSaveOperation = null;
+    if (!requestId) return null;
+    const operation = {
+      requestId,
+      controller: new AbortController(),
+    };
+    activeSaveOperation = operation;
+    return operation;
+  }
+
+  function isCurrentSaveOperation(operation) {
+    return !operation || activeSaveOperation === operation;
+  }
+
+  function finishSaveOperation(requestId) {
+    if (!requestId || activeSaveOperation?.requestId === requestId) {
+      activeSaveOperation = null;
+    }
   }
 
   function errorMessage(error) {
@@ -661,9 +691,10 @@
     }
   }
 
-  async function stageSave(request) {
+  async function stageSave(request, options = {}) {
+    throwIfSaveAborted(options.signal);
     if (providerAdapter) {
-      const review = await providerAdapter.stageSave(request);
+      const review = await providerAdapter.stageSave(request, options);
       return { ...review, adapterId: providerAdapter.descriptor.adapterId };
     }
     if (!request || !request.base) {
@@ -690,7 +721,7 @@
         "validation-failure",
       );
     }
-    stagedSave = {
+    const stage = {
       operationId: `browser-${++nextOperation}`,
       base: request.base,
       current: current.bundle,
@@ -702,12 +733,15 @@
       eventTimestamp,
       adapterId: storageDescriptor().adapterId,
     };
+    throwIfSaveAborted(options.signal);
+    stagedSave = stage;
     return stagedSave;
   }
 
-  async function saveReviewed(operationId, retry = false) {
+  async function saveReviewed(operationId, retry = false, options = {}) {
+    throwIfSaveAborted(options.signal);
     if (providerAdapter) {
-      const result = await providerAdapter.saveReviewed(operationId, retry);
+      const result = await providerAdapter.saveReviewed(operationId, retry, options);
       stagedRecovery = null;
       pendingSaveRecovery = null;
       return {
@@ -747,6 +781,7 @@
           bundle.boardSource, bundle.configSource, bundle.historySource,
         ),
         recovery: retry ? stagedRecovery : null,
+        signal: options.signal,
         read: async () => {
           const loaded = await readBundle();
           lastHandles = loaded.handles;
@@ -775,6 +810,7 @@
       }
       throw error;
     }
+    throwIfSaveAborted(options.signal);
     stagedSave = null;
     stagedRecovery = null;
     pendingSaveRecovery = null;
@@ -840,14 +876,44 @@
       case "normalize":
         await normalize();
         return;
-      case "stageSave":
-        dispatch({ type: "saveReview", review: await stageSave(message.request) });
+      case "stageSave": {
+        const operation = beginSaveOperation(message.requestId);
+        const review = await stageSave(message.request, {
+          signal: operation?.controller.signal,
+        });
+        if (!isCurrentSaveOperation(operation)) return;
+        dispatch({
+          type: "saveReview",
+          requestId: message.requestId,
+          review,
+        });
+        finishSaveOperation(message.requestId);
         return;
+      }
       case "save":
         throw new storage.UnsupportedStorageOperationError(storageDescriptor().adapterId, "unreviewed save");
       case "confirmSave":
-      case "retrySave":
-        dispatch({ type: "saveResult", result: await saveReviewed(message.operationId, message.type === "retrySave") });
+      case "retrySave": {
+        const operation = beginSaveOperation(message.requestId);
+        const result = await saveReviewed(
+          message.operationId,
+          message.type === "retrySave",
+          { signal: operation?.controller.signal },
+        );
+        if (!isCurrentSaveOperation(operation)) return;
+        dispatch({
+          type: "saveResult",
+          requestId: message.requestId,
+          result,
+        });
+        finishSaveOperation(message.requestId);
+        return;
+      }
+      case "cancelSave":
+        if (message.requestId === activeSaveOperation?.requestId) {
+          activeSaveOperation.controller.abort();
+          activeSaveOperation = null;
+        }
         return;
     }
   }
@@ -1029,8 +1095,14 @@
     },
     postMessage: (message) => {
       void handleMessage(message).catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
         const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
+        if (saveFailure
+            && message.requestId
+            && activeSaveOperation?.requestId !== message.requestId) {
+          return;
+        }
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (saveFailure) finishSaveOperation(message.requestId);
         if (saveFailure && error?.recovery) {
           stagedRecovery = error.recovery;
           pendingSaveRecovery = {
@@ -1063,6 +1135,7 @@
                 ? "googleDriveError"
                 : "loadError",
           ...failure,
+          ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
         });
       });
     },

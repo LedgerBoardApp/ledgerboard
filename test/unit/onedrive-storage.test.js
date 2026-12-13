@@ -183,6 +183,26 @@ test('advertises truthful OneDrive capabilities and scope', () => {
   assert.doesNotMatch(JSON.stringify(adapter.descriptor), /token|account|clientId/i);
 });
 
+test('does not stage a cancelled OneDrive review', async () => {
+  let reads = 0;
+  const fixture = fakeAdapter({
+    graph: {
+      read: async () => {
+        reads += 1;
+        return snapshot();
+      },
+    },
+  });
+  const controller = new globalThis.AbortController();
+  controller.abort();
+
+  await assert.rejects(
+    fixture.adapter.stageSave(saveRequest(fixture.stored()), { signal: controller.signal }),
+    (error) => error.name === 'AbortError',
+  );
+  assert.equal(reads, 0);
+});
+
 test('resumes an exact app-folder prefix without rewriting the existing file', async () => {
   const writes = [];
   const graph = {

@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { createCanvas, CanvasError, joinSession } from "@github/copilot-sdk/extension";
 import { repositoryRootFromExtensionRoot } from "./repository-path.mjs";
 import { createSampleBundle } from "./sample-data.mjs";
+import {
+    cancelPreviewSave,
+    confirmPreviewSave,
+    stagePreviewSave,
+} from "./preview-save.mjs";
 
 const extensionRoot = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = repositoryRootFromExtensionRoot(extensionRoot);
@@ -77,37 +82,6 @@ function readBody(req) {
     });
 }
 
-function savePreview(state, request) {
-    if (!request?.base) {
-        throw new Error("The preview received an empty save request.");
-    }
-    if (request.saveBoard && state.boardSource !== request.base.boardSource) {
-        throw new Error("BOARD.md changed in the preview. Reload before saving.");
-    }
-    if (request.saveConfig && state.configSource !== request.base.configSource) {
-        throw new Error("KANBAN-CONFIG.md changed in the preview. Reload before saving.");
-    }
-
-    const nextBoardSource = request.saveBoard ? request.nextBoardSource : state.boardSource;
-    const nextConfigSource = request.saveConfig ? request.nextConfigSource : state.configSource;
-    const before = model.parseBoard(state.boardSource);
-    const after = model.parseBoard(nextBoardSource);
-    model.parseConfig(nextConfigSource);
-    const events = request.saveBoard
-        ? model.diffBoardEvents(before, after, new Date().toISOString())
-        : [];
-    if (events.length > 0 && state.historySource !== request.base.historySource) {
-        throw new Error("KANBAN-HISTORY.md changed in the preview. Reload before saving.");
-    }
-
-    const nextHistorySource = model.appendHistory(state.historySource, events);
-    model.validateBundleSources(nextBoardSource, nextConfigSource, nextHistorySource);
-    state.boardSource = nextBoardSource;
-    state.configSource = nextConfigSource;
-    state.historySource = nextHistorySource;
-    return { ...state, events };
-}
-
 function broadcast(entry, event) {
     const payload = `data: ${JSON.stringify(event)}\n\n`;
     for (const client of entry.clients) {
@@ -137,9 +111,24 @@ async function handleRequest(entry, req, res) {
             req.on("close", () => entry.clients.delete(res));
             return;
         }
+        if (req.method === "POST" && url.pathname === "/api/stage") {
+            const request = await readBody(req);
+            sendJson(res, 200, stagePreviewSave(model, entry, request));
+            return;
+        }
         if (req.method === "POST" && url.pathname === "/api/save") {
             const request = await readBody(req);
-            sendJson(res, 200, savePreview(entry.state, request));
+            entry.activeConfirmedSaveRequestId = request.requestId;
+            try {
+                sendJson(res, 200, confirmPreviewSave(model, entry, request));
+            } finally {
+                entry.activeConfirmedSaveRequestId = null;
+            }
+            return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/cancel") {
+            const request = await readBody(req);
+            sendJson(res, 200, cancelPreviewSave(entry, request));
             return;
         }
         if (req.method === "POST" && url.pathname === "/api/reset") {
@@ -162,6 +151,10 @@ async function startServer(instanceId) {
         server: null,
         state: createState(),
         url: "",
+        nextSaveOperation: 0,
+        stagedSave: null,
+        cancelledSaveRequests: new Set(),
+        activeConfirmedSaveRequestId: null,
     };
     entry.server = createServer((req, res) => {
         void handleRequest(entry, req, res);

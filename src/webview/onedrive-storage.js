@@ -46,6 +46,7 @@
       if (options.status !== undefined) error.status = options.status;
       return error;
     }
+
     const error = new Error(message);
     error.code = code;
     error.canRetry = options.canRetry === true;
@@ -53,6 +54,10 @@
     if (options.notCommitted === true) error.notCommitted = true;
     if (options.status !== undefined) error.status = options.status;
     return error;
+  }
+
+  function throwIfSaveAborted(signal) {
+    if (signal?.aborted) signal.throwIfAborted();
   }
 
   function assertPublicConfig(config, storage) {
@@ -1035,7 +1040,8 @@
       };
     }
 
-    async function stageSave(request) {
+    async function stageSave(request, options = {}) {
+      throwIfSaveAborted(options.signal);
       if (!request?.base) throw new TypeError("OneDrive save requires the complete base bundle.");
       if (stagedRecovery) {
         throw redactedError(storage, "Resolve the incomplete OneDrive save first.", "recovery-required");
@@ -1049,6 +1055,7 @@
       });
       validate(plan.bundle);
       const current = await read();
+      throwIfSaveAborted(options.signal);
       if (!snapshotsMatch(storage, current, request.base)) {
         throw new storage.SaveConflictError(current, request.base, request.base, plan.bundle);
       }
@@ -1062,11 +1069,13 @@
           sourceFor(current, name) !== sourceFor(plan.bundle, name)),
         eventTimestamp,
       };
+      throwIfSaveAborted(options.signal);
       stagedSave = stage;
       return stage;
     }
 
-    async function saveReviewed(operationId, retry = false) {
+    async function saveReviewed(operationId, retry = false, options = {}) {
+      throwIfSaveAborted(options.signal);
       const stage = stagedSave;
       if (!stage || stage.operationId !== operationId) {
         throw redactedError(storage, "The OneDrive review is no longer available. Review the save again.", "review-expired");
@@ -1094,6 +1103,7 @@
           changedFiles: stage.changedFiles,
           validate,
           recovery: retry ? stagedRecovery : undefined,
+          signal: options.signal,
           read,
           writeFile: (fileName, source, revision) => graph.replaceFile(fileName, source, revision),
         });
