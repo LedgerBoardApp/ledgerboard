@@ -23,6 +23,7 @@
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
   let directoryHandle = null;
+  let normalizationDirectory = null;
   let importedBundle = null;
   let providerAdapter = null;
   let providerConnected = false;
@@ -244,7 +245,7 @@
   }
 
   async function readBundle(directory = directoryHandle) {
-    if (providerAdapter) {
+    if (providerAdapter && !directory) {
       const bundle = await providerAdapter.read();
       return {
         handles: null,
@@ -272,11 +273,24 @@
     if (!directory) {
       throw new Error("Choose a board folder before loading files.");
     }
-    const [boardHandle, configHandle, historyHandle] = await Promise.all([
-      requiredFileHandle(directory, FILES.board),
-      requiredFileHandle(directory, FILES.config),
-      requiredFileHandle(directory, FILES.history),
-    ]);
+    const names = Object.values(FILES);
+    const handles = await Promise.all(names.map(async (name) => {
+      try {
+        return await requiredFileHandle(directory, name);
+      } catch (error) {
+        if (error instanceof storage.MissingBundleFileError) return null;
+        throw error;
+      }
+    }));
+    if (handles.some((handle) => !handle)) {
+      const error = new storage.MissingBundleFileError(
+        names.find((name, index) => !handles[index]),
+      );
+      error.folderFiles = names.map((name, index) => ({ name, found: Boolean(handles[index]) }));
+      error.folderName = directory.name || "Selected folder";
+      throw error;
+    }
+    const [boardHandle, configHandle, historyHandle] = handles;
     const [boardSource, configSource, historySource] = await Promise.all([
       readText(boardHandle),
       readText(configHandle),
@@ -305,15 +319,27 @@
     }
   }
 
-  async function load(directory = directoryHandle, resumeAttempt = null) {
+  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false) {
     const loaded = await readBundle(directory);
-    if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return;
-    directoryHandle = directory;
-    const validation = window.LedgerBoardModel.validateBundleSources(
-      loaded.bundle.boardSource,
-      loaded.bundle.configSource,
-      loaded.bundle.historySource,
-    );
+    if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+    let validation;
+    try {
+      validation = window.LedgerBoardModel.validateBundleSources(
+        loaded.bundle.boardSource,
+        loaded.bundle.configSource,
+        loaded.bundle.historySource,
+      );
+    } catch (error) {
+      if (error.canNormalize && !directoryHandle && !importedBundle && !providerAdapter) {
+        normalizationDirectory = directory;
+      }
+      throw error;
+    }
+    if (replacing && providerAdapter) {
+      await disconnectProviderAdapter();
+      if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+      pendingSaveRecovery = null;
+    }
     if (providerAdapter?.stagedRecovery && (
       !pendingSaveRecovery || pendingSaveRecovery.provider !== providerAdapter
     )) {
@@ -329,6 +355,9 @@
           && pendingSaveRecovery.recovery?.adapterId === providerAdapter.descriptor.adapterId
         : await sameDirectory(pendingSaveRecovery.directory, directory)
     );
+    if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+    directoryHandle = directory;
+    normalizationDirectory = null;
     let recovery = null;
     if (recoveryMatchesTarget) {
       recovery = pendingSaveRecovery.recovery;
@@ -375,6 +404,7 @@
         recovery,
       },
     });
+    return true;
   }
 
   async function selectBoard() {
@@ -383,12 +413,9 @@
         "This browser cannot open local folders. Use a current offline installation of Chrome or Edge.",
       );
     }
+    const attempt = connectionAttempt;
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
-    if (providerAdapter) {
-      await disconnectProviderAdapter();
-      pendingSaveRecovery = null;
-    }
-    await load(selected);
+    if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
     importedBundle = null;
     await rememberLoadedDirectory();
   }
@@ -418,6 +445,7 @@
   }
 
   async function openRememberedBoard() {
+    const attempt = connectionAttempt;
     if (!rememberedHandle) {
       throw new Error("No previous board folder is available. Choose a folder again.");
     }
@@ -429,11 +457,7 @@
     if (permission !== "granted") {
       throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
     }
-    if (providerAdapter) {
-      await disconnectProviderAdapter();
-      pendingSaveRecovery = null;
-    }
-    await load(rememberedHandle);
+    if (!await load(rememberedHandle, attempt, true)) return;
     importedBundle = null;
     await reportDirectoryState();
   }
@@ -839,7 +863,8 @@
     if (providerAdapter) {
       throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
     }
-    const current = await readBundle();
+    const target = normalizationDirectory || directoryHandle;
+    const current = await readBundle(target);
     const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
     if (normalized.changed && importedBundle) {
       importedBundle.boardSource = normalized.source;
@@ -847,7 +872,7 @@
     } else if (normalized.changed) {
       await writeText(current.handles.boardHandle, normalized.source);
     }
-    await load();
+    await load(target);
     await rememberLoadedDirectory();
   }
 
@@ -1110,7 +1135,11 @@
       viewState = nextState;
     },
     postMessage: (message) => {
+      const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
+        ? connectionAttempt + (message.type === "ready" ? 0 : 1)
+        : null;
       void handleMessage(message).catch(async (error) => {
+        if (attempt !== null && attempt !== connectionAttempt) return;
         const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
         if (saveFailure
             && message.requestId
@@ -1118,6 +1147,16 @@
           return;
         }
         const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+        if (openingDirectory && error?.folderFiles) {
+          normalizationDirectory = null;
+          dispatch({
+            type: "folderRecovery",
+            files: error.folderFiles,
+            folderName: error.folderName,
+          });
+          await reportDirectoryState();
+          return;
+        }
         if (error instanceof DOMException && error.name === "AbortError") {
           if (openingDirectory) {
             await reportDirectoryState({

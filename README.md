@@ -76,6 +76,12 @@ review, choose **Reauthorize previous board** without selecting the folder again
 requests only start from a click. A different folder is remembered only after it opens successfully.
 **Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
 
+If a chosen folder is empty or incomplete, LedgerBoard lists all three required filenames
+with found/missing indicators. They must be at the folder root. Choose another folder, or
+use **How to create a board** for the VS Code initialization command and Markdown Board
+Standard. Missing files are never repaired or created automatically. An open board and its
+edits stay active until a replacement validates; **Keep current board** dismisses the recovery panel.
+
 GitHub Pages receives the normal request metadata needed to deliver the application shell. In
 local mode, LedgerBoard then makes no application network requests: board files, folder handles,
 people, tickets, and analytics remain on the selected device. See the

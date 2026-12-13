@@ -109,6 +109,8 @@
       "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
       "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
       "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
+      "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
+      "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
       "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
       "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
       "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -155,6 +157,11 @@
   function bindEvents() {
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
+    elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
+    elements.folderRecoveryKeepButton.addEventListener("click", () => {
+      elements.folderRecoveryPanel.hidden = true;
+      elements.connectButton.focus();
+    });
     if (oneDriveAvailable) {
       elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
       elements.cancelOneDriveButton.addEventListener("click", closeOneDriveConnection);
@@ -617,6 +624,7 @@
   }
 
   function loadRepository(payload) {
+    elements.folderRecoveryPanel.hidden = true;
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: true });
     const {
@@ -867,6 +875,8 @@
       acceptSaveReview(message.review);
     } else if (message.type === "saveError" && acceptsSaveResponse(message)) {
       failSave(message);
+    } else if (message.type === "folderRecovery" && standalone) {
+      showFolderRecovery(message);
     } else if (message.type === "loadError") {
       showLoadError(message.message, message.canNormalize);
     } else if (message.type === "externalChange") {
@@ -1077,6 +1087,7 @@
 
   function showDisconnectedBoard() {
     if (!standalone) return;
+    elements.folderRecoveryPanel.hidden = true;
     const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
     const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
     clearAutosaveTimer();
@@ -1156,7 +1167,34 @@
     showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
   }
 
+  function showFolderRecovery(message) {
+    const empty = message.files.every((file) => !file.found);
+    const title = empty ? "No LedgerBoard files found" : "This board folder is incomplete";
+    elements.folderRecoveryTitle.textContent = title;
+    elements.folderRecoveryCopy.textContent = `${message.folderName}: all three files must be at the root of the selected folder. No files were changed.`
+      + (state.board ? " Your current board and edits remain active." : "");
+    elements.folderRecoveryFiles.replaceChildren(...message.files.map((file) => {
+      const item = document.createElement("li");
+      item.textContent = `${file.name}: ${file.found ? "Found" : "Missing"}`;
+      return item;
+    }));
+    elements.folderRecoveryKeepButton.hidden = !state.board;
+    elements.folderRecoveryPanel.hidden = false;
+    elements.welcomeNormalizeButton.hidden = true;
+    elements.welcomeRepairButton.hidden = true;
+    setView("board");
+    setStatus(title, "warning");
+    elements.folderRecoveryChooseButton.focus();
+  }
+
   function showLoadError(message, canNormalize = false) {
+    elements.folderRecoveryPanel.hidden = true;
+    if (standalone && state.board) {
+      setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
+      showToast(message || "The board could not be loaded.", "error");
+      elements.connectButton.focus();
+      return;
+    }
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: false });
     state.board = null;
