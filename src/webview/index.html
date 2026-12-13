@@ -129,33 +129,43 @@
                 Open a LedgerBoard bundle to load <strong>BOARD.md</strong>,
                 <strong>KANBAN-CONFIG.md</strong>, and <strong>KANBAN-HISTORY.md</strong>.
               </p>
-              <div class="welcome-actions">
-                <button class="primary-button large-button" id="welcomeConnectButton" type="button">
-                  Choose board folder
-                </button>
-                <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
-                  Open previous board
-                </button>
-                <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
-                  Connect OneDrive
-                </button>
-                <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
-                  Connect Google Drive
-                </button>
-                <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
-                  Normalize formatting
-                </button>
-                <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
-                  Review safe repair
-                </button>
-                <div class="fallback-import-actions" id="fallbackImportActions" hidden>
-                  <button class="primary-button large-button" id="importBoardFilesButton" type="button">
-                    Import board files
+              <div class="welcome-opening">
+                <div class="welcome-actions">
+                  <button class="primary-button large-button" id="welcomeConnectButton" type="button">
+                    Choose board folder
                   </button>
-                  <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
-                    Import board folder
+                  <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
+                    Open previous board
                   </button>
+                  <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
+                    Connect OneDrive
+                  </button>
+                  <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
+                    Connect Google Drive
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
+                    Normalize formatting
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
+                    Review safe repair
+                  </button>
+                  <div class="fallback-import-actions" id="fallbackImportActions" hidden>
+                    <button class="primary-button large-button" id="importBoardFilesButton" type="button">
+                      Import board files
+                    </button>
+                    <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
+                      Import board folder
+                    </button>
+                  </div>
                 </div>
+                <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
+                  <h3 id="folderPermissionTitle">What happens next</h3>
+                  <ol>
+                    <li><strong>Choose a dedicated board folder.</strong> Pick the folder containing your LedgerBoard Markdown files.</li>
+                    <li><strong>Review the browser prompt.</strong> Your browser may ask whether LedgerBoard can view and edit the selected folder. That grant covers the folder and its subfolders, not just the board files.</li>
+                    <li><strong>Keep working locally.</strong> LedgerBoard uses write access to save changes to the three Markdown files on your device. It does not upload board content.</li>
+                  </ol>
+                </section>
               </div>
               <div class="welcome-dropzone" id="welcomeDropzone" role="button" tabindex="0" hidden>
                 <strong>Drop BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md</strong>

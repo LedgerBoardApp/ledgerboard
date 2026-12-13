@@ -34,6 +34,7 @@
   let stagedRecovery = null;
   let nextOperation = 0;
   let activeSaveOperation = null;
+  let connectionAttempt = 0;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
     if (providerAdapter) return providerAdapter.descriptor;
@@ -224,6 +225,7 @@
       message,
       storage: storageDescriptor(),
     });
+    return permission;
   }
 
   async function requiredFileHandle(directory, fileName) {
@@ -303,8 +305,9 @@
     }
   }
 
-  async function load(directory = directoryHandle) {
+  async function load(directory = directoryHandle, resumeAttempt = null) {
     const loaded = await readBundle(directory);
+    if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return;
     directoryHandle = directory;
     const validation = window.LedgerBoardModel.validateBundleSources(
       loaded.bundle.boardSource,
@@ -423,11 +426,8 @@
         && typeof rememberedHandle.requestPermission === "function") {
       permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
     }
-    if (permission === "denied") {
-      throw new Error("Folder access is blocked. Choose the folder again to review browser permission.");
-    }
-    if (permission !== "granted" && permission !== "unknown") {
-      throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
+    if (permission !== "granted") {
+      throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
     }
     if (providerAdapter) {
       await disconnectProviderAdapter();
@@ -435,6 +435,18 @@
     }
     await load(rememberedHandle);
     importedBundle = null;
+    await reportDirectoryState();
+  }
+
+  async function resumeRememberedBoard() {
+    const attempt = connectionAttempt;
+    const permission = await reportDirectoryState({ refresh: true });
+    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted") return;
+    try {
+      await load(rememberedHandle, attempt);
+    } catch (error) {
+      if (attempt === connectionAttempt) throw error;
+    }
     await reportDirectoryState();
   }
 
@@ -840,9 +852,13 @@
   }
 
   async function handleMessage(message) {
+    if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
+      "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
+      connectionAttempt += 1;
+    }
     switch (message.type) {
       case "ready":
-        await reportDirectoryState({ refresh: true });
+        await resumeRememberedBoard();
         return;
       case "selectBoard":
         await selectBoard();
@@ -1094,14 +1110,25 @@
       viewState = nextState;
     },
     postMessage: (message) => {
-      void handleMessage(message).catch((error) => {
+      void handleMessage(message).catch(async (error) => {
         const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
         if (saveFailure
             && message.requestId
             && activeSaveOperation?.requestId !== message.requestId) {
           return;
         }
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+        if (error instanceof DOMException && error.name === "AbortError") {
+          if (openingDirectory) {
+            await reportDirectoryState({
+              message: "The folder was not opened. Choose a board folder or retry the previous board when ready. No files were changed.",
+            });
+          }
+          return;
+        }
+        if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
+          error = new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+        }
         if (saveFailure) finishSaveOperation(message.requestId);
         if (saveFailure && error?.recovery) {
           stagedRecovery = error.recovery;
@@ -1137,6 +1164,7 @@
           ...failure,
           ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
         });
+        if (openingDirectory) await reportDirectoryState({ message: errorMessage(error) });
       });
     },
   };

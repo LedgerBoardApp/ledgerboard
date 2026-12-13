@@ -108,7 +108,7 @@
       "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
       "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
       "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
-      "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
+      "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
       "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
       "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
       "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -907,6 +907,7 @@
       }
     }
     const hasSavedBoard = Boolean(message.hasSavedBoard);
+    elements.folderPermissionGuide.hidden = !message.canChoose;
     elements.welcomeConnectButton.hidden = !message.canChoose;
     elements.welcomeConnectButton.disabled = !message.canChoose;
     elements.welcomeConnectButton.textContent = hasSavedBoard
@@ -924,7 +925,7 @@
     if (hasSavedBoard) {
       const action = message.permission === "granted"
         ? "is available without reselecting"
-        : "needs browser permission review";
+        : "needs browser permission to view and edit it again. Choose Reauthorize previous board to review the browser prompt; no folder reselection is needed";
       copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
     } else if (!message.canChoose) {
       copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";

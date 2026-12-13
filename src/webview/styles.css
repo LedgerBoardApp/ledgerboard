@@ -1151,6 +1151,61 @@ main {
   gap: 10px;
 }
 
+.welcome-opening {
+  width: 100%;
+}
+
+.welcome-panel:has(.folder-permission-guide:not([hidden])) {
+  max-width: 960px;
+}
+
+.welcome-opening:has(.folder-permission-guide:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.folder-permission-guide {
+  padding: 20px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.folder-permission-guide[hidden] {
+  display: none;
+}
+
+.folder-permission-guide h3 {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.folder-permission-guide ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.folder-permission-guide li + li {
+  margin-top: 12px;
+}
+
+.folder-permission-guide strong {
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .fallback-import-actions {
   display: flex;
   flex-wrap: wrap;

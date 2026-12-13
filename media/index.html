@@ -1164,6 +1164,61 @@
         gap: 10px;
       }
 
+      .welcome-opening {
+        width: 100%;
+      }
+
+      .welcome-panel:has(.folder-permission-guide:not([hidden])) {
+        max-width: 960px;
+      }
+
+      .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.2fr);
+        align-items: start;
+        gap: 24px;
+      }
+
+      .folder-permission-guide {
+        padding: 20px;
+        color: var(--ink-soft);
+        background: var(--surface-muted);
+        border: 1px solid var(--line-strong);
+        border-left: 3px solid var(--accent);
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .folder-permission-guide[hidden] {
+        display: none;
+      }
+
+      .folder-permission-guide h3 {
+        margin: 0 0 12px;
+        color: var(--ink);
+        font-size: 16px;
+      }
+
+      .folder-permission-guide ol {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      .folder-permission-guide li + li {
+        margin-top: 12px;
+      }
+
+      .folder-permission-guide strong {
+        color: var(--ink);
+      }
+
+      @media (max-width: 760px) {
+        .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
       .fallback-import-actions {
         display: flex;
         flex-wrap: wrap;
@@ -3286,33 +3341,43 @@
                 Open a LedgerBoard bundle to load <strong>BOARD.md</strong>,
                 <strong>KANBAN-CONFIG.md</strong>, and <strong>KANBAN-HISTORY.md</strong>.
               </p>
-              <div class="welcome-actions">
-                <button class="primary-button large-button" id="welcomeConnectButton" type="button">
-                  Choose board folder
-                </button>
-                <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
-                  Open previous board
-                </button>
-                <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
-                  Connect OneDrive
-                </button>
-                <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
-                  Connect Google Drive
-                </button>
-                <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
-                  Normalize formatting
-                </button>
-                <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
-                  Review safe repair
-                </button>
-                <div class="fallback-import-actions" id="fallbackImportActions" hidden>
-                  <button class="primary-button large-button" id="importBoardFilesButton" type="button">
-                    Import board files
+              <div class="welcome-opening">
+                <div class="welcome-actions">
+                  <button class="primary-button large-button" id="welcomeConnectButton" type="button">
+                    Choose board folder
                   </button>
-                  <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
-                    Import board folder
+                  <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
+                    Open previous board
                   </button>
+                  <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
+                    Connect OneDrive
+                  </button>
+                  <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
+                    Connect Google Drive
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
+                    Normalize formatting
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
+                    Review safe repair
+                  </button>
+                  <div class="fallback-import-actions" id="fallbackImportActions" hidden>
+                    <button class="primary-button large-button" id="importBoardFilesButton" type="button">
+                      Import board files
+                    </button>
+                    <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
+                      Import board folder
+                    </button>
+                  </div>
                 </div>
+                <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
+                  <h3 id="folderPermissionTitle">What happens next</h3>
+                  <ol>
+                    <li><strong>Choose a dedicated board folder.</strong> Pick the folder containing your LedgerBoard Markdown files.</li>
+                    <li><strong>Review the browser prompt.</strong> Your browser may ask whether LedgerBoard can view and edit the selected folder. That grant covers the folder and its subfolders, not just the board files.</li>
+                    <li><strong>Keep working locally.</strong> LedgerBoard uses write access to save changes to the three Markdown files on your device. It does not upload board content.</li>
+                  </ol>
+                </section>
               </div>
               <div class="welcome-dropzone" id="welcomeDropzone" role="button" tabindex="0" hidden>
                 <strong>Drop BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md</strong>
@@ -9589,6 +9654,7 @@
         let stagedRecovery = null;
         let nextOperation = 0;
         let activeSaveOperation = null;
+        let connectionAttempt = 0;
 
         function storageDescriptor(imported = Boolean(importedBundle)) {
           if (providerAdapter) return providerAdapter.descriptor;
@@ -9779,6 +9845,7 @@
             message,
             storage: storageDescriptor(),
           });
+          return permission;
         }
 
         async function requiredFileHandle(directory, fileName) {
@@ -9858,8 +9925,9 @@
           }
         }
 
-        async function load(directory = directoryHandle) {
+        async function load(directory = directoryHandle, resumeAttempt = null) {
           const loaded = await readBundle(directory);
+          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return;
           directoryHandle = directory;
           const validation = window.LedgerBoardModel.validateBundleSources(
             loaded.bundle.boardSource,
@@ -9978,11 +10046,8 @@
               && typeof rememberedHandle.requestPermission === "function") {
             permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
           }
-          if (permission === "denied") {
-            throw new Error("Folder access is blocked. Choose the folder again to review browser permission.");
-          }
-          if (permission !== "granted" && permission !== "unknown") {
-            throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
+          if (permission !== "granted") {
+            throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
           }
           if (providerAdapter) {
             await disconnectProviderAdapter();
@@ -9990,6 +10055,18 @@
           }
           await load(rememberedHandle);
           importedBundle = null;
+          await reportDirectoryState();
+        }
+
+        async function resumeRememberedBoard() {
+          const attempt = connectionAttempt;
+          const permission = await reportDirectoryState({ refresh: true });
+          if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted") return;
+          try {
+            await load(rememberedHandle, attempt);
+          } catch (error) {
+            if (attempt === connectionAttempt) throw error;
+          }
           await reportDirectoryState();
         }
 
@@ -10395,9 +10472,13 @@
         }
 
         async function handleMessage(message) {
+          if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
+            "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
+            connectionAttempt += 1;
+          }
           switch (message.type) {
             case "ready":
-              await reportDirectoryState({ refresh: true });
+              await resumeRememberedBoard();
               return;
             case "selectBoard":
               await selectBoard();
@@ -10649,14 +10730,25 @@
             viewState = nextState;
           },
           postMessage: (message) => {
-            void handleMessage(message).catch((error) => {
+            void handleMessage(message).catch(async (error) => {
               const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
               if (saveFailure
                   && message.requestId
                   && activeSaveOperation?.requestId !== message.requestId) {
                 return;
               }
-              if (error instanceof DOMException && error.name === "AbortError") return;
+              const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+              if (error instanceof DOMException && error.name === "AbortError") {
+                if (openingDirectory) {
+                  await reportDirectoryState({
+                    message: "The folder was not opened. Choose a board folder or retry the previous board when ready. No files were changed.",
+                  });
+                }
+                return;
+              }
+              if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
+                error = new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+              }
               if (saveFailure) finishSaveOperation(message.requestId);
               if (saveFailure && error?.recovery) {
                 stagedRecovery = error.recovery;
@@ -10692,6 +10784,7 @@
                 ...failure,
                 ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
               });
+              if (openingDirectory) await reportDirectoryState({ message: errorMessage(error) });
             });
           },
         };
@@ -10848,7 +10941,7 @@
             "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
             "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
             "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
-            "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
+            "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
             "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
             "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
             "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -11647,6 +11740,7 @@
             }
           }
           const hasSavedBoard = Boolean(message.hasSavedBoard);
+          elements.folderPermissionGuide.hidden = !message.canChoose;
           elements.welcomeConnectButton.hidden = !message.canChoose;
           elements.welcomeConnectButton.disabled = !message.canChoose;
           elements.welcomeConnectButton.textContent = hasSavedBoard
@@ -11664,7 +11758,7 @@
           if (hasSavedBoard) {
             const action = message.permission === "granted"
               ? "is available without reselecting"
-              : "needs browser permission review";
+              : "needs browser permission to view and edit it again. Choose Reauthorize previous board to review the browser prompt; no folder reselection is needed";
             copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
           } else if (!message.canChoose) {
             copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";

@@ -72,7 +72,25 @@ async function installStandaloneFolder(
 
 async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
   await page.addInitScript((initial) => {
+    window.__standalonePickerCalls = 0;
+    window.__standalonePermissionRequests = 0;
+    window.__standaloneWriteCalls = 0;
+    window.FileSystemDirectoryHandle.prototype.queryPermission = async () => (
+      localStorage.getItem('test-directory-permission') || 'granted'
+    );
+    window.FileSystemDirectoryHandle.prototype.requestPermission = async () => {
+      window.__standalonePermissionRequests += 1;
+      const result = window.__standalonePermissionResult || 'granted';
+      localStorage.setItem('test-directory-permission', result);
+      return result;
+    };
+    const createWritable = window.FileSystemFileHandle.prototype.createWritable;
+    window.FileSystemFileHandle.prototype.createWritable = function (...args) {
+      window.__standaloneWriteCalls += 1;
+      return createWritable.apply(this, args);
+    };
     window.showDirectoryPicker = async () => {
+      window.__standalonePickerCalls += 1;
       const root = await navigator.storage.getDirectory();
       const directory = await root.getDirectoryHandle(initial.name, { create: true });
       const sources = {
@@ -970,6 +988,7 @@ test('disconnecting OneDrive preserves a remembered local board handle', async (
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-local-board');
+  await page.evaluate(() => localStorage.setItem('test-directory-permission', 'prompt'));
   await page.reload();
   await expect(page.locator('#openSavedBoardButton')).toBeVisible();
 
@@ -1199,10 +1218,14 @@ test('remembers only the selected directory handle and disconnects without delet
   expect(stored).toEqual({ keys: ['handle'], kind: 'directory' });
 
   await page.reload();
-  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#welcomePanel')).toBeHidden();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
-  await page.locator('#openSavedBoardButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
+  expect(await page.evaluate(() => ({
+    pickers: window.__standalonePickerCalls,
+    prompts: window.__standalonePermissionRequests,
+    writes: window.__standaloneWriteCalls,
+  }))).toEqual({ pickers: 0, prompts: 0, writes: 0 });
 
   await page.locator('#disconnectBoardButton').click();
   await expect(page.locator('#welcomePanel')).toBeVisible();
@@ -1225,6 +1248,10 @@ test('remembers only the selected directory handle and disconnects without delet
     };
   }));
   expect(savedHandle).toBeNull();
+  await page.reload();
+  await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
+  await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+  await expect(page.locator('.kanban-column')).toHaveCount(0);
 });
 
 test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
@@ -1241,10 +1268,213 @@ test('remembers a repairable folder after normalization succeeds', async ({ page
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 
   await page.reload();
-  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#welcomePanel')).toBeHidden();
   await expect(page.locator('#directoryPermissionNote')).toContainText('repaired-remembered-board');
-  await page.locator('#openSavedBoardButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
+});
+
+test('explains the folder grant before any prompt and fits a narrow welcome screen', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?standalone=1');
+  const guidance = page.getByRole('region', { name: 'What happens next' });
+  await expect(guidance).toBeVisible();
+  await expect(guidance.getByRole('listitem')).toHaveCount(3);
+  await expect(guidance).toContainText('folder and its subfolders, not just the board files');
+  await expect(guidance).toContainText('three Markdown files on your device');
+  await expect(guidance).toContainText('does not upload board content');
+  await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+  await page.locator('#welcomeConnectButton').focus();
+  await expect(page.locator('#welcomeConnectButton')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(1);
+});
+
+test('does not show browser folder permission guidance in the VS Code panel', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#folderPermissionGuide')).toBeHidden();
+});
+
+test('leaves a neutral retry path when the folder picker is dismissed or access is not granted', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  for (const name of ['AbortError', 'NotAllowedError']) {
+    await page.evaluate((name) => {
+      window.showDirectoryPicker = async () => {
+        window.__standalonePickerCalls += 1;
+        throw new window.DOMException('Browser did not open the folder', name);
+      };
+    }, name);
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText(
+      name === 'AbortError' ? 'not opened' : 'not granted',
+    );
+    await expect(page.locator('#welcomeConnectButton')).toBeEnabled();
+    await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+    await expect(page.locator('.kanban-column')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(
+      name === 'AbortError' ? 1 : 2,
+    );
+    expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
+  }
+});
+
+test('automatically resumes current disk files in a new page without prompting or writing', async ({ page, context }) => {
+  const bundle = createBundle(model);
+  await installStandaloneOpfs(page, bundle);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => {
+    const file = await window.__standaloneOpfsDirectory.getFileHandle('BOARD.md');
+    const text = await (await file.getFile()).text();
+    const writable = await file.createWritable();
+    await writable.write(text.replace('Confirm research themes', 'Updated while the app was closed'));
+    await writable.close();
+  });
+  const returning = await context.newPage();
+  await installStandaloneOpfs(returning, bundle);
+  await page.close();
+  await returning.goto('/?standalone=1');
+  await expect(returning.locator('.kanban-column')).toHaveCount(5);
+  await expect(returning.locator('.kanban-card').filter({ hasText: 'Updated while the app was closed' })).toBeVisible();
+  expect(await returning.evaluate(() => ({
+    pickers: window.__standalonePickerCalls,
+    prompts: window.__standalonePermissionRequests,
+    writes: window.__standaloneWriteCalls,
+  }))).toEqual({ pickers: 0, prompts: 0, writes: 0 });
+});
+
+test('does not replace a user-selected board with a late automatic resume', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const original = await root.getDirectoryHandle('remembered-board');
+    const replacement = await root.getDirectoryHandle('replacement-board', { create: true });
+    for (const name of ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']) {
+      const source = await (await (await original.getFileHandle(name)).getFile()).text();
+      const writable = await (await replacement.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(source.replaceAll('Confirm research themes', 'User-selected replacement'));
+      await writable.close();
+    }
+  });
+  await page.addInitScript(() => {
+    const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+    window.FileSystemDirectoryHandle.prototype.getFileHandle = async function (name, ...args) {
+      if (this.name === 'remembered-board' && name === 'BOARD.md') {
+        await new Promise((resolve) => { window.__releaseResume = resolve; });
+      }
+      return getFileHandle.call(this, name, ...args);
+    };
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.__releaseResume)).toBe('function');
+  await page.evaluate(() => {
+    window.showDirectoryPicker = async () => (
+      (await navigator.storage.getDirectory()).getDirectoryHandle('replacement-board')
+    );
+  });
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('replacement-board');
+  await page.evaluate(() => new Promise((resolve) => {
+    window.addEventListener('message', function onState(event) {
+      if (event.data?.type === 'directoryState') {
+        window.removeEventListener('message', onState);
+        resolve();
+      }
+    });
+    window.__releaseResume();
+  }));
+  await expect(page.locator('.kanban-card').filter({ hasText: 'User-selected replacement' })).toBeVisible();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('replacement-board');
+});
+
+for (const permission of ['prompt', 'denied', 'unknown']) {
+  test(`retains the saved folder with ${permission} access and reauthorizes only on demand`, async ({ page }) => {
+    await installStandaloneOpfs(page, createBundle(model));
+    await page.goto('/?standalone=1');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    await page.evaluate((permission) => localStorage.setItem('test-directory-permission', permission), permission);
+    await page.reload();
+    await expect(page.locator('#openSavedBoardButton')).toHaveText('Reauthorize previous board');
+    await expect(page.locator('#directoryPermissionNote')).toContainText('needs browser permission');
+    await expect(page.locator('.kanban-column')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(0);
+    await page.evaluate(() => { window.__standalonePermissionResult = 'denied'; });
+    await page.locator('#openSavedBoardButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('not granted');
+    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+    await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose another board folder');
+    expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
+    expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
+    await page.evaluate(() => { window.__standalonePermissionResult = 'granted'; });
+    await page.locator('#openSavedBoardButton').click();
+    await expect(page.locator('.kanban-column')).toHaveCount(5);
+    expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+  });
+}
+
+test('only replaces the saved folder after a valid open, not cancellation or an invalid bundle', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(() => {
+    window.showDirectoryPicker = async () => { throw new window.DOMException('Dismissed', 'AbortError'); };
+  });
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('not opened');
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const invalid = await root.getDirectoryHandle('invalid-board', { create: true });
+    window.showDirectoryPicker = async () => invalid;
+  });
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#welcomeCopy')).toContainText('BOARD.md');
+  await page.reload();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const original = await root.getDirectoryHandle('remembered-board');
+    const replacement = await root.getDirectoryHandle('replacement-board', { create: true });
+    for (const name of ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']) {
+      const file = await replacement.getFileHandle(name, { create: true });
+      const writable = await file.createWritable();
+      await writable.write(await (await (await original.getFileHandle(name)).getFile()).text());
+      await writable.close();
+    }
+    window.showDirectoryPicker = async () => replacement;
+  });
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('replacement-board');
+  await page.reload();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#directoryPermissionNote')).toContainText('replacement-board');
+});
+
+test('validates a saved folder again on startup and keeps an unavailable folder retryable', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => {
+    await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
+  });
+  await page.reload();
+  await expect(page.locator('#welcomeCopy')).toContainText('KANBAN-HISTORY.md');
+  await expect(page.locator('#openSavedBoardButton')).toHaveText('Open previous board');
+  await expect(page.locator('#welcomeConnectButton')).toBeVisible();
+  expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
 });
 
 test('presents revoked, prompt, and persistence-failure states explicitly', async ({ page }) => {
@@ -1296,6 +1526,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await page.goto('/?standalone=1');
 
   await expect(page.locator('#welcomeConnectButton')).toBeHidden();
+  await expect(page.getByRole('region', { name: 'What happens next' })).toBeHidden();
   await expect(page.locator('#fallbackImportActions')).toBeVisible();
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
   await expect(page.locator('.kanban-column')).toHaveCount(5);
