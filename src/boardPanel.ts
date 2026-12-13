@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
+import { stampExtensionBuildInfo } from './buildInfo';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -288,7 +289,7 @@ export class BoardPanel implements vscode.Disposable {
     const mediaRoot = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const nonce = randomBytes(16).toString('base64');
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
-    return html.replaceAll('bGVkZ2VyYm9hcmQ', nonce);
+    return stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context);
   }
 }
 

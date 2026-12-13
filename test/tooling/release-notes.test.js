@@ -11,6 +11,7 @@ const {
   BLOCK_START,
   BLOCK_END,
   checkReleaseNotes,
+  findChangelogReferences,
   readReleasingTypes,
   main,
 } = require('../../scripts/check-release-notes.js');
@@ -298,4 +299,27 @@ test('the command reports every problem and points at the documentation', () => 
   assert.match(output, /would not produce what you expect/);
   assert.match(output, /has no section in \.release-please-config\.json/);
   assert.match(output, /See docs\/releasing\.md/);
+});
+
+test('only a trailing footer reference becomes a linked issue in the changelog', () => {
+  const body = [
+    'Closes #111',
+    '',
+    '## What changed',
+    '',
+    'Fixes the save timeout. Resolves https://github.com/LedgerBoardApp/ledgerboard/issues/112 too.',
+    '',
+    'Closes #192',
+    'Refs: #157',
+  ].join('\n');
+
+  assert.deepEqual(findChangelogReferences(body), {
+    linked: [192, 157],
+    unlinked: [
+      { issue: 111, line: 1 },
+      { issue: 112, line: 5 },
+    ],
+  });
+  assert.deepEqual(findChangelogReferences('Closes #192\n\n## Summary\n\nText.').linked, []);
+  assert.deepEqual(findChangelogReferences('Text.\n\nCloses #192\n').unlinked, []);
 });
