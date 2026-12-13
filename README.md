@@ -39,6 +39,13 @@ Save preparation has a deadline and bounded retries for transient read failures.
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
 requires review, export, or reload before another replacement can be attempted.
 
+When another editor, script, background process, or Git operation changes the board files, the
+open board refreshes on its own shortly after the write settles, keeping your filters, scroll
+position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
+before saving or load the external version instead. An open ticket dialog or inline edit delays the
+refresh until it closes. Malformed external content leaves the last valid board on screen with an
+explanation until the file is fixed.
+
 Initialization creates only missing files and never overwrites an existing one:
 
 ```text
