@@ -1,5 +1,16 @@
 import { expect } from '@playwright/test';
 
+export async function tabAndEnter(page, locator) {
+  for (let index = 0; index < 120; index += 1) {
+    if (await locator.evaluate((item) => item === document.activeElement)) {
+      await page.keyboard.press('Enter');
+      return;
+    }
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`Keyboard could not reach ${await locator.textContent() || locator}`);
+}
+
 /** Navigate to the harness and wait for the board to finish its first render. */
 export async function openBoard(page, { scenario = 'default' } = {}) {
   const query = scenario === 'default' ? '' : `?scenario=${scenario}`;
