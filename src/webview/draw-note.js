@@ -30,6 +30,9 @@
   const STATEMENT_KEYWORDS = new Set([
     "subgraph", "end", "style", "classdef", "class", "click", "linkstyle", "direction",
   ]);
+  // Mermaid link operators, matched as plain substrings.
+  const MERMAID_LINK_TOKENS = Object.freeze(["-->", "---", "==>", "-.->", "~~~", "--o", "--x", "<-"]);
+  const CHAIN_LINK_TOKENS = Object.freeze(["-->", "==>", "-.->"]);
   const OTHER_DIAGRAM_TYPES = /^(?:sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4\w*|sankey(?:-beta)?|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture(?:-beta)?|radar(?:-beta)?|treemap(?:-beta)?|zenuml)\b/;
 
   const DIAGNOSTIC_CODES = Object.freeze({
@@ -333,8 +336,7 @@
       return null;
     }
     const text = lines.slice(range.start, range.end).join("\n").trim();
-    const visible = text.replace(/<!--[\s\S]*?-->/g, "").trim();
-    if (!visible) {
+    if (!hasTextOutsideComments(text)) {
       diagnostics.push(diagnostic(
         "empty-section",
         `The "## ${name}" section is empty. State it in at least one sentence.`,
@@ -342,6 +344,27 @@
       ));
     }
     return text;
+  }
+
+  // Used only to decide whether a section is empty; the text is never rendered
+  // from here. An unterminated comment hides the rest of the section.
+  function hasTextOutsideComments(text) {
+    let index = 0;
+    while (index < text.length) {
+      const open = text.indexOf("<!--", index);
+      if (open === -1) {
+        return Boolean(text.slice(index).trim());
+      }
+      if (text.slice(index, open).trim()) {
+        return true;
+      }
+      const close = text.indexOf("-->", open + 4);
+      if (close === -1) {
+        return false;
+      }
+      index = close + 3;
+    }
+    return false;
   }
 
   function readFlow(structure, lines, diagnostics) {
@@ -516,8 +539,9 @@
   }
 
   function classifyUnrecognized(statement) {
-    if (/(?:-->|---|==>|-\.->|~~~|--[ox]\b|<-)/.test(statement)) {
-      if (/&/.test(statement) || (statement.match(/-->|---|==>|-\.->/g) || []).length > 1) {
+    if (MERMAID_LINK_TOKENS.some((token) => statement.includes(token))) {
+      const links = CHAIN_LINK_TOKENS.reduce((count, token) => count + statement.split(token).length - 1, 0);
+      if (statement.includes("&") || links > 1) {
         return unsupported("unsupported-edge", "Chained edges and & groups are outside this profile. Write one edge per line.");
       }
       if (/^[A-Za-z0-9_]+\s*[[({>]/.test(statement) || /[\])}]\s*$/.test(statement)) {

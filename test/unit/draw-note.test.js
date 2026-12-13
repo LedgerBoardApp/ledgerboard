@@ -137,6 +137,9 @@ test('required statements are enforced', () => {
   assert.deepEqual(codes(buildNote({ title: '# One\n\n# Two' })), ['multiple-titles']);
   assert.deepEqual(codes(buildNote({ reason: '' })), ['missing-section']);
   assert.deepEqual(codes(buildNote({ reason: '## Reason\n\n<!-- todo -->' })), ['empty-section']);
+  assert.deepEqual(codes(buildNote({ reason: '## Reason\n\n<!-- todo --> <!-- unterminated' })), ['empty-section']);
+  assert.deepEqual(codes(buildNote({ reason: '## Reason\n\n<!-- hint -->\nThe real reason.' })), []);
+  assert.deepEqual(codes(buildNote({ reason: '## Reason\n\nThe real reason. <!-- hint -->' })), []);
   assert.deepEqual(codes(buildNote({ unchanged: '## Unchanged\n\nA.\n\n## Unchanged\n\nB.' })), ['duplicate-section']);
   assert.deepEqual(codes(buildNote({ flowSection: '## Flow\n\nNo diagram yet.' })), ['missing-flow']);
   assert.deepEqual(codes(buildNote({ flowSection: '' })), ['missing-section', 'missing-flow']);
