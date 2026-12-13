@@ -322,4 +322,16 @@ test('only a trailing footer reference becomes a linked issue in the changelog',
   });
   assert.deepEqual(findChangelogReferences('Closes #192\n\n## Summary\n\nText.').linked, []);
   assert.deepEqual(findChangelogReferences('Text.\n\nCloses #192\n').unlinked, []);
+  assert.deepEqual(
+    findChangelogReferences('Text.\n\nCloses #192\nSee also: closes #193 in a sentence').unlinked,
+    [{ issue: 193, line: 4 }],
+  );
+});
+
+test('the release notes check reports linked and unlinked issues without failing', () => {
+  const { code, output } = runMain('Closes #111\n\n## What changed\n\nText.\n\nCloses #192');
+
+  assert.equal(code, 0);
+  assert.match(output, /The changelog entry will link: #192\./);
+  assert.match(output, /line 1 closes #111, but the changelog will not link it/);
 });

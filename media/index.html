@@ -4015,10 +4015,8 @@
         if (typeof module === "object" && module.exports) {
           module.exports = api;
         }
-        if (root && typeof root === "object") {
-          root.LedgerBoardBuildInfo = api;
-        }
-      })(typeof globalThis !== "undefined" ? globalThis : this, function buildInfoFactory(root) {
+        root.LedgerBoardBuildInfo = api;
+      })(globalThis, function buildInfoFactory(root) {
         "use strict";
 
         const SCHEMA_VERSION = 1;

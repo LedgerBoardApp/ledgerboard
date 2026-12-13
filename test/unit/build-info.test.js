@@ -106,3 +106,48 @@ test('version comparison recognizes a rollback to a lower release', () => {
   assert.equal(buildInfo.compareVersions('1.0.0', '1.0.0'), 0);
   assert.equal(buildInfo.compareVersions(null, '1.0.0'), null);
 });
+
+test('malformed metadata is rejected field by field', () => {
+  assert.deepEqual(buildInfo.validateBuildInfo(null), ['Build metadata must be an object.']);
+  assert.deepEqual(buildInfo.validateBuildInfo([]), ['Build metadata must be an object.']);
+  assert.deepEqual(
+    buildInfo.validateBuildInfo({
+      schema: 2,
+      channel: 'beta',
+      version: 'v1',
+      revision: 'abc',
+      releaseUrl: 7,
+      latest: true,
+    }),
+    [
+      'Build metadata has an unexpected field: latest.',
+      'Build metadata schema must be 1.',
+      'Build channel must be one of: release, preview, development.',
+      'Build version must be a semantic version or null.',
+      'Build revision must be a full 40-character commit ID or null.',
+      'Build release URL must be a string or null.',
+      'Only a release build may link a GitHub Release.',
+    ],
+  );
+  assert.throws(() => buildInfo.releaseUrlFor('latest'), /needs a semantic version, received "latest"/);
+  assert.throws(
+    () => buildInfo.stampBuildInfoServiceWorker('const BUILD_INFO = null;', buildInfo.UNKNOWN_BUILD),
+    /no __LEDGERBOARD_BUILD_INFO__ placeholder/,
+  );
+  assert.equal(buildInfo.shortRevision('abc'), null);
+});
+
+test('the running build outside a browser document is an unknown development build', () => {
+  assert.equal(buildInfo.current, buildInfo.UNKNOWN_BUILD);
+  assert.equal(buildInfo.current, buildInfo.current);
+  assert.equal(buildInfo.readCurrentBuildInfo({}), buildInfo.UNKNOWN_BUILD);
+  assert.equal(buildInfo.readCurrentBuildInfo(null), buildInfo.UNKNOWN_BUILD);
+  assert.deepEqual({ ...buildInfo.createDevelopmentBuildInfo() }, { ...buildInfo.UNKNOWN_BUILD });
+  assert.equal(
+    buildInfo.describeBuild({ channel: 'release', version: '9.9.9' }),
+    'LedgerBoard development build',
+    'Invalid metadata must not be described as a release.',
+  );
+  assert.equal(buildInfo.compareVersions('1.0.0', 'latest'), null);
+  assert.throws(() => buildInfo.createReleaseBuildInfo({ tag: 'v1.0.0' }), /does not match version undefined/);
+});
