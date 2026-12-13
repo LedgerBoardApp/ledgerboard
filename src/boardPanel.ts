@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
+import { DrawNoteError, DrawNoteStore } from './drawNoteStore';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -15,6 +16,9 @@ export class BoardPanel implements vscode.Disposable {
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
   private watcher: vscode.Disposable | undefined;
+  private readonly drawNotes = new DrawNoteStore((token) => {
+    void this.panel.webview.postMessage({ type: 'drawExternalChange', token });
+  });
   private ready = false;
   private openNewCardWhenReady = false;
   private activeSaveOperation: {
@@ -96,6 +100,7 @@ export class BoardPanel implements vscode.Disposable {
     this.activeSaveOperation?.controller.abort();
     void this.repository.disconnect();
     this.watcher?.dispose();
+    this.drawNotes.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
   }
 
@@ -115,6 +120,10 @@ export class BoardPanel implements vscode.Disposable {
     discardRecovery?: boolean;
     requestId?: string;
   }): Promise<void> {
+    if (typeof message.type === 'string' && message.type.startsWith('draw')) {
+      await this.handleDrawMessage(message as DrawMessage);
+      return;
+    }
     let saveOperation: BoardPanel['activeSaveOperation'];
     try {
       switch (message.type) {
@@ -223,6 +232,67 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
+  private async handleDrawMessage(message: DrawMessage): Promise<void> {
+    const reply = (payload: Record<string, unknown>) => this.panel.webview.postMessage({
+      requestId: message.requestId,
+      ...payload,
+    });
+    try {
+      switch (message.type) {
+        case 'drawOpenTicket':
+          if (!message.ticket) {throw new DrawNoteError('failed', 'The webview did not name a ticket.');}
+          await reply({
+            type: 'drawOpened',
+            session: await this.drawNotes.openTicket(this.repository.root, message.ticket),
+          });
+          break;
+        case 'drawSave':
+          if (!message.token || typeof message.source !== 'string') {
+            throw new DrawNoteError('failed', 'The webview sent an incomplete note save.');
+          }
+          await reply({
+            type: 'drawSaved',
+            ...await this.drawNotes.save(message.token, message.base ?? null, message.source),
+          });
+          break;
+        case 'drawRead':
+          if (!message.token) {throw new DrawNoteError('unavailable', 'The note is no longer open.');}
+          await reply({
+            type: 'drawCurrent',
+            token: message.token,
+            current: await this.drawNotes.readCurrent(message.token),
+          });
+          break;
+        case 'drawReveal':
+          if (message.token) {await this.drawNotes.reveal(message.token);}
+          break;
+        case 'drawExport':
+          if (typeof message.source !== 'string') {throw new DrawNoteError('failed', 'Nothing to export.');}
+          await reply({
+            type: 'drawExported',
+            path: await this.drawNotes.exportCopy(
+              message.source,
+              message.fileName || 'decision-note.md',
+              this.repository.root,
+            ),
+          });
+          break;
+        case 'drawClose':
+          if (message.token) {this.drawNotes.close(message.token);}
+          break;
+      }
+    } catch (error) {
+      await reply({
+        type: 'drawError',
+        code: error instanceof DrawNoteError ? error.code : 'failed',
+        reason: error instanceof DrawNoteError ? error.reason : null,
+        message: error instanceof DrawNoteError
+          ? error.message
+          : `The decision note could not be read or written: ${errorMessage(error)}`,
+      });
+    }
+  }
+
   private beginSaveOperation(requestId: string | undefined): BoardPanel['activeSaveOperation'] {
     this.activeSaveOperation?.controller.abort();
     this.activeSaveOperation = undefined;
@@ -290,6 +360,16 @@ export class BoardPanel implements vscode.Disposable {
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
     return html.replaceAll('bGVkZ2VyYm9hcmQ', nonce);
   }
+}
+
+interface DrawMessage {
+  type: string;
+  requestId?: string;
+  token?: string;
+  base?: string | null;
+  source?: string;
+  fileName?: string;
+  ticket?: { id: string; title?: string };
 }
 
 function errorMessage(error: unknown): string {

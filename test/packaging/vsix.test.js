@@ -116,6 +116,17 @@ test('ships every webview asset the panel loads', () => {
   assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
 });
 
+test('ships the Draw note host in the webview and the note store in the bundle', () => {
+  const html = readEntry('extension/media/index.html');
+  for (const name of ['LedgerBoardDrawEditor', 'LedgerBoardDrawLink', 'LedgerBoardDrawHost', 'LedgerBoardDrawSample']) {
+    assert.ok(html.includes(name), `The packaged webview must embed ${name}.`);
+  }
+  // The VSIX excludes src/, so the note store's shared save rules must be bundled.
+  const bundle = readEntry('extension/dist/extension.js');
+  assert.match(bundle, /planNoteSave/);
+  assert.match(bundle, /ledgerboard-draw-note: v/);
+});
+
 test('ships a resolvable collaboration link in the installed board standard', () => {
   const standard = readEntry('extension/BOARD-STANDARDS.md');
   assert.match(

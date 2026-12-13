@@ -5,11 +5,15 @@ const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_SHELL = [
   './',
   './index.html',
+  './draw/',
+  './draw/index.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
 ].map((path) => new URL(path, SCOPE_URL).href);
 const APP_SHELL_SET = new Set(APP_SHELL);
+// /draw, /draw/ and /draw/index.html share the origin and cache; they get the Draw entry page.
+const DRAW_NAVIGATION = /^draw(?:\/(?:index\.html)?)?$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
@@ -42,8 +46,10 @@ self.addEventListener('fetch', (event) => {
   const requestedUrl = new URL(request.url);
   requestedUrl.search = '';
   if (request.mode === 'navigate' && requestedUrl.pathname.startsWith(SCOPE_URL.pathname)) {
+    const relativePath = requestedUrl.pathname.slice(SCOPE_URL.pathname.length);
+    const shellPage = DRAW_NAVIGATION.test(relativePath) ? './draw/index.html' : './index.html';
     event.respondWith(
-      caches.match(new URL('./index.html', SCOPE_URL).href)
+      caches.match(new URL(shellPage, SCOPE_URL).href)
         .then((cached) => cached || fetch(request)),
     );
     return;

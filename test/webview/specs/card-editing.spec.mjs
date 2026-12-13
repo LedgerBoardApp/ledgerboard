@@ -68,7 +68,7 @@ test.describe('card editing', () => {
     expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(388);
   });
 
-  test('opens a themed card action menu on right-click with Edit, Duplicate, and Delete actions', async ({ page }) => {
+  test('opens a themed card action menu on right-click with Edit, Duplicate, Decision note, and Delete actions', async ({ page }) => {
     await openBoard(page);
     const card = page.locator('[data-card-id="AO-005"]');
     await card.click({ button: 'right' });
@@ -82,8 +82,8 @@ test.describe('card editing', () => {
     await expect(page.locator('#cardActionMenuEntitySwatch')).toHaveCSS('background-color', 'rgb(114, 87, 181)');
     await expect(page.locator('#cardActionMenuAvatar')).toHaveText('JL');
     await expect(page.locator('#cardActionMenuAssigneeName')).toHaveText('Jordan Lee');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Duplicate', 'Delete']);
-    await expect(menu.locator('svg')).toHaveCount(3);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Duplicate', 'Decision note', 'Delete']);
+    await expect(menu.locator('svg')).toHaveCount(4);
     await expect(page.locator('#editCardActionButton')).toBeFocused();
   });
 

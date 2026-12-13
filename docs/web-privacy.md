@@ -89,11 +89,18 @@ the browser does not update or watch the original folder, and the user must repl
 deliberately.
 
 The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
-`index.html`, the web manifest, and the two product icons. It does not cache arbitrary
-requests. Service-worker updates wait for the user to finish saving and explicitly select
-**Reload after saving** before activation. Activation removes only older LedgerBoard
-application-shell caches and never replaces or deletes board files. Pending in-memory edits
-remain under the same save and stale-base checks as the non-installed app.
+`index.html`, `/draw/`, `draw/index.html`, the web manifest, and the two product icons. The
+`/draw/` page is the same application shell with a different canonical address. It does not
+cache arbitrary requests or Draw note contents. The built-in example board and notes are part of
+the application file itself and stay in memory; edits to them are never saved anywhere except an
+explicit download. Service-worker updates wait for the user to finish saving board and note edits
+and explicitly select **Reload after saving** before activation. Activation removes only older
+LedgerBoard application-shell caches and never replaces or deletes board files. Pending in-memory
+edits remain under the same save and stale-base checks as the non-installed app.
+
+With a board folder open, a ticket's decision note is read from and written to
+`draw/<ticket-id>.md` inside that folder under the same folder permission. No other location is
+read or written.
 
 ## Connectors and future hosted services
 

@@ -33,6 +33,11 @@ and deliberately replaces the original files; LedgerBoard does not claim that ex
 watches, or synchronizes the source folder.
 This fallback is not live filesystem synchronization.
 
+Draw decision notes follow the same split. With direct folder access, a ticket's note is read from
+and saved to `draw/<ticket-id>.md` in the selected folder. Without it, including on `/draw/` and
+for the built-in example, a note is imported or created in tab memory and leaves only as an
+explicit download; nothing is written back to the original file.
+
 ## Test matrix
 
 The standalone Playwright suite repeats the direct-folder, fallback, permission, PWA, and offline

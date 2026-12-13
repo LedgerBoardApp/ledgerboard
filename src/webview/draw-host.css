@@ -1,0 +1,53 @@
+.draw-host {
+  min-height: 100vh;
+  padding: 24px clamp(16px, 4vw, 48px) 48px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.draw-host-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.draw-host-heading { flex: 1 1 280px; min-width: 0; }
+.draw-host-heading h2 { margin: 2px 0 4px; font-size: 1.5rem; overflow-wrap: anywhere; }
+.draw-host-heading h2:focus-visible,
+.draw-host-comparison pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.draw-host-path { margin: 0; color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.draw-host-actions,
+.draw-host-alert-actions,
+.draw-landing-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.draw-host-notice { margin: 16px 0 4px; color: var(--ink-soft); max-width: 72ch; }
+.draw-host-status { margin: 4px 0 16px; min-height: 1.4em; font-weight: 600; }
+.draw-host[data-unsaved="true"] .draw-host-status { color: var(--warning); }
+.draw-host-alert {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--danger);
+  border-left-width: 6px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.draw-host-alert p { margin: 0 0 12px; }
+.draw-host-comparison { margin-top: 12px; }
+.draw-host-comparison h3 { margin: 0 0 8px; font-size: 1rem; }
+.draw-landing { max-width: 72ch; margin: 24px 0; }
+.draw-landing a.secondary-button { display: inline-flex; align-items: center; text-decoration: none; }
+.draw-host-editor { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.sample-banner,
+.draw-resume-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 0;
+  padding: 10px clamp(16px, 3vw, 32px);
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+#openDrawLink { display: inline-flex; align-items: center; text-decoration: none; }

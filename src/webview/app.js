@@ -74,6 +74,7 @@
   };
 
   const elements = collectElements();
+  let drawHost = null;
 
   initialize();
 
@@ -123,6 +124,7 @@
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
       "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+      "drawNoteCardActionButton", "cardDrawNoteButton", "tryExampleButton", "openDrawLink", "sampleBanner",
       "toastRegion",
     ];
     return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -136,8 +138,63 @@
     applyConfig();
     renderSettings();
     configureHostCopy();
+    drawHost = window.LedgerBoardDrawHost.attach({
+      vscode,
+      standalone,
+      focusTicket,
+      showToast,
+      openSample: openExampleBoard,
+    });
     window.addEventListener("message", handleExtensionMessage);
     vscode.postMessage({ type: "ready" });
+  }
+
+  function openExampleBoard() {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved or unexported board changes to open the example?")) {
+      return false;
+    }
+    vscode.postMessage({ type: "openSample" });
+    return true;
+  }
+
+  function focusTicket(cardId) {
+    if (!state.board || !model.findCard(state.board, cardId)) return false;
+    setView("board");
+    const card = Array.from(elements.kanbanBoard.querySelectorAll("[data-card-id]"))
+      .find((candidate) => candidate.dataset.cardId === cardId);
+    if (!card || card.closest(".is-filtered-out")) return false;
+    card.scrollIntoView({ block: "nearest", inline: "nearest" });
+    card.focus();
+    return document.activeElement === card;
+  }
+
+  function openDecisionNote(cardId) {
+    const card = cardId && state.board ? model.findCard(state.board, cardId)?.card : null;
+    if (!card) {
+      showError(new Error("Choose a ticket to open its decision note."));
+      return;
+    }
+    drawHost.openTicket({ id: card.id, title: card.title });
+  }
+
+  function openDecisionNoteFromDialog() {
+    const cardId = state.editingCardId;
+    const card = cardId ? model.findCard(state.board, cardId)?.card : null;
+    if (!card) return;
+    const values = readCardForm();
+    const changed = values.title !== card.title
+      || values.area !== card.area
+      || values.columnId !== card.columnId
+      || values.priority !== card.priority
+      || values.detailValues.description !== (card.detailValues.description || "")
+      || values.detailValues.assignee !== (card.detailValues.assignee || "");
+    if (changed) {
+      showToast(`Apply or cancel your changes to ${card.id} before opening its decision note.`, "warning");
+      return;
+    }
+    elements.cardDialog.close();
+    openDecisionNote(card.id);
   }
 
   function configureHostCopy() {
@@ -148,6 +205,8 @@
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
+    elements.tryExampleButton.hidden = false;
+    elements.openDrawLink.hidden = false;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
     elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
   }
@@ -279,6 +338,13 @@
     });
     elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
     elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+    elements.drawNoteCardActionButton.addEventListener("click", () => {
+      const cardId = state.actionMenuCardId;
+      closeCardActionMenu();
+      openDecisionNote(cardId);
+    });
+    elements.cardDrawNoteButton.addEventListener("click", openDecisionNoteFromDialog);
+    elements.tryExampleButton.addEventListener("click", openExampleBoard);
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
     document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
@@ -716,6 +782,7 @@
       ? state.mobileColumn
       : board.columns[0].id;
 
+    elements.sampleBanner.hidden = !payload.sample;
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = standalone
@@ -830,7 +897,9 @@
       ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
       : "";
     setStatus(
-      `${compatibilityMessage || (storageMode === "imported"
+      `${compatibilityMessage || (payload.sample
+        ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
+        : storageMode === "imported"
         ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
         : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
         + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
@@ -1094,6 +1163,7 @@
     state.pendingSave = null;
     state.duplicateSources = {};
     state.storageRecovery = null;
+    elements.sampleBanner.hidden = true;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -1694,6 +1764,7 @@
     const actions = [
       elements.editCardActionButton,
       elements.duplicateCardActionButton,
+      elements.drawNoteCardActionButton,
       elements.deleteCardActionButton,
     ];
     const current = actions.indexOf(document.activeElement);
@@ -2039,6 +2110,7 @@
     elements.cardDialogTitle.textContent = card ? "Edit ticket" : "Add a ticket";
     elements.submitCardButton.textContent = card ? "Apply changes" : "Add ticket";
     elements.deleteCardButton.hidden = !card;
+    elements.cardDrawNoteButton.hidden = !card;
     elements.cardDialog.showModal();
   }
 

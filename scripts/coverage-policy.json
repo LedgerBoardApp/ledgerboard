@@ -13,6 +13,7 @@
     "src/webview/draw-note.js",
     "src/webview/draw-comparison.js",
     "src/webview/draw-editor-model.js",
+    "src/webview/draw-link.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
@@ -25,8 +26,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 98.77,
-    "branches": 96.13,
-    "functions": 99.21
+    "lines": 98.81,
+    "branches": 96.16,
+    "functions": 99.23
   }
 }

@@ -8,6 +8,8 @@ const path = require('node:path');
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_PATH = path.join('media', 'index.html');
 const CANONICAL_URL = 'https://ledgerboard.app/';
+const DRAW_CANONICAL_URL = 'https://ledgerboard.app/draw/';
+const DRAW_PAGE = 'draw/index.html';
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const PAGES_ASSET_ROOT = path.join('.github', 'pages');
@@ -17,13 +19,13 @@ const STATIC_ASSETS = [
   'manifest.webmanifest',
 ];
 
-function validatePagesHtml(html) {
+function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   const findings = [];
   if (!/^<!doctype html>/i.test(html)) {
     findings.push('Pages document must start with <!doctype html>.');
   }
-  if (!new RegExp(`<link rel="canonical" href="${CANONICAL_URL.replaceAll('/', '\\/')}">`).test(html)) {
-    findings.push(`Pages document must declare ${CANONICAL_URL} as its canonical URL.`);
+  if (!html.includes(`<link rel="canonical" href="${canonicalUrl}">`)) {
+    findings.push(`Pages document must declare ${canonicalUrl} as its canonical URL.`);
   }
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1] ?? '';
   if (!csp.includes("connect-src 'none'")) {
@@ -135,12 +137,41 @@ function buildPagesHtml(sourceRef) {
   return html;
 }
 
+/**
+ * The same self-contained application served at /draw/. It shares the origin,
+ * service worker and manifest with /, so relative shell URLs point one level up.
+ */
+function buildDrawPagesHtml(sourceRef) {
+  const replacements = [
+    [`<link rel="canonical" href="${CANONICAL_URL}">`, `<link rel="canonical" href="${DRAW_CANONICAL_URL}">`],
+    ['<link rel="manifest" href="./manifest.webmanifest">', '<link rel="manifest" href="../manifest.webmanifest">'],
+    ['<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">', '<link rel="apple-touch-icon" sizes="192x192" href="../icon-192.png">'],
+    ['id="openDrawLink" href="./draw/"', 'id="openDrawLink" href="./"'],
+  ];
+  let html = buildPagesHtml(sourceRef);
+  for (const [from, to] of replacements) {
+    if (!html.includes(from)) {
+      throw new Error(`Draw Pages document could not rewrite: ${from}`);
+    }
+    html = html.replace(from, to);
+  }
+  const findings = validatePagesHtml(html, DRAW_CANONICAL_URL);
+  if (findings.length > 0) {
+    throw new Error(`Draw Pages document validation failed:\n- ${findings.join('\n- ')}`);
+  }
+  return html;
+}
+
 function createPagesArtifact(sourceRef) {
   validateSourceRef(sourceRef);
   const files = [
     {
       name: 'index.html',
       content: Buffer.from(buildPagesHtml(sourceRef), 'utf8'),
+    },
+    {
+      name: DRAW_PAGE,
+      content: Buffer.from(buildDrawPagesHtml(sourceRef), 'utf8'),
     },
     ...STATIC_ASSETS.map((name) => ({
       name,
@@ -175,7 +206,9 @@ function buildPagesSite({
   const files = createPagesArtifact(sourceRef);
   fs.mkdirSync(output, { recursive: true });
   for (const file of files) {
-    fs.writeFileSync(path.join(output, file.name), file.content);
+    const target = path.join(output, ...file.name.split('/'));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, file.content);
   }
   return { files: files.map((file) => file.name), outputDirectory: output };
 }
@@ -220,9 +253,12 @@ if (require.main === module) {
 
 module.exports = {
   CANONICAL_URL,
+  DRAW_CANONICAL_URL,
+  DRAW_PAGE,
   FULL_COMMIT_PATTERN,
   REPOSITORY_ROOT,
   SOURCE_PATH,
+  buildDrawPagesHtml,
   buildPagesSite,
   buildPagesHtml,
   createPagesArtifact,

@@ -6,6 +6,7 @@ const test = require('node:test');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 const {
+  DRAW_CANONICAL_URL,
   buildPagesHtml,
   buildPagesSite,
   parseArguments,
@@ -72,12 +73,20 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    'draw',
     'icon-192.png',
     'icon-512.png',
     'index.html',
     'manifest.webmanifest',
     'sw.js',
   ]);
+  assert.deepEqual(fs.readdirSync(path.join(outputDirectory, 'draw')), ['index.html']);
+  const drawHtml = fs.readFileSync(path.join(outputDirectory, 'draw', 'index.html'), 'utf8');
+  assert.deepEqual(validatePagesHtml(drawHtml, DRAW_CANONICAL_URL), []);
+  assert.match(drawHtml, /rel="canonical" href="https:\/\/ledgerboard\.app\/draw\/"/);
+  assert.match(drawHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
+  assert.match(drawHtml, /id="openDrawLink"[^>]*href="\.\/"|href="\.\/"[^>]*id="openDrawLink"/);
+  assert.match(drawHtml, /LedgerBoardDrawHost/);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
   const baseHtml = fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8');
   assert.notEqual(html, baseHtml);

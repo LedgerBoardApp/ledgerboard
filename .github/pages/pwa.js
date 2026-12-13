@@ -73,7 +73,22 @@
     updateNotice.hidden = false;
   }
 
+  const updateCopy = updateNotice.querySelector('p');
+  let reloadPending = false;
+
+  function hasUnsavedDrawWork() {
+    return window.LedgerBoardDrawHost?.current?.hasUnsavedWork?.() === true;
+  }
+
   updateButton.addEventListener('click', () => {
+    if (hasUnsavedDrawWork()) {
+      updateCopy.textContent = 'Save or download your decision note first. The update reloads this page, and unsaved note edits would be lost.';
+      return;
+    }
+    if (reloadPending) {
+      window.location.reload();
+      return;
+    }
     waitingWorker?.postMessage('SKIP_WAITING');
   });
 
@@ -82,10 +97,18 @@
   });
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadControllerAtLoad) window.location.reload();
+    if (!hadControllerAtLoad) return;
+    if (hasUnsavedDrawWork()) {
+      reloadPending = true;
+      waitingWorker = null;
+      updateNotice.hidden = false;
+      return;
+    }
+    window.location.reload();
   });
 
-  navigator.serviceWorker.register('./sw.js').then((registration) => {
+  const manifestLink = document.querySelector('link[rel="manifest"]');
+  navigator.serviceWorker.register(new URL('sw.js', manifestLink?.href || window.location.href)).then((registration) => {
     if (registration.waiting) showUpdate(registration.waiting);
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
