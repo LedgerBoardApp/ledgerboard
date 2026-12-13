@@ -88,7 +88,7 @@
    * identify baseSource; observedBase identifies the actual review target.
    * Neither absent content nor a failed read confirms a new file.
    */
-  function compareNotes({ baseSource = null, proposedSource, expectedBase = null, observedBase = null } = {}) {
+  function compareNotes({ baseSource = null, proposedSource, expectedBase = null, observedBase = null, loadedSnapshot = false } = {}) {
     const diagnostics = [];
     const baseStatus = verifyBase(expectedBase, observedBase, diagnostics);
     const result = {
@@ -103,7 +103,8 @@
     const proposed = reader.parseNote(proposedSource);
     diagnostics.push(...proposed.diagnostics.map((item) => ({ ...item, side: "proposed" })));
     let base = null;
-    if (baseStatus !== "invalid" && expectedBase && expectedBase.kind === "file") {
+    if (baseStatus !== "invalid" && expectedBase && (expectedBase.kind === "file" ||
+        (loadedSnapshot && expectedBase.kind === "unknown" && baseSource !== null))) {
       if (baseSource === null) {
         diagnostics.push(problem("base-unavailable", "Read the selected base file before comparing; no empty baseline was assumed.", "base", "warning"));
         result.base.status = "unverified";
