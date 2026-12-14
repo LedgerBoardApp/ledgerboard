@@ -1,5 +1,7 @@
 # Draw decision note profile (v1)
 
+The [local flowchart editor](draw-editor.md) edits this profile visually or through keyboard forms.
+
 A Draw decision note is an optional, ordinary Markdown file that explains one design change: what
 changes, why, what must stay the same, and the flow it affects as a Mermaid flowchart. GitHub
 renders it in a pull request without LedgerBoard installed, and it works without a board.
