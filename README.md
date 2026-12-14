@@ -81,7 +81,8 @@ The note lives at `draw/<ticket-id>.md` beside `BOARD.md` and is created only wh
 **Back to board** keeps unsaved note edits, and a save that would overwrite a change made
 elsewhere is refused with your version kept for comparison. In the browser app, **Try an
 example** opens a sample board and notes in memory, and the `/draw/` address opens Draw on its own
-for a standalone or imported note. See [host integration](docs/draw-editor.md#host-integration).
+for a standalone or imported note. Follow the [three-minute Board + Draw walkthrough](docs/board-draw-walkthrough.md)
+or see [host integration](docs/draw-editor.md#host-integration).
 
 Generate the same copyable PR review as a person or local agent with the
 [offline Draw review command](docs/draw-review.md). It reads explicit files or a selected local

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tabAndEnter as enter } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadReceiptExample } = require('../../fixtures/draw-fixtures.js');
@@ -22,18 +23,6 @@ async function load(page, source = receipt) {
   }, source);
 }
 async function exported(page) { return page.evaluate(() => globalThis.editor.getSource()); }
-async function enter(page, locator) {
-  // Reach every action through actual Tab navigation rather than programmatic focus.
-  for (let index = 0; index < 120; index += 1) {
-    if (await locator.evaluate((item) => item === document.activeElement)) {
-      await page.keyboard.press('Enter');
-      return;
-    }
-    await page.keyboard.press('Tab');
-  }
-  throw new Error(`Keyboard could not reach ${await locator.textContent()}`);
-}
-
 test('visual and keyboard receipt edits export the same flow and preserve payment authorization', async ({ page }) => {
   const outputs = [];
   for (const keyboard of [false, true]) {
