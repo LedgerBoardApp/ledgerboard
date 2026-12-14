@@ -77,9 +77,11 @@ canonical filenames. Import/export is deliberately not live filesystem synchroni
 
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the
-directory handle and offer **Open previous board** on the next visit; permission is checked again
-and any request starts from that click. **Forget board folder** clears only LedgerBoard's saved
-handle and never deletes the Markdown files.
+directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
+reopens and validates the current files when read/write access is still granted. If permission needs
+review, choose **Reauthorize previous board** without selecting the folder again. Permission
+requests only start from a click. A different folder is remembered only after it opens successfully.
+**Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
 
 GitHub Pages receives the normal request metadata needed to deliver the application shell. In
 local mode, LedgerBoard then makes no application network requests: board files, folder handles,
