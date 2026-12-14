@@ -59,7 +59,12 @@ gh auth status          # confirm the expected account; do not paste the output 
 git fetch origin --prune
 git status --short      # the worktree must be clean
 node --version          # Node 22
+gh api repos/LedgerBoardApp/ledgerboard/rules/branches/main --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]'
 ```
+
+The last command must print `["quality"]`. If it prints anything else, the merge gate is
+misconfigured: a required context that matches no check blocks every merge, and a missing one lets
+untested changes through. Stop and report it. Never change the ruleset yourself.
 
 ## 1. Plan
 

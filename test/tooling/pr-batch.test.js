@@ -507,6 +507,8 @@ test('the land-pr-batch skill keeps the guardrails that make unattended merging 
     /node scripts\/pr-batch\.js verify <number> --pull-requests-only/,
     /node scripts\/pr-batch\.js verify <every number in the batch> --wait-minutes/,
     /Leave the Release Please release pull request alone/,
+    /rules\/branches\/main .*required_status_checks/,
+    /must print `\["quality"\]`/,
   ]) {
     assert.match(skill, required);
   }

@@ -91,7 +91,9 @@ gh api repos/LedgerBoardApp/ledgerboard/rulesets/19599753
 Repository administrators must keep this ruleset active with:
 
 - required pull requests and the current branch requirement;
-- the required `CI / quality` aggregate check and CodeQL merge protection;
+- the required `CI / quality` aggregate check and CodeQL merge protection. In the ruleset, the
+  required check is the context `quality` from the GitHub Actions app; pull requests display it as
+  `CI / quality`. A required context of `CI / quality` matches no check and blocks every merge;
 - no required approving review, because the repository has one maintainer and an author cannot
   approve their own pull request; the required checks, CodeQL protection and resolved conversations
   are the merge gate;
