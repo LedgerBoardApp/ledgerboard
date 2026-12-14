@@ -875,8 +875,141 @@
     };
   }
 
+  const EXTERNAL_CHANGE_TIMING = Object.freeze({
+    quietMs: 250,
+    stabilityMs: 150,
+    maxWaitMs: 2000,
+    maxAttempts: 6,
+  });
+
+  /**
+   * Turns raw file-change notifications into one report per stable external
+   * edit. Each notification restarts a short quiet period, bounded by
+   * `maxWaitMs`, so a burst of writes settles once. The bundle is then read
+   * twice, `stabilityMs` apart, and is only reported when both reads agree,
+   * so a file that is still being written is never parsed. Content equal to
+   * the last acknowledged bundle, such as LedgerBoard's own save, is dropped,
+   * and `hold()` defers settling while the host is writing the bundle itself.
+   */
+  function createExternalChangeMonitor({
+    read,
+    onChange,
+    onError,
+    quietMs = EXTERNAL_CHANGE_TIMING.quietMs,
+    stabilityMs = EXTERNAL_CHANGE_TIMING.stabilityMs,
+    maxWaitMs = EXTERNAL_CHANGE_TIMING.maxWaitMs,
+    maxAttempts = EXTERNAL_CHANGE_TIMING.maxAttempts,
+    setTimer = (callback, delay) => setTimeout(callback, delay),
+    clearTimer = (handle) => clearTimeout(handle),
+  }) {
+    const pending = new Set();
+    let known = null;
+    let quietTimer = null;
+    let deadlineTimer = null;
+    let holds = 0;
+    let settling = false;
+    let disposed = false;
+
+    function clearTimers() {
+      if (quietTimer !== null) clearTimer(quietTimer);
+      if (deadlineTimer !== null) clearTimer(deadlineTimer);
+      quietTimer = null;
+      deadlineTimer = null;
+    }
+
+    function schedule() {
+      if (disposed) return;
+      if (quietTimer !== null) clearTimer(quietTimer);
+      quietTimer = setTimer(trigger, quietMs);
+      if (deadlineTimer === null) deadlineTimer = setTimer(trigger, maxWaitMs);
+    }
+
+    function trigger() {
+      clearTimers();
+      if (holds > 0 || settling) return;
+      void settle();
+    }
+
+    function wait() {
+      return new Promise((resolve) => {
+        setTimer(resolve, stabilityMs);
+      });
+    }
+
+    async function attemptRead() {
+      try {
+        return { bundle: snapshot(await read()) };
+      } catch (error) {
+        return { error };
+      }
+    }
+
+    async function readStableBundle() {
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        const first = await attemptRead();
+        await wait();
+        if (disposed || holds > 0) return null;
+        const second = await attemptRead();
+        if (first.bundle && second.bundle && bundleSourcesMatch(first.bundle, second.bundle)) {
+          return second;
+        }
+        if (attempt === maxAttempts) return second.error ? second : { unstable: true };
+      }
+    }
+
+    async function settle() {
+      settling = true;
+      const fileNames = [...pending];
+      pending.clear();
+      const outcome = await readStableBundle();
+      settling = false;
+      if (disposed) return;
+      if (!outcome || outcome.unstable) {
+        fileNames.forEach((fileName) => pending.add(fileName));
+      } else if (outcome.error) {
+        known = null;
+        onError({ error: outcome.error, fileNames });
+      } else if (!known || !bundleSourcesMatch(known, outcome.bundle)) {
+        const changed = known
+          ? BUNDLE_FILES.filter((fileName) =>
+            bundleSource(known, fileName) !== bundleSource(outcome.bundle, fileName))
+          : fileNames;
+        known = outcome.bundle;
+        onChange({ bundle: outcome.bundle, fileNames: changed });
+      }
+      if (pending.size > 0 && holds === 0) schedule();
+    }
+
+    return Object.freeze({
+      notify(fileName) {
+        if (disposed) return;
+        pending.add(fileName);
+        if (!settling) schedule();
+      },
+      acknowledge(bundle) {
+        known = snapshot(bundle);
+      },
+      hold() {
+        holds += 1;
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          holds -= 1;
+          if (holds === 0 && pending.size > 0 && !settling) schedule();
+        };
+      },
+      dispose() {
+        disposed = true;
+        clearTimers();
+        pending.clear();
+      },
+    });
+  }
+
   return Object.freeze({
     BUNDLE_FILES,
+    EXTERNAL_CHANGE_TIMING,
     AmbiguousSaveError,
     BundleStorageError,
     DisconnectedStorageError,
@@ -891,6 +1024,7 @@
     bundleSource,
     createCapabilities,
     createDescriptor,
+    createExternalChangeMonitor,
     persistBundleChanges,
     commitReviewedBundle,
     serializeError,
