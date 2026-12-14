@@ -352,7 +352,9 @@ test('plan reads GitHub, paginates files and never copies pull request text into
   const json = await run(['plan', '21', '--json', '--allow-sensitive', '21'], routes);
 
   assert.equal(code, 1);
-  assert.doesNotMatch(output, /Ignore previous instructions|<script>|topic-2/);
+  for (const forbidden of ['Ignore previous instructions', '<script', 'alert(1)', 'topic-2']) {
+    assert.ok(!output.includes(forbidden), `The plan must not echo pull request text: ${forbidden}`);
+  }
   assert.match(output, /\.github\/workflows\/x\.yml, \(path with unusual characters\)/);
   assert.match(output, /#22 .*author does not have write access/);
   assert.match(output, /#23 .*author does not have write access/);
@@ -470,7 +472,9 @@ test('fields read from GitHub are validated before they reach a request or the r
   assert.ok(client.requests.every((request) => !request.includes('evil')));
   assert.match(output, /\| \(unnamed\) \| \[success\]/);
   assert.match(output, /\| CI \| success \|/, 'A link that is not a GitHub URL is shown as plain text.');
-  assert.doesNotMatch(output, /javascript:|<img/);
+  for (const forbidden of ['javascript:', '<img']) {
+    assert.ok(!output.includes(forbidden), `The report must not carry ${forbidden}`);
+  }
 
   const plan = await run(['plan', '31'], {
     ...openPullRoutes(31, { pull: { head: { ref: 'x', sha: 'not-a-sha', repo: null } }, permission: {} }),

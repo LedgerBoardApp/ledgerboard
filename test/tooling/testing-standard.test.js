@@ -56,9 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 98.67, 'Line coverage must retain the Draw note profile baseline.');
-  assert.equal(policy.thresholds.branches, 96.00);
-  assert.equal(policy.thresholds.functions, 99.14);
+  assert.equal(policy.thresholds.lines, 98.85, 'Line coverage must retain the pull request batch tooling baseline.');
+  assert.equal(policy.thresholds.branches, 96.21);
+  assert.equal(policy.thresholds.functions, 99.28);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);
