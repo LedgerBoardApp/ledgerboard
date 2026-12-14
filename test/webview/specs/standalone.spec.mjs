@@ -1503,6 +1503,131 @@ for (const permission of ['prompt', 'denied', 'unknown']) {
   });
 }
 
+for (const missing of [
+  ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'],
+  ['KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'],
+]) {
+  test(`lists all missing root files and retries a complete folder (${missing.length} missing)`, async ({ page }) => {
+    await installStandaloneFolder(page, createBundle(model));
+    await page.goto('/?standalone=1');
+    await page.evaluate((missing) => {
+      window.__standaloneMissing = new Set(missing);
+      const getFileHandle = window.__standaloneDirectory.getFileHandle;
+      window.__checkedRootFiles = [];
+      window.__standaloneDirectory.getFileHandle = async (name, options) => {
+        window.__checkedRootFiles.push(name);
+        if (options?.create) throw new Error('Recovery must not create files');
+        return getFileHandle(name);
+      };
+    }, missing);
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#folderRecoveryTitle')).toHaveText(
+      missing.length === 3 ? 'No LedgerBoard files found' : 'This board folder is incomplete',
+    );
+    for (const name of ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']) {
+      await expect(page.locator('#folderRecoveryFiles li').filter({ hasText: name }))
+        .toHaveText(`${name}: ${missing.includes(name) ? 'Missing' : 'Found'}`);
+    }
+    expect(await page.evaluate(() => window.__checkedRootFiles.sort()))
+      .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+    await expect(page.locator('#folderRecoveryPanel')).toContainText('root');
+    await expect(page.locator('#folderRecoveryGuide')).toContainText('Initialize Board in Folder');
+    await expect(page.locator('#welcomeRepairButton')).toBeHidden();
+    await expect(page.locator('#welcomeNormalizeButton')).toBeHidden();
+    await expect(page.locator('#folderRecoveryChooseButton')).toBeFocused();
+    await page.evaluate(() => window.__standaloneMissing.clear());
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.kanban-column')).toHaveCount(5);
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+  });
+}
+
+test('preserves edits and the save target after rejecting an incomplete replacement', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Kept local edit');
+  await page.locator('#submitCardButton').click();
+  await page.evaluate(async () => {
+    const rejected = await (await navigator.storage.getDirectory())
+      .getDirectoryHandle('incomplete-replacement', { create: true });
+    window.showDirectoryPicker = async () => rejected;
+    window.__standaloneWriteCalls = 0;
+  });
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Kept local edit' })).toBeVisible();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
+  await page.locator('#folderRecoveryKeepButton').click();
+  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+  await page.locator('#saveButton').click();
+  await confirmReviewed(page);
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await expect.poll(() => page.evaluate(async () => (
+    await (await (await window.__standaloneOpfsDirectory.getFileHandle('BOARD.md')).getFile()).text()
+  ))).toContain('Kept local edit');
+  expect(await page.evaluate(async () => {
+    const rejected = await (await navigator.storage.getDirectory())
+      .getDirectoryHandle('incomplete-replacement');
+    const names = [];
+    for await (const name of rejected.keys()) names.push(name);
+    return names;
+  })).toEqual([]);
+  await page.reload();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Kept local edit' })).toBeVisible();
+});
+
+for (const failure of ['permission', 'invalid Markdown']) {
+  test(`keeps ${failure} distinct from missing files and preserves the active save target`, async ({ page }) => {
+    await installStandaloneFolder(page, createBundle(model));
+    await page.goto('/?standalone=1');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('.kanban-column')).toHaveCount(5);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Edit survives rejected replacement');
+    await page.locator('#submitCardButton').click();
+    await page.evaluate((failure) => {
+      window.__rejectedWrites = 0;
+      window.showDirectoryPicker = async () => ({
+        name: 'rejected-board',
+        getFileHandle: async (name) => {
+          if (failure === 'permission') {
+            if (name === 'BOARD.md') throw new window.DOMException('Denied', 'NotAllowedError');
+            throw new window.DOMException('Missing', 'NotFoundError');
+          }
+          return {
+            getFile: async () => ({
+              text: async () => name === 'KANBAN-CONFIG.md' ? '{invalid' : window.__standaloneSources[name],
+            }),
+            createWritable: async () => {
+              window.__rejectedWrites += 1;
+              throw new Error('Must not write to a rejected board');
+            },
+          };
+        },
+      });
+    }, failure);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#connectButton').click();
+    await expect(page.locator('#statusMessage')).toContainText(
+      failure === 'permission' ? 'Folder access was not granted' : 'KANBAN-CONFIG.md',
+    );
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('.kanban-card').filter({ hasText: 'Edit survives rejected replacement' }))
+      .toBeVisible();
+    await expect(page.locator('#connectButton')).toBeFocused();
+    await page.locator('#saveButton').click();
+    await confirmReviewed(page);
+    await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md']))
+      .toContain('Edit survives rejected replacement');
+    expect(await page.evaluate(() => window.__rejectedWrites)).toBe(0);
+  });
+}
+
 test('only replaces the saved folder after a valid open, not cancellation or an invalid bundle', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
   await page.goto('/?standalone=1');
@@ -1520,7 +1645,7 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
     window.showDirectoryPicker = async () => invalid;
   });
   await page.locator('#connectButton').click();
-  await expect(page.locator('#welcomeCopy')).toContainText('BOARD.md');
+  await expect(page.locator('#folderRecoveryTitle')).toHaveText('No LedgerBoard files found');
   await page.reload();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
@@ -1552,7 +1677,7 @@ test('validates a saved folder again on startup and keeps an unavailable folder 
     await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
   });
   await page.reload();
-  await expect(page.locator('#welcomeCopy')).toContainText('KANBAN-HISTORY.md');
+  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
   await expect(page.locator('#openSavedBoardButton')).toHaveText('Open previous board');
   await expect(page.locator('#welcomeConnectButton')).toBeVisible();
   expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);

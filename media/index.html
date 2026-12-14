@@ -3430,6 +3430,19 @@
               </p>
               <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
             </div>
+            <section class="folder-permission-guide" id="folderRecoveryPanel" aria-labelledby="folderRecoveryTitle" hidden>
+              <h2 id="folderRecoveryTitle" role="status" aria-live="polite"></h2>
+              <p id="folderRecoveryCopy"></p>
+              <ul id="folderRecoveryFiles"></ul>
+              <div class="welcome-actions">
+                <button class="primary-button" id="folderRecoveryChooseButton" type="button">Choose another folder</button>
+                <button class="secondary-button" id="folderRecoveryKeepButton" type="button" hidden>Keep current board</button>
+              </div>
+              <details id="folderRecoveryGuide">
+                <summary>How to create a board</summary>
+                <p>Open the folder in VS Code and run <strong>LedgerBoard: Initialize Board in Folder</strong> from the Command Palette, or prepare the three files using the <a href="https://github.com/LedgerBoardApp/ledgerboard/blob/main/BOARD-STANDARDS.md" target="_blank" rel="noopener noreferrer">Markdown Board Standard</a>. Then choose the folder again. LedgerBoard does not create or repair missing files here.</p>
+              </details>
+            </section>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>
         </section>
@@ -9817,6 +9830,7 @@
         const DIRECTORY_STORE = "directory";
         const DIRECTORY_KEY = "selected-directory";
         let directoryHandle = null;
+        let normalizationDirectory = null;
         let importedBundle = null;
         let providerAdapter = null;
         let providerConnected = false;
@@ -10040,7 +10054,7 @@
         }
 
         async function readBundle(directory = directoryHandle) {
-          if (providerAdapter) {
+          if (providerAdapter && !directory) {
             const bundle = await providerAdapter.read();
             return {
               handles: null,
@@ -10068,11 +10082,24 @@
           if (!directory) {
             throw new Error("Choose a board folder before loading files.");
           }
-          const [boardHandle, configHandle, historyHandle] = await Promise.all([
-            requiredFileHandle(directory, FILES.board),
-            requiredFileHandle(directory, FILES.config),
-            requiredFileHandle(directory, FILES.history),
-          ]);
+          const names = Object.values(FILES);
+          const handles = await Promise.all(names.map(async (name) => {
+            try {
+              return await requiredFileHandle(directory, name);
+            } catch (error) {
+              if (error instanceof storage.MissingBundleFileError) return null;
+              throw error;
+            }
+          }));
+          if (handles.some((handle) => !handle)) {
+            const error = new storage.MissingBundleFileError(
+              names.find((name, index) => !handles[index]),
+            );
+            error.folderFiles = names.map((name, index) => ({ name, found: Boolean(handles[index]) }));
+            error.folderName = directory.name || "Selected folder";
+            throw error;
+          }
+          const [boardHandle, configHandle, historyHandle] = handles;
           const [boardSource, configSource, historySource] = await Promise.all([
             readText(boardHandle),
             readText(configHandle),
@@ -10207,15 +10234,27 @@
           }
         }
 
-        async function load(directory = directoryHandle, resumeAttempt = null) {
+        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false) {
           const loaded = await readBundle(directory);
-          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return;
-          directoryHandle = directory;
-          const validation = window.LedgerBoardModel.validateBundleSources(
-            loaded.bundle.boardSource,
-            loaded.bundle.configSource,
-            loaded.bundle.historySource,
-          );
+          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          let validation;
+          try {
+            validation = window.LedgerBoardModel.validateBundleSources(
+              loaded.bundle.boardSource,
+              loaded.bundle.configSource,
+              loaded.bundle.historySource,
+            );
+          } catch (error) {
+            if (error.canNormalize && !directoryHandle && !importedBundle && !providerAdapter) {
+              normalizationDirectory = directory;
+            }
+            throw error;
+          }
+          if (replacing && providerAdapter) {
+            await disconnectProviderAdapter();
+            if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+            pendingSaveRecovery = null;
+          }
           if (providerAdapter?.stagedRecovery && (
             !pendingSaveRecovery || pendingSaveRecovery.provider !== providerAdapter
           )) {
@@ -10231,6 +10270,9 @@
                 && pendingSaveRecovery.recovery?.adapterId === providerAdapter.descriptor.adapterId
               : await sameDirectory(pendingSaveRecovery.directory, directory)
           );
+          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          directoryHandle = directory;
+          normalizationDirectory = null;
           let recovery = null;
           if (recoveryMatchesTarget) {
             recovery = pendingSaveRecovery.recovery;
@@ -10282,6 +10324,7 @@
               recovery,
             },
           });
+          return true;
         }
 
         async function selectBoard() {
@@ -10290,12 +10333,9 @@
               "This browser cannot open local folders. Use a current offline installation of Chrome or Edge.",
             );
           }
+          const attempt = connectionAttempt;
           const selected = await window.showDirectoryPicker({ mode: "readwrite" });
-          if (providerAdapter) {
-            await disconnectProviderAdapter();
-            pendingSaveRecovery = null;
-          }
-          await load(selected);
+          if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
           importedBundle = null;
           await rememberLoadedDirectory();
         }
@@ -10325,6 +10365,7 @@
         }
 
         async function openRememberedBoard() {
+          const attempt = connectionAttempt;
           if (!rememberedHandle) {
             throw new Error("No previous board folder is available. Choose a folder again.");
           }
@@ -10336,11 +10377,7 @@
           if (permission !== "granted") {
             throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
           }
-          if (providerAdapter) {
-            await disconnectProviderAdapter();
-            pendingSaveRecovery = null;
-          }
-          await load(rememberedHandle);
+          if (!await load(rememberedHandle, attempt, true)) return;
           importedBundle = null;
           await reportDirectoryState();
         }
@@ -10752,8 +10789,9 @@
           if (providerAdapter) {
             throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
           }
+          const target = normalizationDirectory || directoryHandle;
           await withFolderWatchHeld(async () => {
-            const current = await readBundle();
+            const current = await readBundle(target);
             const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
             if (normalized.changed && importedBundle) {
               importedBundle.boardSource = normalized.source;
@@ -10761,7 +10799,7 @@
             } else if (normalized.changed) {
               await writeText(current.handles.boardHandle, normalized.source);
             }
-            await load();
+            await load(target);
           });
           await rememberLoadedDirectory();
         }
@@ -11033,7 +11071,11 @@
             viewState = nextState;
           },
           postMessage: (message) => {
+            const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
+              ? connectionAttempt + (message.type === "ready" ? 0 : 1)
+              : null;
             void handleMessage(message).catch(async (error) => {
+              if (attempt !== null && attempt !== connectionAttempt) return;
               const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
               if (saveFailure
                   && message.requestId
@@ -11041,6 +11083,16 @@
                 return;
               }
               const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+              if (openingDirectory && error?.folderFiles) {
+                normalizationDirectory = null;
+                dispatch({
+                  type: "folderRecovery",
+                  files: error.folderFiles,
+                  folderName: error.folderName,
+                });
+                await reportDirectoryState();
+                return;
+              }
               if (error instanceof DOMException && error.name === "AbortError") {
                 if (openingDirectory) {
                   await reportDirectoryState({
@@ -11247,6 +11299,8 @@
             "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
             "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
             "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
+            "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
+            "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
             "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
             "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
             "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -11295,6 +11349,11 @@
         function bindEvents() {
           elements.connectButton.addEventListener("click", connectRepository);
           elements.welcomeConnectButton.addEventListener("click", connectRepository);
+          elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
+          elements.folderRecoveryKeepButton.addEventListener("click", () => {
+            elements.folderRecoveryPanel.hidden = true;
+            elements.connectButton.focus();
+          });
           if (oneDriveAvailable) {
             elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
             elements.cancelOneDriveButton.addEventListener("click", closeOneDriveConnection);
@@ -11768,6 +11827,7 @@
         }
 
         function loadRepository(payload) {
+          elements.folderRecoveryPanel.hidden = true;
           const externalRefresh = state.externalReloadPending;
           state.externalReloadPending = null;
           state.externalChange = null;
@@ -12032,6 +12092,8 @@
             acceptSaveReview(message.review);
           } else if (message.type === "saveError" && acceptsSaveResponse(message)) {
             failSave(message);
+          } else if (message.type === "folderRecovery" && standalone) {
+            showFolderRecovery(message);
           } else if (message.type === "loadError") {
             showLoadError(message.message, message.canNormalize);
           } else if (message.type === "externalChange") {
@@ -12242,6 +12304,7 @@
 
         function showDisconnectedBoard() {
           if (!standalone) return;
+          elements.folderRecoveryPanel.hidden = true;
           const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
           const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
           clearAutosaveTimer();
@@ -12321,10 +12384,37 @@
           showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
         }
 
+        function showFolderRecovery(message) {
+          const empty = message.files.every((file) => !file.found);
+          const title = empty ? "No LedgerBoard files found" : "This board folder is incomplete";
+          elements.folderRecoveryTitle.textContent = title;
+          elements.folderRecoveryCopy.textContent = `${message.folderName}: all three files must be at the root of the selected folder. No files were changed.`
+            + (state.board ? " Your current board and edits remain active." : "");
+          elements.folderRecoveryFiles.replaceChildren(...message.files.map((file) => {
+            const item = document.createElement("li");
+            item.textContent = `${file.name}: ${file.found ? "Found" : "Missing"}`;
+            return item;
+          }));
+          elements.folderRecoveryKeepButton.hidden = !state.board;
+          elements.folderRecoveryPanel.hidden = false;
+          elements.welcomeNormalizeButton.hidden = true;
+          elements.welcomeRepairButton.hidden = true;
+          setView("board");
+          setStatus(title, "warning");
+          elements.folderRecoveryChooseButton.focus();
+        }
+
         function showLoadError(message, canNormalize = false) {
+          elements.folderRecoveryPanel.hidden = true;
           state.externalReloadPending = null;
           state.externalChange = null;
           renderExternalNotice();
+          if (standalone && state.board) {
+            setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
+            showToast(message || "The board could not be loaded.", "error");
+            elements.connectButton.focus();
+            return;
+          }
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: false });
           state.board = null;

@@ -187,6 +187,19 @@
               </p>
               <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
             </div>
+            <section class="folder-permission-guide" id="folderRecoveryPanel" aria-labelledby="folderRecoveryTitle" hidden>
+              <h2 id="folderRecoveryTitle" role="status" aria-live="polite"></h2>
+              <p id="folderRecoveryCopy"></p>
+              <ul id="folderRecoveryFiles"></ul>
+              <div class="welcome-actions">
+                <button class="primary-button" id="folderRecoveryChooseButton" type="button">Choose another folder</button>
+                <button class="secondary-button" id="folderRecoveryKeepButton" type="button" hidden>Keep current board</button>
+              </div>
+              <details id="folderRecoveryGuide">
+                <summary>How to create a board</summary>
+                <p>Open the folder in VS Code and run <strong>LedgerBoard: Initialize Board in Folder</strong> from the Command Palette, or prepare the three files using the <a href="https://github.com/LedgerBoardApp/ledgerboard/blob/main/BOARD-STANDARDS.md" target="_blank" rel="noopener noreferrer">Markdown Board Standard</a>. Then choose the folder again. LedgerBoard does not create or repair missing files here.</p>
+              </details>
+            </section>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>
         </section>
