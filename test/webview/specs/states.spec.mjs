@@ -482,7 +482,8 @@ test.describe('load, save, and recovery states', () => {
     await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
 
     await expect(page.locator('#saveStateLabel')).toHaveText('External change');
-    await expect(page.locator('#statusMessage')).toContainText('Reload to reconcile');
+    await expect(page.locator('#statusMessage')).toContainText('Your unsaved changes are kept');
+    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local work in progress');
   });
 

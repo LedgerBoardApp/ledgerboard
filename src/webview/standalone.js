@@ -36,6 +36,8 @@
   let nextOperation = 0;
   let activeSaveOperation = null;
   let connectionAttempt = 0;
+  let folderWatch = null;
+  const FOLDER_POLL_INTERVAL_MS = 1000;
 
   function storageDescriptor(imported = Boolean(importedBundle)) {
     if (providerAdapter) return providerAdapter.descriptor;
@@ -43,7 +45,7 @@
       imported ? "browser-import" : "browser-folder",
       {
         directoryPersistence: !imported && directoryPersistenceAvailable,
-        externalChangeDetection: false,
+        externalChangeDetection: !imported,
         revisions: false,
         offlineQueueing: false,
         deletion: false,
@@ -309,6 +311,112 @@
     };
   }
 
+  function errorLine(error) {
+    return error && typeof error === "object" && typeof error.line === "number" ? error.line : null;
+  }
+
+  function dispatchExternalFailure(error, fileNames) {
+    const fileName = fileNames[0] ?? error?.fileName;
+    dispatch({
+      type: "externalChange",
+      status: "invalid",
+      fileName,
+      fileNames: fileNames.length > 0 ? fileNames : [fileName].filter(Boolean),
+      message: errorMessage(error),
+      line: errorLine(error),
+      canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+    });
+  }
+
+  function stopFolderWatch() {
+    if (!folderWatch) return;
+    window.clearInterval(folderWatch.timer);
+    folderWatch.monitor.dispose();
+    folderWatch = null;
+  }
+
+  async function fileSignature(directory, fileName) {
+    try {
+      const file = await (await directory.getFileHandle(fileName)).getFile();
+      if (typeof file.lastModified === "number" && typeof file.size === "number") {
+        return `${file.lastModified}:${file.size}`;
+      }
+      return `text:${await file.text()}`;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotFoundError") return "missing";
+      return null;
+    }
+  }
+
+  // Browsers expose no file watcher for a granted folder, so the open folder
+  // is polled for cheap metadata changes while the tab is visible. Content is
+  // only read once a signature changes, and the shared monitor decides whether
+  // the settled content is an external edit.
+  async function pollFolder(watch) {
+    if (watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
+    watch.polling = true;
+    try {
+      for (const fileName of Object.values(FILES)) {
+        const signature = await fileSignature(watch.directory, fileName);
+        if (folderWatch !== watch || signature === null) continue;
+        const previous = watch.signatures.get(fileName);
+        watch.signatures.set(fileName, signature);
+        if (previous !== undefined && previous !== signature) watch.monitor.notify(fileName);
+      }
+    } finally {
+      watch.polling = false;
+    }
+  }
+
+  function startFolderWatch(directory, bundle) {
+    if (folderWatch?.directory === directory) {
+      folderWatch.monitor.acknowledge(bundle);
+      return;
+    }
+    stopFolderWatch();
+    const watch = { directory, signatures: new Map(), polling: false, timer: null, monitor: null };
+    watch.monitor = storage.createExternalChangeMonitor({
+      read: async () => (await readBundle(directory)).bundle,
+      onChange: ({ bundle: next, fileNames }) => {
+        if (folderWatch !== watch) return;
+        try {
+          window.LedgerBoardModel.validateBundleSources(next.boardSource, next.configSource, next.historySource);
+        } catch (error) {
+          dispatchExternalFailure(error, fileNames);
+          return;
+        }
+        dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+      },
+      onError: ({ error, fileNames }) => {
+        if (folderWatch === watch) dispatchExternalFailure(error, fileNames);
+      },
+    });
+    watch.monitor.acknowledge(bundle);
+    watch.timer = window.setInterval(() => void pollFolder(watch), FOLDER_POLL_INTERVAL_MS);
+    folderWatch = watch;
+    // Prime the signatures, then confirm nothing changed between the load and
+    // the first poll; identical content is dropped by the monitor.
+    void pollFolder(watch).then(() => {
+      if (folderWatch === watch) watch.monitor.notify(FILES.board);
+    });
+  }
+
+  function pollOpenFolder() {
+    if (folderWatch) void pollFolder(folderWatch);
+  }
+
+  window.addEventListener("focus", pollOpenFolder);
+  document.addEventListener("visibilitychange", pollOpenFolder);
+
+  async function withFolderWatchHeld(operation) {
+    const release = folderWatch?.monitor.hold();
+    try {
+      return await operation();
+    } finally {
+      release?.();
+    }
+  }
+
   async function sameDirectory(left, right) {
     if (left === right) return true;
     if (!left || !right || typeof left.isSameEntry !== "function") return false;
@@ -391,6 +499,11 @@
     if (!recovery) {
       stagedSave = null;
       stagedRecovery = null;
+    }
+    if (loaded.bundle.storageMode === "direct" && directory) {
+      startFolderWatch(directory, loaded.bundle);
+    } else {
+      stopFolderWatch();
     }
     dispatch({
       type: "load",
@@ -519,6 +632,7 @@
   }
 
   async function closeImportedBoard() {
+    stopFolderWatch();
     importedBundle = null;
     directoryHandle = null;
     dispatch({ type: "disconnected" });
@@ -549,6 +663,7 @@
       });
       return;
     }
+    stopFolderWatch();
     await forgetDirectory();
     dispatch({ type: "disconnected" });
     await reportDirectoryState({
@@ -802,6 +917,7 @@
     }
     if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
     let lastHandles = null;
+    const release = folderWatch?.monitor.hold();
     try {
       await storage.commitReviewedBundle({
         adapterId: stage.adapterId,
@@ -839,12 +955,15 @@
           await writeText(fileHandles[fileName], source);
         },
       });
+      folderWatch?.monitor.acknowledge(stage.next);
     } catch (error) {
       if (error instanceof storage.BundleStorageError && error.recovery) {
         stagedRecovery = error.recovery;
         pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
       }
       throw error;
+    } finally {
+      release?.();
     }
     throwIfSaveAborted(options.signal);
     stagedSave = null;
@@ -864,15 +983,17 @@
       throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
     }
     const target = normalizationDirectory || directoryHandle;
-    const current = await readBundle(target);
-    const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-    if (normalized.changed && importedBundle) {
-      importedBundle.boardSource = normalized.source;
-      importedBundle.needsExport = true;
-    } else if (normalized.changed) {
-      await writeText(current.handles.boardHandle, normalized.source);
-    }
-    await load(target);
+    await withFolderWatchHeld(async () => {
+      const current = await readBundle(target);
+      const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
+      if (normalized.changed && importedBundle) {
+        importedBundle.boardSource = normalized.source;
+        importedBundle.needsExport = true;
+      } else if (normalized.changed) {
+        await writeText(current.handles.boardHandle, normalized.source);
+      }
+      await load(target);
+    });
     await rememberLoadedDirectory();
   }
 
@@ -911,6 +1032,14 @@
         await exportBundle(message.pendingBundle);
         return;
       case "reload":
+        if (message.external) {
+          try {
+            await load();
+          } catch (error) {
+            dispatchExternalFailure(error, message.fileNames || []);
+          }
+          return;
+        }
         if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
         await load();
         return;

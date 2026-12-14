@@ -409,6 +409,37 @@ main {
   min-height: 0;
 }
 
+.external-change-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 12px 22px 0;
+  padding: 10px 14px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+  border-left-width: 4px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.external-change-notice[data-kind="invalid"] {
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.external-change-notice p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.external-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .board-view,
 .settings-view {
   min-height: calc(100vh - 112px);
