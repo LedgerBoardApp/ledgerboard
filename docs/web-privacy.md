@@ -93,10 +93,19 @@ deliberately.
 
 The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
 `index.html`, the web manifest, and the two product icons. It does not cache arbitrary
-requests. Service-worker updates wait for the user to finish saving and explicitly select
-**Reload after saving** before activation. Activation removes only older LedgerBoard
-application-shell caches and never replaces or deletes board files. Pending in-memory edits
-remain under the same save and stale-base checks as the non-installed app.
+requests. When a replacement shell is ready, each tab shows a non-blocking **Update available**
+notice naming the incoming build when its worker reports one, with **Later** and an explicit
+reload action; **About LedgerBoard** keeps the deferred update available. The worker activates
+only after the user opts in from a tab with no pending work: **Save and reload** waits for a
+confirmed save, including edits made while it runs, and an imported bundle must be exported
+first because **Saved in this tab** is not a disk save. A failed or declined save, an open edit,
+or a save that needs review keeps the current board open and the update waiting. Activation in
+one tab never reloads another tab; other tabs are told to reload when their own work is safe.
+Activation removes only older LedgerBoard application-shell caches and never replaces or deletes
+board files. To confirm which build loaded after an update reload, the tab keeps only the expected
+build identity (channel, version, and revision) in sessionStorage until the next load; it contains
+no board data. Pending in-memory edits remain under the same save and stale-base checks as the
+non-installed app.
 
 ## Connectors and future hosted services
 

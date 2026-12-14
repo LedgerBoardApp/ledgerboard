@@ -24,6 +24,7 @@ const model = require(join(repositoryRoot, 'src', 'webview', 'board-model.js'));
 const { createPagesArtifact } = require(join(repositoryRoot, 'scripts', 'pages-site.js'));
 const buildInfo = require(join(repositoryRoot, 'src', 'webview', 'build-info.js'));
 const headRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim();
+const packageVersion = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8')).version;
 
 function artifactMap(options) {
   return new Map(createPagesArtifact(options).map((asset) => [asset.name, asset.content]));
@@ -38,10 +39,56 @@ const pagesArtifacts = new Map([
   })],
 ]);
 
+// /pwa-swap/<id>/ is a two-build fixture: a spec chooses which build the scope
+// serves, then swaps it to install a real replacement service worker. Each
+// build gets its own cache name, as distinct deployed commits would.
+const SWAP_PREFIX = '/pwa-swap/';
+const SWAP_BUILDS = new Map([
+  ['release-9.8.6', () => buildInfo.createReleaseBuildInfo({ version: '9.8.6', revision: headRevision })],
+  ['release-9.8.7', () => buildInfo.createReleaseBuildInfo({ version: '9.8.7', revision: headRevision })],
+  ['release-9.9.0', () => buildInfo.createReleaseBuildInfo({ version: '9.9.0', revision: headRevision })],
+  ['preview', () => buildInfo.createPreviewBuildInfo({ revision: headRevision })],
+  ['legacy', () => buildInfo.createReleaseBuildInfo({ version: '9.9.1', revision: headRevision })],
+]);
+const LEGACY_BUILD_REPLY = "event.ports[0]?.postMessage({ type: 'ledgerboard:build-info', build: BUILD_INFO });";
+const swapArtifacts = new Map();
+const swapSelections = new Map();
+
+function swapArtifact(key) {
+  if (!swapArtifacts.has(key)) {
+    const create = SWAP_BUILDS.get(key);
+    if (!create) throw new Error(`Unknown swap build: ${key}`);
+    const artifact = artifactMap({ buildInfo: create() });
+    let worker = artifact.get('sw.js').toString('utf8');
+    const cacheName = `ledgerboard-app-v1-${headRevision}`;
+    if (!worker.includes(cacheName)) throw new Error('The swap fixture could not find the worker cache name.');
+    worker = worker.replace(cacheName, `${cacheName}-${key}`);
+    if (key === 'legacy') {
+      // A worker deployed before build metadata existed never answers the request.
+      if (!worker.includes(LEGACY_BUILD_REPLY)) throw new Error('The swap fixture could not strip the build reply.');
+      worker = worker.replace(LEGACY_BUILD_REPLY, '');
+    }
+    artifact.set('sw.js', Buffer.from(worker, 'utf8'));
+    swapArtifacts.set(key, artifact);
+  }
+  return swapArtifacts.get(key);
+}
+
+function selectSwapBuild(url) {
+  const id = url.searchParams.get('id') ?? '';
+  const key = url.searchParams.get('build') ?? '';
+  if (!/^[\w-]{1,80}$/.test(id) || !SWAP_BUILDS.has(key)) {
+    return false;
+  }
+  swapArtifact(key);
+  swapSelections.set(id, key);
+  return true;
+}
+
 const NONCE = 'ledgerboard-webview-harness';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 
-function renderHtml(scenario) {
+function renderHtml(scenario, { installedExtension = false } = {}) {
   const template = readFileSync(join(mediaRoot, 'index.html'), 'utf8');
   if (scenario === 'standalone') {
     return template;
@@ -53,9 +100,13 @@ function renderHtml(scenario) {
     .replaceAll('</script', '<\\/script');
   const clientTag = `<script nonce="${NONCE}">\n${clientSource}\n</script>`;
 
-  return template
+  const html = template
     .replaceAll(INLINE_NONCE, NONCE)
     .replace('<!-- LEDGERBOARD_HOST -->', `${bundleTag}\n    ${clientTag}`);
+  // Mirrors src/buildInfo.ts for a Marketplace or VSIX installation.
+  return installedExtension
+    ? buildInfo.stampBuildInfoDocument(html, buildInfo.createReleaseBuildInfo({ version: packageVersion }))
+    : html;
 }
 
 function send(res, status, contentType, body) {
@@ -67,10 +118,10 @@ function send(res, status, contentType, body) {
   res.end(body);
 }
 
-function sendPagesArtifact(res, prefix, pathname) {
+function sendPagesArtifact(res, artifacts, prefix, pathname) {
   const relative = pathname.slice(prefix.length);
   const requested = relative === '' ? 'index.html' : relative;
-  const content = pagesArtifacts.get(prefix).get(requested);
+  const content = artifacts.get(requested);
   if (!content) {
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');
     return;
@@ -88,9 +139,27 @@ function sendPagesArtifact(res, prefix, pathname) {
 function handleRequest(req, res) {
   try {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/__harness/pwa-swap') {
+      if (req.method !== 'POST' || !selectSwapBuild(url)) {
+        send(res, 400, 'text/plain; charset=utf-8', 'Choose a known swap id and build');
+        return;
+      }
+      send(res, 204, 'text/plain; charset=utf-8', '');
+      return;
+    }
+    if (url.pathname.startsWith(SWAP_PREFIX)) {
+      const id = url.pathname.slice(SWAP_PREFIX.length).split('/')[0];
+      const selected = swapSelections.get(id);
+      if (!selected) {
+        send(res, 404, 'text/plain; charset=utf-8', 'Not found');
+        return;
+      }
+      sendPagesArtifact(res, swapArtifact(selected), `${SWAP_PREFIX}${id}/`, url.pathname);
+      return;
+    }
     const pagesPrefix = [...pagesArtifacts.keys()].find((prefix) => url.pathname.startsWith(prefix));
     if (pagesPrefix) {
-      sendPagesArtifact(res, pagesPrefix, url.pathname);
+      sendPagesArtifact(res, pagesArtifacts.get(pagesPrefix), pagesPrefix, url.pathname);
       return;
     }
     if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -98,7 +167,10 @@ function handleRequest(req, res) {
         ? 'standalone'
         : (url.searchParams.get('scenario') ?? 'default');
       const scenario = SCENARIOS.includes(requested) ? requested : 'default';
-      send(res, 200, 'text/html; charset=utf-8', renderHtml(requested === 'standalone' ? requested : scenario));
+      send(res, 200, 'text/html; charset=utf-8', renderHtml(
+        requested === 'standalone' ? requested : scenario,
+        { installedExtension: url.searchParams.has('installedExtension') },
+      ));
       return;
     }
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');
