@@ -2070,7 +2070,10 @@ test('Save and reload waits for a confirmed save and keeps the remembered folder
     return (await (await directory.getFileHandle('BOARD.md')).getFile()).text();
   });
   expect(saved).toContain('Saved before the update');
-  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+  // The updated tab resumes the remembered folder on load, so the saved edit is back on screen.
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved before the update');
+  await expect(page.locator('#unsavedIndicator')).toBeHidden();
 });
 
 test('a failed save keeps the board open and the update waiting', async ({ page }) => {
