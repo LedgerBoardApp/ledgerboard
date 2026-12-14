@@ -1,16 +1,17 @@
 <!-- ledgerboard-draw-note: v1 -->
-# Checkout sends the receipt directly
+# Deliver receipts through a queue
 
-Ticket: [AO-001](../board/BOARD.md)
+Ticket: [AO-002](../board/BOARD.md)
 
 ## Reason
 
-Record how checkout delivers a receipt today, before changing it.
+Checkout stops calling the mailer directly. It puts the receipt on a queue and a worker delivers
+it, so a slow or unavailable mail provider no longer delays or fails the order confirmation.
 
 ## Unchanged
 
-Payment authorization stays synchronous: checkout waits for the payment authorizer before it
-confirms an order.
+Payment authorization stays synchronous: checkout still waits for the payment authorizer before it
+confirms an order. Only receipt delivery becomes asynchronous.
 
 ## Flow
 
@@ -18,11 +19,15 @@ confirms an order.
 flowchart LR
     checkout["Checkout service"]
     payments["Payment authorizer"]
+    receipt_queue["Receipt queue"]
+    receipt_worker["Receipt worker"]
     mailer["Receipt mailer"]
     checkout -->|"authorize payment"| payments
-    checkout -->|"send receipt"| mailer
+    checkout -->|"enqueue receipt"| receipt_queue
+    receipt_queue -->|"deliver"| receipt_worker
+    receipt_worker -->|"send receipt"| mailer
 ```
 
 ## Notes
 
-Checkout calls the mailer inline, so a slow mail provider delays the order confirmation.
+The worker retries delivery, so the receipt can arrive a few seconds after the confirmation page.
