@@ -202,3 +202,59 @@ change the status. Every diagnostic carries a code, a message, and a line number
 The marker names the profile version. A reader that does not support a note's version reports it
 as unsupported and leaves it unchanged. A later version may add constructs; it does not change the
 meaning of a valid v1 note.
+
+## Shared read-only comparison
+
+`src/webview/draw-comparison.js` is the pure, dependency-free comparison shared by local review
+callers and Draw. In Node, require that file. In a browser, load `draw-note.js` first, then
+`draw-comparison.js`; the API is `globalThis.LedgerBoardDrawComparison`. It performs no I/O,
+does not render Mermaid, and never rewrites either input.
+
+```js
+const result = comparison.compareNotes({
+  baseSource,       // selected old note text, or null for unknown/confirmed new
+  proposedSource,   // proposed note text
+  expectedBase,     // reference identifying baseSource, or null
+  observedBase,     // reference identifying the actual review target, or null
+});
+const text = comparison.renderComparisonText(result);
+comparison.renderComparison(container, result); // optional shared text-only DOM view
+```
+
+The caller must compute SHA-256 over the **exact bytes** of both the loaded base and the observed
+target before decoding them as UTF-8. `expectedBase` must identify `baseSource`, not merely a hash
+copied from a claim without checking the file. The pure comparison trusts these supplied identities;
+it cannot verify a caller's hashing. No hashing or file discovery is hidden in the browser module.
+Use `unknown` with a reason when reading or verification fails, never `new`. Omitted references
+are unverified. A `new` reference requires null base content; an empty string is not a valid old
+note. Each source is bounded to 262,144 UTF-16 code units (the reader's character limit); larger
+input produces `note-too-large` rather than a partial comparison.
+
+The version-1 JSON-serializable result has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `current`, `stale`, `unverified`, `unsupported`, or `invalid`. Invalid input takes precedence over unsupported syntax, then base verification. |
+| `base` | Independent verification `status`, and copied `expected`/`observed` identities. Different paths, kinds, hashes or supplied revisions are stale. A required revision missing from the observation is unverified. Matching references are current only as an exact-base comparison, not approval or permission to apply. |
+| `changeStatus` | `changed`, `unchanged`, or `unavailable`. Base verification and the presence of edits are separate facts. |
+| `changes` | Null when either note cannot be compared or the selected base is unavailable. Otherwise `nodes`, `edges`, and `statements`. Stale or unverified targets may still show edits against an available, identified selected base, prominently flagged as such. |
+| `diagnostics` | Reader diagnostics plus actionable base diagnostics; each has `code`, `severity`, `message`, `line` and `side`. |
+| `context` | Null without a comparison; otherwise `statedUnchanged` author prose and `unchangedEdges` computed from the actual graphs. The prose is context, never evidence that an edge stayed unchanged. |
+
+Node and edge groups contain `added`, `removed`, `relabeled`, and `unchanged` arrays. Nodes use
+`{id, label}` and edges use `{from, to, label}`; absent edge labels are null. Relabels retain that
+identity and add `before` and `after` label values. Arrays sort by node ID or ordered `from`/`to`
+pair using code-unit order, independent of source order or locale. Reversing an edge is removal
+plus addition; changing its label is not. Formatting and flow direction are display-only and
+produce no architecture edit. `statements` contains `{field, before, after}` for changed title,
+ticket, reason and unchanged prose, in that order. Ticket values use the reader's parsed shape;
+surrounding section whitespace is ignored by the reader. Other optional prose remains outside
+the semantic comparison: consult the original note or text diff for it.
+
+`renderComparisonText(result)` is plain text, **not Markdown or HTML**. It names each changed and
+unchanged connection, quotes author-controlled data, prints both exact identities and diagnostics,
+and explicitly limits the comparison's claims. `renderComparison(container, result)` uses that
+same output in a wrapping, keyboard-focusable, labelled `pre` via `textContent`. It replaces only
+the supplied container's children, provides no editing controls, and never creates active links,
+HTML, executable Mermaid directives or resource requests. Callers must not inject the plain-text
+output as HTML or interpret it as Markdown.

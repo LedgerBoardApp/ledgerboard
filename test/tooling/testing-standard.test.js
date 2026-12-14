@@ -77,6 +77,10 @@ test('the coverage ratchet is configured and enforced', () => {
     'Coverage must include the Draw decision-note receipt contract.',
   );
   assert.ok(
+    policy.include.includes('src/webview/draw-comparison.js'),
+    'Coverage must include the Draw decision-note comparison contract.',
+  );
+  assert.ok(
     policy.include.includes('src/webview/storage-contract.js'),
     'Coverage must include the host-neutral storage adapter runtime.',
   );
