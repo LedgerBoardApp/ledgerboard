@@ -422,6 +422,37 @@
         min-height: 0;
       }
 
+      .external-change-notice {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        margin: 12px 22px 0;
+        padding: 10px 14px;
+        color: var(--ink);
+        background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+        border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+        border-left-width: 4px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+
+      .external-change-notice[data-kind="invalid"] {
+        background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+        border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+      }
+
+      .external-change-notice p {
+        flex: 1 1 320px;
+        margin: 0;
+      }
+
+      .external-change-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
       .board-view,
       .settings-view {
         min-height: calc(100vh - 112px);
@@ -3281,6 +3312,15 @@
       </header>
 
       <main>
+        <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
+          <p id="externalChangeMessage"></p>
+          <div class="external-change-actions">
+            <button class="primary-button" id="externalCompareButton" type="button">Compare and save</button>
+            <button class="secondary-button" id="externalLoadButton" type="button">Load external version</button>
+            <button class="secondary-button" id="externalRepairButton" type="button" hidden>Review repair</button>
+            <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
+          </div>
+        </div>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
           <div class="command-strip">
             <div class="search-control">
@@ -4948,8 +4988,141 @@
           };
         }
 
+        const EXTERNAL_CHANGE_TIMING = Object.freeze({
+          quietMs: 250,
+          stabilityMs: 150,
+          maxWaitMs: 2000,
+          maxAttempts: 6,
+        });
+
+        /**
+         * Turns raw file-change notifications into one report per stable external
+         * edit. Each notification restarts a short quiet period, bounded by
+         * `maxWaitMs`, so a burst of writes settles once. The bundle is then read
+         * twice, `stabilityMs` apart, and is only reported when both reads agree,
+         * so a file that is still being written is never parsed. Content equal to
+         * the last acknowledged bundle, such as LedgerBoard's own save, is dropped,
+         * and `hold()` defers settling while the host is writing the bundle itself.
+         */
+        function createExternalChangeMonitor({
+          read,
+          onChange,
+          onError,
+          quietMs = EXTERNAL_CHANGE_TIMING.quietMs,
+          stabilityMs = EXTERNAL_CHANGE_TIMING.stabilityMs,
+          maxWaitMs = EXTERNAL_CHANGE_TIMING.maxWaitMs,
+          maxAttempts = EXTERNAL_CHANGE_TIMING.maxAttempts,
+          setTimer = (callback, delay) => setTimeout(callback, delay),
+          clearTimer = (handle) => clearTimeout(handle),
+        }) {
+          const pending = new Set();
+          let known = null;
+          let quietTimer = null;
+          let deadlineTimer = null;
+          let holds = 0;
+          let settling = false;
+          let disposed = false;
+
+          function clearTimers() {
+            if (quietTimer !== null) clearTimer(quietTimer);
+            if (deadlineTimer !== null) clearTimer(deadlineTimer);
+            quietTimer = null;
+            deadlineTimer = null;
+          }
+
+          function schedule() {
+            if (disposed) return;
+            if (quietTimer !== null) clearTimer(quietTimer);
+            quietTimer = setTimer(trigger, quietMs);
+            if (deadlineTimer === null) deadlineTimer = setTimer(trigger, maxWaitMs);
+          }
+
+          function trigger() {
+            clearTimers();
+            if (holds > 0 || settling) return;
+            void settle();
+          }
+
+          function wait() {
+            return new Promise((resolve) => {
+              setTimer(resolve, stabilityMs);
+            });
+          }
+
+          async function attemptRead() {
+            try {
+              return { bundle: snapshot(await read()) };
+            } catch (error) {
+              return { error };
+            }
+          }
+
+          async function readStableBundle() {
+            for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+              const first = await attemptRead();
+              await wait();
+              if (disposed || holds > 0) return null;
+              const second = await attemptRead();
+              if (first.bundle && second.bundle && bundleSourcesMatch(first.bundle, second.bundle)) {
+                return second;
+              }
+              if (attempt === maxAttempts) return second.error ? second : { unstable: true };
+            }
+          }
+
+          async function settle() {
+            settling = true;
+            const fileNames = [...pending];
+            pending.clear();
+            const outcome = await readStableBundle();
+            settling = false;
+            if (disposed) return;
+            if (!outcome || outcome.unstable) {
+              fileNames.forEach((fileName) => pending.add(fileName));
+            } else if (outcome.error) {
+              known = null;
+              onError({ error: outcome.error, fileNames });
+            } else if (!known || !bundleSourcesMatch(known, outcome.bundle)) {
+              const changed = known
+                ? BUNDLE_FILES.filter((fileName) =>
+                  bundleSource(known, fileName) !== bundleSource(outcome.bundle, fileName))
+                : fileNames;
+              known = outcome.bundle;
+              onChange({ bundle: outcome.bundle, fileNames: changed });
+            }
+            if (pending.size > 0 && holds === 0) schedule();
+          }
+
+          return Object.freeze({
+            notify(fileName) {
+              if (disposed) return;
+              pending.add(fileName);
+              if (!settling) schedule();
+            },
+            acknowledge(bundle) {
+              known = snapshot(bundle);
+            },
+            hold() {
+              holds += 1;
+              let released = false;
+              return () => {
+                if (released) return;
+                released = true;
+                holds -= 1;
+                if (holds === 0 && pending.size > 0 && !settling) schedule();
+              };
+            },
+            dispose() {
+              disposed = true;
+              clearTimers();
+              pending.clear();
+            },
+          });
+        }
+
         return Object.freeze({
           BUNDLE_FILES,
+          EXTERNAL_CHANGE_TIMING,
           AmbiguousSaveError,
           BundleStorageError,
           DisconnectedStorageError,
@@ -4964,6 +5137,7 @@
           bundleSource,
           createCapabilities,
           createDescriptor,
+          createExternalChangeMonitor,
           persistBundleChanges,
           commitReviewedBundle,
           serializeError,
@@ -9655,6 +9829,8 @@
         let nextOperation = 0;
         let activeSaveOperation = null;
         let connectionAttempt = 0;
+        let folderWatch = null;
+        const FOLDER_POLL_INTERVAL_MS = 1000;
 
         function storageDescriptor(imported = Boolean(importedBundle)) {
           if (providerAdapter) return providerAdapter.descriptor;
@@ -9662,7 +9838,7 @@
             imported ? "browser-import" : "browser-folder",
             {
               directoryPersistence: !imported && directoryPersistenceAvailable,
-              externalChangeDetection: false,
+              externalChangeDetection: !imported,
               revisions: false,
               offlineQueueing: false,
               deletion: false,
@@ -9915,6 +10091,112 @@
           };
         }
 
+        function errorLine(error) {
+          return error && typeof error === "object" && typeof error.line === "number" ? error.line : null;
+        }
+
+        function dispatchExternalFailure(error, fileNames) {
+          const fileName = fileNames[0] ?? error?.fileName;
+          dispatch({
+            type: "externalChange",
+            status: "invalid",
+            fileName,
+            fileNames: fileNames.length > 0 ? fileNames : [fileName].filter(Boolean),
+            message: errorMessage(error),
+            line: errorLine(error),
+            canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          });
+        }
+
+        function stopFolderWatch() {
+          if (!folderWatch) return;
+          window.clearInterval(folderWatch.timer);
+          folderWatch.monitor.dispose();
+          folderWatch = null;
+        }
+
+        async function fileSignature(directory, fileName) {
+          try {
+            const file = await (await directory.getFileHandle(fileName)).getFile();
+            if (typeof file.lastModified === "number" && typeof file.size === "number") {
+              return `${file.lastModified}:${file.size}`;
+            }
+            return `text:${await file.text()}`;
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "NotFoundError") return "missing";
+            return null;
+          }
+        }
+
+        // Browsers expose no file watcher for a granted folder, so the open folder
+        // is polled for cheap metadata changes while the tab is visible. Content is
+        // only read once a signature changes, and the shared monitor decides whether
+        // the settled content is an external edit.
+        async function pollFolder(watch) {
+          if (watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
+          watch.polling = true;
+          try {
+            for (const fileName of Object.values(FILES)) {
+              const signature = await fileSignature(watch.directory, fileName);
+              if (folderWatch !== watch || signature === null) continue;
+              const previous = watch.signatures.get(fileName);
+              watch.signatures.set(fileName, signature);
+              if (previous !== undefined && previous !== signature) watch.monitor.notify(fileName);
+            }
+          } finally {
+            watch.polling = false;
+          }
+        }
+
+        function startFolderWatch(directory, bundle) {
+          if (folderWatch?.directory === directory) {
+            folderWatch.monitor.acknowledge(bundle);
+            return;
+          }
+          stopFolderWatch();
+          const watch = { directory, signatures: new Map(), polling: false, timer: null, monitor: null };
+          watch.monitor = storage.createExternalChangeMonitor({
+            read: async () => (await readBundle(directory)).bundle,
+            onChange: ({ bundle: next, fileNames }) => {
+              if (folderWatch !== watch) return;
+              try {
+                window.LedgerBoardModel.validateBundleSources(next.boardSource, next.configSource, next.historySource);
+              } catch (error) {
+                dispatchExternalFailure(error, fileNames);
+                return;
+              }
+              dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+            },
+            onError: ({ error, fileNames }) => {
+              if (folderWatch === watch) dispatchExternalFailure(error, fileNames);
+            },
+          });
+          watch.monitor.acknowledge(bundle);
+          watch.timer = window.setInterval(() => void pollFolder(watch), FOLDER_POLL_INTERVAL_MS);
+          folderWatch = watch;
+          // Prime the signatures, then confirm nothing changed between the load and
+          // the first poll; identical content is dropped by the monitor.
+          void pollFolder(watch).then(() => {
+            if (folderWatch === watch) watch.monitor.notify(FILES.board);
+          });
+        }
+
+        function pollOpenFolder() {
+          if (folderWatch) void pollFolder(folderWatch);
+        }
+
+        window.addEventListener("focus", pollOpenFolder);
+        document.addEventListener("visibilitychange", pollOpenFolder);
+
+        async function withFolderWatchHeld(operation) {
+          const release = folderWatch?.monitor.hold();
+          try {
+            return await operation();
+          } finally {
+            release?.();
+          }
+        }
+
         async function sameDirectory(left, right) {
           if (left === right) return true;
           if (!left || !right || typeof left.isSameEntry !== "function") return false;
@@ -9982,6 +10264,11 @@
           if (!recovery) {
             stagedSave = null;
             stagedRecovery = null;
+          }
+          if (loaded.bundle.storageMode === "direct" && directory) {
+            startFolderWatch(directory, loaded.bundle);
+          } else {
+            stopFolderWatch();
           }
           dispatch({
             type: "load",
@@ -10115,6 +10402,7 @@
         }
 
         async function closeImportedBoard() {
+          stopFolderWatch();
           importedBundle = null;
           directoryHandle = null;
           dispatch({ type: "disconnected" });
@@ -10145,6 +10433,7 @@
             });
             return;
           }
+          stopFolderWatch();
           await forgetDirectory();
           dispatch({ type: "disconnected" });
           await reportDirectoryState({
@@ -10398,6 +10687,7 @@
           }
           if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
           let lastHandles = null;
+          const release = folderWatch?.monitor.hold();
           try {
             await storage.commitReviewedBundle({
               adapterId: stage.adapterId,
@@ -10435,12 +10725,15 @@
                 await writeText(fileHandles[fileName], source);
               },
             });
+            folderWatch?.monitor.acknowledge(stage.next);
           } catch (error) {
             if (error instanceof storage.BundleStorageError && error.recovery) {
               stagedRecovery = error.recovery;
               pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
             }
             throw error;
+          } finally {
+            release?.();
           }
           throwIfSaveAborted(options.signal);
           stagedSave = null;
@@ -10459,15 +10752,17 @@
           if (providerAdapter) {
             throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
           }
-          const current = await readBundle();
-          const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-          if (normalized.changed && importedBundle) {
-            importedBundle.boardSource = normalized.source;
-            importedBundle.needsExport = true;
-          } else if (normalized.changed) {
-            await writeText(current.handles.boardHandle, normalized.source);
-          }
-          await load();
+          await withFolderWatchHeld(async () => {
+            const current = await readBundle();
+            const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
+            if (normalized.changed && importedBundle) {
+              importedBundle.boardSource = normalized.source;
+              importedBundle.needsExport = true;
+            } else if (normalized.changed) {
+              await writeText(current.handles.boardHandle, normalized.source);
+            }
+            await load();
+          });
           await rememberLoadedDirectory();
         }
 
@@ -10506,6 +10801,14 @@
               await exportBundle(message.pendingBundle);
               return;
             case "reload":
+              if (message.external) {
+                try {
+                  await load();
+                } catch (error) {
+                  dispatchExternalFailure(error, message.fileNames || []);
+                }
+                return;
+              }
               if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
               await load();
               return;
@@ -10904,6 +11207,8 @@
           columnRemovalFocusTarget: null,
           pendingLabelRemovalId: null,
           labelRemovalFocusTarget: null,
+          externalChange: null,
+          externalReloadPending: null,
         };
 
         const elements = collectElements();
@@ -10956,6 +11261,8 @@
             "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
             "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
             "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+            "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
+            "externalRepairButton", "externalDismissButton",
             "toastRegion",
           ];
           return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -11051,6 +11358,17 @@
           elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
           elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
           elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
+          elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
+          elements.externalLoadButton.addEventListener("click", reloadRepository);
+          elements.externalRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
+          elements.externalDismissButton.addEventListener("click", dismissExternalChange);
+          [
+            elements.cardDialog,
+            elements.deleteConfirmationDialog,
+            elements.columnRemovalDialog,
+            elements.labelRemovalDialog,
+            elements.saveReviewDialog,
+          ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
           elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
           elements.searchInput.addEventListener("input", renderBoard);
           elements.areaFilter.addEventListener("change", renderBoard);
@@ -11450,6 +11768,10 @@
         }
 
         function loadRepository(payload) {
+          const externalRefresh = state.externalReloadPending;
+          state.externalReloadPending = null;
+          state.externalChange = null;
+          renderExternalNotice();
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: true });
           const {
@@ -11662,19 +11984,29 @@
           const compatibilityMessage = compatibilityWarnings.length > 0
             ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
             : "";
-          setStatus(
-            `${compatibilityMessage || (storageMode === "imported"
-              ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-              : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
-              + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
-            compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
-          );
-          showToast(
-            state.storageRecovery
-              ? "An unfinished storage operation was restored for review."
-              : compatibilityMessage || "Markdown files loaded.",
-            state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
-          );
+          if (externalRefresh) {
+            setStatus(
+              `${externalFileList(externalRefresh.fileNames)} changed outside LedgerBoard. The board was refreshed.`
+                + (compatibilityMessage ? ` ${compatibilityMessage}` : ""),
+              compatibilityWarnings.length > 0 ? "warning" : "online",
+            );
+            showToast("Board refreshed from external changes.", "info");
+            restoreViewState(externalRefresh.view);
+          } else {
+            setStatus(
+              `${compatibilityMessage || (storageMode === "imported"
+                ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+                : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+                + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
+              compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
+            );
+            showToast(
+              state.storageRecovery
+                ? "An unfinished storage operation was restored for review."
+                : compatibilityMessage || "Markdown files loaded.",
+              state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
+            );
+          }
           if (state.saveReview && state.recoveryFailure) {
             showSaveReview(state.saveReview, state.recoveryFailure);
           }
@@ -11703,7 +12035,7 @@
           } else if (message.type === "loadError") {
             showLoadError(message.message, message.canNormalize);
           } else if (message.type === "externalChange") {
-            handleExternalChange(message.fileName);
+            handleExternalChange(message);
           } else if (message.type === "openNewCard" && state.board) {
             openCardDialog(null, firstColumnId());
           } else if (message.type === "directoryState") {
@@ -11990,6 +12322,9 @@
         }
 
         function showLoadError(message, canNormalize = false) {
+          state.externalReloadPending = null;
+          state.externalChange = null;
+          renderExternalNotice();
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: false });
           state.board = null;
@@ -12030,13 +12365,211 @@
           showToast(message || "The Markdown bundle is invalid.", "error");
         }
 
-        function handleExternalChange(fileName) {
-          if (state.dirtyBoard || state.dirtyConfig || state.saveInFlight) {
-            updateSaveState("error", "External change", `${fileName} changed. Reload before saving.`);
-            setStatus(`${fileName} changed outside LedgerBoard. Reload to reconcile.`, "warning");
+        /**
+         * Applies a stable external edit reported by the host. A clean board
+         * refreshes in place and keeps filters, scroll position, and focus. Unsaved
+         * local work is never replaced: the user gets a compare-or-load decision
+         * instead. An open dialog or inline edit defers the refresh until it closes,
+         * and malformed external content keeps the last valid board on screen.
+         */
+        function handleExternalChange(message) {
+          const fileNames = mergeFileNames([], message.fileNames?.length ? message.fileNames : [message.fileName]);
+          if (!state.board) {
+            if (elements.welcomePanel.dataset.state !== "error") return;
+            if (message.status === "invalid") {
+              state.externalReloadPending = null;
+              showLoadError(externalFailureMessage(fileNames, message), message.canNormalize);
+            } else {
+              requestExternalRefresh(fileNames);
+            }
             return;
           }
-          vscode.postMessage({ type: "reload" });
+          if (message.status === "invalid") {
+            state.externalReloadPending = null;
+            showExternalInvalid(fileNames, message);
+            return;
+          }
+          if (hasUnsavedLocalWork()) {
+            showExternalConflict(fileNames);
+            return;
+          }
+          if (hasEditInProgress()) {
+            state.externalChange = {
+              kind: "deferred",
+              fileNames: mergeFileNames(
+                state.externalChange?.kind === "deferred" ? state.externalChange.fileNames : [],
+                fileNames,
+              ),
+            };
+            renderExternalNotice();
+            setStatus(
+              `${externalFileList(state.externalChange.fileNames)} changed outside LedgerBoard. `
+                + "The board refreshes when you finish the current edit.",
+              "warning",
+            );
+            return;
+          }
+          requestExternalRefresh(fileNames);
+        }
+
+        function mergeFileNames(current, next) {
+          return [...new Set([...current, ...next].filter(Boolean))];
+        }
+
+        function externalFileList(fileNames) {
+          const names = (fileNames || []).filter(Boolean);
+          if (names.length === 0) return "A board file";
+          if (names.length === 1) return names[0];
+          return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+        }
+
+        function externalFailureMessage(fileNames, failure) {
+          const location = failure.line ? ` (line ${failure.line})` : "";
+          return `${externalFileList(fileNames)} changed outside LedgerBoard but cannot be loaded${location}: `
+            + `${failure.message || "The Markdown bundle is invalid."}`;
+        }
+
+        function hasUnsavedLocalWork() {
+          return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
+            || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+        }
+
+        function hasEditInProgress() {
+          return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+            || !elements.cardActionMenu.hidden
+            || [
+              elements.cardDialog,
+              elements.deleteConfirmationDialog,
+              elements.columnRemovalDialog,
+              elements.labelRemovalDialog,
+              elements.saveReviewDialog,
+            ].some((dialog) => dialog.open);
+        }
+
+        function saveLifecycleOwnsState() {
+          return state.saveInFlight || Boolean(state.pendingSave) || Boolean(state.storageRecovery)
+            || state.saveOutcomeUnknown || elements.saveReviewDialog.open;
+        }
+
+        function showExternalConflict(fileNames) {
+          state.externalChange = {
+            kind: "conflict",
+            fileNames: mergeFileNames(
+              ["conflict", "deferred"].includes(state.externalChange?.kind) ? state.externalChange.fileNames : [],
+              fileNames,
+            ),
+          };
+          renderExternalNotice();
+          const list = externalFileList(state.externalChange.fileNames);
+          if (!saveLifecycleOwnsState()) {
+            updateSaveState("error", "External change", `${list} changed. Compare before saving.`);
+          }
+          setStatus(
+            `${list} changed outside LedgerBoard. Your unsaved changes are kept. `
+              + "Compare before saving, or load the external version.",
+            "warning",
+          );
+        }
+
+        function showExternalInvalid(fileNames, failure) {
+          state.externalChange = {
+            kind: "invalid",
+            fileNames,
+            message: externalFailureMessage(fileNames, failure),
+          };
+          renderExternalNotice();
+          if (!saveLifecycleOwnsState()) {
+            updateSaveState(
+              "error",
+              "External file invalid",
+              `${externalFileList(fileNames)} cannot be loaded. Showing the last valid board.`,
+            );
+          }
+          setStatus(
+            `${state.externalChange.message} The board still shows the last valid version. No file was changed.`,
+            "warning",
+          );
+        }
+
+        function renderExternalNotice() {
+          const notice = state.externalChange;
+          elements.externalChangeNotice.hidden = !notice;
+          if (!notice) {
+            delete elements.externalChangeNotice.dataset.kind;
+            return;
+          }
+          const list = externalFileList(notice.fileNames);
+          elements.externalChangeNotice.dataset.kind = notice.kind;
+          elements.externalChangeMessage.textContent = notice.kind === "conflict"
+            ? `${list} changed outside LedgerBoard while you have unsaved changes. Nothing was overwritten. `
+              + "Compare both versions before saving, or load the external version and discard your changes."
+            : notice.kind === "invalid"
+              ? `${notice.message} The board still shows the last valid version and no file was changed. `
+                + "Fix the file and the board refreshes automatically."
+              : `${list} changed outside LedgerBoard. The board refreshes when you finish the current edit.`;
+          elements.externalCompareButton.hidden = notice.kind !== "conflict";
+          elements.externalLoadButton.hidden = notice.kind !== "conflict";
+          elements.externalRepairButton.hidden = notice.kind !== "invalid" || standalone;
+          elements.externalDismissButton.hidden = notice.kind === "deferred";
+          elements.externalDismissButton.textContent = notice.kind === "conflict" ? "Keep editing" : "Dismiss";
+        }
+
+        function dismissExternalChange() {
+          state.externalChange = null;
+          renderExternalNotice();
+          (state.board ? elements.searchInput : elements.reloadButton).focus();
+        }
+
+        function resumeExternalRefresh() {
+          const pending = state.externalChange;
+          if (pending?.kind !== "deferred" || hasEditInProgress()) return;
+          if (hasUnsavedLocalWork()) {
+            showExternalConflict(pending.fileNames);
+            return;
+          }
+          state.externalChange = null;
+          renderExternalNotice();
+          requestExternalRefresh(pending.fileNames);
+        }
+
+        function requestExternalRefresh(fileNames) {
+          if (state.externalReloadPending) {
+            state.externalReloadPending.fileNames = mergeFileNames(state.externalReloadPending.fileNames, fileNames);
+            return;
+          }
+          state.externalReloadPending = { fileNames, view: captureViewState() };
+          vscode.postMessage({ type: "reload", external: true, fileNames });
+        }
+
+        function captureViewState() {
+          const active = document.activeElement;
+          return {
+            scrollX: window.scrollX,
+            scrollY: window.scrollY,
+            canvasLeft: elements.boardCanvas.scrollLeft,
+            canvasTop: elements.boardCanvas.scrollTop,
+            boardLeft: elements.kanbanBoard.scrollLeft,
+            lists: Object.fromEntries([...elements.kanbanBoard.querySelectorAll(".card-list")]
+              .map((list) => [list.dataset.column, list.scrollTop])),
+            focusCardId: active?.closest?.(".kanban-card")?.dataset.cardId || null,
+            focusId: active && active !== document.body && active.id ? active.id : null,
+          };
+        }
+
+        function restoreViewState(view) {
+          if (!view) return;
+          elements.boardCanvas.scrollLeft = view.canvasLeft;
+          elements.boardCanvas.scrollTop = view.canvasTop;
+          elements.kanbanBoard.scrollLeft = view.boardLeft;
+          elements.kanbanBoard.querySelectorAll(".card-list").forEach((list) => {
+            if (Object.hasOwn(view.lists, list.dataset.column)) list.scrollTop = view.lists[list.dataset.column];
+          });
+          window.scrollTo(view.scrollX, view.scrollY);
+          const target = view.focusCardId
+            ? [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+              .find((card) => card.dataset.cardId === view.focusCardId)
+            : view.focusId ? document.getElementById(view.focusId) : null;
+          if (target && document.activeElement !== target) target.focus({ preventScroll: true });
         }
 
         function renderAll() {
@@ -12315,6 +12848,7 @@
           if (restoreFocus) {
             focusColumnHeaderButton(columnId);
           }
+          resumeExternalRefresh();
           return true;
         }
 
@@ -12334,6 +12868,7 @@
           if (restoreFocus) {
             focusColumnHeaderButton(columnId);
           }
+          resumeExternalRefresh();
         }
 
         function focusColumnHeaderButton(columnId) {
@@ -12456,6 +12991,7 @@
             button.classList.remove("is-dragging");
             clearDropFeedback();
             window.setTimeout(() => { state.suppressCardClick = false; }, 0);
+            resumeExternalRefresh();
           });
 
           return button;
@@ -12479,10 +13015,14 @@
           }
           state.actionMenuCardId = null;
           state.actionMenuTrigger = null;
+          const wasOpen = !elements.cardActionMenu.hidden;
           elements.cardActionMenu.hidden = true;
           if (restoreFocus && trigger?.isConnected) {
             trigger.focus();
           }
+          // A menu action may open a dialog next, so check for a deferred refresh
+          // only after that action has run.
+          if (wasOpen) window.setTimeout(resumeExternalRefresh, 0);
         }
 
         function populateCardActionMenuContext(card) {
@@ -14790,6 +15330,10 @@
           }
           state.pendingSave = null;
           state.saveInFlight = false;
+          if (state.externalChange?.kind === "conflict") {
+            state.externalChange = null;
+            renderExternalNotice();
+          }
           updateDirtyState();
           renderAnalytics();
           const savedAt = new Date();

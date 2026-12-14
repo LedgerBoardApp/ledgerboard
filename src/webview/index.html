@@ -69,6 +69,15 @@
       </header>
 
       <main>
+        <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
+          <p id="externalChangeMessage"></p>
+          <div class="external-change-actions">
+            <button class="primary-button" id="externalCompareButton" type="button">Compare and save</button>
+            <button class="secondary-button" id="externalLoadButton" type="button">Load external version</button>
+            <button class="secondary-button" id="externalRepairButton" type="button" hidden>Review repair</button>
+            <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
+          </div>
+        </div>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
           <div class="command-strip">
             <div class="search-control">

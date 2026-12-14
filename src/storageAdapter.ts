@@ -199,6 +199,28 @@ interface StorageContractRuntime {
     adapterId: string,
     capabilities: StorageAdapterCapabilities,
   ): StorageAdapterDescriptor;
+  createExternalChangeMonitor(options: {
+    read(): Promise<BoardBundle>;
+    onChange(change: { bundle: BoardBundle; fileNames: StorageBundleFile[] }): void;
+    onError(failure: { error: unknown; fileNames: StorageBundleFile[] }): void;
+    quietMs?: number;
+    stabilityMs?: number;
+    maxWaitMs?: number;
+    maxAttempts?: number;
+  }): ExternalChangeMonitor;
+}
+
+/**
+ * Coalesces watcher notifications into one report per stable external edit.
+ * `acknowledge` records the bundle the board currently shows so identical
+ * content, including LedgerBoard's own saves, is never reported. `hold`
+ * defers reports while the host writes and returns an idempotent release.
+ */
+export interface ExternalChangeMonitor {
+  notify(fileName: StorageBundleFile): void;
+  acknowledge(bundle: BoardBundle): void;
+  hold(): () => void;
+  dispose(): void;
 }
 
 export const storageContract = require('../src/webview/storage-contract.js') as StorageContractRuntime;

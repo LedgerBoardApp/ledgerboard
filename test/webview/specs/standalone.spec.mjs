@@ -541,7 +541,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await expect(page.locator('#connectButton')).toHaveText('offline-board');
   await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
   await expect(page.locator('#statusMessage')).toContainText(
-    'live external-change detection is unavailable',
+    'Live external-change detection is available.',
   );
   await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
   await expect(page.locator('#browserNote')).toContainText('Folder persistence is unavailable');
@@ -556,6 +556,87 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(saved['BOARD.md']).toContain('Saved in the air-gapped board');
   expect(saved['KANBAN-HISTORY.md']).toContain('"event":"updated"');
+});
+
+async function openStandaloneFolder(page) {
+  await installStandaloneFolder(page, createBundle(model));
+  await page.addInitScript(() => {
+    window.__externalChangeMessages = [];
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'externalChange') window.__externalChangeMessages.push(event.data);
+    });
+  });
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+}
+
+function writeStandaloneFile(page, fileName, from, to) {
+  return page.evaluate(({ fileName, from, to }) => {
+    const current = window.__standaloneSources[fileName];
+    if (!current.includes(from)) throw new Error(`The fixture ${fileName} does not contain ${from}.`);
+    window.__standaloneSources[fileName] = current.replace(from, to);
+  }, { fileName, from, to });
+}
+
+test('refreshes a browser-folder board after another program edits the Markdown', async ({ page }) => {
+  await openStandaloneFolder(page);
+
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Reporting signal from a script');
+
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Reporting signal from a script');
+  await expect(page.locator('#statusMessage')).toContainText('BOARD.md changed outside LedgerBoard. The board was refreshed.');
+  await expect(page.locator('#externalChangeNotice')).toBeHidden();
+});
+
+test('does not report its own browser-folder save as an external change', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Saved from this tab');
+  await page.locator('#submitCardButton').click();
+  await page.locator('#saveButton').click();
+  await confirmReviewed(page);
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+
+  // A later genuine edit anchors the assertion: once it is reported, any
+  // report of the earlier own save would already have been delivered.
+  await writeStandaloneFile(page, 'KANBAN-CONFIG.md', 'Northstar launch', 'Northstar programme');
+  await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toHaveText('Northstar programme');
+
+  const reports = await page.evaluate(() => window.__externalChangeMessages);
+  expect(reports.map((message) => message.fileNames)).toEqual([['KANBAN-CONFIG.md']]);
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved from this tab');
+});
+
+test('keeps unsaved browser-folder edits when the folder changes underneath them', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Unsaved local title');
+  await page.locator('#submitCardButton').click();
+
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Reporting signal from a script');
+
+  await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Unsaved local title');
+  const disk = await page.evaluate(() => window.__standaloneSources['BOARD.md']);
+  expect(disk).toContain('Reporting signal from a script');
+  expect(disk).not.toContain('Unsaved local title');
+});
+
+test('keeps the last valid browser-folder board when a file becomes malformed or missing', async ({ page }) => {
+  await openStandaloneFolder(page);
+
+  await writeStandaloneFile(page, 'BOARD.md', '## Next', 'Next heading lost');
+
+  const notice = page.locator('#externalChangeNotice');
+  await expect(notice).toHaveAttribute('data-kind', 'invalid');
+  await expect(notice).toContainText('BOARD.md changed outside LedgerBoard but cannot be loaded');
+  await expect(page.locator('#externalRepairButton')).toBeHidden();
+  await expect(page.locator('.kanban-card')).toHaveCount(6);
+
+  await page.evaluate(() => window.__standaloneMissing.add('KANBAN-CONFIG.md'));
+  await expect(notice).toContainText('KANBAN-CONFIG.md');
+  await expect(page.locator('.kanban-card')).toHaveCount(6);
 });
 
 test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', async ({ page }) => {
