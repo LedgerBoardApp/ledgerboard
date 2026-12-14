@@ -29,9 +29,11 @@ test('media contains one self-contained offline HTML application', () => {
   assert.match(html, /id="connectGoogleDriveButton"/);
   assert.match(html, /LedgerBoardOneDrive/);
   assert.match(html, /LedgerBoardGoogleDrive/);
-  for (const name of ['LedgerBoardDrawNote', 'LedgerBoardDrawComparison', 'LedgerBoardDrawEditorModel', 'LedgerBoardDrawEditor']) {
+  for (const name of ['LedgerBoardDrawNote', 'LedgerBoardDrawComparison', 'LedgerBoardDrawEditorModel', 'LedgerBoardDrawEditor', 'LedgerBoardDrawLink', 'LedgerBoardDrawHost', 'LedgerBoardDrawSample']) {
     assert.ok(html.includes(name), `The offline webview must embed ${name}.`);
   }
+  assert.match(html, /data-ledgerboard-module="draw-sample"/);
+  assert.match(html, /id="drawView"/);
   assert.match(html, /\.draw-editor :focus-visible/);
   assert.match(
     html,

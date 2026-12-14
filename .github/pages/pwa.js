@@ -131,8 +131,22 @@
     return window.LedgerBoardSession ?? null;
   }
 
+  const DRAW_NOTE_MESSAGE = 'Save or download your decision note first. '
+    + 'The update reloads this page, and unsaved note edits would be lost.';
+
+  function hasUnsavedDrawWork() {
+    return window.LedgerBoardDrawHost?.current?.hasUnsavedWork?.() === true;
+  }
+
+  // Unsaved Draw note edits block the update outright: saving the board
+  // cannot save the note, and a reload would discard it.
+  function pendingWork() {
+    if (hasUnsavedDrawWork()) return { status: 'note', message: DRAW_NOTE_MESSAGE };
+    return session()?.updateSafety() ?? { status: 'clean' };
+  }
+
   function safetyStatus() {
-    return session()?.updateSafety().status ?? 'clean';
+    return pendingWork().status;
   }
 
   function sameBuild(left, right) {
@@ -243,8 +257,8 @@
     update.failed = false;
     update.cancelled = false;
     try {
-      const pending = session()?.updateSafety() ?? { status: 'clean' };
-      if (pending.status === 'editing' || pending.status === 'blocked') {
+      const pending = pendingWork();
+      if (pending.status === 'note' || pending.status === 'editing' || pending.status === 'blocked') {
         setStatus(pending.message, 'error');
         return;
       }
@@ -305,7 +319,11 @@
       }
       update.source = 'active';
     }
-    const pending = session()?.updateSafety() ?? { status: 'clean' };
+    const pending = pendingWork();
+    if (pending.status === 'note') {
+      setStatus(`${DRAW_NOTE_MESSAGE} This tab did not reload.`, 'error');
+      return;
+    }
     if (pending.status !== 'clean') {
       setStatus(
         'Your board changed while the update was activating, so this tab did not reload. '
@@ -455,7 +473,8 @@
     waitingWorker: () => (update.source === 'waiting' ? update.worker : null),
   });
 
-  navigator.serviceWorker.register('./sw.js').then((registration) => {
+  const manifestLink = document.querySelector('link[rel="manifest"]');
+  navigator.serviceWorker.register(new URL('sw.js', manifestLink?.href || window.location.href)).then((registration) => {
     reportReloadedBuild(registration);
     if (registration.waiting && !update.failed) offerUpdate(registration.waiting, 'waiting');
     registration.addEventListener('updatefound', () => {

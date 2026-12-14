@@ -1890,6 +1890,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
     }),
   ).toEqual([
     '/pwa/',
+    '/pwa/draw/',
+    '/pwa/draw/index.html',
     '/pwa/icon-192.png',
     '/pwa/icon-512.png',
     '/pwa/index.html',

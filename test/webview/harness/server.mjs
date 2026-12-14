@@ -120,7 +120,12 @@ function send(res, status, contentType, body) {
 
 function sendPagesArtifact(res, artifacts, prefix, pathname) {
   const relative = pathname.slice(prefix.length);
-  const requested = relative === '' ? 'index.html' : relative;
+  if (relative === 'draw') {
+    res.writeHead(301, { Location: `${prefix}draw/`, 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+  const requested = relative === '' ? 'index.html' : relative === 'draw/' ? 'draw/index.html' : relative;
   const content = artifacts.get(requested);
   if (!content) {
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');
@@ -128,6 +133,7 @@ function sendPagesArtifact(res, artifacts, prefix, pathname) {
   }
   const contentTypes = new Map([
     ['index.html', 'text/html; charset=utf-8'],
+    ['draw/index.html', 'text/html; charset=utf-8'],
     ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
     ['sw.js', 'text/javascript; charset=utf-8'],
     ['icon-192.png', 'image/png'],
@@ -160,6 +166,10 @@ function handleRequest(req, res) {
     const pagesPrefix = [...pagesArtifacts.keys()].find((prefix) => url.pathname.startsWith(prefix));
     if (pagesPrefix) {
       sendPagesArtifact(res, pagesArtifacts.get(pagesPrefix), pagesPrefix, url.pathname);
+      return;
+    }
+    if (/^\/draw(?:\/(?:index\.html)?)?$/.test(url.pathname)) {
+      send(res, 200, 'text/html; charset=utf-8', renderHtml('standalone'));
       return;
     }
     if (url.pathname === '/' || url.pathname === '/index.html') {

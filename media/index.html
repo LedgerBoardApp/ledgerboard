@@ -3374,6 +3374,60 @@
       .draw-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
       .draw-editor ul { padding-left: 24px; }
       .draw-editor li { margin: 6px 0; overflow-wrap: anywhere; }
+
+      .draw-host {
+        min-height: 100vh;
+        padding: 24px clamp(16px, 4vw, 48px) 48px;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      .draw-host-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+        justify-content: space-between;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .draw-host-heading { flex: 1 1 280px; min-width: 0; }
+      .draw-host-heading h2 { margin: 2px 0 4px; font-size: 1.5rem; overflow-wrap: anywhere; }
+      .draw-host-heading h2:focus-visible,
+      .draw-host-comparison pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      .draw-host-path { margin: 0; color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+      .draw-host-actions,
+      .draw-host-alert-actions,
+      .draw-landing-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .draw-host-notice { margin: 16px 0 4px; color: var(--ink-soft); max-width: 72ch; }
+      .draw-host-status { margin: 4px 0 16px; min-height: 1.4em; font-weight: 600; }
+      .draw-host[data-unsaved="true"] .draw-host-status { color: var(--warning); }
+      .draw-host-alert {
+        margin: 0 0 16px;
+        padding: 12px 16px;
+        border: 1px solid var(--danger);
+        border-left-width: 6px;
+        border-radius: 8px;
+        background: var(--surface);
+      }
+      .draw-host-alert p { margin: 0 0 12px; }
+      .draw-host-comparison { margin-top: 12px; }
+      .draw-host-comparison h3 { margin: 0 0 8px; font-size: 1rem; }
+      .draw-landing { max-width: 72ch; margin: 24px 0; }
+      .draw-landing a.secondary-button { display: inline-flex; align-items: center; text-decoration: none; }
+      .draw-host-editor { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+      .sample-banner,
+      .draw-resume-notice {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        margin: 0;
+        padding: 10px clamp(16px, 3vw, 32px);
+        border-bottom: 1px solid var(--line);
+        background: var(--accent-soft);
+        color: var(--ink);
+      }
+      #openDrawLink { display: inline-flex; align-items: center; text-decoration: none; }
     </style>
   </head>
   <body>
@@ -3434,6 +3488,16 @@
           </button>
         </div>
       </header>
+
+      <p class="sample-banner" id="sampleBanner" role="status" hidden>
+        <strong>Example board, in memory only.</strong>
+        Nothing is saved to this device or sent anywhere. Use Export board bundle and Download note
+        to keep separate copies.
+      </p>
+      <div class="draw-resume-notice" id="drawResumeNotice" role="status" hidden>
+        <span id="drawResumeText"></span>
+        <button class="secondary-button" id="drawResumeButton" type="button">Return to note</button>
+      </div>
 
       <main>
         <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
@@ -3534,6 +3598,12 @@
                     </button>
                   </div>
                 </div>
+                <button class="secondary-button large-button" id="tryExampleButton" type="button" hidden>
+                  Try an example
+                </button>
+                <a class="secondary-button large-button" id="openDrawLink" href="./draw/" hidden>
+                  Open LedgerBoard Draw
+                </a>
                 <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
                   <h3 id="folderPermissionTitle">What happens next</h3>
                   <ol>
@@ -4003,6 +4073,49 @@
       </footer>
     </div>
 
+    <section class="draw-host" id="drawView" hidden aria-labelledby="drawHostTitle">
+      <header class="draw-host-bar">
+        <button class="secondary-button" id="drawBackButton" type="button" hidden>Back to board</button>
+        <div class="draw-host-heading">
+          <p class="eyebrow" id="drawHostContext">LedgerBoard Draw</p>
+          <h2 id="drawHostTitle" tabindex="-1">Draw a design decision</h2>
+          <p class="draw-host-path" id="drawHostPath"></p>
+        </div>
+        <div class="draw-host-actions">
+          <button class="secondary-button" id="drawRevealButton" type="button" hidden>Open in text editor</button>
+          <button class="secondary-button" id="drawDownloadButton" type="button" hidden>Download note</button>
+          <button class="primary-button" id="drawSaveButton" type="button" hidden disabled>Save note</button>
+        </div>
+      </header>
+      <p class="draw-host-notice" id="drawHostNotice"></p>
+      <p class="draw-host-status" id="drawSaveState" role="status" aria-live="polite"></p>
+      <div class="draw-host-alert" id="drawHostAlert" role="alert" hidden>
+        <p id="drawAlertMessage"></p>
+        <div class="draw-host-alert-actions">
+          <button class="secondary-button" id="drawCompareButton" type="button">Compare with disk</button>
+          <button class="secondary-button" id="drawReloadButton" type="button">Reload from disk</button>
+          <button class="secondary-button" id="drawSaveNewButton" type="button">Save as a new file</button>
+          <button class="secondary-button" id="drawRetryButton" type="button">Retry save</button>
+          <button class="secondary-button" id="drawAlertDownloadButton" type="button">Download my version</button>
+        </div>
+        <div class="draw-host-comparison" id="drawConflictComparison" hidden></div>
+      </div>
+      <div class="draw-landing" id="drawLanding" hidden>
+        <p>
+          Explain one design change as an ordinary Markdown note with a flowchart that GitHub renders.
+          Nothing is uploaded, and no folder access is needed to try it.
+        </p>
+        <div class="draw-landing-actions">
+          <button class="primary-button large-button" id="drawTryExampleButton" type="button">Try an example</button>
+          <button class="secondary-button large-button" id="drawNewNoteButton" type="button">Create a new note</button>
+          <button class="secondary-button large-button" id="drawOpenFileButton" type="button">Open a note file</button>
+          <a class="secondary-button large-button" href="../">Open a board</a>
+        </div>
+        <input id="drawOpenFileInput" type="file" accept=".md,text/markdown" hidden>
+      </div>
+      <div class="draw-host-editor" id="drawEditorContainer" hidden></div>
+    </section>
+
     <dialog class="card-dialog" id="cardDialog">
       <form method="dialog" id="cardForm">
         <div class="dialog-header">
@@ -4051,6 +4164,7 @@
 
         <div class="dialog-footer">
           <button class="danger-button" id="deleteCardButton" type="button" hidden>Delete</button>
+          <button class="secondary-button" id="cardDrawNoteButton" type="button" hidden>Decision note</button>
           <span class="dialog-spacer"></span>
           <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
           <button class="primary-button" id="submitCardButton" type="submit">Add ticket</button>
@@ -4262,6 +4376,12 @@
             <svg viewBox="0 0 24 24" focusable="false"><path d="M8 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3M5 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/></svg>
           </span>
           Duplicate
+        </button>
+        <button class="card-action-menu-item" id="drawNoteCardActionButton" type="button" role="menuitem">
+          <span class="card-action-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M4 5h6v5H4zM14 14h6v5h-6zM7 10v6h7"/></svg>
+          </span>
+          Decision note
         </button>
         <button class="card-action-menu-item is-danger" id="deleteCardActionButton" type="button" role="menuitem">
           <span class="card-action-menu-icon" aria-hidden="true">
@@ -9383,6 +9503,784 @@
         return { createEditor };
       });
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawLink(root, factory) {
+        const drawNote = typeof module === "object" && module.exports
+          ? require("./draw-note.js")
+          : root.LedgerBoardDrawNote;
+        const api = factory(drawNote);
+
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+
+        root.LedgerBoardDrawLink = api;
+      })(globalThis, function createDrawLink(drawNote) {
+        "use strict";
+
+        // Ticket-to-note association and save planning shared by every host. Pure:
+        // no I/O, no DOM. The association rule is documented in docs/draw-notes.md.
+        const TICKET_ID_PATTERN = /^AO-\d{3,}$/;
+        const NOTE_DIRECTORY = "draw";
+        const BOARD_LINK = "../BOARD.md";
+        const MAX_TITLE_LENGTH = 200;
+        const DEFAULT_FLOW = [
+          "```mermaid",
+          "flowchart LR",
+          "    current[\"Current step\"]",
+          "    next_step[\"Next step\"]",
+          "    current --> next_step",
+          "```",
+        ].join("\n");
+
+        function assertTicketId(id) {
+          if (typeof id !== "string" || !TICKET_ID_PATTERN.test(id)) {
+            throw new Error(`A decision note can only be linked to a ticket ID such as AO-001, not ${JSON.stringify(id)}.`);
+          }
+        }
+
+        /** File name of a ticket's decision note inside the board's draw folder. */
+        function noteFileNameForTicket(id) {
+          assertTicketId(id);
+          return `${id.toLowerCase()}.md`;
+        }
+
+        /** Board-relative path of a ticket's decision note, with `/` separators. */
+        function notePathForTicket(id) {
+          return `${NOTE_DIRECTORY}/${noteFileNameForTicket(id)}`;
+        }
+
+        function cleanTitle(title, fallback) {
+          const text = String(title ?? "")
+            .replace(/[\u0000-\u001f\u007f]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .replace(/^#+\s*/, "")
+            .slice(0, MAX_TITLE_LENGTH)
+            .trim();
+          return text || fallback;
+        }
+
+        function noteBody(title, ticketLine) {
+          return [
+            drawNote.MARKER,
+            `# ${title}`,
+            "",
+            ...(ticketLine ? [ticketLine, ""] : []),
+            "## Reason",
+            "",
+            "Say what changes and why, in one or two sentences.",
+            "",
+            "## Unchanged",
+            "",
+            "Say what must stay the same, such as a path that remains synchronous.",
+            "",
+            "## Flow",
+            "",
+            DEFAULT_FLOW,
+            "",
+          ].join("\n");
+        }
+
+        /** A new supported note linked to a ticket on the board that contains its draw folder. */
+        function createTicketNote({ id, title } = {}) {
+          assertTicketId(id);
+          return noteBody(cleanTitle(title, `Decision for ${id}`), `Ticket: [${id}](${BOARD_LINK})`);
+        }
+
+        /** A new supported note with no ticket line. */
+        function createStandaloneNote({ title } = {}) {
+          return noteBody(cleanTitle(title, "Name the design decision"), null);
+        }
+
+        function normalizeFromDrawFolder(link) {
+          const parts = [NOTE_DIRECTORY];
+          for (const part of String(link).split("/")) {
+            if (part === "" || part === ".") continue;
+            if (part === "..") {
+              if (parts.length === 0) return null;
+              parts.pop();
+            } else {
+              parts.push(part);
+            }
+          }
+          return parts.join("/");
+        }
+
+        /**
+         * Describe how a note found at a ticket's note path relates to that ticket.
+         * Only `linked` and `location-only` are associated with the ticket; every
+         * other status names a recovery. Never follows links or reads other files.
+         */
+        function classifyTicketNote(source, ticketId) {
+          assertTicketId(ticketId);
+          const path = notePathForTicket(ticketId);
+          const note = drawNote.parseNote(source);
+          if (note.diagnostics.some((item) => item.code === "missing-profile-marker")) {
+            return {
+              status: "not-a-note",
+              associated: false,
+              noteStatus: note.status,
+              message: `${path} exists but is ordinary Markdown, not a Draw note. It is shown read-only and is never replaced.`,
+            };
+          }
+          const ticket = note.ticket;
+          if (!ticket) {
+            const invalidTicket = note.diagnostics.find((item) => item.code.includes("ticket"));
+            return {
+              status: invalidTicket ? "invalid-ticket" : "unlinked",
+              associated: false,
+              noteStatus: note.status,
+              message: invalidTicket
+                ? `${path} has a Ticket: line LedgerBoard cannot read: ${invalidTicket.message}`
+                : `${path} has no Ticket: line, so it is not linked to ${ticketId}. Add Ticket: [${ticketId}](${BOARD_LINK}) to link it.`,
+            };
+          }
+          if (ticket.kind === "link") {
+            return {
+              status: "external-link",
+              associated: false,
+              noteStatus: note.status,
+              message: `${path} links to an external issue instead of ${ticketId}. The link is not followed.`,
+            };
+          }
+          if (ticket.id !== ticketId) {
+            return {
+              status: "other-ticket",
+              associated: false,
+              noteStatus: note.status,
+              linkedTicket: ticket.id,
+              message: `${path} is linked to ${ticket.id}, not ${ticketId}. It may have been moved or renamed; it is not replaced.`,
+            };
+          }
+          if (ticket.board === null) {
+            return {
+              status: "location-only",
+              associated: true,
+              noteStatus: note.status,
+              message: `${path} names ${ticketId} without a board path, so it is linked only by its location. Use Ticket: [${ticketId}](${BOARD_LINK}) to make the link unambiguous.`,
+            };
+          }
+          if (normalizeFromDrawFolder(ticket.board) !== "BOARD.md") {
+            return {
+              status: "other-board",
+              associated: false,
+              noteStatus: note.status,
+              board: ticket.board,
+              message: `${path} names ${ticketId} on another board (${ticket.board}). It may have been copied or moved; it is not replaced.`,
+            };
+          }
+          return { status: "linked", associated: true, noteStatus: note.status, message: "" };
+        }
+
+        /**
+         * Decide whether a save may write. `base` is the exact text the user opened
+         * (null when the file was absent and a new file was explicitly chosen);
+         * `current` is the text read immediately before writing (null when absent).
+         * This is a reread, not an atomic conditional write.
+         */
+        function planNoteSave({ base, current, proposed }) {
+          if (typeof proposed !== "string") {
+            throw new Error("A note save needs the proposed text.");
+          }
+          if (current === proposed) {
+            return { action: "unchanged" };
+          }
+          if (base === null || base === undefined) {
+            return current === null || current === undefined
+              ? { action: "create" }
+              : { action: "conflict", reason: "created" };
+          }
+          if (current === null || current === undefined) {
+            return { action: "conflict", reason: "removed" };
+          }
+          return current === base ? { action: "write" } : { action: "conflict", reason: "changed" };
+        }
+
+        function describeConflict(reason, path) {
+          const name = path || "The note";
+          if (reason === "created") {
+            return `${name} was created by something else after you opened this new note. Both versions are kept; compare them, reload the file, or download your version.`;
+          }
+          if (reason === "removed") {
+            return `${name} was moved or deleted after you opened it. Your version is kept here; download it or save it as a new file.`;
+          }
+          return `${name} changed outside LedgerBoard after you opened it. Both versions are kept; compare them, reload the file, or download your version.`;
+        }
+
+        /** A download name for a note: the note's own file name, else a slug of its title. */
+        function downloadFileName(source, path) {
+          if (typeof path === "string" && /\.md$/i.test(path)) {
+            return path.split("/").pop();
+          }
+          const title = drawNote.parseNote(String(source ?? "")).title || "decision-note";
+          const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+          return `${slug || "decision-note"}.md`;
+        }
+
+        return {
+          NOTE_DIRECTORY,
+          BOARD_LINK,
+          TICKET_ID_PATTERN,
+          noteFileNameForTicket,
+          notePathForTicket,
+          createTicketNote,
+          createStandaloneNote,
+          classifyTicketNote,
+          planNoteSave,
+          describeConflict,
+          downloadFileName,
+        };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawHost(root) {
+        "use strict";
+
+        // Connects the shared Draw editor to a board host (VS Code or the browser).
+        // All file access goes through host messages; this module only renders,
+        // tracks unsaved work, and never writes on its own.
+        const link = root.LedgerBoardDrawLink;
+        const comparison = root.LedgerBoardDrawComparison;
+        const editorApi = root.LedgerBoardDrawEditor;
+
+        const NOTICES = {
+          sample: "Example note in memory only. Nothing is written to this device. Download note keeps a separate copy.",
+          memory: "This note is in memory only. Download note keeps a separate copy; it never changes a file in place.",
+          folder: "Save note writes {path} in the board folder you chose, and only when you select it.",
+          vscode: "Save note writes {path} in this workspace, and only when you select it.",
+          file: "Save note writes back to {path}, the file you opened, and only when you select it.",
+        };
+
+        function isDrawRoute(pathname) {
+          return /\/draw\/?(?:index\.html)?$/.test(String(pathname || ""));
+        }
+
+        function attach({
+          vscode,
+          standalone = false,
+          focusTicket = () => false,
+          showToast = () => undefined,
+          openSample = () => { vscode.postMessage({ type: "openSample" }); return true; },
+          pathname = root.location?.pathname,
+        }) {
+          const ids = [
+            "appShell", "drawView", "drawBackButton", "drawHostContext", "drawHostTitle", "drawHostPath",
+            "drawSaveButton", "drawDownloadButton", "drawRevealButton", "drawSaveState", "drawHostNotice",
+            "drawHostAlert", "drawAlertMessage", "drawCompareButton", "drawReloadButton", "drawSaveNewButton",
+            "drawRetryButton", "drawAlertDownloadButton", "drawConflictComparison", "drawLanding",
+            "drawTryExampleButton", "drawNewNoteButton", "drawOpenFileButton", "drawOpenFileInput",
+            "drawEditorContainer", "drawResumeNotice", "drawResumeText", "drawResumeButton",
+          ];
+          const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+          const missing = ids.filter((id) => !el[id]);
+          if (missing.length > 0) {
+            throw new Error(`The Draw host is missing elements: ${missing.join(", ")}`);
+          }
+
+          const state = {
+            session: null,
+            editor: null,
+            visible: false,
+            sequence: 0,
+            pending: new Map(),
+            route: standalone && isDrawRoute(pathname),
+          };
+
+          el.drawBackButton.addEventListener("click", leave);
+          el.drawSaveButton.addEventListener("click", save);
+          el.drawRetryButton.addEventListener("click", save);
+          el.drawDownloadButton.addEventListener("click", download);
+          el.drawAlertDownloadButton.addEventListener("click", download);
+          el.drawRevealButton.addEventListener("click", () => {
+            if (state.session) vscode.postMessage({ type: "drawReveal", token: state.session.token });
+          });
+          el.drawCompareButton.addEventListener("click", () => readCurrent(showComparison));
+          el.drawReloadButton.addEventListener("click", () => readCurrent(reloadFromDisk));
+          el.drawSaveNewButton.addEventListener("click", saveAsNewFile);
+          el.drawResumeButton.addEventListener("click", () => show());
+          el.drawTryExampleButton.addEventListener("click", () => {
+            if (openSample()) hide();
+          });
+          el.drawNewNoteButton.addEventListener("click", () => {
+            if (!confirmDiscard()) return;
+            openSession({
+              token: null,
+              origin: "standalone",
+              persistence: "memory",
+              source: null,
+              title: "New decision note",
+              path: null,
+            });
+          });
+          el.drawOpenFileButton.addEventListener("click", openNoteFile);
+          el.drawOpenFileInput.addEventListener("change", importNoteFile);
+          el.drawDownloadButton.textContent = standalone ? "Download note" : "Export copy";
+          el.drawAlertDownloadButton.textContent = standalone ? "Download my version" : "Export my version";
+          root.addEventListener("message", handleMessage);
+          root.addEventListener("beforeunload", (event) => {
+            if (hasUnsavedWork()) {
+              event.preventDefault();
+              event.returnValue = "";
+            }
+          });
+
+          if (state.route) {
+            show();
+          }
+          render();
+
+          function nextRequest(type, payload, handler) {
+            const requestId = `draw-${++state.sequence}`;
+            state.pending.set(requestId, handler);
+            vscode.postMessage({ type, requestId, ...payload });
+            return requestId;
+          }
+
+          function handleMessage(event) {
+            const message = event.data;
+            if (!message || typeof message.type !== "string" || !message.type.startsWith("draw")) return;
+            if (message.type === "drawExternalChange") {
+              if (state.session && message.token === state.session.token) {
+                state.session.external = true;
+                showAlert({
+                  code: "external",
+                  message: `${state.session.path} changed on disk after you opened it. Saving checks the file first and will not replace that change.`,
+                });
+                render();
+              }
+              return;
+            }
+            const handler = state.pending.get(message.requestId);
+            if (!handler) return;
+            state.pending.delete(message.requestId);
+            handler(message);
+          }
+
+          function unsaved(session = state.session) {
+            if (!session || !state.editor) return false;
+            if (state.editor.hasDraft) return true;
+            const source = state.editor.getSource();
+            return source !== session.baseline && source !== session.downloaded;
+          }
+
+          function hasUnsavedWork() {
+            return unsaved();
+          }
+
+          function confirmDiscard() {
+            if (!unsaved()) return true;
+            const label = state.session.ticketId ? `the decision note for ${state.session.ticketId}` : "this note";
+            return root.confirm(`Discard unsaved changes to ${label}? Download or save it first to keep them.`);
+          }
+
+          /** Open (or resume) the decision note for a board ticket. */
+          function openTicket(ticket) {
+            if (!ticket || !link.TICKET_ID_PATTERN.test(ticket.id)) return false;
+            if (state.session?.ticketId === ticket.id) {
+              show();
+              return true;
+            }
+            if (!confirmDiscard()) {
+              showToast(`Kept the unsaved decision note for ${state.session.ticketId}.`, "warning");
+              return false;
+            }
+            closeSession();
+            el.drawSaveState.textContent = `Opening the decision note for ${ticket.id}…`;
+            nextRequest("drawOpenTicket", { ticket: { id: ticket.id, title: ticket.title || "" } }, (message) => {
+              if (message.type === "drawError") {
+                showToast(message.message || `The decision note for ${ticket.id} could not be opened.`, "error");
+                el.drawSaveState.textContent = "";
+                return;
+              }
+              openSession({ ...message.session, origin: "ticket", ticketId: ticket.id, ticketTitle: ticket.title });
+            });
+            return true;
+          }
+
+          function openNoteFile() {
+            if (!confirmDiscard()) return;
+            if (standalone && typeof root.showOpenFilePicker === "function") {
+              nextRequest("drawOpenFile", {}, (message) => {
+                if (message.type === "drawError") {
+                  if (message.code !== "cancelled") showToast(message.message, "error");
+                  return;
+                }
+                openSession({ ...message.session, origin: "standalone" });
+              });
+              return;
+            }
+            el.drawOpenFileInput.click();
+          }
+
+          async function importNoteFile(event) {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            try {
+              const source = await file.text();
+              openSession({
+                token: null,
+                origin: "standalone",
+                persistence: "memory",
+                source,
+                base: source,
+                title: file.name,
+                path: file.name,
+              });
+            } catch {
+              showToast(`${file.name} could not be read.`, "error");
+            }
+          }
+
+          function openSession(data) {
+            closeSession({ notifyHost: false });
+            const ticketTemplate = data.origin === "ticket"
+              ? link.createTicketNote({ id: data.ticketId, title: data.ticketTitle })
+              : link.createStandaloneNote();
+            const exists = typeof data.source === "string";
+            const initial = exists ? data.source : ticketTemplate;
+            const session = {
+              token: data.token ?? null,
+              origin: data.origin,
+              ticketId: data.ticketId ?? null,
+              title: data.title || "",
+              path: data.path ?? null,
+              persistence: data.persistence || "memory",
+              association: data.association || null,
+              base: exists ? data.source : null,
+              baseline: initial,
+              downloaded: null,
+              saving: false,
+              pendingMarkSaved: null,
+              alert: null,
+              external: false,
+              isNew: !exists,
+            };
+            state.session = session;
+            el.drawEditorContainer.replaceChildren();
+            state.editor = editorApi.createEditor(el.drawEditorContainer, { onChange: handleEditorChange });
+            state.editor.load(initial);
+            clearAlert();
+            show();
+            render();
+            el.drawHostTitle.focus();
+          }
+
+          function closeSession({ notifyHost = true } = {}) {
+            const session = state.session;
+            if (!session) return;
+            if (notifyHost && session.token) vscode.postMessage({ type: "drawClose", token: session.token });
+            state.editor?.destroy();
+            state.editor = null;
+            state.session = null;
+            el.drawEditorContainer.replaceChildren();
+            clearAlert();
+            render();
+          }
+
+          function handleEditorChange(change) {
+            const session = state.session;
+            if (!session) return;
+            if (session.pendingMarkSaved !== null && !change.hasDraft && change.source === session.pendingMarkSaved) {
+              session.pendingMarkSaved = null;
+              state.editor.markSaved();
+              return;
+            }
+            render();
+          }
+
+          function canPersist(session = state.session) {
+            return Boolean(session) && ["folder", "vscode", "file"].includes(session.persistence);
+          }
+
+          function save() {
+            const session = state.session;
+            if (!session || session.saving || !canPersist(session)) return;
+            if (state.editor.hasDraft) {
+              el.drawSaveState.textContent = "Apply or cancel the open edit before saving. Pending fields are never saved.";
+              state.editor.focus();
+              return;
+            }
+            const source = state.editor.getSource();
+            session.saving = true;
+            render();
+            const token = session.token;
+            nextRequest("drawSave", { token, base: session.base, source }, (message) => {
+              if (state.session !== session) return;
+              session.saving = false;
+              if (message.type === "drawSaved") {
+                session.base = message.source;
+                session.baseline = message.source;
+                session.isNew = false;
+                session.external = false;
+                if (message.path) session.path = message.path;
+                clearAlert();
+                if (!state.editor.hasDraft && state.editor.getSource() === message.source) {
+                  state.editor.markSaved();
+                } else {
+                  session.pendingMarkSaved = message.source;
+                }
+                el.drawSaveState.textContent = `Saved ${session.path}.`;
+                render({ keepStatus: true });
+                showToast(`Decision note saved to ${session.path}.`, "success");
+                return;
+              }
+              showAlert(message);
+              render();
+            });
+          }
+
+          function saveAsNewFile() {
+            const session = state.session;
+            if (!session || session.alert?.reason !== "removed") return;
+            session.base = null;
+            clearAlert();
+            save();
+          }
+
+          function readCurrent(callback) {
+            const session = state.session;
+            if (!session?.token) return;
+            nextRequest("drawRead", { token: session.token }, (message) => {
+              if (state.session !== session) return;
+              if (message.type === "drawError") {
+                showAlert(message);
+                render();
+                return;
+              }
+              callback(message.current ?? null);
+            });
+          }
+
+          function showComparison(current) {
+            if (current === null) {
+              el.drawConflictComparison.hidden = false;
+              el.drawConflictComparison.replaceChildren();
+              const missing = document.createElement("p");
+              missing.textContent = "There is no file on disk to compare with. Your version is still here.";
+              el.drawConflictComparison.append(missing);
+              return;
+            }
+            const notePath = state.session.path || "";
+            const reference = {
+              kind: "unknown",
+              path: /^[^/\\][^:\\]*$/.test(notePath) && !notePath.split("/").includes("..") ? notePath : "disk-version.md",
+              reason: "Read from disk for this comparison only; the file can change again before any save.",
+            };
+            const result = comparison.compareNotes({
+              baseSource: current,
+              proposedSource: state.editor.getSource(),
+              expectedBase: reference,
+              observedBase: reference,
+              loadedSnapshot: true,
+            });
+            el.drawConflictComparison.hidden = false;
+            el.drawConflictComparison.replaceChildren();
+            const heading = document.createElement("h3");
+            heading.textContent = "File on disk compared with your version";
+            const view = document.createElement("div");
+            el.drawConflictComparison.append(heading, view);
+            comparison.renderComparison(view, result);
+            view.querySelector("pre")?.setAttribute("aria-label", "Disk and local version comparison");
+            el.drawConflictComparison.querySelector("pre")?.focus();
+          }
+
+          function reloadFromDisk(current) {
+            const session = state.session;
+            if (current === null) {
+              showAlert({ code: "conflict", reason: "removed" });
+              render();
+              return;
+            }
+            if (unsaved() && !root.confirm("Replace your version with the file on disk? Download or export your version first to keep it.")) {
+              return;
+            }
+            state.editor.load(current, { discard: true });
+            session.base = current;
+            session.baseline = current;
+            session.downloaded = null;
+            session.pendingMarkSaved = null;
+            session.external = false;
+            session.isNew = false;
+            clearAlert();
+            el.drawSaveState.textContent = `Reloaded ${session.path} from disk.`;
+            render({ keepStatus: true });
+            el.drawHostTitle.focus();
+          }
+
+          function download() {
+            const session = state.session;
+            if (!session || !state.editor) return;
+            const source = state.editor.getSource();
+            const fileName = link.downloadFileName(source, session.path);
+            if (!standalone) {
+              nextRequest("drawExport", { source, fileName }, (message) => {
+                if (message.type === "drawError") {
+                  if (message.code !== "cancelled") showToast(message.message, "error");
+                  return;
+                }
+                showToast(`Exported a separate copy to ${message.path}. The note itself was not changed.`, "success");
+              });
+              return;
+            }
+            const url = URL.createObjectURL(new Blob([source], { type: "text/markdown" }));
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = fileName;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            root.setTimeout(() => URL.revokeObjectURL(url), 0);
+            session.downloaded = source;
+            el.drawSaveState.textContent = state.editor.hasDraft
+              ? `Downloaded ${fileName} with applied edits only; the open edit form was not included.`
+              : `Downloaded ${fileName}. A download is a separate copy, not a save in place.`;
+            render({ keepStatus: true });
+          }
+
+          function showAlert(failure) {
+            const session = state.session;
+            if (!session) return;
+            const reason = failure.reason || null;
+            session.alert = { code: failure.code || "failed", reason };
+            el.drawAlertMessage.textContent = failure.code === "conflict"
+              ? link.describeConflict(reason, session.path)
+              : failure.message || "The note could not be saved. Your version is kept here.";
+            el.drawHostAlert.hidden = false;
+            el.drawHostAlert.dataset.code = session.alert.code;
+            const diskComparable = ["conflict", "external"].includes(session.alert.code) && reason !== "removed";
+            el.drawCompareButton.hidden = !diskComparable;
+            el.drawReloadButton.hidden = !diskComparable;
+            el.drawSaveNewButton.hidden = reason !== "removed";
+            el.drawRetryButton.hidden = ["conflict", "external"].includes(session.alert.code);
+            el.drawConflictComparison.hidden = true;
+            el.drawConflictComparison.replaceChildren();
+          }
+
+          function clearAlert() {
+            if (state.session) state.session.alert = null;
+            el.drawHostAlert.hidden = true;
+            delete el.drawHostAlert.dataset.code;
+            el.drawAlertMessage.textContent = "";
+            el.drawConflictComparison.hidden = true;
+            el.drawConflictComparison.replaceChildren();
+          }
+
+          function show() {
+            state.visible = true;
+            el.appShell.hidden = true;
+            el.drawView.hidden = false;
+            render();
+            if (!state.session) el.drawNewNoteButton.focus();
+            else el.drawHostTitle.focus();
+          }
+
+          function hide() {
+            state.visible = false;
+            el.drawView.hidden = true;
+            el.appShell.hidden = false;
+            render();
+          }
+
+          function leave() {
+            const session = state.session;
+            if (session?.origin === "ticket") {
+              const ticketId = session.ticketId;
+              hide();
+              if (!focusTicket(ticketId)) {
+                showToast(`${ticketId} is not on the open board. The note stays available from Return to note.`, "warning");
+                el.drawResumeButton.focus();
+              }
+              return;
+            }
+            if (!confirmDiscard()) return;
+            closeSession();
+            if (state.route) {
+              show();
+            } else {
+              hide();
+            }
+          }
+
+          function render({ keepStatus = false } = {}) {
+            const session = state.session;
+            const pendingUnsaved = unsaved();
+            el.drawLanding.hidden = Boolean(session) || !state.route;
+            el.drawEditorContainer.hidden = !session;
+            el.drawSaveButton.hidden = !canPersist(session);
+            el.drawSaveButton.disabled = !session || session.saving
+              || !(pendingUnsaved || session.isNew || session.alert);
+            el.drawSaveButton.textContent = session?.saving ? "Saving…" : "Save note";
+            el.drawDownloadButton.hidden = !session;
+            el.drawRevealButton.hidden = !session || session.persistence !== "vscode" || session.isNew;
+            el.drawBackButton.hidden = !session && !state.route;
+            el.drawBackButton.textContent = session?.origin === "ticket" ? "Back to board" : "Close note";
+            if (!session) {
+              el.drawBackButton.hidden = true;
+              el.drawHostContext.textContent = "LedgerBoard Draw";
+              el.drawHostTitle.textContent = "Draw a design decision";
+              el.drawHostPath.textContent = "";
+              el.drawHostNotice.textContent = "Nothing is uploaded. Notes stay in this tab until you download or save them.";
+              if (!keepStatus) el.drawSaveState.textContent = "";
+            } else {
+              el.drawHostContext.textContent = session.ticketId
+                ? `${session.ticketId} · decision note`
+                : "Standalone decision note";
+              el.drawHostTitle.textContent = session.title || (session.ticketId ? `Decision note for ${session.ticketId}` : "Decision note");
+              el.drawHostPath.textContent = session.path
+                ? (session.persistence === "memory" || session.persistence === "sample" ? `${session.path} (in memory)` : session.path)
+                : "Not saved to any file";
+              const notices = [(NOTICES[session.persistence] || NOTICES.memory).replace("{path}", session.path || "the note")];
+              if (session.isNew && canPersist(session)) {
+                notices.push(`No note exists yet. Save note creates ${session.path}; it never replaces an existing file.`);
+              }
+              if (session.association?.message) notices.push(session.association.message);
+              el.drawHostNotice.textContent = notices.join(" ");
+              el.drawView.dataset.persistence = session.persistence;
+              if (!keepStatus && !session.saving) {
+                el.drawSaveState.textContent = statusText(session, pendingUnsaved);
+              } else if (session.saving) {
+                el.drawSaveState.textContent = `Saving ${session.path}… Keep editing; pending fields stay here.`;
+              }
+            }
+            const resume = Boolean(session) && !state.visible;
+            el.drawResumeNotice.hidden = !resume;
+            if (resume) {
+              const label = session.ticketId ? `The decision note for ${session.ticketId}` : "Your open decision note";
+              el.drawResumeText.textContent = pendingUnsaved ? `${label} has unsaved changes.` : `${label} is open.`;
+            }
+            el.drawView.dataset.unsaved = String(pendingUnsaved);
+          }
+
+          function statusText(session, pendingUnsaved) {
+            if (state.editor?.hasDraft) return "An edit is open. Apply or cancel it; pending fields are not part of the note yet.";
+            if (!pendingUnsaved) {
+              if (session.isNew) return canPersist(session) ? "New note, not saved yet." : "New note in memory.";
+              if (session.downloaded !== null && state.editor.getSource() === session.downloaded) {
+                return "Matches your last download. Nothing was saved in place.";
+              }
+              return canPersist(session) ? "No unsaved changes." : "No changes since opening.";
+            }
+            return canPersist(session) ? "Unsaved changes." : "Changes are in memory only. Download note to keep them.";
+          }
+
+          const api = {
+            openTicket,
+            hasUnsavedWork,
+            isOpen: () => state.visible,
+            session: () => (state.session ? { ...state.session } : null),
+          };
+          root.LedgerBoardDrawHost.current = api;
+          return api;
+        }
+
+        root.LedgerBoardDrawHost = { attach, isDrawRoute, current: null };
+      })(globalThis);
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="draw-sample">
+      globalThis.LedgerBoardDrawSample = Object.freeze({"rootName":"Example board","board":{"boardSource":"# Synthetic Receipt Delivery Board\n\n---\n\n## Inbox \u003c!-- ledgerboard-column:inbox -->\n_Captured tickets awaiting triage and commitment._\n\n- [ ] AO-003 — Let customers resend a receipt · P3 · area:project-alpha\n    - **Description:** Add a resend action once queued delivery is in place.\n\n---\n\n## Next \u003c!-- ledgerboard-column:next -->\n_Accepted and ready to pull._\n\n\u003c!-- empty -->\n\n---\n\n## Doing \u003c!-- ledgerboard-column:doing -->\n_Actively receiving attention._\n\n- [ ] AO-002 — Deliver receipts through a queue · P2 · area:project-alpha\n    - **Description:** Checkout stops calling the mailer directly; a queue and worker deliver the receipt. Payment authorization stays synchronous. Design: docs/draw/examples/receipt-delivery/proposed/receipt-delivery.md\n    - **Assignee:** contributor\n\n---\n\n## Review / Blocked \u003c!-- ledgerboard-column:blocked -->\n_Waiting for acceptance or an external dependency._\n\n\u003c!-- empty -->\n\n---\n\n## Done \u003c!-- ledgerboard-column:done -->\n_Delivered or conclusively closed._\n\n- [x] AO-001 — Document the checkout receipt flow · P2 · area:project-alpha\n    - **Description:** Record how checkout sends a receipt today.\n    - **Assignee:** board-owner\n","configSource":"# Kanban Configuration\n\n```json\n{\n  \"version\": 1,\n  \"workspace\": {\n    \"name\": \"Synthetic receipt delivery board\",\n    \"boardTitle\": \"Synthetic receipt delivery board\",\n    \"timezone\": \"Etc/UTC\"\n  },\n  \"appearance\": {\n    \"accent\": \"#e24a35\",\n    \"density\": \"comfortable\"\n  },\n  \"columns\": [\n    {\n      \"id\": \"inbox\",\n      \"name\": \"Inbox\"\n    },\n    {\n      \"id\": \"next\",\n      \"name\": \"Next\"\n    },\n    {\n      \"id\": \"doing\",\n      \"name\": \"Doing\"\n    },\n    {\n      \"id\": \"blocked\",\n      \"name\": \"Review / Blocked\"\n    },\n    {\n      \"id\": \"done\",\n      \"name\": \"Done\"\n    }\n  ],\n  \"entities\": [\n    {\n      \"id\": \"project-alpha\",\n      \"name\": \"Project Alpha\",\n      \"color\": \"#167d74\"\n    }\n  ],\n  \"people\": [\n    {\n      \"id\": \"board-owner\",\n      \"name\": \"Board Owner\",\n      \"color\": \"#7257b5\"\n    },\n    {\n      \"id\": \"contributor\",\n      \"name\": \"Contributor\",\n      \"color\": \"#c96b32\"\n    }\n  ]\n}\n```\n","historySource":"# Kanban History\n\nAppend-only semantic event ledger for the visual Kanban.\n\n## Events\n    {\"at\":\"2026-01-05T09:00:00.000Z\",\"card\":\"AO-001\",\"event\":\"baseline\",\"to\":\"inbox\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Document the checkout receipt flow\"}\n    {\"at\":\"2026-01-05T10:00:00.000Z\",\"card\":\"AO-001\",\"event\":\"moved\",\"from\":\"inbox\",\"to\":\"done\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Document the checkout receipt flow\"}\n    {\"at\":\"2026-01-06T09:00:00.000Z\",\"card\":\"AO-002\",\"event\":\"created\",\"to\":\"next\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Deliver receipts through a queue\"}\n    {\"at\":\"2026-01-06T10:00:00.000Z\",\"card\":\"AO-002\",\"event\":\"moved\",\"from\":\"next\",\"to\":\"doing\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Deliver receipts through a queue\"}\n    {\"at\":\"2026-01-07T09:00:00.000Z\",\"card\":\"AO-003\",\"event\":\"created\",\"to\":\"inbox\",\"area\":\"project-alpha\",\"priority\":\"P3\",\"title\":\"Let customers resend a receipt\"}\n"},"notes":{"AO-001":"\u003c!-- ledgerboard-draw-note: v1 -->\n# Checkout sends the receipt directly\n\nTicket: [AO-001](../BOARD.md)\n\n## Reason\n\nRecord how checkout delivers a receipt today, before changing it.\n\n## Unchanged\n\nPayment authorization stays synchronous: checkout waits for the payment authorizer before it\nconfirms an order.\n\n## Flow\n\n```mermaid\nflowchart LR\n    checkout[\"Checkout service\"]\n    payments[\"Payment authorizer\"]\n    mailer[\"Receipt mailer\"]\n    checkout -->|\"authorize payment\"| payments\n    checkout -->|\"send receipt\"| mailer\n```\n\n## Notes\n\nCheckout calls the mailer inline, so a slow mail provider delays the order confirmation.\n","AO-002":"\u003c!-- ledgerboard-draw-note: v1 -->\n# Deliver receipts through a queue\n\nTicket: [AO-002](../BOARD.md)\n\n## Reason\n\nCheckout stops calling the mailer directly. It puts the receipt on a queue and a worker delivers\nit, so a slow or unavailable mail provider no longer delays or fails the order confirmation.\n\n## Unchanged\n\nPayment authorization stays synchronous: checkout still waits for the payment authorizer before it\nconfirms an order. Only receipt delivery becomes asynchronous.\n\n## Flow\n\n```mermaid\nflowchart LR\n    checkout[\"Checkout service\"]\n    payments[\"Payment authorizer\"]\n    receipt_queue[\"Receipt queue\"]\n    receipt_worker[\"Receipt worker\"]\n    mailer[\"Receipt mailer\"]\n    checkout -->|\"authorize payment\"| payments\n    checkout -->|\"enqueue receipt\"| receipt_queue\n    receipt_queue -->|\"deliver\"| receipt_worker\n    receipt_worker -->|\"send receipt\"| mailer\n```\n\n## Notes\n\nThe worker retries delivery, so the receipt can arrive a few seconds after the confirmation page.\n"}});
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="onedrive-storage">
       (function initOneDriveStorage(root, factory) {
         "use strict";
@@ -11850,6 +12748,7 @@
                 historySource: importedBundle.historySource,
                 storageMode: "imported",
                 needsExport: importedBundle.needsExport,
+                sample: Boolean(importedBundle.sample),
               },
             };
           }
@@ -12609,6 +13508,9 @@
             case "importBoardFiles":
               await importBoardFiles(message.files);
               return;
+            case "openSample":
+              await openSample();
+              return;
             case "exportBundle":
               await exportBundle(message.pendingBundle);
               return;
@@ -12838,6 +13740,255 @@
           });
         }
 
+        const drawLink = window.LedgerBoardDrawLink;
+        const drawSessions = new Map();
+        let nextDrawToken = 0;
+
+        function drawFailure(code, message, extra = {}) {
+          const error = new Error(message);
+          error.drawCode = code;
+          Object.assign(error, extra);
+          return error;
+        }
+
+        function isDomError(error, ...names) {
+          return Boolean(error) && typeof error === "object" && names.includes(error.name);
+        }
+
+        async function readOptionalText(handle) {
+          try {
+            return await readText(handle);
+          } catch (error) {
+            if (isDomError(error, "NotFoundError")) return null;
+            throw error;
+          }
+        }
+
+        async function noteFolder(directory, create = false) {
+          try {
+            return await directory.getDirectoryHandle(drawLink.NOTE_DIRECTORY, { create });
+          } catch (error) {
+            if (!create && isDomError(error, "NotFoundError")) return null;
+            if (isDomError(error, "TypeMismatchError")) {
+              throw drawFailure("failed", `${drawLink.NOTE_DIRECTORY} in this board folder is a file, not a folder. Rename it to keep decision notes beside the board.`);
+            }
+            throw error;
+          }
+        }
+
+        async function readFolderNote(directory, fileName) {
+          const folder = await noteFolder(directory);
+          if (!folder) return null;
+          let handle;
+          try {
+            handle = await folder.getFileHandle(fileName);
+          } catch (error) {
+            if (isDomError(error, "NotFoundError")) return null;
+            if (isDomError(error, "TypeMismatchError")) {
+              throw drawFailure("failed", `${drawLink.NOTE_DIRECTORY}/${fileName} is a folder, not a note file. It is left unchanged.`);
+            }
+            throw error;
+          }
+          return readOptionalText(handle);
+        }
+
+        async function ensureWritePermission(handle, path) {
+          if (typeof handle?.queryPermission !== "function") return;
+          let permission = await handle.queryPermission({ mode: "readwrite" });
+          if (permission !== "granted" && typeof handle.requestPermission === "function") {
+            permission = await handle.requestPermission({ mode: "readwrite" });
+          }
+          if (permission !== "granted") {
+            throw drawFailure("denied", `Permission to write ${path} was not granted. Your version is kept here; retry or download it.`);
+          }
+        }
+
+        async function writeNote(handle, source, path) {
+          try {
+            await writeText(handle, source);
+          } catch (error) {
+            if (isDomError(error, "NotAllowedError", "SecurityError")) {
+              throw drawFailure("denied", `Permission to write ${path} was denied. Your version is kept here; retry or download it.`);
+            }
+            if (isDomError(error, "AbortError")) {
+              throw drawFailure("cancelled", `Writing ${path} was cancelled. Your version is kept here; retry or download it.`);
+            }
+            const observed = await readOptionalText(handle).catch(() => null);
+            if (observed === source) return;
+            throw drawFailure(
+              "uncertain",
+              `Writing ${path} failed (${errorMessage(error)}), and LedgerBoard cannot confirm what the file contains now. Your version is kept here; Retry save rechecks the file before writing.`,
+            );
+          }
+          const readback = await readOptionalText(handle).catch(() => null);
+          if (readback !== source) {
+            throw drawFailure(
+              "uncertain",
+              `${path} was written, but reading it back did not return your version. Your version is kept here; Retry save rechecks the file before writing.`,
+            );
+          }
+        }
+
+        function sampleNote(id) {
+          const notes = window.LedgerBoardDrawSample?.notes ?? {};
+          return Object.prototype.hasOwnProperty.call(notes, id) ? notes[id] : null;
+        }
+
+        async function openTicketNote(ticket) {
+          const id = ticket?.id;
+          const path = drawLink.notePathForTicket(id);
+          const title = ticket.title || "";
+          const fileName = drawLink.noteFileNameForTicket(id);
+          if (!directoryHandle && importedBundle?.sample) {
+            const source = sampleNote(id);
+            return {
+              token: null,
+              persistence: "sample",
+              path,
+              title,
+              source,
+              association: source === null ? null : drawLink.classifyTicketNote(source, id),
+            };
+          }
+          if (providerAdapter || (!directoryHandle && importedBundle)) {
+            return {
+              token: null,
+              persistence: "memory",
+              path,
+              title,
+              source: null,
+              association: {
+                status: "unavailable",
+                message: providerAdapter
+                  ? `${providerName()} boards do not store decision notes, so ${path} cannot be read or saved here.`
+                  : `This board was imported without folder access, so ${path} cannot be read. To edit an existing note, open it in LedgerBoard Draw.`,
+              },
+            };
+          }
+          if (!directoryHandle) {
+            throw drawFailure("unavailable", "Open a board folder before opening a decision note.");
+          }
+          const source = await readFolderNote(directoryHandle, fileName);
+          const token = `note-${++nextDrawToken}`;
+          drawSessions.set(token, { kind: "folder", directory: directoryHandle, fileName, path });
+          return {
+            token,
+            persistence: "folder",
+            path,
+            title,
+            source,
+            association: source === null ? null : drawLink.classifyTicketNote(source, id),
+          };
+        }
+
+        async function openNoteFile() {
+          let handles;
+          try {
+            handles = await window.showOpenFilePicker({
+              multiple: false,
+              types: [{ description: "Markdown decision note", accept: { "text/markdown": [".md"] } }],
+            });
+          } catch (error) {
+            if (isDomError(error, "AbortError")) throw drawFailure("cancelled", "No note file was chosen.");
+            throw error;
+          }
+          const handle = handles[0];
+          const source = await readText(handle);
+          const path = handle.name || "decision-note.md";
+          const token = `note-${++nextDrawToken}`;
+          drawSessions.set(token, { kind: "file", handle, path });
+          return { token, persistence: "file", path, title: path, source };
+        }
+
+        function drawEntry(token) {
+          const entry = drawSessions.get(token);
+          if (!entry) {
+            throw drawFailure("unavailable", "This note is no longer connected to a file. Download your version to keep it.");
+          }
+          return entry;
+        }
+
+        async function readDrawCurrent(entry) {
+          return entry.kind === "folder"
+            ? readFolderNote(entry.directory, entry.fileName)
+            : readOptionalText(entry.handle);
+        }
+
+        async function saveDrawNote({ token, base, source }) {
+          const entry = drawEntry(token);
+          await ensureWritePermission(entry.kind === "folder" ? entry.directory : entry.handle, entry.path);
+          const current = await readDrawCurrent(entry);
+          const plan = drawLink.planNoteSave({ base, current, proposed: source });
+          if (plan.action === "conflict") {
+            throw drawFailure("conflict", drawLink.describeConflict(plan.reason, entry.path), { reason: plan.reason });
+          }
+          if (plan.action !== "unchanged") {
+            const handle = entry.kind === "folder"
+              ? await (await noteFolder(entry.directory, true)).getFileHandle(entry.fileName, { create: plan.action === "create" })
+              : entry.handle;
+            if (plan.action === "create" && await readOptionalText(handle)) {
+              throw drawFailure("conflict", drawLink.describeConflict("created", entry.path), { reason: "created" });
+            }
+            await writeNote(handle, source, entry.path);
+          }
+          return { token, source, path: entry.path };
+        }
+
+        async function handleDrawMessage(message) {
+          try {
+            switch (message.type) {
+              case "drawOpenTicket":
+                dispatch({ type: "drawOpened", requestId: message.requestId, session: await openTicketNote(message.ticket) });
+                return;
+              case "drawOpenFile":
+                dispatch({ type: "drawOpened", requestId: message.requestId, session: await openNoteFile() });
+                return;
+              case "drawSave":
+                dispatch({ type: "drawSaved", requestId: message.requestId, ...await saveDrawNote(message) });
+                return;
+              case "drawRead":
+                dispatch({
+                  type: "drawCurrent",
+                  requestId: message.requestId,
+                  token: message.token,
+                  current: await readDrawCurrent(drawEntry(message.token)),
+                });
+                return;
+              case "drawClose":
+                drawSessions.delete(message.token);
+                return;
+            }
+          } catch (error) {
+            dispatch({
+              type: "drawError",
+              requestId: message.requestId,
+              code: error?.drawCode || (isDomError(error, "NotAllowedError", "SecurityError") ? "denied" : "failed"),
+              reason: error?.reason || null,
+              message: error?.drawCode ? error.message : `The decision note could not be read or written: ${errorMessage(error)}`,
+            });
+          }
+        }
+
+        async function openSample() {
+          const sample = window.LedgerBoardDrawSample;
+          if (!sample) throw new Error("The example board is unavailable in this build.");
+          if (providerAdapter) {
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
+          }
+          directoryHandle = null;
+          importedBundle = {
+            rootName: sample.rootName,
+            ...sample.board,
+            needsExport: false,
+            sample: true,
+          };
+          await load();
+          await reportDirectoryState({
+            message: "The example board is in memory only. Nothing is saved to this device unless you export or download it.",
+          });
+        }
+
         const api = {
           mode: "standalone",
           getState: () => viewState,
@@ -12845,6 +13996,10 @@
             viewState = nextState;
           },
           postMessage: (message) => {
+            if (typeof message?.type === "string" && message.type.startsWith("draw")) {
+              void handleDrawMessage(message);
+              return;
+            }
             const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
               ? connectionAttempt + (message.type === "ready" ? 0 : 1)
               : null;
@@ -13043,6 +14198,7 @@
         };
 
         const elements = collectElements();
+        let drawHost = null;
 
         initialize();
 
@@ -13094,6 +14250,7 @@
             "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
             "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
             "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+            "drawNoteCardActionButton", "cardDrawNoteButton", "tryExampleButton", "openDrawLink", "sampleBanner",
             "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
             "externalRepairButton", "externalDismissButton",
             "toastRegion",
@@ -13113,8 +14270,63 @@
           configureHostCopy();
           renderAbout();
           exposeUpdateSafety();
+          drawHost = window.LedgerBoardDrawHost.attach({
+            vscode,
+            standalone,
+            focusTicket,
+            showToast,
+            openSample: openExampleBoard,
+          });
           window.addEventListener("message", handleExtensionMessage);
           vscode.postMessage({ type: "ready" });
+        }
+
+        function openExampleBoard() {
+          if (hasPendingBoardChanges()
+              && !window.confirm("Discard unsaved or unexported board changes to open the example?")) {
+            return false;
+          }
+          vscode.postMessage({ type: "openSample" });
+          return true;
+        }
+
+        function focusTicket(cardId) {
+          if (!state.board || !model.findCard(state.board, cardId)) return false;
+          setView("board");
+          const card = Array.from(elements.kanbanBoard.querySelectorAll("[data-card-id]"))
+            .find((candidate) => candidate.dataset.cardId === cardId);
+          if (!card || card.closest(".is-filtered-out")) return false;
+          card.scrollIntoView({ block: "nearest", inline: "nearest" });
+          card.focus();
+          return document.activeElement === card;
+        }
+
+        function openDecisionNote(cardId) {
+          const card = cardId && state.board ? model.findCard(state.board, cardId)?.card : null;
+          if (!card) {
+            showError(new Error("Choose a ticket to open its decision note."));
+            return;
+          }
+          drawHost.openTicket({ id: card.id, title: card.title });
+        }
+
+        function openDecisionNoteFromDialog() {
+          const cardId = state.editingCardId;
+          const card = cardId ? model.findCard(state.board, cardId)?.card : null;
+          if (!card) return;
+          const values = readCardForm();
+          const changed = values.title !== card.title
+            || values.area !== card.area
+            || values.columnId !== card.columnId
+            || values.priority !== card.priority
+            || values.detailValues.description !== (card.detailValues.description || "")
+            || values.detailValues.assignee !== (card.detailValues.assignee || "");
+          if (changed) {
+            showToast(`Apply or cancel your changes to ${card.id} before opening its decision note.`, "warning");
+            return;
+          }
+          elements.cardDialog.close();
+          openDecisionNote(card.id);
         }
 
         function configureHostCopy() {
@@ -13125,6 +14337,8 @@
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
           elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
+          elements.tryExampleButton.hidden = false;
+          elements.openDrawLink.hidden = false;
           elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
           elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
         }
@@ -13279,6 +14493,13 @@
           });
           elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
           elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+          elements.drawNoteCardActionButton.addEventListener("click", () => {
+            const cardId = state.actionMenuCardId;
+            closeCardActionMenu();
+            openDecisionNote(cardId);
+          });
+          elements.cardDrawNoteButton.addEventListener("click", openDecisionNoteFromDialog);
+          elements.tryExampleButton.addEventListener("click", openExampleBoard);
           elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
           elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
           document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
@@ -13734,6 +14955,7 @@
             ? state.mobileColumn
             : board.columns[0].id;
 
+          elements.sampleBanner.hidden = !payload.sample;
           elements.welcomePanel.hidden = true;
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = standalone
@@ -13857,17 +15079,24 @@
             restoreViewState(externalRefresh.view);
           } else {
             setStatus(
-              `${compatibilityMessage || (storageMode === "imported"
-                ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-                : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+              `${compatibilityMessage || (payload.sample
+                ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
+                : storageMode === "imported"
+                  ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+                  : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
                 + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
               compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
             );
             showToast(
               state.storageRecovery
                 ? "An unfinished storage operation was restored for review."
-                : compatibilityMessage || "Markdown files loaded.",
-              state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
+                : compatibilityMessage
+                  || (payload.sample
+                    ? "Example board loaded in memory."
+                    : "Markdown files loaded."),
+              state.storageRecovery || compatibilityWarnings.length > 0
+                ? "warning"
+                : payload.sample ? "info" : "success",
             );
           }
           if (state.saveReview && state.recoveryFailure) {
@@ -14126,6 +15355,7 @@
           state.pendingSave = null;
           state.duplicateSources = {};
           state.storageRecovery = null;
+          elements.sampleBanner.hidden = true;
           elements.welcomePanel.hidden = false;
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -14966,6 +16196,7 @@
           const actions = [
             elements.editCardActionButton,
             elements.duplicateCardActionButton,
+            elements.drawNoteCardActionButton,
             elements.deleteCardActionButton,
           ];
           const current = actions.indexOf(document.activeElement);
@@ -15311,6 +16542,7 @@
           elements.cardDialogTitle.textContent = card ? "Edit ticket" : "Add a ticket";
           elements.submitCardButton.textContent = card ? "Apply changes" : "Add ticket";
           elements.deleteCardButton.hidden = !card;
+          elements.cardDrawNoteButton.hidden = !card;
           elements.cardDialog.showModal();
         }
 

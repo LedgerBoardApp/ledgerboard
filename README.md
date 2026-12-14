@@ -76,6 +76,13 @@ not part of the board, so boards without notes are unaffected. Start from the
 [Draw decision note profile](docs/draw-notes.md), its copyable template, and the worked
 receipt-delivery example.
 
+Open a ticket's note with **Decision note** on the ticket's action menu or in the ticket dialog.
+The note lives at `draw/<ticket-id>.md` beside `BOARD.md` and is created only when you save.
+**Back to board** keeps unsaved note edits, and a save that would overwrite a change made
+elsewhere is refused with your version kept for comparison. In the browser app, **Try an
+example** opens a sample board and notes in memory, and the `/draw/` address opens Draw on its own
+for a standalone or imported note. See [host integration](docs/draw-editor.md#host-integration).
+
 Generate the same copyable PR review as a person or local agent with the
 [offline Draw review command](docs/draw-review.md). It reads explicit files or a selected local
 Git base, reports computed connections and base freshness, and never posts or applies changes.
