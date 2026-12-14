@@ -11,6 +11,8 @@ the board ZIP, and older LedgerBoard versions open and save the same board uncha
 - Copyable template: [`docs/draw/note-template.md`](draw/note-template.md)
 - Worked example: [`docs/draw/examples/receipt-delivery/`](draw/examples/receipt-delivery/README.md)
 - Reference reader: `src/webview/draw-note.js` (pure, no I/O, no dependencies)
+- [Offline PR review command](draw-review.md): one command for people and local agents, with
+  deterministic Markdown/JSON and explicit base verification.
 
 ## Note structure
 

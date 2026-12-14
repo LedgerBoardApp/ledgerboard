@@ -156,6 +156,7 @@
     "test:all": "npm-run-all2 -s test:coverage test:performance test:webview test:integration test:packaging",
     "preflight": "npm-run-all2 -s static test:all",
     "validate:board": "node scripts/validate-board.js",
+    "review:draw": "node scripts/review-draw.js",
     "vsix": "vsce package --no-dependencies",
     "publish:marketplace": "vsce publish --no-dependencies"
   },
