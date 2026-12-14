@@ -5,11 +5,24 @@ LedgerBoard releases are manually prepared and then automated. A maintainer disp
 the maintainer merges it through the repository's normal pull-request bypass after required checks
 pass. That merge is the decision to ship; everything after it is unattended.
 
+A pull request merge is not a release. Releasable changes, including web-only user-facing changes,
+accumulate on `main` under the Conventional Commit rules below until the maintainer prepares and
+merges a release. Release Please is the only authority for the version number and changelog, and
+one versioned GitHub Release identifies the exact reviewed build on every channel.
+
 Marketplace publication uploads the exact VSIX that the packaging step built, tested, and
 checksummed. It must not repackage the workspace after creating the checksum: doing so could produce
 a different Marketplace artifact than the VSIX attached to the GitHub Release.
 
-## The path from merge to Marketplace
+## The path from merge to every channel
+
+```text
+Reviewed PRs -> main -> Prepare release -> checked release PR -> tag + GitHub Release
+                                                                 ├─ VSIX / Marketplace
+                                                                 └─ Web artifact / Pages
+```
+
+In more detail:
 
 ```text
 merge a feature pull request
@@ -20,49 +33,96 @@ Actions -> Prepare release -> Run workflow
   -> Release Please creates or updates one cumulative release pull request
 
 required checks complete
+  -> maintainer reviews the generated notes (see "Reviewing the public notes")
   -> maintainer selects Bypass rules and merge
   -> maintainer confirms a squash merge
   -> CI validates that merge commit
   -> Release Please creates the tag and the GitHub Release
-  -> the tag is verified against the merge commit
-  -> the VSIX is built, verified, published, and attached to the release
+  -> the tag is verified against the merge commit and package version
+  -> in parallel:
+       -> the VSIX is built, verified, published, and attached to the release
+       -> the web app is built from the tag's commit, deployed to Pages, and smoke-tested
+  -> each channel's outcome is reported separately
 ```
 
-Three workflows own this:
+Four workflows own this:
 
-| Workflow | Trigger | Responsibility |
+| Workflow | Triggered by | Responsibility |
 | --- | --- | --- |
-| `Prepare release` (`prepare-release.yml`) | manual dispatch | Create or update the cumulative release pull request for maintainer review. |
-| `Release` (`release.yml`) | push to `main`, or manual recovery with a tag | Ignore ordinary merges. For a verified release pull request merge, confirm the required checks, create and verify the tag, then call the publishing workflow. |
-| `Publish to Visual Studio Marketplace` (`publish.yml`) | called by `Release`, or dispatched manually with a tag | Build and verify the VSIX, publish it, attach it to the GitHub Release. |
+| `Prepare release` (`prepare-release.yml`) | the maintainer, by manual dispatch | Create or update the cumulative release pull request for maintainer review. |
+| `Release` (`release.yml`) | a push to `main`; the maintainer for tag repair | Ignore ordinary merges. For a verified release pull request merge, confirm the required checks, create and verify the tag, then call both channel workflows and report each outcome. |
+| `Publish to Visual Studio Marketplace` (`publish.yml`) | `Release`; the maintainer to retry with a tag | Build and verify the VSIX, publish it, attach it to the GitHub Release. |
+| `Pages` (`pages.yml`) | `Release`; the maintainer to retry, roll back, or build a preview | Build the web app from a published release tag, deploy it to `https://ledgerboard.app/`, and verify the served build. Untagged builds are preview artifacts only. |
 
-## Standalone web app publication
+## Build identity
 
-The `Pages` workflow is independent from Marketplace versions and does not create a tag,
-GitHub Release, package version, or publisher update. It can be dispatched only from `main`.
-Dispatch without an input to deploy the current `main` commit, or supply a full 40-character
-SHA to deploy or roll back to an earlier commit that remains reachable from `main`.
+Every shipped build describes itself with the same small metadata record. About and update notices
+read this record from the running build; they never ask GitHub for the latest release at runtime.
 
-The deployment has two explicit modes:
+| Field | Release build | Preview build | Development or unstamped copy |
+| --- | --- | --- | --- |
+| `schema` | `1` | `1` | `1` |
+| `channel` | `"release"` | `"preview"` | `"development"` |
+| `version` | the tag's semantic version, for example `"0.12.0"` | `null` | the installed version in a VS Code development host, otherwise `null` |
+| `revision` | the tag's full commit ID on Pages; `null` in the VSIX | the full commit ID it was built from | `null` |
+| `releaseUrl` | `https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v<version>` | `null` | `null` |
 
-- **Staging/default:** `production` remains false. The workflow deploys and smoke-tests the
-  repository Pages URL before the custom domain is bound. The Pages browser contexts are
-  ephemeral and use only synthetic fixture data, so this cannot inherit or contaminate a real
-  user's persistent `ledgerboard.app` permissions or caches.
-- **Production promotion:** set `production` to true only after DNS/domain ownership and the
-  product-repository custom-domain binding are verified. This adds canonical-origin and
-  permanent-redirect checks; a wrong or downgraded origin fails the deployment.
+`src/webview/build-info.js` defines and validates the contract. It is shared by the web shell, the
+VS Code host, and the release tooling, so all three agree. Its rules are deliberately strict: only a
+release build may carry a release URL, that URL must be the GitHub Release for its own version, and
+a preview never claims a version number.
 
-Before uploading anything, the workflow requires `quality`, `dependency-security`,
-`secret-scan`, and `analyze` to succeed on the selected commit. It validates and uploads the
-committed self-contained `media/index.html` plus only the allowlisted manifest, product icons,
-and service worker from `.github/pages/`, then deploys through the `github-pages` environment
-and smoke-tests the resulting HTTPS URL. Repeated deployments use GitHub's concurrency group
-`pages-production` so an older run cannot finish after a newer run.
+Where the running build exposes it:
 
-The preview and deployed checks both run `check-pages-production`:
+- **Web app document.** `media/index.html` carries a non-executable
+  `<script type="application/json" id="ledgerboardBuildInfo">` block. `scripts/pages-site.js` stamps
+  it from the verified release tag or preview commit. In the page, read it with
+  `window.LedgerBoardBuildInfo.current`; it falls back to an unknown development build if the block is
+  missing or invalid, so a damaged or unstamped copy never borrows another version.
+- **Web app service worker.** `sw.js` is stamped from the same identity. An active, waiting, or
+  installing worker answers `{ type: 'ledgerboard:build-info' }` on a `MessageChannel` port with
+  `{ type: 'ledgerboard:build-info', build }`. In the page,
+  `window.LedgerBoardPwa.describeWorker(worker)` wraps that exchange and resolves the validated build
+  or `null`; `window.LedgerBoardPwa.waitingWorker()` returns the waiting worker, if any. This is how
+  an update notice can name the incoming version, including a lower version after a rollback; use
+  `LedgerBoardBuildInfo.compareVersions` rather than assuming the incoming build is newer.
+- **VS Code panel.** `src/buildInfo.ts` stamps the same block when the panel opens, using the
+  installed extension's own `package.json` version. A Marketplace or VSIX installation runs in
+  production mode and reports a release build with its release URL; a development or test host
+  reports its version as a development build without release notes.
+- **Standalone file.** The unstamped `media/index.html` reports an unknown development build.
 
-- the deployed commit is the expected service-worker cache version;
+The metadata travels in the existing app shell and service worker. It adds no network request,
+runtime dependency, or Content Security Policy exception, and it contains no board data.
+
+## Web app publication
+
+The `Pages` workflow never creates a tag, GitHub Release, package version, or Marketplace update,
+and it never uses the Marketplace credential. It deploys only a published, non-prerelease GitHub
+Release and can run only from `main`.
+
+- **Release promotion (`release_tag` set).** The workflow requires the GitHub Release to exist and
+  be neither a draft nor a prerelease, resolves the tag to its commit, and requires that commit to
+  be reachable from `main` with `quality`, `dependency-security`, `secret-scan`, and `analyze`
+  succeeded on it. `npm run build:pages -- --source-ref <sha> --release-tag <tag>` then verifies
+  independently that the tag points at that commit and that the commit's `package.json` version is
+  the tag's version, and stamps the document and service worker with the same release identity.
+  Any tag, version, or commit mismatch stops the build before anything is uploaded.
+- **Preview (`release_tag` blank).** The workflow builds the selected `main` commit (blank selects
+  the current one) with the same checks, stamps it as a preview, marks it `noindex`, and shows a
+  visible "Preview build" notice. It uploads the files as a workflow artifact named
+  `ledgerboard-web-preview-<sha>` and **does not deploy**, so a preview can never replace the
+  canonical production site.
+
+A release deployment uploads the committed self-contained `media/index.html` plus only the
+allowlisted manifest, product icons, and service worker from `.github/pages/`, deploys through the
+`github-pages` environment, and smoke-tests the canonical origin. Repeated deployments use the
+concurrency group `pages-production` so an older run cannot finish after a newer run.
+
+The artifact and deployed checks both run `check-pages-production`:
+
+- the served document and the controlling service worker both report the expected channel,
+  version, revision, and release URL, and the cache is keyed by the exact revision;
 - only the document, manifest, service worker, and two product icons are requested;
 - local mode makes no network request for a synthetic board, connector, or analytics payload;
 - the installed shell opens offline;
@@ -70,25 +130,43 @@ The preview and deployed checks both run `check-pages-production`:
 - every browser context is isolated and closes without screenshots, traces, video, or a real
   board.
 
-### Pages promotion and rollback
+Before that, `check-pages-live` waits until the canonical URL serves the promoted revision, so a
+CDN still serving the previous build is not mistaken for success. The deployment summary records
+the version and revision the smoke check actually observed from the document and the worker, not
+the values the workflow intended to deploy.
 
-1. Confirm the selected commit is reachable from `main` and `quality`,
-   `dependency-security`, `secret-scan`, and `analyze` have succeeded on that exact commit.
-2. Run `Pages` with `production: false`. Confirm the isolated artifact and deployed repository
-   Pages URL both pass the production smoke script.
-3. Verify domain ownership privately, bind the verified domain to `LedgerBoardApp/ledgerboard`,
-   and confirm the old placeholder repository no longer owns the production binding.
-4. Run `Pages` for the same validated commit with `production: true`. The workflow now requires
-   `https://ledgerboard.app/`, a permanent `www` redirect, exact-SHA shell caching, offline
-   relaunch, and the fallback workflow to pass.
-5. Record the commit and workflow URL in the operations record. The smoke runner intentionally
-   emits no board, permission, credential, IP, cookie, or response-body content.
+### Web app promotion, retry, and rollback
 
-For rollback, select the last known-good full `main` commit SHA that still has the required check
-evidence and dispatch the same `Pages` workflow with `production: true`. The workflow revalidates
-the SHA, rebuilds and deploys that exact shell, and repeats every production assertion. Pages
-rollback changes only the application shell cache; it never edits, uploads, deletes, or replaces
-a user's local board files or remembered directory handle.
+Normal promotion needs no action: the `Release` workflow calls `Pages` with the new tag as soon as
+the tag is verified, in parallel with the Marketplace.
+
+To **retry** a failed Pages promotion without cutting a new release, fix the cause and promote the
+same tag again:
+
+```powershell
+gh workflow run pages.yml --ref main -f release_tag=v0.12.0
+```
+
+To **roll back**, promote the last known-good earlier release tag the same way. The workflow
+rebuilds that tag's exact commit and repeats every check, including that the canonical site now
+reports the lower version and its revision. Browsers with the newer shell receive the older one as
+an ordinary service worker update.
+
+```powershell
+gh workflow run pages.yml --ref main -f release_tag=v0.11.1
+```
+
+Rollback targets must be releases that contain the build identity contract. Tags published before
+it have no metadata placeholders, and the build stops rather than deploying a shell that cannot
+describe itself. Pages rollback changes only the application shell; it never edits, uploads,
+deletes, or replaces a user's local board files or remembered directory handle. It does not change
+the Marketplace, which keeps serving its own published version.
+
+To build a **preview** for inspection without touching production:
+
+```powershell
+gh workflow run pages.yml --ref main -f commit=<full main commit SHA>
+```
 
 Keep `publisher: ricky-g` and `name: ledgerboard` unchanged for Marketplace releases. The
 Pages workflow uses `$GITHUB_REPOSITORY` and has no dependency on the Marketplace credential.
@@ -168,6 +246,41 @@ Indent such a line if you are quoting a commit message rather than writing an en
 
 A pull request that makes one change needs no blocks at all. Use them when one pull request delivers
 several things a reader would want to know about separately.
+
+### Linking the issues a change resolves
+
+Release Please already links each entry to its pull request and commit. It links an issue only from
+an explicit footer: a final paragraph of the pull request body containing only lines such as
+`Closes #192`. The entry then ends with `closes #192`. A `Closes #192` line anywhere else, such as
+the top of the description, still closes the issue on GitHub but is not linked in the changelog.
+
+The changelog renders every footer reference as "closes", so add a footer only for an issue the
+change actually resolves. Do not add issues that are merely related, issues from the same milestone
+that shipped elsewhere, or private reports. An untracked change simply has no issue link.
+`npm run check:release-notes` lists the issues the entry will link and notes any closing reference
+it will not link; these notes do not fail the build, because only the author can judge which issues
+the change resolved.
+
+### Reviewing the public notes
+
+The versioned GitHub Release is the single canonical note set. Release Please writes it from the same
+generated changelog section that ships in `CHANGELOG.md`; the Marketplace step only appends the
+install link and VSIX checksum. Before merging a release pull request, review its `CHANGELOG.md`
+diff:
+
+- [ ] Entries are grouped under **Breaking changes**, **Added**, **Fixed**, **Performance**, and
+      **Documentation**, and every entry describes what changed for someone using LedgerBoard.
+- [ ] Each entry links its pull request. Issue links appear only for issues that change resolved,
+      and each one opens a public issue in this repository.
+- [ ] Web-only and extension-only changes are both present; one release describes both channels.
+- [ ] No entry contains private reports, board content, credentials, local paths, internal
+      hostnames, or workflow output.
+
+To correct an entry, edit the merged source pull request's body to add the corrected commit message
+between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE` lines (each alone on its line), then rerun
+**Prepare release**. Release Please reads that override instead of the squash commit message. Do not
+hand-edit the generated changelog. After publication, read the GitHub Release once to confirm it
+matches the reviewed changelog.
 
 ## The `marketplace` environment
 
@@ -294,7 +407,8 @@ The `quality` check runs every test layer against the exact commit that lands on
 merges stop after the release workflow confirms that they are not a Release Please pull request. For
 the release pull request merge, the workflow refuses to proceed until `quality`,
 `dependency-security`, `secret-scan`, and `analyze` have all succeeded on that commit. The tag is then
-asserted to point at that same commit.
+asserted to point at that same commit, and the Pages build asserts it again together with the
+package version before stamping the build identity.
 
 Publication therefore does not repeat those suites. It runs `npm run test:packaging`, which builds
 the VSIX through `vscode:prepublish` (privacy scan, type check, lint, production bundle), asserts the
@@ -315,13 +429,19 @@ the associated pull request, merger, failed CI layers, and direct job links. Fix
 a corrective pull request. If the administrator emergency bypass was used, record why it was
 necessary and link the corrective pull request on that issue.
 
-If tag creation, tag resolution, or Marketplace publication fails, the workflow opens or
-updates `[Automation] Release automation failed` with a per-stage result table and a link to the run.
-A tagged version that never published leaves the Marketplace behind this repository, and that is not
-visible unless something reports it.
+If tag creation, tag resolution, Marketplace publication, or Pages promotion fails, the workflow
+opens or updates `[Automation] Release automation failed` with a per-stage result table and a link
+to the run. A tagged version that never published leaves a channel behind this repository, and that
+is not visible unless something reports it.
 
-For a tagged-release failure, fix the cause and then publish the **existing** tag rather than cutting
-a new version:
+Every release run also writes a **Release channels** summary with one row per channel: the GitHub
+Release and tag, the Visual Studio Marketplace, and the web app on Pages. Each row has its own
+result and its own retry command. The channels are independent: a Marketplace failure does not
+stop Pages, a Pages failure does not undo the Marketplace, and success in one never implies the
+others shipped.
+
+Retry only the channel that failed, against the **existing** tag, rather than cutting a new version.
+For the Marketplace:
 
 ```powershell
 gh workflow run publish.yml --ref main -f tag=v0.5.0
@@ -331,13 +451,23 @@ That path verifies the tag is annotated, has a GitHub Release, and matches `pack
 publishes it. It is safe to rerun: if the Marketplace already has that version, the workflow reports
 it and skips the duplicate.
 
-`release.yml` also accepts a `tag` input for the same purpose when the tag itself needs repairing
-first, for example when it was created as a lightweight tag.
+For the web app:
+
+```powershell
+gh workflow run pages.yml --ref main -f release_tag=v0.5.0
+```
+
+That path verifies the GitHub Release is published and not a prerelease, rebuilds the tag's exact
+commit, and repeats every deployment check. Redeploying the same tag is harmless.
+
+`release.yml` also accepts a `tag` input when the tag itself needs repairing first, for example
+when it was created as a lightweight tag. That path repairs the tag and then runs both channels;
+both are safe to repeat for a channel that already succeeded.
 
 ## Checking what is actually live
 
-The GitHub Release list and the Marketplace can disagree, which is exactly the failure worth
-catching. Compare them with:
+The GitHub Release list, the Marketplace, and the web app can disagree, which is exactly the
+failure worth catching. Compare them with:
 
 ```powershell
 gh release list --limit 5
@@ -354,3 +484,17 @@ Invoke-RestMethod -Uri 'https://marketplace.visualstudio.com/_apis/public/galler
 A published release also carries its `.vsix` and `.vsix.sha256` as release assets. A GitHub Release
 with no assets never reached the Marketplace. Gallery indexing lags publication by a few minutes, so
 allow for that before treating a mismatch as a failure.
+
+For the web app, run the same read-only checks the deployment uses. They report the channel,
+version, and revision the canonical site and its service worker actually serve, and fail if they
+differ from the expected tag:
+
+```powershell
+$tag = 'v0.12.0'
+$sha = git rev-parse "refs/tags/$tag^{commit}"
+node scripts/check-pages-live.js --url https://ledgerboard.app/ --expected-sha $sha
+node scripts/check-pages-production.js --url https://ledgerboard.app/ --expected-sha $sha --release-tag $tag --require-canonical
+```
+
+Allow a few minutes after deployment for the GitHub Pages CDN before treating a mismatch as a
+failure; `check-pages-live` already waits up to 90 seconds.

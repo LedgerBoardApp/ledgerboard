@@ -35,7 +35,7 @@ function compileGithubScript(jobSource) {
   return new AsyncFunction('github', 'context', 'process', script);
 }
 
-function createReportHarness(waitResult) {
+function createReportHarness(waitResult, overrides = {}) {
   const created = [];
   const context = {
     serverUrl: 'https://github.com',
@@ -114,6 +114,8 @@ function createReportHarness(waitResult) {
       RELEASE_RESULT: waitResult === 'failure' ? 'skipped' : 'failure',
       RESOLVE_RESULT: 'skipped',
       PUBLISH_RESULT: 'skipped',
+      PAGES_RESULT: 'skipped',
+      ...overrides,
     },
   };
   return { context, created, github, processMock };
@@ -256,6 +258,7 @@ test('a failed release reports itself instead of waiting to be noticed', () => {
     'release',
     'resolve-publication',
     'publish',
+    'promote-pages',
   ]) {
     assert.ok(
       report.includes(dependency),
@@ -306,6 +309,60 @@ test('existing-tag recovery is reserved for failures after main validation', asy
   assert.equal(harness.created[0].title, '[Automation] Release automation failed');
   assert.match(harness.created[0].body, /publish the existing tag/);
   assert.doesNotMatch(harness.created[0].body, /Main validation failed/);
+});
+
+test('a release promotes the web app from the same tag, independently of the Marketplace', () => {
+  const promote = releaseWorkflow.match(/^ {2}promote-pages:\n[\s\S]*?(?=\n {2}report-channels:)/m)[0];
+
+  assert.match(promote, /^ {4}needs: resolve-publication$/m, 'Pages must not wait for the Marketplace.');
+  assert.match(promote, /^ {4}if: always\(\) && needs\.resolve-publication\.outputs\.publish == 'true'$/m);
+  assert.match(promote, /^ {4}uses: \.\/\.github\/workflows\/pages\.yml$/m);
+  assert.match(promote, /^ {6}release_tag: \$\{\{ needs\.resolve-publication\.outputs\.tag_name \}\}$/m);
+  assert.match(promote, /^ {4}permissions:\n {6}contents: read\n {6}pages: write\n {6}id-token: write$/m);
+  assert.doesNotMatch(promote, /secrets:/, 'Pages needs no Marketplace credential.');
+});
+
+test('each release channel reports its own outcome and retry path', () => {
+  const channels = releaseWorkflow.match(/^ {2}report-channels:\n[\s\S]*?(?=\n {2}report-failure:)/m)[0];
+
+  assert.match(channels, /^ {4}needs: \[resolve-publication, publish, promote-pages\]$/m);
+  assert.match(channels, /^ {4}if: always\(\) && needs\.resolve-publication\.outputs\.publish == 'true'$/m);
+  assert.match(channels, /^ {4}permissions: \{\}$/m);
+  assert.match(channels, /GitHub Release and tag \| \$RESOLVE_RESULT \| .*release\.yml --ref main -f tag=\$RELEASE_TAG/);
+  assert.match(channels, /Visual Studio Marketplace \| \$PUBLISH_RESULT \| .*publish\.yml --ref main -f tag=\$RELEASE_TAG/);
+  assert.match(channels, /Web app \(Pages\) \| \$PAGES_RESULT \| .*pages\.yml --ref main -f release_tag=\$RELEASE_TAG/);
+});
+
+test('a Pages failure is reported without claiming the Marketplace failed, and vice versa', async () => {
+  const report = releaseWorkflow.match(/^ {2}report-failure:\n[\s\S]*$/m)[0];
+  const pagesFailed = createReportHarness('success', {
+    RELEASE_RESULT: 'success',
+    RESOLVE_RESULT: 'success',
+    PUBLISH_RESULT: 'success',
+    PAGES_RESULT: 'failure',
+  });
+
+  await compileGithubScript(report)(pagesFailed.github, pagesFailed.context, pagesFailed.processMock);
+
+  const body = pagesFailed.created[0].body;
+  assert.match(body, /\| Publish to Visual Studio Marketplace \| success \|/);
+  assert.match(body, /\| Promote the web app \(Pages\) \| failure \|/);
+  assert.match(body, /success in one does not mean the others shipped/);
+  assert.match(body, /promote it with the `Pages` workflow and its `release_tag` input/);
+
+  const marketplaceFailed = createReportHarness('success', {
+    RELEASE_RESULT: 'success',
+    RESOLVE_RESULT: 'success',
+    PUBLISH_RESULT: 'failure',
+    PAGES_RESULT: 'success',
+  });
+  await compileGithubScript(report)(
+    marketplaceFailed.github,
+    marketplaceFailed.context,
+    marketplaceFailed.processMock,
+  );
+  assert.match(marketplaceFailed.created[0].body, /\| Publish to Visual Studio Marketplace \| failure \|/);
+  assert.match(marketplaceFailed.created[0].body, /\| Promote the web app \(Pages\) \| success \|/);
 });
 
 test('publishing verifies the artifact instead of repeating CI', () => {

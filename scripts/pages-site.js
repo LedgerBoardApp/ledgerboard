@@ -4,11 +4,14 @@
 const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const buildInfoContract = require('../src/webview/build-info.js');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_PATH = path.join('media', 'index.html');
 const CANONICAL_URL = 'https://ledgerboard.app/';
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+const RELEASE_TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const PREVIEW_ROBOTS_META = '<meta name="robots" content="noindex">';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const PAGES_ASSET_ROOT = path.join('.github', 'pages');
 const STATIC_ASSETS = [
@@ -59,6 +62,14 @@ function validatePagesHtml(html) {
   if (/\bcoming soon\b/i.test(html)) {
     findings.push('Pages artifact is still the placeholder shell.');
   }
+  const build = buildInfoContract.readBuildInfoDocument(html);
+  if (!build || !['release', 'preview'].includes(build.channel)) {
+    findings.push('Pages document must carry valid release or preview build metadata.');
+  } else if (build.channel === 'preview' && !html.includes(PREVIEW_ROBOTS_META)) {
+    findings.push('A preview Pages document must be marked noindex.');
+  } else if (build.channel === 'release' && html.includes(PREVIEW_ROBOTS_META)) {
+    findings.push('A release Pages document must not carry the preview noindex marker.');
+  }
   return findings;
 }
 
@@ -67,6 +78,54 @@ function validateSourceRef(sourceRef) {
   if (!FULL_COMMIT_PATTERN.test(sourceRef)) {
     throw new Error('sourceRef must be a full 40-character commit ID.');
   }
+}
+
+function git(args, root = REPOSITORY_ROOT) {
+  return childProcess.execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function headCommit(root = REPOSITORY_ROOT) {
+  return git(['rev-parse', 'HEAD'], root);
+}
+
+// A production build is identified by its release tag. The tag must resolve to
+// the requested commit and that commit's package version must be the tag's
+// version; otherwise the shell would describe a release it is not.
+function resolveReleaseIdentity({ releaseTag, sourceRef, root = REPOSITORY_ROOT }) {
+  if (!RELEASE_TAG_PATTERN.test(releaseTag ?? '')) {
+    throw new Error('releaseTag must use the vX.Y.Z format.');
+  }
+  validateSourceRef(sourceRef);
+  let tagCommit;
+  try {
+    tagCommit = git(['rev-parse', '--verify', '--quiet', `refs/tags/${releaseTag}^{commit}`], root);
+  } catch {
+    throw new Error(`Release tag ${releaseTag} does not exist in this repository.`);
+  }
+  if (sourceRef !== undefined && sourceRef !== tagCommit) {
+    throw new Error(`Release tag ${releaseTag} points to ${tagCommit}, not the requested commit ${sourceRef}.`);
+  }
+  let version;
+  try {
+    version = JSON.parse(git(['show', `${tagCommit}:package.json`], root)).version;
+  } catch {
+    throw new Error(`Release tag ${releaseTag} has no readable package.json.`);
+  }
+  if (`v${version}` !== releaseTag) {
+    throw new Error(`Release tag ${releaseTag} does not match package version ${version} at ${tagCommit}.`);
+  }
+  return {
+    buildInfo: buildInfoContract.createReleaseBuildInfo({
+      tag: releaseTag,
+      version,
+      revision: tagCommit,
+    }),
+    sourceRef: tagCommit,
+  };
 }
 
 function readSourceFile(relativePath, sourceRef) {
@@ -97,7 +156,22 @@ function inlineScript(source) {
   return `<script nonce="${INLINE_NONCE}">${source.replaceAll('</script', '<\\/script')}</script>`;
 }
 
-function buildPagesHtml(sourceRef) {
+function resolveBuildInfo(sourceRef, buildInfo) {
+  const revision = sourceRef ?? headCommit();
+  const build = buildInfo
+    ? buildInfoContract.assertBuildInfo(buildInfo)
+    : buildInfoContract.createPreviewBuildInfo({ revision });
+  if (!['release', 'preview'].includes(build.channel)) {
+    throw new Error('A Pages artifact must be a release or preview build.');
+  }
+  if (build.revision !== revision) {
+    throw new Error(`Build metadata revision ${build.revision} does not match the artifact source ${revision}.`);
+  }
+  return build;
+}
+
+function buildPagesHtml(sourceRef, buildInfo) {
+  const build = resolveBuildInfo(sourceRef, buildInfo);
   const baseHtml = readPagesHtml(sourceRef)
     .replace(
       /\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/,
@@ -123,11 +197,14 @@ function buildPagesHtml(sourceRef) {
     '    <meta name="mobile-web-app-capable" content="yes">',
     '    <meta name="apple-mobile-web-app-capable" content="yes">',
   ].join('\n');
-  const html = baseHtml
+  let html = buildInfoContract.stampBuildInfoDocument(baseHtml, build)
     .replace("img-src data:;", "img-src data:; manifest-src 'self'; worker-src 'self';")
     .replace('    <meta http-equiv="Content-Security-Policy"', `${tags}\n    <meta http-equiv="Content-Security-Policy"`)
     .replace('  </head>', `${inlineStyle(pwaCss)}\n  </head>`)
     .replace('  </body>', `    ${inlineScript(pwaScript)}\n  </body>`);
+  if (build.channel === 'preview') {
+    html = html.replace('    <meta http-equiv="Content-Security-Policy"', `    ${PREVIEW_ROBOTS_META}\n    <meta http-equiv="Content-Security-Policy"`);
+  }
   const findings = validatePagesHtml(html);
   if (findings.length > 0) {
     throw new Error(`Pages document validation failed:\n- ${findings.join('\n- ')}`);
@@ -135,29 +212,30 @@ function buildPagesHtml(sourceRef) {
   return html;
 }
 
-function createPagesArtifact(sourceRef) {
+function createPagesArtifact({ sourceRef, buildInfo } = {}) {
   validateSourceRef(sourceRef);
+  const build = resolveBuildInfo(sourceRef, buildInfo);
   const files = [
     {
       name: 'index.html',
-      content: Buffer.from(buildPagesHtml(sourceRef), 'utf8'),
+      content: Buffer.from(buildPagesHtml(sourceRef, build), 'utf8'),
     },
     ...STATIC_ASSETS.map((name) => ({
       name,
       content: readPagesAsset(name, sourceRef),
     })),
   ];
-  const version = sourceRef ?? childProcess.execFileSync(
-    'git',
-    ['rev-parse', 'HEAD'],
-    { cwd: REPOSITORY_ROOT, encoding: 'utf8' },
-  ).trim();
+  const serviceWorker = readPagesAsset('sw.js', sourceRef).toString('utf8');
+  if (!serviceWorker.includes('__LEDGERBOARD_CACHE_VERSION__')) {
+    throw new Error('The service worker has no cache version placeholder to stamp.');
+  }
   files.push({
     name: 'sw.js',
     content: Buffer.from(
-      readPagesAsset('sw.js', sourceRef)
-        .toString('utf8')
-        .replace('__LEDGERBOARD_CACHE_VERSION__', version),
+      buildInfoContract.stampBuildInfoServiceWorker(
+        serviceWorker.replace('__LEDGERBOARD_CACHE_VERSION__', build.revision),
+        build,
+      ),
       'utf8',
     ),
   });
@@ -166,28 +244,49 @@ function createPagesArtifact(sourceRef) {
 
 function buildPagesSite({
   sourceRef,
+  releaseTag,
   outputDirectory = path.join(REPOSITORY_ROOT, '.pages-site'),
 } = {}) {
   const output = path.resolve(outputDirectory);
   if (fs.existsSync(output)) {
     throw new Error(`Pages output already exists: ${output}`);
   }
-  const files = createPagesArtifact(sourceRef);
+  let identity;
+  if (releaseTag !== undefined) {
+    identity = resolveReleaseIdentity({ releaseTag, sourceRef });
+  } else {
+    identity = {
+      buildInfo: buildInfoContract.createPreviewBuildInfo({ revision: sourceRef ?? headCommit() }),
+      sourceRef,
+    };
+  }
+  const files = createPagesArtifact(identity);
   fs.mkdirSync(output, { recursive: true });
   for (const file of files) {
     fs.writeFileSync(path.join(output, file.name), file.content);
   }
-  return { files: files.map((file) => file.name), outputDirectory: output };
+  return {
+    buildInfo: identity.buildInfo,
+    files: files.map((file) => file.name),
+    outputDirectory: output,
+  };
 }
 
 function parseArguments(args) {
   let sourceRef;
+  let releaseTag;
+  let preview = false;
   let outputDirectory = path.join(REPOSITORY_ROOT, '.pages-site');
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--source-ref') {
       sourceRef = args[index + 1];
       index += 1;
+    } else if (argument === '--release-tag') {
+      releaseTag = args[index + 1];
+      index += 1;
+    } else if (argument === '--preview') {
+      preview = true;
     } else if (argument === '--output') {
       outputDirectory = args[index + 1];
       index += 1;
@@ -195,18 +294,26 @@ function parseArguments(args) {
       throw new Error(`Unknown argument: ${argument}`);
     }
   }
-  sourceRef ??= childProcess.execFileSync(
-    'git',
-    ['rev-parse', 'HEAD'],
-    { cwd: REPOSITORY_ROOT, encoding: 'utf8' },
-  ).trim();
-  return { outputDirectory, sourceRef };
+  if (preview && releaseTag !== undefined) {
+    throw new Error('Choose either --release-tag or --preview, not both.');
+  }
+  if (releaseTag !== undefined && !RELEASE_TAG_PATTERN.test(releaseTag)) {
+    throw new Error('--release-tag must use the vX.Y.Z format.');
+  }
+  if (releaseTag === undefined) {
+    sourceRef ??= headCommit();
+  }
+  return { outputDirectory, releaseTag, sourceRef };
 }
 
 function main() {
   try {
     const result = buildPagesSite(parseArguments(process.argv.slice(2)));
+    const build = result.buildInfo;
     console.log(`Pages artifact ready: ${result.files.join(', ')}`);
+    console.log(
+      `Build identity: ${build.channel}, version ${build.version ?? 'none'}, revision ${build.revision}`,
+    );
     return 0;
   } catch (error) {
     console.error(`Pages artifact failed: ${error.message}`);
@@ -221,6 +328,7 @@ if (require.main === module) {
 module.exports = {
   CANONICAL_URL,
   FULL_COMMIT_PATTERN,
+  RELEASE_TAG_PATTERN,
   REPOSITORY_ROOT,
   SOURCE_PATH,
   buildPagesSite,
@@ -228,5 +336,6 @@ module.exports = {
   createPagesArtifact,
   parseArguments,
   readPagesHtml,
+  resolveReleaseIdentity,
   validatePagesHtml,
 };

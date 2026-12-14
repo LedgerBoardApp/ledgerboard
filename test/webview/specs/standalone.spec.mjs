@@ -1906,3 +1906,50 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
   await context.setOffline(false);
 });
+
+async function servedBuilds(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  return page.evaluate(async () => ({
+    document: { ...window.LedgerBoardBuildInfo.current },
+    worker: await window.LedgerBoardPwa.describeWorker(navigator.serviceWorker.controller),
+  }));
+}
+
+test('marks an untagged Pages build as a preview and its worker describes the same build', async ({ page }) => {
+  await page.goto('/pwa/');
+
+  const builds = await servedBuilds(page);
+  expect(builds.document).toMatchObject({ channel: 'preview', version: null, releaseUrl: null });
+  expect(builds.document.revision).toMatch(/^[0-9a-f]{40}$/);
+  expect(builds.worker).toEqual(builds.document);
+  await expect(page.locator('#ledgerboardPreviewNotice')).toBeVisible();
+  await expect(page.locator('#ledgerboardPreviewNotice')).toContainText(
+    `Preview build ${builds.document.revision.slice(0, 7)}. This is not a published LedgerBoard release.`,
+  );
+});
+
+test('a release Pages build reports its own version and release notes from the shell and worker', async ({ page }) => {
+  await page.goto('/pwa-release/');
+
+  const builds = await servedBuilds(page);
+  expect(builds.document).toMatchObject({
+    channel: 'release',
+    version: '9.8.7',
+    releaseUrl: 'https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v9.8.7',
+  });
+  expect(builds.worker).toEqual(builds.document);
+  await expect(page.locator('#ledgerboardPreviewNotice')).toHaveCount(0);
+});
+
+test('the standalone file without a stamp reports an unknown development build', async ({ page }) => {
+  await page.goto('/?standalone');
+
+  await expect.poll(() => page.evaluate(() => ({ ...window.LedgerBoardBuildInfo.current }))).toEqual({
+    schema: 1,
+    channel: 'development',
+    version: null,
+    revision: null,
+    releaseUrl: null,
+  });
+});

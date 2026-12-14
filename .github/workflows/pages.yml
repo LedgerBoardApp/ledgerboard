@@ -1,17 +1,25 @@
 name: Pages
 
+# Production Pages serves only a published, non-prerelease GitHub Release tag.
+# An untagged build is a preview: it is built, smoke-tested, and uploaded as a
+# workflow artifact, but it is never deployed over the canonical site.
 on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published GitHub Release tag to promote (for example v0.12.0)
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
-      commit:
-        description: Full main-branch commit ID to deploy; blank selects the current main commit
+      release_tag:
+        description: Published GitHub Release tag to promote, retry, or roll back to; blank builds a preview artifact only
         required: false
         type: string
-      production:
-        description: Require the canonical production origin and permanent redirects
-        required: true
-        default: false
-        type: boolean
+      commit:
+        description: Preview only. Full main-branch commit ID to build; blank selects the current main commit
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -29,7 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
+      channel: ${{ steps.resolve.outputs.channel }}
       deploy_sha: ${{ steps.resolve.outputs.deploy_sha }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
     steps:
       - name: Check out main and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,13 +47,41 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Resolve a validated main commit
+      - name: Resolve the release tag or preview commit
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           REQUESTED_COMMIT: ${{ inputs.commit }}
         run: |
-          DEPLOY_SHA="${REQUESTED_COMMIT:-$GITHUB_SHA}"
+          if [ -n "$RELEASE_TAG" ]; then
+            [ -z "$REQUESTED_COMMIT" ] || {
+              echo "::error::A release promotion builds the tag's own commit; leave commit blank."
+              exit 1
+            }
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo "::error::release_tag must use the vX.Y.Z format."
+              exit 1
+            }
+            RELEASE_STATE="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --json isDraft,isPrerelease --jq '"\(.isDraft):\(.isPrerelease)"')" || {
+              echo "::error::$RELEASE_TAG must have a published GitHub Release."
+              exit 1
+            }
+            [ "$RELEASE_STATE" = "false:false" ] || {
+              echo "::error::$RELEASE_TAG is a draft or prerelease (draft:prerelease = $RELEASE_STATE). Production Pages serves only published releases."
+              exit 1
+            }
+            git fetch --force --tags origin
+            DEPLOY_SHA="$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}")" || {
+              echo "::error::Release tag $RELEASE_TAG does not exist."
+              exit 1
+            }
+            CHANNEL="release"
+          else
+            DEPLOY_SHA="${REQUESTED_COMMIT:-$GITHUB_SHA}"
+            CHANNEL="preview"
+          fi
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::commit must be a full 40-character SHA."
             exit 1
@@ -94,7 +132,11 @@ jobs:
             echo "Waiting for required checks on $DEPLOY_SHA: ${PENDING[*]}"
             sleep 30
           done
-          echo "deploy_sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "channel=$CHANNEL"
+            echo "deploy_sha=$DEPLOY_SHA"
+            echo "release_tag=$RELEASE_TAG"
+          } >> "$GITHUB_OUTPUT"
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -106,17 +148,56 @@ jobs:
         run: npx playwright install chromium
       - name: Build the exact Pages artifact
         env:
+          CHANNEL: ${{ steps.resolve.outputs.channel }}
           DEPLOY_SHA: ${{ steps.resolve.outputs.deploy_sha }}
-        run: npm run build:pages -- --source-ref "$DEPLOY_SHA"
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+        run: |
+          if [ "$CHANNEL" = "release" ]; then
+            BUILD_ARGS=(--release-tag "$RELEASE_TAG")
+          else
+            BUILD_ARGS=(--preview)
+          fi
+          npm run build:pages -- --source-ref "$DEPLOY_SHA" "${BUILD_ARGS[@]}"
       - name: Smoke test the isolated Pages artifact
         env:
+          CHANNEL: ${{ steps.resolve.outputs.channel }}
           DEPLOY_SHA: ${{ steps.resolve.outputs.deploy_sha }}
-        run: node scripts/check-pages-production.js --directory .pages-site --expected-sha "$DEPLOY_SHA"
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+        run: |
+          if [ "$CHANNEL" = "release" ]; then
+            BUILD_ARGS=(--release-tag "$RELEASE_TAG")
+          else
+            BUILD_ARGS=(--preview)
+          fi
+          node scripts/check-pages-production.js --directory .pages-site --expected-sha "$DEPLOY_SHA" "${BUILD_ARGS[@]}"
+      - name: Upload the preview artifact without deploying it
+        if: steps.resolve.outputs.channel == 'preview'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ledgerboard-web-preview-${{ steps.resolve.outputs.deploy_sha }}
+          path: .pages-site
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record the preview identity
+        if: steps.resolve.outputs.channel == 'preview'
+        env:
+          DEPLOY_SHA: ${{ steps.resolve.outputs.deploy_sha }}
+        run: |
+          {
+            echo "## Pages preview (not deployed)"
+            echo
+            echo "- Channel: preview"
+            echo "- Revision: \`$DEPLOY_SHA\`"
+            echo "- Production Pages was not changed. Download the workflow artifact to inspect this build."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Configure Pages
+        if: steps.resolve.outputs.channel == 'release'
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Archive the reviewed application shell
+        if: steps.resolve.outputs.channel == 'release'
         run: tar --directory .pages-site --create --file "$RUNNER_TEMP/artifact.tar" .
       - name: Upload the reviewed application shell
+        if: steps.resolve.outputs.channel == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: github-pages
@@ -127,6 +208,7 @@ jobs:
   deploy:
     name: Deploy the Pages artifact
     needs: build
+    if: needs.build.outputs.channel == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -154,25 +236,27 @@ jobs:
         env:
           DEPLOYED_URL: ${{ steps.deployment.outputs.page_url }}
           DEPLOY_SHA: ${{ needs.build.outputs.deploy_sha }}
-          PROMOTE_PRODUCTION: ${{ inputs.production }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
         run: |
           if [[ "$DEPLOYED_URL" == http://* ]]; then
             DEPLOYED_URL="https://${DEPLOYED_URL#http://}"
           fi
-          node scripts/check-pages-live.js --url "$DEPLOYED_URL"
-          PRODUCTION_ARGS=(--url "$DEPLOYED_URL" --expected-sha "$DEPLOY_SHA")
-          if [ "$PROMOTE_PRODUCTION" = "true" ]; then
-            PRODUCTION_ARGS+=(--require-canonical)
-          fi
-          node scripts/check-pages-production.js "${PRODUCTION_ARGS[@]}"
-      - name: Record deployment identity
+          node scripts/check-pages-live.js --url "$DEPLOYED_URL" --expected-sha "$DEPLOY_SHA"
+          node scripts/check-pages-production.js --url "$DEPLOYED_URL" --expected-sha "$DEPLOY_SHA" \
+            --release-tag "$RELEASE_TAG" --require-canonical --report "$RUNNER_TEMP/served-build.json"
+      - name: Record the build actually served
         env:
-          DEPLOY_SHA: ${{ needs.build.outputs.deploy_sha }}
           DEPLOYED_URL: ${{ steps.deployment.outputs.page_url }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
         run: |
+          REPORT="$RUNNER_TEMP/served-build.json"
           {
             echo "## Pages deployment"
             echo
-            echo "- Commit: \`$DEPLOY_SHA\`"
+            echo "- Release tag: \`$RELEASE_TAG\`"
+            echo "- Served version: \`$(jq -r '.version' "$REPORT")\`"
+            echo "- Served revision: \`$(jq -r '.revision' "$REPORT")\`"
+            echo "- Service worker revision: \`$(jq -r '.serviceWorker.revision' "$REPORT")\`"
+            echo "- Release notes: $(jq -r '.releaseUrl' "$REPORT")"
             echo "- URL: [$DEPLOYED_URL]($DEPLOYED_URL)"
           } >> "$GITHUB_STEP_SUMMARY"

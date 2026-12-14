@@ -1,28 +1,123 @@
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 const {
   buildPagesHtml,
   buildPagesSite,
+  createPagesArtifact,
   parseArguments,
+  resolveReleaseIdentity,
   validatePagesHtml,
 } = require('../../scripts/pages-site.js');
-const { checkLivePage } = require('../../scripts/check-pages-live.js');
+const {
+  checkLivePage,
+  parseArguments: parseLiveArguments,
+} = require('../../scripts/check-pages-live.js');
+const buildInfo = require('../../src/webview/build-info.js');
 
 const workflow = fs.readFileSync(
   repositoryPath('.github', 'workflows', 'pages.yml'),
   'utf8',
 ).replace(/\r\n/g, '\n');
 
-test('Pages deployment is manual, main-only, pinned, and rollback capable', () => {
-  assert.match(workflow, /^on:\n  workflow_dispatch:/m);
+const HEAD = childProcess.execFileSync('git', ['rev-parse', 'HEAD'], {
+  cwd: REPOSITORY_ROOT,
+  encoding: 'utf8',
+}).trim();
+
+function artifactFiles(options) {
+  return new Map(createPagesArtifact(options).map((file) => [file.name, file.content.toString('utf8')]));
+}
+
+// Loads the built service worker with only the registration surface it needs at
+// startup, then asks it to describe itself the way a page asks an active or
+// waiting worker.
+function askServiceWorkerForBuild(source) {
+  const handlers = {};
+  vm.runInNewContext(source, {
+    Object,
+    URL,
+    caches: {},
+    self: {
+      addEventListener: (type, handler) => {
+        handlers[type] = handler;
+      },
+      registration: { scope: 'https://ledgerboard.app/' },
+    },
+  });
+  const replies = [];
+  handlers.message({
+    data: { type: 'ledgerboard:build-info' },
+    ports: [{ postMessage: (message) => replies.push(message) }],
+  });
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].type, 'ledgerboard:build-info');
+  return JSON.parse(JSON.stringify(replies[0].build));
+}
+
+function git(root, ...args) {
+  return childProcess.execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+      GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+    },
+  }).trim();
+}
+
+function createReleaseRepository(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgerboard-release-identity-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  git(root, 'init', '--quiet', '--initial-branch=main');
+  git(root, 'config', 'user.name', 'Release Fixture');
+  git(root, 'config', 'user.email', '');
+  git(root, 'config', 'commit.gpgsign', 'false');
+  git(root, 'config', 'tag.gpgsign', 'false');
+  const commits = {};
+  for (const version of ['1.1.0', '1.2.0']) {
+    fs.writeFileSync(path.join(root, 'package.json'), `${JSON.stringify({ version })}\n`);
+    git(root, 'add', 'package.json');
+    git(root, 'commit', '--quiet', '-m', `chore(main): release ${version}`);
+    git(root, 'tag', '--annotate', `v${version}`, '-m', `Release v${version}`);
+    commits[version] = git(root, 'rev-parse', 'HEAD');
+  }
+  // A tag whose name disagrees with the package version at its commit.
+  git(root, 'tag', '--annotate', 'v1.3.0', commits['1.2.0'], '-m', 'Mislabelled release');
+  return { commits, root };
+}
+
+test('Pages promotes only release tags and isolates untagged previews', () => {
+  assert.match(workflow, /^on:\n  workflow_call:\n    inputs:\n      release_tag:\n[^\n]+\n        required: true/m);
+  assert.match(workflow, /^ {2}workflow_dispatch:\n    inputs:\n      release_tag:/m);
   assert.doesNotMatch(workflow, /^ {2}push:/m);
+  assert.doesNotMatch(workflow, /^ {6}production:/m, 'Promotion is decided by the release tag, not a flag.');
   assert.match(workflow, /commit:\s*$/m);
-  assert.match(workflow, /production:\s*$/m);
+  assert.match(workflow, /gh release view "\$RELEASE_TAG" --repo "\$GITHUB_REPOSITORY" \\\n\s+--json isDraft,isPrerelease/);
+  assert.match(workflow, /\[ "\$RELEASE_STATE" = "false:false" \]/);
+  assert.match(workflow, /DEPLOY_SHA="\$\(git rev-parse --verify --quiet "refs\/tags\/\$RELEASE_TAG\^\{commit\}"\)"/);
+  assert.match(workflow, /A release promotion builds the tag's own commit; leave commit blank/);
+  assert.match(workflow, /BUILD_ARGS=\(--release-tag "\$RELEASE_TAG"\)/);
+  assert.match(workflow, /BUILD_ARGS=\(--preview\)/);
+  assert.match(workflow, /npm run build:pages -- --source-ref "\$DEPLOY_SHA" "\$\{BUILD_ARGS\[@\]\}"/);
+
+  const deploy = workflow.match(/^ {2}deploy:\n[\s\S]*$/m)[0];
+  assert.match(deploy, /^ {4}if: needs\.build\.outputs\.channel == 'release'$/m);
+  assert.match(workflow, /name: ledgerboard-web-preview-\$\{\{ steps\.resolve\.outputs\.deploy_sha \}\}/);
+  for (const step of ['Configure Pages', 'Archive the reviewed application shell', 'Upload the reviewed application shell']) {
+    assert.match(
+      workflow,
+      new RegExp(`- name: ${step}\\n\\s+if: steps\\.resolve\\.outputs\\.channel == 'release'`),
+      `${step} must not run for a preview.`,
+    );
+  }
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /git merge-base --is-ancestor "\$DEPLOY_SHA" origin\/main/);
   assert.match(workflow, /\^\[0-9a-f\]\{40\}\$/);
@@ -43,7 +138,6 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
   assert.match(workflow, /"dependency-security"/);
   assert.match(workflow, /"secret-scan"/);
   assert.match(workflow, /"analyze"/);
-  assert.match(workflow, /npm run build:pages -- --source-ref "\$DEPLOY_SHA"/);
   assert.doesNotMatch(workflow, /actions\/upload-pages-artifact/);
   assert.match(workflow, /tar --directory \.pages-site --create --file "\$RUNNER_TEMP\/artifact.tar" \./);
   assert.match(workflow, /name: github-pages/);
@@ -51,16 +145,18 @@ test('Pages deployment is manual, main-only, pinned, and rollback capable', () =
   assert.match(workflow, /if-no-files-found: error/);
   assert.match(workflow, /retention-days: 1/);
   assert.match(workflow, /environment:\n\s+name: github-pages/m);
-  assert.match(workflow, /node scripts\/check-pages-live\.js --url "\$DEPLOYED_URL"/);
+  assert.match(workflow, /node scripts\/check-pages-live\.js --url "\$DEPLOYED_URL" --expected-sha "\$DEPLOY_SHA"/);
   assert.match(
     workflow,
-    /node scripts\/check-pages-production\.js --directory \.pages-site --expected-sha "\$DEPLOY_SHA"/,
+    /node scripts\/check-pages-production\.js --directory \.pages-site --expected-sha "\$DEPLOY_SHA" "\$\{BUILD_ARGS\[@\]\}"/,
   );
   assert.match(
-    workflow,
-    /node scripts\/check-pages-production\.js "\$\{PRODUCTION_ARGS\[@\]\}"/,
+    deploy,
+    /node scripts\/check-pages-production\.js --url "\$DEPLOYED_URL" --expected-sha "\$DEPLOY_SHA" \\\n\s+--release-tag "\$RELEASE_TAG" --require-canonical --report "\$RUNNER_TEMP\/served-build\.json"/,
   );
-  assert.match(workflow, /--require-canonical/);
+  assert.match(deploy, /Served version: .*jq -r '\.version'/);
+  assert.match(deploy, /Served revision: .*jq -r '\.revision'/);
+  assert.match(deploy, /Service worker revision: .*jq -r '\.serviceWorker\.revision'/);
   assert.doesNotMatch(workflow, /VSCE_PAT|marketplace/);
 });
 
@@ -106,7 +202,8 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.equal(manifest.scope, './');
   assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
   const serviceWorker = fs.readFileSync(path.join(outputDirectory, 'sw.js'), 'utf8');
-  assert.match(serviceWorker, /CACHE_NAME = 'ledgerboard-app-v1-[0-9a-f]{40}'/);
+  assert.match(serviceWorker, new RegExp(`CACHE_NAME = 'ledgerboard-app-v1-${HEAD}'`));
+  assert.doesNotMatch(serviceWorker, /__LEDGERBOARD_[A-Z_]+__/);
   assert.match(serviceWorker, /APP_SHELL/);
   assert.doesNotMatch(serviceWorker, /boardSource|BOARD\.md|KANBAN-HISTORY\.md/);
   assert.match(serviceWorker, /request\.method !== ['"]GET['"]/);
@@ -154,4 +251,132 @@ test('production Pages smoke check retries an unavailable deployment without exp
   assert.equal(attempts, 2);
   assert.equal(result.canonical, 'https://ledgerboard.app/');
   assert.equal(result.status, 200);
+});
+
+test('the document and service worker describe the same verified preview build', () => {
+  const files = artifactFiles();
+  const html = files.get('index.html');
+  const expected = { ...buildInfo.createPreviewBuildInfo({ revision: HEAD }) };
+
+  assert.deepEqual({ ...buildInfo.readBuildInfoDocument(html) }, expected);
+  assert.deepEqual(askServiceWorkerForBuild(files.get('sw.js')), expected);
+  assert.match(html, /<meta name="robots" content="noindex">/);
+});
+
+test('a release artifact describes its own version and release notes in both shell files', () => {
+  const release = buildInfo.createReleaseBuildInfo({ version: '7.8.9', revision: HEAD });
+  const files = artifactFiles({ buildInfo: release });
+  const html = files.get('index.html');
+
+  assert.deepEqual(buildInfo.readBuildInfoDocument(html), release);
+  assert.deepEqual(askServiceWorkerForBuild(files.get('sw.js')), { ...release });
+  assert.equal(release.releaseUrl, 'https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v7.8.9');
+  assert.doesNotMatch(html, /noindex/);
+  assert.deepEqual(validatePagesHtml(html), []);
+});
+
+test('an artifact cannot describe a revision other than the one it was built from', () => {
+  const other = 'f'.repeat(40);
+  assert.throws(
+    () => createPagesArtifact({ buildInfo: buildInfo.createReleaseBuildInfo({ version: '1.0.0', revision: other }) }),
+    new RegExp(`revision ${other} does not match the artifact source ${HEAD}`),
+  );
+  assert.throws(
+    () => createPagesArtifact({ buildInfo: buildInfo.createDevelopmentBuildInfo({ revision: HEAD }) }),
+    /must be a release or preview build/,
+  );
+});
+
+test('the Pages validator requires honest build metadata', () => {
+  const preview = buildPagesHtml();
+  const unstamped = preview.replace(
+    /(<script type="application\/json" id="ledgerboardBuildInfo">)[\s\S]*?(<\/script>)/,
+    `$1${JSON.stringify(buildInfo.UNKNOWN_BUILD)}$2`,
+  );
+  assert.ok(validatePagesHtml(unstamped).some((finding) => /release or preview build metadata/.test(finding)));
+  assert.ok(
+    validatePagesHtml(preview.replace('<meta name="robots" content="noindex">', ''))
+      .some((finding) => /preview Pages document must be marked noindex/.test(finding)),
+  );
+});
+
+test('release identity rejects tag, version, and commit mismatches', (t) => {
+  const { commits, root } = createReleaseRepository(t);
+
+  const current = resolveReleaseIdentity({ releaseTag: 'v1.2.0', root });
+  assert.equal(current.sourceRef, commits['1.2.0']);
+  assert.deepEqual(current.buildInfo, buildInfo.createReleaseBuildInfo({
+    tag: 'v1.2.0',
+    version: '1.2.0',
+    revision: commits['1.2.0'],
+  }));
+
+  assert.throws(
+    () => resolveReleaseIdentity({ releaseTag: 'v1.3.0', root }),
+    new RegExp(`v1\\.3\\.0 does not match package version 1\\.2\\.0 at ${commits['1.2.0']}`),
+  );
+  assert.throws(
+    () => resolveReleaseIdentity({ releaseTag: 'v1.2.0', sourceRef: commits['1.1.0'], root }),
+    new RegExp(`v1\\.2\\.0 points to ${commits['1.2.0']}, not the requested commit ${commits['1.1.0']}`),
+  );
+  assert.throws(() => resolveReleaseIdentity({ releaseTag: 'v9.9.9', root }), /v9\.9\.9 does not exist/);
+  assert.throws(() => resolveReleaseIdentity({ releaseTag: 'latest', root }), /vX\.Y\.Z/);
+});
+
+test('rolling back to an earlier tag describes the lower version that will be served', (t) => {
+  const { commits, root } = createReleaseRepository(t);
+
+  const rollback = resolveReleaseIdentity({ releaseTag: 'v1.1.0', root }).buildInfo;
+  const current = resolveReleaseIdentity({ releaseTag: 'v1.2.0', root }).buildInfo;
+
+  assert.equal(rollback.version, '1.1.0');
+  assert.equal(rollback.revision, commits['1.1.0']);
+  assert.equal(rollback.releaseUrl, 'https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v1.1.0');
+  assert.equal(buildInfo.compareVersions(rollback.version, current.version), -1);
+});
+
+test('the Pages build command chooses exactly one identity', () => {
+  assert.equal(parseArguments(['--release-tag', 'v1.2.3']).releaseTag, 'v1.2.3');
+  assert.equal(parseArguments(['--release-tag', 'v1.2.3']).sourceRef, undefined);
+  assert.equal(parseArguments(['--preview']).sourceRef, HEAD);
+  assert.throws(() => parseArguments(['--preview', '--release-tag', 'v1.2.3']), /either --release-tag or --preview/);
+  assert.throws(() => parseArguments(['--release-tag', 'latest']), /vX\.Y\.Z/);
+});
+
+test('the live check waits for the promoted revision instead of accepting a stale shell', async () => {
+  const promoted = buildPagesHtml();
+  const stale = buildInfo.stampBuildInfoDocument(
+    promoted,
+    buildInfo.createPreviewBuildInfo({ revision: 'e'.repeat(40) }),
+  );
+  const responses = [stale, stale, promoted];
+  const result = await checkLivePage(new URL('https://ledgerboard.app/'), {
+    deadline: Date.now() + 10_000,
+    delay: async () => undefined,
+    expectedRevision: HEAD,
+    fetchImplementation: async () => new globalThis.Response(responses.shift(), {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      status: 200,
+    }),
+  });
+
+  assert.equal(responses.length, 0);
+  assert.equal(result.build.revision, HEAD);
+  await assert.rejects(
+    checkLivePage(new URL('https://ledgerboard.app/'), {
+      deadline: Date.now() + 50,
+      delay: async () => new Promise((resolve) => setTimeout(resolve, 10)),
+      expectedRevision: HEAD,
+      fetchImplementation: async () => new globalThis.Response(stale, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        status: 200,
+      }),
+    }),
+    /still serving revision e{40}/,
+  );
+  assert.deepEqual(
+    parseLiveArguments(['--url', 'https://ledgerboard.app/', '--expected-sha', HEAD]),
+    { expectedRevision: HEAD, url: new URL('https://ledgerboard.app/') },
+  );
+  assert.throws(() => parseLiveArguments(['--url', 'https://ledgerboard.app/', '--expected-sha', 'abc']), /40-character/);
 });

@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
+import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
@@ -609,6 +610,40 @@ suite('Extension Test Suite', function () {
 			/window\.LedgerBoardMenuPosition/,
 			'The generated webview must use the shared viewport positioning helper.',
 		);
+	});
+
+	test('the board panel describes the installed extension version, not the latest release', async () => {
+		const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+		assert.ok(extension, 'LedgerBoard extension was not discovered by the test host.');
+		const html = new TextDecoder().decode(await vscode.workspace.fs.readFile(
+			vscode.Uri.joinPath(extension.extensionUri, 'media', 'index.html'),
+		));
+		const version = String(extension.packageJSON.version);
+		const contextFor = (extensionMode: vscode.ExtensionMode) => ({
+			extension: { packageJSON: { version } },
+			extensionMode,
+		}) as unknown as vscode.ExtensionContext;
+
+		assert.deepEqual(
+			{ ...buildInfoContract.readBuildInfoDocument(
+				stampExtensionBuildInfo(html, contextFor(vscode.ExtensionMode.Production)),
+			) },
+			{
+				schema: 1,
+				channel: 'release',
+				version,
+				revision: null,
+				releaseUrl: `https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v${version}`,
+			},
+		);
+		assert.deepEqual(
+			{ ...buildInfoContract.readBuildInfoDocument(
+				stampExtensionBuildInfo(html, contextFor(vscode.ExtensionMode.Development)),
+			) },
+			{ schema: 1, channel: 'development', version, revision: null, releaseUrl: null },
+			'A development host must show its version without linking release notes.',
+		);
+		assert.match(html, /window\.LedgerBoardBuildInfo|root\.LedgerBoardBuildInfo = api/);
 	});
 
 	test('keeps the OneDrive proof-of-concept host disabled in the VS Code webview', async () => {

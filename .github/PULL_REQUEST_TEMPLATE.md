@@ -10,7 +10,11 @@ title, and Release Please reads that commit to decide the next version.
 
 ## What changed
 
-<!-- Describe the user-visible behavior. Link the issue this closes. -->
+<!--
+Describe the user-visible behavior. To link the issues this change resolves in the
+changelog, end the whole body with a paragraph containing only lines such as
+"Closes #123", after the Checks section. docs/releasing.md explains why.
+-->
 
 ## Release notes
 
