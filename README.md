@@ -41,10 +41,15 @@ requires review, export, or reload before another replacement can be attempted.
 
 When another editor, script, background process, or Git operation changes the board files, the
 open board refreshes on its own shortly after the write settles, keeping your filters, scroll
-position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
-before saving or load the external version instead. An open ticket dialog or inline edit delays the
+position, and focus. If you have unsaved changes, including unsaved edits to an open decision note
+in Draw, LedgerBoard keeps them and asks you to compare before saving or load the external version
+instead. An open ticket dialog or inline edit delays the
 refresh until it closes. Malformed external content leaves the last valid board on screen with an
 explanation until the file is fixed.
+
+Moves and edits made while an external refresh is loading are kept, including changes saved before
+the refresh finishes. A refresh arriving during a drag or ticket edit waits until that action ends;
+if it creates unsaved work, compare or load the external version instead of replacing that work.
 
 Initialization creates only missing files and never overwrites an existing one:
 
@@ -71,6 +76,18 @@ flowchart. GitHub renders it in an ordinary pull request without LedgerBoard ins
 not part of the board, so boards without notes are unaffected. Start from the
 [Draw decision note profile](docs/draw-notes.md), its copyable template, and the worked
 receipt-delivery example.
+
+Open a ticket's note with **Decision note** on the ticket's action menu or in the ticket dialog.
+The note lives at `draw/<ticket-id>.md` beside `BOARD.md` and is created only when you save.
+**Back to board** keeps unsaved note edits, and a save that would overwrite a change made
+elsewhere is refused with your version kept for comparison. In the browser app, **Try an
+example** opens a sample board and notes in memory, and the `/draw/` address opens Draw on its own
+for a standalone or imported note. Follow the [three-minute Board + Draw walkthrough](docs/board-draw-walkthrough.md)
+or see [host integration](docs/draw-editor.md#host-integration).
+
+Generate the same copyable PR review as a person or local agent with the
+[offline Draw review command](docs/draw-review.md). It reads explicit files or a selected local
+Git base, reports computed connections and base freshness, and never posts or applies changes.
 
 ### Standalone browser app
 
@@ -123,7 +140,11 @@ The canonical application URL is `https://ledgerboard.app/`. The Pages release w
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and
 service worker from an exact, validated `main` commit and provides the same path for rollback.
 Supported browsers can install the hosted shell and reopen it offline; board files and directory
-permission never enter the application-shell cache. The [product-origin runbook](docs/product-origin.md)
+permission never enter the application-shell cache. **About LedgerBoard**, on the welcome screen
+and in the toolbar, shows the exact build that is running and links a release to its **What's
+new** notes on GitHub. When a new web build is ready, LedgerBoard offers **Later** or a reload that
+first saves pending edits, or asks for an export of an imported bundle, so an update never
+discards local work. The [product-origin runbook](docs/product-origin.md)
 records the ownership, DNS, HTTPS, and release checks behind the public origin. This origin is
 not a hosted-launch announcement for folder permissions. The offline file and VS Code extension
 remain available independently, including before a hosted deployment.

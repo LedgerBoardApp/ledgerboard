@@ -2723,6 +2723,99 @@
         flex: 1;
       }
 
+      .about-dialog {
+        width: min(460px, calc(100vw - 28px));
+      }
+
+      .about-body p {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .about-version {
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      .about-channel,
+      .about-revision,
+      .about-update p {
+        color: var(--ink-soft);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .about-whats-new,
+      .about-update a,
+      .link-button {
+        justify-self: start;
+        color: var(--focus);
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+
+      .about-whats-new[hidden],
+      .about-update a[hidden] {
+        display: none;
+      }
+
+      .link-button {
+        padding: 4px 0;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        font: inherit;
+        font-size: 12px;
+      }
+
+      .welcome-about-button {
+        margin-top: 12px;
+      }
+
+      .about-update {
+        display: grid;
+        gap: 10px;
+        padding: 14px 16px;
+        background: var(--surface-muted);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+
+      .about-update[hidden] {
+        display: none;
+      }
+
+      .about-update h3 {
+        margin: 0;
+        font-size: 14px;
+      }
+
+      .about-update-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .about-update [data-tone="error"] {
+        color: var(--danger);
+      }
+
+      .about-button[data-update-available="true"] {
+        position: relative;
+      }
+
+      .about-button[data-update-available="true"]::after {
+        content: "";
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 7px;
+        height: 7px;
+        background: var(--accent);
+        border-radius: 50%;
+      }
+
 
       .toast-region {
         position: fixed;
@@ -3254,6 +3347,87 @@
         font-size: 10px;
         font-weight: 700;
       }
+      .draw-editor { max-width: 100%; min-width: 0; color: var(--vscode-editor-foreground, CanvasText); background: var(--vscode-editor-background, Canvas); font: inherit; }
+      .draw-editor * { box-sizing: border-box; }
+      .draw-editor button, .draw-editor input, .draw-editor select {
+        font: inherit; color: inherit; background: var(--vscode-editor-background, Canvas);
+        border: 1px solid var(--vscode-panel-border, GrayText); border-radius: 4px; padding: 8px;
+      }
+      .draw-editor button { cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+      .draw-editor button:disabled { cursor: default; opacity: .6; }
+      .draw-editor :focus-visible { outline: 3px solid var(--vscode-focusBorder, Highlight); outline-offset: 3px; }
+      .draw-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+      .draw-diagram { max-width: 100%; overflow: auto; border: 1px solid var(--vscode-panel-border, GrayText); margin: 16px 0; }
+      .draw-surface { position: relative; }
+      .draw-node { position: absolute; width: 180px; height: 60px; overflow: auto; }
+      .draw-connector { cursor: pointer; }
+      .draw-connector path { stroke: var(--vscode-editor-foreground, CanvasText); stroke-width: 3px; }
+      .draw-connector polygon, .draw-connector text { fill: var(--vscode-editor-foreground, CanvasText); }
+      .draw-connector text { font-size: 12px; }
+      .draw-connector:focus-visible path, .draw-connector:hover path { stroke-width: 6px; }
+      .draw-editor [aria-pressed="true"] { outline: 2px solid var(--vscode-focusBorder, Highlight); }
+      .draw-connector[aria-pressed="true"] path { stroke-width: 6px; }
+      .draw-form form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+      .draw-form label { display: flex; flex-direction: column; gap: 4px; max-width: 100%; }
+      .draw-form input, .draw-form select { max-width: 100%; min-width: 0; }
+      .draw-form [role="alert"] { flex-basis: 100%; }
+      .draw-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+      .draw-editor ul { padding-left: 24px; }
+      .draw-editor li { margin: 6px 0; overflow-wrap: anywhere; }
+
+      .draw-host {
+        min-height: 100vh;
+        padding: 24px clamp(16px, 4vw, 48px) 48px;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      .draw-host-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+        justify-content: space-between;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .draw-host-heading { flex: 1 1 280px; min-width: 0; }
+      .draw-host-heading h2 { margin: 2px 0 4px; font-size: 1.5rem; overflow-wrap: anywhere; }
+      .draw-host-heading h2:focus-visible,
+      .draw-host-comparison pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      .draw-host-path { margin: 0; color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+      .draw-host-actions,
+      .draw-host-alert-actions,
+      .draw-landing-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .draw-host-notice { margin: 16px 0 4px; color: var(--ink-soft); max-width: 72ch; }
+      .draw-host-status { margin: 4px 0 16px; min-height: 1.4em; font-weight: 600; }
+      .draw-host[data-unsaved="true"] .draw-host-status { color: var(--warning); }
+      .draw-host-alert {
+        margin: 0 0 16px;
+        padding: 12px 16px;
+        border: 1px solid var(--danger);
+        border-left-width: 6px;
+        border-radius: 8px;
+        background: var(--surface);
+      }
+      .draw-host-alert p { margin: 0 0 12px; }
+      .draw-host-comparison { margin-top: 12px; }
+      .draw-host-comparison h3 { margin: 0 0 8px; font-size: 1rem; }
+      .draw-landing { max-width: 72ch; margin: 24px 0; }
+      .draw-landing a.secondary-button { display: inline-flex; align-items: center; text-decoration: none; }
+      .draw-host-editor { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+      .sample-banner,
+      .draw-resume-notice {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        margin: 0;
+        padding: 10px clamp(16px, 3vw, 32px);
+        border-bottom: 1px solid var(--line);
+        background: var(--accent-soft);
+        color: var(--ink);
+      }
+      #openDrawLink { display: inline-flex; align-items: center; text-decoration: none; }
     </style>
   </head>
   <body>
@@ -3291,6 +3465,9 @@
             <span class="status-dot" aria-hidden="true"></span>
             <span id="connectionLabel">Folder not connected</span>
           </div>
+          <button class="icon-button about-button" id="aboutButton" type="button" title="About LedgerBoard" aria-label="About LedgerBoard" aria-haspopup="dialog">
+            <span aria-hidden="true">i</span>
+          </button>
           <button class="icon-button" id="reloadButton" type="button" title="Reload Markdown files" aria-label="Reload Markdown files" disabled>
             ↻
           </button>
@@ -3311,6 +3488,16 @@
           </button>
         </div>
       </header>
+
+      <p class="sample-banner" id="sampleBanner" role="status" hidden>
+        <strong>Example board, in memory only.</strong>
+        Nothing is saved to this device or sent anywhere. Use Export board bundle and Download note
+        to keep separate copies.
+      </p>
+      <div class="draw-resume-notice" id="drawResumeNotice" role="status" hidden>
+        <span id="drawResumeText"></span>
+        <button class="secondary-button" id="drawResumeButton" type="button">Return to note</button>
+      </div>
 
       <main>
         <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
@@ -3411,6 +3598,12 @@
                     </button>
                   </div>
                 </div>
+                <button class="secondary-button large-button" id="tryExampleButton" type="button" hidden>
+                  Try an example
+                </button>
+                <a class="secondary-button large-button" id="openDrawLink" href="./draw/" hidden>
+                  Open LedgerBoard Draw
+                </a>
                 <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
                   <h3 id="folderPermissionTitle">What happens next</h3>
                   <ol>
@@ -3430,6 +3623,9 @@
                 Files stay in your workspace and remain readable without this extension.
               </p>
               <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
+              <button class="link-button welcome-about-button" id="welcomeAboutButton" type="button" aria-haspopup="dialog">
+                About LedgerBoard
+              </button>
             </div>
             <section class="folder-permission-guide" id="folderRecoveryPanel" aria-labelledby="folderRecoveryTitle" hidden>
               <h2 id="folderRecoveryTitle" role="status" aria-live="polite"></h2>
@@ -3877,6 +4073,49 @@
       </footer>
     </div>
 
+    <section class="draw-host" id="drawView" hidden aria-labelledby="drawHostTitle">
+      <header class="draw-host-bar">
+        <button class="secondary-button" id="drawBackButton" type="button" hidden>Back to board</button>
+        <div class="draw-host-heading">
+          <p class="eyebrow" id="drawHostContext">LedgerBoard Draw</p>
+          <h2 id="drawHostTitle" tabindex="-1">Draw a design decision</h2>
+          <p class="draw-host-path" id="drawHostPath"></p>
+        </div>
+        <div class="draw-host-actions">
+          <button class="secondary-button" id="drawRevealButton" type="button" hidden>Open in text editor</button>
+          <button class="secondary-button" id="drawDownloadButton" type="button" hidden>Download note</button>
+          <button class="primary-button" id="drawSaveButton" type="button" hidden disabled>Save note</button>
+        </div>
+      </header>
+      <p class="draw-host-notice" id="drawHostNotice"></p>
+      <p class="draw-host-status" id="drawSaveState" role="status" aria-live="polite"></p>
+      <div class="draw-host-alert" id="drawHostAlert" role="alert" hidden>
+        <p id="drawAlertMessage"></p>
+        <div class="draw-host-alert-actions">
+          <button class="secondary-button" id="drawCompareButton" type="button">Compare with disk</button>
+          <button class="secondary-button" id="drawReloadButton" type="button">Reload from disk</button>
+          <button class="secondary-button" id="drawSaveNewButton" type="button">Save as a new file</button>
+          <button class="secondary-button" id="drawRetryButton" type="button">Retry save</button>
+          <button class="secondary-button" id="drawAlertDownloadButton" type="button">Download my version</button>
+        </div>
+        <div class="draw-host-comparison" id="drawConflictComparison" hidden></div>
+      </div>
+      <div class="draw-landing" id="drawLanding" hidden>
+        <p>
+          Explain one design change as an ordinary Markdown note with a flowchart that GitHub renders.
+          Nothing is uploaded, and no folder access is needed to try it.
+        </p>
+        <div class="draw-landing-actions">
+          <button class="primary-button large-button" id="drawTryExampleButton" type="button">Try an example</button>
+          <button class="secondary-button large-button" id="drawNewNoteButton" type="button">Create a new note</button>
+          <button class="secondary-button large-button" id="drawOpenFileButton" type="button">Open a note file</button>
+          <a class="secondary-button large-button" href="../">Open a board</a>
+        </div>
+        <input id="drawOpenFileInput" type="file" accept=".md,text/markdown" hidden>
+      </div>
+      <div class="draw-host-editor" id="drawEditorContainer" hidden></div>
+    </section>
+
     <dialog class="card-dialog" id="cardDialog">
       <form method="dialog" id="cardForm">
         <div class="dialog-header">
@@ -3925,6 +4164,7 @@
 
         <div class="dialog-footer">
           <button class="danger-button" id="deleteCardButton" type="button" hidden>Delete</button>
+          <button class="secondary-button" id="cardDrawNoteButton" type="button" hidden>Decision note</button>
           <span class="dialog-spacer"></span>
           <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
           <button class="primary-button" id="submitCardButton" type="submit">Add ticket</button>
@@ -4084,6 +4324,31 @@
       </div>
     </dialog>
 
+    <dialog class="confirmation-dialog about-dialog" id="aboutDialog" aria-labelledby="aboutTitle" aria-describedby="aboutVersion">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">About</p>
+          <h2 id="aboutTitle">About LedgerBoard</h2>
+        </div>
+        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
+      </div>
+      <div class="dialog-body about-body">
+        <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
+        <p class="about-channel" id="aboutChannel"></p>
+        <p class="about-revision" id="aboutRevision" hidden></p>
+        <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          What's new in this version
+        </a>
+        <section class="about-update" id="aboutUpdate" aria-labelledby="aboutUpdateTitle" hidden>
+          <h3 id="aboutUpdateTitle">Update available</h3>
+        </section>
+      </div>
+      <div class="dialog-footer">
+        <span class="dialog-spacer"></span>
+        <button class="secondary-button" id="closeAboutButton" type="button">Close</button>
+      </div>
+    </dialog>
+
     <div class="card-action-menu" id="cardActionMenu" role="menu" aria-label="Ticket actions" hidden>
       <div class="card-action-menu-context" aria-hidden="true">
         <div class="card-action-menu-heading">
@@ -4111,6 +4376,12 @@
             <svg viewBox="0 0 24 24" focusable="false"><path d="M8 8V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3M5 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/></svg>
           </span>
           Duplicate
+        </button>
+        <button class="card-action-menu-item" id="drawNoteCardActionButton" type="button" role="menuitem">
+          <span class="card-action-menu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M4 5h6v5H4zM14 14h6v5h-6zM7 10v6h7"/></svg>
+          </span>
+          Decision note
         </button>
         <button class="card-action-menu-item is-danger" id="deleteCardActionButton" type="button" role="menuitem">
           <span class="card-action-menu-icon" aria-hidden="true">
@@ -7840,6 +8111,2177 @@
         };
       });
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawNote(root, factory) {
+        const api = factory();
+
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+
+        root.LedgerBoardDrawNote = api;
+      })(globalThis, function createDrawNote() {
+        "use strict";
+
+        // The profile is documented in docs/draw-notes.md. Every diagnostic code
+        // produced here must be listed there; a tooling test enforces that.
+        const PROFILE_VERSION = 1;
+        const MARKER = `<!-- ledgerboard-draw-note: v${PROFILE_VERSION} -->`;
+        const MARKER_PATTERN = /^<!--\s*ledgerboard-draw-note:\s*v(\d+)\s*-->$/;
+        const MAX_NOTE_LENGTH = 256 * 1024;
+        const MAX_LABEL_LENGTH = 100;
+        const MAX_NODE_ID_LENGTH = 64;
+        const DIRECTIONS = Object.freeze(["TB", "TD", "BT", "LR", "RL"]);
+        const SECTIONS = Object.freeze({ reason: "Reason", unchanged: "Unchanged", flow: "Flow" });
+        const INDENT = "    ";
+        const NODE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
+        const RESERVED_NODE_IDS = new Set([
+          "end", "graph", "flowchart", "subgraph", "direction", "style", "linkstyle",
+          "classdef", "class", "click", "call", "href", "default",
+        ]);
+        const UNSUPPORTED_LABEL_CHARACTERS = /["`<>#|\\]|[\u0000-\u001f\u007f]/;
+        const TICKET_ID_PATTERN = /^AO-\d{3,}$/;
+        const STATEMENT_KEYWORDS = new Set([
+          "subgraph", "end", "style", "classdef", "class", "click", "linkstyle", "direction",
+        ]);
+        // Mermaid link operators, matched as plain substrings.
+        const MERMAID_LINK_TOKENS = Object.freeze(["-->", "---", "==>", "-.->", "~~~", "--o", "--x", "<-"]);
+        const CHAIN_LINK_TOKENS = Object.freeze(["-->", "==>", "-.->"]);
+        const OTHER_DIAGRAM_TYPES = /^(?:sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4\w*|sankey(?:-beta)?|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture(?:-beta)?|radar(?:-beta)?|treemap(?:-beta)?|zenuml)\b/;
+
+        const DIAGNOSTIC_CODES = Object.freeze({
+          "note-too-large": "error",
+          "not-a-string": "error",
+          "missing-profile-marker": "unsupported",
+          "misplaced-profile-marker": "error",
+          "unsupported-profile-version": "unsupported",
+          "missing-title": "error",
+          "multiple-titles": "error",
+          "invalid-ticket": "error",
+          "invalid-ticket-board-link": "error",
+          "multiple-tickets": "error",
+          "missing-section": "error",
+          "duplicate-section": "error",
+          "empty-section": "error",
+          "missing-flow": "error",
+          "multiple-flows": "error",
+          "flow-outside-section": "error",
+          "unclosed-flow": "error",
+          "empty-flow": "error",
+          "unsupported-diagram-type": "unsupported",
+          "unsupported-flowchart-header": "unsupported",
+          "diagram-configuration": "unsupported",
+          "unsupported-statement": "unsupported",
+          "unsupported-node-shape": "unsupported",
+          "unsupported-edge": "unsupported",
+          "unsupported-node-id": "unsupported",
+          "unsupported-label-text": "unsupported",
+          "parallel-edges": "unsupported",
+          "unrecognized-statement": "unsupported",
+          "empty-label": "error",
+          "duplicate-node": "error",
+          "undeclared-node": "error",
+          "non-canonical-flow": "warning",
+          "non-canonical-line-endings": "warning",
+        });
+
+        function diagnostic(code, message, line) {
+          return { code, severity: DIAGNOSTIC_CODES[code], message, line: line || null };
+        }
+
+        function statusFor(diagnostics) {
+          if (diagnostics.some((item) => item.severity === "error")) {
+            return "invalid";
+          }
+          if (diagnostics.some((item) => item.severity === "unsupported")) {
+            return "unsupported";
+          }
+          return "supported";
+        }
+
+        function emptyResult(diagnostics) {
+          return {
+            status: statusFor(diagnostics),
+            profileVersion: null,
+            title: null,
+            ticket: null,
+            reason: null,
+            unchanged: null,
+            flow: null,
+            diagnostics,
+          };
+        }
+
+        /**
+         * Parse a Draw decision note. Pure and synchronous: performs no I/O and
+         * never fetches a linked ticket, board, or URL. The result reports whether
+         * the note is `supported` (safe for tools to read and rewrite the flow),
+         * `unsupported` (valid Markdown or Mermaid outside this profile; read-only),
+         * or `invalid` (a structural profile error).
+         */
+        function parseNote(source) {
+          if (typeof source !== "string") {
+            return emptyResult([diagnostic("not-a-string", "A Draw note must be read as text.")]);
+          }
+          if (source.length > MAX_NOTE_LENGTH) {
+            return emptyResult([diagnostic(
+              "note-too-large",
+              `The note is ${source.length} characters; this profile reads notes up to ${MAX_NOTE_LENGTH} characters.`,
+            )]);
+          }
+
+          const text = source.startsWith("\uFEFF") ? source.slice(1) : source;
+          const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+          const diagnostics = [];
+          if (text.includes("\r")) {
+            diagnostics.push(diagnostic(
+              "non-canonical-line-endings",
+              "The note contains carriage returns. Canonical notes use LF line endings.",
+            ));
+          }
+
+          const result = {
+            status: "supported",
+            profileVersion: null,
+            title: null,
+            ticket: null,
+            reason: null,
+            unchanged: null,
+            flow: null,
+            diagnostics,
+          };
+
+          const markerMatch = MARKER_PATTERN.exec(lines[0].trim());
+          if (!markerMatch) {
+            const laterMarker = lines.findIndex((line) => MARKER_PATTERN.test(line.trim()));
+            if (laterMarker > 0) {
+              diagnostics.push(diagnostic(
+                "misplaced-profile-marker",
+                `The profile marker must be the first line of the note, but it is on line ${laterMarker + 1}.`,
+                laterMarker + 1,
+              ));
+            } else {
+              diagnostics.push(diagnostic(
+                "missing-profile-marker",
+                `This file is not a Draw note. Add ${MARKER} as its first line to opt in.`,
+                1,
+              ));
+            }
+            result.status = statusFor(diagnostics);
+            return result;
+          }
+          result.profileVersion = Number(markerMatch[1]);
+          if (result.profileVersion !== PROFILE_VERSION) {
+            diagnostics.push(diagnostic(
+              "unsupported-profile-version",
+              `Draw note profile v${result.profileVersion} is not supported; this reader supports v${PROFILE_VERSION}. The note is left unchanged.`,
+              1,
+            ));
+            result.status = statusFor(diagnostics);
+            return result;
+          }
+
+          const structure = scanStructure(lines);
+          readTitle(structure, result, diagnostics);
+          readTicket(structure, lines, result, diagnostics);
+          result.reason = readProseSection(structure, lines, SECTIONS.reason, diagnostics);
+          result.unchanged = readProseSection(structure, lines, SECTIONS.unchanged, diagnostics);
+          result.flow = readFlow(structure, lines, diagnostics);
+
+          result.status = statusFor(diagnostics);
+          return result;
+        }
+
+        // Locate H1/H2 headings and fenced code blocks, ignoring headings inside fences.
+        function scanStructure(lines) {
+          const headings = [];
+          const fences = [];
+          let open = null;
+          lines.forEach((line, index) => {
+            if (open) {
+              const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+              if (close && close[1][0] === open.marker[0] && close[1].length >= open.marker.length) {
+                open.end = index;
+                fences.push(open);
+                open = null;
+              }
+              return;
+            }
+            const fence = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)/.exec(line);
+            if (fence) {
+              open = { start: index, end: null, marker: fence[1], info: fence[2] };
+              return;
+            }
+            const heading = /^ {0,3}(#{1,2})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+            if (heading) {
+              headings.push({ level: heading[1].length, text: heading[2], index });
+            }
+          });
+          if (open) {
+            fences.push(open);
+          }
+          return { headings, fences };
+        }
+
+        function readTitle(structure, result, diagnostics) {
+          const titles = structure.headings.filter((heading) => heading.level === 1);
+          if (titles.length === 0 || !titles[0].text) {
+            diagnostics.push(diagnostic("missing-title", "Add one level-1 heading (# Title) that names the decision."));
+            return;
+          }
+          if (titles.length > 1) {
+            diagnostics.push(diagnostic(
+              "multiple-titles",
+              `The note has ${titles.length} level-1 headings; keep exactly one title.`,
+              titles[1].index + 1,
+            ));
+          }
+          result.title = titles[0].text;
+        }
+
+        function readTicket(structure, lines, result, diagnostics) {
+          const firstSection = structure.headings.find((heading) => heading.level === 2);
+          const limit = firstSection ? firstSection.index : lines.length;
+          const ticketLines = [];
+          for (let index = 1; index < limit; index += 1) {
+            if (insideFence(structure, index)) {
+              continue;
+            }
+            const match = /^Ticket:[ \t]*(.*?)[ \t]*$/.exec(lines[index]);
+            if (match) {
+              ticketLines.push({ value: match[1], index });
+            }
+          }
+          if (ticketLines.length === 0) {
+            return;
+          }
+          if (ticketLines.length > 1) {
+            diagnostics.push(diagnostic(
+              "multiple-tickets",
+              "A note references at most one ticket. Keep a single Ticket: line.",
+              ticketLines[1].index + 1,
+            ));
+            return;
+          }
+          const parsed = parseTicketReference(ticketLines[0].value);
+          if (parsed.error) {
+            diagnostics.push(diagnostic(parsed.error, parsed.message, ticketLines[0].index + 1));
+            return;
+          }
+          result.ticket = parsed.ticket;
+        }
+
+        /**
+         * Parse the value of a `Ticket:` line. A board ticket is an `AO-` ID,
+         * optionally linked to the relative path of its BOARD.md. A URL is kept as an
+         * opaque link: it is never fetched or interpreted.
+         */
+        function parseTicketReference(value) {
+          const text = String(value).trim();
+          if (TICKET_ID_PATTERN.test(text)) {
+            return { ticket: { kind: "board", id: text, board: null } };
+          }
+          const boardLink = /^\[(AO-\d{3,})\]\(([^()\s]+)\)$/.exec(text);
+          if (boardLink) {
+            const target = boardLink[2];
+            if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || !/(?:^|\/)BOARD\.md$/.test(target)) {
+              return {
+                error: "invalid-ticket-board-link",
+                message: `A linked board ticket must point to a relative path ending in BOARD.md, not ${JSON.stringify(target)}.`,
+              };
+            }
+            return { ticket: { kind: "board", id: boardLink[1], board: target } };
+          }
+          const link = /^(?:<(https:\/\/[^\s<>]+)>|\[([^\]\n]+)\]\((https:\/\/[^\s()]+)\)|(https:\/\/[^\s<>()]+))$/.exec(text);
+          if (link) {
+            const url = link[1] || link[3] || link[4];
+            return { ticket: { kind: "link", url, text: link[2] || url } };
+          }
+          return {
+            error: "invalid-ticket",
+            message: "Use Ticket: AO-123, Ticket: [AO-123](relative/path/BOARD.md), or Ticket: <https://...>. Omit the line for a standalone note.",
+          };
+        }
+
+        /**
+         * Describe how a parsed ticket reference relates to a board's card IDs. The
+         * caller supplies the IDs; this never opens a board or follows a link.
+         */
+        function resolveTicket(ticket, cardIds) {
+          if (!ticket) {
+            return { status: "standalone" };
+          }
+          if (ticket.kind === "link") {
+            return { status: "link", url: ticket.url };
+          }
+          if (!Array.isArray(cardIds)) {
+            return { status: "unresolved", id: ticket.id };
+          }
+          return cardIds.includes(ticket.id)
+            ? { status: "found", id: ticket.id }
+            : { status: "not-found", id: ticket.id };
+        }
+
+        function insideFence(structure, index) {
+          return structure.fences.some((fence) => index >= fence.start && (fence.end === null || index <= fence.end));
+        }
+
+        function sectionRange(structure, lines, name, diagnostics) {
+          const matches = structure.headings.filter((heading) => heading.level === 2 && heading.text === name);
+          if (matches.length === 0) {
+            diagnostics.push(diagnostic("missing-section", `Add a "## ${name}" section.`));
+            return null;
+          }
+          if (matches.length > 1) {
+            diagnostics.push(diagnostic(
+              "duplicate-section",
+              `The note has ${matches.length} "## ${name}" sections; keep exactly one.`,
+              matches[1].index + 1,
+            ));
+          }
+          const heading = matches[0];
+          const next = structure.headings.find((candidate) => candidate.index > heading.index);
+          return { heading, start: heading.index + 1, end: next ? next.index : lines.length };
+        }
+
+        function readProseSection(structure, lines, name, diagnostics) {
+          const range = sectionRange(structure, lines, name, diagnostics);
+          if (!range) {
+            return null;
+          }
+          const text = lines.slice(range.start, range.end).join("\n").trim();
+          if (!hasTextOutsideComments(text)) {
+            diagnostics.push(diagnostic(
+              "empty-section",
+              `The "## ${name}" section is empty. State it in at least one sentence.`,
+              range.heading.index + 1,
+            ));
+          }
+          return text;
+        }
+
+        // Used only to decide whether a section is empty; the text is never rendered
+        // from here. An unterminated comment hides the rest of the section.
+        function hasTextOutsideComments(text) {
+          let index = 0;
+          while (index < text.length) {
+            const open = text.indexOf("<!--", index);
+            if (open === -1) {
+              return Boolean(text.slice(index).trim());
+            }
+            if (text.slice(index, open).trim()) {
+              return true;
+            }
+            const close = text.indexOf("-->", open + 4);
+            if (close === -1) {
+              return false;
+            }
+            index = close + 3;
+          }
+          return false;
+        }
+
+        function readFlow(structure, lines, diagnostics) {
+          const range = sectionRange(structure, lines, SECTIONS.flow, diagnostics);
+          const mermaid = structure.fences.filter((fence) => fence.info === "mermaid");
+          if (mermaid.length === 0) {
+            diagnostics.push(diagnostic("missing-flow", "Add one fenced ```mermaid flowchart under \"## Flow\"."));
+            return null;
+          }
+          if (mermaid.length > 1) {
+            diagnostics.push(diagnostic(
+              "multiple-flows",
+              `The note has ${mermaid.length} Mermaid blocks; a Draw note has exactly one canonical flowchart.`,
+              mermaid[1].start + 1,
+            ));
+            return null;
+          }
+          const fence = mermaid[0];
+          if (fence.end === null) {
+            diagnostics.push(diagnostic("unclosed-flow", "The Mermaid block is not closed.", fence.start + 1));
+            return null;
+          }
+          if (range && (fence.start < range.start || fence.end >= range.end)) {
+            diagnostics.push(diagnostic(
+              "flow-outside-section",
+              "Move the Mermaid block under the \"## Flow\" heading.",
+              fence.start + 1,
+            ));
+          }
+          const bodyLines = lines.slice(fence.start + 1, fence.end);
+          const flow = {
+            source: bodyLines.join("\n"),
+            startLine: fence.start + 2,
+            endLine: fence.end,
+            graph: null,
+            canonical: false,
+          };
+          const before = diagnostics.length;
+          const graph = parseFlowchart(bodyLines, fence.start + 2, diagnostics);
+          if (graph && !diagnostics.slice(before).some((item) => item.severity !== "warning")) {
+            flow.graph = graph;
+            flow.canonical = formatFlowchart(graph) === flow.source;
+            if (!flow.canonical) {
+              diagnostics.push(diagnostic(
+                "non-canonical-flow",
+                "The flowchart is valid but not in canonical form. Tools write declarations first, then edges, one per line with four-space indentation.",
+                flow.startLine,
+              ));
+            }
+          }
+          return flow;
+        }
+
+        function parseFlowchart(bodyLines, firstLine, diagnostics) {
+          const headerOffset = bodyLines.findIndex((line) => line.trim() !== "");
+          if (headerOffset === -1) {
+            diagnostics.push(diagnostic("empty-flow", "The Mermaid block is empty.", firstLine));
+            return null;
+          }
+          const header = bodyLines[headerOffset].trim();
+          const headerLine = firstLine + headerOffset;
+          if (header === "---" || header.startsWith("%%{")) {
+            diagnostics.push(diagnostic(
+              "diagram-configuration",
+              "Mermaid front matter and %%{init}%% directives are outside this profile. The block is kept unchanged.",
+              headerLine,
+            ));
+            return null;
+          }
+          if (OTHER_DIAGRAM_TYPES.test(header)) {
+            diagnostics.push(diagnostic(
+              "unsupported-diagram-type",
+              `${header.split(/\s/)[0]} is a valid diagram type outside this profile, which supports flowchart only. The block is kept unchanged.`,
+              headerLine,
+            ));
+            return null;
+          }
+          const headerMatch = /^flowchart (TB|TD|BT|LR|RL)$/.exec(header);
+          if (!headerMatch) {
+            diagnostics.push(diagnostic(
+              "unsupported-flowchart-header",
+              `Start the block with "flowchart" and one direction (${DIRECTIONS.join(", ")}), not ${JSON.stringify(header)}.`,
+              headerLine,
+            ));
+            return null;
+          }
+
+          const graph = { direction: headerMatch[1], nodes: [], edges: [] };
+          const nodeLines = new Map();
+          for (let offset = headerOffset + 1; offset < bodyLines.length; offset += 1) {
+            const statement = bodyLines[offset].trim();
+            if (!statement) {
+              continue;
+            }
+            const lineNumber = firstLine + offset;
+            const parsed = parseStatement(statement);
+            if (parsed.diagnostic) {
+              diagnostics.push(diagnostic(parsed.diagnostic.code, parsed.diagnostic.message, lineNumber));
+              continue;
+            }
+            if (parsed.node) {
+              if (nodeLines.has(parsed.node.id)) {
+                diagnostics.push(diagnostic(
+                  "duplicate-node",
+                  `Node ${parsed.node.id} is declared on lines ${nodeLines.get(parsed.node.id)} and ${lineNumber}. Node IDs must be unique.`,
+                  lineNumber,
+                ));
+                continue;
+              }
+              nodeLines.set(parsed.node.id, lineNumber);
+              graph.nodes.push({ ...parsed.node, line: lineNumber });
+            } else {
+              graph.edges.push({ ...parsed.edge, line: lineNumber });
+            }
+          }
+
+          for (const item of graphDiagnostics(graph, { checkNodes: false })) {
+            diagnostics.push(diagnostic(item.code, item.message, item.line));
+          }
+          return graph;
+        }
+
+        function parseStatement(statement) {
+          const keyword = /^([A-Za-z]+)\b/.exec(statement);
+          if (statement.startsWith("%%")) {
+            return unsupported("unsupported-statement", "Mermaid comments are outside this profile; keep explanations in the surrounding prose.");
+          }
+          if (keyword && STATEMENT_KEYWORDS.has(keyword[1].toLowerCase()) && !/^[A-Za-z0-9_]+\s*(?:\[|-->)/.test(statement)) {
+            return unsupported("unsupported-statement", `${keyword[1]} statements are outside this profile.`);
+          }
+          if (statement.endsWith(";") || statement.includes(":::") || /^[A-Za-z0-9_]+@/.test(statement)) {
+            return unsupported("unsupported-statement", "Statement separators, class shorthands, and identifiers with @ are outside this profile.");
+          }
+
+          const node = /^([A-Za-z0-9_]+)\["([^"]*)"\]$/.exec(statement);
+          if (node) {
+            return validateNodeStatement(node[1], node[2]);
+          }
+          const edge = /^([A-Za-z0-9_]+)[ \t]*-->(?:[ \t]*\|"([^"]*)"\|)?[ \t]*([A-Za-z0-9_]+)$/.exec(statement);
+          if (edge) {
+            return validateEdgeStatement(edge[1], edge[3], edge[2]);
+          }
+          return classifyUnrecognized(statement);
+        }
+
+        function validateNodeStatement(id, label) {
+          const idProblem = nodeIdProblem(id);
+          if (idProblem) {
+            return unsupported("unsupported-node-id", idProblem);
+          }
+          const labelProblem = labelDiagnostic(label, `Node ${id}`);
+          if (labelProblem) {
+            return { diagnostic: labelProblem };
+          }
+          return { node: { id, label } };
+        }
+
+        function validateEdgeStatement(from, to, label) {
+          for (const id of [from, to]) {
+            const idProblem = nodeIdProblem(id);
+            if (idProblem) {
+              return unsupported("unsupported-node-id", idProblem);
+            }
+          }
+          if (label !== undefined) {
+            const labelProblem = labelDiagnostic(label, `The edge ${from} --> ${to}`);
+            if (labelProblem) {
+              return { diagnostic: labelProblem };
+            }
+          }
+          return { edge: { from, to, label: label === undefined ? null : label } };
+        }
+
+        function classifyUnrecognized(statement) {
+          if (MERMAID_LINK_TOKENS.some((token) => statement.includes(token))) {
+            const links = CHAIN_LINK_TOKENS.reduce((count, token) => count + statement.split(token).length - 1, 0);
+            if (statement.includes("&") || links > 1) {
+              return unsupported("unsupported-edge", "Chained edges and & groups are outside this profile. Write one edge per line.");
+            }
+            if (/^[A-Za-z0-9_]+\s*[[({>]/.test(statement) || /[\])}]\s*$/.test(statement)) {
+              return unsupported("unsupported-statement", "Declare nodes on their own lines, then reference their IDs in edges.");
+            }
+            return unsupported(
+              "unsupported-edge",
+              "Only id --> id and id -->|\"label\"| id edges are in this profile. Other arrows, edge text forms, and edge lengths are kept unchanged.",
+            );
+          }
+          if (/^[A-Za-z0-9_]+\s*(?:\(|\{|\[\(|\[\[|\[\/|\[\\|>|@\{)/.test(statement)) {
+            return unsupported("unsupported-node-shape", "Only rectangle nodes id[\"Label\"] are in this profile; other shapes are kept unchanged.");
+          }
+          if (/^[A-Za-z0-9_]+\[[^"]/.test(statement)) {
+            return unsupported("unsupported-label-text", "Quote node labels: id[\"Label\"].");
+          }
+          return unsupported("unrecognized-statement", `This statement is outside the profile grammar and is kept unchanged: ${JSON.stringify(statement)}.`);
+        }
+
+        function unsupported(code, message) {
+          return { diagnostic: { code, message } };
+        }
+
+        function nodeIdProblem(id) {
+          if (!NODE_ID_PATTERN.test(id) || id.length > MAX_NODE_ID_LENGTH) {
+            return `Node ID ${JSON.stringify(id)} is outside this profile. Use 1-${MAX_NODE_ID_LENGTH} lowercase letters, digits, or underscores, starting with a letter.`;
+          }
+          if (RESERVED_NODE_IDS.has(id)) {
+            return `Node ID ${JSON.stringify(id)} is a Mermaid keyword. Choose another ID.`;
+          }
+          return null;
+        }
+
+        function labelDiagnostic(label, subject) {
+          if (label === "") {
+            return { code: "empty-label", message: `${subject} has an empty label.` };
+          }
+          if (label !== label.trim() || label.length > MAX_LABEL_LENGTH || UNSUPPORTED_LABEL_CHARACTERS.test(label)) {
+            return {
+              code: "unsupported-label-text",
+              message: `${subject} has label text outside this profile. Labels are plain text up to ${MAX_LABEL_LENGTH} characters without leading or trailing spaces, quotes, backticks, angle brackets, #, |, or backslashes.`,
+            };
+          }
+          return null;
+        }
+
+        /**
+         * Check an in-memory graph against the profile. Returns diagnostics in the
+         * same shape as parseNote. Tools call this before writing a flow.
+         */
+        function validateGraph(graph) {
+          return graphDiagnostics(graph, { checkNodes: true }).map((item) => diagnostic(item.code, item.message, item.line));
+        }
+
+        function graphDiagnostics(graph, { checkNodes }) {
+          const problems = [];
+          if (!graph || !DIRECTIONS.includes(graph.direction) || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+            return [{ code: "unsupported-flowchart-header", message: `A flow needs a direction (${DIRECTIONS.join(", ")}), a nodes array, and an edges array.` }];
+          }
+          const declared = new Set();
+          if (checkNodes) {
+            for (const node of graph.nodes) {
+              const parsed = validateNodeStatement(String(node.id), String(node.label));
+              if (parsed.diagnostic) {
+                problems.push(parsed.diagnostic);
+              } else if (declared.has(node.id)) {
+                problems.push({ code: "duplicate-node", message: `Node ${node.id} is declared more than once. Node IDs must be unique.` });
+              }
+              declared.add(node.id);
+            }
+          } else {
+            graph.nodes.forEach((node) => declared.add(node.id));
+          }
+          const pairs = new Map();
+          for (const edge of graph.edges) {
+            if (checkNodes) {
+              const parsed = validateEdgeStatement(String(edge.from), String(edge.to), edge.label === null || edge.label === undefined ? undefined : String(edge.label));
+              if (parsed.diagnostic) {
+                problems.push(parsed.diagnostic);
+                continue;
+              }
+            }
+            for (const end of [edge.from, edge.to]) {
+              if (!declared.has(end)) {
+                problems.push({
+                  code: "undeclared-node",
+                  message: `The edge ${edge.from} --> ${edge.to} refers to ${end}, which is not declared. Declare every node with a label before connecting it.`,
+                  line: edge.line,
+                });
+              }
+            }
+            const key = `${edge.from}\u0000${edge.to}`;
+            if (pairs.has(key)) {
+              problems.push({
+                code: "parallel-edges",
+                message: `${edge.from} --> ${edge.to} appears more than once. Parallel edges are ambiguous in this profile and are kept unchanged.`,
+                line: edge.line,
+              });
+            }
+            pairs.set(key, true);
+          }
+          return problems;
+        }
+
+        /**
+         * Produce the canonical flowchart body (the text between the fences, without
+         * a trailing newline). Output depends only on the graph, in the order given.
+         */
+        function formatFlowchart(graph) {
+          const lines = [`flowchart ${graph.direction}`];
+          for (const node of graph.nodes) {
+            lines.push(`${INDENT}${node.id}["${node.label}"]`);
+          }
+          for (const edge of graph.edges) {
+            const label = edge.label === null || edge.label === undefined ? "" : `|"${edge.label}"|`;
+            lines.push(`${INDENT}${edge.from} -->${label} ${edge.to}`);
+          }
+          return lines.join("\n");
+        }
+
+        /**
+         * Replace only the flowchart body of a supported note, keeping every other
+         * byte (prose, headings, ticket, line endings) unchanged.
+         */
+        function replaceFlow(source, graph) {
+          const note = parseNote(source);
+          if (note.status !== "supported") {
+            throw new Error(`Only a supported Draw note can be rewritten; this note is ${note.status}. ${firstProblem(note.diagnostics)}`.trim());
+          }
+          const problems = validateGraph(graph);
+          if (problems.length > 0) {
+            throw new Error(`The new flow is outside the Draw note profile: ${problems[0].message}`);
+          }
+          const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+          const rawLines = (bom ? source.slice(1) : source).split("\n");
+          const lineEnding = rawLines[note.flow.startLine - 2].endsWith("\r") ? "\r" : "";
+          const body = formatFlowchart(graph).split("\n").map((line) => `${line}${lineEnding}`);
+          rawLines.splice(note.flow.startLine - 1, note.flow.endLine - note.flow.startLine + 1, ...body);
+          return bom + rawLines.join("\n");
+        }
+
+        function firstProblem(diagnostics) {
+          const problem = diagnostics.find((item) => item.severity !== "warning");
+          return problem ? problem.message : "";
+        }
+
+        /**
+         * Check the shape of a base reference. A base reference is held outside the
+         * note (in a review, a command argument, or a manifest), so a note never has
+         * to contain a hash of itself.
+         */
+        function validateBaseReference(reference) {
+          const problems = [];
+          if (!reference || typeof reference !== "object") {
+            return ["A base reference must be an object with a kind of file, new, or unknown."];
+          }
+          if (typeof reference.path !== "string" || !reference.path || reference.path.startsWith("/") || /^[a-z]:/i.test(reference.path) || reference.path.split("/").includes("..")) {
+            problems.push("A base reference needs the repository-relative path of the note.");
+          }
+          if (reference.revision !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(reference.revision)) {
+            problems.push("A base revision must be a full 40- or 64-character lowercase commit ID, never a branch name.");
+          }
+          if (reference.kind === "file") {
+            if (!/^sha256:[0-9a-f]{64}$/.test(String(reference.sha256))) {
+              problems.push("A known base file needs sha256:<64 lowercase hex> computed over its exact bytes.");
+            }
+          } else if (reference.kind === "new") {
+            if (reference.sha256 !== undefined) {
+              problems.push("A new-file base has no content, so it must not carry a sha256.");
+            }
+          } else if (reference.kind === "unknown") {
+            if (reference.sha256 !== undefined || reference.revision !== undefined) {
+              problems.push("An unknown base must not claim a sha256 or revision.");
+            }
+            if (typeof reference.reason !== "string" || !reference.reason.trim()) {
+              problems.push("An unknown base needs a reason that says why the base could not be identified.");
+            }
+          } else {
+            problems.push("A base reference kind must be file, new, or unknown.");
+          }
+          return problems;
+        }
+
+        return {
+          PROFILE_VERSION,
+          MARKER,
+          MAX_NOTE_LENGTH,
+          MAX_LABEL_LENGTH,
+          MAX_NODE_ID_LENGTH,
+          DIRECTIONS,
+          SECTIONS,
+          DIAGNOSTIC_CODES,
+          parseNote,
+          parseTicketReference,
+          resolveTicket,
+          validateGraph,
+          formatFlowchart,
+          replaceFlow,
+          validateBaseReference,
+        };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawComparison(root, factory) {
+        const reader = typeof module === "object" && module.exports
+          ? require("./draw-note.js") : root.LedgerBoardDrawNote;
+        const api = factory(reader);
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardDrawComparison = api;
+      })(globalThis, function createDrawComparison(reader) {
+        "use strict";
+
+        const LIMITATION = "Read-only comparison, not proof that the design matches code. Stated non-changes must be checked against the actual connections.";
+        const FIELDS = ["title", "ticket", "reason", "unchanged"];
+
+        function problem(code, message, side, severity = "error") {
+          return { code, message, side, severity, line: null };
+        }
+
+        function copyReference(reference) {
+          if (reference == null) {
+            return null;
+          }
+          return Object.fromEntries(["kind", "path", "sha256", "revision", "reason"]
+            .filter((key) => typeof reference[key] === "string")
+            .map((key) => [key, reference[key]]));
+        }
+
+        function verifyBase(expected, observed, diagnostics) {
+          for (const [side, reference] of [["expectedBase", expected], ["observedBase", observed]]) {
+            if (reference == null) {
+              continue;
+            }
+            const errors = reader.validateBaseReference(reference);
+            if (errors.length) {
+              errors.forEach((message) => diagnostics.push(problem("invalid-base-reference", message, side)));
+              return "invalid";
+            }
+          }
+          if (!expected || expected.kind === "unknown" || !observed || observed.kind === "unknown") {
+            diagnostics.push(problem(
+              "unverified-base",
+              "Supply an identified base and an observed review target. Missing or unreadable files are unknown, not new files.",
+              "base", "warning",
+            ));
+            return "unverified";
+          }
+          if (expected.path !== observed.path || expected.kind !== observed.kind ||
+              (expected.kind === "file" && expected.sha256 !== observed.sha256) ||
+              (expected.revision !== undefined && observed.revision !== undefined && expected.revision !== observed.revision)) {
+            diagnostics.push(problem("stale-base", "The observed target differs from the selected base. Reload the target and compare again.", "base", "warning"));
+            return "stale";
+          }
+          if (expected.revision !== undefined && observed.revision === undefined) {
+            diagnostics.push(problem("unverified-revision", "Observe the expected full revision before treating this comparison as current.", "base", "warning"));
+            return "unverified";
+          }
+          return "current";
+        }
+
+        const edgeKey = (edge) => `${edge.from}\u0000${edge.to}`;
+        const nodeValue = ({ id, label }) => ({ id, label });
+        const edgeValue = ({ from, to, label }) => ({ from, to, label });
+        const compareKeys = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+        function changesFor(before, after, key, value) {
+          const oldItems = new Map(before.map((item) => [key(item), value(item)]));
+          const newItems = new Map(after.map((item) => [key(item), value(item)]));
+          const changes = { added: [], removed: [], relabeled: [], unchanged: [] };
+          const keys = [...new Set([...oldItems.keys(), ...newItems.keys()])].sort(compareKeys);
+          for (const id of keys) {
+            const oldItem = oldItems.get(id);
+            const newItem = newItems.get(id);
+            if (!oldItem) {
+              changes.added.push(newItem);
+            } else if (!newItem) {
+              changes.removed.push(oldItem);
+            } else if (oldItem.label !== newItem.label) {
+              changes.relabeled.push({ ...newItem, before: oldItem.label, after: newItem.label });
+            } else {
+              changes.unchanged.push(newItem);
+            }
+          }
+          return changes;
+        }
+
+        /**
+         * Callers hash exact file bytes outside this pure module. expectedBase must
+         * identify baseSource; observedBase identifies the actual review target.
+         * Neither absent content nor a failed read confirms a new file.
+         */
+        function compareNotes({ baseSource = null, proposedSource, expectedBase = null, observedBase = null, loadedSnapshot = false } = {}) {
+          const diagnostics = [];
+          const baseStatus = verifyBase(expectedBase, observedBase, diagnostics);
+          const result = {
+            version: 1,
+            status: baseStatus,
+            base: { status: baseStatus, expected: copyReference(expectedBase), observed: copyReference(observedBase) },
+            changeStatus: "unavailable",
+            changes: null,
+            context: null,
+            diagnostics,
+          };
+          const proposed = reader.parseNote(proposedSource);
+          diagnostics.push(...proposed.diagnostics.map((item) => ({ ...item, side: "proposed" })));
+          let base = null;
+          if (baseStatus !== "invalid" && expectedBase && (expectedBase.kind === "file" ||
+              (loadedSnapshot && expectedBase.kind === "unknown" && baseSource !== null))) {
+            if (baseSource === null) {
+              diagnostics.push(problem("base-unavailable", "Read the selected base file before comparing; no empty baseline was assumed.", "base", "warning"));
+              result.base.status = "unverified";
+            } else {
+              base = reader.parseNote(baseSource);
+              diagnostics.push(...base.diagnostics.map((item) => ({ ...item, side: "base" })));
+            }
+          } else if (baseStatus !== "invalid" && expectedBase && expectedBase.kind === "new") {
+            if (baseSource !== null) {
+              diagnostics.push(problem("unexpected-base-content", "A confirmed new file must not include base content. Use a file reference for an existing note.", "base"));
+            } else {
+              base = { status: "supported", flow: { graph: { nodes: [], edges: [] } }, title: null, ticket: null, reason: null, unchanged: null };
+            }
+          }
+          if (diagnostics.some((item) => item.severity === "error")) {
+            result.status = "invalid";
+            return result;
+          }
+          if (diagnostics.some((item) => item.severity === "unsupported")) {
+            result.status = "unsupported";
+            return result;
+          }
+          result.status = result.base.status;
+          if (!base) {
+            return result;
+          }
+          const nodes = changesFor(base.flow.graph.nodes, proposed.flow.graph.nodes, (node) => node.id, nodeValue);
+          const edges = changesFor(base.flow.graph.edges, proposed.flow.graph.edges, edgeKey, edgeValue);
+          const statements = FIELDS.filter((field) => JSON.stringify(base[field]) !== JSON.stringify(proposed[field]))
+            .map((field) => ({ field, before: base[field], after: proposed[field] }));
+          result.changes = { nodes, edges, statements };
+          result.context = { statedUnchanged: proposed.unchanged, unchangedEdges: edges.unchanged };
+          result.changeStatus = statements.length || [nodes, edges].some((group) =>
+            group.added.length || group.removed.length || group.relabeled.length) ? "changed" : "unchanged";
+          return result;
+        }
+
+        function renderComparisonText(result) {
+          const lines = [
+            `Draw comparison: ${result.status}`,
+            `Base: ${result.base.status}`,
+            `Expected base: ${JSON.stringify(result.base.expected)}`,
+            `Observed target: ${JSON.stringify(result.base.observed)}`,
+            `Changes: ${result.changeStatus}`,
+            LIMITATION,
+          ];
+          for (const item of result.diagnostics) {
+            lines.push(`${item.severity}: ${item.side}${item.line ? `:${item.line}` : ""} [${item.code}] ${JSON.stringify(item.message)}`);
+          }
+          if (result.changes) {
+            for (const [name, group] of [["Node", result.changes.nodes], ["Connection", result.changes.edges]]) {
+              for (const kind of ["added", "removed", "relabeled", "unchanged"]) {
+                for (const item of group[kind]) {
+                  const identity = name === "Node" ? item.id : `${item.from} --> ${item.to}`;
+                  const label = kind === "relabeled"
+                    ? `${JSON.stringify(item.before)} -> ${JSON.stringify(item.after)}` : JSON.stringify(item.label);
+                  lines.push(`${name} ${kind}: ${identity} (${label})`);
+                }
+              }
+            }
+            for (const item of result.changes.statements) {
+              lines.push(`Statement changed (${item.field}): ${JSON.stringify(item.before)} -> ${JSON.stringify(item.after)}`);
+            }
+            lines.push(`Stated unchanged (author context, not verified): ${JSON.stringify(result.context.statedUnchanged)}`);
+          }
+          return `${lines.join("\n")}\n`;
+        }
+
+        // A single text-only rendering for embedded readers; never interpret note
+        // prose as HTML, Markdown, Mermaid, or links.
+        function renderComparison(container, result) {
+          const review = container.ownerDocument.createElement("pre");
+          review.setAttribute("aria-label", "Draw proposal comparison");
+          review.tabIndex = 0;
+          review.style.whiteSpace = "pre-wrap";
+          review.style.overflowWrap = "anywhere";
+          review.textContent = renderComparisonText(result);
+          container.replaceChildren(review);
+          return review;
+        }
+
+        return { compareNotes, renderComparisonText, renderComparison, MAX_NOTE_LENGTH: reader.MAX_NOTE_LENGTH };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawEditorModel(root, factory) {
+        const reader = typeof module === "object" && module.exports ? require("./draw-note.js") : root.LedgerBoardDrawNote;
+        const api = factory(reader);
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardDrawEditorModel = api;
+      })(globalThis, function createDrawEditorModel(reader) {
+        "use strict";
+
+        function copyGraph(graph) {
+          return {
+            direction: graph.direction,
+            nodes: graph.nodes.map(({ id, label }) => ({ id, label })),
+            edges: graph.edges.map(({ from, to, label }) => ({ from, to, label: label ?? null })),
+          };
+        }
+
+        function nodeEdges(graph, id) {
+          return graph.edges.filter((edge) => edge.from === id || edge.to === id);
+        }
+
+        function applyEdit(graph, edit) {
+          if (!edit || typeof edit !== "object") {
+            throw new Error("A Draw edit must name an operation.");
+          }
+          const next = copyGraph(graph);
+          const nodeIndex = next.nodes.findIndex((node) => node.id === edit.id);
+          const edgeIndex = next.edges.findIndex((edge) => edge.from === edit.from && edge.to === edit.to);
+          switch (edit.type) {
+            case "add-node":
+              next.nodes.push({ id: edit.id, label: edit.label });
+              break;
+            case "rename-node":
+            case "remove-node":
+              if (nodeIndex < 0) {
+                throw new Error(`Node ${edit.id} no longer exists.`);
+              }
+              if (edit.type === "rename-node") {
+                next.nodes[nodeIndex].label = edit.label;
+              } else {
+                next.nodes.splice(nodeIndex, 1);
+                next.edges = next.edges.filter((edge) => edge.from !== edit.id && edge.to !== edit.id);
+              }
+              break;
+            case "add-edge":
+              next.edges.push({ from: edit.from, to: edit.to, label: edit.label === "" || edit.label == null ? null : edit.label });
+              break;
+            case "edit-edge":
+            case "remove-edge":
+              if (edgeIndex < 0) {
+                throw new Error(`Connection ${edit.from} --> ${edit.to} no longer exists.`);
+              }
+              if (edit.type === "remove-edge") {
+                next.edges.splice(edgeIndex, 1);
+              } else {
+                next.edges[edgeIndex] = { from: edit.newFrom, to: edit.newTo, label: edit.label === "" || edit.label == null ? null : edit.label };
+              }
+              break;
+            default:
+              throw new Error("Unknown Draw edit.");
+          }
+          if (next.nodes.some((node) => typeof node.id !== "string" || typeof node.label !== "string") ||
+              next.edges.some((edge) => typeof edge.from !== "string" || typeof edge.to !== "string" ||
+                (edge.label !== null && typeof edge.label !== "string"))) {
+            throw new Error("Node IDs, endpoints and labels must be text.");
+          }
+          const problems = reader.validateGraph(next);
+          if (problems.length) {
+            throw new Error(problems.map((problem) => problem.message).join(" "));
+          }
+          return next;
+        }
+
+        function createSession() {
+          let original = "";
+          let source = "";
+          let note = reader.parseNote(source);
+          let graph = null;
+          let loadedGraph = null;
+          return {
+            load(text, { discard = false } = {}) {
+              if (source !== original && !discard) {
+                throw new Error("Unsaved Draw edits must be saved or explicitly discarded before loading another note.");
+              }
+              if (typeof text !== "string") {
+                throw new Error("A Draw note must be loaded as text.");
+              }
+              original = source = text;
+              note = reader.parseNote(text);
+              graph = note.status === "supported" ? copyGraph(note.flow.graph) : null;
+              loadedGraph = graph && copyGraph(graph);
+              return this.getState();
+            },
+            edit(operation) {
+              if (!graph) {
+                throw new Error(`This ${note.status} note is read-only.`);
+              }
+              const next = applyEdit(graph, operation);
+              if (JSON.stringify(next) !== JSON.stringify(graph)) {
+                // Returning to the loaded graph also restores non-canonical source bytes.
+                const rewritten = JSON.stringify(next) === JSON.stringify(loadedGraph) ? original : reader.replaceFlow(source, next);
+                const parsed = reader.parseNote(rewritten);
+                if (parsed.status !== "supported") {
+                  throw new Error(parsed.diagnostics.map((problem) => problem.message).join(" "));
+                }
+                source = rewritten;
+                graph = next;
+              }
+              return this.getState();
+            },
+            getSource() { return source; },
+            getState() {
+              return { status: note.status, diagnostics: note.diagnostics.slice(), graph: graph && copyGraph(graph), dirty: source !== original };
+            },
+            markSaved() {
+              original = source;
+              loadedGraph = graph && copyGraph(graph);
+            },
+            get dirty() { return source !== original; },
+          };
+        }
+
+        return { applyEdit, nodeEdges, createSession };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawEditor(root, factory) {
+        const api = factory(root.LedgerBoardDrawEditorModel, root.LedgerBoardDrawComparison);
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardDrawEditor = api;
+      })(globalThis, function createDrawEditor(model, comparison) {
+        "use strict";
+
+        function createEditor(container, { onChange = () => {} } = {}) {
+          const doc = container.ownerDocument;
+          const session = model.createSession();
+          let baseSource = "";
+          let draft = false;
+          let selected = null;
+          let restore = null;
+          let confirmation = false;
+
+          function element(tag, text, parent, attributes = {}) {
+            const item = doc.createElement(tag);
+            if (text !== null) { item.textContent = text; }
+            for (const [key, value] of Object.entries(attributes)) {
+              item.setAttribute(key, value);
+            }
+            if (parent) { parent.append(item); }
+            return item;
+          }
+          function button(text, parent, action, attributes = {}) {
+            const item = element("button", text, parent, { type: "button", ...attributes });
+            item.addEventListener("click", action);
+            return item;
+          }
+          container.replaceChildren();
+          const root = element("section", null, container, { class: "draw-editor", "aria-label": "Draw flowchart editor" });
+          const heading = element("h2", "Draw flowchart", root, { tabindex: "-1" });
+          const status = element("p", "", root, { role: "status", "aria-live": "polite", "aria-atomic": "true" });
+          const toolbar = element("div", null, root, { class: "draw-toolbar", "aria-label": "Flow actions" });
+          const addNode = button("Add node", toolbar, () => openForm({ kind: "new-node" }, addNode));
+          const addEdge = button("Add connection", toolbar, () => openForm({ kind: "new-edge" }, addEdge));
+          const diagram = element("div", null, root, { class: "draw-diagram", role: "region", "aria-label": "Visual flowchart", tabindex: "0" });
+          const outline = element("div", null, root, { role: "region", "aria-label": "Flow outline" });
+          const formArea = element("div", null, root, { class: "draw-form" });
+          const sourceDetails = element("details", null, root);
+          element("summary", "Resulting Markdown", sourceDetails);
+          const source = element("pre", "", sourceDetails, { tabindex: "0", "aria-label": "Resulting Markdown source" });
+          const review = element("div", null, root);
+
+          function notify() {
+            onChange({ source: session.getSource(), dirty: session.dirty || draft, hasDraft: draft || confirmation });
+          }
+          function announce(message) { status.textContent = message; }
+          function graph() { return session.getState().graph; }
+          function edgeName(edge) { return `${edge.from} --> ${edge.to}${edge.label ? `: ${edge.label}` : ""}`; }
+
+          function openForm(selection, trigger) {
+            if (draft || confirmation) {
+              announce("Apply or cancel the current draft before selecting another item.");
+              return;
+            }
+            selected = selection;
+            restore = trigger;
+            root.querySelectorAll("[data-key]").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.key === selectionKey(selection))));
+            renderForm();
+          }
+
+          function focusSelection(selection) {
+            const candidates = [...outline.querySelectorAll("button")];
+            const target = candidates.find((item) => item.dataset.key === selectionKey(selection));
+            (target || (selection?.kind === "edge" ? addEdge : addNode)).focus();
+          }
+          function selectionKey(selection) {
+            if (!selection) { return ""; }
+            return selection.kind === "node" ? `node:${selection.id}` : `edge:${selection.from}:${selection.to}`;
+          }
+          function closeForm(message, selection = selected, applied = false) {
+            formArea.replaceChildren();
+            selected = null;
+            draft = false;
+            confirmation = false;
+            root.querySelectorAll("[data-key]").forEach((item) => item.setAttribute("aria-pressed", "false"));
+            if (!applied && restore?.isConnected) { restore.focus(); } else { focusSelection(selection); }
+            announce(message);
+            notify();
+          }
+          function apply(operation, selection) {
+            try {
+              session.edit(operation);
+            } catch (error) {
+              draft = true;
+              announce(error.message);
+              const alert = formArea.querySelector('[role="alert"]');
+              alert.textContent = error.message;
+              notify();
+              return;
+            }
+            renderGraph();
+            closeForm("Flow updated. Inspect the change summary and resulting Markdown.", selection, true);
+          }
+
+          function field(form, name, text, value, options) {
+            const label = element("label", text, form);
+            const input = element(options ? "select" : "input", null, label, { name, "aria-label": text });
+            if (options) {
+              for (const node of options) {
+                element("option", `${node.id}: ${node.label}`, input, { value: node.id });
+              }
+            }
+            input.value = value;
+            input.addEventListener("input", () => { draft = true; notify(); });
+            return input;
+          }
+
+          function renderForm() {
+            formArea.replaceChildren();
+            confirmation = false;
+            const current = graph();
+            const isNode = selected.kind === "node" || selected.kind === "new-node";
+            const isNew = selected.kind.startsWith("new-");
+            const node = current.nodes.find((item) => item.id === selected.id);
+            const edge = current.edges.find((item) => item.from === selected.from && item.to === selected.to);
+            const title = isNew ? (isNode ? "New node" : "New connection") : (isNode ? `Edit node ${node.id}` : `Edit connection ${edgeName(edge)}`);
+            element("h3", title, formArea);
+            const form = element("form", null, formArea, { "aria-label": title });
+            element("p", "", form, { role: "alert", "aria-atomic": "true" });
+            let id;
+            let from;
+            let to;
+            if (isNode) {
+              if (isNew) {
+                id = field(form, "id", "Node ID", "");
+              } else {
+                element("p", `Stable ID: ${node.id}`, form);
+              }
+            } else {
+              from = field(form, "from", "From node", edge?.from || current.nodes[0]?.id || "", current.nodes);
+              to = field(form, "to", "To node", edge?.to || current.nodes[1]?.id || current.nodes[0]?.id || "", current.nodes);
+            }
+            const label = field(form, "label", isNode ? "Node label" : "Connection label (optional)", (isNode ? node?.label : edge?.label) || "");
+            const submit = button(isNew ? "Create" : "Apply", form, () => {});
+            submit.type = "submit";
+            button("Cancel", form, () => closeForm("Draft cancelled. Flow unchanged."));
+            form.addEventListener("submit", (event) => {
+              event.preventDefault();
+              if (isNode) {
+                const nodeId = isNew ? id.value : node.id;
+                apply({ type: isNew ? "add-node" : "rename-node", id: nodeId, label: label.value }, { kind: "node", id: nodeId });
+              } else {
+                apply({
+                  type: isNew ? "add-edge" : "edit-edge",
+                  from: isNew ? from.value : edge.from,
+                  to: isNew ? to.value : edge.to,
+                  newFrom: from.value,
+                  newTo: to.value,
+                  label: label.value,
+                }, { kind: "edge", from: from.value, to: to.value });
+              }
+            });
+            if (!isNew) {
+              button(isNode ? "Remove node" : "Remove connection", form, () => confirmRemoval(isNode ? node : edge, isNode));
+            }
+            (id || from || label).focus();
+          }
+
+          function confirmRemoval(item, isNode) {
+            if (draft) {
+              announce("Apply or cancel the current draft before removing this item.");
+              return;
+            }
+            confirmation = true;
+            notify();
+            formArea.replaceChildren();
+            const prompt = element("section", null, formArea, { role: "region", "aria-label": "Confirm removal" });
+            element("h3", isNode ? `Remove node ${item.id}?` : `Remove connection ${edgeName(item)}?`, prompt);
+            const affected = isNode ? model.nodeEdges(graph(), item.id) : [item];
+            element("p", `${affected.length} connection(s) will be removed:`, prompt);
+            const list = element("ul", null, prompt);
+            affected.forEach((edge) => element("li", edgeName(edge), list));
+            element("p", "", prompt, { role: "alert" });
+            button("Confirm removal", prompt, () => apply(
+              isNode ? { type: "remove-node", id: item.id } : { type: "remove-edge", from: item.from, to: item.to },
+              selected,
+            ));
+            const cancel = button("Cancel removal", prompt, () => { confirmation = false; renderForm(); notify(); });
+            cancel.focus();
+          }
+
+          function svgElement(tag, parent, attributes, text = null) {
+            const item = doc.createElementNS("http://www.w3.org/2000/svg", tag);
+            Object.entries(attributes).forEach(([key, value]) => item.setAttribute(key, value));
+            if (text !== null) { item.textContent = text; }
+            parent.append(item);
+            return item;
+          }
+
+          function renderDiagram(current) {
+            diagram.replaceChildren();
+            const vertical = !["LR", "RL"].includes(current.direction);
+            const reverse = ["RL", "BT"].includes(current.direction);
+            const lanes = current.edges.length * 32 + 70;
+            const length = Math.max(1, current.nodes.length) * 240;
+            const width = vertical ? lanes + 230 : length;
+            const height = vertical ? length : lanes + 100;
+            const surface = element("div", null, diagram, { class: "draw-surface" });
+            surface.style.width = `${width}px`;
+            surface.style.height = `${height}px`;
+            const svg = svgElement("svg", surface, { width, height, role: "group", "aria-label": "Directed connections" });
+            const positions = new Map(current.nodes.map((node, index) => {
+              const position = (reverse ? current.nodes.length - index - 1 : index) * 240 + 120;
+              return [node.id, vertical ? { x: lanes + 100, y: position } : { x: position, y: lanes + 40 }];
+            }));
+            current.edges.forEach((edge, index) => {
+              const a = positions.get(edge.from);
+              const b = positions.get(edge.to);
+              const lane = 30 + index * 32;
+              const start = vertical ? [a.x - 90, a.y] : [a.x, a.y - 30];
+              const end = vertical ? [b.x - 90, b.y] : [b.x, b.y - 30];
+              if (edge.from === edge.to) {
+                start[vertical ? 1 : 0] -= 24;
+                end[vertical ? 1 : 0] += 24;
+              }
+              const bend = vertical ? [lane, start[1], lane, end[1]] : [start[0], lane, end[0], lane];
+              const group = svgElement("g", svg, { role: "button", tabindex: "0", "aria-label": `Edit connection ${edgeName(edge)}`, class: "draw-connector" });
+              group.dataset.key = `edge:${edge.from}:${edge.to}`;
+              const select = () => openForm({ kind: "edge", from: edge.from, to: edge.to }, group);
+              group.addEventListener("click", select);
+              group.addEventListener("keydown", (event) => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); }
+              });
+              svgElement("path", group, { d: `M ${start} C ${bend[0]},${bend[1]} ${bend[2]},${bend[3]} ${end}`, fill: "none" });
+              const arrow = vertical
+                ? `${end[0]},${end[1]} ${end[0] - 10},${end[1] - 6} ${end[0] - 10},${end[1] + 6}`
+                : `${end[0]},${end[1]} ${end[0] - 6},${end[1] - 10} ${end[0] + 6},${end[1] - 10}`;
+              svgElement("polygon", group, { points: arrow });
+              const labelX = (start[0] + 3 * bend[0] + 3 * bend[2] + end[0]) / 8;
+              const labelY = (start[1] + 3 * bend[1] + 3 * bend[3] + end[1]) / 8 - 8;
+              svgElement("text", group, { x: labelX, y: labelY, "text-anchor": "middle" }, edgeName(edge));
+            });
+            current.nodes.forEach((node) => {
+              const point = positions.get(node.id);
+              const item = button(node.label, surface, () => openForm({ kind: "node", id: node.id }, item), {
+                class: "draw-node", "aria-label": `Edit node ${node.id}: ${node.label}`,
+              });
+              item.style.left = `${point.x - 90}px`;
+              item.style.top = `${point.y - 30}px`;
+              item.dataset.key = `node:${node.id}`;
+            });
+          }
+
+          function renderGraph() {
+            const state = session.getState();
+            source.textContent = session.getSource();
+            outline.replaceChildren();
+            addNode.disabled = addEdge.disabled = state.status !== "supported";
+            if (!state.graph) {
+              diagram.replaceChildren();
+              review.replaceChildren();
+              announce(`${state.status} note: read-only. ${state.diagnostics.map((item) => item.message).join(" ")} Source is intact in Resulting Markdown.`);
+              sourceDetails.open = true;
+              return;
+            }
+            element("h3", `Flow outline: ${state.graph.direction} direction`, outline);
+            element("p", "Connections point from the first named node to the second. Select a node or connection here or in the diagram to edit it.", outline);
+            const nodes = element("ul", null, outline, { "aria-label": "Nodes" });
+            state.graph.nodes.forEach((node) => {
+              const li = element("li", null, nodes);
+              const item = button(`${node.id}: ${node.label}`, li, () => openForm({ kind: "node", id: node.id }, item));
+              item.dataset.key = `node:${node.id}`;
+            });
+            const edges = element("ul", null, outline, { "aria-label": "Connections" });
+            state.graph.edges.forEach((edge) => {
+              const li = element("li", null, edges);
+              const item = button(edgeName(edge), li, () => openForm({ kind: "edge", from: edge.from, to: edge.to }, item));
+              item.dataset.key = `edge:${edge.from}:${edge.to}`;
+            });
+            renderDiagram(state.graph);
+            const reference = { kind: "unknown", path: "editor-snapshot.md", reason: "Loaded editor snapshot only; the disk revision has not been observed." };
+            comparison.renderComparison(review, comparison.compareNotes({
+              baseSource, proposedSource: session.getSource(), expectedBase: reference, observedBase: reference, loadedSnapshot: true,
+            }));
+          }
+
+          root.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && selected) {
+              event.preventDefault();
+              if (confirmation) { confirmation = false; renderForm(); notify(); } else { closeForm("Draft cancelled. Flow unchanged."); }
+            }
+          });
+
+          return {
+            load(text, { discard = false } = {}) {
+              if ((draft || confirmation) && !discard) {
+                throw new Error("Apply or cancel the pending Draw draft before loading another note.");
+              }
+              session.load(text, { discard });
+              baseSource = text;
+              draft = confirmation = false;
+              selected = null;
+              formArea.replaceChildren();
+              renderGraph();
+              if (session.getState().status === "supported") { announce("Flow ready. Select a node or connection, or add one."); }
+              heading.textContent = "Draw flowchart";
+              notify();
+            },
+            getSource() { return session.getSource(); },
+            get dirty() { return session.dirty || draft; },
+            get hasDraft() { return draft || confirmation; },
+            getDraftState() {
+              return { selection: selected && { ...selected }, confirmation, fields: Object.fromEntries(
+                [...formArea.querySelectorAll("input,select")].map((input) => [input.name, input.value]),
+              ) };
+            },
+            markSaved() {
+              if (draft || confirmation) { throw new Error("Apply or cancel the draft before marking Draw saved."); }
+              session.markSaved();
+              baseSource = session.getSource();
+              renderGraph();
+              notify();
+            },
+            focus() { heading.focus(); },
+            destroy() { container.replaceChildren(); },
+          };
+        }
+        return { createEditor };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawLink(root, factory) {
+        const drawNote = typeof module === "object" && module.exports
+          ? require("./draw-note.js")
+          : root.LedgerBoardDrawNote;
+        const api = factory(drawNote);
+
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+
+        root.LedgerBoardDrawLink = api;
+      })(globalThis, function createDrawLink(drawNote) {
+        "use strict";
+
+        // Ticket-to-note association and save planning shared by every host. Pure:
+        // no I/O, no DOM. The association rule is documented in docs/draw-notes.md.
+        const TICKET_ID_PATTERN = /^AO-\d{3,}$/;
+        const NOTE_DIRECTORY = "draw";
+        const BOARD_LINK = "../BOARD.md";
+        const MAX_TITLE_LENGTH = 200;
+        const DEFAULT_FLOW = [
+          "```mermaid",
+          "flowchart LR",
+          "    current[\"Current step\"]",
+          "    next_step[\"Next step\"]",
+          "    current --> next_step",
+          "```",
+        ].join("\n");
+
+        function assertTicketId(id) {
+          if (typeof id !== "string" || !TICKET_ID_PATTERN.test(id)) {
+            throw new Error(`A decision note can only be linked to a ticket ID such as AO-001, not ${JSON.stringify(id)}.`);
+          }
+        }
+
+        /** File name of a ticket's decision note inside the board's draw folder. */
+        function noteFileNameForTicket(id) {
+          assertTicketId(id);
+          return `${id.toLowerCase()}.md`;
+        }
+
+        /** Board-relative path of a ticket's decision note, with `/` separators. */
+        function notePathForTicket(id) {
+          return `${NOTE_DIRECTORY}/${noteFileNameForTicket(id)}`;
+        }
+
+        function cleanTitle(title, fallback) {
+          const text = String(title ?? "")
+            .replace(/[\u0000-\u001f\u007f]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .replace(/^#+\s*/, "")
+            .slice(0, MAX_TITLE_LENGTH)
+            .trim();
+          return text || fallback;
+        }
+
+        function noteBody(title, ticketLine) {
+          return [
+            drawNote.MARKER,
+            `# ${title}`,
+            "",
+            ...(ticketLine ? [ticketLine, ""] : []),
+            "## Reason",
+            "",
+            "Say what changes and why, in one or two sentences.",
+            "",
+            "## Unchanged",
+            "",
+            "Say what must stay the same, such as a path that remains synchronous.",
+            "",
+            "## Flow",
+            "",
+            DEFAULT_FLOW,
+            "",
+          ].join("\n");
+        }
+
+        /** A new supported note linked to a ticket on the board that contains its draw folder. */
+        function createTicketNote({ id, title } = {}) {
+          assertTicketId(id);
+          return noteBody(cleanTitle(title, `Decision for ${id}`), `Ticket: [${id}](${BOARD_LINK})`);
+        }
+
+        /** A new supported note with no ticket line. */
+        function createStandaloneNote({ title } = {}) {
+          return noteBody(cleanTitle(title, "Name the design decision"), null);
+        }
+
+        function normalizeFromDrawFolder(link) {
+          const parts = [NOTE_DIRECTORY];
+          for (const part of String(link).split("/")) {
+            if (part === "" || part === ".") continue;
+            if (part === "..") {
+              if (parts.length === 0) return null;
+              parts.pop();
+            } else {
+              parts.push(part);
+            }
+          }
+          return parts.join("/");
+        }
+
+        /**
+         * Describe how a note found at a ticket's note path relates to that ticket.
+         * Only `linked` and `location-only` are associated with the ticket; every
+         * other status names a recovery. Never follows links or reads other files.
+         */
+        function classifyTicketNote(source, ticketId) {
+          assertTicketId(ticketId);
+          const path = notePathForTicket(ticketId);
+          const note = drawNote.parseNote(source);
+          if (note.diagnostics.some((item) => item.code === "missing-profile-marker")) {
+            return {
+              status: "not-a-note",
+              associated: false,
+              noteStatus: note.status,
+              message: `${path} exists but is ordinary Markdown, not a Draw note. It is shown read-only and is never replaced.`,
+            };
+          }
+          const ticket = note.ticket;
+          if (!ticket) {
+            const invalidTicket = note.diagnostics.find((item) => item.code.includes("ticket"));
+            return {
+              status: invalidTicket ? "invalid-ticket" : "unlinked",
+              associated: false,
+              noteStatus: note.status,
+              message: invalidTicket
+                ? `${path} has a Ticket: line LedgerBoard cannot read: ${invalidTicket.message}`
+                : `${path} has no Ticket: line, so it is not linked to ${ticketId}. Add Ticket: [${ticketId}](${BOARD_LINK}) to link it.`,
+            };
+          }
+          if (ticket.kind === "link") {
+            return {
+              status: "external-link",
+              associated: false,
+              noteStatus: note.status,
+              message: `${path} links to an external issue instead of ${ticketId}. The link is not followed.`,
+            };
+          }
+          if (ticket.id !== ticketId) {
+            return {
+              status: "other-ticket",
+              associated: false,
+              noteStatus: note.status,
+              linkedTicket: ticket.id,
+              message: `${path} is linked to ${ticket.id}, not ${ticketId}. It may have been moved or renamed; it is not replaced.`,
+            };
+          }
+          if (ticket.board === null) {
+            return {
+              status: "location-only",
+              associated: true,
+              noteStatus: note.status,
+              message: `${path} names ${ticketId} without a board path, so it is linked only by its location. Use Ticket: [${ticketId}](${BOARD_LINK}) to make the link unambiguous.`,
+            };
+          }
+          if (normalizeFromDrawFolder(ticket.board) !== "BOARD.md") {
+            return {
+              status: "other-board",
+              associated: false,
+              noteStatus: note.status,
+              board: ticket.board,
+              message: `${path} names ${ticketId} on another board (${ticket.board}). It may have been copied or moved; it is not replaced.`,
+            };
+          }
+          return { status: "linked", associated: true, noteStatus: note.status, message: "" };
+        }
+
+        /**
+         * Decide whether a save may write. `base` is the exact text the user opened
+         * (null when the file was absent and a new file was explicitly chosen);
+         * `current` is the text read immediately before writing (null when absent).
+         * This is a reread, not an atomic conditional write.
+         */
+        function planNoteSave({ base, current, proposed }) {
+          if (typeof proposed !== "string") {
+            throw new Error("A note save needs the proposed text.");
+          }
+          if (current === proposed) {
+            return { action: "unchanged" };
+          }
+          if (base === null || base === undefined) {
+            return current === null || current === undefined
+              ? { action: "create" }
+              : { action: "conflict", reason: "created" };
+          }
+          if (current === null || current === undefined) {
+            return { action: "conflict", reason: "removed" };
+          }
+          return current === base ? { action: "write" } : { action: "conflict", reason: "changed" };
+        }
+
+        function describeConflict(reason, path) {
+          const name = path || "The note";
+          if (reason === "created") {
+            return `${name} was created by something else after you opened this new note. Both versions are kept; compare them, reload the file, or download your version.`;
+          }
+          if (reason === "removed") {
+            return `${name} was moved or deleted after you opened it. Your version is kept here; download it or save it as a new file.`;
+          }
+          return `${name} changed outside LedgerBoard after you opened it. Both versions are kept; compare them, reload the file, or download your version.`;
+        }
+
+        /** A download name for a note: the note's own file name, else a slug of its title. */
+        function downloadFileName(source, path) {
+          if (typeof path === "string" && /\.md$/i.test(path)) {
+            return path.split("/").pop();
+          }
+          const title = drawNote.parseNote(String(source ?? "")).title || "decision-note";
+          const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+          return `${slug || "decision-note"}.md`;
+        }
+
+        return {
+          NOTE_DIRECTORY,
+          BOARD_LINK,
+          TICKET_ID_PATTERN,
+          noteFileNameForTicket,
+          notePathForTicket,
+          createTicketNote,
+          createStandaloneNote,
+          classifyTicketNote,
+          planNoteSave,
+          describeConflict,
+          downloadFileName,
+        };
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      (function initDrawHost(root) {
+        "use strict";
+
+        // Connects the shared Draw editor to a board host (VS Code or the browser).
+        // All file access goes through host messages; this module only renders,
+        // tracks unsaved work, and never writes on its own.
+        const link = root.LedgerBoardDrawLink;
+        const comparison = root.LedgerBoardDrawComparison;
+        const editorApi = root.LedgerBoardDrawEditor;
+
+        const NOTICES = {
+          sample: "Example note in memory only. Nothing is written to this device. Download note keeps a separate copy.",
+          memory: "This note is in memory only. Download note keeps a separate copy; it never changes a file in place.",
+          folder: "Save note writes {path} in the board folder you chose, and only when you select it.",
+          vscode: "Save note writes {path} in this workspace, and only when you select it.",
+          file: "Save note writes back to {path}, the file you opened, and only when you select it.",
+        };
+
+        function isDrawRoute(pathname) {
+          return /\/draw\/?(?:index\.html)?$/.test(String(pathname || ""));
+        }
+
+        function attach({
+          vscode,
+          standalone = false,
+          focusTicket = () => false,
+          showToast = () => undefined,
+          openSample = () => { vscode.postMessage({ type: "openSample" }); return true; },
+          pathname = root.location?.pathname,
+        }) {
+          const ids = [
+            "appShell", "drawView", "drawBackButton", "drawHostContext", "drawHostTitle", "drawHostPath",
+            "drawSaveButton", "drawDownloadButton", "drawRevealButton", "drawSaveState", "drawHostNotice",
+            "drawHostAlert", "drawAlertMessage", "drawCompareButton", "drawReloadButton", "drawSaveNewButton",
+            "drawRetryButton", "drawAlertDownloadButton", "drawConflictComparison", "drawLanding",
+            "drawTryExampleButton", "drawNewNoteButton", "drawOpenFileButton", "drawOpenFileInput",
+            "drawEditorContainer", "drawResumeNotice", "drawResumeText", "drawResumeButton",
+          ];
+          const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+          const missing = ids.filter((id) => !el[id]);
+          if (missing.length > 0) {
+            throw new Error(`The Draw host is missing elements: ${missing.join(", ")}`);
+          }
+
+          const state = {
+            session: null,
+            editor: null,
+            visible: false,
+            sequence: 0,
+            pending: new Map(),
+            route: standalone && isDrawRoute(pathname),
+          };
+
+          el.drawBackButton.addEventListener("click", leave);
+          el.drawSaveButton.addEventListener("click", save);
+          el.drawRetryButton.addEventListener("click", save);
+          el.drawDownloadButton.addEventListener("click", download);
+          el.drawAlertDownloadButton.addEventListener("click", download);
+          el.drawRevealButton.addEventListener("click", () => {
+            if (state.session) vscode.postMessage({ type: "drawReveal", token: state.session.token });
+          });
+          el.drawCompareButton.addEventListener("click", () => readCurrent(showComparison));
+          el.drawReloadButton.addEventListener("click", () => readCurrent(reloadFromDisk));
+          el.drawSaveNewButton.addEventListener("click", saveAsNewFile);
+          el.drawResumeButton.addEventListener("click", () => show());
+          el.drawTryExampleButton.addEventListener("click", () => {
+            if (openSample()) hide();
+          });
+          el.drawNewNoteButton.addEventListener("click", () => {
+            if (!confirmDiscard()) return;
+            openSession({
+              token: null,
+              origin: "standalone",
+              persistence: "memory",
+              source: null,
+              title: "New decision note",
+              path: null,
+            });
+          });
+          el.drawOpenFileButton.addEventListener("click", openNoteFile);
+          el.drawOpenFileInput.addEventListener("change", importNoteFile);
+          el.drawDownloadButton.textContent = standalone ? "Download note" : "Export copy";
+          el.drawAlertDownloadButton.textContent = standalone ? "Download my version" : "Export my version";
+          root.addEventListener("message", handleMessage);
+          root.addEventListener("beforeunload", (event) => {
+            if (hasUnsavedWork()) {
+              event.preventDefault();
+              event.returnValue = "";
+            }
+          });
+
+          if (state.route) {
+            show();
+          }
+          render();
+
+          function nextRequest(type, payload, handler) {
+            const requestId = `draw-${++state.sequence}`;
+            state.pending.set(requestId, handler);
+            vscode.postMessage({ type, requestId, ...payload });
+            return requestId;
+          }
+
+          function handleMessage(event) {
+            const message = event.data;
+            if (!message || typeof message.type !== "string" || !message.type.startsWith("draw")) return;
+            if (message.type === "drawExternalChange") {
+              if (state.session && message.token === state.session.token) {
+                state.session.external = true;
+                showAlert({
+                  code: "external",
+                  message: `${state.session.path} changed on disk after you opened it. Saving checks the file first and will not replace that change.`,
+                });
+                render();
+              }
+              return;
+            }
+            if (typeof message.requestId !== "string") return;
+            const handler = state.pending.get(message.requestId);
+            if (typeof handler !== "function") return;
+            state.pending.delete(message.requestId);
+            handler(message);
+          }
+
+          function unsaved(session = state.session) {
+            if (!session || !state.editor) return false;
+            if (state.editor.hasDraft) return true;
+            const source = state.editor.getSource();
+            return source !== session.baseline && source !== session.downloaded;
+          }
+
+          function hasUnsavedWork() {
+            return unsaved();
+          }
+
+          function confirmDiscard() {
+            if (!unsaved()) return true;
+            const label = state.session.ticketId ? `the decision note for ${state.session.ticketId}` : "this note";
+            return root.confirm(`Discard unsaved changes to ${label}? Download or save it first to keep them.`);
+          }
+
+          /** Open (or resume) the decision note for a board ticket. */
+          function openTicket(ticket) {
+            if (!ticket || !link.TICKET_ID_PATTERN.test(ticket.id)) return false;
+            if (state.session?.ticketId === ticket.id) {
+              show();
+              return true;
+            }
+            if (!confirmDiscard()) {
+              showToast(`Kept the unsaved decision note for ${state.session.ticketId}.`, "warning");
+              return false;
+            }
+            closeSession();
+            el.drawSaveState.textContent = `Opening the decision note for ${ticket.id}…`;
+            nextRequest("drawOpenTicket", { ticket: { id: ticket.id, title: ticket.title || "" } }, (message) => {
+              if (message.type === "drawError") {
+                showToast(message.message || `The decision note for ${ticket.id} could not be opened.`, "error");
+                el.drawSaveState.textContent = "";
+                return;
+              }
+              openSession({ ...message.session, origin: "ticket", ticketId: ticket.id, ticketTitle: ticket.title });
+            });
+            return true;
+          }
+
+          function openNoteFile() {
+            if (!confirmDiscard()) return;
+            if (standalone && typeof root.showOpenFilePicker === "function") {
+              nextRequest("drawOpenFile", {}, (message) => {
+                if (message.type === "drawError") {
+                  if (message.code !== "cancelled") showToast(message.message, "error");
+                  return;
+                }
+                openSession({ ...message.session, origin: "standalone" });
+              });
+              return;
+            }
+            el.drawOpenFileInput.click();
+          }
+
+          async function importNoteFile(event) {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            try {
+              const source = await file.text();
+              openSession({
+                token: null,
+                origin: "standalone",
+                persistence: "memory",
+                source,
+                base: source,
+                title: file.name,
+                path: file.name,
+              });
+            } catch {
+              showToast(`${file.name} could not be read.`, "error");
+            }
+          }
+
+          function openSession(data) {
+            closeSession({ notifyHost: false });
+            const ticketTemplate = data.origin === "ticket"
+              ? link.createTicketNote({ id: data.ticketId, title: data.ticketTitle })
+              : link.createStandaloneNote();
+            const exists = typeof data.source === "string";
+            const initial = exists ? data.source : ticketTemplate;
+            const session = {
+              token: data.token ?? null,
+              origin: data.origin,
+              ticketId: data.ticketId ?? null,
+              title: data.title || "",
+              path: data.path ?? null,
+              persistence: data.persistence || "memory",
+              association: data.association || null,
+              base: exists ? data.source : null,
+              baseline: initial,
+              downloaded: null,
+              saving: false,
+              pendingMarkSaved: null,
+              alert: null,
+              external: false,
+              isNew: !exists,
+            };
+            state.session = session;
+            el.drawEditorContainer.replaceChildren();
+            state.editor = editorApi.createEditor(el.drawEditorContainer, { onChange: handleEditorChange });
+            state.editor.load(initial);
+            clearAlert();
+            show();
+            render();
+            el.drawHostTitle.focus();
+          }
+
+          function closeSession({ notifyHost = true } = {}) {
+            const session = state.session;
+            if (!session) return;
+            if (notifyHost && session.token) vscode.postMessage({ type: "drawClose", token: session.token });
+            state.editor?.destroy();
+            state.editor = null;
+            state.session = null;
+            el.drawEditorContainer.replaceChildren();
+            clearAlert();
+            render();
+          }
+
+          function handleEditorChange(change) {
+            const session = state.session;
+            if (!session) return;
+            if (session.pendingMarkSaved !== null && !change.hasDraft && change.source === session.pendingMarkSaved) {
+              session.pendingMarkSaved = null;
+              state.editor.markSaved();
+              return;
+            }
+            render();
+          }
+
+          function canPersist(session = state.session) {
+            return Boolean(session) && ["folder", "vscode", "file"].includes(session.persistence);
+          }
+
+          function save() {
+            const session = state.session;
+            if (!session || session.saving || !canPersist(session)) return;
+            if (state.editor.hasDraft) {
+              el.drawSaveState.textContent = "Apply or cancel the open edit before saving. Pending fields are never saved.";
+              state.editor.focus();
+              return;
+            }
+            const source = state.editor.getSource();
+            session.saving = true;
+            render();
+            const token = session.token;
+            nextRequest("drawSave", { token, base: session.base, source }, (message) => {
+              if (state.session !== session) return;
+              session.saving = false;
+              if (message.type === "drawSaved") {
+                session.base = message.source;
+                session.baseline = message.source;
+                session.isNew = false;
+                session.external = false;
+                if (message.path) session.path = message.path;
+                clearAlert();
+                if (!state.editor.hasDraft && state.editor.getSource() === message.source) {
+                  state.editor.markSaved();
+                } else {
+                  session.pendingMarkSaved = message.source;
+                }
+                el.drawSaveState.textContent = `Saved ${session.path}.`;
+                render({ keepStatus: true });
+                showToast(`Decision note saved to ${session.path}.`, "success");
+                return;
+              }
+              showAlert(message);
+              render();
+            });
+          }
+
+          function saveAsNewFile() {
+            const session = state.session;
+            if (!session || session.alert?.reason !== "removed") return;
+            session.base = null;
+            clearAlert();
+            save();
+          }
+
+          function readCurrent(callback) {
+            const session = state.session;
+            if (!session?.token) return;
+            nextRequest("drawRead", { token: session.token }, (message) => {
+              if (state.session !== session) return;
+              if (message.type === "drawError") {
+                showAlert(message);
+                render();
+                return;
+              }
+              callback(message.current ?? null);
+            });
+          }
+
+          function showComparison(current) {
+            if (current === null) {
+              el.drawConflictComparison.hidden = false;
+              el.drawConflictComparison.replaceChildren();
+              const missing = document.createElement("p");
+              missing.textContent = "There is no file on disk to compare with. Your version is still here.";
+              el.drawConflictComparison.append(missing);
+              return;
+            }
+            const notePath = state.session.path || "";
+            const reference = {
+              kind: "unknown",
+              path: /^[^/\\][^:\\]*$/.test(notePath) && !notePath.split("/").includes("..") ? notePath : "disk-version.md",
+              reason: "Read from disk for this comparison only; the file can change again before any save.",
+            };
+            const result = comparison.compareNotes({
+              baseSource: current,
+              proposedSource: state.editor.getSource(),
+              expectedBase: reference,
+              observedBase: reference,
+              loadedSnapshot: true,
+            });
+            el.drawConflictComparison.hidden = false;
+            el.drawConflictComparison.replaceChildren();
+            const heading = document.createElement("h3");
+            heading.textContent = "File on disk compared with your version";
+            const view = document.createElement("div");
+            el.drawConflictComparison.append(heading, view);
+            comparison.renderComparison(view, result);
+            view.querySelector("pre")?.setAttribute("aria-label", "Disk and local version comparison");
+            el.drawConflictComparison.querySelector("pre")?.focus();
+          }
+
+          function reloadFromDisk(current) {
+            const session = state.session;
+            if (current === null) {
+              showAlert({ code: "conflict", reason: "removed" });
+              render();
+              return;
+            }
+            if (unsaved() && !root.confirm("Replace your version with the file on disk? Download or export your version first to keep it.")) {
+              return;
+            }
+            state.editor.load(current, { discard: true });
+            session.base = current;
+            session.baseline = current;
+            session.downloaded = null;
+            session.pendingMarkSaved = null;
+            session.external = false;
+            session.isNew = false;
+            clearAlert();
+            el.drawSaveState.textContent = `Reloaded ${session.path} from disk.`;
+            render({ keepStatus: true });
+            el.drawHostTitle.focus();
+          }
+
+          function download() {
+            const session = state.session;
+            if (!session || !state.editor) return;
+            const source = state.editor.getSource();
+            const fileName = link.downloadFileName(source, session.path);
+            if (!standalone) {
+              nextRequest("drawExport", { source, fileName }, (message) => {
+                if (message.type === "drawError") {
+                  if (message.code !== "cancelled") showToast(message.message, "error");
+                  return;
+                }
+                showToast(`Exported a separate copy to ${message.path}. The note itself was not changed.`, "success");
+              });
+              return;
+            }
+            const url = URL.createObjectURL(new Blob([source], { type: "text/markdown" }));
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = fileName;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            root.setTimeout(() => URL.revokeObjectURL(url), 0);
+            session.downloaded = source;
+            el.drawSaveState.textContent = state.editor.hasDraft
+              ? `Downloaded ${fileName} with applied edits only; the open edit form was not included.`
+              : `Downloaded ${fileName}. A download is a separate copy, not a save in place.`;
+            render({ keepStatus: true });
+          }
+
+          function showAlert(failure) {
+            const session = state.session;
+            if (!session) return;
+            const reason = failure.reason || null;
+            session.alert = { code: failure.code || "failed", reason };
+            el.drawAlertMessage.textContent = failure.code === "conflict"
+              ? link.describeConflict(reason, session.path)
+              : failure.message || "The note could not be saved. Your version is kept here.";
+            el.drawHostAlert.hidden = false;
+            el.drawHostAlert.dataset.code = session.alert.code;
+            const diskComparable = ["conflict", "external"].includes(session.alert.code) && reason !== "removed";
+            el.drawCompareButton.hidden = !diskComparable;
+            el.drawReloadButton.hidden = !diskComparable;
+            el.drawSaveNewButton.hidden = reason !== "removed";
+            el.drawRetryButton.hidden = ["conflict", "external"].includes(session.alert.code);
+            el.drawConflictComparison.hidden = true;
+            el.drawConflictComparison.replaceChildren();
+          }
+
+          function clearAlert() {
+            if (state.session) state.session.alert = null;
+            el.drawHostAlert.hidden = true;
+            delete el.drawHostAlert.dataset.code;
+            el.drawAlertMessage.textContent = "";
+            el.drawConflictComparison.hidden = true;
+            el.drawConflictComparison.replaceChildren();
+          }
+
+          function show() {
+            state.visible = true;
+            el.appShell.hidden = true;
+            el.drawView.hidden = false;
+            render();
+            if (!state.session) el.drawNewNoteButton.focus();
+            else el.drawHostTitle.focus();
+          }
+
+          function hide() {
+            state.visible = false;
+            el.drawView.hidden = true;
+            el.appShell.hidden = false;
+            render();
+          }
+
+          function leave() {
+            const session = state.session;
+            if (session?.origin === "ticket") {
+              const ticketId = session.ticketId;
+              hide();
+              if (!focusTicket(ticketId)) {
+                showToast(`${ticketId} is not on the open board. The note stays available from Return to note.`, "warning");
+                el.drawResumeButton.focus();
+              }
+              return;
+            }
+            if (!confirmDiscard()) return;
+            closeSession();
+            if (state.route) {
+              show();
+            } else {
+              hide();
+            }
+          }
+
+          function render({ keepStatus = false } = {}) {
+            const session = state.session;
+            const pendingUnsaved = unsaved();
+            el.drawLanding.hidden = Boolean(session) || !state.route;
+            el.drawEditorContainer.hidden = !session;
+            el.drawSaveButton.hidden = !canPersist(session);
+            el.drawSaveButton.disabled = !session || session.saving
+              || !(pendingUnsaved || session.isNew || session.alert);
+            el.drawSaveButton.textContent = session?.saving ? "Saving…" : "Save note";
+            el.drawDownloadButton.hidden = !session;
+            el.drawRevealButton.hidden = !session || session.persistence !== "vscode" || session.isNew;
+            el.drawBackButton.hidden = !session && !state.route;
+            el.drawBackButton.textContent = session?.origin === "ticket" ? "Back to board" : "Close note";
+            if (!session) {
+              el.drawBackButton.hidden = true;
+              el.drawHostContext.textContent = "LedgerBoard Draw";
+              el.drawHostTitle.textContent = "Draw a design decision";
+              el.drawHostPath.textContent = "";
+              el.drawHostNotice.textContent = "Nothing is uploaded. Notes stay in this tab until you download or save them.";
+              if (!keepStatus) el.drawSaveState.textContent = "";
+            } else {
+              el.drawHostContext.textContent = session.ticketId
+                ? `${session.ticketId} · decision note`
+                : "Standalone decision note";
+              el.drawHostTitle.textContent = session.title || (session.ticketId ? `Decision note for ${session.ticketId}` : "Decision note");
+              el.drawHostPath.textContent = session.path
+                ? (session.persistence === "memory" || session.persistence === "sample" ? `${session.path} (in memory)` : session.path)
+                : "Not saved to any file";
+              const notices = [(NOTICES[session.persistence] || NOTICES.memory).replace("{path}", session.path || "the note")];
+              if (session.isNew && canPersist(session)) {
+                notices.push(`No note exists yet. Save note creates ${session.path}; it never replaces an existing file.`);
+              }
+              if (session.association?.message) notices.push(session.association.message);
+              el.drawHostNotice.textContent = notices.join(" ");
+              el.drawView.dataset.persistence = session.persistence;
+              if (!keepStatus && !session.saving) {
+                el.drawSaveState.textContent = statusText(session, pendingUnsaved);
+              } else if (session.saving) {
+                el.drawSaveState.textContent = `Saving ${session.path}… Keep editing; pending fields stay here.`;
+              }
+            }
+            const resume = Boolean(session) && !state.visible;
+            el.drawResumeNotice.hidden = !resume;
+            if (resume) {
+              const label = session.ticketId ? `The decision note for ${session.ticketId}` : "Your open decision note";
+              el.drawResumeText.textContent = pendingUnsaved ? `${label} has unsaved changes.` : `${label} is open.`;
+            }
+            el.drawView.dataset.unsaved = String(pendingUnsaved);
+          }
+
+          function statusText(session, pendingUnsaved) {
+            if (state.editor?.hasDraft) return "An edit is open. Apply or cancel it; pending fields are not part of the note yet.";
+            if (!pendingUnsaved) {
+              if (session.isNew) return canPersist(session) ? "New note, not saved yet." : "New note in memory.";
+              if (session.downloaded !== null && state.editor.getSource() === session.downloaded) {
+                return "Matches your last download. Nothing was saved in place.";
+              }
+              return canPersist(session) ? "No unsaved changes." : "No changes since opening.";
+            }
+            return canPersist(session) ? "Unsaved changes." : "Changes are in memory only. Download note to keep them.";
+          }
+
+          const api = {
+            openTicket,
+            hasUnsavedWork,
+            isOpen: () => state.visible,
+            session: () => (state.session ? { ...state.session } : null),
+          };
+          root.LedgerBoardDrawHost.current = api;
+          return api;
+        }
+
+        root.LedgerBoardDrawHost = { attach, isDrawRoute, current: null };
+      })(globalThis);
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="draw-sample">
+      globalThis.LedgerBoardDrawSample = Object.freeze({"rootName":"Example board","board":{"boardSource":"# Synthetic Receipt Delivery Board\n\n---\n\n## Inbox \u003c!-- ledgerboard-column:inbox -->\n_Captured tickets awaiting triage and commitment._\n\n- [ ] AO-003 — Let customers resend a receipt · P3 · area:project-alpha\n    - **Description:** Add a resend action once queued delivery is in place.\n\n---\n\n## Next \u003c!-- ledgerboard-column:next -->\n_Accepted and ready to pull._\n\n\u003c!-- empty -->\n\n---\n\n## Doing \u003c!-- ledgerboard-column:doing -->\n_Actively receiving attention._\n\n- [ ] AO-002 — Deliver receipts through a queue · P2 · area:project-alpha\n    - **Description:** Checkout stops calling the mailer directly; a queue and worker deliver the receipt. Payment authorization stays synchronous. Design: docs/draw/examples/receipt-delivery/proposed/receipt-delivery.md\n    - **Assignee:** contributor\n\n---\n\n## Review / Blocked \u003c!-- ledgerboard-column:blocked -->\n_Waiting for acceptance or an external dependency._\n\n\u003c!-- empty -->\n\n---\n\n## Done \u003c!-- ledgerboard-column:done -->\n_Delivered or conclusively closed._\n\n- [x] AO-001 — Document the checkout receipt flow · P2 · area:project-alpha\n    - **Description:** Record how checkout sends a receipt today.\n    - **Assignee:** board-owner\n","configSource":"# Kanban Configuration\n\n```json\n{\n  \"version\": 1,\n  \"workspace\": {\n    \"name\": \"Synthetic receipt delivery board\",\n    \"boardTitle\": \"Synthetic receipt delivery board\",\n    \"timezone\": \"Etc/UTC\"\n  },\n  \"appearance\": {\n    \"accent\": \"#e24a35\",\n    \"density\": \"comfortable\"\n  },\n  \"columns\": [\n    {\n      \"id\": \"inbox\",\n      \"name\": \"Inbox\"\n    },\n    {\n      \"id\": \"next\",\n      \"name\": \"Next\"\n    },\n    {\n      \"id\": \"doing\",\n      \"name\": \"Doing\"\n    },\n    {\n      \"id\": \"blocked\",\n      \"name\": \"Review / Blocked\"\n    },\n    {\n      \"id\": \"done\",\n      \"name\": \"Done\"\n    }\n  ],\n  \"entities\": [\n    {\n      \"id\": \"project-alpha\",\n      \"name\": \"Project Alpha\",\n      \"color\": \"#167d74\"\n    }\n  ],\n  \"people\": [\n    {\n      \"id\": \"board-owner\",\n      \"name\": \"Board Owner\",\n      \"color\": \"#7257b5\"\n    },\n    {\n      \"id\": \"contributor\",\n      \"name\": \"Contributor\",\n      \"color\": \"#c96b32\"\n    }\n  ]\n}\n```\n","historySource":"# Kanban History\n\nAppend-only semantic event ledger for the visual Kanban.\n\n## Events\n    {\"at\":\"2026-01-05T09:00:00.000Z\",\"card\":\"AO-001\",\"event\":\"baseline\",\"to\":\"inbox\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Document the checkout receipt flow\"}\n    {\"at\":\"2026-01-05T10:00:00.000Z\",\"card\":\"AO-001\",\"event\":\"moved\",\"from\":\"inbox\",\"to\":\"done\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Document the checkout receipt flow\"}\n    {\"at\":\"2026-01-06T09:00:00.000Z\",\"card\":\"AO-002\",\"event\":\"created\",\"to\":\"next\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Deliver receipts through a queue\"}\n    {\"at\":\"2026-01-06T10:00:00.000Z\",\"card\":\"AO-002\",\"event\":\"moved\",\"from\":\"next\",\"to\":\"doing\",\"area\":\"project-alpha\",\"priority\":\"P2\",\"title\":\"Deliver receipts through a queue\"}\n    {\"at\":\"2026-01-07T09:00:00.000Z\",\"card\":\"AO-003\",\"event\":\"created\",\"to\":\"inbox\",\"area\":\"project-alpha\",\"priority\":\"P3\",\"title\":\"Let customers resend a receipt\"}\n"},"notes":{"AO-001":"\u003c!-- ledgerboard-draw-note: v1 -->\n# Checkout sends the receipt directly\n\nTicket: [AO-001](../BOARD.md)\n\n## Reason\n\nRecord how checkout delivers a receipt today, before changing it.\n\n## Unchanged\n\nPayment authorization stays synchronous: checkout waits for the payment authorizer before it\nconfirms an order.\n\n## Flow\n\n```mermaid\nflowchart LR\n    checkout[\"Checkout service\"]\n    payments[\"Payment authorizer\"]\n    mailer[\"Receipt mailer\"]\n    checkout -->|\"authorize payment\"| payments\n    checkout -->|\"send receipt\"| mailer\n```\n\n## Notes\n\nCheckout calls the mailer inline, so a slow mail provider delays the order confirmation.\n","AO-002":"\u003c!-- ledgerboard-draw-note: v1 -->\n# Deliver receipts through a queue\n\nTicket: [AO-002](../BOARD.md)\n\n## Reason\n\nCheckout stops calling the mailer directly. It puts the receipt on a queue and a worker delivers\nit, so a slow or unavailable mail provider no longer delays or fails the order confirmation.\n\n## Unchanged\n\nPayment authorization stays synchronous: checkout still waits for the payment authorizer before it\nconfirms an order. Only receipt delivery becomes asynchronous.\n\n## Flow\n\n```mermaid\nflowchart LR\n    checkout[\"Checkout service\"]\n    payments[\"Payment authorizer\"]\n    receipt_queue[\"Receipt queue\"]\n    receipt_worker[\"Receipt worker\"]\n    mailer[\"Receipt mailer\"]\n    checkout -->|\"authorize payment\"| payments\n    checkout -->|\"enqueue receipt\"| receipt_queue\n    receipt_queue -->|\"deliver\"| receipt_worker\n    receipt_worker -->|\"send receipt\"| mailer\n```\n\n## Notes\n\nThe worker retries delivery, so the receipt can arrive a few seconds after the confirmation page.\n"}});
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="onedrive-storage">
       (function initOneDriveStorage(root, factory) {
         "use strict";
@@ -10307,6 +12749,7 @@
                 historySource: importedBundle.historySource,
                 storageMode: "imported",
                 needsExport: importedBundle.needsExport,
+                sample: Boolean(importedBundle.sample),
               },
             };
           }
@@ -11066,6 +13509,9 @@
             case "importBoardFiles":
               await importBoardFiles(message.files);
               return;
+            case "openSample":
+              await openSample();
+              return;
             case "exportBundle":
               await exportBundle(message.pendingBundle);
               return;
@@ -11295,6 +13741,255 @@
           });
         }
 
+        const drawLink = window.LedgerBoardDrawLink;
+        const drawSessions = new Map();
+        let nextDrawToken = 0;
+
+        function drawFailure(code, message, extra = {}) {
+          const error = new Error(message);
+          error.drawCode = code;
+          Object.assign(error, extra);
+          return error;
+        }
+
+        function isDomError(error, ...names) {
+          return Boolean(error) && typeof error === "object" && names.includes(error.name);
+        }
+
+        async function readOptionalText(handle) {
+          try {
+            return await readText(handle);
+          } catch (error) {
+            if (isDomError(error, "NotFoundError")) return null;
+            throw error;
+          }
+        }
+
+        async function noteFolder(directory, create = false) {
+          try {
+            return await directory.getDirectoryHandle(drawLink.NOTE_DIRECTORY, { create });
+          } catch (error) {
+            if (!create && isDomError(error, "NotFoundError")) return null;
+            if (isDomError(error, "TypeMismatchError")) {
+              throw drawFailure("failed", `${drawLink.NOTE_DIRECTORY} in this board folder is a file, not a folder. Rename it to keep decision notes beside the board.`);
+            }
+            throw error;
+          }
+        }
+
+        async function readFolderNote(directory, fileName) {
+          const folder = await noteFolder(directory);
+          if (!folder) return null;
+          let handle;
+          try {
+            handle = await folder.getFileHandle(fileName);
+          } catch (error) {
+            if (isDomError(error, "NotFoundError")) return null;
+            if (isDomError(error, "TypeMismatchError")) {
+              throw drawFailure("failed", `${drawLink.NOTE_DIRECTORY}/${fileName} is a folder, not a note file. It is left unchanged.`);
+            }
+            throw error;
+          }
+          return readOptionalText(handle);
+        }
+
+        async function ensureWritePermission(handle, path) {
+          if (typeof handle?.queryPermission !== "function") return;
+          let permission = await handle.queryPermission({ mode: "readwrite" });
+          if (permission !== "granted" && typeof handle.requestPermission === "function") {
+            permission = await handle.requestPermission({ mode: "readwrite" });
+          }
+          if (permission !== "granted") {
+            throw drawFailure("denied", `Permission to write ${path} was not granted. Your version is kept here; retry or download it.`);
+          }
+        }
+
+        async function writeNote(handle, source, path) {
+          try {
+            await writeText(handle, source);
+          } catch (error) {
+            if (isDomError(error, "NotAllowedError", "SecurityError")) {
+              throw drawFailure("denied", `Permission to write ${path} was denied. Your version is kept here; retry or download it.`);
+            }
+            if (isDomError(error, "AbortError")) {
+              throw drawFailure("cancelled", `Writing ${path} was cancelled. Your version is kept here; retry or download it.`);
+            }
+            const observed = await readOptionalText(handle).catch(() => null);
+            if (observed === source) return;
+            throw drawFailure(
+              "uncertain",
+              `Writing ${path} failed (${errorMessage(error)}), and LedgerBoard cannot confirm what the file contains now. Your version is kept here; Retry save rechecks the file before writing.`,
+            );
+          }
+          const readback = await readOptionalText(handle).catch(() => null);
+          if (readback !== source) {
+            throw drawFailure(
+              "uncertain",
+              `${path} was written, but reading it back did not return your version. Your version is kept here; Retry save rechecks the file before writing.`,
+            );
+          }
+        }
+
+        function sampleNote(id) {
+          const notes = window.LedgerBoardDrawSample?.notes ?? {};
+          return Object.prototype.hasOwnProperty.call(notes, id) ? notes[id] : null;
+        }
+
+        async function openTicketNote(ticket) {
+          const id = ticket?.id;
+          const path = drawLink.notePathForTicket(id);
+          const title = ticket.title || "";
+          const fileName = drawLink.noteFileNameForTicket(id);
+          if (!directoryHandle && importedBundle?.sample) {
+            const source = sampleNote(id);
+            return {
+              token: null,
+              persistence: "sample",
+              path,
+              title,
+              source,
+              association: source === null ? null : drawLink.classifyTicketNote(source, id),
+            };
+          }
+          if (providerAdapter || (!directoryHandle && importedBundle)) {
+            return {
+              token: null,
+              persistence: "memory",
+              path,
+              title,
+              source: null,
+              association: {
+                status: "unavailable",
+                message: providerAdapter
+                  ? `${providerName()} boards do not store decision notes, so ${path} cannot be read or saved here.`
+                  : `This board was imported without folder access, so ${path} cannot be read. To edit an existing note, open it in LedgerBoard Draw.`,
+              },
+            };
+          }
+          if (!directoryHandle) {
+            throw drawFailure("unavailable", "Open a board folder before opening a decision note.");
+          }
+          const source = await readFolderNote(directoryHandle, fileName);
+          const token = `note-${++nextDrawToken}`;
+          drawSessions.set(token, { kind: "folder", directory: directoryHandle, fileName, path });
+          return {
+            token,
+            persistence: "folder",
+            path,
+            title,
+            source,
+            association: source === null ? null : drawLink.classifyTicketNote(source, id),
+          };
+        }
+
+        async function openNoteFile() {
+          let handles;
+          try {
+            handles = await window.showOpenFilePicker({
+              multiple: false,
+              types: [{ description: "Markdown decision note", accept: { "text/markdown": [".md"] } }],
+            });
+          } catch (error) {
+            if (isDomError(error, "AbortError")) throw drawFailure("cancelled", "No note file was chosen.");
+            throw error;
+          }
+          const handle = handles[0];
+          const source = await readText(handle);
+          const path = handle.name || "decision-note.md";
+          const token = `note-${++nextDrawToken}`;
+          drawSessions.set(token, { kind: "file", handle, path });
+          return { token, persistence: "file", path, title: path, source };
+        }
+
+        function drawEntry(token) {
+          const entry = drawSessions.get(token);
+          if (!entry) {
+            throw drawFailure("unavailable", "This note is no longer connected to a file. Download your version to keep it.");
+          }
+          return entry;
+        }
+
+        async function readDrawCurrent(entry) {
+          return entry.kind === "folder"
+            ? readFolderNote(entry.directory, entry.fileName)
+            : readOptionalText(entry.handle);
+        }
+
+        async function saveDrawNote({ token, base, source }) {
+          const entry = drawEntry(token);
+          await ensureWritePermission(entry.kind === "folder" ? entry.directory : entry.handle, entry.path);
+          const current = await readDrawCurrent(entry);
+          const plan = drawLink.planNoteSave({ base, current, proposed: source });
+          if (plan.action === "conflict") {
+            throw drawFailure("conflict", drawLink.describeConflict(plan.reason, entry.path), { reason: plan.reason });
+          }
+          if (plan.action !== "unchanged") {
+            const handle = entry.kind === "folder"
+              ? await (await noteFolder(entry.directory, true)).getFileHandle(entry.fileName, { create: plan.action === "create" })
+              : entry.handle;
+            if (plan.action === "create" && await readOptionalText(handle)) {
+              throw drawFailure("conflict", drawLink.describeConflict("created", entry.path), { reason: "created" });
+            }
+            await writeNote(handle, source, entry.path);
+          }
+          return { token, source, path: entry.path };
+        }
+
+        async function handleDrawMessage(message) {
+          try {
+            switch (message.type) {
+              case "drawOpenTicket":
+                dispatch({ type: "drawOpened", requestId: message.requestId, session: await openTicketNote(message.ticket) });
+                return;
+              case "drawOpenFile":
+                dispatch({ type: "drawOpened", requestId: message.requestId, session: await openNoteFile() });
+                return;
+              case "drawSave":
+                dispatch({ type: "drawSaved", requestId: message.requestId, ...await saveDrawNote(message) });
+                return;
+              case "drawRead":
+                dispatch({
+                  type: "drawCurrent",
+                  requestId: message.requestId,
+                  token: message.token,
+                  current: await readDrawCurrent(drawEntry(message.token)),
+                });
+                return;
+              case "drawClose":
+                drawSessions.delete(message.token);
+                return;
+            }
+          } catch (error) {
+            dispatch({
+              type: "drawError",
+              requestId: message.requestId,
+              code: error?.drawCode || (isDomError(error, "NotAllowedError", "SecurityError") ? "denied" : "failed"),
+              reason: error?.reason || null,
+              message: error?.drawCode ? error.message : `The decision note could not be read or written: ${errorMessage(error)}`,
+            });
+          }
+        }
+
+        async function openSample() {
+          const sample = window.LedgerBoardDrawSample;
+          if (!sample) throw new Error("The example board is unavailable in this build.");
+          if (providerAdapter) {
+            await disconnectProviderAdapter();
+            pendingSaveRecovery = null;
+          }
+          directoryHandle = null;
+          importedBundle = {
+            rootName: sample.rootName,
+            ...sample.board,
+            needsExport: false,
+            sample: true,
+          };
+          await load();
+          await reportDirectoryState({
+            message: "The example board is in memory only. Nothing is saved to this device unless you export or download it.",
+          });
+        }
+
         const api = {
           mode: "standalone",
           getState: () => viewState,
@@ -11302,6 +13997,10 @@
             viewState = nextState;
           },
           postMessage: (message) => {
+            if (typeof message?.type === "string" && message.type.startsWith("draw")) {
+              void handleDrawMessage(message);
+              return;
+            }
             const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
               ? connectionAttempt + (message.type === "ready" ? 0 : 1)
               : null;
@@ -11435,6 +14134,9 @@
         const SAVE_STAGE_RETRY_LIMIT = 2;
         const SAVE_STAGE_RETRY_DELAY_MS = 500;
         const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
+        const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
+        const updateSafetyWaiters = new Set();
+        let updateSafetyCheckQueued = false;
 
         const state = {
           rootName: "",
@@ -11457,6 +14159,8 @@
           saveQueued: false,
           saveOutcomeUnknown: false,
           pendingSave: null,
+          saveFailureCount: 0,
+          aboutOpener: null,
           duplicateSources: {},
           pendingDeletionCardId: null,
           deleteConfirmationFocusTarget: null,
@@ -11495,6 +14199,7 @@
         };
 
         const elements = collectElements();
+        let drawHost = null;
 
         initialize();
 
@@ -11546,9 +14251,12 @@
             "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
             "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
             "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+            "drawNoteCardActionButton", "cardDrawNoteButton", "tryExampleButton", "openDrawLink", "sampleBanner",
             "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
             "externalRepairButton", "externalDismissButton",
             "toastRegion",
+            "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
+            "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
           ];
           return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
         }
@@ -11561,8 +14269,65 @@
           applyConfig();
           renderSettings();
           configureHostCopy();
+          renderAbout();
+          exposeUpdateSafety();
+          drawHost = window.LedgerBoardDrawHost.attach({
+            vscode,
+            standalone,
+            focusTicket,
+            showToast,
+            openSample: openExampleBoard,
+          });
           window.addEventListener("message", handleExtensionMessage);
           vscode.postMessage({ type: "ready" });
+        }
+
+        function openExampleBoard() {
+          if (hasPendingBoardChanges()
+              && !window.confirm("Discard unsaved or unexported board changes to open the example?")) {
+            return false;
+          }
+          vscode.postMessage({ type: "openSample" });
+          return true;
+        }
+
+        function focusTicket(cardId) {
+          if (!state.board || !model.findCard(state.board, cardId)) return false;
+          setView("board");
+          const card = Array.from(elements.kanbanBoard.querySelectorAll("[data-card-id]"))
+            .find((candidate) => candidate.dataset.cardId === cardId);
+          if (!card || card.closest(".is-filtered-out")) return false;
+          card.scrollIntoView({ block: "nearest", inline: "nearest" });
+          card.focus();
+          return document.activeElement === card;
+        }
+
+        function openDecisionNote(cardId) {
+          const card = cardId && state.board ? model.findCard(state.board, cardId)?.card : null;
+          if (!card) {
+            showError(new Error("Choose a ticket to open its decision note."));
+            return;
+          }
+          drawHost.openTicket({ id: card.id, title: card.title });
+        }
+
+        function openDecisionNoteFromDialog() {
+          const cardId = state.editingCardId;
+          const card = cardId ? model.findCard(state.board, cardId)?.card : null;
+          if (!card) return;
+          const values = readCardForm();
+          const changed = values.title !== card.title
+            || values.area !== card.area
+            || values.columnId !== card.columnId
+            || values.priority !== card.priority
+            || values.detailValues.description !== (card.detailValues.description || "")
+            || values.detailValues.assignee !== (card.detailValues.assignee || "");
+          if (changed) {
+            showToast(`Apply or cancel your changes to ${card.id} before opening its decision note.`, "warning");
+            return;
+          }
+          elements.cardDialog.close();
+          openDecisionNote(card.id);
         }
 
         function configureHostCopy() {
@@ -11573,6 +14338,8 @@
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
           elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
+          elements.tryExampleButton.hidden = false;
+          elements.openDrawLink.hidden = false;
           elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
           elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
         }
@@ -11648,6 +14415,13 @@
           elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
           elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
           elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
+          elements.aboutButton.addEventListener("click", openAbout);
+          elements.welcomeAboutButton.addEventListener("click", openAbout);
+          elements.closeAboutButton.addEventListener("click", () => elements.aboutDialog.close());
+          elements.aboutDialog.addEventListener("close", restoreAboutFocus);
+          document.querySelectorAll("dialog").forEach((dialog) => {
+            dialog.addEventListener("close", scheduleUpdateSafetyCheck);
+          });
           elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
           elements.externalLoadButton.addEventListener("click", reloadRepository);
           elements.externalRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -11720,6 +14494,13 @@
           });
           elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
           elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+          elements.drawNoteCardActionButton.addEventListener("click", () => {
+            const cardId = state.actionMenuCardId;
+            closeCardActionMenu();
+            openDecisionNote(cardId);
+          });
+          elements.cardDrawNoteButton.addEventListener("click", openDecisionNoteFromDialog);
+          elements.tryExampleButton.addEventListener("click", openExampleBoard);
           elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
           elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
           document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
@@ -12061,6 +14842,19 @@
           elements.folderRecoveryPanel.hidden = true;
           const externalRefresh = state.externalReloadPending;
           state.externalReloadPending = null;
+          if (externalRefresh) {
+            // Reading the bundle is asynchronous: a move, edit, or save can happen
+            // after the refresh request but before its response reaches this tab.
+            if (hasUnsavedLocalWork() || hasEditInProgress()) {
+              handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid" });
+              return;
+            }
+            if (state.boardRevision !== externalRefresh.boardRevision
+                || state.configRevision !== externalRefresh.configRevision) {
+              requestExternalRefresh(externalRefresh.fileNames);
+              return;
+            }
+          }
           state.externalChange = null;
           renderExternalNotice();
           clearAutosaveTimer();
@@ -12162,6 +14956,7 @@
             ? state.mobileColumn
             : board.columns[0].id;
 
+          elements.sampleBanner.hidden = !payload.sample;
           elements.welcomePanel.hidden = true;
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = standalone
@@ -12285,17 +15080,24 @@
             restoreViewState(externalRefresh.view);
           } else {
             setStatus(
-              `${compatibilityMessage || (storageMode === "imported"
-                ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-                : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+              `${compatibilityMessage || (payload.sample
+                ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
+                : storageMode === "imported"
+                  ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+                  : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
                 + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
               compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
             );
             showToast(
               state.storageRecovery
                 ? "An unfinished storage operation was restored for review."
-                : compatibilityMessage || "Markdown files loaded.",
-              state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
+                : compatibilityMessage
+                  || (payload.sample
+                    ? "Example board loaded in memory."
+                    : "Markdown files loaded."),
+              state.storageRecovery || compatibilityWarnings.length > 0
+                ? "warning"
+                : payload.sample ? "info" : "success",
             );
           }
           if (state.saveReview && state.recoveryFailure) {
@@ -12554,6 +15356,7 @@
           state.pendingSave = null;
           state.duplicateSources = {};
           state.storageRecovery = null;
+          elements.sampleBanner.hidden = true;
           elements.welcomePanel.hidden = false;
           elements.welcomePanel.dataset.state = "ready";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -12752,7 +15555,8 @@
 
         function hasUnsavedLocalWork() {
           return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
-            || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+            || Boolean(state.storageRecovery) || state.saveOutcomeUnknown
+            || drawHost?.hasUnsavedWork() === true;
         }
 
         function hasEditInProgress() {
@@ -12858,7 +15662,12 @@
             state.externalReloadPending.fileNames = mergeFileNames(state.externalReloadPending.fileNames, fileNames);
             return;
           }
-          state.externalReloadPending = { fileNames, view: captureViewState() };
+          state.externalReloadPending = {
+            fileNames,
+            view: captureViewState(),
+            boardRevision: state.boardRevision,
+            configRevision: state.configRevision,
+          };
           vscode.postMessage({ type: "reload", external: true, fileNames });
         }
 
@@ -13389,6 +16198,7 @@
           const actions = [
             elements.editCardActionButton,
             elements.duplicateCardActionButton,
+            elements.drawNoteCardActionButton,
             elements.deleteCardActionButton,
           ];
           const current = actions.indexOf(document.activeElement);
@@ -13734,6 +16544,7 @@
           elements.cardDialogTitle.textContent = card ? "Edit ticket" : "Add a ticket";
           elements.submitCardButton.textContent = card ? "Apply changes" : "Add ticket";
           elements.deleteCardButton.hidden = !card;
+          elements.cardDrawNoteButton.hidden = !card;
           elements.cardDialog.showModal();
         }
 
@@ -15355,6 +18166,7 @@
         }
 
         function updateDirtyState() {
+          scheduleUpdateSafetyCheck();
           const dirty = state.dirtyBoard || state.dirtyConfig;
           const retryBlocked = state.storageRecovery?.canRetry === false;
           elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
@@ -15722,6 +18534,7 @@
           }
           const previousFailure = state.recoveryFailure;
           const previousRecovery = previousFailure?.recovery || null;
+          state.saveFailureCount += 1;
           if (failure?.recovery && pending) state.retryPending = pending;
           if (pending?.duplicateSources && !failure?.recovery) {
             state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
@@ -15830,6 +18643,7 @@
         function cancelSaveReview() {
           if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
           const pending = state.pendingSave;
+          if (pending) state.saveFailureCount += 1;
           if (pending?.duplicateSources) {
             state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
           }
@@ -15952,12 +18766,189 @@
           persistChanges({ manual: true });
         }
 
+        function renderAbout() {
+          const contract = window.LedgerBoardBuildInfo;
+          const build = contract?.current ?? null;
+          const version = build?.version ?? null;
+          let channel;
+          if (build?.channel === "release") {
+            channel = standalone
+              ? `This is the published LedgerBoard ${version} release of the web app.`
+              : `This is version ${version} of the installed LedgerBoard VS Code extension.`;
+          } else if (build?.channel === "preview") {
+            channel = "This preview build is not a published LedgerBoard release, so it has no release notes.";
+          } else if (version) {
+            channel = `This development build of version ${version} is not a published release, so it has no release notes.`;
+          } else {
+            channel = "This copy does not identify a published release, so LedgerBoard cannot show release notes for it.";
+          }
+          elements.aboutVersion.textContent = contract && build
+            ? contract.describeBuild(build)
+            : "LedgerBoard development build";
+          elements.aboutChannel.textContent = channel;
+          const revision = contract?.shortRevision(build?.revision) ?? null;
+          elements.aboutRevision.hidden = !revision;
+          elements.aboutRevision.textContent = revision ? `Source revision ${revision}` : "";
+          const releaseUrl = build?.channel === "release" ? build.releaseUrl : null;
+          elements.aboutWhatsNewLink.hidden = !releaseUrl;
+          if (releaseUrl) {
+            elements.aboutWhatsNewLink.href = releaseUrl;
+          } else {
+            elements.aboutWhatsNewLink.removeAttribute("href");
+          }
+        }
+
+        function openAbout(event) {
+          const opener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
+          state.aboutOpener = opener instanceof HTMLElement ? opener : null;
+          renderAbout();
+          if (!elements.aboutDialog.open) elements.aboutDialog.showModal();
+        }
+
+        function restoreAboutFocus() {
+          const opener = state.aboutOpener;
+          state.aboutOpener = null;
+          const target = opener?.isConnected && opener.getClientRects().length > 0
+            ? opener
+            : elements.aboutButton;
+          target.focus();
+        }
+
+        // Lets the hosted app shell ask whether reloading this tab would lose work,
+        // and save or export first. Each tab answers only for its own board.
+        function exposeUpdateSafety() {
+          window.LedgerBoardSession = Object.freeze({
+            updateSafety,
+            saveBeforeUpdate: () => waitForUpdateSafety("save"),
+            exportBeforeUpdate: () => waitForUpdateSafety("export"),
+          });
+        }
+
+        function hasOpenEdit() {
+          return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+            || [
+              elements.cardDialog,
+              elements.deleteConfirmationDialog,
+              elements.columnRemovalDialog,
+              elements.labelRemovalDialog,
+              elements.oneDriveConnectDialog,
+              elements.googleDriveConnectDialog,
+            ].some((dialog) => dialog?.open);
+        }
+
+        function updateSafety() {
+          if (state.board && (state.storageRecovery || state.saveOutcomeUnknown)) {
+            return {
+              status: "blocked",
+              message: "A save needs review before this tab can update. Compare or export the pending save, then try again.",
+            };
+          }
+          if (hasOpenEdit()) {
+            return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
+          }
+          const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
+            || Boolean(state.pendingSave);
+          if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
+            return {
+              status: "unexported",
+              message: "This imported board exists only in this tab. Export the complete bundle before reloading.",
+            };
+          }
+          if (state.board && changesInTab) {
+            return { status: "unsaved", message: "This board has changes that are not saved yet." };
+          }
+          return { status: "clean", message: "" };
+        }
+
+        function waitForUpdateSafety(mode) {
+          return new Promise((resolve) => {
+            const waiter = {
+              mode,
+              resolve,
+              failures: state.saveFailureCount,
+              exportRequested: false,
+              exportTimer: null,
+            };
+            updateSafetyWaiters.add(waiter);
+            evaluateUpdateWaiter(waiter, { initial: true });
+          });
+        }
+
+        function settleUpdateWaiter(waiter, result) {
+          if (!updateSafetyWaiters.delete(waiter)) return;
+          if (waiter.exportTimer !== null) window.clearTimeout(waiter.exportTimer);
+          waiter.resolve(result);
+        }
+
+        function updateSaveFailureMessage() {
+          const detail = elements.saveStateDetail.textContent.trim().replace(/\.$/, "");
+          return `Your changes were not saved, so this tab did not reload.${detail ? ` ${detail}.` : ""}`;
+        }
+
+        function evaluateUpdateWaiter(waiter, { initial = false } = {}) {
+          const safety = updateSafety();
+          if (safety.status === "clean") {
+            settleUpdateWaiter(waiter, { ok: true, status: "clean" });
+            return;
+          }
+          if (state.saveFailureCount !== waiter.failures) {
+            const followUp = safety.status === "blocked" ? ` ${safety.message}` : "";
+            settleUpdateWaiter(waiter, {
+              ok: false,
+              status: "failed",
+              message: `${updateSaveFailureMessage()}${followUp}`,
+            });
+            return;
+          }
+          // An edit opened while the save runs is waited for; it is re-checked when
+          // the edit's dialog closes or its changes are recorded.
+          if (safety.status === "editing" && !initial) return;
+          if (safety.status === "blocked" || safety.status === "editing") {
+            settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+            return;
+          }
+          if (safety.status === "unexported" && waiter.mode !== "export") {
+            settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+            return;
+          }
+          if (state.saveInFlight || state.pendingSave || state.exportPending) return;
+          if (safety.status === "unexported") {
+            if (waiter.exportRequested) return;
+            waiter.exportRequested = true;
+            waiter.exportTimer = window.setTimeout(() => {
+              settleUpdateWaiter(waiter, {
+                ok: false,
+                status: "failed",
+                message: "The export did not finish, so this tab did not reload. Export the bundle from the toolbar, then try again.",
+              });
+            }, UPDATE_EXPORT_TIMEOUT_MS);
+            exportBundle();
+            return;
+          }
+          clearAutosaveTimer();
+          persistChanges({ manual: true });
+          if (!state.saveInFlight && !state.pendingSave) {
+            settleUpdateWaiter(waiter, { ok: false, status: "failed", message: updateSaveFailureMessage() });
+          }
+        }
+
+        function scheduleUpdateSafetyCheck() {
+          if (updateSafetyCheckQueued) return;
+          updateSafetyCheckQueued = true;
+          queueMicrotask(() => {
+            updateSafetyCheckQueued = false;
+            [...updateSafetyWaiters].forEach((waiter) => evaluateUpdateWaiter(waiter));
+            window.dispatchEvent(new CustomEvent("ledgerboard:update-safety", { detail: updateSafety() }));
+          });
+        }
+
         function updateSaveState(status, label, detail) {
           const icons = { idle: "•", pending: "•", saving: "", saved: "✓", error: "!" };
           elements.saveState.dataset.state = status;
           elements.saveStateIcon.textContent = icons[status] ?? "•";
           elements.saveStateLabel.textContent = label;
           elements.saveStateDetail.textContent = detail;
+          scheduleUpdateSafetyCheck();
         }
 
         function formatTime(date) {

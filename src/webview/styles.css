@@ -2709,6 +2709,99 @@ dialog::backdrop {
   flex: 1;
 }
 
+.about-dialog {
+  width: min(460px, calc(100vw - 28px));
+}
+
+.about-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.about-version {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.about-channel,
+.about-revision,
+.about-update p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.about-whats-new,
+.about-update a,
+.link-button {
+  justify-self: start;
+  color: var(--focus);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-whats-new[hidden],
+.about-update a[hidden] {
+  display: none;
+}
+
+.link-button {
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.welcome-about-button {
+  margin-top: 12px;
+}
+
+.about-update {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.about-update[hidden] {
+  display: none;
+}
+
+.about-update h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.about-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.about-update [data-tone="error"] {
+  color: var(--danger);
+}
+
+.about-button[data-update-available="true"] {
+  position: relative;
+}
+
+.about-button[data-update-available="true"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
 
 .toast-region {
   position: fixed;

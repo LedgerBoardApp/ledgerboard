@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, openCardDialog } from './helpers.mjs';
+import {
+  addDrawNode, boardSource, columnCardIds, dragCardTo, finishDrag,
+  openBoard, openCardDialog, openDecisionNote, saveNow, startDrag,
+} from './helpers.mjs';
 
 function externalWrite(page, edit) {
   return page.evaluate(({ edit }) => {
@@ -21,6 +24,101 @@ function externalReloads(page) {
 const RENAME_AO_002 = ['Define reporting signal', 'Define reporting signal externally'];
 
 test.describe('external Markdown changes', () => {
+  test('keeps every ticket through repeated moves, saves, and delayed watcher refreshes', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-04-03T12:00:00.000Z') });
+    await openBoard(page);
+    page.on('dialog', (dialog) => dialog.accept());
+    const ids = await page.locator('.kanban-card').evaluateAll((cards) =>
+      cards.map((card) => card.dataset.cardId).sort());
+
+    for (let cycle = 0; cycle < 24; cycle += 1) {
+      await page.clock.fastForward(60 * 60 * 1000);
+      await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads({ snapshot: true }));
+      await externalWrite(page, { board: ['Define reporting signal', `Define reporting signal ${cycle}`] });
+      expect(await boardSource(page)).toContain(`Define reporting signal ${cycle}`);
+      const target = cycle % 2 === 0 ? 'doing' : 'inbox';
+      if (cycle % 2 === 0) {
+        await dragCardTo(page, 'AO-001', target);
+      } else {
+        await openCardDialog(page, 'AO-001');
+        await page.locator('#cardColumn').selectOption(target);
+        await page.locator('#submitCardButton').click();
+      }
+      await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
+
+      expect(await columnCardIds(page, target)).toContain('AO-001');
+      await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+      await expect(page.locator('#unsavedIndicator')).toBeVisible();
+      await saveNow(page);
+      // Repeated watcher notifications for our own save must not undo the move.
+      await page.evaluate(() => {
+        window.ledgerboardHarness.externalChange('BOARD.md');
+        window.ledgerboardHarness.externalChange('KANBAN-HISTORY.md');
+      });
+      await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+      expect(await columnCardIds(page, target)).toContain('AO-001');
+      expect(await page.locator('.kanban-card').evaluateAll((cards) =>
+        cards.map((card) => card.dataset.cardId).sort())).toEqual(ids);
+      const stored = await boardSource(page);
+      for (const id of ids) expect(stored.match(new RegExp(`- \\[[ x]\\] ${id} `, 'g'))).toHaveLength(1);
+    }
+    const events = await page.evaluate(() => window.LedgerBoardModel
+      .parseHistory(window.ledgerboardHarness.historySource()).events
+      .filter((event) => event.event === 'moved' && event.card === 'AO-001'));
+    expect(events).toHaveLength(24);
+    events.forEach((event, index) => {
+      expect(event.from).toBe(index % 2 === 0 ? 'inbox' : 'doing');
+      expect(event.to).toBe(index % 2 === 0 ? 'doing' : 'inbox');
+    });
+  });
+
+  test('does not replace a drag with an external response that arrives after dragstart', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads());
+    await externalWrite(page, { board: RENAME_AO_002 });
+    await startDrag(page, 'AO-001', 'doing');
+    await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
+    await expect(page.locator('[data-card-id="AO-001"]')).toHaveClass(/is-dragging/);
+    await finishDrag(page, 'AO-001', 'doing');
+    expect(await columnCardIds(page, 'doing')).toContain('AO-001');
+    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+  });
+
+  test('ignores a stale refresh snapshot when a move has already been saved', async ({ page }) => {
+    await openBoard(page);
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads({ snapshot: true }));
+    await externalWrite(page, { board: RENAME_AO_002 });
+    await dragCardTo(page, 'AO-001', 'doing');
+    await saveNow(page);
+    await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
+    expect(await columnCardIds(page, 'doing')).toContain('AO-001');
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+    await dragCardTo(page, 'AO-001', 'done');
+    await saveNow(page);
+    expect(await boardSource(page)).toContain('- [x] AO-001');
+  });
+
+  test('keeps an in-flight reviewed save when an older refresh response arrives', async ({ page }) => {
+    await openBoard(page);
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.evaluate(() => {
+      window.ledgerboardHarness.holdExternalReloads({ snapshot: true });
+      window.ledgerboardHarness.holdConfirmedSave();
+    });
+    await externalWrite(page, { board: RENAME_AO_002 });
+    await dragCardTo(page, 'AO-001', 'done');
+    await page.locator('#saveButton').click();
+    await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saving');
+    await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
+    expect(await columnCardIds(page, 'done')).toContain('AO-001');
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saving');
+    await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+    expect(await boardSource(page)).toContain('- [x] AO-001');
+  });
+
   test('refreshes a clean board in place and keeps filters and focus', async ({ page }) => {
     await openBoard(page);
     await page.locator('#priorityFilter').selectOption('P2');
@@ -181,5 +279,47 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'invalid');
     await expect(page.locator('.kanban-card')).toHaveCount(6);
     await expect(page.locator('#welcomePanel')).toBeHidden();
+  });
+
+  test('treats unsaved Draw note edits as local work and never refreshes over them', async ({ page }) => {
+    await openBoard(page);
+    await openDecisionNote(page, 'AO-001');
+    await addDrawNode(page, 'kept_step', 'Kept step');
+    await page.locator('#drawBackButton').click();
+    await expect(page.locator('#drawResumeText')).toContainText('has unsaved changes');
+    const reloadsBefore = await externalReloads(page);
+
+    await externalWrite(page, { board: RENAME_AO_002 });
+
+    const notice = page.locator('#externalChangeNotice');
+    await expect(notice).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
+    expect(await externalReloads(page)).toBe(reloadsBefore);
+    await page.locator('#drawResumeButton').click();
+    await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Kept step');
+    await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
+
+    await page.locator('#drawSaveButton').click();
+    await expect(page.locator('#drawSaveState')).toHaveText('Saved draw/ao-001.md.');
+    await page.locator('#drawBackButton').click();
+    await externalWrite(page, { board: [RENAME_AO_002[1], 'Define reporting signal after the note was saved'] });
+
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signal after the note was saved');
+    await expect(notice).toBeHidden();
+  });
+
+  test('keeps Draw note edits made while an external refresh is in flight', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads());
+    await externalWrite(page, { board: RENAME_AO_002 });
+    await openDecisionNote(page, 'AO-001');
+    await addDrawNode(page, 'late_step', 'Late step');
+
+    await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
+
+    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
+    await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Late step');
+    await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
   });
 });

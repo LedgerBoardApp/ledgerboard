@@ -16,6 +16,9 @@
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
   const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
+  const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
+  const updateSafetyWaiters = new Set();
+  let updateSafetyCheckQueued = false;
 
   const state = {
     rootName: "",
@@ -38,6 +41,8 @@
     saveQueued: false,
     saveOutcomeUnknown: false,
     pendingSave: null,
+    saveFailureCount: 0,
+    aboutOpener: null,
     duplicateSources: {},
     pendingDeletionCardId: null,
     deleteConfirmationFocusTarget: null,
@@ -76,6 +81,7 @@
   };
 
   const elements = collectElements();
+  let drawHost = null;
 
   initialize();
 
@@ -127,9 +133,12 @@
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
       "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+      "drawNoteCardActionButton", "cardDrawNoteButton", "tryExampleButton", "openDrawLink", "sampleBanner",
       "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
       "externalRepairButton", "externalDismissButton",
       "toastRegion",
+      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
+      "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
     ];
     return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
   }
@@ -142,8 +151,65 @@
     applyConfig();
     renderSettings();
     configureHostCopy();
+    renderAbout();
+    exposeUpdateSafety();
+    drawHost = window.LedgerBoardDrawHost.attach({
+      vscode,
+      standalone,
+      focusTicket,
+      showToast,
+      openSample: openExampleBoard,
+    });
     window.addEventListener("message", handleExtensionMessage);
     vscode.postMessage({ type: "ready" });
+  }
+
+  function openExampleBoard() {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved or unexported board changes to open the example?")) {
+      return false;
+    }
+    vscode.postMessage({ type: "openSample" });
+    return true;
+  }
+
+  function focusTicket(cardId) {
+    if (!state.board || !model.findCard(state.board, cardId)) return false;
+    setView("board");
+    const card = Array.from(elements.kanbanBoard.querySelectorAll("[data-card-id]"))
+      .find((candidate) => candidate.dataset.cardId === cardId);
+    if (!card || card.closest(".is-filtered-out")) return false;
+    card.scrollIntoView({ block: "nearest", inline: "nearest" });
+    card.focus();
+    return document.activeElement === card;
+  }
+
+  function openDecisionNote(cardId) {
+    const card = cardId && state.board ? model.findCard(state.board, cardId)?.card : null;
+    if (!card) {
+      showError(new Error("Choose a ticket to open its decision note."));
+      return;
+    }
+    drawHost.openTicket({ id: card.id, title: card.title });
+  }
+
+  function openDecisionNoteFromDialog() {
+    const cardId = state.editingCardId;
+    const card = cardId ? model.findCard(state.board, cardId)?.card : null;
+    if (!card) return;
+    const values = readCardForm();
+    const changed = values.title !== card.title
+      || values.area !== card.area
+      || values.columnId !== card.columnId
+      || values.priority !== card.priority
+      || values.detailValues.description !== (card.detailValues.description || "")
+      || values.detailValues.assignee !== (card.detailValues.assignee || "");
+    if (changed) {
+      showToast(`Apply or cancel your changes to ${card.id} before opening its decision note.`, "warning");
+      return;
+    }
+    elements.cardDialog.close();
+    openDecisionNote(card.id);
   }
 
   function configureHostCopy() {
@@ -154,6 +220,8 @@
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
+    elements.tryExampleButton.hidden = false;
+    elements.openDrawLink.hidden = false;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
     elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
   }
@@ -229,6 +297,13 @@
     elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
     elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
     elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
+    elements.aboutButton.addEventListener("click", openAbout);
+    elements.welcomeAboutButton.addEventListener("click", openAbout);
+    elements.closeAboutButton.addEventListener("click", () => elements.aboutDialog.close());
+    elements.aboutDialog.addEventListener("close", restoreAboutFocus);
+    document.querySelectorAll("dialog").forEach((dialog) => {
+      dialog.addEventListener("close", scheduleUpdateSafetyCheck);
+    });
     elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
     elements.externalLoadButton.addEventListener("click", reloadRepository);
     elements.externalRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
@@ -301,6 +376,13 @@
     });
     elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
     elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+    elements.drawNoteCardActionButton.addEventListener("click", () => {
+      const cardId = state.actionMenuCardId;
+      closeCardActionMenu();
+      openDecisionNote(cardId);
+    });
+    elements.cardDrawNoteButton.addEventListener("click", openDecisionNoteFromDialog);
+    elements.tryExampleButton.addEventListener("click", openExampleBoard);
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
     document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
@@ -642,6 +724,19 @@
     elements.folderRecoveryPanel.hidden = true;
     const externalRefresh = state.externalReloadPending;
     state.externalReloadPending = null;
+    if (externalRefresh) {
+      // Reading the bundle is asynchronous: a move, edit, or save can happen
+      // after the refresh request but before its response reaches this tab.
+      if (hasUnsavedLocalWork() || hasEditInProgress()) {
+        handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid" });
+        return;
+      }
+      if (state.boardRevision !== externalRefresh.boardRevision
+          || state.configRevision !== externalRefresh.configRevision) {
+        requestExternalRefresh(externalRefresh.fileNames);
+        return;
+      }
+    }
     state.externalChange = null;
     renderExternalNotice();
     clearAutosaveTimer();
@@ -743,6 +838,7 @@
       ? state.mobileColumn
       : board.columns[0].id;
 
+    elements.sampleBanner.hidden = !payload.sample;
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = standalone
@@ -866,17 +962,24 @@
       restoreViewState(externalRefresh.view);
     } else {
       setStatus(
-        `${compatibilityMessage || (storageMode === "imported"
-          ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+        `${compatibilityMessage || (payload.sample
+          ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
+          : storageMode === "imported"
+            ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+            : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
           + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
         compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
       );
       showToast(
         state.storageRecovery
           ? "An unfinished storage operation was restored for review."
-          : compatibilityMessage || "Markdown files loaded.",
-        state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
+          : compatibilityMessage
+            || (payload.sample
+              ? "Example board loaded in memory."
+              : "Markdown files loaded."),
+        state.storageRecovery || compatibilityWarnings.length > 0
+          ? "warning"
+          : payload.sample ? "info" : "success",
       );
     }
     if (state.saveReview && state.recoveryFailure) {
@@ -1135,6 +1238,7 @@
     state.pendingSave = null;
     state.duplicateSources = {};
     state.storageRecovery = null;
+    elements.sampleBanner.hidden = true;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "ready";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
@@ -1333,7 +1437,8 @@
 
   function hasUnsavedLocalWork() {
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
-      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown
+      || drawHost?.hasUnsavedWork() === true;
   }
 
   function hasEditInProgress() {
@@ -1439,7 +1544,12 @@
       state.externalReloadPending.fileNames = mergeFileNames(state.externalReloadPending.fileNames, fileNames);
       return;
     }
-    state.externalReloadPending = { fileNames, view: captureViewState() };
+    state.externalReloadPending = {
+      fileNames,
+      view: captureViewState(),
+      boardRevision: state.boardRevision,
+      configRevision: state.configRevision,
+    };
     vscode.postMessage({ type: "reload", external: true, fileNames });
   }
 
@@ -1970,6 +2080,7 @@
     const actions = [
       elements.editCardActionButton,
       elements.duplicateCardActionButton,
+      elements.drawNoteCardActionButton,
       elements.deleteCardActionButton,
     ];
     const current = actions.indexOf(document.activeElement);
@@ -2315,6 +2426,7 @@
     elements.cardDialogTitle.textContent = card ? "Edit ticket" : "Add a ticket";
     elements.submitCardButton.textContent = card ? "Apply changes" : "Add ticket";
     elements.deleteCardButton.hidden = !card;
+    elements.cardDrawNoteButton.hidden = !card;
     elements.cardDialog.showModal();
   }
 
@@ -3936,6 +4048,7 @@
   }
 
   function updateDirtyState() {
+    scheduleUpdateSafetyCheck();
     const dirty = state.dirtyBoard || state.dirtyConfig;
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
@@ -4303,6 +4416,7 @@
     }
     const previousFailure = state.recoveryFailure;
     const previousRecovery = previousFailure?.recovery || null;
+    state.saveFailureCount += 1;
     if (failure?.recovery && pending) state.retryPending = pending;
     if (pending?.duplicateSources && !failure?.recovery) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
@@ -4411,6 +4525,7 @@
   function cancelSaveReview() {
     if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
     const pending = state.pendingSave;
+    if (pending) state.saveFailureCount += 1;
     if (pending?.duplicateSources) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
@@ -4533,12 +4648,189 @@
     persistChanges({ manual: true });
   }
 
+  function renderAbout() {
+    const contract = window.LedgerBoardBuildInfo;
+    const build = contract?.current ?? null;
+    const version = build?.version ?? null;
+    let channel;
+    if (build?.channel === "release") {
+      channel = standalone
+        ? `This is the published LedgerBoard ${version} release of the web app.`
+        : `This is version ${version} of the installed LedgerBoard VS Code extension.`;
+    } else if (build?.channel === "preview") {
+      channel = "This preview build is not a published LedgerBoard release, so it has no release notes.";
+    } else if (version) {
+      channel = `This development build of version ${version} is not a published release, so it has no release notes.`;
+    } else {
+      channel = "This copy does not identify a published release, so LedgerBoard cannot show release notes for it.";
+    }
+    elements.aboutVersion.textContent = contract && build
+      ? contract.describeBuild(build)
+      : "LedgerBoard development build";
+    elements.aboutChannel.textContent = channel;
+    const revision = contract?.shortRevision(build?.revision) ?? null;
+    elements.aboutRevision.hidden = !revision;
+    elements.aboutRevision.textContent = revision ? `Source revision ${revision}` : "";
+    const releaseUrl = build?.channel === "release" ? build.releaseUrl : null;
+    elements.aboutWhatsNewLink.hidden = !releaseUrl;
+    if (releaseUrl) {
+      elements.aboutWhatsNewLink.href = releaseUrl;
+    } else {
+      elements.aboutWhatsNewLink.removeAttribute("href");
+    }
+  }
+
+  function openAbout(event) {
+    const opener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
+    state.aboutOpener = opener instanceof HTMLElement ? opener : null;
+    renderAbout();
+    if (!elements.aboutDialog.open) elements.aboutDialog.showModal();
+  }
+
+  function restoreAboutFocus() {
+    const opener = state.aboutOpener;
+    state.aboutOpener = null;
+    const target = opener?.isConnected && opener.getClientRects().length > 0
+      ? opener
+      : elements.aboutButton;
+    target.focus();
+  }
+
+  // Lets the hosted app shell ask whether reloading this tab would lose work,
+  // and save or export first. Each tab answers only for its own board.
+  function exposeUpdateSafety() {
+    window.LedgerBoardSession = Object.freeze({
+      updateSafety,
+      saveBeforeUpdate: () => waitForUpdateSafety("save"),
+      exportBeforeUpdate: () => waitForUpdateSafety("export"),
+    });
+  }
+
+  function hasOpenEdit() {
+    return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+      || [
+        elements.cardDialog,
+        elements.deleteConfirmationDialog,
+        elements.columnRemovalDialog,
+        elements.labelRemovalDialog,
+        elements.oneDriveConnectDialog,
+        elements.googleDriveConnectDialog,
+      ].some((dialog) => dialog?.open);
+  }
+
+  function updateSafety() {
+    if (state.board && (state.storageRecovery || state.saveOutcomeUnknown)) {
+      return {
+        status: "blocked",
+        message: "A save needs review before this tab can update. Compare or export the pending save, then try again.",
+      };
+    }
+    if (hasOpenEdit()) {
+      return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
+    }
+    const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
+      || Boolean(state.pendingSave);
+    if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
+      return {
+        status: "unexported",
+        message: "This imported board exists only in this tab. Export the complete bundle before reloading.",
+      };
+    }
+    if (state.board && changesInTab) {
+      return { status: "unsaved", message: "This board has changes that are not saved yet." };
+    }
+    return { status: "clean", message: "" };
+  }
+
+  function waitForUpdateSafety(mode) {
+    return new Promise((resolve) => {
+      const waiter = {
+        mode,
+        resolve,
+        failures: state.saveFailureCount,
+        exportRequested: false,
+        exportTimer: null,
+      };
+      updateSafetyWaiters.add(waiter);
+      evaluateUpdateWaiter(waiter, { initial: true });
+    });
+  }
+
+  function settleUpdateWaiter(waiter, result) {
+    if (!updateSafetyWaiters.delete(waiter)) return;
+    if (waiter.exportTimer !== null) window.clearTimeout(waiter.exportTimer);
+    waiter.resolve(result);
+  }
+
+  function updateSaveFailureMessage() {
+    const detail = elements.saveStateDetail.textContent.trim().replace(/\.$/, "");
+    return `Your changes were not saved, so this tab did not reload.${detail ? ` ${detail}.` : ""}`;
+  }
+
+  function evaluateUpdateWaiter(waiter, { initial = false } = {}) {
+    const safety = updateSafety();
+    if (safety.status === "clean") {
+      settleUpdateWaiter(waiter, { ok: true, status: "clean" });
+      return;
+    }
+    if (state.saveFailureCount !== waiter.failures) {
+      const followUp = safety.status === "blocked" ? ` ${safety.message}` : "";
+      settleUpdateWaiter(waiter, {
+        ok: false,
+        status: "failed",
+        message: `${updateSaveFailureMessage()}${followUp}`,
+      });
+      return;
+    }
+    // An edit opened while the save runs is waited for; it is re-checked when
+    // the edit's dialog closes or its changes are recorded.
+    if (safety.status === "editing" && !initial) return;
+    if (safety.status === "blocked" || safety.status === "editing") {
+      settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+      return;
+    }
+    if (safety.status === "unexported" && waiter.mode !== "export") {
+      settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
+      return;
+    }
+    if (state.saveInFlight || state.pendingSave || state.exportPending) return;
+    if (safety.status === "unexported") {
+      if (waiter.exportRequested) return;
+      waiter.exportRequested = true;
+      waiter.exportTimer = window.setTimeout(() => {
+        settleUpdateWaiter(waiter, {
+          ok: false,
+          status: "failed",
+          message: "The export did not finish, so this tab did not reload. Export the bundle from the toolbar, then try again.",
+        });
+      }, UPDATE_EXPORT_TIMEOUT_MS);
+      exportBundle();
+      return;
+    }
+    clearAutosaveTimer();
+    persistChanges({ manual: true });
+    if (!state.saveInFlight && !state.pendingSave) {
+      settleUpdateWaiter(waiter, { ok: false, status: "failed", message: updateSaveFailureMessage() });
+    }
+  }
+
+  function scheduleUpdateSafetyCheck() {
+    if (updateSafetyCheckQueued) return;
+    updateSafetyCheckQueued = true;
+    queueMicrotask(() => {
+      updateSafetyCheckQueued = false;
+      [...updateSafetyWaiters].forEach((waiter) => evaluateUpdateWaiter(waiter));
+      window.dispatchEvent(new CustomEvent("ledgerboard:update-safety", { detail: updateSafety() }));
+    });
+  }
+
   function updateSaveState(status, label, detail) {
     const icons = { idle: "•", pending: "•", saving: "", saved: "✓", error: "!" };
     elements.saveState.dataset.state = status;
     elements.saveStateIcon.textContent = icons[status] ?? "•";
     elements.saveStateLabel.textContent = label;
     elements.saveStateDetail.textContent = detail;
+    scheduleUpdateSafetyCheck();
   }
 
   function formatTime(date) {

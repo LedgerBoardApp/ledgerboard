@@ -1,5 +1,16 @@
 import { expect } from '@playwright/test';
 
+export async function tabAndEnter(page, locator) {
+  for (let index = 0; index < 120; index += 1) {
+    if (await locator.evaluate((item) => item === document.activeElement)) {
+      await page.keyboard.press('Enter');
+      return;
+    }
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`Keyboard could not reach ${await locator.textContent() || locator}`);
+}
+
 /** Navigate to the harness and wait for the board to finish its first render. */
 export async function openBoard(page, { scenario = 'default' } = {}) {
   const query = scenario === 'default' ? '' : `?scenario=${scenario}`;
@@ -55,6 +66,24 @@ export async function openCardDialog(page, cardId) {
     await page.locator('#addCardButton').click();
   }
   await expect(page.locator('#cardDialog')).toBeVisible();
+}
+
+/** Open a ticket's decision note in Draw from its card dialog. */
+export async function openDecisionNote(page, cardId) {
+  await openCardDialog(page, cardId);
+  await page.locator('#cardDrawNoteButton').click();
+  await expect(page.locator('#drawView')).toBeVisible();
+  await expect(page.locator('#drawHostTitle')).toBeFocused();
+}
+
+/** Apply a new node in the open Draw editor, which leaves the note with unsaved work. */
+export async function addDrawNode(page, id, label) {
+  await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Node ID', exact: true }).fill(id);
+  await page.getByRole('textbox', { name: 'Node label', exact: true }).fill(label);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText(label);
+  await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
 }
 
 /** Card ids in DOM order for a column. */

@@ -18,6 +18,7 @@
   let holdStageResponses = false;
   let holdSaveResponses = false;
   let holdExternalReloads = false;
+  let snapshotExternalReloads = false;
   const heldExternalReloads = [];
   const queuedStageFailures = [];
   const heldStageResponses = [];
@@ -76,7 +77,7 @@
     }
   }
 
-  function load({ external = false, fileNames = [] } = {}) {
+  function load({ external = false, fileNames = [], sources = state } = {}) {
     // The extension host validates before posting, and reports a load error
     // with a normalization hint when the bundle is unusable. An external
     // refresh reports the failure as an invalid external change instead, so
@@ -84,14 +85,14 @@
     // exercise the same webview code paths.
     try {
       const validation = window.LedgerBoardModel.validateBundleSources(
-        state.boardSource,
-        state.configSource,
-        state.historySource,
+        sources.boardSource,
+        sources.configSource,
+        sources.historySource,
       );
       dispatch({
         type: "load",
         bundle: {
-          ...state,
+          ...sources,
           storage,
           bundleVersion: validation.bundleVersion,
           declaredBundleVersion: validation.declaredBundleVersion,
@@ -170,14 +171,82 @@
     return { ...state, events: stage.events };
   }
 
+  // Decision notes for the VS Code-style host: workspace files keyed by their
+  // board-relative path, with injectable dirty editor buffers and write failures.
+  const drawFiles = new Map();
+  const drawTokens = new Map();
+  let drawTokenNumber = 0;
+  let drawDirtyBuffer = false;
+  let drawWriteFailure = null;
+
+  function handleDrawMessage(message) {
+    const link = window.LedgerBoardDrawLink;
+    const reply = (payload) => dispatch({ requestId: message.requestId, ...payload });
+    const fail = (code, text, reason = null) => reply({ type: "drawError", code, message: text, reason });
+    if (message.type === "drawOpenTicket") {
+      const path = link.notePathForTicket(message.ticket.id);
+      const token = `harness-note-${++drawTokenNumber}`;
+      drawTokens.set(token, path);
+      const source = drawFiles.has(path) ? drawFiles.get(path) : null;
+      reply({
+        type: "drawOpened",
+        session: {
+          token,
+          persistence: "vscode",
+          path,
+          title: message.ticket.title,
+          source,
+          association: source === null ? null : link.classifyTicketNote(source, message.ticket.id),
+        },
+      });
+      return;
+    }
+    const path = drawTokens.get(message.token);
+    if (message.type === "drawSave") {
+      if (!path) return fail("unavailable", "This note is no longer connected to a file.");
+      if (drawDirtyBuffer) {
+        return fail("dirty-buffer", `${path} has unsaved changes in an editor. Save or revert that editor, then retry. Your version is kept here.`);
+      }
+      const current = drawFiles.has(path) ? drawFiles.get(path) : null;
+      const plan = link.planNoteSave({ base: message.base, current, proposed: message.source });
+      if (plan.action === "conflict") return fail("conflict", link.describeConflict(plan.reason, path), plan.reason);
+      if (drawWriteFailure) {
+        const failure = drawWriteFailure;
+        drawWriteFailure = null;
+        return fail(failure.code, failure.message);
+      }
+      drawFiles.set(path, message.source);
+      reply({ type: "drawSaved", token: message.token, source: message.source, path });
+      return;
+    }
+    if (message.type === "drawRead") {
+      reply({ type: "drawCurrent", token: message.token, current: drawFiles.has(path) ? drawFiles.get(path) : null });
+      return;
+    }
+    if (message.type === "drawExport") {
+      reply({ type: "drawExported", path: `exports/${message.fileName}` });
+      return;
+    }
+    if (message.type === "drawClose") {
+      drawTokens.delete(message.token);
+    }
+  }
+
   const vscode = {
     getState: () => null,
     setState: () => undefined,
     postMessage: (message) => {
       posted.push(message);
+      if (typeof message.type === "string" && message.type.startsWith("draw")) {
+        handleDrawMessage(message);
+        return;
+      }
       if (message.type === "ready" || message.type === "reload" || message.type === "selectBoard") {
         if (message.external && holdExternalReloads) {
-          heldExternalReloads.push(message);
+          heldExternalReloads.push({
+            ...message,
+            sources: snapshotExternalReloads ? { ...state } : undefined,
+          });
           return;
         }
         load({ external: Boolean(message.external), fileNames: message.fileNames || [] });
@@ -258,12 +327,16 @@
     historySource: () => state.historySource,
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName }),
     externalWrite,
-    holdExternalReloads: () => { holdExternalReloads = true; },
+    holdExternalReloads: ({ snapshot = false } = {}) => {
+      holdExternalReloads = true;
+      snapshotExternalReloads = snapshot;
+    },
     releaseExternalReloads: () => {
       holdExternalReloads = false;
       heldExternalReloads.splice(0).forEach((message) => load({
         external: true,
         fileNames: message.fileNames || [],
+        sources: message.sources,
       }));
     },
     openNewCard: () => dispatch({ type: "openNewCard" }),
@@ -294,5 +367,15 @@
     },
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
     replaceSources: (sources) => { Object.assign(state, sources); },
+    drawFile: (path) => (drawFiles.has(path) ? drawFiles.get(path) : null),
+    setDrawFile: (path, source) => {
+      if (source === null) drawFiles.delete(path);
+      else drawFiles.set(path, source);
+    },
+    setDrawDirtyBuffer: (dirty) => { drawDirtyBuffer = Boolean(dirty); },
+    failNextDrawWrite: (failure) => { drawWriteFailure = failure; },
+    drawExternalChange: () => {
+      for (const token of drawTokens.keys()) dispatch({ type: "drawExternalChange", token });
+    },
   };
 })();
