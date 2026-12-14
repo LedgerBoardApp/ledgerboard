@@ -18,6 +18,7 @@
   let holdStageResponses = false;
   let holdSaveResponses = false;
   let holdExternalReloads = false;
+  let snapshotExternalReloads = false;
   const heldExternalReloads = [];
   const queuedStageFailures = [];
   const heldStageResponses = [];
@@ -76,7 +77,7 @@
     }
   }
 
-  function load({ external = false, fileNames = [] } = {}) {
+  function load({ external = false, fileNames = [], sources = state } = {}) {
     // The extension host validates before posting, and reports a load error
     // with a normalization hint when the bundle is unusable. An external
     // refresh reports the failure as an invalid external change instead, so
@@ -84,14 +85,14 @@
     // exercise the same webview code paths.
     try {
       const validation = window.LedgerBoardModel.validateBundleSources(
-        state.boardSource,
-        state.configSource,
-        state.historySource,
+        sources.boardSource,
+        sources.configSource,
+        sources.historySource,
       );
       dispatch({
         type: "load",
         bundle: {
-          ...state,
+          ...sources,
           storage,
           bundleVersion: validation.bundleVersion,
           declaredBundleVersion: validation.declaredBundleVersion,
@@ -177,7 +178,10 @@
       posted.push(message);
       if (message.type === "ready" || message.type === "reload" || message.type === "selectBoard") {
         if (message.external && holdExternalReloads) {
-          heldExternalReloads.push(message);
+          heldExternalReloads.push({
+            ...message,
+            sources: snapshotExternalReloads ? { ...state } : undefined,
+          });
           return;
         }
         load({ external: Boolean(message.external), fileNames: message.fileNames || [] });
@@ -258,12 +262,16 @@
     historySource: () => state.historySource,
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName }),
     externalWrite,
-    holdExternalReloads: () => { holdExternalReloads = true; },
+    holdExternalReloads: ({ snapshot = false } = {}) => {
+      holdExternalReloads = true;
+      snapshotExternalReloads = snapshot;
+    },
     releaseExternalReloads: () => {
       holdExternalReloads = false;
       heldExternalReloads.splice(0).forEach((message) => load({
         external: true,
         fileNames: message.fileNames || [],
+        sources: message.sources,
       }));
     },
     openNewCard: () => dispatch({ type: "openNewCard" }),
