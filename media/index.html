@@ -9,6 +9,7 @@
     <link rel="canonical" href="https://ledgerboard.app/">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
+    <script type="application/json" id="ledgerboardBuildInfo">{"schema":1,"channel":"development","version":null,"revision":null,"releaseUrl":null}</script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <style nonce="bGVkZ2VyYm9hcmQ">
       /* Source styles for the generated self-contained web app. */
@@ -420,6 +421,37 @@
       main {
         min-width: 0;
         min-height: 0;
+      }
+
+      .external-change-notice {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        margin: 12px 22px 0;
+        padding: 10px 14px;
+        color: var(--ink);
+        background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+        border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+        border-left-width: 4px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+
+      .external-change-notice[data-kind="invalid"] {
+        background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+        border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+      }
+
+      .external-change-notice p {
+        flex: 1 1 320px;
+        margin: 0;
+      }
+
+      .external-change-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
       }
 
       .board-view,
@@ -1162,6 +1194,61 @@
         flex-wrap: wrap;
         justify-content: center;
         gap: 10px;
+      }
+
+      .welcome-opening {
+        width: 100%;
+      }
+
+      .welcome-panel:has(.folder-permission-guide:not([hidden])) {
+        max-width: 960px;
+      }
+
+      .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.2fr);
+        align-items: start;
+        gap: 24px;
+      }
+
+      .folder-permission-guide {
+        padding: 20px;
+        color: var(--ink-soft);
+        background: var(--surface-muted);
+        border: 1px solid var(--line-strong);
+        border-left: 3px solid var(--accent);
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+
+      .folder-permission-guide[hidden] {
+        display: none;
+      }
+
+      .folder-permission-guide h3 {
+        margin: 0 0 12px;
+        color: var(--ink);
+        font-size: 16px;
+      }
+
+      .folder-permission-guide ol {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      .folder-permission-guide li + li {
+        margin-top: 12px;
+      }
+
+      .folder-permission-guide strong {
+        color: var(--ink);
+      }
+
+      @media (max-width: 760px) {
+        .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+          grid-template-columns: minmax(0, 1fr);
+        }
       }
 
       .fallback-import-actions {
@@ -3317,6 +3404,15 @@
       </div>
 
       <main>
+        <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
+          <p id="externalChangeMessage"></p>
+          <div class="external-change-actions">
+            <button class="primary-button" id="externalCompareButton" type="button">Compare and save</button>
+            <button class="secondary-button" id="externalLoadButton" type="button">Load external version</button>
+            <button class="secondary-button" id="externalRepairButton" type="button" hidden>Review repair</button>
+            <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
+          </div>
+        </div>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
           <div class="command-strip">
             <div class="search-control">
@@ -3377,32 +3473,34 @@
                 Open a LedgerBoard bundle to load <strong>BOARD.md</strong>,
                 <strong>KANBAN-CONFIG.md</strong>, and <strong>KANBAN-HISTORY.md</strong>.
               </p>
-              <div class="welcome-actions">
-                <button class="primary-button large-button" id="welcomeConnectButton" type="button">
-                  Choose board folder
-                </button>
-                <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
-                  Open previous board
-                </button>
-                <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
-                  Connect OneDrive
-                </button>
-                <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
-                  Connect Google Drive
-                </button>
-                <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
-                  Normalize formatting
-                </button>
-                <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
-                  Review safe repair
-                </button>
-                <div class="fallback-import-actions" id="fallbackImportActions" hidden>
-                  <button class="primary-button large-button" id="importBoardFilesButton" type="button">
-                    Import board files
+              <div class="welcome-opening">
+                <div class="welcome-actions">
+                  <button class="primary-button large-button" id="welcomeConnectButton" type="button">
+                    Choose board folder
                   </button>
-                  <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
-                    Import board folder
+                  <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
+                    Open previous board
                   </button>
+                  <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
+                    Connect OneDrive
+                  </button>
+                  <button class="secondary-button large-button" id="connectGoogleDriveButton" type="button" hidden>
+                    Connect Google Drive
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeNormalizeButton" type="button" hidden>
+                    Normalize formatting
+                  </button>
+                  <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
+                    Review safe repair
+                  </button>
+                  <div class="fallback-import-actions" id="fallbackImportActions" hidden>
+                    <button class="primary-button large-button" id="importBoardFilesButton" type="button">
+                      Import board files
+                    </button>
+                    <button class="secondary-button large-button" id="importBoardFolderButton" type="button">
+                      Import board folder
+                    </button>
+                  </div>
                 </div>
                 <button class="secondary-button large-button" id="tryExampleButton" type="button" hidden>
                   Try an example
@@ -3410,6 +3508,14 @@
                 <a class="secondary-button large-button" id="openDrawLink" href="./draw/" hidden>
                   Open LedgerBoard Draw
                 </a>
+                <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
+                  <h3 id="folderPermissionTitle">What happens next</h3>
+                  <ol>
+                    <li><strong>Choose a dedicated board folder.</strong> Pick the folder containing your LedgerBoard Markdown files.</li>
+                    <li><strong>Review the browser prompt.</strong> Your browser may ask whether LedgerBoard can view and edit the selected folder. That grant covers the folder and its subfolders, not just the board files.</li>
+                    <li><strong>Keep working locally.</strong> LedgerBoard uses write access to save changes to the three Markdown files on your device. It does not upload board content.</li>
+                  </ol>
+                </section>
               </div>
               <div class="welcome-dropzone" id="welcomeDropzone" role="button" tabindex="0" hidden>
                 <strong>Drop BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md</strong>
@@ -3422,6 +3528,19 @@
               </p>
               <p class="directory-permission-note" id="directoryPermissionNote" role="status" hidden></p>
             </div>
+            <section class="folder-permission-guide" id="folderRecoveryPanel" aria-labelledby="folderRecoveryTitle" hidden>
+              <h2 id="folderRecoveryTitle" role="status" aria-live="polite"></h2>
+              <p id="folderRecoveryCopy"></p>
+              <ul id="folderRecoveryFiles"></ul>
+              <div class="welcome-actions">
+                <button class="primary-button" id="folderRecoveryChooseButton" type="button">Choose another folder</button>
+                <button class="secondary-button" id="folderRecoveryKeepButton" type="button" hidden>Keep current board</button>
+              </div>
+              <details id="folderRecoveryGuide">
+                <summary>How to create a board</summary>
+                <p>Open the folder in VS Code and run <strong>LedgerBoard: Initialize Board in Folder</strong> from the Command Palette, or prepare the three files using the <a href="https://github.com/LedgerBoardApp/ledgerboard/blob/main/BOARD-STANDARDS.md" target="_blank" rel="noopener noreferrer">Markdown Board Standard</a>. Then choose the folder again. LedgerBoard does not create or repair missing files here.</p>
+              </details>
+            </section>
             <div class="kanban-board" id="kanbanBoard" aria-label="Kanban board"></div>
           </div>
         </section>
@@ -4151,6 +4270,236 @@
 
     <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
 
+    <script nonce="bGVkZ2VyYm9hcmQ">
+      // Describes the LedgerBoard build that is actually running. Shared by the web
+      // app shell, the VS Code panel host, and the release tooling that stamps it, so
+      // all three agree on one contract instead of guessing from the latest release.
+      (function initBuildInfo(root, factory) {
+        const api = factory(root);
+
+        if (typeof module === "object" && module.exports) {
+          module.exports = api;
+        }
+        root.LedgerBoardBuildInfo = api;
+      })(globalThis, function buildInfoFactory(root) {
+        "use strict";
+
+        const SCHEMA_VERSION = 1;
+        const ELEMENT_ID = "ledgerboardBuildInfo";
+        const REPOSITORY_URL = "https://github.com/LedgerBoardApp/ledgerboard";
+        const CHANNELS = Object.freeze(["release", "preview", "development"]);
+        const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+        const REVISION_PATTERN = /^[0-9a-f]{40}$/;
+        const FIELDS = Object.freeze(["schema", "channel", "version", "revision", "releaseUrl"]);
+        const DOCUMENT_PATTERN = new RegExp(
+          `(<script type="application\\/json" id="${ELEMENT_ID}">)([\\s\\S]*?)(<\\/script>)`,
+        );
+        const SERVICE_WORKER_PLACEHOLDER = "__LEDGERBOARD_BUILD_INFO__";
+
+        const UNKNOWN_BUILD = Object.freeze({
+          schema: SCHEMA_VERSION,
+          channel: "development",
+          version: null,
+          revision: null,
+          releaseUrl: null,
+        });
+
+        function releaseUrlFor(version) {
+          if (!VERSION_PATTERN.test(version ?? "")) {
+            throw new Error(`A release URL needs a semantic version, received ${JSON.stringify(version)}.`);
+          }
+          return `${REPOSITORY_URL}/releases/tag/v${version}`;
+        }
+
+        function validateBuildInfo(info) {
+          if (!info || typeof info !== "object" || Array.isArray(info)) {
+            return ["Build metadata must be an object."];
+          }
+          const findings = [];
+          for (const key of Object.keys(info)) {
+            if (!FIELDS.includes(key)) findings.push(`Build metadata has an unexpected field: ${key}.`);
+          }
+          if (info.schema !== SCHEMA_VERSION) {
+            findings.push(`Build metadata schema must be ${SCHEMA_VERSION}.`);
+          }
+          if (!CHANNELS.includes(info.channel)) {
+            findings.push(`Build channel must be one of: ${CHANNELS.join(", ")}.`);
+          }
+          if (info.version !== null && !VERSION_PATTERN.test(String(info.version))) {
+            findings.push("Build version must be a semantic version or null.");
+          }
+          if (info.revision !== null && !REVISION_PATTERN.test(String(info.revision))) {
+            findings.push("Build revision must be a full 40-character commit ID or null.");
+          }
+          if (info.releaseUrl !== null && typeof info.releaseUrl !== "string") {
+            findings.push("Build release URL must be a string or null.");
+          }
+
+          if (info.channel === "release") {
+            if (info.version === null) findings.push("A release build must carry its version.");
+            if (VERSION_PATTERN.test(String(info.version)) && info.releaseUrl !== releaseUrlFor(info.version)) {
+              findings.push("A release build must link the GitHub Release for its own version.");
+            }
+          } else {
+            if (info.releaseUrl !== null) {
+              findings.push("Only a release build may link a GitHub Release.");
+            }
+            if (info.channel === "preview") {
+              if (info.version !== null) {
+                findings.push("A preview build must not claim a release version.");
+              }
+              if (info.revision === null) {
+                findings.push("A preview build must identify its source revision.");
+              }
+            }
+          }
+          return findings;
+        }
+
+        function assertBuildInfo(info) {
+          const findings = validateBuildInfo(info);
+          if (findings.length > 0) {
+            throw new Error(`Invalid build metadata:\n- ${findings.join("\n- ")}`);
+          }
+          return Object.freeze({
+            schema: info.schema,
+            channel: info.channel,
+            version: info.version,
+            revision: info.revision,
+            releaseUrl: info.releaseUrl,
+          });
+        }
+
+        function createReleaseBuildInfo({ tag, version, revision = null }) {
+          if (tag !== undefined && tag !== `v${version}`) {
+            throw new Error(`Release tag ${tag} does not match version ${version}.`);
+          }
+          return assertBuildInfo({
+            schema: SCHEMA_VERSION,
+            channel: "release",
+            version,
+            revision,
+            releaseUrl: VERSION_PATTERN.test(version ?? "") ? releaseUrlFor(version) : null,
+          });
+        }
+
+        function createPreviewBuildInfo({ revision }) {
+          return assertBuildInfo({
+            schema: SCHEMA_VERSION,
+            channel: "preview",
+            version: null,
+            revision,
+            releaseUrl: null,
+          });
+        }
+
+        function createDevelopmentBuildInfo({ version = null, revision = null } = {}) {
+          return assertBuildInfo({
+            schema: SCHEMA_VERSION,
+            channel: "development",
+            version,
+            revision,
+            releaseUrl: null,
+          });
+        }
+
+        function serializeBuildInfo(info) {
+          const valid = assertBuildInfo(info);
+          return JSON.stringify(valid).replace(/</g, "\\u003c");
+        }
+
+        function parseBuildInfo(text) {
+          let parsed;
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            return null;
+          }
+          return validateBuildInfo(parsed).length === 0 ? assertBuildInfo(parsed) : null;
+        }
+
+        function stampBuildInfoDocument(html, info) {
+          if (!DOCUMENT_PATTERN.test(html)) {
+            throw new Error(`The document has no #${ELEMENT_ID} build metadata element to stamp.`);
+          }
+          const serialized = serializeBuildInfo(info);
+          return html.replace(DOCUMENT_PATTERN, (_match, open, _content, close) => `${open}${serialized}${close}`);
+        }
+
+        function readBuildInfoDocument(html) {
+          const match = DOCUMENT_PATTERN.exec(html);
+          return match ? parseBuildInfo(match[2]) : null;
+        }
+
+        function stampBuildInfoServiceWorker(source, info) {
+          if (!source.includes(SERVICE_WORKER_PLACEHOLDER)) {
+            throw new Error(`The service worker has no ${SERVICE_WORKER_PLACEHOLDER} placeholder to stamp.`);
+          }
+          return source.replace(SERVICE_WORKER_PLACEHOLDER, serializeBuildInfo(info));
+        }
+
+        // The running document's own metadata. An unstamped or damaged copy reports
+        // an unknown development build rather than borrowing another version.
+        function readCurrentBuildInfo(doc = root && root.document) {
+          const element = doc && typeof doc.getElementById === "function"
+            ? doc.getElementById(ELEMENT_ID)
+            : null;
+          return (element && parseBuildInfo(element.textContent)) || UNKNOWN_BUILD;
+        }
+
+        function compareVersions(left, right) {
+          const a = VERSION_PATTERN.exec(left ?? "");
+          const b = VERSION_PATTERN.exec(right ?? "");
+          if (!a || !b) return null;
+          for (let index = 1; index <= 3; index += 1) {
+            const difference = Number(a[index]) - Number(b[index]);
+            if (difference !== 0) return Math.sign(difference);
+          }
+          return 0;
+        }
+
+        function shortRevision(revision) {
+          return REVISION_PATTERN.test(revision ?? "") ? revision.slice(0, 7) : null;
+        }
+
+        function describeBuild(info) {
+          const build = validateBuildInfo(info).length === 0 ? info : UNKNOWN_BUILD;
+          if (build.channel === "release") return `LedgerBoard ${build.version}`;
+          if (build.channel === "preview") return `LedgerBoard preview ${shortRevision(build.revision)}`;
+          if (build.version) return `LedgerBoard ${build.version} (development build)`;
+          return "LedgerBoard development build";
+        }
+
+        let current = null;
+
+        return Object.freeze({
+          CHANNELS,
+          ELEMENT_ID,
+          REPOSITORY_URL,
+          SCHEMA_VERSION,
+          SERVICE_WORKER_PLACEHOLDER,
+          UNKNOWN_BUILD,
+          assertBuildInfo,
+          compareVersions,
+          createDevelopmentBuildInfo,
+          createPreviewBuildInfo,
+          createReleaseBuildInfo,
+          describeBuild,
+          parseBuildInfo,
+          readBuildInfoDocument,
+          readCurrentBuildInfo,
+          releaseUrlFor,
+          shortRevision,
+          stampBuildInfoDocument,
+          stampBuildInfoServiceWorker,
+          validateBuildInfo,
+          get current() {
+            current ??= readCurrentBuildInfo();
+            return current;
+          },
+        });
+      });
+    </script>
     <!-- LEDGERBOARD_HOST -->
     <script nonce="bGVkZ2VyYm9hcmQ">
       (function initStorageContract(root, factory) {
@@ -5030,8 +5379,141 @@
           };
         }
 
+        const EXTERNAL_CHANGE_TIMING = Object.freeze({
+          quietMs: 250,
+          stabilityMs: 150,
+          maxWaitMs: 2000,
+          maxAttempts: 6,
+        });
+
+        /**
+         * Turns raw file-change notifications into one report per stable external
+         * edit. Each notification restarts a short quiet period, bounded by
+         * `maxWaitMs`, so a burst of writes settles once. The bundle is then read
+         * twice, `stabilityMs` apart, and is only reported when both reads agree,
+         * so a file that is still being written is never parsed. Content equal to
+         * the last acknowledged bundle, such as LedgerBoard's own save, is dropped,
+         * and `hold()` defers settling while the host is writing the bundle itself.
+         */
+        function createExternalChangeMonitor({
+          read,
+          onChange,
+          onError,
+          quietMs = EXTERNAL_CHANGE_TIMING.quietMs,
+          stabilityMs = EXTERNAL_CHANGE_TIMING.stabilityMs,
+          maxWaitMs = EXTERNAL_CHANGE_TIMING.maxWaitMs,
+          maxAttempts = EXTERNAL_CHANGE_TIMING.maxAttempts,
+          setTimer = (callback, delay) => setTimeout(callback, delay),
+          clearTimer = (handle) => clearTimeout(handle),
+        }) {
+          const pending = new Set();
+          let known = null;
+          let quietTimer = null;
+          let deadlineTimer = null;
+          let holds = 0;
+          let settling = false;
+          let disposed = false;
+
+          function clearTimers() {
+            if (quietTimer !== null) clearTimer(quietTimer);
+            if (deadlineTimer !== null) clearTimer(deadlineTimer);
+            quietTimer = null;
+            deadlineTimer = null;
+          }
+
+          function schedule() {
+            if (disposed) return;
+            if (quietTimer !== null) clearTimer(quietTimer);
+            quietTimer = setTimer(trigger, quietMs);
+            if (deadlineTimer === null) deadlineTimer = setTimer(trigger, maxWaitMs);
+          }
+
+          function trigger() {
+            clearTimers();
+            if (holds > 0 || settling) return;
+            void settle();
+          }
+
+          function wait() {
+            return new Promise((resolve) => {
+              setTimer(resolve, stabilityMs);
+            });
+          }
+
+          async function attemptRead() {
+            try {
+              return { bundle: snapshot(await read()) };
+            } catch (error) {
+              return { error };
+            }
+          }
+
+          async function readStableBundle() {
+            for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+              const first = await attemptRead();
+              await wait();
+              if (disposed || holds > 0) return null;
+              const second = await attemptRead();
+              if (first.bundle && second.bundle && bundleSourcesMatch(first.bundle, second.bundle)) {
+                return second;
+              }
+              if (attempt === maxAttempts) return second.error ? second : { unstable: true };
+            }
+          }
+
+          async function settle() {
+            settling = true;
+            const fileNames = [...pending];
+            pending.clear();
+            const outcome = await readStableBundle();
+            settling = false;
+            if (disposed) return;
+            if (!outcome || outcome.unstable) {
+              fileNames.forEach((fileName) => pending.add(fileName));
+            } else if (outcome.error) {
+              known = null;
+              onError({ error: outcome.error, fileNames });
+            } else if (!known || !bundleSourcesMatch(known, outcome.bundle)) {
+              const changed = known
+                ? BUNDLE_FILES.filter((fileName) =>
+                  bundleSource(known, fileName) !== bundleSource(outcome.bundle, fileName))
+                : fileNames;
+              known = outcome.bundle;
+              onChange({ bundle: outcome.bundle, fileNames: changed });
+            }
+            if (pending.size > 0 && holds === 0) schedule();
+          }
+
+          return Object.freeze({
+            notify(fileName) {
+              if (disposed) return;
+              pending.add(fileName);
+              if (!settling) schedule();
+            },
+            acknowledge(bundle) {
+              known = snapshot(bundle);
+            },
+            hold() {
+              holds += 1;
+              let released = false;
+              return () => {
+                if (released) return;
+                released = true;
+                holds -= 1;
+                if (holds === 0 && pending.size > 0 && !settling) schedule();
+              };
+            },
+            dispose() {
+              disposed = true;
+              clearTimers();
+              pending.clear();
+            },
+          });
+        }
+
         return Object.freeze({
           BUNDLE_FILES,
+          EXTERNAL_CHANGE_TIMING,
           AmbiguousSaveError,
           BundleStorageError,
           DisconnectedStorageError,
@@ -5046,6 +5528,7 @@
           bundleSource,
           createCapabilities,
           createDescriptor,
+          createExternalChangeMonitor,
           persistBundleChanges,
           commitReviewedBundle,
           serializeError,
@@ -11895,6 +12378,7 @@
         const DIRECTORY_STORE = "directory";
         const DIRECTORY_KEY = "selected-directory";
         let directoryHandle = null;
+        let normalizationDirectory = null;
         let importedBundle = null;
         let providerAdapter = null;
         let providerConnected = false;
@@ -11906,6 +12390,9 @@
         let stagedRecovery = null;
         let nextOperation = 0;
         let activeSaveOperation = null;
+        let connectionAttempt = 0;
+        let folderWatch = null;
+        const FOLDER_POLL_INTERVAL_MS = 1000;
 
         function storageDescriptor(imported = Boolean(importedBundle)) {
           if (providerAdapter) return providerAdapter.descriptor;
@@ -11913,7 +12400,7 @@
             imported ? "browser-import" : "browser-folder",
             {
               directoryPersistence: !imported && directoryPersistenceAvailable,
-              externalChangeDetection: false,
+              externalChangeDetection: !imported,
               revisions: false,
               offlineQueueing: false,
               deletion: false,
@@ -12096,6 +12583,7 @@
             message,
             storage: storageDescriptor(),
           });
+          return permission;
         }
 
         async function requiredFileHandle(directory, fileName) {
@@ -12114,7 +12602,7 @@
         }
 
         async function readBundle(directory = directoryHandle) {
-          if (providerAdapter) {
+          if (providerAdapter && !directory) {
             const bundle = await providerAdapter.read();
             return {
               handles: null,
@@ -12143,11 +12631,24 @@
           if (!directory) {
             throw new Error("Choose a board folder before loading files.");
           }
-          const [boardHandle, configHandle, historyHandle] = await Promise.all([
-            requiredFileHandle(directory, FILES.board),
-            requiredFileHandle(directory, FILES.config),
-            requiredFileHandle(directory, FILES.history),
-          ]);
+          const names = Object.values(FILES);
+          const handles = await Promise.all(names.map(async (name) => {
+            try {
+              return await requiredFileHandle(directory, name);
+            } catch (error) {
+              if (error instanceof storage.MissingBundleFileError) return null;
+              throw error;
+            }
+          }));
+          if (handles.some((handle) => !handle)) {
+            const error = new storage.MissingBundleFileError(
+              names.find((name, index) => !handles[index]),
+            );
+            error.folderFiles = names.map((name, index) => ({ name, found: Boolean(handles[index]) }));
+            error.folderName = directory.name || "Selected folder";
+            throw error;
+          }
+          const [boardHandle, configHandle, historyHandle] = handles;
           const [boardSource, configSource, historySource] = await Promise.all([
             readText(boardHandle),
             readText(configHandle),
@@ -12166,6 +12667,112 @@
           };
         }
 
+        function errorLine(error) {
+          return error && typeof error === "object" && typeof error.line === "number" ? error.line : null;
+        }
+
+        function dispatchExternalFailure(error, fileNames) {
+          const fileName = fileNames[0] ?? error?.fileName;
+          dispatch({
+            type: "externalChange",
+            status: "invalid",
+            fileName,
+            fileNames: fileNames.length > 0 ? fileNames : [fileName].filter(Boolean),
+            message: errorMessage(error),
+            line: errorLine(error),
+            canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+          });
+        }
+
+        function stopFolderWatch() {
+          if (!folderWatch) return;
+          window.clearInterval(folderWatch.timer);
+          folderWatch.monitor.dispose();
+          folderWatch = null;
+        }
+
+        async function fileSignature(directory, fileName) {
+          try {
+            const file = await (await directory.getFileHandle(fileName)).getFile();
+            if (typeof file.lastModified === "number" && typeof file.size === "number") {
+              return `${file.lastModified}:${file.size}`;
+            }
+            return `text:${await file.text()}`;
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "NotFoundError") return "missing";
+            return null;
+          }
+        }
+
+        // Browsers expose no file watcher for a granted folder, so the open folder
+        // is polled for cheap metadata changes while the tab is visible. Content is
+        // only read once a signature changes, and the shared monitor decides whether
+        // the settled content is an external edit.
+        async function pollFolder(watch) {
+          if (watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
+          watch.polling = true;
+          try {
+            for (const fileName of Object.values(FILES)) {
+              const signature = await fileSignature(watch.directory, fileName);
+              if (folderWatch !== watch || signature === null) continue;
+              const previous = watch.signatures.get(fileName);
+              watch.signatures.set(fileName, signature);
+              if (previous !== undefined && previous !== signature) watch.monitor.notify(fileName);
+            }
+          } finally {
+            watch.polling = false;
+          }
+        }
+
+        function startFolderWatch(directory, bundle) {
+          if (folderWatch?.directory === directory) {
+            folderWatch.monitor.acknowledge(bundle);
+            return;
+          }
+          stopFolderWatch();
+          const watch = { directory, signatures: new Map(), polling: false, timer: null, monitor: null };
+          watch.monitor = storage.createExternalChangeMonitor({
+            read: async () => (await readBundle(directory)).bundle,
+            onChange: ({ bundle: next, fileNames }) => {
+              if (folderWatch !== watch) return;
+              try {
+                window.LedgerBoardModel.validateBundleSources(next.boardSource, next.configSource, next.historySource);
+              } catch (error) {
+                dispatchExternalFailure(error, fileNames);
+                return;
+              }
+              dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+            },
+            onError: ({ error, fileNames }) => {
+              if (folderWatch === watch) dispatchExternalFailure(error, fileNames);
+            },
+          });
+          watch.monitor.acknowledge(bundle);
+          watch.timer = window.setInterval(() => void pollFolder(watch), FOLDER_POLL_INTERVAL_MS);
+          folderWatch = watch;
+          // Prime the signatures, then confirm nothing changed between the load and
+          // the first poll; identical content is dropped by the monitor.
+          void pollFolder(watch).then(() => {
+            if (folderWatch === watch) watch.monitor.notify(FILES.board);
+          });
+        }
+
+        function pollOpenFolder() {
+          if (folderWatch) void pollFolder(folderWatch);
+        }
+
+        window.addEventListener("focus", pollOpenFolder);
+        document.addEventListener("visibilitychange", pollOpenFolder);
+
+        async function withFolderWatchHeld(operation) {
+          const release = folderWatch?.monitor.hold();
+          try {
+            return await operation();
+          } finally {
+            release?.();
+          }
+        }
+
         async function sameDirectory(left, right) {
           if (left === right) return true;
           if (!left || !right || typeof left.isSameEntry !== "function") return false;
@@ -12176,14 +12783,27 @@
           }
         }
 
-        async function load(directory = directoryHandle) {
+        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false) {
           const loaded = await readBundle(directory);
-          directoryHandle = directory;
-          const validation = window.LedgerBoardModel.validateBundleSources(
-            loaded.bundle.boardSource,
-            loaded.bundle.configSource,
-            loaded.bundle.historySource,
-          );
+          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          let validation;
+          try {
+            validation = window.LedgerBoardModel.validateBundleSources(
+              loaded.bundle.boardSource,
+              loaded.bundle.configSource,
+              loaded.bundle.historySource,
+            );
+          } catch (error) {
+            if (error.canNormalize && !directoryHandle && !importedBundle && !providerAdapter) {
+              normalizationDirectory = directory;
+            }
+            throw error;
+          }
+          if (replacing && providerAdapter) {
+            await disconnectProviderAdapter();
+            if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+            pendingSaveRecovery = null;
+          }
           if (providerAdapter?.stagedRecovery && (
             !pendingSaveRecovery || pendingSaveRecovery.provider !== providerAdapter
           )) {
@@ -12199,6 +12819,9 @@
                 && pendingSaveRecovery.recovery?.adapterId === providerAdapter.descriptor.adapterId
               : await sameDirectory(pendingSaveRecovery.directory, directory)
           );
+          if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          directoryHandle = directory;
+          normalizationDirectory = null;
           let recovery = null;
           if (recoveryMatchesTarget) {
             recovery = pendingSaveRecovery.recovery;
@@ -12233,6 +12856,11 @@
             stagedSave = null;
             stagedRecovery = null;
           }
+          if (loaded.bundle.storageMode === "direct" && directory) {
+            startFolderWatch(directory, loaded.bundle);
+          } else {
+            stopFolderWatch();
+          }
           dispatch({
             type: "load",
             bundle: {
@@ -12245,6 +12873,7 @@
               recovery,
             },
           });
+          return true;
         }
 
         async function selectBoard() {
@@ -12253,12 +12882,9 @@
               "This browser cannot open local folders. Use a current offline installation of Chrome or Edge.",
             );
           }
+          const attempt = connectionAttempt;
           const selected = await window.showDirectoryPicker({ mode: "readwrite" });
-          if (providerAdapter) {
-            await disconnectProviderAdapter();
-            pendingSaveRecovery = null;
-          }
-          await load(selected);
+          if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
           importedBundle = null;
           await rememberLoadedDirectory();
         }
@@ -12288,6 +12914,7 @@
         }
 
         async function openRememberedBoard() {
+          const attempt = connectionAttempt;
           if (!rememberedHandle) {
             throw new Error("No previous board folder is available. Choose a folder again.");
           }
@@ -12296,18 +12923,23 @@
               && typeof rememberedHandle.requestPermission === "function") {
             permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
           }
-          if (permission === "denied") {
-            throw new Error("Folder access is blocked. Choose the folder again to review browser permission.");
+          if (permission !== "granted") {
+            throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
           }
-          if (permission !== "granted" && permission !== "unknown") {
-            throw new Error("Folder permission is unavailable. Reauthorize the folder from a supported browser.");
-          }
-          if (providerAdapter) {
-            await disconnectProviderAdapter();
-            pendingSaveRecovery = null;
-          }
-          await load(rememberedHandle);
+          if (!await load(rememberedHandle, attempt, true)) return;
           importedBundle = null;
+          await reportDirectoryState();
+        }
+
+        async function resumeRememberedBoard() {
+          const attempt = connectionAttempt;
+          const permission = await reportDirectoryState({ refresh: true });
+          if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted") return;
+          try {
+            await load(rememberedHandle, attempt);
+          } catch (error) {
+            if (attempt === connectionAttempt) throw error;
+          }
           await reportDirectoryState();
         }
 
@@ -12356,6 +12988,7 @@
         }
 
         async function closeImportedBoard() {
+          stopFolderWatch();
           importedBundle = null;
           directoryHandle = null;
           dispatch({ type: "disconnected" });
@@ -12386,6 +13019,7 @@
             });
             return;
           }
+          stopFolderWatch();
           await forgetDirectory();
           dispatch({ type: "disconnected" });
           await reportDirectoryState({
@@ -12639,6 +13273,7 @@
           }
           if (!retry && stagedRecovery) throw new Error("Resolve the incomplete save before replacing the bundle.");
           let lastHandles = null;
+          const release = folderWatch?.monitor.hold();
           try {
             await storage.commitReviewedBundle({
               adapterId: stage.adapterId,
@@ -12676,12 +13311,15 @@
                 await writeText(fileHandles[fileName], source);
               },
             });
+            folderWatch?.monitor.acknowledge(stage.next);
           } catch (error) {
             if (error instanceof storage.BundleStorageError && error.recovery) {
               stagedRecovery = error.recovery;
               pendingSaveRecovery = { directory: directoryHandle, recovery: error.recovery };
             }
             throw error;
+          } finally {
+            release?.();
           }
           throwIfSaveAborted(options.signal);
           stagedSave = null;
@@ -12700,22 +13338,29 @@
           if (providerAdapter) {
             throw new storage.UnsupportedStorageOperationError(providerAdapter.descriptor.adapterId, "normalize");
           }
-          const current = await readBundle();
-          const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-          if (normalized.changed && importedBundle) {
-            importedBundle.boardSource = normalized.source;
-            importedBundle.needsExport = true;
-          } else if (normalized.changed) {
-            await writeText(current.handles.boardHandle, normalized.source);
-          }
-          await load();
+          const target = normalizationDirectory || directoryHandle;
+          await withFolderWatchHeld(async () => {
+            const current = await readBundle(target);
+            const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
+            if (normalized.changed && importedBundle) {
+              importedBundle.boardSource = normalized.source;
+              importedBundle.needsExport = true;
+            } else if (normalized.changed) {
+              await writeText(current.handles.boardHandle, normalized.source);
+            }
+            await load(target);
+          });
           await rememberLoadedDirectory();
         }
 
         async function handleMessage(message) {
+          if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
+            "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
+            connectionAttempt += 1;
+          }
           switch (message.type) {
             case "ready":
-              await reportDirectoryState({ refresh: true });
+              await resumeRememberedBoard();
               return;
             case "selectBoard":
               await selectBoard();
@@ -12746,6 +13391,14 @@
               await exportBundle(message.pendingBundle);
               return;
             case "reload":
+              if (message.external) {
+                try {
+                  await load();
+                } catch (error) {
+                  dispatchExternalFailure(error, message.fileNames || []);
+                }
+                return;
+              }
               if (message.discardRecovery && !providerAdapter) pendingSaveRecovery = null;
               await load();
               return;
@@ -13223,14 +13876,39 @@
               void handleDrawMessage(message);
               return;
             }
-            void handleMessage(message).catch((error) => {
+            const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
+              ? connectionAttempt + (message.type === "ready" ? 0 : 1)
+              : null;
+            void handleMessage(message).catch(async (error) => {
+              if (attempt !== null && attempt !== connectionAttempt) return;
               const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
               if (saveFailure
                   && message.requestId
                   && activeSaveOperation?.requestId !== message.requestId) {
                 return;
               }
-              if (error instanceof DOMException && error.name === "AbortError") return;
+              const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+              if (openingDirectory && error?.folderFiles) {
+                normalizationDirectory = null;
+                dispatch({
+                  type: "folderRecovery",
+                  files: error.folderFiles,
+                  folderName: error.folderName,
+                });
+                await reportDirectoryState();
+                return;
+              }
+              if (error instanceof DOMException && error.name === "AbortError") {
+                if (openingDirectory) {
+                  await reportDirectoryState({
+                    message: "The folder was not opened. Choose a board folder or retry the previous board when ready. No files were changed.",
+                  });
+                }
+                return;
+              }
+              if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
+                error = new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+              }
               if (saveFailure) finishSaveOperation(message.requestId);
               if (saveFailure && error?.recovery) {
                 stagedRecovery = error.recovery;
@@ -13266,6 +13944,7 @@
                 ...failure,
                 ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
               });
+              if (openingDirectory) await reportDirectoryState({ message: errorMessage(error) });
             });
           },
         };
@@ -13385,6 +14064,8 @@
           columnRemovalFocusTarget: null,
           pendingLabelRemovalId: null,
           labelRemovalFocusTarget: null,
+          externalChange: null,
+          externalReloadPending: null,
         };
 
         const elements = collectElements();
@@ -13423,7 +14104,9 @@
             "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
             "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
             "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
-            "browserNote", "directoryPermissionNote", "kanbanBoard", "settingsSaveButton",
+            "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
+            "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
+            "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
             "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
             "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
             "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
@@ -13439,6 +14122,8 @@
             "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
             "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
             "drawNoteCardActionButton", "cardDrawNoteButton", "tryExampleButton", "openDrawLink", "sampleBanner",
+            "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
+            "externalRepairButton", "externalDismissButton",
             "toastRegion",
           ];
           return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
@@ -13528,6 +14213,11 @@
         function bindEvents() {
           elements.connectButton.addEventListener("click", connectRepository);
           elements.welcomeConnectButton.addEventListener("click", connectRepository);
+          elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
+          elements.folderRecoveryKeepButton.addEventListener("click", () => {
+            elements.folderRecoveryPanel.hidden = true;
+            elements.connectButton.focus();
+          });
           if (oneDriveAvailable) {
             elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
             elements.cancelOneDriveButton.addEventListener("click", closeOneDriveConnection);
@@ -13591,6 +14281,17 @@
           elements.replaceReviewedButton.addEventListener("click", confirmReviewedSave);
           elements.retryReviewedButton.addEventListener("click", retryReviewedSave);
           elements.reviewLatestButton.addEventListener("click", reviewLatestBundle);
+          elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
+          elements.externalLoadButton.addEventListener("click", reloadRepository);
+          elements.externalRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
+          elements.externalDismissButton.addEventListener("click", dismissExternalChange);
+          [
+            elements.cardDialog,
+            elements.deleteConfirmationDialog,
+            elements.columnRemovalDialog,
+            elements.labelRemovalDialog,
+            elements.saveReviewDialog,
+          ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
           elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
           elements.searchInput.addEventListener("input", renderBoard);
           elements.areaFilter.addEventListener("change", renderBoard);
@@ -13997,6 +14698,11 @@
         }
 
         function loadRepository(payload) {
+          elements.folderRecoveryPanel.hidden = true;
+          const externalRefresh = state.externalReloadPending;
+          state.externalReloadPending = null;
+          state.externalChange = null;
+          renderExternalNotice();
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: true });
           const {
@@ -14210,21 +14916,36 @@
           const compatibilityMessage = compatibilityWarnings.length > 0
             ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
             : "";
-          setStatus(
-            `${compatibilityMessage || (payload.sample
-              ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
-              : storageMode === "imported"
-              ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-              : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
-              + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
-            compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
-          );
-          showToast(
-            state.storageRecovery
-              ? "An unfinished storage operation was restored for review."
-              : compatibilityMessage || "Markdown files loaded.",
-            state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
-          );
+          if (externalRefresh) {
+            setStatus(
+              `${externalFileList(externalRefresh.fileNames)} changed outside LedgerBoard. The board was refreshed.`
+                + (compatibilityMessage ? ` ${compatibilityMessage}` : ""),
+              compatibilityWarnings.length > 0 ? "warning" : "online",
+            );
+            showToast("Board refreshed from external changes.", "info");
+            restoreViewState(externalRefresh.view);
+          } else {
+            setStatus(
+              `${compatibilityMessage || (payload.sample
+                ? "Example board loaded in memory only. Open a ticket's Decision note action to see its diagram."
+                : storageMode === "imported"
+                  ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
+                  : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
+                + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
+              compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
+            );
+            showToast(
+              state.storageRecovery
+                ? "An unfinished storage operation was restored for review."
+                : compatibilityMessage
+                  || (payload.sample
+                    ? "Example board loaded in memory."
+                    : "Markdown files loaded."),
+              state.storageRecovery || compatibilityWarnings.length > 0
+                ? "warning"
+                : payload.sample ? "info" : "success",
+            );
+          }
           if (state.saveReview && state.recoveryFailure) {
             showSaveReview(state.saveReview, state.recoveryFailure);
           }
@@ -14250,10 +14971,12 @@
             acceptSaveReview(message.review);
           } else if (message.type === "saveError" && acceptsSaveResponse(message)) {
             failSave(message);
+          } else if (message.type === "folderRecovery" && standalone) {
+            showFolderRecovery(message);
           } else if (message.type === "loadError") {
             showLoadError(message.message, message.canNormalize);
           } else if (message.type === "externalChange") {
-            handleExternalChange(message.fileName);
+            handleExternalChange(message);
           } else if (message.type === "openNewCard" && state.board) {
             openCardDialog(null, firstColumnId());
           } else if (message.type === "directoryState") {
@@ -14290,6 +15013,7 @@
             }
           }
           const hasSavedBoard = Boolean(message.hasSavedBoard);
+          elements.folderPermissionGuide.hidden = !message.canChoose;
           elements.welcomeConnectButton.hidden = !message.canChoose;
           elements.welcomeConnectButton.disabled = !message.canChoose;
           elements.welcomeConnectButton.textContent = hasSavedBoard
@@ -14307,7 +15031,7 @@
           if (hasSavedBoard) {
             const action = message.permission === "granted"
               ? "is available without reselecting"
-              : "needs browser permission review";
+              : "needs browser permission to view and edit it again. Choose Reauthorize previous board to review the browser prompt; no folder reselection is needed";
             copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
           } else if (!message.canChoose) {
             copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";
@@ -14459,6 +15183,7 @@
 
         function showDisconnectedBoard() {
           if (!standalone) return;
+          elements.folderRecoveryPanel.hidden = true;
           const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
           const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
           clearAutosaveTimer();
@@ -14539,7 +15264,37 @@
           showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
         }
 
+        function showFolderRecovery(message) {
+          const empty = message.files.every((file) => !file.found);
+          const title = empty ? "No LedgerBoard files found" : "This board folder is incomplete";
+          elements.folderRecoveryTitle.textContent = title;
+          elements.folderRecoveryCopy.textContent = `${message.folderName}: all three files must be at the root of the selected folder. No files were changed.`
+            + (state.board ? " Your current board and edits remain active." : "");
+          elements.folderRecoveryFiles.replaceChildren(...message.files.map((file) => {
+            const item = document.createElement("li");
+            item.textContent = `${file.name}: ${file.found ? "Found" : "Missing"}`;
+            return item;
+          }));
+          elements.folderRecoveryKeepButton.hidden = !state.board;
+          elements.folderRecoveryPanel.hidden = false;
+          elements.welcomeNormalizeButton.hidden = true;
+          elements.welcomeRepairButton.hidden = true;
+          setView("board");
+          setStatus(title, "warning");
+          elements.folderRecoveryChooseButton.focus();
+        }
+
         function showLoadError(message, canNormalize = false) {
+          elements.folderRecoveryPanel.hidden = true;
+          state.externalReloadPending = null;
+          state.externalChange = null;
+          renderExternalNotice();
+          if (standalone && state.board) {
+            setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
+            showToast(message || "The board could not be loaded.", "error");
+            elements.connectButton.focus();
+            return;
+          }
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: false });
           state.board = null;
@@ -14580,13 +15335,211 @@
           showToast(message || "The Markdown bundle is invalid.", "error");
         }
 
-        function handleExternalChange(fileName) {
-          if (state.dirtyBoard || state.dirtyConfig || state.saveInFlight) {
-            updateSaveState("error", "External change", `${fileName} changed. Reload before saving.`);
-            setStatus(`${fileName} changed outside LedgerBoard. Reload to reconcile.`, "warning");
+        /**
+         * Applies a stable external edit reported by the host. A clean board
+         * refreshes in place and keeps filters, scroll position, and focus. Unsaved
+         * local work is never replaced: the user gets a compare-or-load decision
+         * instead. An open dialog or inline edit defers the refresh until it closes,
+         * and malformed external content keeps the last valid board on screen.
+         */
+        function handleExternalChange(message) {
+          const fileNames = mergeFileNames([], message.fileNames?.length ? message.fileNames : [message.fileName]);
+          if (!state.board) {
+            if (elements.welcomePanel.dataset.state !== "error") return;
+            if (message.status === "invalid") {
+              state.externalReloadPending = null;
+              showLoadError(externalFailureMessage(fileNames, message), message.canNormalize);
+            } else {
+              requestExternalRefresh(fileNames);
+            }
             return;
           }
-          vscode.postMessage({ type: "reload" });
+          if (message.status === "invalid") {
+            state.externalReloadPending = null;
+            showExternalInvalid(fileNames, message);
+            return;
+          }
+          if (hasUnsavedLocalWork()) {
+            showExternalConflict(fileNames);
+            return;
+          }
+          if (hasEditInProgress()) {
+            state.externalChange = {
+              kind: "deferred",
+              fileNames: mergeFileNames(
+                state.externalChange?.kind === "deferred" ? state.externalChange.fileNames : [],
+                fileNames,
+              ),
+            };
+            renderExternalNotice();
+            setStatus(
+              `${externalFileList(state.externalChange.fileNames)} changed outside LedgerBoard. `
+                + "The board refreshes when you finish the current edit.",
+              "warning",
+            );
+            return;
+          }
+          requestExternalRefresh(fileNames);
+        }
+
+        function mergeFileNames(current, next) {
+          return [...new Set([...current, ...next].filter(Boolean))];
+        }
+
+        function externalFileList(fileNames) {
+          const names = (fileNames || []).filter(Boolean);
+          if (names.length === 0) return "A board file";
+          if (names.length === 1) return names[0];
+          return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+        }
+
+        function externalFailureMessage(fileNames, failure) {
+          const location = failure.line ? ` (line ${failure.line})` : "";
+          return `${externalFileList(fileNames)} changed outside LedgerBoard but cannot be loaded${location}: `
+            + `${failure.message || "The Markdown bundle is invalid."}`;
+        }
+
+        function hasUnsavedLocalWork() {
+          return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
+            || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+        }
+
+        function hasEditInProgress() {
+          return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+            || !elements.cardActionMenu.hidden
+            || [
+              elements.cardDialog,
+              elements.deleteConfirmationDialog,
+              elements.columnRemovalDialog,
+              elements.labelRemovalDialog,
+              elements.saveReviewDialog,
+            ].some((dialog) => dialog.open);
+        }
+
+        function saveLifecycleOwnsState() {
+          return state.saveInFlight || Boolean(state.pendingSave) || Boolean(state.storageRecovery)
+            || state.saveOutcomeUnknown || elements.saveReviewDialog.open;
+        }
+
+        function showExternalConflict(fileNames) {
+          state.externalChange = {
+            kind: "conflict",
+            fileNames: mergeFileNames(
+              ["conflict", "deferred"].includes(state.externalChange?.kind) ? state.externalChange.fileNames : [],
+              fileNames,
+            ),
+          };
+          renderExternalNotice();
+          const list = externalFileList(state.externalChange.fileNames);
+          if (!saveLifecycleOwnsState()) {
+            updateSaveState("error", "External change", `${list} changed. Compare before saving.`);
+          }
+          setStatus(
+            `${list} changed outside LedgerBoard. Your unsaved changes are kept. `
+              + "Compare before saving, or load the external version.",
+            "warning",
+          );
+        }
+
+        function showExternalInvalid(fileNames, failure) {
+          state.externalChange = {
+            kind: "invalid",
+            fileNames,
+            message: externalFailureMessage(fileNames, failure),
+          };
+          renderExternalNotice();
+          if (!saveLifecycleOwnsState()) {
+            updateSaveState(
+              "error",
+              "External file invalid",
+              `${externalFileList(fileNames)} cannot be loaded. Showing the last valid board.`,
+            );
+          }
+          setStatus(
+            `${state.externalChange.message} The board still shows the last valid version. No file was changed.`,
+            "warning",
+          );
+        }
+
+        function renderExternalNotice() {
+          const notice = state.externalChange;
+          elements.externalChangeNotice.hidden = !notice;
+          if (!notice) {
+            delete elements.externalChangeNotice.dataset.kind;
+            return;
+          }
+          const list = externalFileList(notice.fileNames);
+          elements.externalChangeNotice.dataset.kind = notice.kind;
+          elements.externalChangeMessage.textContent = notice.kind === "conflict"
+            ? `${list} changed outside LedgerBoard while you have unsaved changes. Nothing was overwritten. `
+              + "Compare both versions before saving, or load the external version and discard your changes."
+            : notice.kind === "invalid"
+              ? `${notice.message} The board still shows the last valid version and no file was changed. `
+                + "Fix the file and the board refreshes automatically."
+              : `${list} changed outside LedgerBoard. The board refreshes when you finish the current edit.`;
+          elements.externalCompareButton.hidden = notice.kind !== "conflict";
+          elements.externalLoadButton.hidden = notice.kind !== "conflict";
+          elements.externalRepairButton.hidden = notice.kind !== "invalid" || standalone;
+          elements.externalDismissButton.hidden = notice.kind === "deferred";
+          elements.externalDismissButton.textContent = notice.kind === "conflict" ? "Keep editing" : "Dismiss";
+        }
+
+        function dismissExternalChange() {
+          state.externalChange = null;
+          renderExternalNotice();
+          (state.board ? elements.searchInput : elements.reloadButton).focus();
+        }
+
+        function resumeExternalRefresh() {
+          const pending = state.externalChange;
+          if (pending?.kind !== "deferred" || hasEditInProgress()) return;
+          if (hasUnsavedLocalWork()) {
+            showExternalConflict(pending.fileNames);
+            return;
+          }
+          state.externalChange = null;
+          renderExternalNotice();
+          requestExternalRefresh(pending.fileNames);
+        }
+
+        function requestExternalRefresh(fileNames) {
+          if (state.externalReloadPending) {
+            state.externalReloadPending.fileNames = mergeFileNames(state.externalReloadPending.fileNames, fileNames);
+            return;
+          }
+          state.externalReloadPending = { fileNames, view: captureViewState() };
+          vscode.postMessage({ type: "reload", external: true, fileNames });
+        }
+
+        function captureViewState() {
+          const active = document.activeElement;
+          return {
+            scrollX: window.scrollX,
+            scrollY: window.scrollY,
+            canvasLeft: elements.boardCanvas.scrollLeft,
+            canvasTop: elements.boardCanvas.scrollTop,
+            boardLeft: elements.kanbanBoard.scrollLeft,
+            lists: Object.fromEntries([...elements.kanbanBoard.querySelectorAll(".card-list")]
+              .map((list) => [list.dataset.column, list.scrollTop])),
+            focusCardId: active?.closest?.(".kanban-card")?.dataset.cardId || null,
+            focusId: active && active !== document.body && active.id ? active.id : null,
+          };
+        }
+
+        function restoreViewState(view) {
+          if (!view) return;
+          elements.boardCanvas.scrollLeft = view.canvasLeft;
+          elements.boardCanvas.scrollTop = view.canvasTop;
+          elements.kanbanBoard.scrollLeft = view.boardLeft;
+          elements.kanbanBoard.querySelectorAll(".card-list").forEach((list) => {
+            if (Object.hasOwn(view.lists, list.dataset.column)) list.scrollTop = view.lists[list.dataset.column];
+          });
+          window.scrollTo(view.scrollX, view.scrollY);
+          const target = view.focusCardId
+            ? [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+              .find((card) => card.dataset.cardId === view.focusCardId)
+            : view.focusId ? document.getElementById(view.focusId) : null;
+          if (target && document.activeElement !== target) target.focus({ preventScroll: true });
         }
 
         function renderAll() {
@@ -14865,6 +15818,7 @@
           if (restoreFocus) {
             focusColumnHeaderButton(columnId);
           }
+          resumeExternalRefresh();
           return true;
         }
 
@@ -14884,6 +15838,7 @@
           if (restoreFocus) {
             focusColumnHeaderButton(columnId);
           }
+          resumeExternalRefresh();
         }
 
         function focusColumnHeaderButton(columnId) {
@@ -15006,6 +15961,7 @@
             button.classList.remove("is-dragging");
             clearDropFeedback();
             window.setTimeout(() => { state.suppressCardClick = false; }, 0);
+            resumeExternalRefresh();
           });
 
           return button;
@@ -15029,10 +15985,14 @@
           }
           state.actionMenuCardId = null;
           state.actionMenuTrigger = null;
+          const wasOpen = !elements.cardActionMenu.hidden;
           elements.cardActionMenu.hidden = true;
           if (restoreFocus && trigger?.isConnected) {
             trigger.focus();
           }
+          // A menu action may open a dialog next, so check for a deferred refresh
+          // only after that action has run.
+          if (wasOpen) window.setTimeout(resumeExternalRefresh, 0);
         }
 
         function populateCardActionMenuContext(card) {
@@ -17342,6 +18302,10 @@
           }
           state.pendingSave = null;
           state.saveInFlight = false;
+          if (state.externalChange?.kind === "conflict") {
+            state.externalChange = null;
+            renderExternalNotice();
+          }
           updateDirtyState();
           renderAnalytics();
           const savedAt = new Date();

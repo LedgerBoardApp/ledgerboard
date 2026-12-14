@@ -14,6 +14,7 @@
     "src/webview/draw-comparison.js",
     "src/webview/draw-editor-model.js",
     "src/webview/draw-link.js",
+    "src/webview/build-info.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",

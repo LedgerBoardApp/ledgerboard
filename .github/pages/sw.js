@@ -1,6 +1,10 @@
 'use strict';
 
 const CACHE_NAME = 'ledgerboard-app-v1-__LEDGERBOARD_CACHE_VERSION__';
+// Stamped from the same verified inputs as the document, so an active or waiting
+// worker can describe the build it would serve.
+// eslint-disable-next-line no-undef -- replaced with a JSON literal when the artifact is built.
+const BUILD_INFO = Object.freeze(__LEDGERBOARD_BUILD_INFO__);
 const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_SHELL = [
   './',
@@ -34,6 +38,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data?.type === 'ledgerboard:build-info') {
+    event.ports[0]?.postMessage({ type: 'ledgerboard:build-info', build: BUILD_INFO });
   }
 });
 

@@ -68,6 +68,7 @@ function drawSampleScript() {
 function buildWebviewHtml() {
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(`${readSource('styles.css')}\n${readSource('draw-editor.css')}\n${readSource('draw-host.css')}`)],
+    ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
     ['    <!-- LEDGERBOARD_DRAW -->', ['draw-note.js', 'draw-comparison.js', 'draw-editor-model.js', 'draw-editor.js', 'draw-link.js', 'draw-host.js']

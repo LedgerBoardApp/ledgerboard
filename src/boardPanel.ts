@@ -2,10 +2,13 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { DrawNoteError, DrawNoteStore } from './drawNoteStore';
+import { stampExtensionBuildInfo } from './buildInfo';
 import {
   storageContract,
   type BundleSaveRecovery,
+  type ExternalChangeMonitor,
   type ReviewedSaveRecovery,
+  type StorageBundleFile,
 } from './storageAdapter';
 
 export class BoardPanel implements vscode.Disposable {
@@ -19,6 +22,7 @@ export class BoardPanel implements vscode.Disposable {
   private readonly drawNotes = new DrawNoteStore((token) => {
     void this.panel.webview.postMessage({ type: 'drawExternalChange', token });
   });
+  private externalChanges: ExternalChangeMonitor | undefined;
   private ready = false;
   private openNewCardWhenReady = false;
   private activeSaveOperation: {
@@ -119,6 +123,8 @@ export class BoardPanel implements vscode.Disposable {
     operationId?: string;
     discardRecovery?: boolean;
     requestId?: string;
+    external?: boolean;
+    fileNames?: StorageBundleFile[];
   }): Promise<void> {
     if (typeof message.type === 'string' && message.type.startsWith('draw')) {
       await this.handleDrawMessage(message as DrawMessage);
@@ -136,6 +142,10 @@ export class BoardPanel implements vscode.Disposable {
           }
           break;
         case 'reload':
+          if (message.external) {
+            await this.reloadAfterExternalChange(message.fileNames ?? []);
+            break;
+          }
           await this.repository.assertDocumentDiskSynchronized();
           if (message.discardRecovery) {
             BoardPanel.saveRecoveries.delete(this.repository.root.toString());
@@ -163,11 +173,11 @@ export class BoardPanel implements vscode.Disposable {
         case 'retrySave':
           if (!message.operationId) {throw new Error('The reviewed save has no operation ID.');}
           saveOperation = this.beginSaveOperation(message.requestId);
-          const result = await this.repository.saveReviewed(
-            message.operationId,
+          const result = await this.saveWithoutExternalReports(() => this.repository.saveReviewed(
+            message.operationId!,
             message.type === 'retrySave',
             { signal: saveOperation?.controller.signal },
-          );
+          ));
           if (!this.isCurrentSaveOperation(saveOperation)) {return;}
           BoardPanel.saveRecoveries.delete(this.repository.root.toString());
           await this.panel.webview.postMessage({
@@ -329,6 +339,9 @@ export class BoardPanel implements vscode.Disposable {
     if (recovery && recovery.canRetry) {
       storageContract.assertSaveBase(bundle, recovery.base, recovery);
     }
+    if (repository === this.repository) {
+      this.externalChanges?.acknowledge(bundle);
+    }
     const displayedBundle = recovery ? { ...bundle, ...recovery.next } : bundle;
     const validation = repository.validate(displayedBundle);
     await this.panel.webview.postMessage({
@@ -346,10 +359,80 @@ export class BoardPanel implements vscode.Disposable {
     });
   }
 
+  /**
+   * Watcher events are coalesced by the shared external-change monitor, so the
+   * webview hears about each stable external edit once, after it has been
+   * validated, instead of once per raw file-system notification.
+   */
   private startWatching(): void {
     this.watcher?.dispose();
-    this.watcher = this.repository.watch((fileName) => {
-      void this.panel.webview.postMessage({ type: 'externalChange', fileName });
+    const repository = this.repository;
+    const monitor = storageContract.createExternalChangeMonitor({
+      read: () => repository.readFromDisk(),
+      onChange: ({ bundle, fileNames }) => {
+        if (repository !== this.repository) {return;}
+        try {
+          repository.validate(bundle);
+        } catch (error) {
+          void this.postExternalChangeFailure(error, fileNames);
+          return;
+        }
+        void this.panel.webview.postMessage({
+          type: 'externalChange',
+          status: 'valid',
+          fileName: fileNames[0],
+          fileNames,
+        });
+      },
+      onError: ({ error, fileNames }) => {
+        if (repository !== this.repository) {return;}
+        void this.postExternalChangeFailure(error, fileNames);
+      },
+    });
+    const subscription = repository.watch((fileName) => monitor.notify(fileName as StorageBundleFile));
+    this.externalChanges = monitor;
+    this.watcher = new vscode.Disposable(() => {
+      subscription.dispose();
+      monitor.dispose();
+      if (this.externalChanges === monitor) {this.externalChanges = undefined;}
+    });
+  }
+
+  private async saveWithoutExternalReports<T extends BoardBundle>(save: () => Promise<T>): Promise<T> {
+    const release = this.externalChanges?.hold();
+    try {
+      const result = await save();
+      this.externalChanges?.acknowledge(result);
+      return result;
+    } finally {
+      release?.();
+    }
+  }
+
+  private async reloadAfterExternalChange(fileNames: StorageBundleFile[]): Promise<void> {
+    try {
+      await this.repository.assertDocumentDiskSynchronized();
+      this.repository.discardStagedSave();
+      await this.load();
+    } catch (error) {
+      await this.postExternalChangeFailure(error, fileNames);
+    }
+  }
+
+  private async postExternalChangeFailure(error: unknown, fileNames: StorageBundleFile[]): Promise<void> {
+    const serialized = storageContract.serializeError(error);
+    const fileName = fileNames[0] ?? serialized.fileName;
+    const message = serialized.documentDiskDivergence
+      ? 'An open VS Code editor has unsaved changes to the board files. Save or revert that editor to refresh the board.'
+      : errorMessage(error);
+    await this.panel.webview.postMessage({
+      type: 'externalChange',
+      status: 'invalid',
+      fileName,
+      fileNames: fileName && fileNames.length === 0 ? [fileName] : fileNames,
+      message,
+      line: errorLine(error),
+      canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
     });
   }
 
@@ -358,7 +441,7 @@ export class BoardPanel implements vscode.Disposable {
     const mediaRoot = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const nonce = randomBytes(16).toString('base64');
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
-    return html.replaceAll('bGVkZ2VyYm9hcmQ', nonce);
+    return stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context);
   }
 }
 
@@ -374,4 +457,9 @@ interface DrawMessage {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function errorLine(error: unknown): number | null {
+  if (!error || typeof error !== 'object' || !('line' in error)) {return null;}
+  return typeof error.line === 'number' ? error.line : null;
 }

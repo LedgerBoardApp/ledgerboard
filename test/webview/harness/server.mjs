@@ -7,6 +7,7 @@
  * so specs never share state and can run in parallel.
  */
 
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,9 +22,21 @@ const mediaRoot = join(repositoryRoot, 'media');
 const require = createRequire(import.meta.url);
 const model = require(join(repositoryRoot, 'src', 'webview', 'board-model.js'));
 const { createPagesArtifact } = require(join(repositoryRoot, 'scripts', 'pages-site.js'));
-const pagesArtifact = new Map(
-  createPagesArtifact().map((asset) => [asset.name, asset.content]),
-);
+const buildInfo = require(join(repositoryRoot, 'src', 'webview', 'build-info.js'));
+const headRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim();
+
+function artifactMap(options) {
+  return new Map(createPagesArtifact(options).map((asset) => [asset.name, asset.content]));
+}
+
+// /pwa/ serves the default untagged preview; /pwa-release/ serves the same
+// shell stamped as a synthetic release, so specs see both identities.
+const pagesArtifacts = new Map([
+  ['/pwa/', artifactMap()],
+  ['/pwa-release/', artifactMap({
+    buildInfo: buildInfo.createReleaseBuildInfo({ version: '9.8.7', revision: headRevision }),
+  })],
+]);
 
 const NONCE = 'ledgerboard-webview-harness';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
@@ -54,16 +67,15 @@ function send(res, status, contentType, body) {
   res.end(body);
 }
 
-function sendPagesArtifact(res, pathname) {
-  if (pathname === '/pwa/draw') {
-    // GitHub Pages redirects a directory without its trailing slash.
-    res.writeHead(301, { Location: '/pwa/draw/', 'Cache-Control': 'no-store' });
+function sendPagesArtifact(res, prefix, pathname) {
+  const relative = pathname.slice(prefix.length);
+  if (relative === 'draw') {
+    res.writeHead(301, { Location: `${prefix}draw/`, 'Cache-Control': 'no-store' });
     res.end();
     return;
   }
-  const relative = pathname.replace(/^\/pwa\//, '');
   const requested = relative === '' ? 'index.html' : relative === 'draw/' ? 'draw/index.html' : relative;
-  const content = pagesArtifact.get(requested);
+  const content = pagesArtifacts.get(prefix).get(requested);
   if (!content) {
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');
     return;
@@ -82,8 +94,9 @@ function sendPagesArtifact(res, pathname) {
 function handleRequest(req, res) {
   try {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname === '/pwa/draw' || url.pathname.startsWith('/pwa/')) {
-      sendPagesArtifact(res, url.pathname);
+    const pagesPrefix = [...pagesArtifacts.keys()].find((prefix) => url.pathname.startsWith(prefix));
+    if (pagesPrefix) {
+      sendPagesArtifact(res, pagesPrefix, url.pathname);
       return;
     }
     if (/^\/draw(?:\/(?:index\.html)?)?$/.test(url.pathname)) {

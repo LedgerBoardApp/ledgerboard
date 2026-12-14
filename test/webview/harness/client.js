@@ -17,6 +17,8 @@
   let operationNumber = 0;
   let holdStageResponses = false;
   let holdSaveResponses = false;
+  let holdExternalReloads = false;
+  const heldExternalReloads = [];
   const queuedStageFailures = [];
   const heldStageResponses = [];
   const heldSaveResponses = [];
@@ -37,10 +39,49 @@
     window.dispatchEvent(new MessageEvent("message", { data }));
   }
 
-  function load() {
+  function validateState() {
+    return window.LedgerBoardModel.validateBundleSources(
+      state.boardSource,
+      state.configSource,
+      state.historySource,
+    );
+  }
+
+  function externalFailure(error, fileNames) {
+    return {
+      type: "externalChange",
+      status: "invalid",
+      fileName: fileNames[0],
+      fileNames,
+      message: error.message,
+      line: typeof error.line === "number" ? error.line : null,
+      canNormalize: Boolean(error.canNormalize),
+    };
+  }
+
+  // Mirrors the extension host's external-change monitor: the host reports a
+  // settled write once, after validating it, and never posts a half-written
+  // bundle to the webview.
+  function externalWrite(sources, fileNames = Object.keys(sources).map((key) => ({
+    boardSource: "BOARD.md",
+    configSource: "KANBAN-CONFIG.md",
+    historySource: "KANBAN-HISTORY.md",
+  })[key])) {
+    Object.assign(state, sources);
+    try {
+      validateState();
+      dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+    } catch (error) {
+      dispatch(externalFailure(error, fileNames));
+    }
+  }
+
+  function load({ external = false, fileNames = [] } = {}) {
     // The extension host validates before posting, and reports a load error
-    // with a normalization hint when the bundle is unusable. Mirror that here
-    // so specs exercise the same webview code paths.
+    // with a normalization hint when the bundle is unusable. An external
+    // refresh reports the failure as an invalid external change instead, so
+    // the last valid board stays on screen. Mirror that here so specs
+    // exercise the same webview code paths.
     try {
       const validation = window.LedgerBoardModel.validateBundleSources(
         state.boardSource,
@@ -59,6 +100,10 @@
         },
       });
     } catch (error) {
+      if (external) {
+        dispatch(externalFailure(error, fileNames));
+        return;
+      }
       dispatch({
         type: "loadError",
         message: error.message,
@@ -196,7 +241,11 @@
         return;
       }
       if (message.type === "ready" || message.type === "reload" || message.type === "selectBoard") {
-        load();
+        if (message.external && holdExternalReloads) {
+          heldExternalReloads.push(message);
+          return;
+        }
+        load({ external: Boolean(message.external), fileNames: message.fileNames || [] });
         return;
       }
       if (message.type === "normalize") {
@@ -273,6 +322,15 @@
     configSource: () => state.configSource,
     historySource: () => state.historySource,
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName }),
+    externalWrite,
+    holdExternalReloads: () => { holdExternalReloads = true; },
+    releaseExternalReloads: () => {
+      holdExternalReloads = false;
+      heldExternalReloads.splice(0).forEach((message) => load({
+        external: true,
+        fileNames: message.fileNames || [],
+      }));
+    },
     openNewCard: () => dispatch({ type: "openNewCard" }),
     loadError: (message, canNormalize) => dispatch({ type: "loadError", message, canNormalize }),
     saveError: (failure) => dispatch(typeof failure === "string"

@@ -6,10 +6,12 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const buildInfoContract = require('../src/webview/build-info.js');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const CANONICAL_ORIGIN = 'https://ledgerboard.app';
 const EXPECTED_SHA_PATTERN = /^[0-9a-f]{40}$/;
+const RELEASE_TAG_PATTERN = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 const SHELL_FILES = [
   '',
   'index.html',
@@ -25,6 +27,9 @@ function parseArguments(args) {
   let url;
   let directory;
   let expectedSha;
+  let releaseTag;
+  let preview = false;
+  let reportPath;
   let requireCanonical = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -36,6 +41,14 @@ function parseArguments(args) {
       index += 1;
     } else if (argument === '--expected-sha') {
       expectedSha = args[index + 1];
+      index += 1;
+    } else if (argument === '--release-tag') {
+      releaseTag = args[index + 1];
+      index += 1;
+    } else if (argument === '--preview') {
+      preview = true;
+    } else if (argument === '--report') {
+      reportPath = args[index + 1];
       index += 1;
     } else if (argument === '--require-canonical') {
       requireCanonical = true;
@@ -52,13 +65,34 @@ function parseArguments(args) {
   if (directory && requireCanonical) {
     throw new Error('Canonical promotion checks cannot run against a local directory.');
   }
+  if (Number(Boolean(releaseTag)) + Number(preview) !== 1) {
+    throw new Error('Provide exactly one of --release-tag or --preview.');
+  }
+  if (releaseTag && !RELEASE_TAG_PATTERN.test(releaseTag)) {
+    throw new Error('--release-tag must use the vX.Y.Z format.');
+  }
+  if (preview && requireCanonical) {
+    throw new Error('A preview build cannot be promoted to the canonical origin.');
+  }
+  if (reportPath === '') {
+    throw new Error('--report needs a file path.');
+  }
+  const expectedBuild = releaseTag
+    ? buildInfoContract.createReleaseBuildInfo({
+      tag: releaseTag,
+      version: RELEASE_TAG_PATTERN.exec(releaseTag)[1],
+      revision: expectedSha,
+    })
+    : buildInfoContract.createPreviewBuildInfo({ revision: expectedSha });
   const parsedUrl = url ? new URL(url) : null;
   if (parsedUrl && parsedUrl.protocol !== 'https:') {
     throw new Error('The deployed Pages URL must use HTTPS.');
   }
   return {
     directory: directory ? path.resolve(directory) : null,
+    expectedBuild,
     expectedSha,
+    reportPath: reportPath ? path.resolve(reportPath) : null,
     requireCanonical,
     url: parsedUrl,
   };
@@ -195,7 +229,42 @@ async function assertCanonicalRedirects() {
   }
 }
 
-async function checkDocument(page, expectedSha) {
+// Compares a build reported by the served shell or worker with the build the
+// promotion expected, and names every field that differs.
+function compareBuildInfo(source, actual, expected) {
+  if (!actual) return [`${source} did not report valid build metadata.`];
+  return Object.keys(expected)
+    .filter((key) => actual[key] !== expected[key])
+    .map((key) => `${source} reports ${key} ${JSON.stringify(actual[key])}, expected ${JSON.stringify(expected[key])}.`);
+}
+
+async function readServedBuild(page) {
+  return page.evaluate(async () => {
+    const documentBuild = (() => {
+      const element = globalThis.document.getElementById('ledgerboardBuildInfo');
+      try {
+        return element ? JSON.parse(element.textContent) : null;
+      } catch {
+        return null;
+      }
+    })();
+    const worker = globalThis.navigator.serviceWorker.controller;
+    const workerBuild = worker
+      ? await new Promise((resolve) => {
+        const channel = new globalThis.MessageChannel();
+        const timer = globalThis.setTimeout(() => resolve(null), 5_000);
+        channel.port1.onmessage = (event) => {
+          globalThis.clearTimeout(timer);
+          resolve(event.data?.type === 'ledgerboard:build-info' ? event.data.build : null);
+        };
+        worker.postMessage({ type: 'ledgerboard:build-info' }, [channel.port2]);
+      })
+      : null;
+    return { documentBuild, workerBuild };
+  });
+}
+
+async function checkDocument(page, expectedSha, expectedBuild) {
   const state = await page.evaluate(() => {
     const csp = globalThis.document
       .querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '';
@@ -230,9 +299,24 @@ async function checkDocument(page, expectedSha) {
   assert.equal(cacheState.names.length, 1);
   assert.equal(cacheState.names[0], `ledgerboard-app-v1-${expectedSha}`);
   assert.deepEqual(new Set(cacheState.paths), cachedShellPaths(new URL(page.url())));
+  const served = await readServedBuild(page);
+  const validDocument = served.documentBuild
+    && buildInfoContract.validateBuildInfo(served.documentBuild).length === 0
+    ? served.documentBuild
+    : null;
+  const validWorker = served.workerBuild
+    && buildInfoContract.validateBuildInfo(served.workerBuild).length === 0
+    ? served.workerBuild
+    : null;
+  const mismatches = [
+    ...compareBuildInfo('The served document', validDocument, expectedBuild),
+    ...compareBuildInfo('The active service worker', validWorker, expectedBuild),
+  ];
+  assert.deepEqual(mismatches, [], mismatches.join(' '));
+  return { document: validDocument, serviceWorker: validWorker };
 }
 
-async function smokePrimaryContext(browser, url, expectedSha) {
+async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
   const context = await browser.newContext({ serviceWorkers: 'allow' });
   const observed = [];
   context.on('request', (request) => {
@@ -246,7 +330,7 @@ async function smokePrimaryContext(browser, url, expectedSha) {
     const page = await context.newPage();
     const response = await page.goto(url.href, { waitUntil: 'load' });
     assert.ok(response && response.ok(), `Pages returned HTTP ${response?.status() ?? 'none'}.`);
-    await checkDocument(page, expectedSha);
+    const served = await checkDocument(page, expectedSha, expectedBuild);
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#welcomePanel').waitFor({ state: 'visible' });
@@ -254,7 +338,7 @@ async function smokePrimaryContext(browser, url, expectedSha) {
     await page.goto(new URL('./draw/', url).href, { waitUntil: 'domcontentloaded' });
     await page.locator('#drawLanding').waitFor({ state: 'visible' });
     await context.setOffline(false);
-    return validateObservedRequests(url, observed);
+    return { findings: validateObservedRequests(url, observed), served };
   } finally {
     await context.close();
   }
@@ -309,7 +393,9 @@ async function smokeFallbackContext(browser, url) {
 
 async function runProductionSmoke({
   directory,
+  expectedBuild,
   expectedSha,
+  reportPath,
   requireCanonical,
   url,
 }) {
@@ -327,14 +413,25 @@ async function runProductionSmoke({
       assert.equal(targetUrl.pathname, '/');
       await assertCanonicalRedirects();
     }
-    const primaryFindings = await smokePrimaryContext(browser, targetUrl, expectedSha);
+    const primary = await smokePrimaryContext(browser, targetUrl, expectedSha, expectedBuild);
     const fallbackFindings = await smokeFallbackContext(browser, targetUrl);
-    assert.deepEqual([...primaryFindings, ...fallbackFindings], []);
-    return {
+    assert.deepEqual([...primary.findings, ...fallbackFindings], []);
+    const result = {
       expectedSha,
-      shellRequestCount: primaryFindings.length + fallbackFindings.length,
+      served: primary.served,
       url: targetUrl.href,
     };
+    if (reportPath) {
+      fs.writeFileSync(reportPath, `${JSON.stringify({
+        channel: primary.served.document.channel,
+        releaseUrl: primary.served.document.releaseUrl,
+        revision: primary.served.document.revision,
+        serviceWorker: primary.served.serviceWorker,
+        url: targetUrl.href,
+        version: primary.served.document.version,
+      }, null, 2)}\n`);
+    }
+    return result;
   } finally {
     await browser.close();
     await preview?.close();
@@ -345,8 +442,10 @@ async function main() {
   try {
     const options = parseArguments(process.argv.slice(2));
     const result = await runProductionSmoke(options);
+    const build = result.served.document;
     console.log(
-      `Pages production smoke passed: commit ${result.expectedSha}, URL ${result.url}, isolated browser contexts.`,
+      `Pages production smoke passed: ${buildInfoContract.describeBuild(build)} `
+        + `(${build.channel}, revision ${build.revision}), URL ${result.url}, isolated browser contexts.`,
     );
     return 0;
   } catch (error) {
@@ -363,6 +462,7 @@ if (require.main === module) {
 
 module.exports = {
   canonicalShellPaths,
+  compareBuildInfo,
   parseArguments,
   runProductionSmoke,
   startPreviewServer,
