@@ -69,6 +69,28 @@ already has a board open may check the ID against that board's card IDs: a missi
 reported as not found, and the note stays valid, readable, and unchanged. A URL is only ever
 displayed as a link.
 
+### Where a ticket's note lives
+
+LedgerBoard opens a ticket's note from one fixed location: `draw/<ticket-id>.md` beside the
+board's `BOARD.md`, with the ID in lowercase (for example `draw/ao-002.md` for AO-002). A new
+note created there links back with `Ticket: [AO-002](../BOARD.md)`. LedgerBoard never scans other
+folders, follows links to find a note, or writes into `BOARD.md`, `KANBAN-CONFIG.md`, or
+`KANBAN-HISTORY.md` for a note.
+
+A file at that location is reported, not adopted, when it names another ticket, links to another
+board, or is not a Draw note. It is never overwritten as a side effect of opening it.
+
+### Saving a note
+
+Every save rereads the note file first and writes only when the file still matches the version
+the user opened. A file that changed, appeared, or disappeared since then is reported as a
+conflict, and the user's version is kept in the editor for comparison, reload, saving as a new
+file, or download. A new note is created only when no file exists at that moment. The reread and
+the write are separate steps, so this check narrows the window for a concurrent edit but is not an
+atomic conditional write. After writing, LedgerBoard reads the file back and reports any mismatch
+as uncertain rather than as saved. In VS Code, a save also waits while the same file has unsaved
+changes in an editor tab.
+
 ## Flowchart grammar
 
 The canonical flowchart uses three kinds of statement, one per line:

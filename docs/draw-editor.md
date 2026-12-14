@@ -52,3 +52,26 @@ The pure `LedgerBoardDrawEditorModel.createSession()` API supplies load, edit, g
 getSource, dirty and markSaved for model consumers. Edits are transactional and validated against
 the profile. Node removal can be previewed with `nodeEdges(graph, id)` before an explicit
 `remove-node` operation. Invalid edits never replace the last valid source.
+
+## Host integration
+
+`draw-host.js` connects the editor to tickets, files and the browser. It is embedded in the same
+offline webview, after `draw-link.js`, and shared by VS Code and the browser app:
+
+- **Decision note** on a ticket's action menu or in the ticket dialog opens the note for that
+  ticket. The dialog refuses while it holds unapplied ticket edits, so no ticket edit is lost.
+- **Back to board** keeps the note session, its applied edits and its pending fields; the board
+  shows a resume notice. Switching to another ticket's note, closing a standalone note or leaving
+  the page asks before discarding unsaved note edits.
+- **Save note** is disabled while the editor has pending fields or a removal confirmation, because
+  `getSource()` never contains them. The editor stays mounted during a save, and `markSaved()` is
+  called only after the host confirms and reads back the write.
+- A refused save keeps the user's version and offers **Compare with disk**, **Reload from disk**,
+  **Save as new file**, **Retry save** and **Download** (or **Export copy** in VS Code), as
+  relevant. Reloading asks before discarding unsaved edits.
+- The browser `/draw/` entry opens the same webview without a board. It can create a standalone
+  note, import a note file, or open the built-in example, all in memory, with downloads as the
+  only output.
+
+The VS Code panel performs note I/O in `src/drawNoteStore.ts`; the browser app performs it in
+`standalone.js`. Both use the pure `planNoteSave` rules in `draw-link.js`.
