@@ -44,7 +44,7 @@ jobs:
             echo
             echo "[$PR_URL]($PR_URL) is ready for review."
             echo "After required checks pass, use **Bypass rules and merge** with the squash method."
-            echo "Merging this pull request automatically tags and publishes the release."
+            echo "Merging this pull request tags the release, publishes the VSIX, and promotes the web app."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Report no releasable changes
         if: steps.release-please.outputs.prs_created != 'true'

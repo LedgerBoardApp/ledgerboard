@@ -240,11 +240,12 @@ Complete these checks privately before attempting the Pages binding:
 - [ ] Repeat DNS, certificate, redirect, and mixed-content checks from two independent networks and
   record the pass/fail evidence outside private account material.
 
-After the Pages workflow is merged, the first repository-owned deployment must complete its
-isolated staging smoke before the custom-domain binding moves. A production promotion must set
-the workflow's `production` input to true so exact canonical-origin, HTTPS redirect, PWA cache,
-offline, fallback, and no-egress assertions become blocking. Rollback uses a full previous
-`main` SHA through the same workflow and smoke gate.
+After the Pages workflow is merged, every deployment is a production promotion of a published,
+non-prerelease GitHub Release tag through the workflow's `release_tag` input, so exact
+canonical-origin, HTTPS redirect, PWA cache, served build identity, offline, fallback, and
+no-egress assertions are always blocking. An untagged build is a preview artifact that is never
+deployed. Rollback promotes an earlier release tag through the same workflow and smoke gate; see
+[Releasing](releasing.md#web-app-promotion-retry-and-rollback).
 
 The exact blocker is owner-account access, not a missing public source change: public registration
 and organization administration exist, and DNS/TLS/domain verification are live. Registrar

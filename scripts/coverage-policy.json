@@ -11,6 +11,7 @@
     "src/webview/onedrive-storage.js",
     "src/webview/context-menu-position.js",
     "src/webview/draw-note.js",
+    "src/webview/build-info.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",

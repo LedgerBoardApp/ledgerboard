@@ -76,8 +76,11 @@ Markdown sources, parsed boards, analytics exports, people, or ticket text.
 
 If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle alone in
 IndexedDB for reconnection. The record contains the handle and no board or history text. A
-subsequent visit displays **Open previous board** only after reading the remembered handle, and it
-requires a new user gesture to request permission when the browser no longer grants it.
+subsequent visit queries read/write permission without prompting and automatically loads and
+validates the current on-disk bundle when access is still granted. If access needs review,
+**Reauthorize previous board** requires a new user gesture to request permission for the saved
+handle; startup never requests it. A canceled picker or invalid bundle leaves the remembered
+selection intact. Only a successfully opened folder replaces it.
 **Forget board folder** deletes that one IndexedDB record and clears the in-memory reference; it
 does not delete or modify files in the selected folder. Browser site-data removal and permission
 revocation are additional supported removal paths.

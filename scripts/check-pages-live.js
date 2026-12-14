@@ -1,23 +1,38 @@
 #!/usr/bin/env node
 'use strict';
 
-const { CANONICAL_URL, validatePagesHtml } = require('./pages-site.js');
+const { CANONICAL_URL, FULL_COMMIT_PATTERN, validatePagesHtml } = require('./pages-site.js');
+const { readBuildInfoDocument } = require('../src/webview/build-info.js');
 
 const DEADLINE_MS = 90_000;
 const RETRY_DELAY_MS = 2_000;
 
+const USAGE = 'Usage: node scripts/check-pages-live.js --url <url> [--expected-sha <commit>]';
+
 function parseArguments(args) {
-  if (args.length !== 2 || args[0] !== '--url' || !args[1]) {
-    throw new Error('Usage: node scripts/check-pages-live.js --url <url>');
+  let url;
+  let expectedRevision;
+  for (let index = 0; index < args.length; index += 2) {
+    const [argument, value] = [args[index], args[index + 1]];
+    if (!value) throw new Error(USAGE);
+    if (argument === '--url') url = new URL(value);
+    else if (argument === '--expected-sha') expectedRevision = value;
+    else throw new Error(USAGE);
   }
-  const url = new URL(args[1]);
+  if (!url) throw new Error(USAGE);
   if (url.protocol !== 'https:') {
     throw new Error('The Pages smoke URL must use HTTPS.');
   }
-  return url;
+  if (expectedRevision !== undefined && !FULL_COMMIT_PATTERN.test(expectedRevision)) {
+    throw new Error('--expected-sha must be a full 40-character commit ID.');
+  }
+  return { expectedRevision, url };
 }
 
+// Waits until the URL serves a valid shell. With expectedRevision it also waits
+// out CDN propagation until that exact build is served.
 async function checkLivePage(url, {
+  expectedRevision,
   fetchImplementation = fetch,
   deadline = Date.now() + DEADLINE_MS,
   delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
@@ -38,14 +53,19 @@ async function checkLivePage(url, {
         }
         const html = await response.text();
         const findings = validatePagesHtml(html);
-        if (findings.length === 0) {
+        const build = readBuildInfoDocument(html);
+        if (findings.length > 0) {
+          lastStatus = `invalid application shell (${findings.length} validation errors)`;
+        } else if (expectedRevision && build?.revision !== expectedRevision) {
+          lastStatus = `still serving revision ${build?.revision ?? 'unknown'}`;
+        } else {
           return {
+            build,
             canonical: CANONICAL_URL,
             finalUrl: response.url || url.href,
             status: response.status,
           };
         }
-        lastStatus = `invalid application shell (${findings.length} validation errors)`;
       }
     } catch (error) {
       lastStatus = error?.name === 'TimeoutError' ? 'timeout' : 'request failed';
@@ -57,9 +77,11 @@ async function checkLivePage(url, {
 
 async function main() {
   try {
-    const result = await checkLivePage(parseArguments(process.argv.slice(2)));
+    const { expectedRevision, url } = parseArguments(process.argv.slice(2));
+    const result = await checkLivePage(url, { expectedRevision });
     console.log(
-      `Pages smoke check passed: HTTP ${result.status}, canonical ${result.canonical}`,
+      `Pages smoke check passed: HTTP ${result.status}, canonical ${result.canonical}, `
+        + `${result.build.channel} revision ${result.build.revision}`,
     );
     return 0;
   } catch (error) {

@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
+import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
@@ -611,6 +612,40 @@ suite('Extension Test Suite', function () {
 		);
 	});
 
+	test('the board panel describes the installed extension version, not the latest release', async () => {
+		const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+		assert.ok(extension, 'LedgerBoard extension was not discovered by the test host.');
+		const html = new TextDecoder().decode(await vscode.workspace.fs.readFile(
+			vscode.Uri.joinPath(extension.extensionUri, 'media', 'index.html'),
+		));
+		const version = String(extension.packageJSON.version);
+		const contextFor = (extensionMode: vscode.ExtensionMode) => ({
+			extension: { packageJSON: { version } },
+			extensionMode,
+		}) as unknown as vscode.ExtensionContext;
+
+		assert.deepEqual(
+			{ ...buildInfoContract.readBuildInfoDocument(
+				stampExtensionBuildInfo(html, contextFor(vscode.ExtensionMode.Production)),
+			) },
+			{
+				schema: 1,
+				channel: 'release',
+				version,
+				revision: null,
+				releaseUrl: `https://github.com/LedgerBoardApp/ledgerboard/releases/tag/v${version}`,
+			},
+		);
+		assert.deepEqual(
+			{ ...buildInfoContract.readBuildInfoDocument(
+				stampExtensionBuildInfo(html, contextFor(vscode.ExtensionMode.Development)),
+			) },
+			{ schema: 1, channel: 'development', version, revision: null, releaseUrl: null },
+			'A development host must show its version without linking release notes.',
+		);
+		assert.match(html, /window\.LedgerBoardBuildInfo|root\.LedgerBoardBuildInfo = api/);
+	});
+
 	test('keeps the OneDrive proof-of-concept host disabled in the VS Code webview', async () => {
 		const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
 		assert.ok(extension, 'LedgerBoard extension was not discovered by the test host.');
@@ -968,6 +1003,105 @@ suite('Extension Test Suite', function () {
 				subscription.dispose();
 				// Disposal must be idempotent so a panel can dispose during teardown.
 				assert.doesNotThrow(() => subscription.dispose());
+			}
+		});
+	});
+
+	test('a burst of external writes reaches the monitor as one stable, complete bundle', async () => {
+		await withWorkspace('external-burst', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.readFromDisk();
+			const reports: BoardBundle[] = [];
+			const failures: unknown[] = [];
+			const monitor = storageContract.createExternalChangeMonitor({
+				read: () => repository.readFromDisk(),
+				onChange: ({ bundle }) => reports.push(bundle),
+				onError: ({ error }) => failures.push(error),
+			});
+			monitor.acknowledge(base);
+			const subscription = repository.watch((fileName) => monitor.notify(fileName as typeof BUNDLE_FILES[number]));
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 2_000));
+				const config = boardModel.parseConfig(base.configSource);
+				let finalSource = base.configSource;
+				for (let index = 1; index <= 5; index += 1) {
+					config.workspace.name = `Burst write ${index}`;
+					finalSource = boardModel.serializeConfig(base.configSource, config);
+					// Every intermediate write is a truncated file, which a refresh
+					// must never parse.
+					const content = index < 5 ? finalSource.slice(0, finalSource.length / 2) : finalSource;
+					await vscode.workspace.fs.writeFile(repository.uri(CONFIG_FILE), new TextEncoder().encode(content));
+				}
+
+				const deadline = Date.now() + 8_000;
+				while (reports.length === 0 && failures.length === 0 && Date.now() < deadline) {
+					await new Promise((resolve) => setTimeout(resolve, 100));
+				}
+
+				// Notification delivery is an operating-system service, so the
+				// assertions cover what the monitor reports when events do arrive.
+				assert.deepEqual(failures, []);
+				assert.ok(reports.length <= 1, `The burst produced ${reports.length} refreshes.`);
+				for (const report of reports) {
+					assert.equal(report.configSource, finalSource, 'A partially written file was reported.');
+					assert.doesNotThrow(() => repository.validate(report));
+				}
+			} finally {
+				subscription.dispose();
+				monitor.dispose();
+			}
+		});
+	});
+
+	test('a held reviewed save is not reported as an external change', async () => {
+		await withWorkspace('external-own-save', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const reports: string[][] = [];
+			const monitor = storageContract.createExternalChangeMonitor({
+				read: () => repository.readFromDisk(),
+				onChange: ({ fileNames }) => reports.push(fileNames),
+				onError: () => undefined,
+			});
+			monitor.acknowledge(base);
+			const subscription = repository.watch((fileName) => monitor.notify(fileName as typeof BUNDLE_FILES[number]));
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 2_000));
+				const config = boardModel.parseConfig(base.configSource);
+				config.workspace.name = 'Saved by LedgerBoard';
+				const release = monitor.hold();
+				try {
+					const saved = await saveReviewed(repository, {
+						base,
+						nextBoardSource: base.boardSource,
+						nextConfigSource: boardModel.serializeConfig(base.configSource, config),
+						saveBoard: false,
+						saveConfig: true,
+					});
+					monitor.acknowledge(saved);
+				} finally {
+					release();
+				}
+
+				// A later external edit anchors the assertion: once it is reported,
+				// a report of the earlier own save would already have arrived.
+				const current = await repository.readFromDisk();
+				await vscode.workspace.fs.writeFile(
+					repository.uri(BOARD_FILE),
+					new TextEncoder().encode(`${current.boardSource}\n`),
+				);
+				const deadline = Date.now() + 8_000;
+				while (reports.length === 0 && Date.now() < deadline) {
+					await new Promise((resolve) => setTimeout(resolve, 100));
+				}
+				for (const fileNames of reports) {
+					assert.deepEqual(fileNames, [BOARD_FILE], 'The own configuration save was reported as external.');
+				}
+			} finally {
+				subscription.dispose();
+				monitor.dispose();
 			}
 		});
 	});

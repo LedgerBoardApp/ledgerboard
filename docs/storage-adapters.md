@@ -53,7 +53,7 @@ An adapter reports what it can actually provide:
 | Capability | Meaning |
 | --- | --- |
 | `directoryPersistence` | The connection target or directory handle can be remembered for a later session. |
-| `externalChangeDetection` | The adapter actively reports provider changes while the board is open. |
+| `externalChangeDetection` | The adapter reports external changes while the board is open. Hosts feed raw notifications to the shared `createExternalChangeMonitor`, which debounces bursts, reports only content that two consecutive reads agree on, drops content matching the acknowledged bundle, and is held during the host's own writes. |
 | `revisions` | The provider supplies revision or ETag tokens that a save can compare in addition to sources. |
 | `offlineQueueing` | The adapter can durably queue a write while disconnected. |
 | `deletion` | The adapter supports deleting provider content as an explicit operation. |
@@ -124,7 +124,7 @@ offer that guarantee. Imported bundles are in-memory only and require an explici
 | Host | Adapter ID | Capabilities and ownership |
 | --- | --- | --- |
 | VS Code | `vscode-workspace` | Uses workspace URIs and the extension file watcher. It persists workspace directories and detects external changes, but has no provider revisions, offline queue, deletion, or multi-file transaction. `BoardDiscovery` owns discovery; `BoardRepository` owns validation and file commits. The browser receives only the serializable descriptor. |
-| Standalone browser folder | `browser-folder` | Uses File System Access API handles. IndexedDB can remember the handle alone when the browser supports and successfully stores it; a persistence failure changes the reported capability. It has no live external-change notifications, revisions, queue, deletion, or multi-file transaction. The browser owns permission requests and handle storage. |
+| Standalone browser folder | `browser-folder` | Uses File System Access API handles. IndexedDB can remember the handle alone when the browser supports and successfully stores it; a persistence failure changes the reported capability. It detects external changes by polling file metadata about once a second while the tab is visible, and has no revisions, queue, deletion, or multi-file transaction. The browser owns permission requests and handle storage. |
 | Standalone browser import | `browser-import` | Keeps the complete validated bundle only in current-tab JavaScript memory. It cannot persist a directory, watch a source, queue, delete, or commit a provider transaction. Export creates the complete local ZIP; download and replacement are explicit user actions. |
 | OneDrive app folder | `onedrive-app-folder` | Opt-in Microsoft Graph connector using delegated `Files.ReadWrite.AppFolder`, per-item ETags, direct preauthenticated downloads, and reviewed per-file uploads. It has no three-file transaction, live external-change stream, or documented upload-commit ETag precondition, so partial recovery uses the shared commit state machine. Tokens exist only in current-tab memory. See [OneDrive storage](onedrive-storage.md). |
 | Google Drive app data | `google-drive-appdata` | Opt-in Drive v3 connector for the hidden app-data folder using `drive.appdata`. It supports deterministic creation, read, and export, but blocks replacement because Drive revisions are not a documented conditional-write guarantee for app-data uploads. OAuth secrets belong to a separate broker. See [Google Drive storage](google-drive-storage.md). |

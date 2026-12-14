@@ -192,6 +192,45 @@ function checkStrayEntries(lines, blocks) {
   return problems;
 }
 
+// GitHub's closing keywords. Release Please links an issue only when such a
+// reference is a footer in the final paragraph of the commit message, for
+// example "Closes #192", and then renders it as "closes #192" on the entry.
+const CLOSING_REFERENCE = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:#|https?:\/\/\S+\/issues\/)(\d+)/gi;
+const FOOTER_REFERENCE = /^([A-Za-z][\w-]*)(?::\s*#| #)(\d+)\s*$/;
+
+/**
+ * The issue references the changelog will link for the title entry, and the
+ * closing references GitHub sees that the changelog will not link. These are
+ * reported for review rather than enforced: only the maintainer can judge
+ * which issues a change actually resolved.
+ */
+function findChangelogReferences(body) {
+  const lines = body.replace(/\r\n/g, '\n').trimEnd().split('\n');
+  let footerStart = lines.length;
+  while (footerStart > 0 && lines[footerStart - 1].trim() !== '') footerStart -= 1;
+  const footer = lines.slice(footerStart);
+  const linked = footer
+    .map((line) => FOOTER_REFERENCE.exec(line.trim()))
+    .filter(Boolean)
+    .map((match) => Number(match[2]));
+
+  const unlinked = [];
+  lines.slice(0, footerStart).forEach((line, index) => {
+    for (const match of line.matchAll(CLOSING_REFERENCE)) {
+      const issue = Number(match[1]);
+      if (!linked.includes(issue)) unlinked.push({ issue, line: index + 1 });
+    }
+  });
+  for (const [index, line] of footer.entries()) {
+    if (FOOTER_REFERENCE.test(line.trim())) continue;
+    for (const match of line.matchAll(CLOSING_REFERENCE)) {
+      const issue = Number(match[1]);
+      if (!linked.includes(issue)) unlinked.push({ issue, line: footerStart + index + 1 });
+    }
+  }
+  return { linked: [...new Set(linked)], unlinked };
+}
+
 function checkReleaseNotes(body, releasingTypes) {
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   const { blocks, problems } = parseBlocks(lines);
@@ -224,6 +263,17 @@ function main() {
     return 1;
   }
 
+  const references = findChangelogReferences(body);
+  if (references.linked.length > 0) {
+    console.log(`The changelog entry will link: ${references.linked.map((issue) => `#${issue}`).join(', ')}.`);
+  }
+  for (const { issue, line } of references.unlinked) {
+    console.log(
+      `Note: line ${line} closes #${issue}, but the changelog will not link it. End the body with a `
+        + `paragraph containing only "Closes #${issue}" if this change resolves that issue.`,
+    );
+  }
+
   console.log(
     blockCount === 0
       ? 'Release notes check passed: the pull request title is the only changelog entry.'
@@ -237,4 +287,11 @@ if (require.main === module) {
   process.exit(main());
 }
 
-module.exports = { BLOCK_START, BLOCK_END, checkReleaseNotes, readReleasingTypes, main };
+module.exports = {
+  BLOCK_START,
+  BLOCK_END,
+  checkReleaseNotes,
+  findChangelogReferences,
+  readReleasingTypes,
+  main,
+};

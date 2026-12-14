@@ -69,6 +69,14 @@ test('the coverage ratchet is configured and enforced', () => {
     'Coverage must include the ticket action menu positioning helper.',
   );
   assert.ok(
+    policy.include.includes('src/webview/build-info.js'),
+    'Coverage must include the shared release build identity contract.',
+  );
+  assert.ok(
+    policy.include.includes('src/webview/draw-note.js'),
+    'Coverage must include the Draw decision-note receipt contract.',
+  );
+  assert.ok(
     policy.include.includes('src/webview/storage-contract.js'),
     'Coverage must include the host-neutral storage adapter runtime.',
   );
