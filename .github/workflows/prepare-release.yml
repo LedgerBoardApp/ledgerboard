@@ -43,7 +43,7 @@ jobs:
             echo "## Release pull request"
             echo
             echo "[$PR_URL]($PR_URL) is ready for review."
-            echo "After required checks pass, use **Bypass rules and merge** with the squash method."
+            echo "After required checks pass, squash-merge it through the normal gate; never use the administrator bypass."
             echo "Merging this pull request tags the release, publishes the VSIX, and promotes the web app."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Report no releasable changes

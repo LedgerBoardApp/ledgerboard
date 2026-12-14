@@ -140,7 +140,8 @@ test('documents the resolved main branch policy without a stale required-check d
   assert.match(gates, /CodeQL is enforced separately through the ruleset's code-scanning/);
   assert.match(gates, /The dependency and secret workflows provide independent security evidence/);
   assert.match(gates, /CodeQL errors and high-or-higher security alerts/);
-  assert.match(gates, /one independent approving review/);
+  assert.match(gates, /no required approving review/);
+  assert.doesNotMatch(gates, /one independent approving review/);
   assert.match(gates, /direct pushes, force pushes, and branch deletion blocked/);
   assert.doesNotMatch(
     runbook,

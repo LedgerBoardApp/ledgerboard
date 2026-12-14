@@ -15,6 +15,7 @@
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
+    "scripts/pr-batch.js",
     "scripts/privacy-scan.js"
   ],
   "exclude": [
@@ -24,8 +25,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 98.67,
-    "branches": 96.00,
-    "functions": 99.14
+    "lines": 98.85,
+    "branches": 96.21,
+    "functions": 99.28
   }
 }

@@ -2,8 +2,8 @@
 
 LedgerBoard releases are manually prepared and then automated. A maintainer dispatches the
 `Prepare release` workflow when a batch is ready. Release Please creates a release pull request and
-the maintainer merges it through the repository's normal pull-request bypass after required checks
-pass. That merge is the decision to ship; everything after it is unattended.
+the maintainer squash-merges it through the normal gate after required checks pass. That merge is the
+decision to ship; everything after it is unattended.
 
 A pull request merge is not a release. Releasable changes, including web-only user-facing changes,
 accumulate on `main` under the Conventional Commit rules below until the maintainer prepares and
@@ -34,7 +34,7 @@ Actions -> Prepare release -> Run workflow
 
 required checks complete
   -> maintainer reviews the generated notes (see "Reviewing the public notes")
-  -> maintainer selects Bypass rules and merge
+  -> maintainer selects Squash and merge
   -> maintainer confirms a squash merge
   -> CI validates that merge commit
   -> Release Please creates the tag and the GitHub Release
@@ -182,9 +182,8 @@ This means release velocity and release cadence are independent:
 - Merge as many feature pull requests as needed.
 - When the batch is ready, open **Actions**, choose **Prepare release**, and select **Run workflow**.
 - Release Please calculates the version and changelog in the generated pull request.
-- Wait for its required checks to pass, select **Bypass rules and merge**, choose the squash method,
-  and confirm the merge. The bypass is needed because a pull request author cannot satisfy the
-  repository's independent-approval rule.
+- Wait for its required checks to pass, then squash-merge it through the normal gate. Never use the
+  administrator bypass for a release.
 - Nothing publishes until that manual merge is confirmed.
 - There is never a 0.6.0 release and a 0.7.0 release waiting at the same time, so there is no
   situation where you skip one to get to another. If five features are merged before preparation,
@@ -290,8 +289,8 @@ Publishing runs in the `marketplace` GitHub environment, which:
 - restricts deployments to `main`.
 
 It does **not** require a separate environment approval. Dispatching **Prepare release** declares the
-batch ready, and manually bypass-merging the generated pull request after its required checks pass
-authorizes publication. Publication must not share the Release Please concurrency group: a newer
+batch ready, and squash-merging the generated pull request after its required checks pass authorizes
+publication. Publication must not share the Release Please concurrency group: a newer
 preparation could otherwise strand a tagged version unpublished.
 
 `marketplace-credential-health.yml` checks the credential monthly and opens an issue before it

@@ -115,8 +115,8 @@ request checks and branch rules as every other change before merging.
    ignores it unless it is a verified release pull request merge.
 2. When a release batch is ready, a maintainer manually runs the `Prepare release` workflow. Release
    Please opens or updates a version and changelog pull request.
-3. After the required checks pass, the sole maintainer uses the repository's pull-request-only bypass
-   to confirm a squash merge. Release Please then creates the annotated `vX.Y.Z` tag and
+3. After the required checks pass, the sole maintainer squash-merges the release pull request through
+   the normal gate. Release Please then creates the annotated `vX.Y.Z` tag and
    GitHub Release from the release commit. The workflow ensures the tag is annotated and points to
    that exact merge commit. Its generated notes clearly group breaking changes, additions, fixes,
    performance work, documentation, and linked contributors where available.
