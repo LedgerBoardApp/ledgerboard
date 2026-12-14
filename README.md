@@ -39,6 +39,13 @@ Save preparation has a deadline and bounded retries for transient read failures.
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
 requires review, export, or reload before another replacement can be attempted.
 
+When another editor, script, background process, or Git operation changes the board files, the
+open board refreshes on its own shortly after the write settles, keeping your filters, scroll
+position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
+before saving or load the external version instead. An open ticket dialog or inline edit delays the
+refresh until it closes. Malformed external content leaves the last valid board on screen with an
+explanation until the file is fixed.
+
 Initialization creates only missing files and never overwrites an existing one:
 
 ```text
@@ -70,9 +77,17 @@ canonical filenames. Import/export is deliberately not live filesystem synchroni
 
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the
-directory handle and offer **Open previous board** on the next visit; permission is checked again
-and any request starts from that click. **Forget board folder** clears only LedgerBoard's saved
-handle and never deletes the Markdown files.
+directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
+reopens and validates the current files when read/write access is still granted. If permission needs
+review, choose **Reauthorize previous board** without selecting the folder again. Permission
+requests only start from a click. A different folder is remembered only after it opens successfully.
+**Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
+
+If a chosen folder is empty or incomplete, LedgerBoard lists all three required filenames
+with found/missing indicators. They must be at the folder root. Choose another folder, or
+use **How to create a board** for the VS Code initialization command and Markdown Board
+Standard. Missing files are never repaired or created automatically. An open board and its
+edits stay active until a replacement validates; **Keep current board** dismisses the recovery panel.
 
 GitHub Pages receives the normal request metadata needed to deliver the application shell. In
 local mode, LedgerBoard then makes no application network requests: board files, folder handles,
