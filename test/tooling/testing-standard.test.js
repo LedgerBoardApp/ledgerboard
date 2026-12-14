@@ -56,9 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 98.87, 'Line coverage must retain the combined Board and Draw baseline.');
-  assert.equal(policy.thresholds.branches, 96.21);
-  assert.equal(policy.thresholds.functions, 99.28);
+  assert.equal(policy.thresholds.lines, 98.92, 'Line coverage must retain the combined Board and Draw baseline.');
+  assert.equal(policy.thresholds.branches, 96.29);
+  assert.equal(policy.thresholds.functions, 99.34);
   assert.ok(policy.include.includes('src/webview/draw-editor-model.js'), 'Coverage must include transactional Draw edits.');
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
