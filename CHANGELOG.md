@@ -2,6 +2,39 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [0.12.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.11.1...v0.12.0) (2026-12-14)
+
+
+### Added
+
+* add OneDrive storage adapter proof of concept ([#194](https://github.com/LedgerBoardApp/ledgerboard/issues/194)) ([9b6aace](https://github.com/LedgerBoardApp/ledgerboard/commit/9b6aace0e3d1d2e081c6e16c9be3f170857f97a4))
+* add safe Google Drive app-data storage ([#195](https://github.com/LedgerBoardApp/ledgerboard/issues/195)) ([2118ec4](https://github.com/LedgerBoardApp/ledgerboard/commit/2118ec48abc67c8789dff8c94ac0417d18a80aa8))
+* define the storage adapter contract ([#188](https://github.com/LedgerBoardApp/ledgerboard/issues/188)) ([d193497](https://github.com/LedgerBoardApp/ledgerboard/commit/d193497da88ee728efcdd65c507515eb8d35c0d8))
+* draw and edit local flowcharts visually or by keyboard ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* explain folder access and resume the last local board ([#204](https://github.com/LedgerBoardApp/ledgerboard/issues/204)) ([35b6a47](https://github.com/LedgerBoardApp/ledgerboard/commit/35b6a47dc9decf296c3cb3b0f4d8b8e1f09d549b))
+* generate offline diagram pull request reviews ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* open a ticket's decision note in Draw and save it without losing ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* prove conflict and partial-write safety ([#190](https://github.com/LedgerBoardApp/ledgerboard/issues/190)) ([46a264b](https://github.com/LedgerBoardApp/ledgerboard/commit/46a264b7c6da80c87973882538f6067b44d219fe))
+* restore the Draw workflow, safe updates and long-session move fixes ([#217](https://github.com/LedgerBoardApp/ledgerboard/issues/217)) ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* show About and What's New and apply web updates without losing ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* show diagram connection changes and flag outdated bases ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* version the Markdown bundle contract ([#185](https://github.com/LedgerBoardApp/ledgerboard/issues/185)) ([5365b6d](https://github.com/LedgerBoardApp/ledgerboard/commit/5365b6dfe855c0992fe2cf01c65975b27c2ef120))
+
+
+### Fixed
+
+* preserve ticket moves during external refreshes ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+* recover from incomplete board folders without losing edits ([#209](https://github.com/LedgerBoardApp/ledgerboard/issues/209)) ([bf7a032](https://github.com/LedgerBoardApp/ledgerboard/commit/bf7a032d69758e9aef35fb55f88ee1ec5f9ef18c))
+* refresh the board promptly when Markdown files change externally ([#205](https://github.com/LedgerBoardApp/ledgerboard/issues/205)) ([69d2e71](https://github.com/LedgerBoardApp/ledgerboard/commit/69d2e71ef9a6e3d7d16e95cd16bc5d500df7773a))
+* stop saves from waiting indefinitely ([#202](https://github.com/LedgerBoardApp/ledgerboard/issues/202)) ([645088e](https://github.com/LedgerBoardApp/ledgerboard/commit/645088eb517534a8d539bd832de1cf7748898dc9))
+
+
+### Documentation
+
+* define a GitHub-readable Draw decision note with a worked example ([#203](https://github.com/LedgerBoardApp/ledgerboard/issues/203)) ([d39d09c](https://github.com/LedgerBoardApp/ledgerboard/commit/d39d09cc8614a2422b84c8de9aa4a77b213df94f))
+* document Git-backed board collaboration ([#191](https://github.com/LedgerBoardApp/ledgerboard/issues/191)) ([80be84f](https://github.com/LedgerBoardApp/ledgerboard/commit/80be84fff31f30bddfc456028db3f5aaef33b15a))
+* walk through Board and Draw from ticket to pull request ([13b0237](https://github.com/LedgerBoardApp/ledgerboard/commit/13b0237b26d7f05c8e686ae6e5f88c64ac7c0475))
+
 ## [0.11.1](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.11.0...v0.11.1) (2026-12-09)
 
 
