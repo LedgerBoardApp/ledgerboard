@@ -63,6 +63,15 @@ stale saves, pull requests, conflicts, rollback, and command-line or agent edits
 people and an agent on a reviewed sequential path without promising transactional simultaneous
 direct writes.
 
+### Draw decision notes
+
+A Draw decision note is an optional Markdown file that explains one design change: the reason, the
+behavior that must stay the same, an optional ticket reference, and the affected flow as a Mermaid
+flowchart. GitHub renders it in an ordinary pull request without LedgerBoard installed, and it is
+not part of the board, so boards without notes are unaffected. Start from the
+[Draw decision note profile](docs/draw-notes.md), its copyable template, and the worked
+receipt-delivery example.
+
 ### Standalone browser app
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped

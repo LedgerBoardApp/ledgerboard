@@ -56,9 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 98.65, 'Line coverage must retain the storage adapter baseline.');
-  assert.equal(policy.thresholds.branches, 95.45);
-  assert.equal(policy.thresholds.functions, 99.1);
+  assert.equal(policy.thresholds.lines, 98.67, 'Line coverage must retain the Draw note profile baseline.');
+  assert.equal(policy.thresholds.branches, 96.00);
+  assert.equal(policy.thresholds.functions, 99.14);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);
@@ -71,6 +71,10 @@ test('the coverage ratchet is configured and enforced', () => {
   assert.ok(
     policy.include.includes('src/webview/build-info.js'),
     'Coverage must include the shared release build identity contract.',
+  );
+  assert.ok(
+    policy.include.includes('src/webview/draw-note.js'),
+    'Coverage must include the Draw decision-note receipt contract.',
   );
   assert.ok(
     policy.include.includes('src/webview/storage-contract.js'),

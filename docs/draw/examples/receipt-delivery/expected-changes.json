@@ -1,0 +1,47 @@
+{
+  "$comment": "Intended semantic changes for the receipt-delivery example, written by its author. Tests in test/tooling/draw-note-example.test.js fail if the notes, the board, or this file drift apart. Edge identity is the ordered pair from -> to; a label is an attribute of that edge.",
+  "profileVersion": 1,
+  "base": {
+    "kind": "file",
+    "path": "docs/draw/examples/receipt-delivery/base/receipt-delivery.md",
+    "sha256": "sha256:3fafa3495a8a989c943f975c6e323bfea41677c5c1c180d0c3378b67a2ffb75b"
+  },
+  "proposed": {
+    "path": "docs/draw/examples/receipt-delivery/proposed/receipt-delivery.md"
+  },
+  "board": "docs/draw/examples/receipt-delivery/board",
+  "ticket": {
+    "base": "AO-001",
+    "proposed": "AO-002"
+  },
+  "statementsChanged": [
+    "title",
+    "ticket",
+    "reason",
+    "unchanged"
+  ],
+  "nodes": {
+    "added": [
+      { "id": "receipt_queue", "label": "Receipt queue" },
+      { "id": "receipt_worker", "label": "Receipt worker" }
+    ],
+    "removed": [],
+    "relabeled": []
+  },
+  "edges": {
+    "added": [
+      { "from": "checkout", "to": "receipt_queue", "label": "enqueue receipt" },
+      { "from": "receipt_queue", "to": "receipt_worker", "label": "deliver" },
+      { "from": "receipt_worker", "to": "mailer", "label": "send receipt" }
+    ],
+    "removed": [
+      { "from": "checkout", "to": "mailer", "label": "send receipt" }
+    ],
+    "relabeled": []
+  },
+  "statedUnchanged": {
+    "edges": [
+      { "from": "checkout", "to": "payments", "label": "authorize payment" }
+    ]
+  }
+}
