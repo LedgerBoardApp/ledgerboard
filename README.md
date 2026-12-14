@@ -72,6 +72,10 @@ not part of the board, so boards without notes are unaffected. Start from the
 [Draw decision note profile](docs/draw-notes.md), its copyable template, and the worked
 receipt-delivery example.
 
+Generate the same copyable PR review as a person or local agent with the
+[offline Draw review command](docs/draw-review.md). It reads explicit files or a selected local
+Git base, reports computed connections and base freshness, and never posts or applies changes.
+
 ### Standalone browser app
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped
