@@ -63,9 +63,10 @@ After release, use a public demo base branch and a separate proposal branch (not
    and commit it. Verify the PR diff contains only that note; the file keeps the same path
    and both ticket links resolve relative to the fixture board.
 3. Run the following from the released checkout. Confirm exit **3** (unverified because
-   the command compares two files without an observed Git target). Run
-   `node scripts/check-draw-walkthrough.js` to compare stdout to the copyable block below.
-   The checker requires the shipped CLI and fails if it is absent or the output drifts.
+   the command compares two files without an observed Git target). The tooling test suite
+   (`test/tooling/draw-walkthrough.test.js`) compares that stdout to the copyable block below
+   on every CI run, and `node scripts/check-draw-walkthrough.js` runs the same comparison on
+   its own. Both fail if the CLI is absent or the output drifts.
 
    ```sh
    node scripts/review-draw.js --base-file docs/draw/examples/receipt-delivery/base/receipt-delivery.md --proposed-file docs/draw/examples/receipt-delivery/proposed/receipt-delivery.md

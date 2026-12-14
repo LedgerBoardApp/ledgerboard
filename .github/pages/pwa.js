@@ -146,7 +146,7 @@
   }
 
   function safetyStatus() {
-    return pendingWork().status;
+    return session()?.updateSafety().status ?? 'clean';
   }
 
   function sameBuild(left, right) {

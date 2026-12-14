@@ -1437,7 +1437,8 @@
 
   function hasUnsavedLocalWork() {
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
-      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown
+      || drawHost?.hasUnsavedWork() === true;
   }
 
   function hasEditInProgress() {

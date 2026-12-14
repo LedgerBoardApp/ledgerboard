@@ -68,6 +68,24 @@ export async function openCardDialog(page, cardId) {
   await expect(page.locator('#cardDialog')).toBeVisible();
 }
 
+/** Open a ticket's decision note in Draw from its card dialog. */
+export async function openDecisionNote(page, cardId) {
+  await openCardDialog(page, cardId);
+  await page.locator('#cardDrawNoteButton').click();
+  await expect(page.locator('#drawView')).toBeVisible();
+  await expect(page.locator('#drawHostTitle')).toBeFocused();
+}
+
+/** Apply a new node in the open Draw editor, which leaves the note with unsaved work. */
+export async function addDrawNode(page, id, label) {
+  await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Node ID', exact: true }).fill(id);
+  await page.getByRole('textbox', { name: 'Node label', exact: true }).fill(label);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText(label);
+  await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
+}
+
 /** Card ids in DOM order for a column. */
 export function columnCardIds(page, column) {
   return page.locator(`.card-list[data-column="${column}"] .kanban-card`).evaluateAll(

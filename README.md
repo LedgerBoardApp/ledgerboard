@@ -41,8 +41,9 @@ requires review, export, or reload before another replacement can be attempted.
 
 When another editor, script, background process, or Git operation changes the board files, the
 open board refreshes on its own shortly after the write settles, keeping your filters, scroll
-position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
-before saving or load the external version instead. An open ticket dialog or inline edit delays the
+position, and focus. If you have unsaved changes, including unsaved edits to an open decision note
+in Draw, LedgerBoard keeps them and asks you to compare before saving or load the external version
+instead. An open ticket dialog or inline edit delays the
 refresh until it closes. Malformed external content leaves the last valid board on screen with an
 explanation until the file is fixed.
 

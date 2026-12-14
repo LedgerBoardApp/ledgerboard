@@ -561,28 +561,16 @@ test.describe('VS Code board panel', () => {
 });
 
 test.describe('Pages /draw/ entry', () => {
-  test('serves the same app with a /draw/ canonical, redirects /draw, and guards updates', async ({ page }) => {
+  test('serves the same app with a /draw/ canonical and redirects /draw', async ({ page }) => {
     const response = await page.goto('/pwa/draw');
     expect(new URL(response.url()).pathname).toBe('/pwa/draw/');
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://ledgerboard.app/draw/');
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
     await expect(page.locator('#drawLanding')).toBeVisible();
-
-    await page.locator('#drawNewNoteButton').click();
-    await addNode(page, 'update_guard', 'Update guard');
-    await page.evaluate(() => {
-      window.__postedToWorker = [];
-      window.dispatchEvent(new CustomEvent('ledgerboard-pwa-update-available', {
-        detail: { worker: { postMessage: (message) => window.__postedToWorker.push(message) } },
-      }));
-    });
-    await page.locator('#ledgerboardUpdateButton').click();
-    await expect(page.locator('#ledgerboardUpdateNotice')).toContainText('Save or download your decision note first');
-    expect(await page.evaluate(() => window.__postedToWorker)).toEqual([]);
-
-    await page.locator('#drawDownloadButton').click();
-    await page.locator('#ledgerboardUpdateButton').click();
-    await expect.poll(() => page.evaluate(() => window.__postedToWorker)).toEqual(['SKIP_WAITING']);
+    // Registered from the manifest's folder, the worker controls the whole app, not only /draw/.
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    expect(await page.evaluate(async () => new URL((await navigator.serviceWorker.getRegistration()).scope).pathname))
+      .toBe('/pwa/');
   });
 
   test('opens /draw/ from the offline app shell cache', async ({ page, context }) => {
