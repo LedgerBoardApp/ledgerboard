@@ -78,7 +78,7 @@ The pre-transfer flow is:
    `RELEASE_PLEASE_TOKEN` and creates or updates one cumulative Release Please pull
    request; it does not create a GitHub Release.
 2. The generated pull request passes the standard `main` policy and is manually squash
-   merged through the documented pull-request-only bypass.
+   merged through the normal gate, without the administrator bypass.
 3. A `main` push identifies only a verified Release Please merge by its associated
    pull request, exact component branch, `autorelease: pending` label, and release
    title.
@@ -133,7 +133,9 @@ contents and pull-request write access, with the ability to trigger workflows.
 The active repository ruleset `Main PR quality and security` targets
 `refs/heads/main` and contains:
 
-- required pull requests with one approving review;
+- required pull requests with one approving review at the time of transfer. The review requirement
+  was later removed because the repository has one maintainer; see
+  [the pull request gates](pull-request-gates.md#main-merge-rule) for the current policy;
 - stale-review dismissal, last-push approval, resolved review conversations, and
   the configured extra approval for unattributed changes;
 - `require_code_owner_review: false`;

@@ -133,9 +133,9 @@ test('release preparation leaves the sole-maintainer merge decision manual', () 
   assert.match(prepareReleaseWorkflow, /steps\.release-please\.outputs\.prs_created/);
   assert.match(prepareReleaseWorkflow, /steps\.release-please\.outputs\.pr/);
   assert.doesNotMatch(prepareReleaseWorkflow, /gh pr merge/);
-  assert.match(prepareReleaseWorkflow, /Bypass rules and merge/);
+  assert.doesNotMatch(prepareReleaseWorkflow, /Bypass rules and merge/);
   assert.match(prepareReleaseWorkflow, /required checks pass/);
-  assert.match(prepareReleaseWorkflow, /squash method/);
+  assert.match(prepareReleaseWorkflow, /squash-merge it through the normal gate; never use the administrator bypass/);
 });
 
 test('ordinary main merges cannot create or update a release pull request', () => {

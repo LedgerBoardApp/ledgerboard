@@ -92,8 +92,9 @@ Repository administrators must keep this ruleset active with:
 
 - required pull requests and the current branch requirement;
 - the required `CI / quality` aggregate check and CodeQL merge protection;
-- one independent approving review;
-- stale-review dismissal when new commits are pushed;
+- no required approving review, because the repository has one maintainer and an author cannot
+  approve their own pull request; the required checks, CodeQL protection and resolved conversations
+  are the merge gate;
 - resolved review conversations;
 - direct pushes, force pushes, and branch deletion blocked for normal contributors;
 - GitHub code-scanning merge protection enabled for CodeQL, blocking errors and high or critical security alerts;
@@ -103,11 +104,9 @@ The current policy deliberately does not require code-owner approval. An emergen
 routine merge path. It is reserved for urgent recovery, such as reverting a broken deployment when the
 normal checks cannot complete.
 
-Generated release pull requests are the sole routine exception. The release token creates them as the
-maintainer, so the maintainer cannot approve them independently. After every required check succeeds,
-the maintainer uses **Bypass rules and merge** in pull-request-only mode and confirms a squash merge.
-This bypass satisfies only the impossible review requirement; it must not be used while checks are
-pending or failing.
+Every routine merge, including the generated release pull request, goes through the normal gate: once
+every required check succeeds, the pull request is squash-merged without the bypass. Merging the
+release pull request remains the maintainer's decision to ship.
 
 If a pull request reaches `main` without a successful `quality` check, the release gate stops before it
 creates a tag and opens or updates `[Automation] Main validation failed`. That issue links the merged
@@ -120,6 +119,47 @@ record:
 
 Do not use the bypass to avoid waiting for checks or to merge a known product or test failure. Direct
 push bypass remains disabled so every emergency change still has a reviewable pull request.
+
+## Landing a batch of pull requests
+
+An agent can land a batch with the `land-pr-batch` skill in `.github/skills/land-pr-batch/SKILL.md`.
+Ask it to land the pull requests by number. It reviews each one, lands them one at a time in
+dependency order through the normal gate with `gh pr merge --squash --auto --match-head-commit`, and
+never uses a bypass.
+
+The skill uses `scripts/pr-batch.js` for the two decisions that must not depend on an agent's
+judgement:
+
+```powershell
+node scripts/pr-batch.js plan 203 204 205     # can these land unattended, and in what order?
+node scripts/pr-batch.js verify 203 204 205   # did every change reach main, and does main pass?
+```
+
+`plan` blocks the following unless the maintainer explicitly allows them:
+
+- fork pull requests;
+- drafts;
+- authors without write access;
+- pull requests based on a branch outside the batch;
+- changes to sensitive paths: workflows, agent instructions and skills, dependency manifests,
+  release configuration, coverage and audit policy, and this tooling.
+
+`verify` reads GitHub records and confirms that each pull request:
+
+- merged into `main`;
+- has its merge commit on `main`;
+- passed `quality` on the head it merged.
+
+It then confirms that every push workflow on the current `main` commit succeeded. It exits non-zero
+until all of that is true.
+
+A merged label alone is not evidence. A stacked pull request merged into its parent's branch after the
+parent landed shows as merged, but its change never reaches `main`. `verify` reports that case as a
+failure.
+
+Both commands print only numbers, commit SHAs, fixed status words and links. They never print pull
+request text, because anyone can write that text in a public repository. That makes their reports
+safe to publish as evidence.
 
 ## Credential isolation
 

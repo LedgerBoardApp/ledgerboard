@@ -15,6 +15,7 @@
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
+    "scripts/pr-batch.js",
     "scripts/privacy-scan.js"
   ],
   "exclude": [
