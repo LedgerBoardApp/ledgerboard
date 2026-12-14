@@ -9851,8 +9851,9 @@
               }
               return;
             }
+            if (typeof message.requestId !== "string") return;
             const handler = state.pending.get(message.requestId);
-            if (!handler) return;
+            if (typeof handler !== "function") return;
             state.pending.delete(message.requestId);
             handler(message);
           }
