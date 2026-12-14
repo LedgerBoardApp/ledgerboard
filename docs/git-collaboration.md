@@ -162,9 +162,12 @@ three files physically, but the review decision covers all three as a coherent b
 6. Inspect the resulting Git diff, validate again, and commit the complete result to the change
    branch.
 
-The VS Code adapter receives file-watcher notifications and may report an external change while
-the board is open. A notification means saving is blocked until the state is reconciled; it is not
-an instruction to overwrite the other editor's version.
+The VS Code adapter receives file-watcher notifications. LedgerBoard waits until a burst of writes
+settles and two consecutive reads agree, so a checkout or script that is still writing is never
+parsed halfway. A clean board then refreshes in place. With unsaved local changes, the board
+shows an external-change notice instead: compare before saving, or load the external version. The
+notice is not an instruction to overwrite the other editor's version, and a save still goes through
+the reviewed comparison.
 
 ## Editing through the standalone browser
 
@@ -178,9 +181,10 @@ When the browser supports the File System Access API:
    bundle.
 3. Make the change and inspect the reviewed comparison before replacement.
 4. Leave the app or close pending edits before another process changes the checked-out Git branch.
-5. Reload or reopen the complete bundle before resuming after external Git work. The browser folder
-   adapter does not provide live external-change notifications, so a visible board is not proof
-   that the working tree still matches the loaded base.
+5. Wait for the board to show the refreshed files, or reload, before resuming after external Git
+   work. Browsers have no file watcher for a granted folder, so the browser folder adapter checks
+   the three files about once a second while the tab is visible and on focus. A change made while
+   the tab is hidden is detected when the tab becomes visible again.
 6. Use Git outside the browser to inspect the three-file diff, validate the bundle, and commit it.
 
 Direct browser writes are sequential local file replacements, not an atomic multi-file

@@ -38,6 +38,7 @@ const browserGlobals = {
   HTMLElement: "readonly",
   Intl: "readonly",
   KeyboardEvent: "readonly",
+  MessageChannel: "readonly",
   MessageEvent: "readonly",
   Node: "readonly",
   URL: "readonly",
