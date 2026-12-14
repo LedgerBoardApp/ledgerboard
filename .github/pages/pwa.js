@@ -35,6 +35,15 @@
   offlineNotice.id = 'ledgerboardOfflineNotice';
   offlineNotice.hidden = navigator.onLine;
   notices.append(offlineNotice);
+  const build = window.LedgerBoardBuildInfo?.current ?? null;
+  if (build?.channel === 'preview') {
+    const previewNotice = createNotice(
+      `Preview build ${window.LedgerBoardBuildInfo.shortRevision(build.revision)}. `
+        + 'This is not a published LedgerBoard release.',
+    );
+    previewNotice.id = 'ledgerboardPreviewNotice';
+    notices.append(previewNotice);
+  }
   document.body.append(notices);
 
   let deferredInstallPrompt = null;
@@ -83,6 +92,33 @@
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadControllerAtLoad) window.location.reload();
+  });
+
+  // Asks an active, waiting, or installing worker which build it serves. Resolves
+  // null when the worker predates build metadata or does not answer in time.
+  function describeWorker(worker, timeoutMilliseconds = 3000) {
+    if (!worker || typeof worker.postMessage !== 'function') return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => {
+        channel.port1.close();
+        resolve(null);
+      }, timeoutMilliseconds);
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer);
+        channel.port1.close();
+        const reported = event.data?.type === 'ledgerboard:build-info' ? event.data.build : null;
+        const valid = reported
+          && window.LedgerBoardBuildInfo?.validateBuildInfo(reported).length === 0;
+        resolve(valid ? window.LedgerBoardBuildInfo.assertBuildInfo(reported) : null);
+      };
+      worker.postMessage({ type: 'ledgerboard:build-info' }, [channel.port2]);
+    });
+  }
+
+  window.LedgerBoardPwa = Object.freeze({
+    describeWorker,
+    waitingWorker: () => waitingWorker,
   });
 
   navigator.serviceWorker.register('./sw.js').then((registration) => {

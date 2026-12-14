@@ -124,7 +124,7 @@ test('documents the completed transfer and owner-only publishing checks', () => 
   );
   assert.match(
     read('docs/releasing.md'),
-    /`Pages` workflow is independent from Marketplace versions/,
+    /`Pages` workflow never creates a tag, GitHub Release, package version, or Marketplace update,\nand it never uses the Marketplace credential/,
   );
   assert.match(
     read('docs/releasing.md'),

@@ -253,12 +253,52 @@ jobs:
     with:
       tag: ${{ needs.resolve-publication.outputs.tag_name }}
 
+  promote-pages:
+    name: Promote the web app
+    # The web app ships from the same verified tag as the VSIX, in parallel, so a
+    # Marketplace failure cannot hold back Pages and neither implies the other.
+    needs: resolve-publication
+    if: always() && needs.resolve-publication.outputs.publish == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      release_tag: ${{ needs.resolve-publication.outputs.tag_name }}
+
+  report-channels:
+    name: Report release channels
+    needs: [resolve-publication, publish, promote-pages]
+    if: always() && needs.resolve-publication.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Summarize each channel separately
+        env:
+          RELEASE_TAG: ${{ needs.resolve-publication.outputs.tag_name }}
+          RESOLVE_RESULT: ${{ needs.resolve-publication.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          PAGES_RESULT: ${{ needs.promote-pages.result }}
+        run: |
+          {
+            echo "## Release channels for \`$RELEASE_TAG\`"
+            echo
+            echo "| Channel | Result | Retry without a new release |"
+            echo "| --- | --- | --- |"
+            echo "| GitHub Release and tag | $RESOLVE_RESULT | \`gh workflow run release.yml --ref main -f tag=$RELEASE_TAG\` |"
+            echo "| Visual Studio Marketplace | $PUBLISH_RESULT | \`gh workflow run publish.yml --ref main -f tag=$RELEASE_TAG\` |"
+            echo "| Web app (Pages) | $PAGES_RESULT | \`gh workflow run pages.yml --ref main -f release_tag=$RELEASE_TAG\` |"
+            echo
+            echo "Each channel succeeds or fails on its own. Retry only the failed channel."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   report-failure:
     name: Report release failure
     # Main validation and release publication fail for different reasons and
     # require different recovery paths. Report both without making a maintainer
     # reconstruct the failing layer from several workflow runs.
-    needs: [identify-release-merge, wait-for-required-checks, release, resolve-publication, publish]
+    needs: [identify-release-merge, wait-for-required-checks, release, resolve-publication, publish, promote-pages]
     if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
@@ -274,6 +314,7 @@ jobs:
           RELEASE_RESULT: ${{ needs.release.result }}
           RESOLVE_RESULT: ${{ needs.resolve-publication.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
+          PAGES_RESULT: ${{ needs.promote-pages.result }}
         with:
           script: |
             const validationFailed = process.env.WAIT_RESULT === 'failure';
@@ -289,6 +330,8 @@ jobs:
                 'Create tagged release',
                 'Resolve publication',
                 'Publish release',
+                'Promote the web app',
+                'Report release channels',
                 'Report release failure',
               ]);
               const { data: commitChecks } = await github.rest.checks.listForRef({
@@ -371,11 +414,15 @@ jobs:
                 `| Wait for required merge gates | ${process.env.WAIT_RESULT} |`,
                 `| Create tagged release | ${process.env.RELEASE_RESULT} |`,
                 `| Resolve publication | ${process.env.RESOLVE_RESULT} |`,
-                `| Publish release | ${process.env.PUBLISH_RESULT} |`,
+                `| Publish to Visual Studio Marketplace | ${process.env.PUBLISH_RESULT} |`,
+                `| Promote the web app (Pages) | ${process.env.PAGES_RESULT || 'skipped'} |`,
                 '',
+                'Each channel is reported separately: success in one does not mean the others shipped.',
                 'After fixing the cause, check whether the expected release tag exists.',
-                'If it exists, publish the existing tag with the `Publish to Visual Studio Marketplace`',
-                'workflow rather than cutting a new version. If no tag exists, rerun this workflow.',
+                'If it exists, retry only the failed channel for the existing tag rather than cutting a new version:',
+                'publish the existing tag with the `Publish to Visual Studio Marketplace` workflow, or',
+                'promote it with the `Pages` workflow and its `release_tag` input.',
+                'If no tag exists, rerun this workflow.',
                 '',
                 `Run: ${runUrl}`,
               ].join('\n');

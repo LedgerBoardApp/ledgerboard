@@ -409,6 +409,37 @@ main {
   min-height: 0;
 }
 
+.external-change-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 12px 22px 0;
+  padding: 10px 14px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+  border-left-width: 4px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.external-change-notice[data-kind="invalid"] {
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.external-change-notice p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.external-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .board-view,
 .settings-view {
   min-height: calc(100vh - 112px);
@@ -1149,6 +1180,61 @@ main {
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
+}
+
+.welcome-opening {
+  width: 100%;
+}
+
+.welcome-panel:has(.folder-permission-guide:not([hidden])) {
+  max-width: 960px;
+}
+
+.welcome-opening:has(.folder-permission-guide:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.folder-permission-guide {
+  padding: 20px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.folder-permission-guide[hidden] {
+  display: none;
+}
+
+.folder-permission-guide h3 {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.folder-permission-guide ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.folder-permission-guide li + li {
+  margin-top: 12px;
+}
+
+.folder-permission-guide strong {
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .welcome-opening:has(.folder-permission-guide:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fallback-import-actions {
