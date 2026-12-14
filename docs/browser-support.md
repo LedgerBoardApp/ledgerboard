@@ -13,8 +13,15 @@ workflow by user-agent or operating-system name.
 
 The direct workflow requires a secure context and `showDirectoryPicker`. Permission applies to the
 whole selected directory and its subdirectories. Use a dedicated board folder. Supported browsers
-may remember only the `FileSystemDirectoryHandle`; LedgerBoard requests reauthorization from a
-user gesture and never stores board text for reconnect.
+may remember only the `FileSystemDirectoryHandle`. On refresh or a later visit in the same browser
+profile, LedgerBoard checks read/write permission without prompting and automatically opens and
+validates the current files if access is granted. Otherwise, **Reauthorize previous board** requests
+access to the saved folder from a user gesture. A canceled or invalid selection does not replace the
+last successfully opened folder. LedgerBoard never stores board text for reconnect.
+
+Before **Choose board folder**, the **What happens next** panel explains the folder-wide grant,
+why saving needs write access, and that board content is not uploaded. The browser controls its own
+picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
 
 ## Fallback import mode
 
