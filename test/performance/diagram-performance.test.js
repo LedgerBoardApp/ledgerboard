@@ -67,6 +67,25 @@ test('the editor outlines, renders, moves and undoes a near-limit scene within a
   assert.ok(elapsed < 2500, 'Near-limit editor work exceeded the 2.5 s budget');
 });
 
+test('a near-limit Mermaid flow previews once and oversized input is refused within budget', async t => {
+  const { parseMermaid, previewMermaidImport, exportMermaid, mermaidLimits } = await import('../../src/webview/diagram-mermaid.mjs');
+  const { createDiagram } = await import('../../src/webview/diagram-editor-model.mjs');
+  const nodeCount = Math.floor((mermaidLimits.objects + 1) / 2);
+  const source = `flowchart LR\n${Array.from({ length: nodeCount - 1 }, (_, index) =>
+    `n${index} -->|"send"| n${index + 1}\n`).join('')}`;
+  const start = performance.now();
+  const parsed = parseMermaid(source);
+  assert.deepEqual(parsed.diagnostics, []);
+  const preview = previewMermaidImport(createDiagram({ id: 'scale' }), 'p1', parsed.graph);
+  assert.equal(preview.changes.length, nodeCount * 2 - 1);
+  assert.equal(parseMermaid(exportMermaid(preview.document, 'p1').source).graph.edges.length, nodeCount - 1);
+  assert.match(parseMermaid(`${source}n${nodeCount - 1} --> overflow`).diagnostics[0].message, /at most/);
+  assert.match(parseMermaid('x'.repeat(mermaidLimits.bytes + 1)).diagnostics[0].message, /limit/);
+  const elapsed = performance.now() - start;
+  t.diagnostic(`Near-limit Mermaid parse, placement, export and refusal: ${elapsed.toFixed(1)} ms`);
+  assert.ok(elapsed < 1000, 'Mermaid interchange exceeded its 1 s budget');
+});
+
 test('routing an opted-in near-limit page stays bounded and renders every connector', async t => {
   const [editor, { withConnectorRoute }] = await Promise.all([
     import('../../src/webview/diagram-editor-model.mjs'),

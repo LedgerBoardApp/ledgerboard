@@ -19,6 +19,14 @@ function compareEnd(diff, path, key, before, after) {
   change(aBound || bBound ? diff.topology : diff.movement, path, key, before, after);
 }
 
+export function pageObjectChanges(before, after) {
+  return [...new Set([...before.order, ...after.order])].flatMap(id => {
+    const left = has(before.objects, id) ? before.objects[id] : null;
+    const right = has(after.objects, id) ? after.objects[id] : null;
+    return compact(left) === compact(right) ? [] : [{ id, before: left, after: right }];
+  });
+}
+
 export function diffDiagrams(before, after) {
   writeDiagram(before);
   writeDiagram(after);

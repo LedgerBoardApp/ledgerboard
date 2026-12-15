@@ -3,6 +3,19 @@ import * as vscode from 'vscode';
 
 /** Matches the diagram format's 4 MiB source limit. */
 export const DIAGRAM_BYTE_LIMIT = 4 * 1024 * 1024;
+const PNG_BYTE_LIMIT = 34 * 1024 * 1024;
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const diagramExportTypes = {
+  json: { title: 'Download a copy of the diagram', label: 'Save copy', filter: 'LedgerBoard diagram', extension: 'json' },
+  svg: { title: 'Export the diagram as SVG', label: 'Export SVG', filter: 'SVG image', extension: 'svg' },
+  mermaid: { title: 'Export the diagram as Mermaid', label: 'Export Mermaid', filter: 'Mermaid flowchart', extension: 'mmd' },
+  png: { title: 'Export the diagram as PNG', label: 'Export PNG', filter: 'PNG image', extension: 'png' },
+} as const;
+export type DiagramExportFormat = keyof typeof diagramExportTypes;
+
+export function isDiagramExportFormat(value: unknown): value is DiagramExportFormat {
+  return typeof value === 'string' && Object.hasOwn(diagramExportTypes, value);
+}
 
 export interface DiagramFile {
   fileId: string;
@@ -164,9 +177,43 @@ export class DiagramFileStore {
     return uri;
   }
 
-  public async saveAs(uri: vscode.Uri, source: unknown): Promise<DiagramFile> {
+  private requireCopyTarget(uri: vscode.Uri, fileId: string | undefined): void {
+    if (fileId && this.uri(fileId)?.toString() === uri.toString()) {
+      throw new DiagramFileError('Choose a new file to save a copy. To update the open file, use Save.', 'stale');
+    }
+  }
+
+  public async saveAs(uri: vscode.Uri, source: unknown, fileId?: string): Promise<DiagramFile> {
+    this.requireCopyTarget(uri, fileId);
     assertSource(source);
     return this.write(uri, source);
+  }
+
+  public async exportCopy(uri: vscode.Uri, format: DiagramExportFormat, source: unknown, fileId?: string): Promise<{ name: string }> {
+    this.requireCopyTarget(uri, fileId);
+    const name = baseName(uri);
+    if (!name.toLowerCase().endsWith(`.${diagramExportTypes[format].extension}`)) {
+      throw new DiagramFileError(`Choose a .${diagramExportTypes[format].extension} file for this export. Nothing was written.`, 'invalid');
+    }
+    let bytes: Buffer;
+    if (format === 'png') {
+      if (typeof source !== 'string' || source.length > 4 * Math.ceil(PNG_BYTE_LIMIT / 3)) {
+        throw new DiagramFileError('The PNG exceeds the export size limit or is not encoded correctly.', 'invalid');
+      }
+      bytes = Buffer.from(source, 'base64');
+      if (bytes.length > PNG_BYTE_LIMIT || bytes.toString('base64') !== source
+        || !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
+        throw new DiagramFileError('The export is not a valid PNG payload.', 'invalid');
+      }
+    } else {
+      assertSource(source);
+      bytes = Buffer.from(source, 'utf8');
+    }
+    await vscode.workspace.fs.writeFile(uri, bytes);
+    if (!bytes.equals(await vscode.workspace.fs.readFile(uri))) {
+      throw new DiagramFileError(`${name} did not read back as written. Check the exported copy.`, 'error');
+    }
+    return { name };
   }
 
   public async create(root: vscode.Uri, source: unknown): Promise<DiagramFile> {

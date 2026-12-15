@@ -39,6 +39,7 @@ const DIAGRAM_MODULES = [
   'diagram-catalog.mjs',
   'diagram-routing.mjs',
   'diagram-editor-model.mjs',
+  'diagram-mermaid.mjs',
   'diagram-gallery-model.mjs',
 ];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
