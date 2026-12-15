@@ -187,6 +187,17 @@ test('export discloses non-topology losses and refuses topology it cannot repres
   assert.match(exportMermaid(document, 'p1').source, /a --> b/);
 });
 
+test('Mermaid export refuses a cyclic draft instead of returning source the importer rejects', async () => {
+  const { exportMermaid } = await interchange;
+  const { writeDiagram } = await documentModule;
+  const document = checkoutDiagram();
+  const page = document.pages.p1;
+  page.objects.returnArrow = { kind: 'arrow', from: ['b', 'west'], to: ['a', 'east'] };
+  page.order.push('returnArrow');
+  assert.throws(() => writeDiagram(document), /connections: cycle/);
+  assert.throws(() => exportMermaid(document, 'p1'), /Mermaid.*directed cycle/);
+});
+
 test('a queue proposal review shows deletions and preserves payment through apply and one undo', async () => {
   const base = checkoutDiagram();
   const page = base.pages.p1;

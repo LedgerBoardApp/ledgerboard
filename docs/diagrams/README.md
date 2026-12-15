@@ -191,8 +191,9 @@ Use **Undo** to reverse the whole import. Importing does not save a diagram or e
 **Export Mermaid** writes an `.mmd` copy after you confirm the listed losses. Export preserves
 supported node IDs, shapes, labels and directed topology, using `flowchart LR`. It does not
 preserve layout, paint order, styling, connector ports, waypoints, metadata or other pages.
-Ink, groups and hidden objects are listed as omissions. The editor refuses to export incompatible topology
-(for example free-ended arrows or undirected lines) instead of guessing at it.
+Ink, groups and hidden objects are listed as omissions. The editor refuses incompatible topology
+(for example free-ended arrows or undirected lines) and verifies that the exported source can
+be re-imported before offering it for download.
 
 ### Keyboard and non-pointer use
 

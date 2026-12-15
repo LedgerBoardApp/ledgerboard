@@ -319,5 +319,7 @@ export function exportMermaid(document, pageId) {
   requireDiagram(nodes.length > 0, 'This page has no exportable nodes.');
   requireDiagram(nodes.length + edges.length <= mermaidLimits.objects
     && new TextEncoder().encode(source).length <= mermaidLimits.bytes, 'This page exceeds the Mermaid export limits.');
+  const { diagnostics: [diagnostic] } = parseMermaid(source);
+  if (diagnostic) throw new Error(`Cannot export this page as Mermaid: ${diagnostic.message}`);
   return { source, losses: [...losses] };
 }
