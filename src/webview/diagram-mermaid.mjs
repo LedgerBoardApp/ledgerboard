@@ -1,6 +1,7 @@
 import { compact, has, idPattern, limits, requireDiagram } from './diagram-document.mjs';
 import { pageObjectChanges } from './diagram-diff.mjs';
 import { defaultNodeSize, facingPort, objectKinds, pageBounds, portPoint } from './diagram-editor-model.mjs';
+import { baseLayer, objectLayer, pageLayers, visibleDiagramPage, withObjectLayer } from './diagram-layers.mjs';
 import { applyTransaction, setRecord } from './diagram-transaction.mjs';
 
 export const mermaidLimits = Object.freeze({ bytes: 512 * 1024, objects: 480, diagnostics: 20 });
@@ -196,14 +197,18 @@ function edgeKey(from, to, text) {
  * Reviews a parsed graph against a page. Only explicit source-to-existing-node
  * mappings can change records. Preview operations are for this exact revision.
  */
-export function previewMermaidImport(document, pageId, graph, mapping = {}) {
+export function previewMermaidImport(document, pageId, graph, mapping = {}, { layerId = baseLayer } = {}) {
   requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}.`);
   const page = document.pages[pageId];
+  const visible = visibleDiagramPage(page);
+  const layer = pageLayers(page).find(({ id }) => id === layerId);
+  requireDiagram(layer && !layer.hidden && !layer.locked, 'Choose a visible, unlocked layer to import into.');
   const sourceIds = new Set(graph.nodes.map(({ id }) => id));
   const mapped = new Set();
   for (const [id, target] of Object.entries(mapping)) {
-    requireDiagram(sourceIds.has(id) && typeof target === 'string' && has(page.objects, target)
-      && nodeShapes.has(page.objects[target].kind), `Invalid mapping ${id} to ${target}: name a source ID and an existing supported shape ID.`);
+    requireDiagram(sourceIds.has(id) && typeof target === 'string' && has(visible.objects, target)
+      && nodeShapes.has(visible.objects[target].kind) && !objectLayer(page, visible.objects[target]).locked,
+    `Invalid mapping ${id} to ${target}: name a source ID and a visible, unlocked supported shape ID.`);
     requireDiagram(!mapped.has(target), `Two source IDs cannot map to ${target}.`);
     mapped.add(target);
   }
@@ -236,10 +241,10 @@ export function previewMermaidImport(document, pageId, graph, mapping = {}) {
     if (node.text === undefined) delete object.text;
     else object.text = node.text;
     if (!existing) nodes.push(id);
-    put(id, object);
+    put(id, existing ? object : withObjectLayer(object, layerId));
   }
   const matching = new Map();
-  for (const object of Object.values(page.objects)) {
+  for (const object of Object.values(visible.objects)) {
     if (object.kind !== 'arrow' || object.style?.arrowhead === 'none'
       || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') continue;
     const key = edgeKey(object.from[0], object.to[0], object.text);
@@ -258,8 +263,8 @@ export function previewMermaidImport(document, pageId, graph, mapping = {}) {
     const b = objects[to].box;
     const id = allocate();
     arrows.push(id);
-    put(id, { kind: 'arrow', from: [from, facingPort(a, portPoint(b, 'center'))],
-      to: [to, facingPort(b, portPoint(a, 'center'))], ...(edge.text === undefined ? {} : { text: edge.text }) });
+    put(id, withObjectLayer({ kind: 'arrow', from: [from, facingPort(a, portPoint(b, 'center'))],
+      to: [to, facingPort(b, portPoint(a, 'center'))], ...(edge.text === undefined ? {} : { text: edge.text }) }, layerId));
   }
   if (nodes.length || arrows.length) operations.push({ op: 'setOrder', page: pageId, order: [...page.order, ...arrows, ...nodes] });
   const after = operations.length ? applyTransaction(document, operations).document : document;
@@ -279,8 +284,10 @@ function quoteLabel(text, id) {
 /** Returns inert source plus all loss categories. The caller must confirm before exporting. */
 export function exportMermaid(document, pageId) {
   requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}.`);
-  const page = document.pages[pageId];
+  const original = document.pages[pageId];
+  const page = visibleDiagramPage(original);
   const losses = new Set(['Node positions, sizes and paint order', 'Document and page metadata']);
+  if (page.order.length < original.order.length) losses.add('Hidden objects and their connections are omitted');
   const nodes = [];
   const edges = [];
   for (const id of Object.keys(page.objects).sort()) {

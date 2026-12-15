@@ -125,6 +125,32 @@ test('new objects are placed beside existing content without exceeding scene bou
   assert.throws(() => previewMermaidImport(document, 'p1', graph), /no room/);
 });
 
+test('import places new records on a writable layer and exports omit hidden content', async () => {
+  const { parseMermaid, previewMermaidImport, exportMermaid } = await interchange;
+  const { scenePngPlan } = await editor;
+  const { layerEdit, objectLayer } = await import('../../src/webview/diagram-layers.mjs');
+  const { applyTransaction } = await import('../../src/webview/diagram-transaction.mjs');
+  const base = checkoutDiagram();
+  const added = layerEdit(base, 'p1', 'add', 'base');
+  const document = applyTransaction(base, added.operations).document;
+  const graph = parseMermaid('flowchart LR\nb["Mail"] --> hidden["Editor only"]').graph;
+  const preview = previewMermaidImport(document, 'p1', graph, { b: 'b' }, { layerId: added.layerId });
+  const imported = preview.document.pages.p1;
+  const newIds = preview.changes.filter(change => !change.before).map(({ id }) => id);
+  assert.equal(newIds.length, 2);
+  assert.ok(newIds.every(id => objectLayer(imported, imported.objects[id]).id === added.layerId));
+
+  const applyLayer = (doc, action) => applyTransaction(doc, layerEdit(doc, 'p1', action, added.layerId).operations).document;
+  const locked = applyLayer(preview.document, 'lock');
+  assert.throws(() => previewMermaidImport(locked, 'p1', graph, { hidden: 'hidden' }), /unlocked supported shape/);
+  assert.throws(() => previewMermaidImport(locked, 'p1', graph, {}, { layerId: added.layerId }), /unlocked layer/);
+  const hidden = applyLayer(preview.document, 'hide');
+  const exported = exportMermaid(hidden, 'p1');
+  assert.ok(exported.losses.includes('Hidden objects and their connections are omitted'));
+  assert.doesNotMatch(exported.source, /hidden|Editor only/);
+  assert.doesNotMatch(scenePngPlan(hidden, 'p1').svg, /hidden|Editor only/);
+});
+
 test('export discloses non-topology losses and refuses topology it cannot represent', async () => {
   const { exportMermaid } = await interchange;
   const document = checkoutDiagram();

@@ -646,6 +646,13 @@
               <button class="primary-button" id="diagramSaveButton" type="button" disabled>Save</button>
               <button class="secondary-button" id="diagramSaveAsButton" type="button" disabled>Save as…</button>
               <button class="secondary-button" id="diagramDownloadButton" type="button" disabled>Download</button>
+              <label class="field diagram-export-pages" id="diagramSvgScopeField" hidden>
+                <span>SVG pages</span>
+                <select id="diagramSvgScope">
+                  <option value="current">Current page</option>
+                  <option value="all">All pages in one SVG</option>
+                </select>
+              </label>
               <button class="secondary-button" id="diagramSvgButton" type="button" disabled>Export SVG</button>
             </div>
           </div>
@@ -665,6 +672,17 @@
             </div>
           </div>
           <div class="diagram-workspace" id="diagramWorkspace" hidden>
+            <form class="diagram-management" id="diagramPageForm" aria-label="Pages">
+              <label class="field"><span>Current page</span><select id="diagramPageSelect"></select></label>
+              <button class="diagram-action" id="diagramPageBack" type="button">Move page earlier</button>
+              <button class="diagram-action" id="diagramPageForward" type="button">Move page later</button>
+              <label class="field"><span>Page name</span><input id="diagramPageName" maxlength="4096" required></label>
+              <button class="diagram-action" type="submit">Rename page</button>
+              <button class="diagram-action" id="diagramRemovePage" type="button">Remove page</button>
+              <button class="diagram-action" id="diagramAddPage" type="button">Add blank page</button>
+              <label class="field"><span>Page template</span><select id="diagramTemplateSelect"></select></label>
+              <button class="diagram-action" id="diagramAddTemplate" type="button">Add template page</button>
+            </form>
             <div class="diagram-toolbar" id="diagramToolbar" role="toolbar" aria-label="Drawing tools" aria-controls="diagramCanvas">
               <button type="button" class="diagram-tool" data-tool="select" aria-pressed="true" title="Select and move (V)">Select</button>
               <button type="button" class="diagram-tool" data-tool="rect" aria-pressed="false" title="Rectangle (R)">Rectangle</button>
@@ -694,6 +712,23 @@
                 <p class="visually-hidden" id="diagramCanvasHelp">Arrow keys nudge the selection, or pan when nothing is selected; hold Shift for larger steps. Left and right brackets select the previous or next shape in reading order. Enter edits the label, Delete removes the selection, Escape clears it. Plus, minus and zero zoom. Every pointer action also has a control in the outline and selection panels.</p>
               </div>
               <aside class="diagram-side">
+                <section class="diagram-panel" role="region" aria-labelledby="diagramLayersTitle">
+                  <h3 id="diagramLayersTitle">Layers</h3>
+                  <form class="diagram-form" id="diagramLayerForm" aria-label="Layers">
+                    <label class="field"><span>Active layer</span><select id="diagramLayerSelect" aria-describedby="diagramLayerHelp"></select></label>
+                    <p class="diagram-panel-note" id="diagramLayerHelp">New objects go to this layer. Layers paint from back to front.</p>
+                    <label class="field"><span>Layer name</span><input id="diagramLayerName" maxlength="4096" required></label>
+                    <div class="diagram-form-actions">
+                      <button class="secondary-button" type="submit">Rename layer</button>
+                      <button class="secondary-button" id="diagramAddLayer" type="button">Add layer</button>
+                      <button class="secondary-button" id="diagramLayerBack" type="button">Send layer back</button>
+                      <button class="secondary-button" id="diagramLayerForward" type="button">Bring layer forward</button>
+                      <button class="secondary-button" id="diagramLayerVisibility" type="button" aria-pressed="false">Hide layer</button>
+                      <button class="secondary-button" id="diagramLayerLock" type="button" aria-pressed="false">Lock layer</button>
+                      <button class="secondary-button" id="diagramAssignLayer" type="button">Move selection to layer</button>
+                    </div>
+                  </form>
+                </section>
                 <section class="diagram-panel" role="region" aria-labelledby="diagramOutlineTitle">
                   <h3 id="diagramOutlineTitle">Outline</h3>
                   <p class="diagram-panel-note" id="diagramOutlineEmpty">No objects yet. Add a shape below or draw on the canvas.</p>
@@ -702,6 +737,7 @@
                 <section class="diagram-panel" role="region" aria-labelledby="diagramSelectionTitle">
                   <h3 id="diagramSelectionTitle">Selection</h3>
                   <p class="diagram-panel-note" id="diagramSelectionSummary">Nothing selected.</p>
+                  <p class="diagram-panel-note" id="diagramSelectionLayer" hidden></p>
                   <form class="diagram-form" id="diagramObjectForm" hidden>
                     <label class="field">
                       <span>Label</span>
@@ -723,6 +759,16 @@
                       <button class="primary-button" id="diagramApplyButton" type="submit">Apply</button>
                       <button class="secondary-button" id="diagramRemoveButton" type="button">Delete</button>
                     </div>
+                  </form>
+                  <form class="diagram-form" id="diagramRouteForm" aria-label="Connector routing" hidden>
+                    <h4>Connector routing</h4>
+                    <label class="diagram-check"><input id="diagramAvoidObstacles" type="checkbox"> <span>Avoid obstacles</span></label>
+                    <label class="field"><span>Pinned waypoints</span>
+                      <textarea id="diagramWaypoints" rows="3" maxlength="8192" aria-describedby="diagramRouteHelp"></textarea>
+                    </label>
+                    <p class="diagram-panel-note" id="diagramRouteHelp">Enter one x, y pair per line, in travel order.</p>
+                    <p class="diagram-panel-note" id="diagramRouteFallback" hidden>Could not avoid every obstacle. The dashed connector with an exclamation mark shows the authored path.</p>
+                    <button class="secondary-button" id="diagramApplyRoute" type="submit">Apply routing</button>
                   </form>
                   <form class="diagram-form" id="diagramConnectForm" hidden>
                     <h4>Connect this shape</h4>

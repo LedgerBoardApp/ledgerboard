@@ -66,3 +66,27 @@ test('a near-limit Mermaid flow previews once and oversized input is refused wit
   t.diagnostic(`Near-limit Mermaid parse, placement, export and refusal: ${elapsed.toFixed(1)} ms`);
   assert.ok(elapsed < 1000, 'Mermaid interchange exceeded its 1 s budget');
 });
+
+test('routing an opted-in near-limit page stays bounded and renders every connector', async t => {
+  const [editor, { withConnectorRoute }] = await Promise.all([
+    import('../../src/webview/diagram-editor-model.mjs'),
+    import('../../src/webview/diagram-routing.mjs'),
+  ]);
+  const diagram = chainDiagram(2500);
+  const page = diagram.pages.p1;
+  for (const [id, object] of Object.entries(page.objects)) {
+    if (editor.isConnector(object)) page.objects[id] = withConnectorRoute(object, true, [[80, 20]]);
+  }
+  const start = performance.now();
+  const routes = editor.connectorRoutes(page);
+  const records = editor.sceneElements(page);
+  const elapsed = performance.now() - start;
+  assert.equal(routes.size, 2499);
+  assert.equal(records.length, 4999);
+  assert.equal(routes.get('e1').fallback, false, 'A clear pinned route should still be generated');
+  assert.equal(routes.get('e2499').fallback, true, 'An exhausted page budget still renders the connector');
+  assert.ok(records.some(record => record.attrs['data-object-id'] === 'e2499' && record.attrs['data-route-fallback'] === 'true'));
+  assert.deepEqual(page.objects.e2499.bends, [[80, 20]]);
+  t.diagnostic(`4,999-object opted-in route and render: ${elapsed.toFixed(1)} ms`);
+  assert.ok(elapsed < 500, 'Near-limit routing and render exceeded the 500 ms budget');
+});

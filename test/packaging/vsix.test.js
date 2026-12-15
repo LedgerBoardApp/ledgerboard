@@ -12,9 +12,11 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { inflateRawSync } = require('node:zlib');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
+const { checkoutDiagram } = require('../fixtures/diagram-fixtures.js');
 
 const manifest = JSON.parse(fs.readFileSync(repositoryPath('package.json'), 'utf8'));
 
@@ -141,6 +143,36 @@ test('ships the diagram editor inside the one webview file and contributes Open 
   assert.equal(command?.title, 'Open Diagrams');
   const explorer = manifest.contributes.menus['explorer/context'].find((entry) => entry.command === 'ledgerBoard.openDiagrams');
   assert.equal(explorer?.when, 'resourceFilename =~ /\\.ledger\\.json$/');
+});
+
+test('every shipped diagram symbol has original geometry and a matching provenance record', () => {
+  const html = readEntry('extension/media/index.html');
+  const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'The diagram catalogue must be bundled');
+  const context = { window: {} };
+  vm.runInNewContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
+  const { diagramSymbols, sceneSvg } = context.window.LedgerBoardDiagram;
+  const documented = fs.readFileSync(repositoryPath('docs', 'diagrams', 'README.md'), 'utf8');
+  const provenance = [...documented.matchAll(/^\| `([a-z]+)` \| (Process|Systems|Wireframe) \| Original LedgerBoard geometry \| MIT \|$/gm)];
+  assert.deepEqual(Object.keys(diagramSymbols).sort(), provenance.map(([, id]) => id).sort());
+  assert.ok(provenance.length >= 6, 'The initial packs must ship with the editor');
+  const glyphs = new Set();
+  const diagram = checkoutDiagram();
+  for (const [index, [id, symbol]] of Object.entries(diagramSymbols).entries()) {
+    diagram.pages.p1.objects[id] = { kind: symbol.kind, box: [index * 150, 100, 140, 60], extensions: { 'app.ledgerboard.symbol': id } };
+    diagram.pages.p1.order.push(id);
+  }
+  const svg = sceneSvg(diagram, 'p1');
+  for (const [, id, pack] of provenance) {
+    const symbol = diagramSymbols[id];
+    assert.equal(symbol.pack, pack);
+    assert.equal(symbol.origin, 'Original LedgerBoard geometry');
+    assert.equal(symbol.license, 'MIT');
+    assert.match(symbol.path, /^M[0-9MLHVZmlhvz .-]+$/);
+    assert.ok(!glyphs.has(symbol.path), `${id} must have its own geometry`);
+    glyphs.add(symbol.path);
+    assert.ok(svg.includes(`d="${symbol.path}"`), `${id} must actually render in the shipped editor`);
+  }
 });
 
 test('ships a resolvable collaboration link in the installed board standard', () => {
