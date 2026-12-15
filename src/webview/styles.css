@@ -2901,6 +2901,27 @@ dialog::backdrop {
   }
 }
 
+@media (min-width: 1101px) {
+  .topbar:has(#exportBundleButton:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .topbar:has(#exportBundleButton:not([hidden])) .view-switcher {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .topbar:has(#exportBundleButton:not([hidden])) .topbar-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .topbar:has(#exportBundleButton:not([hidden])) ~ main .command-strip {
+    top: 111px;
+  }
+}
+
 @media (max-width: 1100px) {
   .topbar {
     min-height: auto;
@@ -3526,6 +3547,24 @@ dialog::backdrop {
 .diagram-panel h3 {
   margin: 0 0 8px;
   font-size: 14px;
+}
+
+#diagramGallery,
+#diagramBacklinks,
+#diagramRecovery {
+  margin-bottom: 12px;
+}
+
+#diagramGallery summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#diagramComparison {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .diagram-panel h4 {

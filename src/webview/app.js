@@ -81,11 +81,26 @@
   };
 
   const elements = collectElements();
+  let diagramGallery;
   const diagramEditor = window.LedgerBoardDiagramEditor.create({
     postMessage: (message) => vscode.postMessage(message),
     standalone,
     showToast: (message, tone) => showToast(message, tone),
-    onStateChange: () => scheduleUpdateSafetyCheck(),
+    onStateChange: () => {
+      diagramGallery?.onDocumentChange(state.currentView === "diagrams");
+      scheduleUpdateSafetyCheck();
+    },
+  });
+  diagramGallery = window.LedgerBoardDiagramGallery.create({
+    editor: diagramEditor,
+    standalone,
+    findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
+    openTicket: (id) => {
+      setView("board");
+      openCardDialog(id);
+    },
+    showView: (view) => setView(view, { fromLocation: true }),
+    showToast,
   });
 
   initialize();
@@ -137,7 +152,7 @@
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
-      "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton",
+      "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton", "diagramCardActionButton",
       "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
       "externalRepairButton", "externalDismissButton",
       "toastRegion",
@@ -158,6 +173,7 @@
     renderAbout();
     exposeUpdateSafety();
     window.addEventListener("message", handleExtensionMessage);
+    diagramGallery.start();
     vscode.postMessage({ type: "ready" });
   }
 
@@ -323,6 +339,11 @@
     });
     elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
     elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+    elements.diagramCardActionButton.addEventListener("click", () => {
+      const id = state.actionMenuCardId;
+      closeCardActionMenu();
+      if (id) diagramGallery.showForTicket(id);
+    });
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
     document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
@@ -385,7 +406,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (hasUnsavedLocalWork()
+      if (hasUnsavedLocalWork() || elements.cardDialog.open || state.editingColumnId
           || (state.storageMode === "imported" && state.needsExport)) {
         event.preventDefault();
         event.returnValue = "";
@@ -934,6 +955,7 @@
     if (message.type === "load") {
       try {
         loadRepository(message.bundle);
+        diagramGallery.refreshContext();
       } catch (error) {
         showError(error);
       }
@@ -963,14 +985,14 @@
       handleGoogleDriveError(message);
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
+      diagramGallery.refreshContext();
     } else if (message.type === "exportBundle") {
       downloadBundle(message);
-    } else if (message.type === "diagramResult") {
+    } else if (message.type === "diagramResult" || message.type === "diagramChanged") {
       diagramEditor.handleHostMessage(message);
     } else if (message.type === "showDiagrams") {
       setView("diagrams");
-      if (message.file && (!diagramEditor.hasUnsavedWork()
-          || window.confirm("Discard unsaved diagram changes?"))) {
+      if (message.file && diagramEditor.confirmDiscard()) {
         diagramEditor.openFile(message.file);
       }
     }
@@ -1219,7 +1241,7 @@
         : "The remembered folder was disconnected. Local files were not deleted.",
       "offline",
     );
-    setView("board");
+    if (state.currentView !== "diagrams") setView("board");
     showToast(
       disconnectedProvider
         ? `${disconnectedName} disconnected. Provider files were not deleted.`
@@ -1258,9 +1280,11 @@
     elements.folderRecoveryPanel.hidden = false;
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
-    setView("board");
     setStatus(title, "warning");
-    elements.folderRecoveryChooseButton.focus();
+    if (state.currentView !== "diagrams") {
+      setView("board");
+      elements.folderRecoveryChooseButton.focus();
+    }
   }
 
   function showLoadError(message, canNormalize = false) {
@@ -1268,7 +1292,7 @@
     state.externalReloadPending = null;
     state.externalChange = null;
     renderExternalNotice();
-    if (standalone && state.board) {
+    if (state.board) {
       setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
       showToast(message || "The board could not be loaded.", "error");
       elements.connectButton.focus();
@@ -1306,7 +1330,7 @@
       : "Review a safe repair plan before changing files, or fix the reported Markdown issue manually.";
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = true;
-    setView("board");
+    if (state.currentView !== "diagrams") setView("board");
     updateStats();
     updateDirtyState();
     updateSaveState("error", "Load blocked", message || "Invalid Markdown bundle");
@@ -2028,6 +2052,7 @@
     const actions = [
       elements.editCardActionButton,
       elements.duplicateCardActionButton,
+      elements.diagramCardActionButton,
       elements.deleteCardActionButton,
     ];
     const current = actions.indexOf(document.activeElement);
@@ -3141,7 +3166,7 @@
     return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
   }
 
-  function setView(view) {
+  function setView(view, { fromLocation = false } = {}) {
     state.currentView = view;
     elements.boardView.hidden = view !== "board";
     elements.settingsView.hidden = view !== "settings";
@@ -3161,6 +3186,7 @@
     if (view === "diagrams") {
       diagramEditor.show();
     }
+    if (!fromLocation) diagramGallery.updateView(view);
   }
 
   function renderAnalytics() {

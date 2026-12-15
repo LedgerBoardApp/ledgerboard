@@ -131,7 +131,7 @@ function send(res, status, contentType, body) {
 
 function sendPagesArtifact(res, artifacts, prefix, pathname) {
   const relative = pathname.slice(prefix.length);
-  const requested = relative === '' ? 'index.html' : relative;
+  const requested = artifacts.has(relative) ? relative : pathname.endsWith('/') ? `${relative}index.html` : relative;
   const content = artifacts.get(requested);
   if (!content) {
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');

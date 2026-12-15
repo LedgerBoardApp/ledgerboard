@@ -3,6 +3,25 @@ const { performance } = require('node:perf_hooks');
 const test = require('node:test');
 const { chainDiagram } = require('../fixtures/diagram-fixtures.js');
 
+test('folder enumeration stays bounded without opening files or traversing directories', async () => {
+  const { collectDiagramEntries } = await import('../../src/webview/diagram-gallery-model.mjs');
+  let visited = 0;
+  const noRead = () => assert.fail('Listing must not read file contents or descend into another directory.');
+  function* folder(kind) {
+    for (let index = 0; index < 100_000; index += 1) {
+      visited += 1;
+      yield { kind, name: `${index}.ledger.json`, getFile: noRead, values: noRead };
+    }
+  }
+  const listed = await collectDiagramEntries(folder('file'), (handle) => `f${handle.name}`);
+  assert.equal(listed.entries.length, 200);
+  assert.equal(listed.truncated, true);
+  assert.equal(visited, 201);
+  visited = 0;
+  assert.deepEqual(await collectDiagramEntries(folder('directory'), noRead), { entries: [], truncated: true });
+  assert.equal(visited, 2001, 'Even a directory with no approved files must have a bounded listing.');
+});
+
 test('a near-limit scene can be opened, edited, compared and undone within a bounded time', async t => {
   const [{ readDiagram, writeDiagram }, { applyTransaction }, { diffDiagrams }] = await Promise.all([
     import('../../src/webview/diagram-document.mjs'),

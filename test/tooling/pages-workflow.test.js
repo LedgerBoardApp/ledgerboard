@@ -168,6 +168,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    'diagram',
     'icon-192.png',
     'icon-512.png',
     'index.html',
@@ -194,6 +195,11 @@ test('Pages artifact contains only the validated self-contained application', (t
     'Pages must not retain the Google Drive broker or API origin.',
   );
   assert.deepEqual(validatePagesHtml(html), []);
+  const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
+  assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
+  assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
+  assert.match(diagramHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
+  assert.match(diagramHtml, new RegExp(HEAD));
 
   const manifest = JSON.parse(
     fs.readFileSync(path.join(outputDirectory, 'manifest.webmanifest'), 'utf8'),
@@ -221,7 +227,7 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     Promise,
     caches: {
       open: async () => ({ addAll: async (urls) => { cached.push(...urls); } }),
-      match: async (url) => { matched.push(url); return 'board shell'; },
+      match: async (url) => { matched.push(url); return url.endsWith('/diagram/index.html') ? 'diagram shell' : 'board shell'; },
     },
     fetch: async () => assert.fail('A cached shell navigation must not reach the network.'),
     self: {
@@ -246,6 +252,17 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     assert.equal(await response, 'board shell');
   }
   assert.deepEqual([...new Set(matched)], ['https://ledgerboard.app/index.html']);
+  for (const path of ['diagram', 'diagram/', 'diagram/index.html']) {
+    let response;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'navigate', url: `https://ledgerboard.app/${path}` },
+      respondWith: (promise) => { response = promise; },
+    });
+    assert.equal(await response, 'diagram shell');
+  }
+  assert.deepEqual(cached.filter((url) => url.includes('/diagram/')), [
+    'https://ledgerboard.app/diagram/', 'https://ledgerboard.app/diagram/index.html',
+  ]);
 });
 
 test('Pages build defaults to the exact current commit when no rollback is supplied', () => {

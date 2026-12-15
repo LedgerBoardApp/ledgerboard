@@ -134,6 +134,8 @@ test('production smoke allowlists only Pages shell requests', () => {
   assert.deepEqual(canonicalShellPaths(baseUrl), new Set([
     '/',
     '/index.html',
+    '/diagram/',
+    '/diagram/index.html',
     '/manifest.webmanifest',
     '/sw.js',
     '/icon-192.png',

@@ -106,14 +106,33 @@ Explorer opens that file directly.
 
 - **New** starts an empty diagram; **Open…** reads a `.ledger.json` file. A newer format version
   is reported and the file is left unchanged.
+- **Folder diagram gallery** lists direct `diagrams/*.ledger.json` files under the open local
+  board or workspace folder. In the web app, **Choose parent folder…** also works without a
+  board. The gallery does not recurse and inspects titles and ticket links in batches.
+- Choose **Linked diagrams** in a ticket's action menu to find diagrams for that ticket or
+  start a new one. **Save** creates the new linked file in the local board's `diagrams/` folder;
+  **Save as…** can put it elsewhere. Backlinks are resolved against the open board; missing
+  tickets are shown without blocking the diagram. **Back to ticket** returns to the originating
+  ticket. No operation changes board Markdown or adds diagrams to the board ZIP.
+- Open the web editor directly at `/diagram/`. A gallery address like `/diagram/#d=checkout`
+  identifies a diagram by its document ID, never by its file name or contents. Reloading can
+  reopen a unique match in an authorized folder, even offline with the installed shell. If
+  access is missing, choose the folder again or open a file. An address does not store a draft.
 - Draw rectangles, rounded rectangles, ellipses, diamonds and text, connect shapes with lines and
   arrows whose ends stay bound to the shapes, and sketch with the pen. Select, move, resize,
   delete, pan, zoom and fit the page.
 - **Undo** and **Redo** reverse one complete gesture or command at a time.
-- **Save** writes back to the file that was opened. It reads the file again first and refuses to
-  write if anything else changed it, so use **Save as…** or reopen the file instead. **Download**
-  saves a copy of the canonical file, and **Export SVG** saves a standalone picture of the page.
-  When a browser cannot write files, Open falls back to a file chooser and Save to a download.
+- Once a diagram is linked to a writable file, committed edits save after a brief pause. **Save**
+  writes sooner. Each save rechecks the exact text before writing and verifies the result. A
+  clean diagram reloads when the file changes and retains any selection that still exists. If
+  access is lost, the file is invalid or missing, or an edit is in progress, saving pauses.
+  **Compare with disk**, **Reload with discard…**, and **Save a copy…** let you decide what to
+  keep. An unavailable file does not clear the open draft. These checks do not lock other apps
+  out of the file: avoid editing the same diagram in two apps at once.
+- **Download** saves a copy of the canonical file, and **Export SVG** saves a standalone picture
+  of the page. When a browser cannot write files, Open falls back to a file chooser and Save to
+  a download. Confirm that you kept the diagram download before applying an app update; export
+  any tab-only board changes separately.
 - While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
   and an installed update waits until the diagram is saved.
 
@@ -167,8 +186,13 @@ reply is a `diagramResult` with the same `requestId`:
 |---|---|---|
 | `diagramOpen` | None | `file: {fileId,name,source}`, or `cancelled` |
 | `diagramSave` | `fileId`, `expectedSource`, `source` | `file`, or `code: "stale"` when the file no longer equals `expectedSource` |
-| `diagramSaveAs` | `suggestedName`, `source` | `file`, or `cancelled` |
-| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"` or `"svg"` | `file: {name}`, or `cancelled` |
+| `diagramSaveAs` | `suggestedName`, `source`, optional open `fileId` | `file`, or `cancelled` |
+| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"` or `"svg"`, optional open `fileId` | `file: {name}`, or `cancelled` |
+| `diagramList` | Optional `boardOnly` (web app) | `entries: [{fileId,name}]`, `truncated` |
+| `diagramRead` | `fileId` | `file` |
+| `diagramWatch` (VS Code) | Optional `fileId` | Watches that one file and emits `diagramChanged {fileId}`; omit to stop watching |
+| `diagramCreate` | `source`, `boardOnly` (web app) | A new `file` in the local diagram gallery |
+| `diagramChooseFolder` (web app) | None | Authorizes the parent folder, or `cancelled` |
 | `showDiagrams` (host to webview) | Optional `file` | Reveals the view and opens the file |
 
 A failed request replies with `ok: false`, a `code` of `stale`, `invalid`, `unsupported` or

@@ -650,6 +650,69 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('diagram gallery lists direct diagram files without opening them or touching board files', async () => {
+		await withWorkspace('diagram-gallery', async (root) => {
+			const store = new DiagramFileStore();
+			const directory = vscode.Uri.joinPath(root, 'diagrams');
+			const nested = vscode.Uri.joinPath(directory, 'nested.ledger.json');
+			await vscode.workspace.fs.createDirectory(nested);
+			for (const target of [
+				vscode.Uri.joinPath(root, 'outside.ledger.json'),
+				vscode.Uri.joinPath(directory, 'notes.json'),
+				vscode.Uri.joinPath(nested, 'inside.ledger.json'),
+			]) {
+				await vscode.workspace.fs.writeFile(target, Buffer.from('{}'));
+			}
+			const raw = vscode.Uri.joinPath(directory, 'unread.ledger.json');
+			await vscode.workspace.fs.writeFile(raw, Buffer.from([0xff]));
+			const created = await store.create(root, '{"version":1,"tickets":["AO-001","AO-002"]}\n');
+			const gallery = await store.list(root);
+			assert.deepEqual(gallery.entries.map(({ name }) => name).sort(), [created.name, 'unread.ledger.json'].sort());
+			assert.equal(gallery.truncated, false);
+			assert.deepEqual(await store.read(created.fileId), created);
+			const unread = gallery.entries.find(({ name }) => name === 'unread.ledger.json');
+			assert.ok(unread);
+			await assert.rejects(store.read(unread.fileId), /UTF-8/);
+			assert.deepEqual((await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort(),
+				['diagrams', 'outside.ledger.json']);
+		});
+	});
+
+	test('simultaneous diagram saves recheck their base after the preceding write', async () => {
+		await withWorkspace('diagram-serial-write', async (root) => {
+			const store = new DiagramFileStore();
+			const uri = vscode.Uri.joinPath(root, 'flow.ledger.json');
+			const original = await store.saveAs(uri, '{}');
+			const first = store.save(original.fileId, original.source, '{"generation":1}');
+			const second = store.save(original.fileId, original.source, '{"generation":2}');
+			const rejected = assert.rejects(second, /changed outside LedgerBoard/);
+			assert.equal((await first).source, '{"generation":1}');
+			await rejected;
+			assert.equal(await readDiagramSource(uri), '{"generation":1}');
+		});
+	});
+
+	test('diagram watcher observes an external edit to the registered file', async () => {
+		await withWorkspace('diagram-watch', async (root) => {
+			const store = new DiagramFileStore();
+			const target = vscode.Uri.joinPath(root, 'flow.ledger.json');
+			const base = await store.saveAs(target, '{}');
+			let detected = false;
+			const watcher = store.watch(base.fileId, () => { detected = true; });
+			try {
+				const deadline = Date.now() + 5000;
+				let revision = 0;
+				while (!detected && Date.now() < deadline) {
+					await vscode.workspace.fs.writeFile(target, Buffer.from(`{"revision":${++revision}}`));
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				}
+				assert.equal(detected, true, 'Editing the watched diagram should trigger recovery.');
+			} finally {
+				watcher.dispose();
+			}
+		});
+	});
+
 	test('the initialize command creates a complete bundle and opens the webview', async () => {
 		await withWorkspace('command-initialize', async (root) => {
 			await vscode.commands.executeCommand('ledgerBoard.initializeBoard', root);

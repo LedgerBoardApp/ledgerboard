@@ -22,6 +22,7 @@
   const DIRECTORY_DATABASE = "ledgerboard-standalone";
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
+  const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
   let directoryHandle = null;
   let normalizationDirectory = null;
   let importedBundle = null;
@@ -148,11 +149,11 @@
     });
   }
 
-  async function readRememberedDirectory() {
+  async function readRememberedDirectory(key = DIRECTORY_KEY) {
     const database = await openDirectoryDatabase();
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(DIRECTORY_STORE, "readonly");
-      const request = transaction.objectStore(DIRECTORY_STORE).get(DIRECTORY_KEY);
+      const request = transaction.objectStore(DIRECTORY_STORE).get(key);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         database.close();
@@ -161,18 +162,18 @@
     });
   }
 
-  async function rememberDirectory(handle) {
+  async function rememberDirectory(handle, key = DIRECTORY_KEY) {
     const database = await openDirectoryDatabase();
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
       const STORE = transaction.objectStore(DIRECTORY_STORE);
-      STORE.put({ handle }, DIRECTORY_KEY);
+      STORE.put({ handle }, key);
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
       transaction.oncomplete = () => resolve();
     });
     database.close();
-    rememberedHandle = handle;
+    if (key === DIRECTORY_KEY) rememberedHandle = handle;
   }
 
   async function forgetDirectory() {
@@ -825,9 +826,10 @@
     });
   }
 
-  async function writeText(handle, content) {
-    const writable = await handle.createWritable();
+  async function writeText(handle, content, { writableOptions, beforeWrite } = {}) {
+    const writable = await handle.createWritable(writableOptions);
     try {
+      if (beforeWrite) await beforeWrite();
       await writable.write(content);
       await writable.close();
     } catch (error) {
@@ -997,9 +999,9 @@
     await rememberLoadedDirectory();
   }
 
-  // Diagram files are independent of the board folder. Each handle is kept
-  // only in memory, so a reloaded tab asks the user to open the file again.
   const diagramFiles = new Map();
+  const diagramWrites = new Map();
+  let diagramDirectory = null;
   let nextDiagramFile = 0;
   const DIAGRAM_BYTE_LIMIT = 4 * 1024 * 1024;
   const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".json"] } }];
@@ -1030,19 +1032,90 @@
     return fileId;
   }
 
-  async function writeDiagramHandle(handle, source) {
+  async function writeDiagramHandle(handle, source, expectedSource) {
     if (typeof source !== "string" || new TextEncoder().encode(source).length > DIAGRAM_BYTE_LIMIT) {
       throw new DiagramFileError("The diagram is not text or exceeds the 4 MiB limit.", "invalid");
     }
-    await writeText(handle, source);
+    const beforeWrite = typeof expectedSource === "string" ? async () => {
+      if (await readDiagramHandle(handle) !== expectedSource) {
+        throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+      }
+    } : undefined;
+    await writeText(handle, source, { writableOptions: { mode: "exclusive" }, beforeWrite });
     if (await readDiagramHandle(handle) !== source) {
       throw new DiagramFileError(`${handle.name} did not read back as written. Check the file before editing further.`, "error");
     }
     return { fileId: registerDiagramHandle(handle), name: handle.name, source };
   }
 
+  async function saveDiagramHandle(handle, source, expectedSource) {
+    const write = async () => {
+      if (await readDiagramHandle(handle) !== expectedSource) {
+        throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
+      }
+      return writeDiagramHandle(handle, source, expectedSource);
+    };
+    // Separate grants can refer to the same file. A name is a conservative lock key within the tab.
+    const previous = diagramWrites.get(handle.name);
+    const next = previous ? previous.then(write, write) : write();
+    diagramWrites.set(handle.name, next);
+    try {
+      return await next;
+    } finally {
+      if (diagramWrites.get(handle.name) === next) diagramWrites.delete(handle.name);
+    }
+  }
+
+  async function diagramFolder(boardOnly, create = false) {
+    const savedDiagram = !boardOnly && (diagramDirectory
+      ?? (canRememberDirectories() ? (await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY))?.handle : null));
+    const root = boardOnly ? (!providerAdapter && directoryHandle)
+      : savedDiagram || directoryHandle || rememberedHandle
+        || (canRememberDirectories() ? (await readRememberedDirectory())?.handle : null);
+    if (!root || await directoryPermission(root) !== "granted") {
+      throw new DiagramFileError("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+    }
+    try {
+      return await root.getDirectoryHandle("diagrams", { create });
+    } catch (error) {
+      if (!create && error.name === "NotFoundError") return null;
+      throw error;
+    }
+  }
+
+  async function listDiagramFolder(boardOnly) {
+    const folder = await diagramFolder(boardOnly);
+    return folder ? window.LedgerBoardDiagram.collectDiagramEntries(folder.values(), registerDiagramHandle)
+      : { entries: [], truncated: false };
+  }
+
   async function diagramRequest(message) {
     switch (message.type) {
+      case "diagramChooseFolder": {
+        if (!canChooseDirectories()) return { ok: false, message: "This browser cannot browse local folders. Open a diagram file instead." };
+        diagramDirectory = await window.showDirectoryPicker({ id: "ledgerboard-diagrams", mode: "readwrite" });
+        if (canRememberDirectories()) {
+          try {
+            await rememberDirectory(diagramDirectory, DIAGRAM_DIRECTORY_KEY);
+          } catch (error) {
+            return { ok: true, message: `This folder is available for this tab only: ${errorMessage(error)}` };
+          }
+        }
+        return { ok: true };
+      }
+      case "diagramList":
+        return { ok: true, ...await listDiagramFolder(message.boardOnly) };
+      case "diagramRead": {
+        const handle = diagramFiles.get(message.fileId);
+        if (!handle) throw new DiagramFileError("This diagram file was not opened in this tab.", "error");
+        return { ok: true, file: { fileId: message.fileId, name: handle.name, source: await readDiagramHandle(handle) } };
+      }
+      case "diagramCreate": {
+        const folder = await diagramFolder(message.boardOnly, true);
+        const name = `diagram-${window.crypto.randomUUID()}.ledger.json`;
+        const handle = await folder.getFileHandle(name, { create: true });
+        return { ok: true, file: await writeDiagramHandle(handle, message.source, "") };
+      }
       case "diagramOpen": {
         if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
         const [handle] = await window.showOpenFilePicker({ multiple: false, types: DIAGRAM_TYPES });
@@ -1051,15 +1124,16 @@
       case "diagramSave": {
         const handle = diagramFiles.get(message.fileId);
         if (!handle) throw new DiagramFileError("This diagram is no longer linked to a file. Use Save as.", "error");
-        // Re-read immediately before writing: a file changed by anything else is never overwritten.
-        if (await readDiagramHandle(handle) !== message.expectedSource) {
-          throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten. Use Save as, or reopen the file.`, "stale");
-        }
-        return { ok: true, file: await writeDiagramHandle(handle, message.source) };
+        if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
+        return { ok: true, file: await saveDiagramHandle(handle, message.source, message.expectedSource) };
       }
       case "diagramSaveAs": {
         if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
         const handle = await window.showSaveFilePicker({ suggestedName: message.suggestedName, types: DIAGRAM_TYPES });
+        const known = diagramFiles.get(message.fileId);
+        if (known && (known === handle || await handle.isSameEntry?.(known))) {
+          throw new DiagramFileError("Choose a new file to save a copy. To update the open file, use Save.", "stale");
+        }
         return { ok: true, file: await writeDiagramHandle(handle, message.source) };
       }
       default:

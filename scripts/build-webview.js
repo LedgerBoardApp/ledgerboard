@@ -36,6 +36,7 @@ const DIAGRAM_MODULES = [
   'diagram-diff.mjs',
   'diagram-proposal.mjs',
   'diagram-editor-model.mjs',
+  'diagram-gallery-model.mjs',
 ];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;
@@ -87,6 +88,7 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram'), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'))],
+    ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'))],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
   ]);
   let html = readSource('index.html');

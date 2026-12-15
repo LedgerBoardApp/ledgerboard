@@ -67,7 +67,8 @@ async function canvasPoint(page, world) {
     point.x = x;
     point.y = y;
     const screen = point.matrixTransform(canvas.getScreenCTM());
-    return { x: screen.x, y: screen.y };
+    // Send the nearest event pixel so integer-coordinate engines address the same shape.
+    return { x: Math.round(screen.x), y: Math.round(screen.y) };
   }, world);
 }
 
@@ -189,9 +190,100 @@ test.describe('Diagrams view', () => {
     await page.locator('#diagramHeightInput').fill('80');
     await page.locator('#diagramHeightInput').press('Enter');
     await page.locator('#diagramSaveButton').click();
-    await expect(page.locator('#diagramFileState')).toContainText('changed outside LedgerBoard. Nothing was overwritten.');
+    await expect(page.locator('#diagramRecoveryMessage')).toContainText('changed outside LedgerBoard. Nothing was overwritten.');
     expect(await savedDiagram(page, 'checkout.ledger.json')).toBe(external);
     await expect(page.locator('#diagramsView')).toHaveAttribute('data-dirty', 'true');
+  });
+
+  test('finds linked diagrams from a ticket and creates a linked file without editing the board', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate((source) => {
+      window.ledgerboardHarness.addGalleryDiagram('checkout.ledger.json',
+        source.replace('["AO-002"]', '["AO-001", "AO-002", "AO-999"]'));
+      window.ledgerboardHarness.addGalleryDiagram('unrelated.ledger.json',
+        source.replace('["AO-002"]', '[]'));
+    }, CHECKOUT);
+    await page.locator('[data-card-id="AO-001"]').press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Linked diagrams' }).click();
+    await expect(page.locator('#diagramGalleryStatus')).toContainText('1 linked to AO-001');
+    await expect(page.locator('#diagramGalleryList')).not.toContainText('unrelated');
+    await page.getByRole('button', { name: 'Checkout — checkout.ledger.json' }).click();
+    await expect(page.locator('#diagramTicketLinks').getByRole('button')).toHaveCount(2);
+    await expect(page.locator('#diagramTicketLinks')).toContainText('AO-999 (ticket not found on this board)');
+    await page.getByRole('button', { name: 'Back to ticket AO-001' }).click();
+    await expect(page.locator('#cardDialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.locator('[data-card-id="AO-001"]').press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Linked diagrams' }).click();
+    await page.getByRole('button', { name: 'New linked diagram' }).click();
+    await page.locator('#diagramSaveButton').click();
+    await expect.poll(async () => JSON.parse(await savedDiagram(page, 'new-linked.ledger.json'))?.tickets).toEqual(['AO-001']);
+    await expect(page.locator('#unsavedIndicator')).toBeHidden();
+  });
+
+  test('idle autosave serializes edits and advances only the completed generation', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+    await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+    await addShape(page, 'First generation', { connect: false });
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+    await addShape(page, 'Second generation', { connect: false });
+    await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+    await expect.poll(() => savedDiagram(page, 'checkout.ledger.json')).toContain('First generation');
+    await expect.poll(() => savedDiagram(page, 'checkout.ledger.json')).toContain('Second generation');
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+  });
+
+  test('keeps the queued diagram draft when disk changes before the autosave writes', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+    await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+    await addShape(page, 'Keep this draft', { connect: false });
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+    const external = CHECKOUT.replace('"text":"Checkout"', '"text":"Disk edit"');
+    await page.evaluate((source) => {
+      window.ledgerboardHarness.writeDiagramExternally('checkout.ledger.json', source);
+      window.ledgerboardHarness.signalDiagramChange('checkout.ledger.json');
+      window.ledgerboardHarness.releaseDiagramSaves();
+    }, external);
+    await expect(page.locator('#diagramRecoveryMessage')).toContainText('Nothing was overwritten');
+    await expect(outline(page)).toContainText(['Rectangle Keep this draft']);
+    expect(await savedDiagram(page, 'checkout.ledger.json')).toBe(external);
+  });
+
+  test('reloads a clean external edit with selection, but pauses on an external edit during a drag', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+    await outline(page).first().click();
+    const changeExternally = (source) => page.evaluate((text) => {
+      window.ledgerboardHarness.writeDiagramExternally('checkout.ledger.json', text);
+      window.ledgerboardHarness.signalDiagramChange('checkout.ledger.json');
+    }, source);
+    await changeExternally(CHECKOUT.replace('"text":"Checkout"', '"text":"Paid"'));
+    await expect(outline(page).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(outline(page).first()).toContainText('Rectangle Paid');
+
+    const start = await canvasPoint(page, [50, 25]);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 30, start.y);
+    const external = CHECKOUT.replace('"text":"Checkout"', '"text":"Changed on disk"');
+    await changeExternally(external);
+    await expect(page.locator('#diagramRecovery')).toBeVisible();
+    await page.mouse.up();
+    await expect(outline(page).first()).toContainText('Rectangle Paid');
+    await page.getByRole('button', { name: 'Compare with disk' }).click();
+    await expect(page.locator('#diagramComparison')).toContainText('"Paid" → "Changed on disk"');
+    expect(await savedDiagram(page, 'checkout.ledger.json')).toBe(external);
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Reload with discard' }).click();
+    await expect(outline(page).first()).toContainText('Rectangle Changed on disk');
+    await expect(page.locator('#diagramRecovery')).toBeHidden();
   });
 
   test('draws, moves and resizes with the pointer, and one undo reverses one gesture', async ({ page }) => {
@@ -299,7 +391,9 @@ test.describe('Diagrams in the web app', () => {
         return {
           kind: 'file',
           name,
+          isSameEntry: async (other) => other.name === name,
           async getFile() {
+            if (window.__revokeDiagramAccess) throw new window.DOMException('File permission was revoked', 'NotAllowedError');
             return new File([files.get(name) ?? ''], name, { type: 'application/json' });
           },
           async createWritable() {
@@ -317,7 +411,7 @@ test.describe('Diagrams in the web app', () => {
       }
       window.__diagramDisk = files;
       window.showOpenFilePicker = async () => [handle(window.__nextOpen)];
-      window.showSaveFilePicker = async ({ suggestedName }) => handle(suggestedName);
+      window.showSaveFilePicker = async ({ suggestedName }) => handle(window.__nextSave ?? suggestedName);
     });
   }
 
@@ -343,11 +437,32 @@ test.describe('Diagrams in the web app', () => {
     await page.locator('#diagramLabelInput').fill('Pay now');
     await page.locator('#diagramLabelInput').press('Control+Enter');
     await page.locator('#diagramSaveButton').click();
-    await expect(page.locator('#diagramFileState')).toContainText('changed outside LedgerBoard');
+    await expect(page.locator('#diagramRecoveryMessage')).toContainText('changed outside LedgerBoard');
     expect(await page.evaluate(() => window.__diagramDisk.get('checkout.ledger.json'))).toBe('{"changed":true}');
 
-    await page.locator('#diagramSaveAsButton').click();
-    await expect(page.locator('#diagramFileState')).toContainText('checkout.ledger.json · All changes saved');
+    await page.evaluate(() => { window.__nextSave = 'checkout-copy.ledger.json'; });
+    await page.getByRole('button', { name: 'Save a copy' }).click();
+    await expect(page.locator('#diagramFileState')).toContainText('checkout-copy.ledger.json · All changes saved');
+  });
+
+  test('detects revoked access while visible and retains the diagram for download', async ({ page }) => {
+    await installPickers(page);
+    await page.goto('/?standalone');
+    await page.evaluate((text) => {
+      window.__diagramDisk.set('checkout.ledger.json', text);
+      window.__nextOpen = 'checkout.ledger.json';
+    }, CHECKOUT);
+    await openDiagrams(page);
+    await page.locator('#diagramOpenButton').click();
+    await expect(outline(page)).toHaveCount(3);
+    await page.evaluate(() => { window.__revokeDiagramAccess = true; });
+    await expect(page.locator('#diagramRecoveryMessage')).toContainText('File permission was revoked', { timeout: 8000 });
+    await addShape(page, 'Kept despite revoked access', { connect: false });
+    await expect(outline(page)).toContainText(['Rectangle Kept despite revoked access']);
+    const download = page.waitForEvent('download');
+    await page.locator('#diagramDownloadButton').click();
+    expect((await download).suggestedFilename()).toBe('checkout.ledger.json');
+    await expect(page.locator('#diagramDownloadReceipt')).toBeVisible();
   });
 
   test('falls back to a file input and a download when the browser cannot write files', async ({ page }) => {
@@ -368,7 +483,9 @@ test.describe('Diagrams in the web app', () => {
     const download = page.waitForEvent('download');
     await page.locator('#diagramSaveButton').click();
     expect((await download).suggestedFilename()).toBe('checkout.ledger.json');
-    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    await expect(page.locator('#diagramFileState')).toContainText('Unsaved changes');
+    await page.locator('#diagramConfirmDownload').click();
+    await expect(page.locator('#diagramFileState')).toContainText('Copy kept; original not saved');
 
     const svg = page.waitForEvent('download');
     await page.locator('#diagramSvgButton').click();
@@ -411,5 +528,88 @@ test('an installed app update waits until the diagram is saved', async ({ page }
   const download = page.waitForEvent('download');
   await page.locator('#diagramSaveButton').click();
   await download;
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
+  await page.locator('#diagramConfirmDownload').click();
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
+});
+
+test('opens the direct Pages diagram entry in an authorized folder and refreshes it offline', async ({ page, context, browserName }) => {
+  const secondSource = CHECKOUT.replace('"id": "checkout"', '"id": "another"').replace('"title": "Checkout"', '"title": "Another"');
+  const sources = [['different-from-id.ledger.json', CHECKOUT], ['second.ledger.json', secondSource]];
+  if (browserName === 'webkit') {
+    // WebKit can read local files but does not reliably clone a directory handle into IndexedDB.
+    await page.addInitScript((files) => {
+      const handles = files.map(([name, text]) => ({
+        kind: 'file', name, getFile: async () => new File([text], name),
+      }));
+      const handle = {
+        queryPermission: async () => 'granted',
+        getDirectoryHandle: async () => ({ values: () => handles.values() }),
+      };
+      Object.defineProperty(window, 'indexedDB', { value: {
+        open() {
+          const result = {
+            close() {},
+            transaction() {
+              return { objectStore: () => ({
+                get(key) {
+                  const request = { result: key === 'diagram-directory' ? { handle } : undefined };
+                  window.queueMicrotask(() => request.onsuccess());
+                  return request;
+                },
+              }) };
+            },
+          };
+          const request = { result };
+          window.queueMicrotask(() => request.onsuccess());
+          return request;
+        },
+      } });
+    }, sources);
+  } else {
+    await page.addInitScript(() => {
+      window.FileSystemDirectoryHandle.prototype.queryPermission = async () => 'granted';
+    });
+  }
+  await page.goto('/pwa/');
+  if (browserName !== 'webkit') {
+    await page.evaluate(async (files) => {
+      const origin = await navigator.storage.getDirectory();
+      const root = await origin.getDirectoryHandle('workspace', { create: true });
+      const directory = await root.getDirectoryHandle('diagrams', { create: true });
+      for (const [name, source] of files) {
+        const handle = await directory.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(source);
+        await writable.close();
+      }
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open('ledgerboard-standalone', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('directory');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const transaction = request.result.transaction('directory', 'readwrite');
+          transaction.objectStore('directory').put({ handle: root }, 'diagram-directory');
+          transaction.objectStore('directory').put({ handle: root }, 'selected-directory');
+          transaction.oncomplete = () => { request.result.close(); resolve(); };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
+    }, sources);
+  }
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await page.goto('/pwa/diagram/#d=checkout');
+  await expect(page.locator('#diagramFileState')).toContainText('different-from-id.ledger.json');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://ledgerboard.app/diagram/');
+  await context.setOffline(true);
+  await page.reload();
+  await expect(outline(page).first()).toContainText('Rectangle Checkout');
+  await page.getByText('Folder diagram gallery', { exact: true }).click();
+  await page.getByRole('button', { name: 'Another — second.ledger.json' }).click();
+  await expect(page).toHaveURL(/\/diagram\/#d=another$/);
+  await page.locator('#diagramTitleInput').fill('Uncommitted title');
+  await page.goBack();
+  await expect(page.getByText('The open diagram draft was kept.', { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/\/diagram\/#d=another$/);
+  await expect(page.locator('#diagramTitleInput')).toHaveValue('Uncommitted title');
 });
