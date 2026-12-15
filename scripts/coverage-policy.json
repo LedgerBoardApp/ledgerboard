@@ -10,6 +10,7 @@
     "src/webview/google-drive-storage.js",
     "src/webview/onedrive-storage.js",
     "src/webview/context-menu-position.js",
+    "src/webview/diagram-*.mjs",
     "src/webview/draw-note.js",
     "src/webview/draw-comparison.js",
     "src/webview/draw-editor-model.js",
@@ -18,6 +19,7 @@
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
+    "scripts/diagram.js",
     "scripts/pr-batch.js",
     "scripts/privacy-scan.js"
   ],
@@ -28,8 +30,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 98.92,
-    "branches": 96.29,
-    "functions": 99.34
+    "lines": 98.98,
+    "branches": 96.42,
+    "functions": 99.39
   }
 }

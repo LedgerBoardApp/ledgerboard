@@ -1,0 +1,6 @@
+[
+  {"op":"addNode","id":"q","shape":"rect","text":"Queue","between":["a","b"]},
+  {"op":"removeEdge","id":"e"},
+  {"op":"connect","id":"e1","from":["a","east"],"to":"q"},
+  {"op":"connect","id":"e2","from":"q","to":["b","west"]}
+]

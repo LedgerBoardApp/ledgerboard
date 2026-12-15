@@ -294,6 +294,12 @@ There are no external runtime dependencies.
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and
 [SUPPORT.md](SUPPORT.md) before opening a pull request or security report.
 
+## Open diagram files
+
+Validate, compare, and prepare proposals for `.ledger.json` scenes offline with the
+[diagram file format and CLI](docs/diagrams/README.md). Diagram files are independent of the
+Markdown board.
+
 ## Project links
 
 - [Source, releases, and pull requests](https://github.com/LedgerBoardApp/ledgerboard)
