@@ -6,11 +6,13 @@ const modules = Promise.all([
   import('../../src/webview/diagram-editor-model.mjs'),
   import('../../src/webview/diagram-document.mjs'),
   import('../../src/webview/diagram-transaction.mjs'),
+  import('../../src/webview/diagram-layers.mjs'),
+  import('../../src/webview/diagram-catalog.mjs'),
+  import('../../src/webview/diagram-routing.mjs'),
 ]);
 
 async function load() {
-  const [model, documentModule, transaction] = await modules;
-  return { ...model, ...documentModule, ...transaction };
+  return Object.assign({}, ...await modules);
 }
 
 function apply(api, document, edit) {
@@ -27,6 +29,209 @@ function groupedDiagram() {
   page.order.push('k', 'f', 'g', 'h');
   return document;
 }
+
+test('page edits keep stable connections on every page and undo a page removal', async () => {
+  const api = await load();
+  const original = checkoutDiagram();
+  original.pages.p1.description = 'Page information';
+  original.pages.p1.extensions = { 'org.example.notes': ['keep'] };
+  const added = api.addPageEdit(original, 'process');
+  let document = apply(api, original, added);
+  assert.equal(added.pageId, 'p2');
+  const history = api.createHistory();
+  const rename = api.renamePageEdit(document, 'p2', ' Shipping ');
+  assert.deepEqual(rename.operations, [{ op: 'setPageMetadata', id: 'p2', metadata: { name: 'Shipping' } }]);
+  document = apply(api, document, rename);
+  document = apply(api, document, api.reorderPageEdit(document, 'p2', -1));
+  assert.deepEqual(document.pageOrder, ['p2', 'p1']);
+  const reopened = api.readDiagram(api.writeDiagram(document)).document;
+  assert.deepEqual(reopened.pages.p1.objects.e, original.pages.p1.objects.e);
+  assert.deepEqual(reopened.pages.p2.objects.edge2, { kind: 'arrow', from: ['check', 'east'], to: ['done', 'west'], text: 'Yes' });
+  const removal = api.removePageEdit(reopened, 'p2');
+  const removed = api.commitEdit(history, reopened, removal.operations);
+  assert.equal(removal.pageId, 'p1');
+  assert.deepEqual(removed.pageOrder, ['p1']);
+  assert.equal(api.writeDiagram(api.undoEdit(history, removed)), api.writeDiagram(document));
+  assert.equal(api.renamePageEdit(document, 'p1', 'Overview').operations.length, 0);
+  assert.equal(api.reorderPageEdit(document, 'p2', -1).operations.length, 0);
+  assert.equal(api.reorderPageEdit(document, 'p1', 1).operations.length, 0);
+  assert.throws(() => api.renamePageEdit(document, 'p1', ' '), /Enter a page name/);
+  assert.throws(() => api.removePageEdit(original, 'p1'), /Keep at least one/);
+  assert.throws(() => api.applyTransaction(original, [{ op: 'setPageMetadata', id: 'p2', metadata: { name: 'Missing' } }]), /Unknown page/);
+  assert.throws(() => api.applyTransaction(original, [{ op: 'setPageMetadata', id: 'p1', metadata: { name: 'Invalid', objects: {} } }]), /unknown field objects/);
+  const renamed = apply(api, original, api.renamePageEdit(original, 'p1', 'Introduction'));
+  assert.equal(renamed.pages.p1.description, 'Page information');
+  assert.deepEqual(renamed.pages.p1.extensions, original.pages.p1.extensions);
+  let full = original;
+  for (let count = 1; count < api.limits.pages; count++) full = apply(api, full, api.addPageEdit(full));
+  assert.throws(() => api.addPageEdit(full), /at most 16 pages/);
+});
+
+test('layer order and visibility affect presentation without removing connected objects or opaque extensions', async () => {
+  const api = await load();
+  let document = checkoutDiagram();
+  document.pages.p1.extensions = { 'org.example.notes': ['keep'] };
+  document.pages.p1.objects.b.extensions = { 'org.example.notes': 'keep' };
+  const baseBytes = api.writeDiagram(document);
+  const adding = api.layerEdit(document, 'p1', 'add');
+  const id = adding.layerId;
+  document = apply(api, document, adding);
+  document = apply(api, document, api.layerEdit(document, 'p1', 'rename', id, 'Services'));
+  document = apply(api, document, api.assignLayerEdit(document, 'p1', ['b'], id));
+  assert.equal(api.assignLayerEdit(document, 'p1', ['b'], id).operations.length, 0);
+  document = apply(api, document, api.layerEdit(document, 'p1', 'move', id, -1));
+  assert.deepEqual(api.sceneElements(document.pages.p1).map(record => record.attrs['data-object-id']), ['b', 'e', 'a']);
+  assert.deepEqual(document.pages.p1.order, ['e', 'a', 'b']);
+  const hidden = apply(api, document, api.layerEdit(document, 'p1', 'hide', id));
+  const reopened = api.readDiagram(api.writeDiagram(hidden)).document;
+  assert.deepEqual(api.outlineEntries(reopened.pages.p1).map(entry => entry.id), ['a']);
+  assert.doesNotMatch(api.sceneSvg(reopened, 'p1'), /data-object-id="[be]"/);
+  const shown = apply(api, reopened, api.layerEdit(reopened, 'p1', 'hide', id));
+  assert.equal(api.writeDiagram(shown), api.writeDiagram(document));
+  assert.equal(api.writeDiagram(apply(api, document, api.assignLayerEdit(document, 'p1', ['b'], 'base'))).includes('"org.example.notes":"keep"'), true);
+  assert.equal(api.writeDiagram(checkoutDiagram()).includes('"layers"'), false);
+  assert.notEqual(api.writeDiagram(shown), baseBytes);
+  assert.throws(() => api.layerEdit(document, 'p1', 'rename', id, ' '), /Enter a layer name/);
+  assert.throws(() => api.layerEdit(document, 'p1', 'lock', 'missing'), /Unknown layer/);
+  assert.throws(() => api.layerEdit(document, 'missing', 'add'), /Unknown page/);
+  assert.throws(() => api.assignLayerEdit(reopened, 'p1', ['a'], id), /visible, unlocked layer/);
+  assert.throws(() => api.assignLayerEdit(document, 'missing', ['a'], id), /Unknown page/);
+});
+
+test('layer settings handle foreign or incomplete metadata without dropping underlying objects', async () => {
+  const api = await load();
+  const document = checkoutDiagram();
+  const page = document.pages.p1;
+  page.extensions = { 'app.ledgerboard.layers': [null, { id: 'bad id' }, { id: 'noName' },
+    { id: 'oversize', name: 'a'.repeat(api.limits.text + 1) }, { id: 'blank', name: ' ' },
+    { id: 'ok', name: 'Overlay' }, { id: 'ok', name: 'duplicate' }] };
+  page.objects.a = api.withObjectLayer(page.objects.a, 'unknown');
+  page.objects.b = api.withObjectLayer(page.objects.b, 'ok');
+  assert.deepEqual(api.pageLayers(page).map(({ id }) => id), ['ok', 'base']);
+  assert.equal(api.objectLayer(page, page.objects.a).id, 'base');
+  assert.ok(!Object.hasOwn(api.withObjectLayer(page.objects.b, 'base'), 'extensions'));
+  assert.deepEqual(api.sceneElements(page).map(record => record.attrs['data-object-id']), ['b', 'e', 'a']);
+  const full = structuredClone(document);
+  full.pages.p1.extensions['app.ledgerboard.layers'] = Array.from({ length: api.layerLimit }, (_, i) => ({ id: `l${i}`, name: 'Layer' }));
+  assert.throws(() => api.layerEdit(full, 'p1', 'add'), /at most 32 layers/);
+  assert.equal(api.pageLayers(full.pages.p1).at(-1).id, 'base');
+  assert.deepEqual(api.shiftOrder(['base', 'above'], 'missing', 1), ['base', 'above']);
+});
+
+test('layers protect nested selections and connected objects against direct editing', async () => {
+  const api = await load();
+  let document = groupedDiagram();
+  document = apply(api, document, api.layerEdit(document, 'p1', 'add'));
+  document = apply(api, document, api.assignLayerEdit(document, 'p1', ['a', 'e'], 'layer1'));
+  document = apply(api, document, api.layerEdit(document, 'p1', 'lock', 'layer1'));
+  for (const edit of [
+    () => api.moveEdit(document, 'p1', ['h'], 1, 0),
+    () => api.assignLayerEdit(document, 'p1', ['a'], 'base'),
+    () => api.resizeEdit(document, 'p1', 'a', [5, 5, 50, 50]),
+    () => api.setLabelEdit(document, 'p1', 'a', 'Locked'),
+    () => api.reconnectEdit(document, 'p1', 'e', 'from', [1, 2]),
+    () => api.connectorRouteEdit(document, 'p1', 'e', true, []),
+    () => api.removeEdit(document, 'p1', ['b']),
+    () => api.removeEdit(document, 'p1', ['k']),
+  ]) assert.throws(edit, /Unlock/);
+  assert.throws(() => api.assignLayerEdit(document, 'p1', ['b'], 'layer1'), /visible, unlocked layer/);
+  const unlocked = apply(api, document, api.layerEdit(document, 'p1', 'lock', 'layer1'));
+  assert.ok(api.moveEdit(unlocked, 'p1', ['a'], 1, 0).operations.length);
+});
+
+test('routing detours around locked geometry, follows authored pins, and never saves the computed path', async () => {
+  const api = await load();
+  let document = checkoutDiagram();
+  document = apply(api, document, api.addNodeEdit(document, 'p1', { box: [180, 0, 40, 60], text: 'Obstacle' }));
+  document = apply(api, document, api.layerEdit(document, 'p1', 'add'));
+  document = apply(api, document, api.assignLayerEdit(document, 'p1', ['n1'], 'layer1'));
+  document = apply(api, document, api.layerEdit(document, 'p1', 'lock', 'layer1'));
+  const authored = [[160.25, 30], [240, 30]];
+  document = apply(api, document, api.connectorRouteEdit(document, 'p1', 'e', true, authored));
+  const source = api.writeDiagram(document);
+  const { points, fallback } = api.connectorRoutes(document.pages.p1).get('e');
+  assert.equal(fallback, false);
+  assert.deepEqual(points[0], [140, 30]);
+  assert.deepEqual(points.at(-1), [260, 30]);
+  assert.ok(points.findIndex(([x]) => x === 160.25) < points.findIndex(([x]) => x === 240));
+  assert.ok(points.some(([, y]) => y <= -8 || y >= 68), 'A path must clear the obstacle');
+  for (const [[x, y], [nx, ny]] of points.slice(1).map((next, index) => [points[index], next])) {
+    assert.ok(x === nx || y === ny, 'The path must be orthogonal');
+    assert.ok(Math.max(x, nx) <= 180 || Math.min(x, nx) >= 220 || Math.max(y, ny) <= 0 || Math.min(y, ny) >= 60,
+      'No segment may cut through the obstacle');
+  }
+  assert.deepEqual(document.pages.p1.objects.n1.box, [180, 0, 40, 60]);
+  const reopened = api.readDiagram(source).document;
+  assert.deepEqual(reopened.pages.p1.objects.e.bends, authored);
+  assert.deepEqual(api.connectorRoutes(reopened.pages.p1).get('e').points, points);
+  assert.equal(api.writeDiagram(reopened), source);
+  assert.equal(api.connectorRouteEdit(reopened, 'p1', 'e', true, authored).operations.length, 0);
+  assert.throws(() => api.connectorRouteEdit(reopened, 'p1', 'a', true, authored), /not a connector/);
+  for (const bad of [[[NaN, 0]], [[0, 0, 1]], [[0.001, 0]], [[100001, 0]], Array(257).fill([0, 0])]) {
+    assert.throws(() => api.connectorRouteEdit(reopened, 'p1', 'e', true, bad), /Waypoints/);
+  }
+  const fallbackDoc = apply(api, document, api.connectorRouteEdit(document, 'p1', 'e', true, [[200, 30]]));
+  assert.deepEqual(api.connectorRoutes(fallbackDoc.pages.p1).get('e'), {
+    fallback: true, points: [[140, 30], [200, 30], [260, 30]],
+  });
+  assert.match(api.sceneSvg(fallbackDoc, 'p1'), /data-route-fallback="true"[^]*stroke-dasharray="3 6"/);
+  assert.match(api.describeEntry(api.outlineEntries(fallbackDoc.pages.p1).at(-1)), /obstacle route unavailable/);
+  const straight = apply(api, fallbackDoc, api.connectorRouteEdit(fallbackDoc, 'p1', 'e', false, []));
+  assert.deepEqual(straight.pages.p1.objects.e, checkoutDiagram().pages.p1.objects.e);
+});
+
+test('routing uses connector ports, free ends and authored order even when a lead is blocked', async () => {
+  const api = await load();
+  const page = checkoutDiagram().pages.p1;
+  const route = api.createObstacleRouter(page);
+  assert.deepEqual(route({ from: ['a', 'center'], to: [200, -40] }, [[70, 30], [200, -40]]).at(-1), [200, -40]);
+  assert.ok(route({ from: ['a', 'north'], to: ['b', 'south'] }, [[70, 0], [330, 60]]));
+  assert.ok(route({ from: ['a', 'center'], to: [70, 140] }, [[70, 30], [70, 140]]));
+  assert.ok(route({ from: ['a', 'center'], to: [70, -120] }, [[70, 30], [70, -120]]));
+  assert.ok(route({ from: ['b', 'center'], to: [220, 30] }, [[330, 30], [220, 30]]));
+  assert.equal(route({ from: [50, 30], to: [50, 30] }, [[50, 30], [50, 30]]), null);
+  page.objects.blocker = { kind: 'rect', box: [143, 15, 40, 30] };
+  assert.equal(api.createObstacleRouter(page)(page.objects.e, [[140, 30], [260, 30]]), null);
+});
+
+test('routing considers large obstacles even when they span more than one local search region', async () => {
+  const api = await load();
+  const page = { objects: { wide: { kind: 'rect', box: [-30000, 25, 60000, 30] } } };
+  const route = api.createObstacleRouter(page);
+  const edge = { from: [1000, 0], to: [1800, 40] };
+  assert.equal(route(edge, [edge.from, edge.to]), null, 'A free end inside a wide obstacle is still blocked');
+  const from = [-31000, 0];
+  const to = [31000, 0];
+  assert.deepEqual(route({ from, to }, [from, to]), [from, to], 'A long connector with a clear path still renders');
+});
+
+test('templates remain editable, and multi-page SVG contains escaped page names in page order', async () => {
+  const api = await load();
+  let document = checkoutDiagram();
+  for (const [id, name] of Object.entries(api.diagramTemplates)) {
+    const edit = api.addPageEdit(document, id);
+    document = apply(api, document, edit);
+    const page = document.pages[edit.pageId];
+    assert.equal(page.name, name);
+    assert.ok(page.order.length >= 5);
+  }
+  document = apply(api, document, api.renamePageEdit(document, 'p2', 'Decision <A>'));
+  const all = api.allPagesSvg(document);
+  assert.equal((all.match(/<svg xmlns=/g) ?? []).length, 7);
+  for (const name of ['Overview', 'Decision &lt;A&gt;', 'Service map', 'Network sketch', 'Simple sequence', 'Low-fidelity wireframe']) {
+    assert.ok(all.includes(name), `SVG includes ${name}`);
+  }
+  assert.ok(all.indexOf('Overview') < all.indexOf('Decision &lt;A&gt;'));
+  assert.match(all, /<path d="M3 4h14v12H3z/);
+  assert.doesNotMatch(api.sceneSvg(document, 'p1'), /Decision|<path/);
+  assert.doesNotMatch(all, /<script|href=|<foreignObject|<A>/i);
+  assert.throws(() => api.diagramTemplatePage('toString'), /Unknown diagram template/);
+  const symbol = api.symbolOptions('router');
+  const added = apply(api, document, api.addNodeEdit(document, 'p1', symbol));
+  assert.match(api.sceneSvg(added, 'p1'), /<path d="M2 10h16/);
+  assert.equal(api.symbolOf({ ...symbol, kind: 'ellipse' }), undefined);
+  assert.equal(api.diagramSymbol('toString'), undefined);
+});
 
 test('rounds units into the coordinate range and identifies object kinds', async () => {
   const api = await load();

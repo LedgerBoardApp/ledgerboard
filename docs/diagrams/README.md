@@ -63,6 +63,23 @@ spelled differently with escapes. `extensions` preserves opaque JSON data under 
 namespace names such as `org.example`; consumers must not execute it or fetch anything from it.
 Extension numbers use finite JSON numbers as represented by JavaScript.
 
+### Optional editor extensions
+
+These settings are additive v1 data. Readers that do not recognize them can still render the
+basic shapes, connectors and authored waypoints and must preserve the extensions when writing.
+
+| Where | Namespace | Value |
+|---|---|---|
+| Page | `app.ledgerboard.layers` | Up to 32 `{id,name,hidden,locked}` records, back to front. Layer IDs are page-local. |
+| Object | `app.ledgerboard.layers` | The ID of its layer. Missing or unknown membership uses `base`. |
+| Connector | `app.ledgerboard.routing` | `true` enables derived obstacle routing. `bends` still holds the authored pins only. |
+| Shape | `app.ledgerboard.symbol` | A built-in symbol ID. The ordinary shape is the fallback when the ID is unknown. |
+
+Pages without layer metadata have one visible, unlocked `base` layer, named Base. Layers change
+display order while preserving object order within each layer. A connector is visible only if
+its own layer and the layers of any bound ends are visible. Hiding or reordering never removes
+objects or changes binding data.
+
 ## Canonical bytes and compatibility
 
 Read UTF-8 without a BOM. Write LF, a final newline, fixed document and page field order, sorted
@@ -85,7 +102,8 @@ The dependency-free ES modules in `src/webview/` run in Node and in browser modu
 - `diagram-transaction.mjs`: `applyTransaction(document, operations)` returns
   `{document,inverse}` without changing the input. Operations are `putPage` (`id,page`),
   `removePage` (`id`), `putObject` (`page,id,object`), `removeObject` (`page,id`),
-  `setOrder` (`page,order`), `setPageOrder` (`order`), and `setMetadata` (`metadata` containing
+  `setOrder` (`page,order`), `setPageOrder` (`order`), `setPageMetadata` (`id,metadata` containing
+  `name` and optionally `description,extensions`), and `setMetadata` (`metadata` containing
   `title,tickets` and optional `description,extensions`). `put` replaces or creates one record;
   include order changes when adding/removing IDs. Use one transaction per committed edit. Up to
   500 operations are staged in order, and the final scene is validated as a unit. Apply `inverse`
@@ -109,10 +127,23 @@ Explorer opens that file directly.
 - Draw rectangles, rounded rectangles, ellipses, diamonds and text, connect shapes with lines and
   arrows whose ends stay bound to the shapes, and sketch with the pen. Select, move, resize,
   delete, pan, zoom and fit the page.
+- Use **Current page** to switch, rename, reorder, or remove pages. Add a blank page or start
+  with a **Process flow**, **Service map**, **Network sketch**, **Simple sequence**, or
+  **Low-fidelity wireframe**. Templates add an editable page without replacing an existing one.
+- **Layers** controls paint order, visibility, and locking. New objects go to the active layer
+  when it is visible and unlocked. Select objects, choose the destination layer, and choose
+  **Move selection to layer** to organize existing work. Locking protects objects against editor
+  moves, resizes and edits; a connector's bound ends still follow their shapes.
+- Select a connector to edit **Pinned waypoints** (one `x, y` pair per line), optionally enable
+  **Avoid obstacles**, and apply the changes. Routing searches a bounded area around each leg and
+  never moves a shape or a pin. If a route cannot be found, including when a pin is blocked or the
+  search limit is reached, a dotted path marked `!` shows the authored connection instead.
 - **Undo** and **Redo** reverse one complete gesture or command at a time.
 - **Save** writes back to the file that was opened. It reads the file again first and refuses to
   write if anything else changed it, so use **Save as…** or reopen the file instead. **Download**
-  saves a copy of the canonical file, and **Export SVG** saves a standalone picture of the page.
+  copies the entire editable diagram, including hidden layers. **Export SVG** uses the visible
+  layers; choose **Current page** or **All pages in one SVG**. The all-pages picture stacks named
+  pages in their current order.
   When a browser cannot write files, Open falls back to a file chooser and Save to a download.
 - While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
   and an installed update waits until the diagram is saved.
@@ -126,6 +157,8 @@ selection panel. Every pointer action has a keyboard or form equivalent.
 
 | Where | Keys and controls |
 |---|---|
+| Pages | Choose a page with the native selector; Tab to rename, reorder, remove, or add a blank or template page |
+| Layers | Choose a layer with the native selector; Tab to reorder, hide, lock, or move the selection into it |
 | Toolbar | <kbd>←</kbd> <kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between tools |
 | Canvas | <kbd>V</kbd> select, <kbd>R</kbd> rectangle, <kbd>U</kbd> rounded rectangle, <kbd>O</kbd> ellipse, <kbd>D</kbd> diamond, <kbd>T</kbd> text, <kbd>L</kbd> line, <kbd>A</kbd> arrow, <kbd>P</kbd> pen |
 | Canvas | Arrow keys nudge the selection by 1 (<kbd>Shift</kbd> for 10) or pan when nothing is selected |
@@ -133,8 +166,23 @@ selection panel. Every pointer action has a keyboard or form equivalent.
 | Canvas | <kbd>+</kbd> and <kbd>-</kbd> zoom; <kbd>0</kbd> fits the page |
 | Anywhere in the view | <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo; <kbd>Ctrl</kbd>+<kbd>S</kbd> save |
 | Outline | Lists shapes in reading order with their connections, then connectors and strokes; <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> selects, <kbd>Delete</kbd> removes |
-| Selection | Edit the label, position and size, connect the selected shape to another, and choose each connector end's shape or a free point |
-| Add a shape | Adds a labelled shape; with a shape selected, places it alongside and connects the two |
+| Selection | Edit the label, position and size, choose the connector ends, or apply routing and pinned waypoints |
+| Add a shape | Adds a basic shape or an original symbol; with a shape selected, can place it alongside and connect the two |
+
+### Built-in symbol provenance
+
+Every glyph below uses original geometry stored in `src/webview/diagram-catalog.mjs`. The symbol
+packs use no external assets, logos or fonts and ship under the repository's MIT license.
+
+| Symbol ID | Pack | Source | License |
+|---|---|---|---|
+| `handoff` | Process | Original LedgerBoard geometry | MIT |
+| `check` | Process | Original LedgerBoard geometry | MIT |
+| `service` | Systems | Original LedgerBoard geometry | MIT |
+| `store` | Systems | Original LedgerBoard geometry | MIT |
+| `router` | Systems | Original LedgerBoard geometry | MIT |
+| `button` | Wireframe | Original LedgerBoard geometry | MIT |
+| `input` | Wireframe | Original LedgerBoard geometry | MIT |
 
 ## Editor and host API
 
