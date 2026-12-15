@@ -4453,6 +4453,7 @@
             <button class="secondary-button" id="diagramBackToTicket" type="button" hidden>Back to ticket</button>
             <ul id="diagramTicketLinks" aria-label="Diagram ticket backlinks"></ul>
           </section>
+
           <details class="diagram-panel" id="diagramGallery">
             <summary>Folder diagram gallery</summary>
             <p id="diagramGalleryStatus" role="status"></p>
@@ -12034,6 +12035,15 @@
         }
 
         async function handleMessage(message) {
+          if (typeof message.type === "string" && message.type.startsWith("diagramDrive")) {
+            const { type, requestId, source, id, otherId } = message;
+            const host = window.LedgerBoardDiagramDriveHost;
+            const result = host
+              ? await host.handle({ type, source, id, otherId })
+              : { ok: false, available: false, code: "unavailable", message: "Google Drive diagram versions are unavailable in this build." };
+            dispatch({ ...result, type: "diagramResult", requestId });
+            return;
+          }
           if (typeof message.type === "string" && message.type.startsWith("diagram")) {
             await handleDiagramMessage(message);
             return;
@@ -15250,7 +15260,7 @@
           function request(type, payload = {}) {
             const requestId = `diagram-${++requestSequence}`;
             return new Promise((resolve) => {
-              const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder"].includes(type);
+              const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"].includes(type);
               const timeout = interactive ? null : root.setTimeout(() => {
                 pending.delete(requestId);
                 resolve({ ok: false, code: "error", message: "The diagram file operation did not respond." });
@@ -17112,6 +17122,7 @@
         root.LedgerBoardDiagramGallery = Object.freeze({ create });
       })(window);
     </script>
+
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-versions">
       (function defineOneDriveDiagramVersions(root, factory) {
         "use strict";
@@ -17571,6 +17582,7 @@
         diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor);
 
         initialize();
+        window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
 
         function collectElements() {
           const ids = [

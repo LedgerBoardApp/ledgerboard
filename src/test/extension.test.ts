@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
+import { diagramDriveReply } from '../diagramDriveBridge';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
@@ -745,6 +746,24 @@ suite('Extension Test Suite', function () {
 		const oversized = await requests.propose('diagram-4', 'New approval');
 		assert.ok(oversized && !oversized.ok);
 		assert.equal(oversized.code, 'invalid');
+	});
+
+	test('diagram Drive requests are disabled unless an independent host is explicitly injected', async () => {
+		const request = { type: 'diagramDriveOpen', requestId: 'diagram-1', id: 'version-1', boardSource: '# Board' };
+		const disabled = await diagramDriveReply(request);
+		assert.equal(disabled.ok, false);
+		assert.equal(disabled.available, false);
+		assert.equal(disabled.requestId, request.requestId);
+		const reply = await diagramDriveReply(request, {
+			async handle(message) {
+				assert.deepEqual(message, { type: 'diagramDriveOpen', source: undefined, id: 'version-1', otherId: undefined });
+				return { ok: true, requestId: 'should-not-be-forwarded', file: { name: 'version.ledger.json', source: '{}' } };
+			},
+			async dispose() { return { ok: true }; },
+		});
+		assert.deepEqual(reply, {
+			type: 'diagramResult', requestId: request.requestId, ok: true, file: { name: 'version.ledger.json', source: '{}' },
+		});
 	});
 
 	test('diagram saves re-read the file and refuse to overwrite a changed or missing file', async () => {
