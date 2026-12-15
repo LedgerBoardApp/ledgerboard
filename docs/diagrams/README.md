@@ -194,10 +194,11 @@ current host's memory and requires the original account. After closing the host,
 refresh the list before trying another create. Disconnect clears local access and tries to revoke
 the broker grant without deleting files. If offline, retry broker revocation before reconnecting.
 
-A controlled smoke test remains a release gate. In each host, use a test account and synthetic
-diagram to prove per-file consent and denial, visibility in My Drive, digest-verified reopening and
-sibling comparison, same-ID reconciliation after a lost response, local editing while offline,
-and broker revocation. Verify separately that the public Pages and VSIX builds remain local-only.
+Before enabling the connector in production, run a controlled smoke test in each host with a test
+account and synthetic diagram. Verify per-file consent and denial, visibility in My Drive,
+digest-verified reopening and sibling comparison, same-ID reconciliation after a lost response,
+local editing while offline, and broker revocation. This does not block shipping local-only Pages
+or VSIX artifacts that exclude the connector; verify that exclusion separately.
 
 ### Keyboard and non-pointer use
 
