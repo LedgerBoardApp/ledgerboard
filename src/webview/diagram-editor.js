@@ -545,7 +545,7 @@
     function request(type, payload = {}) {
       const requestId = `diagram-${++requestSequence}`;
       return new Promise((resolve) => {
-        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder"].includes(type);
+        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"].includes(type);
         const timeout = interactive ? null : root.setTimeout(() => {
           pending.delete(requestId);
           resolve({ ok: false, code: "error", message: "The diagram file operation did not respond." });

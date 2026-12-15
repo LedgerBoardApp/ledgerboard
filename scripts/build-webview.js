@@ -80,7 +80,8 @@ function bundleModules(fileNames, globalName) {
   ].join('\n');
 }
 
-function buildWebviewHtml() {
+function buildWebviewHtml({ mockDiagramDrive = false } = {}) {
+  const diagramModules = mockDiagramDrive ? [...DIAGRAM_MODULES, 'diagram-drive-versions.mjs'] : DIAGRAM_MODULES;
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
@@ -90,9 +91,11 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
-    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram'), 'diagram-modules')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram'), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'))],
+    ['          <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->', mockDiagramDrive ? readSource('diagram-drive-panel.html').trimEnd() : ''],
+    ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->', mockDiagramDrive ? inlineScript(readSource('diagram-drive-panel.js'), 'diagram-drive-panel') : ''],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],

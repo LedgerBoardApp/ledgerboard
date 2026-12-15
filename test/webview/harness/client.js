@@ -241,6 +241,12 @@
     setState: () => undefined,
     postMessage: (message) => {
       posted.push(message);
+      if (message.type.startsWith("diagramDrive") && window.LedgerBoardDiagramDriveHost) {
+        const { type, source, id, otherId, requestId } = message;
+        void window.LedgerBoardDiagramDriveHost.handle({ type, source, id, otherId })
+          .then((result) => dispatch({ ...result, type: "diagramResult", requestId }));
+        return;
+      }
       if (message.type.startsWith("diagram")) {
         handleDiagramMessage(message);
         return;
