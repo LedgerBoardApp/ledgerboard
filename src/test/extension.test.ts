@@ -6,6 +6,7 @@ import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
+import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
@@ -67,6 +68,56 @@ suite('Extension Test Suite', function () {
 		assert.ok(commands.includes('ledgerBoard.restoreRepairBackup'));
 		assert.ok(commands.includes('ledgerBoard.openStandard'));
 		assert.ok(commands.includes('ledgerBoard.openDiagrams'));
+	});
+
+	test('diagram OneDrive requests have a separate, disposable host connection and never receive board sources', async () => {
+		const { createOneDriveDiagramSession } = require('../../src/webview/diagram-onedrive-versions.js') as {
+			createOneDriveDiagramSession(options: { readDiagram(source: string): unknown; connect: ConnectDiagramOneDrive }): DiagramOneDriveSession;
+		};
+		const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-document.mjs' as string);
+		const { checkoutDiagram } = require('../../test/fixtures/diagram-fixtures.js');
+		const files = new Map<string, DiagramOneDriveItem & { bytes: Uint8Array }>();
+		const session = createOneDriveDiagramSession({
+			readDiagram,
+			connect: async ({ signal }) => ({
+				find: async (name) => files.get(name) ?? null,
+				list: async () => [...files.values()],
+				read: async (item) => {
+					const file = files.get(item.name);
+					assert.ok(file, 'Expected a written version to verify');
+					return file.bytes;
+				},
+				upload: async (name, bytes) => {
+					signal.throwIfAborted();
+					assert.ok(!files.has(name), 'Versions must not be overwritten');
+					files.set(name, { id: 'app-item', name, eTag: '"1"', bytes });
+				},
+				disconnect: async () => {assert.equal(signal.aborted, true);},
+			}),
+		});
+		const replies: Record<string, unknown>[] = [];
+		const post = async (reply: Record<string, unknown>) => {
+			replies.push(reply);
+			return true;
+		};
+		const source: string = writeDiagram(checkoutDiagram());
+		const payload = { source, requestId: 'diagram-1', boardSource: '# Board must stay local' };
+		const disabled = new DiagramOneDriveHost();
+		await disabled.handle({ ...payload, type: 'diagramOneDriveStatus' }, post);
+		assert.equal(replies.at(-1)?.available, false);
+		const host = new DiagramOneDriveHost(session);
+		assert.equal(await host.handle({ ...payload, type: 'diagramSave' }, post), false);
+		await host.handle({ ...payload, type: 'diagramOneDriveConnect' }, post);
+		await host.handle({ ...payload, type: 'diagramOneDriveSave' }, post);
+		assert.equal(replies.at(-1)?.ok, true, String(replies.at(-1)?.message));
+		assert.equal(replies.at(-1)?.type, 'diagramResult');
+		assert.equal(replies.at(-1)?.requestId, payload.requestId);
+		assert.deepEqual([...files.values()].map(({ bytes }) => new TextDecoder().decode(bytes)), [source]);
+		await host.dispose();
+		const count = replies.length;
+		await host.handle({ ...payload, type: 'diagramOneDriveSave' }, post);
+		assert.equal(replies.length, count);
+		assert.equal(files.size, 1);
 	});
 
 	test('repository diagnostics and normalization preserve history', async () => {

@@ -51,6 +51,9 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   if (/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/.test(html)) {
     findings.push('Pages artifact contains an application network client.');
   }
+  if (/data-ledgerboard-module=["']diagram-onedrive-(?:versions|panel)["']|id="diagramOneDriveVersions"/.test(html)) {
+    findings.push('Pages artifact contains the OneDrive diagram version feature.');
+  }
   if (/data-ledgerboard-module=["']onedrive-storage["']/.test(html)
       || /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/.test(html)) {
     findings.push('Pages artifact contains the opt-in OneDrive connector.');
@@ -181,6 +184,8 @@ function buildPagesHtml(sourceRef, buildInfo) {
       /\s*<script nonce="[^"]+" data-ledgerboard-module="google-drive-storage">[\s\S]*?<\/script>/,
       '',
     )
+    .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-(?:versions|panel)">[\s\S]*?<\/script>/g, '')
+    .replace(/\s*<details class="diagram-panel" id="diagramOneDriveVersions" hidden>[\s\S]*?<\/details>/, '')
     .replace(
       /value="https:\/\/api\.ledgerboard\.app\/google-drive"/,
       'value=""',

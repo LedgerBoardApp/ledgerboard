@@ -691,6 +691,19 @@
             <ul class="diagram-outline" id="diagramGalleryList" aria-label="Diagrams in the selected folder"></ul>
             <button class="secondary-button" id="diagramMoreFiles" type="button" hidden>Inspect more diagrams</button>
           </details>
+          <details class="diagram-panel" id="diagramOneDriveVersions" hidden>
+            <summary>OneDrive diagram versions</summary>
+            <p>Save only the open diagram to the OneDrive app folder. This is separate from board storage and never replaces an existing version.</p>
+            <p id="diagramOneDriveStatus" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramOneDriveConnect" type="button">Connect for diagram versions</button>
+              <button class="secondary-button" id="diagramOneDriveSave" type="button" hidden>Save OneDrive version…</button>
+              <button class="secondary-button" id="diagramOneDriveList" type="button" hidden>Refresh versions</button>
+              <button class="secondary-button" id="diagramOneDriveReconcile" type="button" hidden>Check interrupted save</button>
+              <button class="secondary-button" id="diagramOneDriveDisconnect" type="button" hidden>Disconnect diagram versions</button>
+            </div>
+            <ul class="diagram-outline" id="diagramOneDriveListItems" aria-label="OneDrive diagram versions"></ul>
+          </details>
           <input id="diagramOpenInput" type="file" accept=".json,application/json" hidden>
           <div class="diagram-empty" id="diagramEmpty">
             <h3>Sketch a diagram without a board</h3>
@@ -1167,6 +1180,8 @@
     <!-- LEDGERBOARD_DIAGRAM_MODULES -->
     <!-- LEDGERBOARD_DIAGRAM_EDITOR -->
     <!-- LEDGERBOARD_DIAGRAM_GALLERY -->
+    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->
+    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->
     <!-- LEDGERBOARD_APP -->
   </body>
 </html>

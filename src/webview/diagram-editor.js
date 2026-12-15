@@ -286,7 +286,7 @@
 
     function isDirty() {
       if (!state.document) return false;
-      if (state.savedSource === null) return state.newInGallery || state.history.undo.length > 0;
+      if (state.savedSource === null) return state.newInGallery || state.file?.versionCopy === true || state.history.undo.length > 0;
       return canonical(state.document) !== state.savedSource;
     }
 
@@ -519,6 +519,24 @@
       }
       loadDocument(result, file, canonical(result), { keepSelection });
       announce(`Opened ${file.name}.`);
+      return true;
+    }
+
+    function versionSnapshot() {
+      if (!state.document || state.busy || state.gesture || hasPendingInput()) return null;
+      return canonical(state.document);
+    }
+
+    function openVersion(file, sequence) {
+      if (sequence !== changeSequence || !confirmDiscard()) return false;
+      try {
+        loadDocument(readEditable(file), { fileId: null, name: file.name, versionCopy: true }, null);
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+      announce(`Opened ${file.name} as a local copy.`);
+      elements.diagramCanvas.focus();
       return true;
     }
 
@@ -1918,6 +1936,8 @@
       show,
       save,
       openFile,
+      versionSnapshot,
+      openVersion,
       openProposalReview,
       request,
       confirmDiscard,
