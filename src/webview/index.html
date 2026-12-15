@@ -659,6 +659,7 @@
           <div class="diagram-file-actions" role="group" aria-label="Diagram interchange">
             <button class="secondary-button" id="diagramPasteMermaid" type="button">Paste Mermaid</button>
             <button class="secondary-button" id="diagramPasteProposal" type="button" disabled>Paste proposal</button>
+            <button class="secondary-button" id="diagramModelProposal" type="button" hidden disabled>Propose with VS Code</button>
             <button class="secondary-button" id="diagramExportMermaid" type="button" disabled>Export Mermaid</button>
             <button class="secondary-button" id="diagramExportPng" type="button" disabled>Export PNG</button>
           </div>
@@ -865,7 +866,7 @@
       <div class="diagram-transfer-body">
         <div id="diagramTransferInput" hidden>
           <label class="field"><span id="diagramTransferLabel">Source</span>
-            <textarea id="diagramTransferSource" rows="6" spellcheck="false"></textarea>
+            <textarea id="diagramTransferSource" rows="6" spellcheck="false" autocomplete="off"></textarea>
           </label>
           <details id="diagramTransferMapping" hidden>
             <summary>Map source IDs to existing nodes</summary>
@@ -885,8 +886,14 @@
             <select id="diagramPngScale"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option></select>
           </label>
         </div>
+        <div id="diagramModelDisclosure" hidden>
+          <label class="field">Exact payload to send
+            <textarea id="diagramModelPayload" rows="8" readonly spellcheck="false" aria-describedby="diagramModelRecipient"></textarea>
+          </label>
+          <p id="diagramModelRecipient">VS Code sends this text to its Copilot model. It may be processed by the provider. No diagram changes are applied by sending.</p>
+        </div>
         <p id="diagramTransferStatus" role="status"></p>
-        <section id="diagramTransferPreview" aria-label="Review" hidden>
+        <section id="diagramTransferPreview" aria-label="Review" tabindex="-1" hidden>
           <img id="diagramTransferImage" alt="Proposed diagram" hidden>
           <ol id="diagramTransferChanges" aria-label="Changes or export losses"></ol>
         </section>
@@ -894,6 +901,7 @@
       <div class="dialog-footer">
         <button class="secondary-button" id="diagramTransferCancel" type="button">Cancel</button>
         <button class="secondary-button" id="diagramTransferCheck" type="button">Preview</button>
+        <button class="primary-button" id="diagramModelSend" type="button" hidden disabled>Approve and send</button>
         <button class="primary-button" id="diagramTransferApply" type="button" disabled>Apply</button>
       </div>
     </dialog>

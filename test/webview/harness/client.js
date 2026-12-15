@@ -389,6 +389,7 @@
       for (const message of heldDiagramSaves.splice(0)) handleDiagramMessage(message);
     },
     diagramExports,
+    replyToDiagramModel: (requestId, result) => dispatch({ type: "diagramResult", requestId, ...result }),
     showDiagrams: (file) => dispatch({ type: "showDiagrams", ...(file ? { file } : {}) }),
   };
 })();

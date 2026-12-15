@@ -36,6 +36,7 @@ const DIAGRAM_MODULES = [
   'diagram-diff.mjs',
   'diagram-proposal.mjs',
   'diagram-layers.mjs',
+  'diagram-model-proposal.mjs',
   'diagram-catalog.mjs',
   'diagram-routing.mjs',
   'diagram-editor-model.mjs',

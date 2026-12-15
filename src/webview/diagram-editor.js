@@ -66,7 +66,7 @@
         "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
         "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
         "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
-        "diagramPasteMermaid", "diagramPasteProposal", "diagramExportMermaid", "diagramExportPng",
+        "diagramPasteMermaid", "diagramPasteProposal", "diagramModelProposal", "diagramExportMermaid", "diagramExportPng",
         "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
         "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
         "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges",
@@ -74,6 +74,7 @@
         "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
         "diagramRecovery", "diagramRecoveryMessage", "diagramCompareButton", "diagramReloadButton",
         "diagramCopyButton", "diagramComparison", "diagramDownloadReceipt", "diagramConfirmDownload",
+        "diagramModelDisclosure", "diagramModelPayload", "diagramModelSend",
         "diagramPageForm", "diagramPageSelect", "diagramPageName", "diagramPageBack", "diagramPageForward",
         "diagramAddPage", "diagramRemovePage", "diagramTemplateSelect", "diagramAddTemplate",
         "diagramLayerForm", "diagramLayerSelect", "diagramLayerName", "diagramAddLayer", "diagramLayerBack",
@@ -101,9 +102,14 @@
       bindPageControls();
       elements.diagramPasteMermaid.addEventListener("click", () => openTransfer("import"));
       elements.diagramPasteProposal.addEventListener("click", () => openTransfer("proposal"));
+      elements.diagramModelProposal.addEventListener("click", () => openTransfer("model"));
       elements.diagramExportMermaid.addEventListener("click", () => openTransfer("mermaid"));
       elements.diagramExportPng.addEventListener("click", () => openTransfer("png"));
-      elements.diagramTransferCheck.addEventListener("click", () => void previewTransfer());
+      elements.diagramTransferCheck.addEventListener("click", () => {
+        if (transfer.mode === "model") prepareModelPayload();
+        else void previewTransfer();
+      });
+      elements.diagramModelSend.addEventListener("click", sendModelPayload);
       elements.diagramTransferApply.addEventListener("click", () => void applyTransfer());
       elements.diagramTransferCancel.addEventListener("click", () => elements.diagramTransfer.close());
       elements.diagramTransfer.addEventListener("close", closeTransfer);
@@ -296,7 +302,7 @@
     }
 
     function hasPendingInput() {
-      return (elements.diagramTransfer.open && (transfer?.mode === "import" || transfer?.mode === "proposal"))
+      return (elements.diagramTransfer.open && ["import", "proposal", "model"].includes(transfer?.mode))
         || Boolean(state.pendingInput) || [...formFields].some(([input, field]) => input[field.property] !== field.value);
     }
 
@@ -456,6 +462,7 @@
     function loadDocument(documentValue, file, savedSource, { keepSelection = false, newInGallery = false } = {}) {
       changeSequence += 1;
       root.clearTimeout(autosaveTimer);
+      discardStaleModelReview();
       state.document = documentValue;
       const samePage = keepSelection && Object.hasOwn(documentValue.pages, state.pageId);
       if (samePage) {
@@ -563,7 +570,12 @@
         if (message.fileId === state.file?.fileId) void checkExternal();
         return true;
       }
-      if (message?.type !== "diagramResult" || !pending.has(message.requestId)) return false;
+      if (message?.type !== "diagramResult") return false;
+      if (transfer?.modelRequestId && transfer.modelRequestId === message.requestId && elements.diagramTransfer.open) {
+        void receiveModelProposal(transfer, message);
+        return true;
+      }
+      if (!pending.has(message.requestId)) return false;
       const resolve = pending.get(message.requestId);
       pending.delete(message.requestId);
       resolve(message);
@@ -742,6 +754,7 @@
 
     function pauseForChange(message) {
       state.external = message;
+      discardStaleModelReview();
       root.clearTimeout(autosaveTimer);
       elements.diagramComparison.hidden = true;
       renderControls();
@@ -872,17 +885,24 @@
     // ---- Interchange and proposal review --------------------------------
 
     function openTransfer(mode) {
-      if (state.busy || state.gesture || elements.diagramTransfer.open || (mode !== "import" && !state.document)) return false;
+      if (state.busy || state.gesture || elements.diagramTransfer.open || (mode !== "import" && !state.document)
+        || (mode === "model" && standalone)) return false;
+      closeTransfer();
       const importing = mode === "import";
-      const editing = importing || mode === "proposal";
+      const requesting = mode === "model";
+      const editing = importing || requesting || mode === "proposal";
       transfer = { mode, invoker: document.activeElement, revision: 0, review: null,
-        base: state.document, pageId: state.pageId, layerId: state.layerId, external: state.external };
+        base: state.document, pageId: state.pageId, layerId: state.layerId, external: state.external,
+        selection: [...state.selection] };
       invalidateTransfer();
       elements.diagramTransferTitle.textContent = { import: "Paste Mermaid", proposal: "Paste proposal",
-        mermaid: "Export Mermaid", png: "Export PNG" }[mode];
-      elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : "Proposal JSON";
+        model: "Propose with VS Code", mermaid: "Export Mermaid", png: "Export PNG" }[mode];
+      elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : requesting ? "Describe the edit" : "Proposal JSON";
       elements.diagramTransferInput.hidden = !editing;
       elements.diagramTransferSource.value = "";
+      elements.diagramTransferSource.disabled = false;
+      if (requesting) elements.diagramTransferSource.maxLength = 1000;
+      else elements.diagramTransferSource.removeAttribute("maxlength");
       elements.diagramTransferSource.placeholder = importing ? 'flowchart LR\nA["Start"] --> B["Finish"]' : "";
       elements.diagramTransferMapping.hidden = !importing || !state.document;
       elements.diagramTransferMapping.open = false;
@@ -900,11 +920,19 @@
       }
       elements.diagramPngOptions.hidden = mode !== "png";
       elements.diagramTransferCheck.hidden = !editing;
+      elements.diagramTransferCheck.disabled = false;
+      elements.diagramTransferCheck.textContent = requesting ? "Review payload" : "Preview";
+      elements.diagramTransferApply.hidden = requesting;
       elements.diagramTransferApply.textContent = mode === "mermaid" ? "Export with losses" : mode === "png" ? "Export PNG" : "Apply";
       elements.diagramTransfer.showModal();
       if (editing) {
         scheduleAutosave();
         onStateChange();
+        if (requesting) {
+          elements.diagramTransferStatus.textContent = transfer.selection.length
+            ? "Scope: selected editable shapes and the connectors between them."
+            : "Scope: editable shapes and their connectors on the current page.";
+        }
         elements.diagramTransferSource.focus();
       } else if (mode === "png") {
         elements.diagramPngBackground.focus();
@@ -939,6 +967,32 @@
       elements.diagramTransferImage.removeAttribute("src");
       elements.diagramTransferChanges.replaceChildren();
       elements.diagramTransferApply.disabled = true;
+      if (transfer.mode === "model") {
+        if (transfer.modelRequestId) {
+          const requestId = transfer.modelRequestId;
+          transfer.modelRequestId = null;
+          postMessage({ type: "diagramModelCancel", requestId });
+        }
+        clearModelPayload(transfer);
+        elements.diagramTransferApply.hidden = true;
+      }
+    }
+
+    function clearModelPayload(current) {
+      current.payload = null;
+      elements.diagramModelDisclosure.hidden = true;
+      elements.diagramModelPayload.value = "";
+      elements.diagramModelSend.hidden = true;
+      elements.diagramModelSend.disabled = true;
+    }
+
+    function discardStaleModelReview() {
+      if (transfer?.mode !== "model" || !elements.diagramTransfer.open) return;
+      invalidateTransfer();
+      elements.diagramTransferSource.value = "";
+      elements.diagramTransferCheck.disabled = true;
+      elements.diagramTransferStatus.textContent = "The open diagram changed. Close this review and open it again.";
+      elements.diagramTransferCancel.focus();
     }
 
     function closeTransfer() {
@@ -962,6 +1016,71 @@
       if (review.base !== state.document || review.pageId !== state.pageId || review.layerId !== state.layerId
         || review.external !== state.external || state.gesture || state.busy) {
         throw new Error("The open diagram changed. Close this review and open it again.");
+      }
+    }
+
+    function prepareModelPayload() {
+      const current = transfer;
+      invalidateTransfer();
+      try {
+        checkTransferBase(current);
+        current.payload = model.buildModelPayload(current.base, current.pageId,
+          current.selection, elements.diagramTransferSource.value);
+        elements.diagramModelPayload.value = current.payload.text;
+        elements.diagramModelDisclosure.hidden = false;
+        elements.diagramModelSend.hidden = false;
+        elements.diagramModelSend.disabled = false;
+        elements.diagramTransferStatus.textContent = "Review the exact text. Nothing is sent unless you approve it.";
+        elements.diagramModelPayload.focus();
+      } catch (error) {
+        elements.diagramTransferStatus.textContent = friendlyError(error);
+      }
+    }
+
+    function sendModelPayload() {
+      const current = transfer;
+      if (current?.mode !== "model" || !current.payload || current.modelRequestId || !elements.diagramTransfer.open) return;
+      try {
+        checkTransferBase(current);
+      } catch (error) {
+        invalidateTransfer();
+        elements.diagramTransferStatus.textContent = friendlyError(error);
+        return;
+      }
+      const requestId = `diagram-${++requestSequence}`;
+      current.modelRequestId = requestId;
+      elements.diagramTransferSource.disabled = true;
+      elements.diagramTransferCheck.disabled = true;
+      elements.diagramModelSend.disabled = true;
+      elements.diagramTransferStatus.textContent = "Waiting for the VS Code model. You can cancel this request.";
+      elements.diagramTransferCancel.focus();
+      postMessage({ type: "diagramModelPropose", requestId, payload: current.payload.text });
+    }
+
+    async function receiveModelProposal(current, message) {
+      current.modelRequestId = null;
+      const revision = current.revision;
+      const { ids } = current.payload;
+      clearModelPayload(current);
+      try {
+        checkTransferBase(current);
+        if (!message.ok) throw new Error(message.message || "The VS Code model request failed.");
+        const review = await model.reviewModelProposal(current.base, current.pageId, ids, message.source);
+        if (!stillCurrent(current, revision)) return;
+        checkTransferBase(current);
+        checkProposalLayers(current.base, review);
+        renderTransferReview(current, current.base, review);
+        elements.diagramTransferSource.value = "";
+        elements.diagramTransferInput.hidden = true;
+        elements.diagramTransferCheck.hidden = true;
+        elements.diagramTransferApply.hidden = false;
+        elements.diagramTransferPreview.focus();
+      } catch (error) {
+        if (!stillCurrent(current, revision)) return;
+        elements.diagramTransferSource.disabled = false;
+        elements.diagramTransferCheck.disabled = false;
+        elements.diagramTransferStatus.textContent = friendlyError(error);
+        elements.diagramTransferCheck.focus();
       }
     }
 
@@ -1322,9 +1441,10 @@
       elements.diagramsTitle.textContent = open ? state.document.title : "Diagram";
       if (open && document.activeElement !== elements.diagramTitleInput) elements.diagramTitleInput.value = state.document.title;
       for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton,
-        elements.diagramPasteProposal, elements.diagramExportMermaid, elements.diagramExportPng]) {
+        elements.diagramPasteProposal, elements.diagramModelProposal, elements.diagramExportMermaid, elements.diagramExportPng]) {
         button.disabled = !open || state.busy;
       }
+      elements.diagramModelProposal.hidden = standalone;
       elements.diagramPasteMermaid.disabled = state.busy;
       elements.diagramSaveButton.disabled ||= Boolean(state.external);
       elements.diagramRecovery.hidden = !state.external;

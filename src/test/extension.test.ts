@@ -7,6 +7,7 @@ import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } 
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { diagramDriveReply } from '../diagramDriveBridge';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
+import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
@@ -648,6 +649,103 @@ suite('Extension Test Suite', function () {
 			assert.deepEqual(entries, ['checkout.ledger.json'], 'Opening a diagram must not create board files.');
 			assert.deepEqual(await vscode.workspace.fs.readFile(target), before, 'Opening a diagram must not rewrite it.');
 		});
+	});
+
+	test('diagram model sends exactly one approved user message and reads its text stream', async () => {
+		const payload = 'Reviewed instructions\n{"request":"Add a queue"}';
+		const requests = new DiagramModelRequests({
+			async selectChatModels(selector) {
+				assert.deepEqual(selector, { vendor: 'copilot' });
+				return [{
+					async sendRequest(messages, options, token) {
+						assert.deepEqual(messages, [vscode.LanguageModelChatMessage.User(payload)]);
+						assert.equal(options, undefined, 'No tools or extra provider options');
+						assert.equal(token?.isCancellationRequested, false);
+						return {
+							text: (async function* () { yield '{"ops":'; yield '[]}'; })(),
+							stream: (async function* () { yield new vscode.LanguageModelTextPart('Not the text stream'); })(),
+						};
+					},
+				}];
+			},
+		});
+		assert.deepEqual(await requests.propose('diagram-1', payload), { ok: true, source: '{"ops":[]}' });
+	});
+
+	test('diagram model can cancel discovery and streaming and discard late replies', async () => {
+		type Model = Pick<vscode.LanguageModelChat, 'sendRequest'>;
+		let resolveDiscovery!: (models: Model[]) => void;
+		const discovering = new DiagramModelRequests({
+			selectChatModels: () => new Promise(resolve => { resolveDiscovery = resolve; }),
+		});
+		const pending = discovering.propose('diagram-1', 'Approved');
+		discovering.cancel('diagram-1');
+		let sent = false;
+		resolveDiscovery([{ async sendRequest() { sent = true; throw new Error('Unexpected request'); } }]);
+		assert.equal(await pending, undefined);
+		assert.equal(sent, false, 'Cancelled discovery must not send');
+
+		let streamStarted!: () => void;
+		let finishStream!: () => void;
+		const started = new Promise<void>(resolve => { streamStarted = resolve; });
+		const finish = new Promise<void>(resolve => { finishStream = resolve; });
+		let token: vscode.CancellationToken | undefined;
+		const streaming = new DiagramModelRequests({
+			async selectChatModels() {
+				return [{
+					async sendRequest(_messages, _options, requestToken) {
+						token = requestToken;
+						return {
+							text: (async function* () {
+								streamStarted();
+								await finish;
+								yield 'late response';
+							})(),
+							stream: (async function* () { yield new vscode.LanguageModelTextPart('late response'); })(),
+						};
+					},
+				}];
+			},
+		});
+		const inFlight = streaming.propose('diagram-2', 'Approved');
+		await started;
+		streaming.cancel('diagram-1');
+		assert.equal(token?.isCancellationRequested, false, 'A stale cancellation must not cancel a newer request');
+		streaming.dispose();
+		assert.equal(token?.isCancellationRequested, true);
+		finishStream();
+		assert.equal(await inFlight, undefined);
+	});
+
+	test('diagram model handles unavailable and blocked providers without a fallback and permits a fresh retry', async () => {
+		let attempt = 0;
+		const requests = new DiagramModelRequests({
+			async selectChatModels() {
+				if (++attempt === 1) {return [];}
+				return [{
+					async sendRequest() {
+						if (attempt === 2) {throw vscode.LanguageModelError.Blocked('may contain the prompt');}
+						return {
+							text: (async function* () { yield 'x'.repeat(32 * 1024 + 1); })(),
+							stream: (async function* () { yield new vscode.LanguageModelTextPart('unused'); })(),
+						};
+					},
+				}, {
+					async sendRequest() { assert.fail('An alternate model must not be used as a fallback'); },
+				}];
+			},
+		});
+		assert.equal((await requests.propose('diagram-1', 'x'.repeat(32 * 1024 + 1)))?.ok, false);
+		const unavailable = await requests.propose('diagram-2', 'Approved');
+		assert.ok(unavailable && !unavailable.ok);
+		assert.equal(unavailable.code, 'unavailable');
+		const blocked = await requests.propose('diagram-3', 'Approved again');
+		assert.ok(blocked && !blocked.ok);
+		assert.equal(blocked.code, 'quota');
+		assert.doesNotMatch(blocked.message, /may contain the prompt/);
+		const oversized = await requests.propose('diagram-4', 'New approval');
+		assert.ok(oversized && !oversized.ok);
+		assert.equal(oversized.code, 'invalid');
 	});
 
 	test('diagram Drive requests are disabled unless an independent host is explicitly injected', async () => {
