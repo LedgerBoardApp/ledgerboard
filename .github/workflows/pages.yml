@@ -192,7 +192,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Configure Pages
         if: steps.resolve.outputs.channel == 'release'
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Archive the reviewed application shell
         if: steps.resolve.outputs.channel == 'release'
         run: tar --directory .pages-site --create --file "$RUNNER_TEMP/artifact.tar" .
