@@ -185,6 +185,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.doesNotMatch(html, /data-ledgerboard-module=["']onedrive-storage["']/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["'](?:onedrive-storage|google-drive-storage)["']/);
+  assert.doesNotMatch(html, /id="diagramDriveVersions"|diagram-drive-panel|ledgerboard-diagram-version-v1/);
   assert.doesNotMatch(
     html,
     /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/,
@@ -195,6 +196,10 @@ test('Pages artifact contains only the validated self-contained application', (t
     'Pages must not retain the Google Drive broker or API origin.',
   );
   assert.deepEqual(validatePagesHtml(html), []);
+  const withDrivePanel = html.replace('</body>', '<script data-ledgerboard-module="diagram-drive-panel"></script></body>');
+  assert.deepEqual(validatePagesHtml(withDrivePanel), [
+    'Pages artifact contains the unapproved Google Drive diagram versions implementation.',
+  ]);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);

@@ -59,6 +59,9 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
       || /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/.test(html)) {
     findings.push('Pages artifact contains the opt-in Google Drive connector.');
   }
+  if (/data-ledgerboard-module=["']diagram-drive-panel["']|\bledgerboard-diagram-version-v1\b/.test(html)) {
+    findings.push('Pages artifact contains the unapproved Google Drive diagram versions implementation.');
+  }
   if (/\bcoming soon\b/i.test(html)) {
     findings.push('Pages artifact is still the placeholder shell.');
   }

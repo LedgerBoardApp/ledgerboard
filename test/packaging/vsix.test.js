@@ -149,6 +149,13 @@ test('ships the diagram editor inside the one webview file and contributes Open 
   assert.equal(explorer?.when, 'resourceFilename =~ /\\.ledger\\.json$/');
 });
 
+test('does not ship the unapproved Google Drive version panel or a per-file transport', () => {
+  const html = readEntry('extension/media/index.html');
+  const extension = readEntry('extension/dist/extension.js');
+  assert.doesNotMatch(html, /id="diagramDriveVersions"|diagram-drive-panel|ledgerboard-diagram-version-v1/);
+  assert.doesNotMatch(extension, /ledgerboard-diagram-version-v1|https:\/\/www\.googleapis\.com\/auth\/drive\.file/);
+});
+
 test('every shipped diagram symbol has original geometry and a matching provenance record', () => {
   const html = readEntry('extension/media/index.html');
   const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];

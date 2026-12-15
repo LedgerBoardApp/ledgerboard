@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { SCENARIOS, createBundle } from './bundle.mjs';
+import { mockDiagramDrive } from '../../fixtures/diagram-drive-fixture.mjs';
 
 const harnessRoot = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = join(harnessRoot, '..', '..', '..');
@@ -22,6 +23,7 @@ const mediaRoot = join(repositoryRoot, 'media');
 const require = createRequire(import.meta.url);
 const model = require(join(repositoryRoot, 'src', 'webview', 'board-model.js'));
 const { createPagesArtifact } = require(join(repositoryRoot, 'scripts', 'pages-site.js'));
+const { buildWebviewHtml } = require(join(repositoryRoot, 'scripts', 'build-webview.js'));
 const buildInfo = require(join(repositoryRoot, 'src', 'webview', 'build-info.js'));
 const headRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim();
 const packageVersion = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8')).version;
@@ -99,8 +101,20 @@ function selectSwapBuild(url) {
 const NONCE = 'ledgerboard-webview-harness';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 
-function renderHtml(scenario, { installedExtension = false } = {}) {
-  const template = readFileSync(join(mediaRoot, 'index.html'), 'utf8');
+function renderHtml(scenario, { installedExtension = false, driveVersions = false } = {}) {
+  let template = readFileSync(join(mediaRoot, 'index.html'), 'utf8');
+  if (driveVersions) {
+    const markup = buildWebviewHtml({ mockDiagramDrive: true });
+    const broker = `<script nonce="${INLINE_NONCE}">
+      (() => {
+        const { DiagramDriveError, diagramDriveKind, createDiagramDriveHost } = window.LedgerBoardDiagram;
+        const mock = (${mockDiagramDrive.toString()})();
+        window.ledgerboardDriveHarness = mock;
+        window.LedgerBoardDiagramDriveHost = createDiagramDriveHost(mock.broker);
+      })();
+    </script>`;
+    template = markup.replace(/(<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">)/, `${broker}$1`);
+  }
   if (scenario === 'standalone') {
     return template;
   }
@@ -181,7 +195,7 @@ function handleRequest(req, res) {
       const scenario = SCENARIOS.includes(requested) ? requested : 'default';
       send(res, 200, 'text/html; charset=utf-8', renderHtml(
         requested === 'standalone' ? requested : scenario,
-        { installedExtension: url.searchParams.has('installedExtension') },
+        { installedExtension: url.searchParams.has('installedExtension'), driveVersions: url.searchParams.has('driveVersions') },
       ));
       return;
     }

@@ -1154,6 +1154,15 @@
   }
 
   async function handleMessage(message) {
+    if (typeof message.type === "string" && message.type.startsWith("diagramDrive")) {
+      const { type, requestId, source, id, otherId } = message;
+      const host = window.LedgerBoardDiagramDriveHost;
+      const result = host
+        ? await host.handle({ type, source, id, otherId })
+        : { ok: false, available: false, code: "unavailable", message: "Google Drive diagram versions are unavailable in this build." };
+      dispatch({ ...result, type: "diagramResult", requestId });
+      return;
+    }
     if (typeof message.type === "string" && message.type.startsWith("diagram")) {
       await handleDiagramMessage(message);
       return;

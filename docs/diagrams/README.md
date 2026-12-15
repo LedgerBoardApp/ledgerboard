@@ -169,6 +169,36 @@ Explorer opens that file directly.
 
 Everything stays local: the editor makes no network requests and collects no telemetry.
 
+### Google Drive versions (mock-only)
+
+The public web app and VSIX do not enable Google Drive diagram versions. The web and VS Code
+test hosts use a separate, injected broker and create-only transport, independent of the existing
+Drive app-data and OneDrive board connectors. Do not enable a live transport or change OAuth scopes
+or content security policy until the per-file authorization and broker operations are reviewed.
+The transport emits relative Drive request descriptors, not HTTP calls. A future executor must
+bound requests and UTF-8 reads, confirm the granted access with the broker, and never retry a write
+with a new ID. The browser request executor would remain separate from any VS Code credentials.
+
+The panel first requires explicit per-file consent. **Create version** writes the current committed
+diagram to a new visible `.ledger.json` file in My Drive; it strips ticket links and never reads or
+uploads the board bundle. Only the diagram's content is sent, so review any sensitive text or
+embedded diagram metadata before sharing. Creating a version does not save or replace the local
+draft. **Open as local copy** verifies the stored digest, file identity, and stable revision before
+opening an unlinked copy; Save writes to a local destination, never back to Drive. **Compare
+versions** checks both files and shows differences only between versions of the same diagram.
+
+If a create cannot be verified, **Check pending version** reads the original reserved file ID
+without writing. **Retry same version** rechecks first and can resend only the captured snapshot
+with that same ID. It never falls back to another ID or overwrites anything. Recovery stays in the
+current host's memory and requires the original account. After closing the host, reconnect and
+refresh the list before trying another create. Disconnect clears local access and tries to revoke
+the broker grant without deleting files. If offline, retry broker revocation before reconnecting.
+
+A controlled smoke test remains a release gate. In each host, use a test account and synthetic
+diagram to prove per-file consent and denial, visibility in My Drive, digest-verified reopening and
+sibling comparison, same-ID reconciliation after a lost response, local editing while offline,
+and broker revocation. Verify separately that the public Pages and VSIX builds remain local-only.
+
 ### Keyboard and non-pointer use
 
 Press <kbd>Tab</kbd> to move between the file actions, the toolbar, the canvas, the outline and the

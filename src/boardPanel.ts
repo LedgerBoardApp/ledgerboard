@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
+import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
 import { DiagramFileError, DiagramFileStore, type DiagramFile } from './diagramFiles';
 import {
   storageContract,
@@ -33,6 +34,7 @@ export class BoardPanel implements vscode.Disposable {
   private constructor(
     private readonly context: vscode.ExtensionContext,
     repository: BoardRepository | undefined,
+    private readonly diagramDriveHost?: DiagramDriveHost,
   ) {
     this.repository = repository;
     this.panel = vscode.window.createWebviewPanel(
@@ -67,11 +69,15 @@ export class BoardPanel implements vscode.Disposable {
    * Opens the Diagrams view, reusing the board panel when one is open. It
    * never initializes or opens a board. With a URI, that diagram is opened.
    */
-  public static async showDiagrams(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<DiagramFile | undefined> {
+  public static async showDiagrams(
+    context: vscode.ExtensionContext,
+    uri?: vscode.Uri,
+    diagramDriveHost?: DiagramDriveHost,
+  ): Promise<DiagramFile | undefined> {
     if (BoardPanel.current) {
       BoardPanel.current.panel.reveal(vscode.ViewColumn.One);
     } else {
-      BoardPanel.current = new BoardPanel(context, undefined);
+      BoardPanel.current = new BoardPanel(context, undefined, diagramDriveHost);
     }
     const panel = BoardPanel.current;
     const file = uri ? await panel.diagrams.open(uri) : undefined;
@@ -127,6 +133,11 @@ export class BoardPanel implements vscode.Disposable {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
     this.activeSaveOperation?.controller.abort();
     void this.repository?.disconnect();
+    if (this.diagramDriveHost) {
+      void this.diagramDriveHost.dispose().then(({ ok }) => {
+        if (!ok) {void vscode.window.showWarningMessage('LedgerBoard disconnected locally but could not confirm Google Drive broker revocation.');}
+      });
+    }
     this.watcher?.dispose();
     this.diagramWatcher?.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
@@ -159,7 +170,13 @@ export class BoardPanel implements vscode.Disposable {
     source?: string;
     suggestedName?: string;
     format?: string;
+    id?: string;
+    otherId?: string;
   }): Promise<void> {
+    if (message.type?.startsWith('diagramDrive')) {
+      await this.panel.webview.postMessage(await diagramDriveReply(message, this.diagramDriveHost));
+      return;
+    }
     if (message.type?.startsWith('diagram')) {
       await this.handleDiagramMessage(message);
       return;

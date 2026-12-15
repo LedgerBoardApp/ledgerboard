@@ -1,0 +1,20 @@
+          <details class="diagram-panel" id="diagramDriveVersions" hidden>
+            <summary>Google Drive diagram versions</summary>
+            <p>Separate per-file access. Create version sends only the current diagram, without ticket links, to a new visible file in My Drive. It never replaces a Drive file or saves your local draft.</p>
+            <p id="diagramDriveStatus" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramDriveConnect" type="button">Review consent &amp; connect</button>
+              <button class="secondary-button" id="diagramDriveDisconnect" type="button" hidden>Disconnect Google Drive</button>
+              <button class="secondary-button" id="diagramDriveCreate" type="button" hidden>Create version</button>
+              <button class="secondary-button" id="diagramDriveRefresh" type="button" hidden>Refresh Drive versions</button>
+              <button class="secondary-button" id="diagramDriveReconcile" type="button" hidden>Check pending version</button>
+              <button class="secondary-button" id="diagramDriveRetry" type="button" hidden>Retry same version</button>
+            </div>
+            <div id="diagramDriveSelection" class="diagram-file-actions" hidden>
+              <div class="field"><label for="diagramDrivePrimary">Drive version</label><select id="diagramDrivePrimary"></select></div>
+              <button class="secondary-button" id="diagramDriveOpen" type="button">Open as local copy</button>
+              <div class="field"><label for="diagramDriveSecondary">Sibling version</label><select id="diagramDriveSecondary"></select></div>
+              <button class="secondary-button" id="diagramDriveCompare" type="button">Compare versions</button>
+            </div>
+            <pre id="diagramDriveComparison" hidden tabindex="0" aria-label="Google Drive version comparison"></pre>
+          </details>

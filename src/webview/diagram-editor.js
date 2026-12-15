@@ -268,7 +268,7 @@
 
     function isDirty() {
       if (!state.document) return false;
-      if (state.savedSource === null) return state.newInGallery || state.history.undo.length > 0;
+      if (state.savedSource === null) return state.newInGallery || state.file?.versionCopy === true || state.history.undo.length > 0;
       return canonical(state.document) !== state.savedSource;
     }
 
@@ -503,12 +503,30 @@
       return true;
     }
 
+    function versionSnapshot() {
+      if (!state.document || state.busy || state.gesture || hasPendingInput()) return null;
+      return canonical(state.document);
+    }
+
+    function openVersion(file, sequence) {
+      if (sequence !== changeSequence || !confirmDiscard()) return false;
+      try {
+        loadDocument(readEditable(file), { fileId: null, name: file.name, versionCopy: true }, null);
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+      announce(`Opened ${file.name} as a local copy.`);
+      elements.diagramCanvas.focus();
+      return true;
+    }
+
     // ---- Host requests --------------------------------------------------
 
     function request(type, payload = {}) {
       const requestId = `diagram-${++requestSequence}`;
       return new Promise((resolve) => {
-        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder"].includes(type);
+        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"].includes(type);
         const timeout = interactive ? null : root.setTimeout(() => {
           pending.delete(requestId);
           resolve({ ok: false, code: "error", message: "The diagram file operation did not respond." });
@@ -1623,6 +1641,8 @@
       show,
       save,
       openFile,
+      versionSnapshot,
+      openVersion,
       request,
       confirmDiscard,
       createNew,

@@ -104,6 +104,7 @@
   });
 
   initialize();
+  window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
 
   function collectElements() {
     const ids = [
