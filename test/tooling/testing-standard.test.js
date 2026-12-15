@@ -56,10 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 98.98, 'Line coverage must retain the measured baseline.');
-  assert.equal(policy.thresholds.branches, 96.42);
-  assert.equal(policy.thresholds.functions, 99.39);
-  assert.ok(policy.include.includes('src/webview/draw-editor-model.js'), 'Coverage must include transactional Draw edits.');
+  assert.equal(policy.thresholds.lines, 98.82, 'Line coverage must retain the measured baseline.');
+  assert.equal(policy.thresholds.branches, 96.07);
+  assert.equal(policy.thresholds.functions, 99.30);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);
@@ -77,21 +76,10 @@ test('the coverage ratchet is configured and enforced', () => {
     policy.include.includes('src/webview/build-info.js'),
     'Coverage must include the shared release build identity contract.',
   );
-  assert.ok(
-    policy.include.includes('src/webview/draw-note.js'),
-    'Coverage must include the Draw decision-note receipt contract.',
-  );
-  assert.ok(
-    policy.include.includes('src/webview/draw-comparison.js'),
-    'Coverage must include the Draw decision-note comparison contract.',
-  );
-  assert.ok(
-    policy.include.includes('src/webview/draw-editor-model.js'),
-    'Coverage must include transactional Draw edits.',
-  );
-  assert.ok(
-    policy.include.includes('src/webview/draw-link.js'),
-    'Coverage must include ticket-to-Draw URL and save-link integration.',
+  assert.deepEqual(
+    policy.include.filter((file) => /draw/i.test(file)),
+    [],
+    'Coverage must not list retired Draw modules.',
   );
   assert.ok(
     policy.include.includes('src/webview/storage-contract.js'),

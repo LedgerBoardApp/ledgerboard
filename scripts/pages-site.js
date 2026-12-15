@@ -9,8 +9,6 @@ const buildInfoContract = require('../src/webview/build-info.js');
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_PATH = path.join('media', 'index.html');
 const CANONICAL_URL = 'https://ledgerboard.app/';
-const DRAW_CANONICAL_URL = 'https://ledgerboard.app/draw/';
-const DRAW_PAGE = 'draw/index.html';
 const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 const RELEASE_TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const PREVIEW_ROBOTS_META = '<meta name="robots" content="noindex">';
@@ -214,31 +212,6 @@ function buildPagesHtml(sourceRef, buildInfo) {
   return html;
 }
 
-/**
- * The same self-contained application served at /draw/. It shares the origin,
- * service worker and manifest with /, so relative shell URLs point one level up.
- */
-function buildDrawPagesHtml(sourceRef, buildInfo) {
-  const replacements = [
-    [`<link rel="canonical" href="${CANONICAL_URL}">`, `<link rel="canonical" href="${DRAW_CANONICAL_URL}">`],
-    ['<link rel="manifest" href="./manifest.webmanifest">', '<link rel="manifest" href="../manifest.webmanifest">'],
-    ['<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">', '<link rel="apple-touch-icon" sizes="192x192" href="../icon-192.png">'],
-    ['id="openDrawLink" href="./draw/"', 'id="openDrawLink" href="./"'],
-  ];
-  let html = buildPagesHtml(sourceRef, buildInfo);
-  for (const [from, to] of replacements) {
-    if (!html.includes(from)) {
-      throw new Error(`Draw Pages document could not rewrite: ${from}`);
-    }
-    html = html.replace(from, to);
-  }
-  const findings = validatePagesHtml(html, DRAW_CANONICAL_URL);
-  if (findings.length > 0) {
-    throw new Error(`Draw Pages document validation failed:\n- ${findings.join('\n- ')}`);
-  }
-  return html;
-}
-
 function createPagesArtifact({ sourceRef, buildInfo } = {}) {
   validateSourceRef(sourceRef);
   const build = resolveBuildInfo(sourceRef, buildInfo);
@@ -246,10 +219,6 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     {
       name: 'index.html',
       content: Buffer.from(buildPagesHtml(sourceRef, build), 'utf8'),
-    },
-    {
-      name: DRAW_PAGE,
-      content: Buffer.from(buildDrawPagesHtml(sourceRef, build), 'utf8'),
     },
     ...STATIC_ASSETS.map((name) => ({
       name,
@@ -360,13 +329,10 @@ if (require.main === module) {
 
 module.exports = {
   CANONICAL_URL,
-  DRAW_CANONICAL_URL,
-  DRAW_PAGE,
   FULL_COMMIT_PATTERN,
   RELEASE_TAG_PATTERN,
   REPOSITORY_ROOT,
   SOURCE_PATH,
-  buildDrawPagesHtml,
   buildPagesSite,
   buildPagesHtml,
   createPagesArtifact,

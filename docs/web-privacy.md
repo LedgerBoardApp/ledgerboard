@@ -92,18 +92,14 @@ the browser does not update or watch the original folder, and the user must repl
 deliberately.
 
 The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
-`index.html`, `/draw/`, `draw/index.html`, the web manifest, and the two product icons. The
-`/draw/` page is the same application shell with a different canonical address. It does not
-cache arbitrary requests or Draw note contents. The built-in example board and notes are part of
-the application file itself and stay in memory; edits to them are never saved anywhere except an
-explicit download. When a replacement shell is ready, each tab shows a non-blocking **Update
+`index.html`, the web manifest, and the two product icons. It does not cache arbitrary requests.
+An update removes the retired `/draw/` page from the cache of an earlier release, and a navigation
+to that address opens the board application shell instead. When a replacement shell is ready, each tab shows a non-blocking **Update
 available** notice naming the incoming build when its worker reports one, with **Later** and an
 explicit reload action; **About LedgerBoard** keeps the deferred update available. The worker
 activates only after the user opts in from a tab with no pending work: **Save and reload** waits
 for a confirmed save, including edits made while it runs, and an imported bundle must be exported
-first because **Saved in this tab** is not a disk save. A decision note with unsaved or
-undownloaded Draw edits blocks the update until the note is saved or downloaded, because saving
-the board does not save the note. A failed or declined save, an open edit, or a save that needs
+first because **Saved in this tab** is not a disk save. A failed or declined save, an open edit, or a save that needs
 review keeps the current board open and the update waiting. Activation in one tab never reloads
 another tab; other tabs are told to reload when their own work is safe. Activation removes only
 older LedgerBoard application-shell caches and never replaces or deletes board files. To confirm
@@ -111,10 +107,6 @@ which build loaded after an update reload, the tab keeps only the expected build
 (channel, version, and revision) in sessionStorage until the next load; it contains no board
 data. Pending in-memory edits remain under the same save and stale-base checks as the
 non-installed app.
-
-With a board folder open, a ticket's decision note is read from and written to
-`draw/<ticket-id>.md` inside that folder under the same folder permission. No other location is
-read or written.
 
 ## Connectors and future hosted services
 

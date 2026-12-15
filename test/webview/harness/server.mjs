@@ -49,7 +49,12 @@ const SWAP_BUILDS = new Map([
   ['release-9.9.0', () => buildInfo.createReleaseBuildInfo({ version: '9.9.0', revision: headRevision })],
   ['preview', () => buildInfo.createPreviewBuildInfo({ revision: headRevision })],
   ['legacy', () => buildInfo.createReleaseBuildInfo({ version: '9.9.1', revision: headRevision })],
+  ['draw-era', () => buildInfo.createReleaseBuildInfo({ version: '9.8.5', revision: headRevision })],
 ]);
+// A worker shaped like the releases that served the retired Draw entry page:
+// it precaches /draw/ and /draw/index.html beside the board shell.
+const BOARD_SHELL_ENTRY = "  './index.html',\n";
+const DRAW_ERA_SHELL_ENTRIES = `${BOARD_SHELL_ENTRY}  './draw/',\n  './draw/index.html',\n`;
 const LEGACY_BUILD_REPLY = "event.ports[0]?.postMessage({ type: 'ledgerboard:build-info', build: BUILD_INFO });";
 const swapArtifacts = new Map();
 const swapSelections = new Map();
@@ -67,6 +72,12 @@ function swapArtifact(key) {
       // A worker deployed before build metadata existed never answers the request.
       if (!worker.includes(LEGACY_BUILD_REPLY)) throw new Error('The swap fixture could not strip the build reply.');
       worker = worker.replace(LEGACY_BUILD_REPLY, '');
+    }
+    if (key === 'draw-era') {
+      if (!worker.includes(BOARD_SHELL_ENTRY)) throw new Error('The swap fixture could not find the board shell entry.');
+      worker = worker.replace(BOARD_SHELL_ENTRY, DRAW_ERA_SHELL_ENTRIES);
+      artifact.set('draw/', artifact.get('index.html'));
+      artifact.set('draw/index.html', artifact.get('index.html'));
     }
     artifact.set('sw.js', Buffer.from(worker, 'utf8'));
     swapArtifacts.set(key, artifact);
@@ -120,12 +131,7 @@ function send(res, status, contentType, body) {
 
 function sendPagesArtifact(res, artifacts, prefix, pathname) {
   const relative = pathname.slice(prefix.length);
-  if (relative === 'draw') {
-    res.writeHead(301, { Location: `${prefix}draw/`, 'Cache-Control': 'no-store' });
-    res.end();
-    return;
-  }
-  const requested = relative === '' ? 'index.html' : relative === 'draw/' ? 'draw/index.html' : relative;
+  const requested = relative === '' ? 'index.html' : relative;
   const content = artifacts.get(requested);
   if (!content) {
     send(res, 404, 'text/plain; charset=utf-8', 'Not found');
@@ -133,13 +139,13 @@ function sendPagesArtifact(res, artifacts, prefix, pathname) {
   }
   const contentTypes = new Map([
     ['index.html', 'text/html; charset=utf-8'],
-    ['draw/index.html', 'text/html; charset=utf-8'],
     ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
     ['sw.js', 'text/javascript; charset=utf-8'],
     ['icon-192.png', 'image/png'],
     ['icon-512.png', 'image/png'],
   ]);
-  send(res, 200, contentTypes.get(requested) ?? 'application/octet-stream', content);
+  const html = requested.endsWith('/') || requested.endsWith('.html');
+  send(res, 200, contentTypes.get(requested) ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream'), content);
 }
 
 function handleRequest(req, res) {
@@ -166,10 +172,6 @@ function handleRequest(req, res) {
     const pagesPrefix = [...pagesArtifacts.keys()].find((prefix) => url.pathname.startsWith(prefix));
     if (pagesPrefix) {
       sendPagesArtifact(res, pagesArtifacts.get(pagesPrefix), pagesPrefix, url.pathname);
-      return;
-    }
-    if (/^\/draw(?:\/(?:index\.html)?)?$/.test(url.pathname)) {
-      send(res, 200, 'text/html; charset=utf-8', renderHtml('standalone'));
       return;
     }
     if (url.pathname === '/' || url.pathname === '/index.html') {

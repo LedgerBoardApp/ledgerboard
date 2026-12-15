@@ -116,15 +116,14 @@ test('ships every webview asset the panel loads', () => {
   assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
 });
 
-test('ships the Draw note host in the webview and the note store in the bundle', () => {
+test('ships no retired Draw editor, note store, sample or review script', () => {
   const html = readEntry('extension/media/index.html');
-  for (const name of ['LedgerBoardDrawEditor', 'LedgerBoardDrawLink', 'LedgerBoardDrawHost', 'LedgerBoardDrawSample']) {
-    assert.ok(html.includes(name), `The packaged webview must embed ${name}.`);
-  }
-  // The VSIX excludes src/, so the note store's shared save rules must be bundled.
+  assert.doesNotMatch(html, /LedgerBoardDraw|data-ledgerboard-module="draw-sample"|id="drawView"/);
+  assert.doesNotMatch(html, /Decision note|Try an example|Open LedgerBoard Draw/);
   const bundle = readEntry('extension/dist/extension.js');
-  assert.match(bundle, /planNoteSave/);
-  assert.match(bundle, /ledgerboard-draw-note: v/);
+  assert.doesNotMatch(bundle, /planNoteSave|DrawNoteStore|drawOpenTicket|ledgerboard-draw-note/);
+  assert.ok(![...names].some((name) => /draw/i.test(name)), 'The VSIX must not package Draw files.');
+  assert.equal(manifest.scripts['review:draw'], undefined);
 });
 
 test('ships a resolvable collaboration link in the installed board standard', () => {

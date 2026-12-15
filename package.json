@@ -157,7 +157,6 @@
     "preflight": "npm-run-all2 -s static test:all",
     "validate:board": "node scripts/validate-board.js",
     "diagram": "node scripts/diagram.js",
-    "review:draw": "node scripts/review-draw.js",
     "vsix": "vsce package --no-dependencies",
     "publish:marketplace": "vsce publish --no-dependencies"
   },
