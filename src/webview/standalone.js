@@ -997,7 +997,93 @@
     await rememberLoadedDirectory();
   }
 
+  // Diagram files are independent of the board folder. Each handle is kept
+  // only in memory, so a reloaded tab asks the user to open the file again.
+  const diagramFiles = new Map();
+  let nextDiagramFile = 0;
+  const DIAGRAM_BYTE_LIMIT = 4 * 1024 * 1024;
+  const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".json"] } }];
+
+  class DiagramFileError extends Error {
+    constructor(message, code) {
+      super(message);
+      this.code = code;
+    }
+  }
+
+  async function readDiagramHandle(handle) {
+    const file = await handle.getFile();
+    if (file.size > DIAGRAM_BYTE_LIMIT) throw new DiagramFileError(`${file.name} exceeds the 4 MiB diagram limit.`, "invalid");
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+    } catch {
+      throw new DiagramFileError(`${file.name} is not valid UTF-8 text.`, "invalid");
+    }
+  }
+
+  function registerDiagramHandle(handle) {
+    for (const [fileId, known] of diagramFiles) {
+      if (known === handle) return fileId;
+    }
+    const fileId = `browser-diagram-${++nextDiagramFile}`;
+    diagramFiles.set(fileId, handle);
+    return fileId;
+  }
+
+  async function writeDiagramHandle(handle, source) {
+    if (typeof source !== "string" || new TextEncoder().encode(source).length > DIAGRAM_BYTE_LIMIT) {
+      throw new DiagramFileError("The diagram is not text or exceeds the 4 MiB limit.", "invalid");
+    }
+    await writeText(handle, source);
+    if (await readDiagramHandle(handle) !== source) {
+      throw new DiagramFileError(`${handle.name} did not read back as written. Check the file before editing further.`, "error");
+    }
+    return { fileId: registerDiagramHandle(handle), name: handle.name, source };
+  }
+
+  async function diagramRequest(message) {
+    switch (message.type) {
+      case "diagramOpen": {
+        if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
+        const [handle] = await window.showOpenFilePicker({ multiple: false, types: DIAGRAM_TYPES });
+        return { ok: true, file: { fileId: registerDiagramHandle(handle), name: handle.name, source: await readDiagramHandle(handle) } };
+      }
+      case "diagramSave": {
+        const handle = diagramFiles.get(message.fileId);
+        if (!handle) throw new DiagramFileError("This diagram is no longer linked to a file. Use Save as.", "error");
+        // Re-read immediately before writing: a file changed by anything else is never overwritten.
+        if (await readDiagramHandle(handle) !== message.expectedSource) {
+          throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten. Use Save as, or reopen the file.`, "stale");
+        }
+        return { ok: true, file: await writeDiagramHandle(handle, message.source) };
+      }
+      case "diagramSaveAs": {
+        if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
+        const handle = await window.showSaveFilePicker({ suggestedName: message.suggestedName, types: DIAGRAM_TYPES });
+        return { ok: true, file: await writeDiagramHandle(handle, message.source) };
+      }
+      default:
+        return { ok: false, code: "error", message: "Unknown diagram request." };
+    }
+  }
+
+  async function handleDiagramMessage(message) {
+    let result;
+    try {
+      result = await diagramRequest(message);
+    } catch (error) {
+      result = error instanceof DOMException && error.name === "AbortError"
+        ? { ok: false, cancelled: true }
+        : { ok: false, code: error instanceof DiagramFileError ? error.code : "error", message: errorMessage(error) };
+    }
+    dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
+  }
+
   async function handleMessage(message) {
+    if (typeof message.type === "string" && message.type.startsWith("diagram")) {
+      await handleDiagramMessage(message);
+      return;
+    }
     if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
       "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
       connectionAttempt += 1;

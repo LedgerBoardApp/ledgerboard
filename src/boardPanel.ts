@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
+import { DiagramFileError, DiagramFileStore, type DiagramFile } from './diagramFiles';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -14,7 +15,9 @@ export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
   private static readonly saveRecoveries = new Map<string, BundleSaveRecovery | ReviewedSaveRecovery>();
 
-  private repository: BoardRepository;
+  private repository: BoardRepository | undefined;
+  private readonly diagrams = new DiagramFileStore();
+  private pendingDiagramMessage: Record<string, unknown> | undefined;
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
   private watcher: vscode.Disposable | undefined;
@@ -28,12 +31,12 @@ export class BoardPanel implements vscode.Disposable {
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
-    repository: BoardRepository,
+    repository: BoardRepository | undefined,
   ) {
     this.repository = repository;
     this.panel = vscode.window.createWebviewPanel(
       'ledgerBoard.board',
-      `LedgerBoard · ${repository.name}`,
+      panelTitle(repository),
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -59,6 +62,30 @@ export class BoardPanel implements vscode.Disposable {
     return BoardPanel.current;
   }
 
+  /**
+   * Opens the Diagrams view, reusing the board panel when one is open. It
+   * never initializes or opens a board. With a URI, that diagram is opened.
+   */
+  public static async showDiagrams(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<DiagramFile | undefined> {
+    if (BoardPanel.current) {
+      BoardPanel.current.panel.reveal(vscode.ViewColumn.One);
+    } else {
+      BoardPanel.current = new BoardPanel(context, undefined);
+    }
+    const panel = BoardPanel.current;
+    const file = uri ? await panel.diagrams.open(uri) : undefined;
+    await panel.postWhenReady(file ? { type: 'showDiagrams', file } : { type: 'showDiagrams' });
+    return file;
+  }
+
+  private async postWhenReady(message: Record<string, unknown>): Promise<void> {
+    if (this.ready) {
+      await this.panel.webview.postMessage(message);
+    } else {
+      this.pendingDiagramMessage = message;
+    }
+  }
+
   public openNewCard(): void {
     if (this.ready) {
       void this.panel.webview.postMessage({ type: 'openNewCard' });
@@ -68,7 +95,7 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   public static async refreshAfterMaintenance(): Promise<void> {
-    if (!BoardPanel.current) {return;}
+    if (!BoardPanel.current?.repository) {return;}
     try {
       await BoardPanel.current.load();
     } catch (error) {
@@ -84,13 +111,13 @@ export class BoardPanel implements vscode.Disposable {
     const bundle = await repository.read();
     repository.validate(bundle);
 
-    if (this.repository.root.toString() === repository.root.toString()) {
+    if (this.repository?.root.toString() === repository.root.toString()) {
       if (this.ready) {await this.postBundle(repository, bundle);}
       return;
     }
 
     this.repository = repository;
-    this.panel.title = `LedgerBoard · ${repository.name}`;
+    this.panel.title = panelTitle(repository);
     this.startWatching();
     if (this.ready) {await this.postBundle(repository, bundle);}
   }
@@ -98,9 +125,14 @@ export class BoardPanel implements vscode.Disposable {
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
     this.activeSaveOperation?.controller.abort();
-    void this.repository.disconnect();
+    void this.repository?.disconnect();
     this.watcher?.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
+  }
+
+  private requireRepository(): BoardRepository {
+    if (!this.repository) {throw new Error('Open a board folder first. Diagrams do not need one.');}
+    return this.repository;
   }
 
   private async initializeHtml(): Promise<void> {
@@ -120,13 +152,26 @@ export class BoardPanel implements vscode.Disposable {
     requestId?: string;
     external?: boolean;
     fileNames?: StorageBundleFile[];
+    fileId?: string;
+    expectedSource?: string;
+    source?: string;
+    suggestedName?: string;
+    format?: string;
   }): Promise<void> {
+    if (message.type?.startsWith('diagram')) {
+      await this.handleDiagramMessage(message);
+      return;
+    }
     let saveOperation: BoardPanel['activeSaveOperation'];
     try {
       switch (message.type) {
         case 'ready':
           this.ready = true;
-          await this.load();
+          if (this.repository) {await this.load();}
+          if (this.pendingDiagramMessage) {
+            await this.panel.webview.postMessage(this.pendingDiagramMessage);
+            this.pendingDiagramMessage = undefined;
+          }
           if (this.openNewCardWhenReady) {
             this.openNewCardWhenReady = false;
             await this.panel.webview.postMessage({ type: 'openNewCard' });
@@ -137,17 +182,17 @@ export class BoardPanel implements vscode.Disposable {
             await this.reloadAfterExternalChange(message.fileNames ?? []);
             break;
           }
-          await this.repository.assertDocumentDiskSynchronized();
+          await this.requireRepository().assertDocumentDiskSynchronized();
           if (message.discardRecovery) {
-            BoardPanel.saveRecoveries.delete(this.repository.root.toString());
+            BoardPanel.saveRecoveries.delete(this.requireRepository().root.toString());
           }
-          this.repository.discardStagedSave();
+          this.requireRepository().discardStagedSave();
           await this.load();
           break;
         case 'stageSave':
           if (!message.request) {throw new Error('The webview sent an empty save request.');}
           saveOperation = this.beginSaveOperation(message.requestId);
-          const review = await this.repository.stageSave(message.request, {
+          const review = await this.requireRepository().stageSave(message.request, {
             signal: saveOperation?.controller.signal,
           });
           if (!this.isCurrentSaveOperation(saveOperation)) {return;}
@@ -159,18 +204,18 @@ export class BoardPanel implements vscode.Disposable {
           this.finishSaveOperation(saveOperation);
           break;
         case 'save':
-          throw new storageContract.UnsupportedStorageOperationError(this.repository.descriptor.adapterId, 'unreviewed save');
+          throw new storageContract.UnsupportedStorageOperationError(this.requireRepository().descriptor.adapterId, 'unreviewed save');
         case 'confirmSave':
         case 'retrySave':
           if (!message.operationId) {throw new Error('The reviewed save has no operation ID.');}
           saveOperation = this.beginSaveOperation(message.requestId);
-          const result = await this.saveWithoutExternalReports(() => this.repository.saveReviewed(
+          const result = await this.saveWithoutExternalReports(() => this.requireRepository().saveReviewed(
             message.operationId!,
             message.type === 'retrySave',
             { signal: saveOperation?.controller.signal },
           ));
           if (!this.isCurrentSaveOperation(saveOperation)) {return;}
-          BoardPanel.saveRecoveries.delete(this.repository.root.toString());
+          BoardPanel.saveRecoveries.delete(this.requireRepository().root.toString());
           await this.panel.webview.postMessage({
             type: 'saveResult',
             result,
@@ -210,7 +255,7 @@ export class BoardPanel implements vscode.Disposable {
       const saveFailure = messageType === 'saveError'
         ? serialized
         : null;
-      if (saveFailure?.recovery) {
+      if (saveFailure?.recovery && this.repository) {
         BoardPanel.saveRecoveries.set(
           this.repository.root.toString(),
           saveFailure.recovery,
@@ -228,9 +273,84 @@ export class BoardPanel implements vscode.Disposable {
           canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
         });
       if (messageType === 'loadError') {
-        void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository.name}: ${messageText}`);
+        void vscode.window.showErrorMessage(`LedgerBoard could not load ${this.repository?.name ?? 'the board'}: ${messageText}`);
       }
     }
+  }
+
+  /**
+   * Diagram files never touch the board bundle. Each request is answered once
+   * with `diagramResult`, carrying the same request ID.
+   */
+  private async handleDiagramMessage(message: {
+    type?: string;
+    requestId?: string;
+    fileId?: string;
+    expectedSource?: string;
+    source?: string;
+    suggestedName?: string;
+    format?: string;
+  }): Promise<void> {
+    const requestId = message.requestId;
+    const reply = (result: Record<string, unknown>) => this.panel.webview.postMessage({
+      type: 'diagramResult', requestId, ...result,
+    });
+    try {
+      switch (message.type) {
+        case 'diagramOpen': {
+          const [uri] = await vscode.window.showOpenDialog({
+            canSelectFiles: true,
+            canSelectFolders: false,
+            canSelectMany: false,
+            title: 'Open a LedgerBoard diagram',
+            openLabel: 'Open diagram',
+            filters: { 'LedgerBoard diagram': ['json'] },
+          }) ?? [];
+          await reply(uri ? { ok: true, file: await this.diagrams.open(uri) } : { ok: false, cancelled: true });
+          break;
+        }
+        case 'diagramSave':
+          await reply({
+            ok: true,
+            file: await this.diagrams.save(message.fileId ?? '', message.expectedSource ?? '', message.source),
+          });
+          break;
+        case 'diagramSaveAs':
+        case 'diagramExport': {
+          const svg = message.type === 'diagramExport' && message.format === 'svg';
+          const uri = await vscode.window.showSaveDialog({
+            defaultUri: this.defaultDiagramUri(message.suggestedName),
+            title: svg ? 'Export the diagram as SVG' : message.type === 'diagramExport' ? 'Download a copy of the diagram' : 'Save the diagram as',
+            saveLabel: svg ? 'Export SVG' : 'Save diagram',
+            filters: svg ? { 'SVG image': ['svg'] } : { 'LedgerBoard diagram': ['json'] },
+          });
+          if (!uri) {
+            await reply({ ok: false, cancelled: true });
+            break;
+          }
+          const file = await this.diagrams.saveAs(uri, message.source);
+          // An export is a copy, so the editor stays linked to its own file.
+          await reply({ ok: true, file: message.type === 'diagramSaveAs' ? file : { name: file.name } });
+          break;
+        }
+        default:
+          await reply({ ok: false, code: 'error', message: 'Unknown diagram request.' });
+      }
+    } catch (error) {
+      await reply({
+        ok: false,
+        code: error instanceof DiagramFileError ? error.code : 'error',
+        message: errorMessage(error),
+      });
+    }
+  }
+
+  private defaultDiagramUri(suggestedName: string | undefined): vscode.Uri | undefined {
+    const name = typeof suggestedName === 'string' && /^[\w.-]{1,120}$/.test(suggestedName)
+      ? suggestedName
+      : 'diagram.ledger.json';
+    const folder = this.repository?.root ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+    return folder ? vscode.Uri.joinPath(folder, name) : undefined;
   }
 
   private beginSaveOperation(requestId: string | undefined): BoardPanel['activeSaveOperation'] {
@@ -256,9 +376,10 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private async load(): Promise<void> {
-    const bundle = await this.repository.read();
-    this.repository.validate(bundle);
-    await this.postBundle(this.repository, bundle);
+    const repository = this.requireRepository();
+    const bundle = await repository.read();
+    repository.validate(bundle);
+    await this.postBundle(repository, bundle);
   }
 
   private async postBundle(repository: BoardRepository, bundle: BoardBundle): Promise<void> {
@@ -297,6 +418,7 @@ export class BoardPanel implements vscode.Disposable {
   private startWatching(): void {
     this.watcher?.dispose();
     const repository = this.repository;
+    if (!repository) {return;}
     const monitor = storageContract.createExternalChangeMonitor({
       read: () => repository.readFromDisk(),
       onChange: ({ bundle, fileNames }) => {
@@ -341,8 +463,8 @@ export class BoardPanel implements vscode.Disposable {
 
   private async reloadAfterExternalChange(fileNames: StorageBundleFile[]): Promise<void> {
     try {
-      await this.repository.assertDocumentDiskSynchronized();
-      this.repository.discardStagedSave();
+      await this.requireRepository().assertDocumentDiskSynchronized();
+      this.requireRepository().discardStagedSave();
       await this.load();
     } catch (error) {
       await this.postExternalChangeFailure(error, fileNames);
@@ -373,6 +495,10 @@ export class BoardPanel implements vscode.Disposable {
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
     return stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context);
   }
+}
+
+function panelTitle(repository: BoardRepository | undefined): string {
+  return repository ? `LedgerBoard · ${repository.name}` : 'LedgerBoard · Diagrams';
 }
 
 function errorMessage(error: unknown): string {

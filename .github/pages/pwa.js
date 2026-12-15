@@ -180,6 +180,7 @@
     const status = safetyStatus();
     if (status === 'unsaved') return 'Save and reload';
     if (status === 'unexported') return 'Export before reloading';
+    if (status === 'diagram') return 'Save the diagram first';
     return 'Reload to update';
   }
 
@@ -248,7 +249,8 @@
     update.cancelled = false;
     try {
       const pending = pendingWork();
-      if (pending.status === 'editing' || pending.status === 'blocked') {
+      // Unsaved diagram work is never saved implicitly: the user chooses its file.
+      if (['editing', 'blocked', 'diagram'].includes(pending.status)) {
         setStatus(pending.message, 'error');
         return;
       }

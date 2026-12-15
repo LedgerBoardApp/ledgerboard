@@ -1,0 +1,82 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const { repositoryPath } = require('../helpers/repository.js');
+const { checkoutDiagram } = require('../fixtures/diagram-fixtures.js');
+const { DIAGRAM_MODULES, bundleModules, buildWebviewHtml } = require('../../scripts/build-webview.js');
+const { buildPagesHtml, validatePagesHtml } = require('../../scripts/pages-site.js');
+
+const VS_CODE_POLICY = "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';";
+
+function policyOf(html) {
+  return html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+}
+
+function moduleScript(html, name) {
+  const match = html.match(new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">\\n([\\s\\S]*?)\\n    </script>`));
+  assert.ok(match, `${name} script is present`);
+  return match[1];
+}
+
+test('the shared build bundles the diagram ES modules into one script that matches the modules', async () => {
+  const window = {};
+  vm.runInThisContext(`(function (window) {
+${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
+})`)(window);
+  const bundled = window.LedgerBoardDiagram;
+  const [documentModule, editor, diff, transaction] = await Promise.all([
+    import('../../src/webview/diagram-document.mjs'),
+    import('../../src/webview/diagram-editor-model.mjs'),
+    import('../../src/webview/diagram-diff.mjs'),
+    import('../../src/webview/diagram-transaction.mjs'),
+  ]);
+  for (const module of [documentModule, editor, diff, transaction]) {
+    for (const name of Object.keys(module)) assert.equal(typeof bundled[name], typeof module[name], name);
+  }
+  assert.equal(Object.isFrozen(bundled), true);
+  const local = checkoutDiagram();
+  const diagram = checkoutDiagram();
+  assert.equal(bundled.writeDiagram(diagram), documentModule.writeDiagram(local));
+  assert.equal(bundled.sceneSvg(diagram, 'p1'), editor.sceneSvg(local, 'p1'));
+  const moved = bundled.applyTransaction(diagram, bundled.moveEdit(diagram, 'p1', ['a'], 5, 0).operations).document;
+  const expected = transaction.applyTransaction(local, editor.moveEdit(local, 'p1', ['a'], 5, 0).operations).document;
+  assert.equal(bundled.writeDiagram(moved), documentModule.writeDiagram(expected));
+  assert.equal(JSON.stringify(bundled.diffDiagrams(diagram, moved)), JSON.stringify(diff.diffDiagrams(local, expected)));
+});
+
+test('the bundle refuses out-of-order imports and duplicate export names', () => {
+  assert.throws(() => bundleModules(['diagram-transaction.mjs'], 'X'), /imports diagram-document\.mjs, which is not bundled before it/);
+  assert.throws(() => bundleModules(['diagram-document.mjs', 'diagram-document.mjs'], 'X'), /both export/);
+});
+
+test('the shipped webview loads the diagram modules before the editor and the app, under the unchanged policy', () => {
+  const html = buildWebviewHtml();
+  assert.equal(policyOf(html), VS_CODE_POLICY);
+  const modules = html.indexOf('data-ledgerboard-module="diagram-modules"');
+  const editor = html.indexOf('root.LedgerBoardDiagramEditor = ');
+  const app = html.indexOf('function hasUnsavedLocalWork');
+  assert.ok(modules > 0 && editor > modules && app > editor);
+  assert.match(html, /id="diagramsView"[^>]*hidden/);
+  assert.match(html, /class="view-tab" type="button" data-view="diagrams"/);
+  const bundle = moduleScript(html, 'diagram-modules');
+  assert.doesNotMatch(bundle, /^\s*(?:import|export)\b/m);
+  const editorSource = fs.readFileSync(repositoryPath('src', 'webview', 'diagram-editor.js'), 'utf8');
+  for (const source of [bundle, editorSource]) {
+    assert.doesNotMatch(source, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/);
+    assert.doesNotMatch(source, /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|\beval\s*\(|new Function\b/);
+    assert.doesNotMatch(source, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+  }
+});
+
+test('the Pages app ships the diagram editor with no network access', () => {
+  const html = buildPagesHtml();
+  assert.deepEqual(validatePagesHtml(html), []);
+  const policy = policyOf(html);
+  assert.equal(policy, "default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';");
+  assert.match(html, /data-ledgerboard-module="diagram-modules"/);
+  assert.match(html, /id="diagramsView"/);
+});

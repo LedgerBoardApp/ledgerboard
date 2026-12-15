@@ -97,6 +97,87 @@ The dependency-free ES modules in `src/webview/` run in Node and in browser modu
   relevant page/object and field; `null` denotes an absent optional field. Add/remove entries
   summarize identity rather than repeating every field.
 
+## Diagrams editor
+
+Choose **Diagrams** next to **Board** in the web app or the VS Code panel. Switching views never
+reloads the page, and an open ticket draft or diagram stays as it was. In VS Code, **LedgerBoard:
+Open Diagrams** opens the view without a board, and right-clicking a `.ledger.json` file in
+Explorer opens that file directly.
+
+- **New** starts an empty diagram; **Open…** reads a `.ledger.json` file. A newer format version
+  is reported and the file is left unchanged.
+- Draw rectangles, rounded rectangles, ellipses, diamonds and text, connect shapes with lines and
+  arrows whose ends stay bound to the shapes, and sketch with the pen. Select, move, resize,
+  delete, pan, zoom and fit the page.
+- **Undo** and **Redo** reverse one complete gesture or command at a time.
+- **Save** writes back to the file that was opened. It reads the file again first and refuses to
+  write if anything else changed it, so use **Save as…** or reopen the file instead. **Download**
+  saves a copy of the canonical file, and **Export SVG** saves a standalone picture of the page.
+  When a browser cannot write files, Open falls back to a file chooser and Save to a download.
+- While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
+  and an installed update waits until the diagram is saved.
+
+Everything stays local: the editor makes no network requests and collects no telemetry.
+
+### Keyboard and non-pointer use
+
+Press <kbd>Tab</kbd> to move between the file actions, the toolbar, the canvas, the outline and the
+selection panel. Every pointer action has a keyboard or form equivalent.
+
+| Where | Keys and controls |
+|---|---|
+| Toolbar | <kbd>←</kbd> <kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between tools |
+| Canvas | <kbd>V</kbd> select, <kbd>R</kbd> rectangle, <kbd>U</kbd> rounded rectangle, <kbd>O</kbd> ellipse, <kbd>D</kbd> diamond, <kbd>T</kbd> text, <kbd>L</kbd> line, <kbd>A</kbd> arrow, <kbd>P</kbd> pen |
+| Canvas | Arrow keys nudge the selection by 1 (<kbd>Shift</kbd> for 10) or pan when nothing is selected |
+| Canvas | <kbd>[</kbd> and <kbd>]</kbd> select the previous or next object in reading order; <kbd>Enter</kbd> edits the label; <kbd>Delete</kbd> removes; <kbd>Esc</kbd> clears the selection |
+| Canvas | <kbd>+</kbd> and <kbd>-</kbd> zoom; <kbd>0</kbd> fits the page |
+| Anywhere in the view | <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo; <kbd>Ctrl</kbd>+<kbd>S</kbd> save |
+| Outline | Lists shapes in reading order with their connections, then connectors and strokes; <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> selects, <kbd>Delete</kbd> removes |
+| Selection | Edit the label, position and size, connect the selected shape to another, and choose each connector end's shape or a free point |
+| Add a shape | Adds a labelled shape; with a shape selected, places it alongside and connects the two |
+
+## Editor and host API
+
+`diagram-editor-model.mjs` is the pure editor model, shared by the webview and tests:
+
+- Builders return `{operations,select}` for one `applyTransaction` call: `addNodeEdit`,
+  `connectEdit`, `reconnectEdit`, `moveEdit`, `resizeEdit`, `setLabelEdit`, `removeEdit` (which also
+  removes connectors bound to removed shapes and empty groups), `inkEdit` and `setTitleEdit`.
+- `createHistory`, `commitEdit(history, document, operations)`, `undoEdit` and `redoEdit` keep one
+  transaction inverse per committed edit, up to `historyLimit` entries.
+- `outlineEntries(page)` and `describeEntry(entry)` produce the accessible outline;
+  `readingOrder(page)` orders shapes by rows, then left to right.
+- `sceneElements(page, theme, {interactive})` describes a page as `{tag,attrs,text?,children?}`
+  records whose text is never parsed as markup, and `sceneSvg(document, pageId)` serializes a
+  standalone SVG with no scripts or external references.
+- Geometry helpers: `portPoint`, `endPoint`, `facingPort`, `objectBounds`, `pageBounds`, `fitView`,
+  `normalizeBox` and `placeNode`.
+
+The shared webview build (`scripts/build-webview.js`) bundles the diagram modules into one
+nonce-bearing classic script that publishes `window.LedgerBoardDiagram`, because the content
+security policy admits no module URLs. `diagram-editor.js` defines
+`window.LedgerBoardDiagramEditor.create({postMessage, standalone, showToast, confirm, onStateChange})`,
+which returns `show`, `save`, `openFile`, `handleHostMessage`, `hasUnsavedWork`, `hasOpenGesture`,
+`updateSafety` and `isOpen`.
+
+The webview and its host exchange these messages. Each request carries a `requestId`, and every
+reply is a `diagramResult` with the same `requestId`:
+
+| Message | Fields | Result |
+|---|---|---|
+| `diagramOpen` | None | `file: {fileId,name,source}`, or `cancelled` |
+| `diagramSave` | `fileId`, `expectedSource`, `source` | `file`, or `code: "stale"` when the file no longer equals `expectedSource` |
+| `diagramSaveAs` | `suggestedName`, `source` | `file`, or `cancelled` |
+| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"` or `"svg"` | `file: {name}`, or `cancelled` |
+| `showDiagrams` (host to webview) | Optional `file` | Reveals the view and opens the file |
+
+A failed request replies with `ok: false`, a `code` of `stale`, `invalid`, `unsupported` or
+`error`, and a `message`. `fileId` is an opaque handle owned by the host; the webview never sees a
+file path. Both hosts decode files as strict UTF-8, keep a byte-order mark so the reader rejects
+it, read each write back, and compare the file with `expectedSource` before saving. The web app
+replies `unsupported` when the browser cannot open or save files, and the editor falls back to a
+file chooser or a download.
+
 ## Proposals
 
 The [sample operations](queue.ops.json) insert a queue without moving any existing object.

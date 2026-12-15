@@ -171,11 +171,62 @@
     return { ...state, events: stage.events };
   }
 
+  // Diagram files mirror the extension host's DiagramFileStore: a save re-reads
+  // the file and refuses to overwrite text that changed since it was opened.
+  const diagramFiles = new Map();
+  const diagramOpenQueue = [];
+  const diagramExports = [];
+  let diagramFileNumber = 0;
+
+  function diagramFileId(name) {
+    for (const [fileId, file] of diagramFiles) {
+      if (file.name === name) return fileId;
+    }
+    const fileId = `harness-diagram-${++diagramFileNumber}`;
+    diagramFiles.set(fileId, { name, source: "" });
+    return fileId;
+  }
+
+  function handleDiagramMessage(message) {
+    const reply = (result) => dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
+    if (message.type === "diagramOpen") {
+      const next = diagramOpenQueue.shift();
+      if (!next) {
+        reply({ ok: false, cancelled: true });
+        return;
+      }
+      const fileId = diagramFileId(next.name);
+      diagramFiles.get(fileId).source = next.source;
+      reply({ ok: true, file: { fileId, name: next.name, source: next.source } });
+    } else if (message.type === "diagramSave") {
+      const file = diagramFiles.get(message.fileId);
+      if (!file) {
+        reply({ ok: false, code: "error", message: "This diagram is no longer linked to a file. Use Save as." });
+      } else if (file.source !== message.expectedSource) {
+        reply({ ok: false, code: "stale", message: `${file.name} changed outside LedgerBoard. Nothing was overwritten. Use Save as, or reopen the file.` });
+      } else {
+        file.source = message.source;
+        reply({ ok: true, file: { fileId: message.fileId, name: file.name, source: file.source } });
+      }
+    } else if (message.type === "diagramSaveAs") {
+      const fileId = diagramFileId(message.suggestedName);
+      diagramFiles.get(fileId).source = message.source;
+      reply({ ok: true, file: { fileId, name: message.suggestedName, source: message.source } });
+    } else if (message.type === "diagramExport") {
+      diagramExports.push({ name: message.suggestedName, source: message.source, format: message.format });
+      reply({ ok: true, file: { name: message.suggestedName } });
+    }
+  }
+
   const vscode = {
     getState: () => null,
     setState: () => undefined,
     postMessage: (message) => {
       posted.push(message);
+      if (message.type.startsWith("diagram")) {
+        handleDiagramMessage(message);
+        return;
+      }
       if (message.type === "ready" || message.type === "reload" || message.type === "selectBoard") {
         if (message.external && holdExternalReloads) {
           heldExternalReloads.push({
@@ -302,5 +353,10 @@
     },
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
     replaceSources: (sources) => { Object.assign(state, sources); },
+    queueDiagramOpen: (name, source) => { diagramOpenQueue.push({ name, source }); },
+    diagramSource: (name) => [...diagramFiles.values()].find((file) => file.name === name)?.source ?? null,
+    writeDiagramExternally: (name, source) => { diagramFiles.get(diagramFileId(name)).source = source; },
+    diagramExports,
+    showDiagrams: (file) => dispatch({ type: "showDiagrams", ...(file ? { file } : {}) }),
   };
 })();

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
+import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
@@ -65,6 +66,7 @@ suite('Extension Test Suite', function () {
 		assert.ok(commands.includes('ledgerBoard.repairBoard'));
 		assert.ok(commands.includes('ledgerBoard.restoreRepairBackup'));
 		assert.ok(commands.includes('ledgerBoard.openStandard'));
+		assert.ok(commands.includes('ledgerBoard.openDiagrams'));
 	});
 
 	test('repository diagnostics and normalization preserve history', async () => {
@@ -569,6 +571,83 @@ suite('Extension Test Suite', function () {
 			.map((entry) => entry.command)
 			.filter((command) => !registered.has(command));
 		assert.deepEqual(missing, [], `Commands declared but never registered: ${missing}`);
+	});
+
+	test('Open Diagrams opens a diagram file in the panel without a board or any board files', async () => {
+		await withWorkspace('open-diagrams', async (root) => {
+			const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+			assert.ok(extension);
+			const sample = vscode.Uri.joinPath(extension.extensionUri, 'docs', 'diagrams', 'checkout.ledger.json');
+			const target = vscode.Uri.joinPath(root, 'checkout.ledger.json');
+			await vscode.workspace.fs.copy(sample, target);
+			const before = await vscode.workspace.fs.readFile(target);
+
+			const result = await vscode.commands.executeCommand('ledgerBoard.openDiagrams', target);
+			assert.deepEqual(result, { name: 'checkout.ledger.json' });
+			const panelIsOpen = () => vscode.window.tabGroups.all
+				.flatMap((group) => group.tabs)
+				.some((tab) => tab.label === 'LedgerBoard · Diagrams');
+			const deadline = Date.now() + 10_000;
+			while (!panelIsOpen() && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+			assert.equal(panelIsOpen(), true, 'The command did not open the Diagrams panel.');
+			const entries = (await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort();
+			assert.deepEqual(entries, ['checkout.ledger.json'], 'Opening a diagram must not create board files.');
+			assert.deepEqual(await vscode.workspace.fs.readFile(target), before, 'Opening a diagram must not rewrite it.');
+		});
+	});
+
+	test('diagram saves re-read the file and refuse to overwrite a changed or missing file', async () => {
+		await withWorkspace('diagram-stale-write', async (root) => {
+			const store = new DiagramFileStore();
+			const uri = vscode.Uri.joinPath(root, 'flow.ledger.json');
+			const original = '{"version":1}\n';
+			await vscode.workspace.fs.writeFile(uri, Buffer.from(original, 'utf8'));
+
+			const opened = await store.open(uri);
+			assert.equal(opened.name, 'flow.ledger.json');
+			assert.equal(opened.source, original);
+			assert.equal(store.register(uri), opened.fileId, 'One file keeps one ID.');
+			assert.equal(store.uri(opened.fileId)?.toString(), uri.toString());
+
+			const saved = await store.save(opened.fileId, original, '{"version":1,"title":"é"}\n');
+			assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)), saved.source);
+
+			const external = '{"version":1,"title":"theirs"}\n';
+			await vscode.workspace.fs.writeFile(uri, Buffer.from(external, 'utf8'));
+			await assert.rejects(store.save(opened.fileId, saved.source, '{"mine":true}\n'), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'stale' && /changed outside LedgerBoard/.test(error.message));
+			assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)), external, 'A stale save must not write.');
+
+			await vscode.workspace.fs.delete(uri);
+			await assert.rejects(store.save(opened.fileId, external, '{"mine":true}\n'), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'stale' && /moved or deleted/.test(error.message));
+			await assert.rejects(store.save('unknown', '', '{}'), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'error');
+
+			const copy = vscode.Uri.joinPath(root, 'copy.ledger.json');
+			const written = await store.saveAs(copy, '{"copy":true}\n');
+			assert.equal(written.name, 'copy.ledger.json');
+			assert.notEqual(written.fileId, opened.fileId);
+			await assert.rejects(store.saveAs(copy, 'x'.repeat(DIAGRAM_BYTE_LIMIT + 1)), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'invalid');
+			await assert.rejects(store.saveAs(copy, 42), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'invalid');
+		});
+	});
+
+	test('diagram reads keep a byte-order mark and reject invalid UTF-8', async () => {
+		await withWorkspace('diagram-encoding', async (root) => {
+			const bom = vscode.Uri.joinPath(root, 'bom.ledger.json');
+			await vscode.workspace.fs.writeFile(bom, new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]));
+			assert.equal(await readDiagramSource(bom), '\ufeff{}', 'The shared reader must see the BOM to reject it.');
+
+			const broken = vscode.Uri.joinPath(root, 'broken.ledger.json');
+			await vscode.workspace.fs.writeFile(broken, new Uint8Array([0x7b, 0xff, 0x7d]));
+			await assert.rejects(readDiagramSource(broken), (error: unknown) =>
+				error instanceof DiagramFileError && error.code === 'invalid' && /not valid UTF-8/.test(error.message));
+		});
 	});
 
 	test('the initialize command creates a complete bundle and opens the webview', async () => {

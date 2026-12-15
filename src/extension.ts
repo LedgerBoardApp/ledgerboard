@@ -29,6 +29,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('ledgerBoard.repairBoard', () => repairBoard(context)),
     vscode.commands.registerCommand('ledgerBoard.restoreRepairBackup', () => restoreRepairBackup()),
     vscode.commands.registerCommand('ledgerBoard.openStandard', () => openStandard(context)),
+    vscode.commands.registerCommand('ledgerBoard.openDiagrams', (uri?: vscode.Uri) => openDiagrams(context, uri)),
   );
 }
 
@@ -61,6 +62,16 @@ async function openBoard(context: vscode.ExtensionContext): Promise<void> {
     BoardPanel.show(context, repository);
   } catch (error) {
     void vscode.window.showErrorMessage(`LedgerBoard could not open the board: ${errorMessage(error)}`);
+  }
+}
+
+async function openDiagrams(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<{ name: string } | undefined> {
+  try {
+    const file = await BoardPanel.showDiagrams(context, uri instanceof vscode.Uri ? uri : undefined);
+    return file ? { name: file.name } : undefined;
+  } catch (error) {
+    void vscode.window.showErrorMessage(`LedgerBoard could not open the diagram: ${errorMessage(error)}`);
+    return undefined;
   }
 }
 
