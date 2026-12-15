@@ -15,6 +15,8 @@ const RELEASE_TAG_PATTERN = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$
 const SHELL_FILES = [
   '',
   'index.html',
+  'diagram/',
+  'diagram/index.html',
   'manifest.webmanifest',
   'sw.js',
   'icon-192.png',
@@ -100,10 +102,11 @@ function canonicalShellPaths(baseUrl) {
   return new Set(SHELL_FILES.map((file) => new URL(file, baseUrl).pathname));
 }
 
-function cachedShellPaths(baseUrl) {
+function cachedShellPaths(baseUrl, diagramEntry) {
   return new Set(
     SHELL_FILES
       .filter((file) => file !== 'sw.js')
+      .filter((file) => diagramEntry || !file.startsWith('diagram/'))
       .map((file) => new URL(file, baseUrl).pathname),
   );
 }
@@ -269,6 +272,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
         .map((element) => element.getAttribute('src') || element.getAttribute('href')),
       manifest: globalThis.document
         .querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
+      diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery),
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
@@ -291,7 +295,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
   });
   assert.equal(cacheState.names.length, 1);
   assert.equal(cacheState.names[0], `ledgerboard-app-v1-${expectedSha}`);
-  assert.deepEqual(new Set(cacheState.paths), cachedShellPaths(new URL(page.url())));
+  assert.deepEqual(new Set(cacheState.paths), cachedShellPaths(new URL(page.url()), state.diagramEntry));
   const served = await readServedBuild(page);
   const validDocument = served.documentBuild
     && buildInfoContract.validateBuildInfo(served.documentBuild).length === 0
@@ -306,7 +310,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
     ...compareBuildInfo('The active service worker', validWorker, expectedBuild),
   ];
   assert.deepEqual(mismatches, [], mismatches.join(' '));
-  return { document: validDocument, serviceWorker: validWorker };
+  return { document: validDocument, serviceWorker: validWorker, diagramEntry: state.diagramEntry };
 }
 
 async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
@@ -328,6 +332,11 @@ async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#welcomePanel').waitFor({ state: 'visible' });
     await page.locator('#ledgerboardOfflineNotice').waitFor({ state: 'visible' });
+    if (served.diagramEntry) {
+      await page.goto(new URL('diagram/', url).href, { waitUntil: 'domcontentloaded' });
+      await page.locator('#diagramsView').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${CANONICAL_ORIGIN}/diagram/`);
+    }
     await context.setOffline(false);
     return { findings: validateObservedRequests(url, observed), served };
   } finally {

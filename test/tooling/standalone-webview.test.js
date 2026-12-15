@@ -62,7 +62,8 @@ test('standalone storage never serializes board content for permission recovery'
     standalone,
     /\b(?:put|setItem|set)\s*\([^)]*(?:boardSource|configSource|historySource)/s,
   );
-  assert.match(standalone, /STORE\.put\(\{ handle \}, DIRECTORY_KEY\)/);
+  assert.match(standalone, /rememberDirectory\(handle, key = DIRECTORY_KEY\)/);
+  assert.match(standalone, /STORE\.put\(\{ handle \}, key\)/);
   assert.match(standalone, /requestPermission\(\{ mode: "readwrite" \}\)/);
   assert.match(standalone, /STORE\.delete\(DIRECTORY_KEY\)/);
   assert.match(standalone, /type: "directoryState"/);

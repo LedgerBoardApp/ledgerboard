@@ -82,7 +82,7 @@ test.describe('card editing', () => {
     await expect(page.locator('#cardActionMenuEntitySwatch')).toHaveCSS('background-color', 'rgb(114, 87, 181)');
     await expect(page.locator('#cardActionMenuAvatar')).toHaveText('JL');
     await expect(page.locator('#cardActionMenuAssigneeName')).toHaveText('Jordan Lee');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Duplicate', 'Delete']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Duplicate', 'Linked diagrams', 'Delete']);
     await expect(menu.locator('svg')).toHaveCount(3);
     await expect(page.locator('#editCardActionButton')).toBeFocused();
   });

@@ -14,13 +14,20 @@
   const NODE_TOOLS = new Set(["rect", "roundedRect", "ellipse", "diamond", "text"]);
   const TOOL_KEYS = { v: "select", r: "rect", u: "roundedRect", o: "ellipse", d: "diamond", t: "text", l: "line", a: "arrow", p: "ink" };
   const FREE_END = "__free";
+  const AUTOSAVE_IDLE_MS = 850;
+  const FILE_POLL_MS = 3000;
 
   function create({ postMessage, standalone = false, showToast = () => undefined, confirm = (text) => root.confirm(text), onStateChange = () => undefined }) {
     const model = root.LedgerBoardDiagram;
     const elements = collectElements();
     const canonicalCache = new WeakMap();
     const pending = new Map();
+    const formFields = new Map();
     let requestSequence = 0;
+    let autosaveTimer = null;
+    let checking = false;
+    let checkAgain = false;
+    let changeSequence = 0;
     const state = {
       document: null,
       pageId: null,
@@ -35,6 +42,11 @@
       busy: false,
       needsFit: false,
       frame: 0,
+      external: null,
+      downloadOffered: null,
+      backup: null,
+      pendingInput: null,
+      newInGallery: false,
     };
 
     bind();
@@ -53,6 +65,8 @@
         "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
         "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
         "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
+        "diagramRecovery", "diagramRecoveryMessage", "diagramCompareButton", "diagramReloadButton",
+        "diagramCopyButton", "diagramComparison", "diagramDownloadReceipt", "diagramConfirmDownload",
         "diagramPageForm", "diagramPageSelect", "diagramPageName", "diagramPageBack", "diagramPageForward",
         "diagramAddPage", "diagramRemovePage", "diagramTemplateSelect", "diagramAddTemplate",
         "diagramLayerForm", "diagramLayerSelect", "diagramLayerName", "diagramAddLayer", "diagramLayerBack",
@@ -73,6 +87,10 @@
       elements.diagramSaveAsButton.addEventListener("click", () => saveAs());
       elements.diagramDownloadButton.addEventListener("click", downloadCopy);
       elements.diagramSvgButton.addEventListener("click", exportSvg);
+      elements.diagramCompareButton.addEventListener("click", compareWithDisk);
+      elements.diagramReloadButton.addEventListener("click", reloadWithDiscard);
+      elements.diagramCopyButton.addEventListener("click", () => void saveAs());
+      elements.diagramConfirmDownload.addEventListener("click", confirmDownload);
       bindPageControls();
       elements.diagramUndoButton.addEventListener("click", undo);
       elements.diagramRedoButton.addEventListener("click", redo);
@@ -91,13 +109,35 @@
         applyObjectForm();
       });
       for (const input of [elements.diagramXInput, elements.diagramYInput, elements.diagramWidthInput,
-        elements.diagramHeightInput, elements.diagramFromSelect, elements.diagramToSelect, elements.diagramLabelInput]) {
-        input.addEventListener("change", applyObjectForm);
+        elements.diagramHeightInput, elements.diagramFromSelect, elements.diagramToSelect, elements.diagramLabelInput,
+        elements.diagramTitleInput]) {
+        input.addEventListener("input", () => {
+          state.pendingInput = input;
+          changeSequence += 1;
+          onStateChange();
+        });
+        input.addEventListener("change", () => {
+          state.pendingInput = null;
+          if (input !== elements.diagramTitleInput) applyObjectForm();
+          scheduleAutosave();
+          onStateChange();
+        });
+      }
+      for (const input of [elements.diagramPageName, elements.diagramLayerName,
+        elements.diagramWaypoints, elements.diagramAvoidObstacles]) {
+        input.addEventListener("input", () => {
+          changeSequence += 1;
+          scheduleAutosave();
+          onStateChange();
+        });
       }
       elements.diagramLabelInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
+          state.pendingInput = null;
           applyObjectForm();
+          scheduleAutosave();
+          onStateChange();
         }
       });
       elements.diagramConnectForm.addEventListener("submit", (event) => {
@@ -131,6 +171,14 @@
       } else {
         root.addEventListener("resize", () => renderViewport());
       }
+      if (standalone) {
+        const poll = () => {
+          if (document.visibilityState === "visible") void checkExternal();
+        };
+        root.setInterval(poll, FILE_POLL_MS);
+        root.addEventListener("focus", poll);
+        document.addEventListener("visibilitychange", poll);
+      }
     }
 
     function bindPageControls() {
@@ -142,7 +190,10 @@
       });
       elements.diagramPageForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        performEdit(() => ({ ...model.renamePageEdit(state.document, state.pageId, elements.diagramPageName.value), select: state.selection }), "Page renamed.");
+        performEdit(
+          () => ({ ...model.renamePageEdit(state.document, state.pageId, elements.diagramPageName.value), select: state.selection }),
+          "Page renamed.", event.currentTarget,
+        );
       });
       elements.diagramPageBack.addEventListener("click", () => reorderPage(-1));
       elements.diagramPageForward.addEventListener("click", () => reorderPage(1));
@@ -171,7 +222,7 @@
       });
       elements.diagramLayerForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        updateLayer("rename", elements.diagramLayerName.value, "Layer renamed.");
+        updateLayer("rename", elements.diagramLayerName.value, "Layer renamed.", event.currentTarget);
       });
       elements.diagramAddLayer.addEventListener("click", () => {
         if (updateLayer("add", undefined, "Layer added.")) {
@@ -217,12 +268,35 @@
 
     function isDirty() {
       if (!state.document) return false;
-      if (state.savedSource === null) return state.history.undo.length > 0;
+      if (state.savedSource === null) return state.newInGallery || state.history.undo.length > 0;
       return canonical(state.document) !== state.savedSource;
     }
 
     function hasUnsavedWork() {
-      return isDirty() || state.busy;
+      return state.busy || Boolean(state.gesture) || hasPendingInput()
+        || ((isDirty() || Boolean(state.external)) && !hasBackup());
+    }
+
+    function hasPendingInput() {
+      return Boolean(state.pendingInput) || [...formFields].some(([input, field]) => input[field.property] !== field.value);
+    }
+
+    function renderFormField(input, value, context, property = "value") {
+      const previous = formFields.get(input);
+      // A redraw of the same form must not erase text that has not been submitted.
+      if (previous?.context === context && previous.value === value) return;
+      formFields.set(input, { context, value, property });
+      input[property] = value;
+    }
+
+    function clearFormFields(form) {
+      for (const input of formFields.keys()) {
+        if (input.form === form) formFields.delete(input);
+      }
+    }
+
+    function hasBackup() {
+      return state.backup !== null && state.backup === canonical(state.document);
     }
 
     function hasOpenGesture() {
@@ -247,8 +321,15 @@
       showToast(message, "error");
     }
 
-    function commit(edit, message) {
-      if (!edit.operations.length) return false;
+    function commit(edit, message, form) {
+      if (!edit.operations.length) {
+        if (form) {
+          clearFormFields(form);
+          render();
+          scheduleAutosave();
+        }
+        return false;
+      }
       try {
         const current = page();
         const operations = edit.operations.map((operation) => {
@@ -264,16 +345,20 @@
       }
       if (edit.pageId && edit.pageId !== state.pageId) switchPage(edit.pageId);
       if (edit.layerId) state.layerId = edit.layerId;
-      state.selection = edit.select.filter((id) => Object.hasOwn(model.visibleDiagramPage(page()).objects, id));
+      retainVisibleSelection(edit.select);
+      changeSequence += 1;
+      elements.diagramComparison.hidden = true;
+      if (form) clearFormFields(form);
       render();
+      scheduleAutosave();
       if (message) announce(message);
       return true;
     }
 
-    function performEdit(build, message) {
+    function performEdit(build, message, form) {
       if (!state.document || state.gesture) return false;
       try {
-        return commit(build(), message);
+        return commit(build(), message, form);
       } catch (error) {
         fail(error);
         return false;
@@ -298,8 +383,8 @@
       }
     }
 
-    function updateLayer(action, value, message) {
-      return performEdit(() => ({ ...model.layerEdit(state.document, state.pageId, action, state.layerId, value), select: state.selection }), message);
+    function updateLayer(action, value, message, form) {
+      return performEdit(() => ({ ...model.layerEdit(state.document, state.pageId, action, state.layerId, value), select: state.selection }), message, form);
     }
 
     function moveLayer(step) {
@@ -336,52 +421,84 @@
       if (!next) return;
       state.document = next;
       if (!Object.hasOwn(next.pages, state.pageId)) switchPage(next.pageOrder[0]);
-      state.selection = state.selection.filter((id) => Object.hasOwn(model.visibleDiagramPage(page()).objects, id));
+      retainVisibleSelection(state.selection);
+      changeSequence += 1;
+      elements.diagramComparison.hidden = true;
       render();
+      scheduleAutosave();
       announce(message);
     }
 
-    function loadDocument(documentValue, file, savedSource) {
+    function retainVisibleSelection(selection) {
+      const { objects } = model.visibleDiagramPage(page());
+      state.selection = selection.filter((id) => Object.hasOwn(objects, id));
+    }
+
+    function loadDocument(documentValue, file, savedSource, { keepSelection = false, newInGallery = false } = {}) {
+      changeSequence += 1;
+      root.clearTimeout(autosaveTimer);
       state.document = documentValue;
-      switchPage(documentValue.pageOrder[0]);
+      const samePage = keepSelection && Object.hasOwn(documentValue.pages, state.pageId);
+      if (samePage) {
+        retainVisibleSelection(state.selection);
+      } else {
+        switchPage(documentValue.pageOrder[0]);
+      }
       state.history = model.createHistory();
       state.savedSource = savedSource;
       state.file = file;
-      state.selection = [];
       state.gesture = null;
-      state.needsFit = true;
-      elements.diagramSvgScope.value = "current";
-      setTool("select");
+      state.external = null;
+      state.pendingInput = null;
+      formFields.clear();
+      state.backup = null;
+      state.downloadOffered = null;
+      state.newInGallery = newInGallery;
+      elements.diagramComparison.hidden = true;
+      if (!keepSelection) {
+        elements.diagramSvgScope.value = "current";
+        setTool("select");
+      }
       render();
-      fit();
+      watchFile();
     }
 
     function confirmDiscard() {
-      return !isDirty() || confirm("Discard unsaved diagram changes?");
+      return !state.busy && !state.gesture && (!hasUnsavedWork() || confirm("Discard unsaved diagram changes?"));
     }
 
     function newDiagram() {
-      if (state.busy || !confirmDiscard()) return;
-      const id = `d${Date.now().toString(36)}`;
-      loadDocument(model.createDiagram({ id, title: "Untitled diagram" }), null, null);
+      createNew();
+    }
+
+    function createNew(ticket = null) {
+      if (!confirmDiscard()) return false;
+      const id = `d${root.crypto.randomUUID()}`;
+      const next = model.createDiagram({ id, title: "Untitled diagram" });
+      loadDocument(ticket ? { ...next, tickets: [ticket] } : next, null, null, { newInGallery: Boolean(ticket) });
       announce("New diagram. Add a shape from the panel or draw on the canvas.");
       elements.diagramAddLabel.focus();
+      return true;
     }
 
     /** Opens host-supplied text; opening never rewrites the file. */
-    function openFile(file) {
+    function readEditable(file) {
+      const result = model.readDiagram(file.source);
+      if (result.kind !== "editable") {
+        throw new Error(`${file.name} uses unsupported diagram format version ${result.version}.`);
+      }
+      return result.document;
+    }
+
+    function openFile(file, { keepSelection = false } = {}) {
       let result;
       try {
-        result = model.readDiagram(file.source);
+        result = readEditable(file);
       } catch (error) {
         fail(new Error(`${file.name} is not a valid LedgerBoard diagram: ${friendlyError(error)}`));
         return false;
       }
-      if (result.kind !== "editable") {
-        fail(new Error(`${file.name} uses diagram format version ${result.version}, which this LedgerBoard cannot edit. The file was not changed.`));
-        return false;
-      }
-      loadDocument(result.document, { fileId: file.fileId ?? null, name: file.name, source: file.source }, canonical(result.document));
+      loadDocument(result, file, canonical(result), { keepSelection });
       announce(`Opened ${file.name}.`);
       return true;
     }
@@ -391,12 +508,24 @@
     function request(type, payload = {}) {
       const requestId = `diagram-${++requestSequence}`;
       return new Promise((resolve) => {
-        pending.set(requestId, resolve);
+        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder"].includes(type);
+        const timeout = interactive ? null : root.setTimeout(() => {
+          pending.delete(requestId);
+          resolve({ ok: false, code: "error", message: "The diagram file operation did not respond." });
+        }, 15_000);
+        pending.set(requestId, (message) => {
+          root.clearTimeout(timeout);
+          resolve(message);
+        });
         postMessage({ type, requestId, ...payload });
       });
     }
 
     function handleHostMessage(message) {
+      if (message?.type === "diagramChanged") {
+        if (message.fileId === state.file?.fileId) void checkExternal();
+        return true;
+      }
       if (message?.type !== "diagramResult" || !pending.has(message.requestId)) return false;
       const resolve = pending.get(message.requestId);
       pending.delete(message.requestId);
@@ -408,20 +537,26 @@
       if (state.busy) return undefined;
       state.busy = true;
       renderControls();
+      onStateChange();
       try {
         return await task();
       } finally {
         state.busy = false;
         renderControls();
+        onStateChange();
+        scheduleAutosave();
+        if (checkAgain) root.setTimeout(() => void checkExternal(), 0);
       }
     }
 
     async function openDiagram() {
       if (state.busy || !confirmDiscard()) return;
+      const sequence = changeSequence;
       const result = await withBusy(() => request("diagramOpen"));
       if (!result || result.cancelled) return;
       if (result.ok) {
-        openFile(result.file);
+        if (sequence === changeSequence && !state.gesture && !state.pendingInput) openFile(result.file);
+        else fail(new Error("The current draft changed while the file was opening. Open the file again when ready."));
       } else if (result.code === "unsupported") {
         elements.diagramOpenInput.value = "";
         elements.diagramOpenInput.click();
@@ -434,10 +569,13 @@
       const [file] = elements.diagramOpenInput.files ?? [];
       if (!file) return;
       try {
+        const sequence = changeSequence;
+        if (file.size > model.limits.bytes) throw new Error(`${file.name} exceeds the 4 MiB limit.`);
         const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
-        openFile({ fileId: null, name: file.name, source });
-      } catch {
-        fail(new Error(`${file.name} is not UTF-8 text.`));
+        if (sequence === changeSequence && !state.gesture && !state.pendingInput) openFile({ fileId: null, name: file.name, source });
+        else fail(new Error("The current draft changed while the file was opening."));
+      } catch (error) {
+        fail(error);
       }
     }
 
@@ -449,13 +587,20 @@
     function markSaved(source, file) {
       state.savedSource = source;
       if (file) state.file = file;
+      state.newInGallery = false;
+      state.external = null;
+      elements.diagramComparison.hidden = true;
       render();
-      onStateChange();
+      watchFile();
+      scheduleAutosave();
     }
 
     async function save() {
       if (!state.document || state.busy || state.gesture) return false;
+      if (state.external) return false;
+      if (state.newInGallery) return saveToGallery();
       if (!state.file?.fileId) return saveAs();
+      if (!isDirty()) return true;
       const source = canonical(state.document);
       const result = await withBusy(() => request("diagramSave", {
         fileId: state.file.fileId,
@@ -464,21 +609,33 @@
       }));
       if (!result) return false;
       if (result.ok) {
-        markSaved(source, { fileId: result.file.fileId, name: result.file.name, source });
+        markSaved(source, { ...result.file, gallery: state.file.gallery });
         announce(`Saved ${result.file.name}.`);
         return true;
       }
-      setFileState(result.code === "stale"
-        ? `${result.message || "The file changed on disk."} Your diagram is still open and unsaved.`
-        : result.message || "The diagram was not saved.", "error");
+      pauseForChange(result.message || "The diagram was not saved.");
       fail(new Error(result.message || "The diagram was not saved."));
       return false;
+    }
+
+    async function saveToGallery() {
+      const source = canonical(state.document);
+      const result = await withBusy(() => request("diagramCreate", { source, boardOnly: true }));
+      if (!result?.ok) {
+        if (result) fail(new Error(`${result.message} Use Save as to keep the draft elsewhere.`));
+        return false;
+      }
+      markSaved(source, { ...result.file, gallery: true });
+      announce(`Saved ${result.file.name} in the diagram gallery.`);
+      return true;
     }
 
     async function saveAs() {
       if (!state.document || state.busy || state.gesture) return false;
       const source = canonical(state.document);
-      const result = await withBusy(() => request("diagramSaveAs", { suggestedName: suggestedName(".ledger.json"), source }));
+      const result = await withBusy(() => request("diagramSaveAs", {
+        suggestedName: suggestedName(".ledger.json"), source, fileId: state.file?.fileId,
+      }));
       if (!result || result.cancelled) return false;
       if (result.ok) {
         markSaved(source, { fileId: result.file.fileId, name: result.file.name, source });
@@ -488,9 +645,8 @@
       if (result.code === "unsupported") {
         const name = suggestedName(".ledger.json");
         download(name, source, "application/json");
-        // This browser cannot write files in place, so the download is the saved copy.
-        markSaved(source, { fileId: null, name, source });
-        announce(`Downloaded ${name}. This browser cannot save in place; keep the downloaded file.`);
+        offerDownloadReceipt(source);
+        announce(`Requested download of ${name}. Confirm after keeping the file.`);
         return true;
       }
       fail(new Error(result.message || "The diagram was not saved."));
@@ -500,13 +656,151 @@
     async function exportCopy(name, source, mimeType, format) {
       if (standalone) {
         download(name, source, mimeType);
+        if (format === "json") offerDownloadReceipt(source);
         announce(`Downloaded ${name}.`);
         return;
       }
-      const result = await withBusy(() => request("diagramExport", { suggestedName: name, source, format }));
+      const result = await withBusy(() => request("diagramExport", {
+        suggestedName: name, source, format, fileId: state.file?.fileId,
+      }));
       if (!result || result.cancelled) return;
       if (result.ok) announce(`Wrote ${result.file?.name ?? name}.`);
       else fail(new Error(result.message || "The copy was not written."));
+    }
+
+    function offerDownloadReceipt(source) {
+      state.downloadOffered = source;
+      renderControls();
+      onStateChange();
+    }
+
+    function confirmDownload() {
+      if (!state.downloadOffered) return;
+      state.backup = state.downloadOffered;
+      state.downloadOffered = null;
+      renderControls();
+      onStateChange();
+      elements.diagramDownloadButton.focus();
+      announce("Diagram copy confirmed.");
+    }
+
+    function scheduleAutosave() {
+      root.clearTimeout(autosaveTimer);
+      if (!state.file?.fileId || state.external || !isDirty() || state.busy || state.gesture || hasPendingInput()) return;
+      autosaveTimer = root.setTimeout(() => {
+        if (!hasPendingInput()) void save();
+      }, AUTOSAVE_IDLE_MS);
+    }
+
+    function watchFile() {
+      if (!standalone) {
+        const fileId = state.file?.fileId;
+        void request("diagramWatch", { fileId }).then((result) => {
+          if (fileId !== state.file?.fileId) return;
+          if (!result.ok && fileId) fail(new Error(result.message || "The file could not be watched."));
+          else if (fileId) void checkExternal();
+        });
+      }
+    }
+
+    function pauseForChange(message) {
+      state.external = message;
+      root.clearTimeout(autosaveTimer);
+      elements.diagramComparison.hidden = true;
+      renderControls();
+      onStateChange();
+    }
+
+    async function stableRead(fileId, base = null) {
+      const first = await request("diagramRead", { fileId });
+      if (first.ok && first.file.source === base) return null;
+      const second = await request("diagramRead", { fileId });
+      if (first.ok !== second.ok
+        || (first.ok ? first.file.source !== second.file.source : first.message !== second.message)) {
+        return { ok: false, unstable: true, message: "The file is still changing. Try again when it settles." };
+      }
+      return second;
+    }
+
+    async function checkExternal() {
+      const file = state.file;
+      if (!file?.fileId || state.external) {
+        checkAgain = false;
+        return;
+      }
+      if (checking || state.busy) {
+        checkAgain = true;
+        return;
+      }
+      checking = true;
+      checkAgain = false;
+      const sequence = changeSequence;
+      const editing = isDirty() || state.gesture || hasPendingInput();
+      try {
+        const result = await stableRead(file.fileId, file.source);
+        if (!result || file !== state.file || state.external) return;
+        if (state.busy) {
+          checkAgain = true;
+          return;
+        }
+        if (!result.ok) {
+          pauseForChange(result.message || "The diagram file is unavailable.");
+          return;
+        }
+        try {
+          const next = readEditable(result.file);
+          if (editing || isDirty() || state.gesture || hasPendingInput() || sequence !== changeSequence) {
+            pauseForChange(`${file.name} changed outside LedgerBoard. Your draft was kept.`);
+          } else {
+            loadDocument(next, { ...result.file, gallery: file.gallery }, canonical(next), { keepSelection: true });
+            announce(`Reloaded ${file.name} after an external change.`);
+          }
+        } catch (error) {
+          pauseForChange(friendlyError(error));
+        }
+      } finally {
+        checking = false;
+        if (checkAgain && !state.busy) void checkExternal();
+      }
+    }
+
+    async function compareWithDisk() {
+      if (!state.file?.fileId || state.gesture) return;
+      const file = state.file;
+      const sequence = changeSequence;
+      const result = await withBusy(() => stableRead(file.fileId));
+      if (!result || file !== state.file || sequence !== changeSequence || state.gesture || state.pendingInput) return;
+      let text;
+      try {
+        if (!result.ok) throw new Error(result.message);
+        const diff = model.diffDiagrams(state.document, readEditable(result.file));
+        const lines = ["Your diagram → file on disk"];
+        for (const [section, entries] of Object.entries(diff)) {
+          if (!entries.length) continue;
+          lines.push(`${section}: ${entries.length}`);
+          for (const entry of entries.slice(0, 10)) {
+            const label = [entry.page, entry.id, entry.field].filter(Boolean).join(" / ");
+            const value = (part) => JSON.stringify(part).slice(0, 140);
+            lines.push(`${label}: ${entry.action || `${value(entry.before)} → ${value(entry.after)}`}`);
+          }
+        }
+        text = lines.length > 1 ? lines.join("\n") : "The validated diagram on disk has the same content.";
+      } catch (error) {
+        text = `Cannot compare with disk: ${friendlyError(error)}. Your local diagram is unchanged.`;
+      }
+      elements.diagramComparison.textContent = text;
+      elements.diagramComparison.hidden = false;
+      elements.diagramComparison.focus();
+    }
+
+    async function reloadWithDiscard() {
+      if (!state.file?.fileId || state.busy || state.gesture || !confirm("Reload from disk and discard changes to this diagram?")) return;
+      const file = state.file;
+      const sequence = changeSequence;
+      const result = await withBusy(() => stableRead(file.fileId));
+      if (!result || file !== state.file || sequence !== changeSequence || state.gesture || state.pendingInput) return;
+      if (!result.ok) pauseForChange(result.message);
+      else if (openFile({ ...result.file, gallery: file.gallery }, { keepSelection: true })) elements.diagramCanvas.focus();
     }
 
     function downloadCopy() {
@@ -691,6 +985,7 @@
     }
 
     function render() {
+      const hadPendingInput = hasPendingInput();
       const open = Boolean(state.document);
       elements.diagramEmpty.hidden = open;
       elements.diagramWorkspace.hidden = !open;
@@ -701,6 +996,7 @@
       if (open) renderManagement();
       renderControls();
       renderViewport();
+      if (hadPendingInput && !hasPendingInput()) scheduleAutosave();
       onStateChange();
     }
 
@@ -717,6 +1013,13 @@
       for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton]) {
         button.disabled = !open || state.busy;
       }
+      elements.diagramSaveButton.disabled ||= Boolean(state.external);
+      elements.diagramRecovery.hidden = !state.external;
+      elements.diagramRecoveryMessage.textContent = state.external || "";
+      for (const button of [elements.diagramCompareButton, elements.diagramReloadButton, elements.diagramCopyButton]) {
+        button.disabled = state.busy || Boolean(state.gesture);
+      }
+      elements.diagramDownloadReceipt.hidden = !state.downloadOffered;
       elements.diagramNewButton.disabled = state.busy;
       elements.diagramOpenButton.disabled = state.busy;
       elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
@@ -727,9 +1030,12 @@
         setFileState("No diagram is open. Nothing is saved until you choose Save.");
       } else if (state.busy) {
         setFileState("Working with the file…");
-      } else if (elements.diagramFileState.dataset.tone !== "error" || !dirty) {
+      } else if (state.external) {
+        setFileState(`${state.file?.name} · Saving paused`, "error");
+      } else {
         const name = state.file?.name ?? "Not saved yet";
-        setFileState(dirty ? `${name} · Unsaved changes` : `${name} · All changes saved`, dirty ? "dirty" : "info");
+        const status = dirty ? (hasBackup() ? "Copy kept; original not saved" : "Unsaved changes") : "All changes saved";
+        setFileState(`${name} · ${status}`, dirty ? "dirty" : "info");
       }
       elements.diagramsView.dataset.dirty = String(dirty);
     }
@@ -749,7 +1055,7 @@
       const index = order.indexOf(state.pageId);
       const full = order.length >= model.limits.pages;
       setOptions(elements.diagramPageSelect, order.map((id) => [id, state.document.pages[id].name]), state.pageId);
-      if (document.activeElement !== elements.diagramPageName) elements.diagramPageName.value = page().name;
+      renderFormField(elements.diagramPageName, page().name, state.pageId);
       elements.diagramPageBack.disabled = index === 0;
       elements.diagramPageForward.disabled = index === order.length - 1;
       elements.diagramRemovePage.disabled = order.length === 1;
@@ -763,7 +1069,7 @@
       setOptions(elements.diagramLayerSelect, layers.map(({ id, name, hidden, locked }) => [
         id, `${name}${hidden ? " (hidden)" : ""}${locked ? " (locked)" : ""}`,
       ]), layer.id);
-      if (document.activeElement !== elements.diagramLayerName) elements.diagramLayerName.value = layer.name;
+      renderFormField(elements.diagramLayerName, layer.name, `${state.pageId}/${layer.id}`);
       elements.diagramAddLayer.disabled = layers.length >= model.layerLimit;
       elements.diagramLayerBack.disabled = layerIndex === 0;
       elements.diagramLayerForward.disabled = layerIndex === layers.length - 1;
@@ -819,6 +1125,7 @@
       elements.diagramObjectForm.hidden = !single;
       const connector = model.isConnector(single);
       elements.diagramRouteForm.hidden = !connector;
+      if (!connector) clearFormFields(elements.diagramRouteForm);
       elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(model.visibleDiagramPage(page())).length < 2;
       const locked = selectionLocked();
       elements.diagramSelectionLayer.hidden = !single || model.pageLayers(page()).length < 2;
@@ -847,13 +1154,12 @@
           });
         nodeOptions(elements.diagramConnectTarget, id);
       } else if (connector) {
-        elements.diagramAvoidObstacles.checked = model.routesAroundObstacles(single);
+        const context = `${state.pageId}/${id}`;
+        renderFormField(elements.diagramAvoidObstacles, model.routesAroundObstacles(single), context, "checked");
+        renderFormField(elements.diagramWaypoints, (single.bends ?? []).map((point) => point.join(", ")).join("\n"), context);
         elements.diagramAvoidObstacles.disabled = locked;
         elements.diagramWaypoints.disabled = locked;
         elements.diagramApplyRoute.disabled = locked;
-        if (document.activeElement !== elements.diagramWaypoints) {
-          elements.diagramWaypoints.value = (single.bends ?? []).map((point) => point.join(", ")).join("\n");
-        }
         elements.diagramRouteFallback.hidden = model.connectorRoutes(page()).get(id)?.fallback !== true;
         for (const [select, key] of [[elements.diagramFromSelect, "from"], [elements.diagramToSelect, "to"]]) {
           const end = single[key];
@@ -954,7 +1260,7 @@
         .map((line) => line.split(",").map((value) => value.trim() ? Number(value) : NaN));
       if (performEdit(() => model.connectorRouteEdit(
         state.document, state.pageId, state.selection[0], elements.diagramAvoidObstacles.checked, bends,
-      ))) {
+      ), undefined, elements.diagramRouteForm)) {
         announce(elements.diagramRouteFallback.hidden ? "Connector routing updated." : elements.diagramRouteFallback.textContent);
       }
     }
@@ -1158,6 +1464,8 @@
         state.gesture = { ...base, kind: "ink", points: [start] };
       }
       if (state.gesture) {
+        changeSequence += 1;
+        onStateChange();
         elements.diagramCanvas.setPointerCapture?.(event.pointerId);
         event.preventDefault();
       }
@@ -1251,6 +1559,7 @@
       if (!gesture || event.pointerId !== gesture.pointerId) return;
       gesture.current = toWorld(event.clientX, event.clientY);
       state.gesture = null;
+      scheduleAutosave();
       elements.diagramCanvas.releasePointerCapture?.(event.pointerId);
       if (gesture.kind === "pan") {
         if (!gesture.moved && gesture.clearSelection && state.selection.length) {
@@ -1289,6 +1598,7 @@
     function cancelGesture() {
       if (!state.gesture) return;
       state.gesture = null;
+      scheduleAutosave();
       render();
     }
 
@@ -1297,11 +1607,13 @@
     }
 
     function updateSafety() {
-      if (state.gesture) return { status: "editing", message: "Finish the drawing gesture, then try again." };
+      if (state.gesture || hasPendingInput()) return { status: "editing", message: "Finish the diagram edit, then try again." };
       if (hasUnsavedWork()) {
         return {
           status: "diagram",
-          message: "The open diagram has unsaved changes. Save it, or download a copy, before reloading.",
+          message: state.external
+            ? "The open diagram needs recovery. Reload from disk or keep a copy before updating."
+            : "The open diagram has unsaved changes. Save it, or download a copy, before reloading.",
         };
       }
       return { status: "clean", message: "" };
@@ -1311,6 +1623,10 @@
       show,
       save,
       openFile,
+      request,
+      confirmDiscard,
+      createNew,
+      current: () => ({ id: state.document?.id, tickets: state.document?.tickets ?? [], gallery: state.file?.gallery, sequence: changeSequence }),
       handleHostMessage,
       hasUnsavedWork,
       hasOpenGesture,

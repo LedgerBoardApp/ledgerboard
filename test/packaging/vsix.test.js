@@ -132,11 +132,15 @@ test('ships the diagram editor inside the one webview file and contributes Open 
   const html = readEntry('extension/media/index.html');
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);
   assert.match(html, /root\.LedgerBoardDiagramEditor = /);
+  assert.match(html, /root\.LedgerBoardDiagramGallery = /);
   assert.match(html, /id="diagramsView"/);
   assert.match(html, /script-src 'nonce-[^']+';">/);
   assert.ok(![...names].some((name) => name.endsWith('.mjs')), 'Diagram modules must ship bundled, not as files.');
   const bundle = readEntry('extension/dist/extension.js');
-  for (const message of ['diagramOpen', 'diagramSave', 'diagramSaveAs', 'diagramExport', 'diagramResult', 'showDiagrams']) {
+  for (const message of [
+    'diagramOpen', 'diagramSave', 'diagramSaveAs', 'diagramExport', 'diagramResult', 'showDiagrams',
+    'diagramList', 'diagramRead', 'diagramCreate', 'diagramWatch', 'diagramChanged',
+  ]) {
     assert.ok(bundle.includes(`'${message}'`) || bundle.includes(`"${message}"`), `${message} is not handled by the host.`);
   }
   const command = manifest.contributes.commands.find((entry) => entry.command === 'ledgerBoard.openDiagrams');

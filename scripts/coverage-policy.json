@@ -27,7 +27,7 @@
   ],
   "thresholds": {
     "lines": 98.97,
-    "branches": 96.49,
-    "functions": 99.43
+    "branches": 96.52,
+    "functions": 99.44
   }
 }
