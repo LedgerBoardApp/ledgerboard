@@ -1,5 +1,8 @@
 import { has, limits, requireDiagram, shapes } from './diagram-document.mjs';
-import { applyTransaction } from './diagram-transaction.mjs';
+import { applyTransaction, pageMetadata } from './diagram-transaction.mjs';
+import { lockedInSelection, shiftOrder, visibleDiagramPage } from './diagram-layers.mjs';
+import { diagramTemplatePage, symbolOf } from './diagram-catalog.mjs';
+import { createObstacleRouter, routesAroundObstacles, withConnectorRoute } from './diagram-routing.mjs';
 
 export const objectKinds = Object.freeze({
   rect: 'Rectangle',
@@ -60,6 +63,41 @@ function objectOf(page, id) {
   return page.objects[id];
 }
 
+export function addPageEdit(document, template) {
+  requireDiagram(document.pageOrder.length < limits.pages, `A diagram can have at most ${limits.pages} pages`);
+  let number = 1;
+  while (has(document.pages, `p${number}`)) number++;
+  const id = `p${number}`;
+  const page = template ? diagramTemplatePage(template) : { name: `Page ${number}`, objects: {}, order: [] };
+  return {
+    operations: [{ op: 'putPage', id, page }, { op: 'setPageOrder', order: [...document.pageOrder, id] }],
+    pageId: id, select: [],
+  };
+}
+
+export function renamePageEdit(document, id, name) {
+  const page = pageOf(document, id);
+  const value = String(name).trim().slice(0, limits.text);
+  requireDiagram(value, 'Enter a page name');
+  return { operations: value === page.name ? [] : [{ op: 'setPageMetadata', id, metadata: { ...pageMetadata(page), name: value } }], select: [] };
+}
+
+export function reorderPageEdit(document, id, step) {
+  const order = shiftOrder(document.pageOrder, id, step);
+  return { operations: order === document.pageOrder ? [] : [{ op: 'setPageOrder', order }], select: [] };
+}
+
+export function removePageEdit(document, id) {
+  pageOf(document, id);
+  requireDiagram(document.pageOrder.length > 1, 'Keep at least one page');
+  const index = document.pageOrder.indexOf(id);
+  const order = document.pageOrder.filter(page => page !== id);
+  return {
+    operations: [{ op: 'removePage', id }, { op: 'setPageOrder', order }],
+    pageId: order[Math.min(index, order.length - 1)], select: [],
+  };
+}
+
 export function portPoint(box, port) {
   const [x, y, width, height] = box;
   const points = {
@@ -89,7 +127,27 @@ function connectorPoints(objects, object) {
   return [endPoint(objects, object.from), ...(object.bends ?? []), endPoint(objects, object.to)];
 }
 
-export function objectBounds(objects, id, seen = new Set()) {
+const routesByPage = new WeakMap();
+
+export function connectorRoutes(page) {
+  const visible = visibleDiagramPage(page);
+  if (!routesByPage.has(visible)) {
+    const routes = new Map();
+    let route;
+    for (const id of visible.order) {
+      const object = visible.objects[id];
+      if (!isConnector(object) || !routesAroundObstacles(object)) continue;
+      route ??= createObstacleRouter(visible);
+      const pins = connectorPoints(visible.objects, object);
+      const points = route(object, pins);
+      routes.set(id, { points: points ?? pins, fallback: !points });
+    }
+    routesByPage.set(visible, routes);
+  }
+  return routesByPage.get(visible);
+}
+
+export function objectBounds(objects, id, seen = new Set(), routes) {
   const object = objects[id];
   if (seen.has(id) || !object) return null;
   seen.add(id);
@@ -97,11 +155,11 @@ export function objectBounds(objects, id, seen = new Set()) {
   if (isNode(object)) {
     points = [object.box.slice(0, 2), [object.box[0] + object.box[2], object.box[1] + object.box[3]]];
   } else if (isConnector(object)) {
-    points = connectorPoints(objects, object);
+    points = routes?.get(id)?.points ?? connectorPoints(objects, object);
   } else if (object.kind === 'ink') {
     points = object.chunks.flat();
   } else {
-    points = object.members.map(member => objectBounds(objects, member, seen)).filter(Boolean)
+    points = object.members.map(member => objectBounds(objects, member, seen, routes)).filter(Boolean)
       .flatMap(bounds => [bounds.slice(0, 2), bounds.slice(2)]);
   }
   if (!points.length) return null;
@@ -120,7 +178,9 @@ export function unionBounds(list) {
 }
 
 export function pageBounds(page) {
-  return unionBounds(page.order.map(id => objectBounds(page.objects, id)));
+  const visible = visibleDiagramPage(page);
+  const routes = connectorRoutes(page);
+  return unionBounds(visible.order.map(id => objectBounds(visible.objects, id, new Set(), routes)));
 }
 
 export function clampZoom(zoom) {
@@ -180,11 +240,11 @@ export function placeNode(page, { nearId, width = defaultNodeSize.width, height 
   return normalizeBox(bounds ? [bounds[0], bounds[3] + 60, width, height] : [0, 0, width, height]);
 }
 
-export function addNodeEdit(document, pageId, { kind = 'rect', box, text, nearId } = {}) {
+export function addNodeEdit(document, pageId, { kind = 'rect', box, text, nearId, extensions } = {}) {
   requireDiagram(shapes.includes(kind), 'Unsupported node shape');
   const page = pageOf(document, pageId);
   const id = nextObjectId(page, kind === 'text' ? 't' : 'n');
-  const object = withText({ kind, box: box ? normalizeBox(box) : placeNode(page, { nearId }) }, text);
+  const object = withText({ kind, box: box ? normalizeBox(box) : placeNode(page, { nearId }), ...(extensions ? { extensions } : {}) }, text);
   return {
     operations: [{ op: 'putObject', page: pageId, id, object }, { op: 'setOrder', page: pageId, order: appendToOrder(page, [id]) }],
     select: [id],
@@ -223,6 +283,7 @@ export function reconnectEdit(document, pageId, id, key, target) {
   const page = pageOf(document, pageId);
   const object = objectOf(page, id);
   requireDiagram(isConnector(object), `${id} is not a connector`);
+  requireDiagram(!lockedInSelection(page, [id]), 'Unlock the connector to edit it');
   const otherKey = key === 'from' ? 'to' : 'from';
   const other = object[otherKey];
   const otherTarget = typeof other[0] === 'string' ? other[0] : other;
@@ -232,6 +293,15 @@ export function reconnectEdit(document, pageId, id, key, target) {
     next[otherKey] = endpointFor(page.objects, other[0], typeof target === 'string' ? target : next[key]);
   }
   return { operations: [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
+}
+
+export function connectorRouteEdit(document, pageId, id, avoid, bends) {
+  const page = pageOf(document, pageId);
+  const object = objectOf(page, id);
+  requireDiagram(isConnector(object), `${id} is not a connector`);
+  requireDiagram(!lockedInSelection(page, [id]), 'Unlock the connector to edit it');
+  const next = withConnectorRoute(object, avoid, bends);
+  return { operations: next === object ? [] : [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
 }
 
 function expandGroups(objects, ids) {
@@ -252,6 +322,7 @@ function shift(point, dx, dy) {
 /** Moves nodes, ink and free connector geometry; bound ends follow their shapes. */
 export function moveEdit(document, pageId, ids, dx, dy) {
   const page = pageOf(document, pageId);
+  requireDiagram(!lockedInSelection(page, ids), 'Unlock the selection to move it');
   const selected = expandGroups(page.objects, ids);
   const bounds = unionBounds([...selected].map(id => objectBounds(page.objects, id)));
   if (!bounds) return { operations: [], select: [...ids] };
@@ -282,12 +353,14 @@ export function resizeEdit(document, pageId, id, box) {
   const page = pageOf(document, pageId);
   const object = objectOf(page, id);
   requireDiagram(isNode(object), `${id} cannot be resized`);
+  requireDiagram(!lockedInSelection(page, [id]), 'Unlock the shape to resize it');
   return { operations: [{ op: 'putObject', page: pageId, id, object: { ...object, box: normalizeBox(box) } }], select: [id] };
 }
 
 export function setLabelEdit(document, pageId, id, text) {
   const page = pageOf(document, pageId);
   const object = objectOf(page, id);
+  requireDiagram(!lockedInSelection(page, [id]), 'Unlock the selection to edit it');
   const next = withText(object, text);
   return { operations: has(object, 'text') === has(next, 'text') && object.text === next.text
     ? [] : [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
@@ -311,9 +384,11 @@ export function removeEdit(document, pageId, ids) {
     }
   }
   if (!removed.size) return { operations: [], select: [] };
+  requireDiagram(!lockedInSelection(page, [...removed]), 'Unlock the selection and its connectors to delete it');
   const operations = [...removed].map(id => ({ op: 'removeObject', page: pageId, id }));
   for (const [id, object] of Object.entries(page.objects)) {
     if (object.kind === 'group' && !removed.has(id) && object.members.some(member => removed.has(member))) {
+      requireDiagram(!lockedInSelection(page, [id]), 'Unlock the affected group to delete its members');
       operations.push({ op: 'putObject', page: pageId, id,
         object: { ...object, members: object.members.filter(member => !removed.has(member)) } });
     }
@@ -409,6 +484,8 @@ function endLabel(objects, end) {
 
 /** Outline entries: shapes in reading order with their connections, then connectors, pen strokes and groups. */
 export function outlineEntries(page) {
+  const routes = connectorRoutes(page);
+  page = visibleDiagramPage(page);
   const { objects } = page;
   const order = readingOrder(page);
   const rank = new Map(order.map((id, index) => [id, index]));
@@ -441,7 +518,10 @@ export function outlineEntries(page) {
   const others = sorted.map(id => {
     const object = objects[id];
     const entry = { id, kind: object.kind, label: objectLabel(object, id), connections: [] };
-    if (isConnector(object)) entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
+    if (isConnector(object)) {
+      entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
+      if (routes.get(id)?.fallback) entry.routeFallback = true;
+    }
     return entry;
   });
   return [...shapesInOrder, ...others];
@@ -450,7 +530,7 @@ export function outlineEntries(page) {
 export function describeEntry(entry) {
   const kind = objectKinds[entry.kind];
   const name = entry.label.startsWith(kind) ? entry.label : `${kind} ${entry.label}`;
-  if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}`;
+  if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}${entry.routeFallback ? ', obstacle route unavailable' : ''}`;
   if (!entry.connections.length) return name;
   const parts = entry.connections.map(connection => `${connection.direction} ${connection.other}${connection.label ? ` (${connection.label})` : ''}`);
   return `${name}, connected ${parts.join('; ')}`;
@@ -507,7 +587,8 @@ function nodeShape(object) {
 }
 
 function arrowHead(points, object, theme) {
-  const [tip, before] = [points.at(-1), points.at(-2)];
+  const tip = points.at(-1);
+  const before = points.findLast(point => point[0] !== tip[0] || point[1] !== tip[1]) ?? tip;
   const angle = Math.atan2(tip[1] - before[1], tip[0] - before[0]);
   const size = 10 + (object.style?.strokeWidth ?? 1) * 2;
   const wing = side => [tip[0] - size * Math.cos(angle + side * 0.45), tip[1] - size * Math.sin(angle + side * 0.45)];
@@ -519,22 +600,47 @@ function arrowHead(points, object, theme) {
  * Text is data, never markup. `interactive` adds transparent hit targets for thin strokes.
  */
 export function sceneElements(page, theme = lightTheme, { interactive = false } = {}) {
+  const routes = connectorRoutes(page);
+  page = visibleDiagramPage(page);
   return page.order.flatMap(id => {
     const object = page.objects[id];
     const children = [];
+    const attrs = { 'data-object-id': id };
     if (isNode(object)) {
       const shape = nodeShape(object);
       Object.assign(shape.attrs, styleAttributes(object, theme, object.kind === 'text' ? 'text' : 'shape'));
       if (object.kind === 'text' && interactive) shape.attrs.fill = 'transparent';
       if (object.kind !== 'text' || interactive) children.push(shape);
+      const symbol = symbolOf(object);
+      let labelOffset = 0;
+      if (symbol) {
+        const [x, y, width, height] = object.box;
+        const size = Math.min(20, width / 4, height / 2);
+        const left = object.text ? x + size / 3 : x + (width - size) / 2;
+        children.push({ tag: 'path', attrs: {
+          d: symbol.path, transform: `translate(${left} ${y + (height - size) / 2}) scale(${size / 20})`,
+          fill: 'none', stroke: object.style?.stroke ?? theme.stroke, 'stroke-width': '1.5', 'stroke-linecap': 'round',
+        } });
+        labelOffset = size / 2;
+      }
       if (object.text) {
         const [cx, cy] = center(object.box);
-        children.push(labelElement(object.text, cx, cy, object, theme));
+        children.push(labelElement(object.text, cx + labelOffset, cy, object, theme));
       }
     } else if (isConnector(object)) {
-      const points = connectorPoints(page.objects, object);
+      const route = routes.get(id);
+      const points = route?.points ?? connectorPoints(page.objects, object);
       if (interactive) children.push({ tag: 'polyline', attrs: { points: pointList(points), fill: 'none', stroke: 'transparent', 'stroke-width': '14', class: 'diagram-hit' } });
-      children.push({ tag: 'polyline', attrs: { points: pointList(points), ...styleAttributes(object, theme, 'open') } });
+      const stroke = styleAttributes(object, theme, 'open');
+      if (route?.fallback) {
+        attrs['data-route-fallback'] = 'true';
+        stroke['stroke-dasharray'] = '3 6';
+        children.push({ tag: 'title', text: 'Obstacle route unavailable; showing the authored path' });
+        const middle = Math.floor((points.length - 1) / 2);
+        const [a, b] = [points[middle], points[middle + 1]];
+        children.push(labelElement('!', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 12, object, theme));
+      }
+      children.push({ tag: 'polyline', attrs: { points: pointList(points), ...stroke } });
       const head = object.style?.arrowhead ?? (object.kind === 'arrow' ? 'end' : 'none');
       if (head === 'end') children.push(arrowHead(points, object, theme));
       if (object.text) {
@@ -551,7 +657,7 @@ export function sceneElements(page, theme = lightTheme, { interactive = false } 
     } else {
       return [];
     }
-    return [{ tag: 'g', attrs: { 'data-object-id': id }, children }];
+    return [{ tag: 'g', attrs, children }];
   });
 }
 
@@ -566,24 +672,52 @@ export function serializeElement(element) {
   return `<${element.tag}${attrs}>${content}</${element.tag}>`;
 }
 
-/** A standalone SVG document for one page, with no scripts, links or external references. */
-export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
-  const page = pageOf(document, pageId);
+function svgPageRecord(page, title, theme, padding) {
   const bounds = pageBounds(page) ?? [0, 0, 1, 1];
-  const x = roundUnits(bounds[0] - padding);
-  const y = roundUnits(bounds[1] - padding);
-  const width = roundUnits(bounds[2] - bounds[0] + padding * 2);
-  const height = roundUnits(bounds[3] - bounds[1] + padding * 2);
-  const root = {
+  const [x, y] = bounds.slice(0, 2).map(value => value - padding);
+  const width = bounds[2] - bounds[0] + padding * 2;
+  const height = bounds[3] - bounds[1] + padding * 2;
+  return {
     tag: 'svg',
     attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${x} ${y} ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
     children: [
-      { tag: 'title', text: document.title },
+      { tag: 'title', text: title },
       { tag: 'rect', attrs: { x: String(x), y: String(y), width: String(width), height: String(height), fill: theme.background } },
       ...sceneElements(page, theme),
     ],
   };
+}
+
+function svgSource(root) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n${serializeElement(root)}\n`;
+}
+
+/** A standalone SVG document for one page, with no scripts, links or external references. */
+export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
+  return svgSource(svgPageRecord(pageOf(document, pageId), document.title, theme, padding));
+}
+
+export function allPagesSvg(document, { theme = lightTheme, padding = 20 } = {}) {
+  let width = 300;
+  let height = 0;
+  const children = [{ tag: 'title', text: document.title }];
+  for (const id of document.pageOrder) {
+    const page = document.pages[id];
+    const record = svgPageRecord(page, page.name, theme, padding);
+    width = Math.max(width, Number(record.attrs.width));
+    children.push({
+      tag: 'text', attrs: { x: String(padding), y: String(height + 22), fill: theme.text, 'font-family': theme.fontFamily },
+      text: page.name,
+    });
+    record.attrs.y = String(height + 32);
+    children.push(record);
+    height += Number(record.attrs.height) + 32 + padding;
+  }
+  children.splice(1, 0, { tag: 'rect', attrs: { width: String(width), height: String(height), fill: theme.background } });
+  return svgSource({
+    tag: 'svg', attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
+    children,
+  });
 }
 
 export function diagramFileName(title, extension = '.ledger.json') {

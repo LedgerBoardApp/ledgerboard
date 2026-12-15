@@ -3395,6 +3395,31 @@
         gap: 8px;
       }
 
+      .diagram-export-pages,
+      .diagram-management .field {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+        font-size: 12px;
+      }
+
+      .diagram-management {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .diagram-management .diagram-action {
+        border-color: var(--line);
+      }
+
+      .diagram-export-pages,
+      .diagram-management .field {
+        max-width: min(100%, 22rem);
+      }
+
       .diagram-empty {
         max-width: 640px;
         margin: 48px auto;
@@ -3523,6 +3548,13 @@
         cursor: nwse-resize;
       }
 
+      .diagram-pin {
+        fill: var(--surface);
+        stroke: var(--focus);
+        stroke-width: 2;
+        vector-effect: non-scaling-stroke;
+      }
+
       .diagram-side {
         display: grid;
         align-content: start;
@@ -3597,6 +3629,9 @@
       .diagram-form input,
       .diagram-form select,
       .diagram-form textarea,
+      .diagram-management input,
+      .diagram-management select,
+      .diagram-export-pages select,
       .diagram-title-field input {
         width: 100%;
         min-height: 32px;
@@ -4300,6 +4335,13 @@
               <button class="primary-button" id="diagramSaveButton" type="button" disabled>Save</button>
               <button class="secondary-button" id="diagramSaveAsButton" type="button" disabled>Save as…</button>
               <button class="secondary-button" id="diagramDownloadButton" type="button" disabled>Download</button>
+              <label class="field diagram-export-pages" id="diagramSvgScopeField" hidden>
+                <span>SVG pages</span>
+                <select id="diagramSvgScope">
+                  <option value="current">Current page</option>
+                  <option value="all">All pages in one SVG</option>
+                </select>
+              </label>
               <button class="secondary-button" id="diagramSvgButton" type="button" disabled>Export SVG</button>
             </div>
           </div>
@@ -4313,6 +4355,17 @@
             </div>
           </div>
           <div class="diagram-workspace" id="diagramWorkspace" hidden>
+            <form class="diagram-management" id="diagramPageForm" aria-label="Pages">
+              <label class="field"><span>Current page</span><select id="diagramPageSelect"></select></label>
+              <button class="diagram-action" id="diagramPageBack" type="button">Move page earlier</button>
+              <button class="diagram-action" id="diagramPageForward" type="button">Move page later</button>
+              <label class="field"><span>Page name</span><input id="diagramPageName" maxlength="4096" required></label>
+              <button class="diagram-action" type="submit">Rename page</button>
+              <button class="diagram-action" id="diagramRemovePage" type="button">Remove page</button>
+              <button class="diagram-action" id="diagramAddPage" type="button">Add blank page</button>
+              <label class="field"><span>Page template</span><select id="diagramTemplateSelect"></select></label>
+              <button class="diagram-action" id="diagramAddTemplate" type="button">Add template page</button>
+            </form>
             <div class="diagram-toolbar" id="diagramToolbar" role="toolbar" aria-label="Drawing tools" aria-controls="diagramCanvas">
               <button type="button" class="diagram-tool" data-tool="select" aria-pressed="true" title="Select and move (V)">Select</button>
               <button type="button" class="diagram-tool" data-tool="rect" aria-pressed="false" title="Rectangle (R)">Rectangle</button>
@@ -4342,6 +4395,23 @@
                 <p class="visually-hidden" id="diagramCanvasHelp">Arrow keys nudge the selection, or pan when nothing is selected; hold Shift for larger steps. Left and right brackets select the previous or next shape in reading order. Enter edits the label, Delete removes the selection, Escape clears it. Plus, minus and zero zoom. Every pointer action also has a control in the outline and selection panels.</p>
               </div>
               <aside class="diagram-side">
+                <section class="diagram-panel" role="region" aria-labelledby="diagramLayersTitle">
+                  <h3 id="diagramLayersTitle">Layers</h3>
+                  <form class="diagram-form" id="diagramLayerForm" aria-label="Layers">
+                    <label class="field"><span>Active layer</span><select id="diagramLayerSelect" aria-describedby="diagramLayerHelp"></select></label>
+                    <p class="diagram-panel-note" id="diagramLayerHelp">New objects go to this layer. Layers paint from back to front.</p>
+                    <label class="field"><span>Layer name</span><input id="diagramLayerName" maxlength="4096" required></label>
+                    <div class="diagram-form-actions">
+                      <button class="secondary-button" type="submit">Rename layer</button>
+                      <button class="secondary-button" id="diagramAddLayer" type="button">Add layer</button>
+                      <button class="secondary-button" id="diagramLayerBack" type="button">Send layer back</button>
+                      <button class="secondary-button" id="diagramLayerForward" type="button">Bring layer forward</button>
+                      <button class="secondary-button" id="diagramLayerVisibility" type="button" aria-pressed="false">Hide layer</button>
+                      <button class="secondary-button" id="diagramLayerLock" type="button" aria-pressed="false">Lock layer</button>
+                      <button class="secondary-button" id="diagramAssignLayer" type="button">Move selection to layer</button>
+                    </div>
+                  </form>
+                </section>
                 <section class="diagram-panel" role="region" aria-labelledby="diagramOutlineTitle">
                   <h3 id="diagramOutlineTitle">Outline</h3>
                   <p class="diagram-panel-note" id="diagramOutlineEmpty">No objects yet. Add a shape below or draw on the canvas.</p>
@@ -4350,6 +4420,7 @@
                 <section class="diagram-panel" role="region" aria-labelledby="diagramSelectionTitle">
                   <h3 id="diagramSelectionTitle">Selection</h3>
                   <p class="diagram-panel-note" id="diagramSelectionSummary">Nothing selected.</p>
+                  <p class="diagram-panel-note" id="diagramSelectionLayer" hidden></p>
                   <form class="diagram-form" id="diagramObjectForm" hidden>
                     <label class="field">
                       <span>Label</span>
@@ -4371,6 +4442,16 @@
                       <button class="primary-button" id="diagramApplyButton" type="submit">Apply</button>
                       <button class="secondary-button" id="diagramRemoveButton" type="button">Delete</button>
                     </div>
+                  </form>
+                  <form class="diagram-form" id="diagramRouteForm" aria-label="Connector routing" hidden>
+                    <h4>Connector routing</h4>
+                    <label class="diagram-check"><input id="diagramAvoidObstacles" type="checkbox"> <span>Avoid obstacles</span></label>
+                    <label class="field"><span>Pinned waypoints</span>
+                      <textarea id="diagramWaypoints" rows="3" maxlength="8192" aria-describedby="diagramRouteHelp"></textarea>
+                    </label>
+                    <p class="diagram-panel-note" id="diagramRouteHelp">Enter one x, y pair per line, in travel order.</p>
+                    <p class="diagram-panel-note" id="diagramRouteFallback" hidden>Could not avoid every obstacle. The dashed connector with an exclamation mark shows the authored path.</p>
+                    <button class="secondary-button" id="diagramApplyRoute" type="submit">Apply routing</button>
                   </form>
                   <form class="diagram-form" id="diagramConnectForm" hidden>
                     <h4>Connect this shape</h4>
@@ -12395,6 +12476,7 @@
       /**
        * @typedef {{op:'putPage', id:string, page:object}
        * | {op:'removePage', id:string}
+       * | {op:'setPageMetadata', id:string, metadata:{name:string, description?:string, extensions?:object}}
        * | {op:'putObject', page:string, id:string, object:object}
        * | {op:'removeObject', page:string, id:string}
        * | {op:'setOrder', page:string, order:string[]}
@@ -12408,6 +12490,14 @@
 
       function setRecord(map, id, value) {
         Object.defineProperty(map, id, { value, writable: true, enumerable: true, configurable: true });
+      }
+
+      function pageMetadata(page) {
+        const metadata = { name: page.name };
+        for (const key of ['description', 'extensions']) {
+          if (has(page, key)) metadata[key] = page[key];
+        }
+        return metadata;
       }
 
       function replaceRecord(map, id, remove, value, restore, discard) {
@@ -12440,6 +12530,15 @@
             const { id } = command;
             inverse.push(replaceRecord(next.pages, id, op === 'removePage', command.page,
               page => ({ op: 'putPage', id, page }), { op: 'removePage', id }));
+          } else if (op === 'setPageMetadata') {
+            fields(command, ['op', 'id', 'metadata'], op);
+            fields(command.metadata, ['name', 'description', 'extensions'], `${op}.metadata`);
+            const { id } = command;
+            requireId(id, op);
+            requireDiagram(has(next.pages, id), `Unknown page ${id}`);
+            const { objects, order } = next.pages[id];
+            inverse.push({ op, id, metadata: pageMetadata(next.pages[id]) });
+            setRecord(next.pages, id, { ...structuredClone(command.metadata), objects, order });
           } else if (op === 'putObject' || op === 'removeObject' || op === 'setOrder') {
             const allowed = op === 'setOrder' ? ['op', 'page', 'order'] : ['op', 'page', 'id'];
             if (op === 'putObject') allowed.push('object');
@@ -12475,7 +12574,7 @@
         writeDiagram(next);
         return { document: next, inverse: inverse.reverse() };
       }
-      return Object.freeze({ requireId, setRecord, applyTransaction });
+      return Object.freeze({ requireId, setRecord, pageMetadata, applyTransaction });
       })();
       modules["diagram-diff.mjs"] = (() => {
       const { compact, has, writeDiagram } = modules["diagram-document.mjs"];
@@ -12672,9 +12771,439 @@
       }
       return Object.freeze({ diagramDigest, makeProposal, applyProposal });
       })();
+      modules["diagram-layers.mjs"] = (() => {
+      const { has, idPattern, limits, requireDiagram } = modules["diagram-document.mjs"];
+      const { pageMetadata } = modules["diagram-transaction.mjs"];
+
+      const namespace = 'app.ledgerboard.layers';
+      const baseLayer = 'base';
+      const layerLimit = 32;
+      const layerCache = new WeakMap();
+      const defaultLayer = Object.freeze({ id: baseLayer, name: 'Base', hidden: false, locked: false });
+
+      function layerData(page) {
+        if (!layerCache.has(page)) {
+          const records = page.extensions?.[namespace];
+          const layers = new Map();
+          if (Array.isArray(records) && records.length <= layerLimit) {
+            for (const layer of records) {
+              if (typeof layer?.id !== 'string' || !idPattern.test(layer.id) || layers.has(layer.id)
+                || typeof layer.name !== 'string' || !layer.name.trim() || layer.name.length > limits.text) continue;
+              layers.set(layer.id, Object.freeze({ id: layer.id, name: layer.name, hidden: layer.hidden === true, locked: layer.locked === true }));
+            }
+          }
+          if (!layers.has(baseLayer)) {
+            if (layers.size === layerLimit) layers.delete([...layers.keys()].at(-1));
+            layers.set(baseLayer, defaultLayer);
+          }
+          layerCache.set(page, layers);
+        }
+        return layerCache.get(page);
+      }
+
+      function pageLayers(page) {
+        return [...layerData(page).values()];
+      }
+
+      function objectLayer(page, object) {
+        const layers = layerData(page);
+        return layers.get(object?.extensions?.[namespace]) ?? layers.get(baseLayer);
+      }
+
+      function withObjectLayer(object, layer) {
+        if ((object.extensions?.[namespace] ?? baseLayer) === layer) return object;
+        const extensions = { ...object.extensions };
+        if (layer === baseLayer) delete extensions[namespace];
+        else extensions[namespace] = layer;
+        const next = { ...object };
+        if (Object.keys(extensions).length) next.extensions = extensions;
+        else delete next.extensions;
+        return next;
+      }
+
+      function shiftOrder(order, id, step) {
+        const index = order.indexOf(id);
+        const target = index + step;
+        if (index < 0 || target < 0 || target >= order.length) return order;
+        const next = [...order];
+        [next[index], next[target]] = [next[target], next[index]];
+        return next;
+      }
+
+      function layerEdit(document, pageId, action, id, value) {
+        requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}`);
+        const page = document.pages[pageId];
+        const layers = layerData(page);
+        const current = layers.get(id);
+        let order = [...layers.keys()];
+        if (action === 'add') {
+          requireDiagram(layers.size < layerLimit, `A page can have at most ${layerLimit} layers`);
+          let number = 1;
+          while (layers.has(`layer${number}`)) number++;
+          id = `layer${number}`;
+          order.push(id);
+        } else {
+          requireDiagram(current, `Unknown layer ${id}`);
+        }
+        const name = action === 'rename' ? String(value).trim().slice(0, limits.text) : current?.name ?? `Layer ${id.slice(5)}`;
+        requireDiagram(name, 'Enter a layer name');
+        if (action === 'move') order = shiftOrder(order, id, value);
+        const updated = {
+          id, name, hidden: action === 'hide' ? !current.hidden : current?.hidden ?? false,
+          locked: action === 'lock' ? !current.locked : current?.locked ?? false,
+        };
+        return {
+          operations: [{ op: 'setPageMetadata', id: pageId, metadata: {
+            ...pageMetadata(page), extensions: { ...page.extensions, [namespace]: order.map(key => key === id ? updated : layers.get(key)) },
+          } }],
+          layerId: id,
+        };
+      }
+
+      function lockedInSelection(page, ids) {
+        const pending = [...ids];
+        const seen = new Set();
+        while (pending.length) {
+          const id = pending.pop();
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const object = page.objects[id];
+          if (objectLayer(page, object).locked) return true;
+          if (object?.kind === 'group') pending.push(...object.members);
+        }
+        return false;
+      }
+
+      function assignLayerEdit(document, pageId, ids, layerId) {
+        requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}`);
+        const page = document.pages[pageId];
+        const destination = layerData(page).get(layerId);
+        requireDiagram(destination && !destination.locked && !destination.hidden, 'Choose a visible, unlocked layer');
+        requireDiagram(!lockedInSelection(page, ids), 'Unlock the selection before moving it to another layer');
+        const operations = ids.flatMap(id => {
+          const current = page.objects[id];
+          if (objectLayer(page, current).id === layerId) return [];
+          return [{ op: 'putObject', page: pageId, id, object: withObjectLayer(current, layerId) }];
+        });
+        return { operations, select: ids };
+      }
+
+      const visibleCache = new WeakMap();
+
+      function visibleDiagramPage(page) {
+        if (!visibleCache.has(page)) {
+          const layers = pageLayers(page);
+          if (layers.length === 1 && !layers[0].hidden) return page;
+          const buckets = new Map(layers.map(({ id }) => [id, []]));
+          const memberships = new Map(page.order.map(id => [id, objectLayer(page, page.objects[id])]));
+          for (const id of page.order) {
+            const { kind, from, to } = page.objects[id];
+            const layer = memberships.get(id);
+            if (layer.hidden || ((kind === 'arrow' || kind === 'line')
+              && (memberships.get(from[0])?.hidden || memberships.get(to[0])?.hidden))) continue;
+            buckets.get(layer.id).push(id);
+          }
+          const order = layers.flatMap(({ id }) => buckets.get(id));
+          const objects = Object.fromEntries(order.map(id => [id, page.objects[id]]));
+          visibleCache.set(page, { ...page, order, objects });
+        }
+        return visibleCache.get(page);
+      }
+      return Object.freeze({ baseLayer, layerLimit, pageLayers, objectLayer, withObjectLayer, shiftOrder, layerEdit, lockedInSelection, assignLayerEdit, visibleDiagramPage });
+      })();
+      modules["diagram-catalog.mjs"] = (() => {
+      const symbolNamespace = 'app.ledgerboard.symbol';
+
+      const diagramSymbols = Object.freeze(Object.fromEntries([
+        ['handoff', 'Process', 'Handoff', 'roundedRect', 'M2 5h10l4 4-4 4H2m0 4h16'],
+        ['check', 'Process', 'Checkpoint', 'rect', 'M3 10l5 5 10-10M3 19h15'],
+        ['service', 'Systems', 'Service', 'roundedRect', 'M3 4h14v12H3zM6 8h8m-8 4h5'],
+        ['store', 'Systems', 'Data store', 'rect', 'M3 5l7-3 7 3v10l-7 3-7-3zm0 0 7 3 7-3m-7 3v10'],
+        ['router', 'Systems', 'Router', 'rect', 'M2 10h16m-4-4 4 4-4 4M10 2v16m-4-4 4 4 4-4'],
+        ['button', 'Wireframe', 'Button', 'roundedRect', 'M3 6h14v8H3zm4 4h6'],
+        ['input', 'Wireframe', 'Text field', 'rect', 'M2 5h16v10H2zm4 2v6m4-3h5'],
+      ].map(([id, pack, name, kind, path]) => [id, Object.freeze({
+        pack, name, kind, path, origin: 'Original LedgerBoard geometry', license: 'MIT',
+      })])));
+
+      function diagramSymbol(id) {
+        return typeof id === 'string' && Object.hasOwn(diagramSymbols, id) ? diagramSymbols[id] : undefined;
+      }
+
+      function symbolOf(object) {
+        const symbol = diagramSymbol(object.extensions?.[symbolNamespace]);
+        return symbol?.kind === object.kind ? symbol : undefined;
+      }
+
+      function symbolOptions(id) {
+        const symbol = diagramSymbol(id);
+        return symbol ? { kind: symbol.kind, text: symbol.name, extensions: { [symbolNamespace]: id } } : undefined;
+      }
+
+      // Each starter is made of ordinary v1 objects, including the editable connectors.
+      const templates = {
+        process: {
+          name: 'Process flow',
+          nodes: [['start', 'ellipse', 'Start', 0, 0], ['check', 'diamond', 'Ready?', 220, 0],
+            ['done', 'roundedRect', 'Complete', 440, 0], ['review', 'rect', 'Review', 220, 130]],
+          edges: [['start', 'east', 'check', 'west'], ['check', 'east', 'done', 'west', 'Yes'],
+            ['check', 'south', 'review', 'north', 'No']],
+        },
+        service: {
+          name: 'Service map',
+          nodes: [['client', 'rect', 'Client', 0, 0], ['api', 'service', 'API service', 240, 0],
+            ['data', 'store', 'Data store', 480, 0], ['queue', 'service', 'Worker', 240, 140]],
+          edges: [['client', 'east', 'api', 'west'], ['api', 'east', 'data', 'west'], ['api', 'south', 'queue', 'north']],
+        },
+        network: {
+          name: 'Network sketch',
+          nodes: [['gateway', 'router', 'Gateway', 210, 0], ['office', 'rect', 'Office subnet', 0, 140],
+            ['guest', 'rect', 'Guest subnet', 420, 140]],
+          edges: [['gateway', 'west', 'office', 'north', '', 'line'], ['gateway', 'east', 'guest', 'north', '', 'line']],
+        },
+        sequence: {
+          name: 'Simple sequence',
+          nodes: [['client', 'rect', 'Client', 0, 0], ['service', 'service', 'Service', 300, 0]],
+          edges: [
+            [['client', 'south'], [70, 260], '', 'line', 'dashed'], [['service', 'south'], [370, 260], '', 'line', 'dashed'],
+            [[70, 110], [370, 110], 'Request'], [[370, 185], [70, 185], 'Response'],
+          ],
+        },
+        wireframe: {
+          name: 'Low-fidelity wireframe',
+          nodes: [['frame', 'rect', '', 0, 0, 320, 260], ['header', 'text', 'Sign in', 40, 20, 240, 36],
+            ['email', 'input', 'Email', 40, 75, 240, 40], ['password', 'input', 'Password', 40, 135, 240, 40],
+            ['submit', 'button', 'Continue', 110, 195, 170, 40]],
+          edges: [],
+        },
+      };
+
+      const diagramTemplates = Object.freeze(Object.fromEntries(Object.entries(templates).map(([id, { name }]) => [id, name])));
+
+      function diagramTemplatePage(id) {
+        if (!Object.hasOwn(templates, id)) throw new Error('Unknown diagram template');
+        const { name, nodes, edges } = templates[id];
+        const connectors = edges.map((edge, index) => {
+          const [from, to, text, kind = 'arrow', dash] = typeof edge[0] === 'string'
+            ? [[edge[0], edge[1]], [edge[2], edge[3]], edge[4], edge[5]] : edge;
+          return [`edge${index + 1}`, { kind, from: [...from], to: [...to], ...(text ? { text } : {}), ...(dash ? { style: { dash } } : {}) }];
+        });
+        const shapes = nodes.map(([key, shape, text, x, y, width = 140, height = 60]) => [
+          key, { ...(symbolOptions(shape) ?? { kind: shape }), text, box: [x, y, width, height] },
+        ]);
+        const entries = [...connectors, ...shapes];
+        return { name, objects: Object.fromEntries(entries), order: entries.map(([key]) => key) };
+      }
+      return Object.freeze({ diagramSymbols, diagramSymbol, symbolOf, symbolOptions, diagramTemplates, diagramTemplatePage });
+      })();
+      modules["diagram-routing.mjs"] = (() => {
+      const { limits, requireDiagram } = modules["diagram-document.mjs"];
+
+      const routingNamespace = 'app.ledgerboard.routing';
+      const clearance = 8;
+      const searchMargin = 160;
+      const gridObstacleLimit = 20;
+      const checkLimit = 300_000;
+      const bucketSize = 256;
+      const bucketLimit = 64;
+
+      function routesAroundObstacles(object) {
+        return object.extensions?.[routingNamespace] === true;
+      }
+
+      function withConnectorRoute(object, avoid, bends) {
+        requireDiagram(bends.length <= limits.chunk && bends.every(point => point.length === 2
+          && point.every(value => Number.isFinite(value) && Math.abs(value) <= limits.coordinate
+            && Number(value.toFixed(2)) === value)),
+        `Waypoints must be x, y pairs within +/-${limits.coordinate}, with at most two decimal places (${limits.chunk} pairs maximum)`);
+        if (avoid === routesAroundObstacles(object) && JSON.stringify(bends) === JSON.stringify(object.bends ?? [])) return object;
+        const next = { ...object };
+        if (bends.length) next.bends = bends;
+        else delete next.bends;
+        const extensions = { ...object.extensions };
+        if (avoid) extensions[routingNamespace] = true;
+        else delete extensions[routingNamespace];
+        if (Object.keys(extensions).length) next.extensions = extensions;
+        else delete next.extensions;
+        return next;
+      }
+
+      function bounded(value) {
+        return Math.min(limits.coordinate, Math.max(-limits.coordinate, Math.round(value * 100) / 100));
+      }
+
+      function lead(point, end, toward, box) {
+        if (!box) return point;
+        let port = end[1];
+        if (port === 'center') {
+          const dx = toward[0] - point[0];
+          const dy = toward[1] - point[1];
+          port = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'east' : 'west') : (dy >= 0 ? 'south' : 'north');
+        }
+        const [left, top, right, bottom] = box;
+        if (port === 'north') return [point[0], top];
+        if (port === 'south') return [point[0], bottom];
+        if (port === 'east') return [right, point[1]];
+        return [left, point[1]];
+      }
+
+      function samePoint(a, b) {
+        return a[0] === b[0] && a[1] === b[1];
+      }
+
+      function compact(points) {
+        const result = [];
+        for (const point of points) {
+          const last = result.at(-1);
+          if (last && samePoint(point, last)) continue;
+          const before = result.at(-2);
+          if (before && [0, 1].some(axis => before[axis] === last[axis] && last[axis] === point[axis])) result.pop();
+          result.push(point);
+        }
+        return result;
+      }
+
+      function intersects(a, b, [left, top, right, bottom]) {
+        if (a[0] === b[0]) {
+          return a[0] > left && a[0] < right && Math.max(a[1], b[1]) > top && Math.min(a[1], b[1]) < bottom;
+        }
+        return a[1] > top && a[1] < bottom && Math.max(a[0], b[0]) > left && Math.min(a[0], b[0]) < right;
+      }
+
+      function gridPath(a, b, boxes, clear) {
+        const sorted = values => [...new Set(values)].sort((x, y) => x - y);
+        // Keep the search inside the area used to pick obstacles; outside it, obstacles may be absent.
+        const inside = (value, axis) => value >= Math.min(a[axis], b[axis]) - searchMargin
+          && value <= Math.max(a[axis], b[axis]) + searchMargin;
+        const xs = sorted([a[0], b[0], ...boxes.flatMap(([l, , r]) => [l, r]).filter(value => inside(value, 0))]);
+        const ys = sorted([a[1], b[1], ...boxes.flatMap(([, t, , bottom]) => [t, bottom]).filter(value => inside(value, 1))]);
+        const width = xs.length;
+        const index = ([x, y]) => ys.indexOf(y) * width + xs.indexOf(x);
+        const point = cell => [xs[cell % width], ys[Math.floor(cell / width)]];
+        const start = index(a);
+        const target = index(b);
+        const previous = new Int32Array(width * ys.length).fill(-1);
+        previous[start] = start;
+        const queue = [start];
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const cell = queue[cursor];
+          if (cell === target) {
+            const path = [b];
+            for (let step = target; step !== start;) {
+              step = previous[step];
+              path.push(point(step));
+            }
+            return compact(path.reverse());
+          }
+          const x = cell % width;
+          const y = Math.floor(cell / width);
+          const origin = point(cell);
+          const neighbors = [
+            x > 0 ? cell - 1 : -1, x < width - 1 ? cell + 1 : -1,
+            y > 0 ? cell - width : -1, y < ys.length - 1 ? cell + width : -1,
+          ];
+          for (const next of neighbors) {
+            if (next >= 0 && previous[next] === -1 && clear(origin, point(next), boxes)) {
+              previous[next] = cell;
+              queue.push(next);
+            }
+          }
+        }
+        return null;
+      }
+
+      function bucketArea(left, top, right, bottom) {
+        const [x0, y0, x1, y1] = [left, top, right, bottom].map(value => Math.floor(value / bucketSize));
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > bucketLimit) return null;
+        const keys = [];
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) keys.push(`${x}:${y}`);
+        }
+        return keys;
+      }
+
+      /** Render-only routing, with a work budget shared by the opted-in connectors on a page. */
+      function createObstacleRouter(page) {
+        const entries = Object.entries(page.objects).filter(([, object]) => object.box)
+          .map(([id, { box: [x, y, w, h] }]) => [id, [x - clearance, y - clearance, x + w + clearance, y + h + clearance].map(bounded)]);
+        const obstacles = new Map(entries);
+        const buckets = new Map();
+        const wide = [];
+        for (const entry of entries) {
+          const keys = bucketArea(...entry[1]);
+          if (!keys) {
+            wide.push(entry);
+            continue;
+          }
+          for (const key of keys) {
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key).push(entry);
+          }
+        }
+        let remaining = checkLimit;
+        function clear(a, b, boxes) {
+          for (const box of boxes) {
+            if (--remaining < 0 || intersects(a, b, box)) return false;
+          }
+          return true;
+        }
+        function nearby(a, b, omit) {
+          const left = Math.min(a[0], b[0]) - searchMargin;
+          const top = Math.min(a[1], b[1]) - searchMargin;
+          const right = Math.max(a[0], b[0]) + searchMargin;
+          const bottom = Math.max(a[1], b[1]) + searchMargin;
+          const keys = bucketArea(left, top, right, bottom);
+          const lists = keys ? [wide, ...keys.map(key => buckets.get(key)).filter(Boolean)] : [entries];
+          const boxes = new Set();
+          for (const list of lists) {
+            for (const [id, box] of list) {
+              if (--remaining < 0) return null;
+              if (id !== omit && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
+            }
+          }
+          return [...boxes];
+        }
+        function stubClear(a, b, own) {
+          if (samePoint(a, b)) return true;
+          const boxes = nearby(a, b, own);
+          return boxes && clear(a, b, boxes);
+        }
+        function leg(a, b) {
+          const boxes = nearby(a, b);
+          if (!boxes) return null;
+          if ((a[0] === b[0] || a[1] === b[1]) && clear(a, b, boxes)) return [a, b];
+          if (samePoint(a, b)) return null;
+          for (const elbow of [[b[0], a[1]], [a[0], b[1]]]) {
+            if (clear(a, elbow, boxes) && clear(elbow, b, boxes)) return compact([a, elbow, b]);
+          }
+          return remaining > 0 && boxes.length <= gridObstacleLimit ? gridPath(a, b, boxes, clear) : null;
+        }
+        return (object, points) => {
+          if (remaining <= 0) return null;
+          const first = points[0];
+          const last = points.at(-1);
+          const from = lead(first, object.from, points[1], obstacles.get(object.from[0]));
+          const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]));
+          if (!stubClear(first, from, object.from[0]) || !stubClear(to, last, object.to[0])) return null;
+          const anchors = [from, ...points.slice(1, -1), to];
+          const result = samePoint(first, from) ? [first] : [first, from];
+          for (let index = 1; index < anchors.length; index++) {
+            const path = leg(anchors[index - 1], anchors[index]);
+            if (!path) return null;
+            result.push(...path.slice(1));
+          }
+          if (!samePoint(result.at(-1), last) || result.length < 2) result.push(last);
+          return result;
+        };
+      }
+      return Object.freeze({ routesAroundObstacles, withConnectorRoute, createObstacleRouter });
+      })();
       modules["diagram-editor-model.mjs"] = (() => {
       const { has, limits, requireDiagram, shapes } = modules["diagram-document.mjs"];
-      const { applyTransaction } = modules["diagram-transaction.mjs"];
+      const { applyTransaction, pageMetadata } = modules["diagram-transaction.mjs"];
+      const { lockedInSelection, shiftOrder, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { diagramTemplatePage, symbolOf } = modules["diagram-catalog.mjs"];
+      const { createObstacleRouter, routesAroundObstacles, withConnectorRoute } = modules["diagram-routing.mjs"];
 
       const objectKinds = Object.freeze({
         rect: 'Rectangle',
@@ -12735,6 +13264,41 @@
         return page.objects[id];
       }
 
+      function addPageEdit(document, template) {
+        requireDiagram(document.pageOrder.length < limits.pages, `A diagram can have at most ${limits.pages} pages`);
+        let number = 1;
+        while (has(document.pages, `p${number}`)) number++;
+        const id = `p${number}`;
+        const page = template ? diagramTemplatePage(template) : { name: `Page ${number}`, objects: {}, order: [] };
+        return {
+          operations: [{ op: 'putPage', id, page }, { op: 'setPageOrder', order: [...document.pageOrder, id] }],
+          pageId: id, select: [],
+        };
+      }
+
+      function renamePageEdit(document, id, name) {
+        const page = pageOf(document, id);
+        const value = String(name).trim().slice(0, limits.text);
+        requireDiagram(value, 'Enter a page name');
+        return { operations: value === page.name ? [] : [{ op: 'setPageMetadata', id, metadata: { ...pageMetadata(page), name: value } }], select: [] };
+      }
+
+      function reorderPageEdit(document, id, step) {
+        const order = shiftOrder(document.pageOrder, id, step);
+        return { operations: order === document.pageOrder ? [] : [{ op: 'setPageOrder', order }], select: [] };
+      }
+
+      function removePageEdit(document, id) {
+        pageOf(document, id);
+        requireDiagram(document.pageOrder.length > 1, 'Keep at least one page');
+        const index = document.pageOrder.indexOf(id);
+        const order = document.pageOrder.filter(page => page !== id);
+        return {
+          operations: [{ op: 'removePage', id }, { op: 'setPageOrder', order }],
+          pageId: order[Math.min(index, order.length - 1)], select: [],
+        };
+      }
+
       function portPoint(box, port) {
         const [x, y, width, height] = box;
         const points = {
@@ -12764,7 +13328,27 @@
         return [endPoint(objects, object.from), ...(object.bends ?? []), endPoint(objects, object.to)];
       }
 
-      function objectBounds(objects, id, seen = new Set()) {
+      const routesByPage = new WeakMap();
+
+      function connectorRoutes(page) {
+        const visible = visibleDiagramPage(page);
+        if (!routesByPage.has(visible)) {
+          const routes = new Map();
+          let route;
+          for (const id of visible.order) {
+            const object = visible.objects[id];
+            if (!isConnector(object) || !routesAroundObstacles(object)) continue;
+            route ??= createObstacleRouter(visible);
+            const pins = connectorPoints(visible.objects, object);
+            const points = route(object, pins);
+            routes.set(id, { points: points ?? pins, fallback: !points });
+          }
+          routesByPage.set(visible, routes);
+        }
+        return routesByPage.get(visible);
+      }
+
+      function objectBounds(objects, id, seen = new Set(), routes) {
         const object = objects[id];
         if (seen.has(id) || !object) return null;
         seen.add(id);
@@ -12772,11 +13356,11 @@
         if (isNode(object)) {
           points = [object.box.slice(0, 2), [object.box[0] + object.box[2], object.box[1] + object.box[3]]];
         } else if (isConnector(object)) {
-          points = connectorPoints(objects, object);
+          points = routes?.get(id)?.points ?? connectorPoints(objects, object);
         } else if (object.kind === 'ink') {
           points = object.chunks.flat();
         } else {
-          points = object.members.map(member => objectBounds(objects, member, seen)).filter(Boolean)
+          points = object.members.map(member => objectBounds(objects, member, seen, routes)).filter(Boolean)
             .flatMap(bounds => [bounds.slice(0, 2), bounds.slice(2)]);
         }
         if (!points.length) return null;
@@ -12795,7 +13379,9 @@
       }
 
       function pageBounds(page) {
-        return unionBounds(page.order.map(id => objectBounds(page.objects, id)));
+        const visible = visibleDiagramPage(page);
+        const routes = connectorRoutes(page);
+        return unionBounds(visible.order.map(id => objectBounds(visible.objects, id, new Set(), routes)));
       }
 
       function clampZoom(zoom) {
@@ -12855,11 +13441,11 @@
         return normalizeBox(bounds ? [bounds[0], bounds[3] + 60, width, height] : [0, 0, width, height]);
       }
 
-      function addNodeEdit(document, pageId, { kind = 'rect', box, text, nearId } = {}) {
+      function addNodeEdit(document, pageId, { kind = 'rect', box, text, nearId, extensions } = {}) {
         requireDiagram(shapes.includes(kind), 'Unsupported node shape');
         const page = pageOf(document, pageId);
         const id = nextObjectId(page, kind === 'text' ? 't' : 'n');
-        const object = withText({ kind, box: box ? normalizeBox(box) : placeNode(page, { nearId }) }, text);
+        const object = withText({ kind, box: box ? normalizeBox(box) : placeNode(page, { nearId }), ...(extensions ? { extensions } : {}) }, text);
         return {
           operations: [{ op: 'putObject', page: pageId, id, object }, { op: 'setOrder', page: pageId, order: appendToOrder(page, [id]) }],
           select: [id],
@@ -12898,6 +13484,7 @@
         const page = pageOf(document, pageId);
         const object = objectOf(page, id);
         requireDiagram(isConnector(object), `${id} is not a connector`);
+        requireDiagram(!lockedInSelection(page, [id]), 'Unlock the connector to edit it');
         const otherKey = key === 'from' ? 'to' : 'from';
         const other = object[otherKey];
         const otherTarget = typeof other[0] === 'string' ? other[0] : other;
@@ -12907,6 +13494,15 @@
           next[otherKey] = endpointFor(page.objects, other[0], typeof target === 'string' ? target : next[key]);
         }
         return { operations: [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
+      }
+
+      function connectorRouteEdit(document, pageId, id, avoid, bends) {
+        const page = pageOf(document, pageId);
+        const object = objectOf(page, id);
+        requireDiagram(isConnector(object), `${id} is not a connector`);
+        requireDiagram(!lockedInSelection(page, [id]), 'Unlock the connector to edit it');
+        const next = withConnectorRoute(object, avoid, bends);
+        return { operations: next === object ? [] : [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
       }
 
       function expandGroups(objects, ids) {
@@ -12927,6 +13523,7 @@
       /** Moves nodes, ink and free connector geometry; bound ends follow their shapes. */
       function moveEdit(document, pageId, ids, dx, dy) {
         const page = pageOf(document, pageId);
+        requireDiagram(!lockedInSelection(page, ids), 'Unlock the selection to move it');
         const selected = expandGroups(page.objects, ids);
         const bounds = unionBounds([...selected].map(id => objectBounds(page.objects, id)));
         if (!bounds) return { operations: [], select: [...ids] };
@@ -12957,12 +13554,14 @@
         const page = pageOf(document, pageId);
         const object = objectOf(page, id);
         requireDiagram(isNode(object), `${id} cannot be resized`);
+        requireDiagram(!lockedInSelection(page, [id]), 'Unlock the shape to resize it');
         return { operations: [{ op: 'putObject', page: pageId, id, object: { ...object, box: normalizeBox(box) } }], select: [id] };
       }
 
       function setLabelEdit(document, pageId, id, text) {
         const page = pageOf(document, pageId);
         const object = objectOf(page, id);
+        requireDiagram(!lockedInSelection(page, [id]), 'Unlock the selection to edit it');
         const next = withText(object, text);
         return { operations: has(object, 'text') === has(next, 'text') && object.text === next.text
           ? [] : [{ op: 'putObject', page: pageId, id, object: next }], select: [id] };
@@ -12986,9 +13585,11 @@
           }
         }
         if (!removed.size) return { operations: [], select: [] };
+        requireDiagram(!lockedInSelection(page, [...removed]), 'Unlock the selection and its connectors to delete it');
         const operations = [...removed].map(id => ({ op: 'removeObject', page: pageId, id }));
         for (const [id, object] of Object.entries(page.objects)) {
           if (object.kind === 'group' && !removed.has(id) && object.members.some(member => removed.has(member))) {
+            requireDiagram(!lockedInSelection(page, [id]), 'Unlock the affected group to delete its members');
             operations.push({ op: 'putObject', page: pageId, id,
               object: { ...object, members: object.members.filter(member => !removed.has(member)) } });
           }
@@ -13084,6 +13685,8 @@
 
       /** Outline entries: shapes in reading order with their connections, then connectors, pen strokes and groups. */
       function outlineEntries(page) {
+        const routes = connectorRoutes(page);
+        page = visibleDiagramPage(page);
         const { objects } = page;
         const order = readingOrder(page);
         const rank = new Map(order.map((id, index) => [id, index]));
@@ -13116,7 +13719,10 @@
         const others = sorted.map(id => {
           const object = objects[id];
           const entry = { id, kind: object.kind, label: objectLabel(object, id), connections: [] };
-          if (isConnector(object)) entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
+          if (isConnector(object)) {
+            entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
+            if (routes.get(id)?.fallback) entry.routeFallback = true;
+          }
           return entry;
         });
         return [...shapesInOrder, ...others];
@@ -13125,7 +13731,7 @@
       function describeEntry(entry) {
         const kind = objectKinds[entry.kind];
         const name = entry.label.startsWith(kind) ? entry.label : `${kind} ${entry.label}`;
-        if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}`;
+        if (entry.ends) return `${name}, from ${entry.ends[0]} to ${entry.ends[1]}${entry.routeFallback ? ', obstacle route unavailable' : ''}`;
         if (!entry.connections.length) return name;
         const parts = entry.connections.map(connection => `${connection.direction} ${connection.other}${connection.label ? ` (${connection.label})` : ''}`);
         return `${name}, connected ${parts.join('; ')}`;
@@ -13182,7 +13788,8 @@
       }
 
       function arrowHead(points, object, theme) {
-        const [tip, before] = [points.at(-1), points.at(-2)];
+        const tip = points.at(-1);
+        const before = points.findLast(point => point[0] !== tip[0] || point[1] !== tip[1]) ?? tip;
         const angle = Math.atan2(tip[1] - before[1], tip[0] - before[0]);
         const size = 10 + (object.style?.strokeWidth ?? 1) * 2;
         const wing = side => [tip[0] - size * Math.cos(angle + side * 0.45), tip[1] - size * Math.sin(angle + side * 0.45)];
@@ -13194,22 +13801,47 @@
        * Text is data, never markup. `interactive` adds transparent hit targets for thin strokes.
        */
       function sceneElements(page, theme = lightTheme, { interactive = false } = {}) {
+        const routes = connectorRoutes(page);
+        page = visibleDiagramPage(page);
         return page.order.flatMap(id => {
           const object = page.objects[id];
           const children = [];
+          const attrs = { 'data-object-id': id };
           if (isNode(object)) {
             const shape = nodeShape(object);
             Object.assign(shape.attrs, styleAttributes(object, theme, object.kind === 'text' ? 'text' : 'shape'));
             if (object.kind === 'text' && interactive) shape.attrs.fill = 'transparent';
             if (object.kind !== 'text' || interactive) children.push(shape);
+            const symbol = symbolOf(object);
+            let labelOffset = 0;
+            if (symbol) {
+              const [x, y, width, height] = object.box;
+              const size = Math.min(20, width / 4, height / 2);
+              const left = object.text ? x + size / 3 : x + (width - size) / 2;
+              children.push({ tag: 'path', attrs: {
+                d: symbol.path, transform: `translate(${left} ${y + (height - size) / 2}) scale(${size / 20})`,
+                fill: 'none', stroke: object.style?.stroke ?? theme.stroke, 'stroke-width': '1.5', 'stroke-linecap': 'round',
+              } });
+              labelOffset = size / 2;
+            }
             if (object.text) {
               const [cx, cy] = center(object.box);
-              children.push(labelElement(object.text, cx, cy, object, theme));
+              children.push(labelElement(object.text, cx + labelOffset, cy, object, theme));
             }
           } else if (isConnector(object)) {
-            const points = connectorPoints(page.objects, object);
+            const route = routes.get(id);
+            const points = route?.points ?? connectorPoints(page.objects, object);
             if (interactive) children.push({ tag: 'polyline', attrs: { points: pointList(points), fill: 'none', stroke: 'transparent', 'stroke-width': '14', class: 'diagram-hit' } });
-            children.push({ tag: 'polyline', attrs: { points: pointList(points), ...styleAttributes(object, theme, 'open') } });
+            const stroke = styleAttributes(object, theme, 'open');
+            if (route?.fallback) {
+              attrs['data-route-fallback'] = 'true';
+              stroke['stroke-dasharray'] = '3 6';
+              children.push({ tag: 'title', text: 'Obstacle route unavailable; showing the authored path' });
+              const middle = Math.floor((points.length - 1) / 2);
+              const [a, b] = [points[middle], points[middle + 1]];
+              children.push(labelElement('!', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 12, object, theme));
+            }
+            children.push({ tag: 'polyline', attrs: { points: pointList(points), ...stroke } });
             const head = object.style?.arrowhead ?? (object.kind === 'arrow' ? 'end' : 'none');
             if (head === 'end') children.push(arrowHead(points, object, theme));
             if (object.text) {
@@ -13226,7 +13858,7 @@
           } else {
             return [];
           }
-          return [{ tag: 'g', attrs: { 'data-object-id': id }, children }];
+          return [{ tag: 'g', attrs, children }];
         });
       }
 
@@ -13241,31 +13873,59 @@
         return `<${element.tag}${attrs}>${content}</${element.tag}>`;
       }
 
-      /** A standalone SVG document for one page, with no scripts, links or external references. */
-      function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
-        const page = pageOf(document, pageId);
+      function svgPageRecord(page, title, theme, padding) {
         const bounds = pageBounds(page) ?? [0, 0, 1, 1];
-        const x = roundUnits(bounds[0] - padding);
-        const y = roundUnits(bounds[1] - padding);
-        const width = roundUnits(bounds[2] - bounds[0] + padding * 2);
-        const height = roundUnits(bounds[3] - bounds[1] + padding * 2);
-        const root = {
+        const [x, y] = bounds.slice(0, 2).map(value => value - padding);
+        const width = bounds[2] - bounds[0] + padding * 2;
+        const height = bounds[3] - bounds[1] + padding * 2;
+        return {
           tag: 'svg',
           attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${x} ${y} ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
           children: [
-            { tag: 'title', text: document.title },
+            { tag: 'title', text: title },
             { tag: 'rect', attrs: { x: String(x), y: String(y), width: String(width), height: String(height), fill: theme.background } },
             ...sceneElements(page, theme),
           ],
         };
+      }
+
+      function svgSource(root) {
         return `<?xml version="1.0" encoding="UTF-8"?>\n${serializeElement(root)}\n`;
+      }
+
+      /** A standalone SVG document for one page, with no scripts, links or external references. */
+      function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
+        return svgSource(svgPageRecord(pageOf(document, pageId), document.title, theme, padding));
+      }
+
+      function allPagesSvg(document, { theme = lightTheme, padding = 20 } = {}) {
+        let width = 300;
+        let height = 0;
+        const children = [{ tag: 'title', text: document.title }];
+        for (const id of document.pageOrder) {
+          const page = document.pages[id];
+          const record = svgPageRecord(page, page.name, theme, padding);
+          width = Math.max(width, Number(record.attrs.width));
+          children.push({
+            tag: 'text', attrs: { x: String(padding), y: String(height + 22), fill: theme.text, 'font-family': theme.fontFamily },
+            text: page.name,
+          });
+          record.attrs.y = String(height + 32);
+          children.push(record);
+          height += Number(record.attrs.height) + 32 + padding;
+        }
+        children.splice(1, 0, { tag: 'rect', attrs: { width: String(width), height: String(height), fill: theme.background } });
+        return svgSource({
+          tag: 'svg', attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
+          children,
+        });
       }
 
       function diagramFileName(title, extension = '.ledger.json') {
         const stem = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
         return `${stem || 'diagram'}${extension}`;
       }
-      return Object.freeze({ objectKinds, defaultNodeSize, lightTheme, historyLimit, roundUnits, isNode, isConnector, createDiagram, nextObjectId, portPoint, endPoint, facingPort, objectBounds, unionBounds, pageBounds, clampZoom, fitView, normalizeBox, placeNode, addNodeEdit, connectEdit, reconnectEdit, moveEdit, resizeEdit, setLabelEdit, removeEdit, inkEdit, setTitleEdit, createHistory, commitEdit, undoEdit, redoEdit, objectLabel, readingOrder, outlineEntries, describeEntry, sceneElements, serializeElement, sceneSvg, diagramFileName });
+      return Object.freeze({ objectKinds, defaultNodeSize, lightTheme, historyLimit, roundUnits, isNode, isConnector, createDiagram, nextObjectId, addPageEdit, renamePageEdit, reorderPageEdit, removePageEdit, portPoint, endPoint, facingPort, connectorRoutes, objectBounds, unionBounds, pageBounds, clampZoom, fitView, normalizeBox, placeNode, addNodeEdit, connectEdit, reconnectEdit, connectorRouteEdit, moveEdit, resizeEdit, setLabelEdit, removeEdit, inkEdit, setTitleEdit, createHistory, commitEdit, undoEdit, redoEdit, objectLabel, readingOrder, outlineEntries, describeEntry, sceneElements, serializeElement, sceneSvg, allPagesSvg, diagramFileName });
       })();
       root.LedgerBoardDiagram = Object.freeze(Object.assign(Object.create(null), ...Object.values(modules)));
       })(window);
@@ -13297,6 +13957,7 @@
           const state = {
             document: null,
             pageId: null,
+            layerId: model.baseLayer,
             history: model.createHistory(),
             savedSource: null,
             file: null,
@@ -13325,6 +13986,12 @@
               "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
               "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
               "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
+              "diagramPageForm", "diagramPageSelect", "diagramPageName", "diagramPageBack", "diagramPageForward",
+              "diagramAddPage", "diagramRemovePage", "diagramTemplateSelect", "diagramAddTemplate",
+              "diagramLayerForm", "diagramLayerSelect", "diagramLayerName", "diagramAddLayer", "diagramLayerBack",
+              "diagramLayerForward", "diagramLayerVisibility", "diagramLayerLock", "diagramAssignLayer",
+              "diagramRouteForm", "diagramAvoidObstacles", "diagramWaypoints", "diagramRouteFallback", "diagramApplyRoute",
+              "diagramSvgScopeField", "diagramSvgScope", "diagramAddButton", "diagramSelectionLayer",
             ];
             return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
           }
@@ -13339,6 +14006,7 @@
             elements.diagramSaveAsButton.addEventListener("click", () => saveAs());
             elements.diagramDownloadButton.addEventListener("click", downloadCopy);
             elements.diagramSvgButton.addEventListener("click", exportSvg);
+            bindPageControls();
             elements.diagramUndoButton.addEventListener("click", undo);
             elements.diagramRedoButton.addEventListener("click", redo);
             elements.diagramDeleteButton.addEventListener("click", removeSelection);
@@ -13373,6 +14041,10 @@
               event.preventDefault();
               addFromForm();
             });
+            elements.diagramRouteForm.addEventListener("submit", (event) => {
+              event.preventDefault();
+              applyRouting();
+            });
             elements.diagramTitleInput.addEventListener("change", () => {
               if (state.document) commit(model.setTitleEdit(state.document, elements.diagramTitleInput.value), "Renamed the diagram");
             });
@@ -13394,6 +14066,61 @@
             }
           }
 
+          function bindPageControls() {
+            elements.diagramPageSelect.addEventListener("change", () => {
+              if (state.gesture) cancelGesture();
+              switchPage(elements.diagramPageSelect.value);
+              render();
+              announce(`Viewing ${page().name}.`);
+            });
+            elements.diagramPageForm.addEventListener("submit", (event) => {
+              event.preventDefault();
+              performEdit(() => ({ ...model.renamePageEdit(state.document, state.pageId, elements.diagramPageName.value), select: state.selection }), "Page renamed.");
+            });
+            elements.diagramPageBack.addEventListener("click", () => reorderPage(-1));
+            elements.diagramPageForward.addEventListener("click", () => reorderPage(1));
+            elements.diagramAddPage.addEventListener("click", () => addPage());
+            elements.diagramRemovePage.addEventListener("click", removePage);
+            for (const [id, name] of Object.entries(model.diagramTemplates)) {
+              elements.diagramTemplateSelect.add(new Option(name, id));
+            }
+            elements.diagramAddTemplate.addEventListener("click", () => addPage(elements.diagramTemplateSelect.value));
+
+            const packs = new Map();
+            for (const [id, symbol] of Object.entries(model.diagramSymbols)) {
+              if (!packs.has(symbol.pack)) {
+                const group = document.createElement("optgroup");
+                group.label = symbol.pack;
+                packs.set(symbol.pack, group);
+                elements.diagramAddKind.append(group);
+              }
+              packs.get(symbol.pack).append(new Option(symbol.name, id));
+            }
+            elements.diagramLayerSelect.addEventListener("change", () => {
+              state.layerId = elements.diagramLayerSelect.value;
+              if (state.gesture) cancelGesture();
+              render();
+              announce(`Active layer: ${activeLayer().name}.`);
+            });
+            elements.diagramLayerForm.addEventListener("submit", (event) => {
+              event.preventDefault();
+              updateLayer("rename", elements.diagramLayerName.value, "Layer renamed.");
+            });
+            elements.diagramAddLayer.addEventListener("click", () => {
+              if (updateLayer("add", undefined, "Layer added.")) {
+                elements.diagramLayerName.focus();
+                elements.diagramLayerName.select();
+              }
+            });
+            elements.diagramLayerBack.addEventListener("click", () => moveLayer(-1));
+            elements.diagramLayerForward.addEventListener("click", () => moveLayer(1));
+            elements.diagramLayerVisibility.addEventListener("click", () => updateLayer("hide", undefined, activeLayer().hidden ? "Layer shown." : "Layer hidden."));
+            elements.diagramLayerLock.addEventListener("click", () => updateLayer("lock", undefined, activeLayer().locked ? "Layer unlocked." : "Layer locked."));
+            elements.diagramAssignLayer.addEventListener("click", () => performEdit(
+              () => model.assignLayerEdit(state.document, state.pageId, state.selection, state.layerId), "Selection moved to the active layer.",
+            ));
+          }
+
           // ---- Document state -------------------------------------------------
 
           function canonical(documentValue) {
@@ -13403,6 +14130,22 @@
 
           function page() {
             return state.document.pages[state.pageId];
+          }
+
+          function activeLayer() {
+            const layers = model.pageLayers(page());
+            return layers.find(({ id }) => id === state.layerId) ?? layers.find(({ id }) => id === model.baseLayer);
+          }
+
+          function selectionLocked() {
+            return state.selection.length > 0 && model.lockedInSelection(page(), state.selection);
+          }
+
+          function switchPage(id) {
+            state.pageId = id;
+            state.layerId = model.baseLayer;
+            state.selection = [];
+            state.needsFit = true;
           }
 
           function isDirty() {
@@ -13440,15 +14183,62 @@
           function commit(edit, message) {
             if (!edit.operations.length) return false;
             try {
-              state.document = model.commitEdit(state.history, state.document, edit.operations);
+              const current = page();
+              const operations = edit.operations.map((operation) => {
+                if (operation.op !== "putObject" || operation.page !== state.pageId || Object.hasOwn(current.objects, operation.id)) return operation;
+                const layer = activeLayer();
+                if (layer.hidden || layer.locked) throw new Error("Choose a visible, unlocked layer to draw on.");
+                return { ...operation, object: model.withObjectLayer(operation.object, layer.id) };
+              });
+              state.document = model.commitEdit(state.history, state.document, operations);
             } catch (error) {
               fail(error);
               return false;
             }
-            state.selection = edit.select.filter((id) => Object.hasOwn(page().objects, id));
+            if (edit.pageId && edit.pageId !== state.pageId) switchPage(edit.pageId);
+            if (edit.layerId) state.layerId = edit.layerId;
+            state.selection = edit.select.filter((id) => Object.hasOwn(model.visibleDiagramPage(page()).objects, id));
             render();
             if (message) announce(message);
             return true;
+          }
+
+          function performEdit(build, message) {
+            if (!state.document || state.gesture) return false;
+            try {
+              return commit(build(), message);
+            } catch (error) {
+              fail(error);
+              return false;
+            }
+          }
+
+          function addPage(template) {
+            if (performEdit(() => model.addPageEdit(state.document, template), "Page added.")) {
+              elements.diagramPageName.focus();
+              elements.diagramPageName.select();
+            }
+          }
+
+          function removePage() {
+            if (page().order.length && !confirm(`Remove "${page().name}" and its objects? You can undo this.`)) return;
+            if (performEdit(() => model.removePageEdit(state.document, state.pageId), "Page removed.")) elements.diagramPageSelect.focus();
+          }
+
+          function reorderPage(step) {
+            if (performEdit(() => ({ ...model.reorderPageEdit(state.document, state.pageId, step), select: state.selection }), "Page order updated.")) {
+              if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramPageSelect.focus();
+            }
+          }
+
+          function updateLayer(action, value, message) {
+            return performEdit(() => ({ ...model.layerEdit(state.document, state.pageId, action, state.layerId, value), select: state.selection }), message);
+          }
+
+          function moveLayer(step) {
+            if (updateLayer("move", step, "Layer order updated.")) {
+              if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramLayerSelect.focus();
+            }
           }
 
           function combine(builders) {
@@ -13478,21 +14268,22 @@
             const next = step(state.history, state.document);
             if (!next) return;
             state.document = next;
-            if (!Object.hasOwn(next.pages, state.pageId)) state.pageId = next.pageOrder[0];
-            state.selection = state.selection.filter((id) => Object.hasOwn(page().objects, id));
+            if (!Object.hasOwn(next.pages, state.pageId)) switchPage(next.pageOrder[0]);
+            state.selection = state.selection.filter((id) => Object.hasOwn(model.visibleDiagramPage(page()).objects, id));
             render();
             announce(message);
           }
 
           function loadDocument(documentValue, file, savedSource) {
             state.document = documentValue;
-            state.pageId = documentValue.pageOrder[0];
+            switchPage(documentValue.pageOrder[0]);
             state.history = model.createHistory();
             state.savedSource = savedSource;
             state.file = file;
             state.selection = [];
             state.gesture = null;
             state.needsFit = true;
+            elements.diagramSvgScope.value = "current";
             setTool("select");
             render();
             fit();
@@ -13658,7 +14449,11 @@
 
           function exportSvg() {
             if (!state.document) return;
-            void exportCopy(suggestedName(".svg"), model.sceneSvg(state.document, state.pageId), "image/svg+xml", "svg");
+            const multiPage = state.document.pageOrder.length > 1;
+            const all = multiPage && elements.diagramSvgScope.value === "all";
+            const name = all ? `${state.document.title} - all pages` : multiPage ? `${state.document.title} - ${page().name}` : state.document.title;
+            const source = all ? model.allPagesSvg(state.document) : model.sceneSvg(state.document, state.pageId);
+            void exportCopy(model.diagramFileName(name, ".svg"), source, "image/svg+xml", "svg");
           }
 
           function download(name, source, mimeType) {
@@ -13790,19 +14585,26 @@
             const nodes = [];
             if (state.document) {
               const current = previewPage ?? page();
+              const visible = model.visibleDiagramPage(current);
+              const routes = model.connectorRoutes(current);
               for (const id of state.selection) {
-                const bounds = model.objectBounds(current.objects, id);
+                const bounds = model.objectBounds(visible.objects, id, new Set(), routes);
                 if (bounds) nodes.push(overlayRect(bounds, "diagram-selection"));
               }
               if (state.selection.length === 1 && !state.gesture) {
                 const object = current.objects[state.selection[0]];
-                if (model.isNode(object)) {
+                if (model.isNode(object) && !selectionLocked()) {
                   const [x, y, width, height] = object.box;
                   nodes.push(handle(x + width, y + height, "resize"));
                 } else if (model.isConnector(object)) {
-                  const from = model.endPoint(current.objects, object.from);
-                  const to = model.endPoint(current.objects, object.to);
-                  nodes.push(handle(from[0], from[1], "from"), handle(to[0], to[1], "to"));
+                  if (!selectionLocked()) {
+                    const from = model.endPoint(current.objects, object.from);
+                    const to = model.endPoint(current.objects, object.to);
+                    nodes.push(handle(from[0], from[1], "from"), handle(to[0], to[1], "to"));
+                  }
+                  for (const [x, y] of object.bends ?? []) {
+                    nodes.push(toNode({ tag: "circle", attrs: { cx: String(x), cy: String(y), r: String(4 / state.view.zoom), class: "diagram-pin" } }));
+                  }
                 }
               }
               const gesture = state.gesture;
@@ -13829,6 +14631,7 @@
             renderOverlay();
             renderOutline();
             renderInspector();
+            if (open) renderManagement();
             renderControls();
             renderViewport();
             onStateChange();
@@ -13851,7 +14654,8 @@
             elements.diagramOpenButton.disabled = state.busy;
             elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
             elements.diagramRedoButton.disabled = !open || !state.history.redo.length;
-            elements.diagramDeleteButton.disabled = !state.selection.length;
+            elements.diagramDeleteButton.disabled = !state.selection.length || selectionLocked();
+            elements.diagramSvgScopeField.hidden = !open || state.document.pageOrder.length < 2;
             if (!open) {
               setFileState("No diagram is open. Nothing is saved until you choose Save.");
             } else if (state.busy) {
@@ -13863,6 +14667,47 @@
             elements.diagramsView.dataset.dirty = String(dirty);
           }
 
+          function setOptions(select, options, value) {
+            if (select.options.length !== options.length || options.some(([id, name], index) => {
+              const option = select.options[index];
+              return option.value !== id || option.textContent !== name;
+            })) {
+              select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
+            }
+            select.value = value;
+          }
+
+          function renderManagement() {
+            const order = state.document.pageOrder;
+            const index = order.indexOf(state.pageId);
+            const full = order.length >= model.limits.pages;
+            setOptions(elements.diagramPageSelect, order.map((id) => [id, state.document.pages[id].name]), state.pageId);
+            if (document.activeElement !== elements.diagramPageName) elements.diagramPageName.value = page().name;
+            elements.diagramPageBack.disabled = index === 0;
+            elements.diagramPageForward.disabled = index === order.length - 1;
+            elements.diagramRemovePage.disabled = order.length === 1;
+            elements.diagramAddPage.disabled = full;
+            elements.diagramAddTemplate.disabled = full;
+
+            const layer = activeLayer();
+            state.layerId = layer.id;
+            const layers = model.pageLayers(page());
+            const layerIndex = layers.findIndex(({ id }) => id === layer.id);
+            setOptions(elements.diagramLayerSelect, layers.map(({ id, name, hidden, locked }) => [
+              id, `${name}${hidden ? " (hidden)" : ""}${locked ? " (locked)" : ""}`,
+            ]), layer.id);
+            if (document.activeElement !== elements.diagramLayerName) elements.diagramLayerName.value = layer.name;
+            elements.diagramAddLayer.disabled = layers.length >= model.layerLimit;
+            elements.diagramLayerBack.disabled = layerIndex === 0;
+            elements.diagramLayerForward.disabled = layerIndex === layers.length - 1;
+            elements.diagramLayerVisibility.setAttribute("aria-pressed", String(layer.hidden));
+            elements.diagramLayerLock.setAttribute("aria-pressed", String(layer.locked));
+            const writable = !layer.hidden && !layer.locked;
+            elements.diagramAssignLayer.disabled = !writable || !state.selection.length || selectionLocked()
+              || state.selection.every((id) => model.objectLayer(page(), page().objects[id]).id === layer.id);
+            elements.diagramAddButton.disabled = !writable;
+          }
+
           function entries() {
             return state.document ? model.outlineEntries(page()) : [];
           }
@@ -13871,7 +14716,7 @@
             const list = entries();
             const selected = new Set(state.selection);
             const active = document.activeElement?.closest?.("#diagramOutline [data-object-id]")?.dataset.objectId;
-            const focusId = selected.size ? state.selection[0] : list[0]?.id;
+            const focusId = list.some(({ id }) => id === active) ? active : state.selection[0] ?? list[0]?.id;
             elements.diagramOutlineEmpty.hidden = list.length > 0;
             elements.diagramOutline.replaceChildren(...list.map((entry) => {
               const item = document.createElement("li");
@@ -13882,16 +14727,16 @@
               button.dataset.kind = entry.kind;
               button.textContent = model.describeEntry(entry);
               button.setAttribute("aria-pressed", String(selected.has(entry.id)));
-              button.tabIndex = entry.id === (active ?? focusId) ? 0 : -1;
+              button.tabIndex = entry.id === focusId ? 0 : -1;
               button.addEventListener("click", (event) => selectObject(entry.id, event.shiftKey));
               item.append(button);
               return item;
             }));
-            if (active) elements.diagramOutline.querySelector(`[data-object-id="${CSS.escape(active)}"]`)?.focus();
+            if (active) (elements.diagramOutline.querySelector("button[tabindex='0']") ?? elements.diagramCanvas).focus();
           }
 
           function nodeOptions(select, exclude, current) {
-            const options = model.readingOrder(page()).filter((id) => id !== exclude).map((id) => {
+            const options = model.readingOrder(model.visibleDiagramPage(page())).filter((id) => id !== exclude).map((id) => {
               const option = document.createElement("option");
               option.value = id;
               option.textContent = model.objectLabel(page().objects[id], id);
@@ -13905,17 +14750,25 @@
             const single = state.selection.length === 1 ? page().objects[state.selection[0]] : null;
             const id = state.selection[0];
             elements.diagramObjectForm.hidden = !single;
-            elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(page()).length < 2;
+            const connector = model.isConnector(single);
+            elements.diagramRouteForm.hidden = !connector;
+            elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(model.visibleDiagramPage(page())).length < 2;
+            const locked = selectionLocked();
+            elements.diagramSelectionLayer.hidden = !single || model.pageLayers(page()).length < 2;
+            if (!elements.diagramSelectionLayer.hidden) {
+              elements.diagramSelectionLayer.textContent = `Layer: ${model.objectLayer(page(), single).name}`;
+            }
             if (!state.document || !state.selection.length) {
               elements.diagramSelectionSummary.textContent = "Nothing selected.";
               return;
             }
             if (!single) {
-              elements.diagramSelectionSummary.textContent = `${state.selection.length} objects selected.`;
+              elements.diagramSelectionSummary.textContent = `${state.selection.length} objects selected.${locked ? " Selection includes locked objects." : ""}`;
               return;
             }
             const entry = entries().find((candidate) => candidate.id === id);
-            elements.diagramSelectionSummary.textContent = model.describeEntry(entry);
+            elements.diagramSelectionSummary.textContent = `${model.describeEntry(entry)}${locked ? " (locked)" : ""}`;
+            for (const control of elements.diagramObjectForm.querySelectorAll("input, textarea, select, button")) control.disabled = locked;
             if (document.activeElement !== elements.diagramLabelInput) elements.diagramLabelInput.value = single.text ?? "";
             elements.diagramGeometryFields.hidden = !model.isNode(single);
             elements.diagramEndFields.hidden = !model.isConnector(single);
@@ -13926,7 +14779,15 @@
                   if (document.activeElement !== input) input.value = String(value);
                 });
               nodeOptions(elements.diagramConnectTarget, id);
-            } else if (model.isConnector(single)) {
+            } else if (connector) {
+              elements.diagramAvoidObstacles.checked = model.routesAroundObstacles(single);
+              elements.diagramAvoidObstacles.disabled = locked;
+              elements.diagramWaypoints.disabled = locked;
+              elements.diagramApplyRoute.disabled = locked;
+              if (document.activeElement !== elements.diagramWaypoints) {
+                elements.diagramWaypoints.value = (single.bends ?? []).map((point) => point.join(", ")).join("\n");
+              }
+              elements.diagramRouteFallback.hidden = model.connectorRoutes(page()).get(id)?.fallback !== true;
               for (const [select, key] of [[elements.diagramFromSelect, "from"], [elements.diagramToSelect, "to"]]) {
                 const end = single[key];
                 nodeOptions(select, null);
@@ -13943,7 +14804,7 @@
           // ---- Selection and editing -------------------------------------------
 
           function selectObject(id, additive = false) {
-            if (!state.document || !Object.hasOwn(page().objects, id)) return;
+            if (!state.document || !Object.hasOwn(model.visibleDiagramPage(page()).objects, id)) return;
             state.selection = additive
               ? (state.selection.includes(id) ? state.selection.filter((value) => value !== id) : [...state.selection, id])
               : [id];
@@ -13963,13 +14824,15 @@
           function removeSelection() {
             if (!state.document || !state.selection.length) return;
             const count = state.selection.length;
-            if (commit(model.removeEdit(state.document, state.pageId, state.selection), count === 1 ? "Deleted one object" : `Deleted ${count} objects`)) {
+            if (performEdit(() => model.removeEdit(state.document, state.pageId, state.selection), count === 1 ? "Deleted one object" : `Deleted ${count} objects`)) {
               elements.diagramCanvas.focus();
             }
           }
 
           function nudge(dx, dy) {
-            commit(model.moveEdit(state.document, state.pageId, state.selection, dx, dy), `Moved to ${describePosition()}`);
+            if (performEdit(() => model.moveEdit(state.document, state.pageId, state.selection, dx, dy))) {
+              announce(`Moved to ${describePosition()}`);
+            }
           }
 
           function describePosition() {
@@ -13983,7 +14846,7 @@
           }
 
           function applyObjectForm() {
-            if (state.selection.length !== 1) return;
+            if (state.selection.length !== 1 || selectionLocked()) return;
             const id = state.selection[0];
             const object = page().objects[id];
             const builders = [(doc) => model.setLabelEdit(doc, state.pageId, id, elements.diagramLabelInput.value)];
@@ -14018,15 +14881,28 @@
             commit({ operations: [{ op: "putObject", page: state.pageId, id, object: final }], select: [id] }, "Updated the selection");
           }
 
+          function applyRouting() {
+            if (state.selection.length !== 1 || selectionLocked()) return;
+            const bends = elements.diagramWaypoints.value.split("\n").filter((line) => line.trim())
+              .map((line) => line.split(",").map((value) => value.trim() ? Number(value) : NaN));
+            if (performEdit(() => model.connectorRouteEdit(
+              state.document, state.pageId, state.selection[0], elements.diagramAvoidObstacles.checked, bends,
+            ))) {
+              announce(elements.diagramRouteFallback.hidden ? "Connector routing updated." : elements.diagramRouteFallback.textContent);
+            }
+          }
+
           function addFromForm() {
             if (!state.document) newDiagram();
             if (!state.document) return;
             const from = state.selection.length === 1 && model.isNode(page().objects[state.selection[0]]) ? state.selection[0] : null;
-            const kind = elements.diagramAddKind.value;
-            const text = elements.diagramAddLabel.value;
+            const value = elements.diagramAddKind.value;
+            const symbol = model.symbolOptions(value);
+            const kind = symbol?.kind ?? value;
+            const text = elements.diagramAddLabel.value || symbol?.text;
             let createdId = null;
             const builders = [(doc) => {
-              const edit = model.addNodeEdit(doc, state.pageId, { kind, text, nearId: from });
+              const edit = model.addNodeEdit(doc, state.pageId, { kind, text, nearId: from, extensions: symbol?.extensions });
               createdId = edit.select[0];
               return edit;
             }];
@@ -14141,7 +15017,7 @@
                 announce("Selection cleared.");
               },
               Enter: () => {
-                if (state.selection.length === 1) elements.diagramLabelInput.focus();
+                if (state.selection.length === 1 && !selectionLocked()) elements.diagramLabelInput.focus();
               },
               "]": () => selectRelative(1),
               "[": () => selectRelative(-1),
@@ -14181,6 +15057,10 @@
             const handleName = event.target.closest?.("[data-handle]")?.dataset.handle;
             const hit = event.target.closest?.("#diagramScene [data-object-id]")?.dataset.objectId ?? null;
             const base = { pointerId: event.pointerId, start, client: [event.clientX, event.clientY], moved: false };
+            if (event.button !== 1 && state.tool !== "select" && (activeLayer().hidden || activeLayer().locked)) {
+              announce("Choose a visible, unlocked layer to draw on.");
+              return;
+            }
             if (event.button === 1) {
               state.gesture = { ...base, kind: "pan", view: state.view };
             } else if (handleName === "resize") {
@@ -14197,7 +15077,7 @@
                   state.selection = [hit];
                   render();
                 }
-                state.gesture = { ...base, kind: "move", ids: [...state.selection] };
+                if (!selectionLocked()) state.gesture = { ...base, kind: "move", ids: [...state.selection] };
               } else {
                 state.gesture = { ...base, kind: "pan", view: state.view, clearSelection: true };
               }

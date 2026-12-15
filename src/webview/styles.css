@@ -3381,6 +3381,31 @@ dialog::backdrop {
   gap: 8px;
 }
 
+.diagram-export-pages,
+.diagram-management .field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.diagram-management {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.diagram-management .diagram-action {
+  border-color: var(--line);
+}
+
+.diagram-export-pages,
+.diagram-management .field {
+  max-width: min(100%, 22rem);
+}
+
 .diagram-empty {
   max-width: 640px;
   margin: 48px auto;
@@ -3509,6 +3534,13 @@ dialog::backdrop {
   cursor: nwse-resize;
 }
 
+.diagram-pin {
+  fill: var(--surface);
+  stroke: var(--focus);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
 .diagram-side {
   display: grid;
   align-content: start;
@@ -3583,6 +3615,9 @@ dialog::backdrop {
 .diagram-form input,
 .diagram-form select,
 .diagram-form textarea,
+.diagram-management input,
+.diagram-management select,
+.diagram-export-pages select,
 .diagram-title-field input {
   width: 100%;
   min-height: 32px;
