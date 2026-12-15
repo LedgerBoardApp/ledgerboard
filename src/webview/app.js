@@ -81,6 +81,12 @@
   };
 
   const elements = collectElements();
+  const diagramEditor = window.LedgerBoardDiagramEditor.create({
+    postMessage: (message) => vscode.postMessage(message),
+    standalone,
+    showToast: (message, tone) => showToast(message, tone),
+    onStateChange: () => scheduleUpdateSafetyCheck(),
+  });
 
   initialize();
 
@@ -89,7 +95,7 @@
       "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
       "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
-      "saveButton", "boardView", "settingsView",
+      "saveButton", "boardView", "settingsView", "diagramsView",
       "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
       "oneDriveClientId", "oneDriveTenant", "oneDriveCreateBundle", "cancelOneDriveButton",
       "submitOneDriveButton",
@@ -362,6 +368,10 @@
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
+        if (state.currentView === "diagrams") {
+          void diagramEditor.save();
+          return;
+        }
         if (state.dirtyBoard || state.dirtyConfig) {
           persistChanges({ manual: true });
         }
@@ -375,7 +385,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (state.dirtyBoard || state.dirtyConfig
+      if (hasUnsavedLocalWork()
           || (state.storageMode === "imported" && state.needsExport)) {
         event.preventDefault();
         event.returnValue = "";
@@ -661,7 +671,7 @@
     if (externalRefresh) {
       // Reading the bundle is asynchronous: a move, edit, or save can happen
       // after the refresh request but before its response reaches this tab.
-      if (hasUnsavedLocalWork() || hasEditInProgress()) {
+      if (hasUnsavedBoardWork() || hasEditInProgress()) {
         handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid" });
         return;
       }
@@ -955,6 +965,14 @@
       showDisconnectedBoard();
     } else if (message.type === "exportBundle") {
       downloadBundle(message);
+    } else if (message.type === "diagramResult") {
+      diagramEditor.handleHostMessage(message);
+    } else if (message.type === "showDiagrams") {
+      setView("diagrams");
+      if (message.file && (!diagramEditor.hasUnsavedWork()
+          || window.confirm("Discard unsaved diagram changes?"))) {
+        diagramEditor.openFile(message.file);
+      }
     }
   }
 
@@ -1320,7 +1338,7 @@
       showExternalInvalid(fileNames, message);
       return;
     }
-    if (hasUnsavedLocalWork()) {
+    if (hasUnsavedBoardWork()) {
       showExternalConflict(fileNames);
       return;
     }
@@ -1360,7 +1378,13 @@
       + `${failure.message || "The Markdown bundle is invalid."}`;
   }
 
+  // Unsaved work anywhere in this tab: the board bundle or the open diagram.
+  // Page reloads and updates check this; board refreshes check only the board.
   function hasUnsavedLocalWork() {
+    return hasUnsavedBoardWork() || diagramEditor.hasUnsavedWork();
+  }
+
+  function hasUnsavedBoardWork() {
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
       || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
   }
@@ -1454,7 +1478,7 @@
   function resumeExternalRefresh() {
     const pending = state.externalChange;
     if (pending?.kind !== "deferred" || hasEditInProgress()) return;
-    if (hasUnsavedLocalWork()) {
+    if (hasUnsavedBoardWork()) {
       showExternalConflict(pending.fileNames);
       return;
     }
@@ -3122,6 +3146,7 @@
     elements.boardView.hidden = view !== "board";
     elements.settingsView.hidden = view !== "settings";
     elements.analyticsView.hidden = view !== "analytics";
+    elements.diagramsView.hidden = view !== "diagrams";
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view;
       button.classList.toggle("is-active", active);
@@ -3132,6 +3157,9 @@
     }
     if (view === "analytics") {
       renderAnalytics();
+    }
+    if (view === "diagrams") {
+      diagramEditor.show();
     }
   }
 
@@ -4650,6 +4678,8 @@
     if (hasOpenEdit()) {
       return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
     }
+    const diagram = diagramEditor.updateSafety();
+    if (diagram.status !== "clean") return diagram;
     const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
       || Boolean(state.pendingSave);
     if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
@@ -4707,7 +4737,7 @@
     // An edit opened while the save runs is waited for; it is re-checked when
     // the edit's dialog closes or its changes are recorded.
     if (safety.status === "editing" && !initial) return;
-    if (safety.status === "blocked" || safety.status === "editing") {
+    if (["blocked", "editing", "diagram"].includes(safety.status)) {
       settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
       return;
     }

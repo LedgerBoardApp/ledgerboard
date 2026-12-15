@@ -3333,3 +3333,321 @@ dialog::backdrop {
   font-size: 10px;
   font-weight: 700;
 }
+
+/* Diagrams view */
+.diagrams-view {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 28px 28px 48px;
+}
+
+.diagram-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.diagram-heading h2 {
+  margin: 2px 0 4px;
+  font-size: 26px;
+  overflow-wrap: anywhere;
+}
+
+.diagram-file-state {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.diagram-file-state[data-tone="dirty"] {
+  color: var(--warning);
+  font-weight: 650;
+}
+
+.diagram-file-state[data-tone="error"] {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.diagram-file-actions,
+.diagram-empty-actions,
+.diagram-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.diagram-empty {
+  max-width: 640px;
+  margin: 48px auto;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.diagram-empty-actions {
+  justify-content: center;
+}
+
+.diagram-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0 10px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+
+.diagram-tool,
+.diagram-action {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.diagram-tool[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--surface);
+  font-weight: 700;
+}
+
+.diagram-tool:hover,
+.diagram-action:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.diagram-toolbar-separator {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: var(--line-strong);
+}
+
+.diagram-zoom {
+  min-width: 48px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: center;
+}
+
+.diagram-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 14px;
+  min-height: 0;
+}
+
+.diagram-canvas-region {
+  min-width: 0;
+}
+
+.diagram-canvas {
+  display: block;
+  width: 100%;
+  height: min(70vh, 720px);
+  min-height: 360px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+
+.diagram-canvas:focus-visible {
+  outline: 3px solid rgb(21 111 154 / 35%);
+  outline-offset: 2px;
+  border-color: var(--focus);
+}
+
+.diagram-canvas:not([data-tool="select"]) {
+  cursor: crosshair;
+}
+
+.diagram-object.is-selected > :not(.diagram-hit) {
+  filter: drop-shadow(0 0 1px var(--focus));
+}
+
+#diagramOverlay {
+  pointer-events: none;
+}
+
+.diagram-selection,
+.diagram-preview {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.diagram-preview-ink {
+  stroke-dasharray: none;
+  stroke-width: 2;
+}
+
+.diagram-handle {
+  pointer-events: all;
+  fill: var(--surface);
+  stroke: var(--focus);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+
+.diagram-side {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.diagram-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.diagram-panel h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.diagram-panel h4 {
+  margin: 10px 0 6px;
+  font-size: 13px;
+}
+
+.diagram-panel-note {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.diagram-outline {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.diagram-outline-item {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.diagram-outline-item[aria-pressed="true"] {
+  border-color: var(--focus);
+  background: var(--surface-muted);
+  font-weight: 650;
+}
+
+.diagram-form {
+  display: grid;
+  gap: 8px;
+}
+
+.diagram-form .field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.diagram-form input,
+.diagram-form select,
+.diagram-form textarea,
+.diagram-title-field input {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.diagram-geometry,
+.diagram-ends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.diagram-ends {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.diagram-geometry legend,
+.diagram-ends legend {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.diagram-geometry label,
+.diagram-ends label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.diagram-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.diagram-check input {
+  width: auto;
+  min-height: 0;
+}
+
+.diagram-title-field {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .diagram-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diagrams-view {
+    padding: 20px 14px 40px;
+  }
+}

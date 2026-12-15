@@ -193,8 +193,10 @@ lead-time, cycle-time, and time-in-status calculations.
 | **LedgerBoard: Repair Board Bundle** | Preview and apply safe formatting, directory, and bundle-format migrations |
 | **LedgerBoard: Restore Latest Board Repair Backup** | Restore the bundle saved before the most recent repair |
 | **LedgerBoard: Open Board Standard** | Open the complete format and agent-generation contract |
+| **LedgerBoard: Open Diagrams** | Sketch, open, and save `.ledger.json` diagrams without a board |
 
-You can also right-click a folder in Explorer and choose **Initialize Board in Folder**.
+You can also right-click a folder in Explorer and choose **Initialize Board in Folder**, or right-click a
+`.ledger.json` file and choose **Open Diagrams**.
 
 The command is displayed as **LedgerBoard: Add Ticket** while its existing
 `ledgerBoard.addOutcome` identifier remains stable for automation.
@@ -288,9 +290,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and
 
 ## Open diagram files
 
-Validate, compare, and prepare proposals for `.ledger.json` scenes offline with the
-[diagram file format and CLI](docs/diagrams/README.md). Diagram files are independent of the
-Markdown board.
+Choose **Diagrams** beside **Board** in the web app or VS Code to sketch flows with shapes, bound
+connectors, and a pen, then save them as `.ledger.json` files or export SVG. The editor works
+with the keyboard alone, refuses to overwrite a file that changed elsewhere, and makes no network
+requests. Validate, compare, and prepare proposals for the same files offline with the
+[diagram file format and CLI](docs/diagrams/README.md), which also documents the editor's keyboard
+controls. Diagram files are independent of the Markdown board.
 
 ## Project links
 

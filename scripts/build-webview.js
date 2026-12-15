@@ -27,6 +27,54 @@ function inlineScript(source, moduleName) {
   return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, 6)}\n    </script>`;
 }
 
+// The webview CSP admits only nonce-bearing inline scripts, so a module cannot
+// import a sibling by URL. Each dependency-free ES module keeps its own scope
+// inside one classic script, and its exports are published together.
+const DIAGRAM_MODULES = [
+  'diagram-document.mjs',
+  'diagram-transaction.mjs',
+  'diagram-diff.mjs',
+  'diagram-proposal.mjs',
+  'diagram-editor-model.mjs',
+];
+const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
+const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;
+
+function bundleModules(fileNames, globalName) {
+  const exportedBy = new Map();
+  const bodies = fileNames.map((fileName, position) => {
+    const exported = [];
+    const body = readSource(fileName)
+      .replace(IMPORT_PATTERN, (_, specifiers, from) => {
+        const dependency = fileNames.indexOf(from);
+        if (dependency < 0 || dependency >= position) {
+          throw new Error(`${fileName} imports ${from}, which is not bundled before it.`);
+        }
+        return `const {${specifiers}} = modules[${JSON.stringify(from)}];\n`;
+      })
+      .replace(EXPORT_PATTERN, (_, keyword, name) => {
+        if (exportedBy.has(name)) {
+          throw new Error(`${fileName} and ${exportedBy.get(name)} both export ${name}.`);
+        }
+        exportedBy.set(name, fileName);
+        exported.push(name);
+        return `${keyword} ${name}`;
+      });
+    if (/^(?:import|export)\b/m.test(body)) {
+      throw new Error(`${fileName} uses module syntax the webview bundle does not support.`);
+    }
+    return `modules[${JSON.stringify(fileName)}] = (() => {\n${body.trimEnd()}\nreturn Object.freeze({ ${exported.join(', ')} });\n})();`;
+  });
+  return [
+    `(function loadDiagramModules(root) {`,
+    `"use strict";`,
+    `const modules = Object.create(null);`,
+    ...bodies,
+    `root.${globalName} = Object.freeze(Object.assign(Object.create(null), ...Object.values(modules)));`,
+    `})(window);`,
+  ].join('\n');
+}
+
 function buildWebviewHtml() {
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
@@ -37,6 +85,8 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
+    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram'), 'diagram-modules')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'))],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
   ]);
   let html = readSource('index.html');
@@ -78,4 +128,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { INLINE_NONCE, OUTPUT_FILE, buildWebviewHtml, watchWebview, writeWebview };
+module.exports = { DIAGRAM_MODULES, INLINE_NONCE, OUTPUT_FILE, bundleModules, buildWebviewHtml, watchWebview, writeWebview };

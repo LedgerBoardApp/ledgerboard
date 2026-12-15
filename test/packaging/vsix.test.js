@@ -126,6 +126,23 @@ test('ships no retired Draw editor, note store, sample or review script', () => 
   assert.equal(manifest.scripts['review:draw'], undefined);
 });
 
+test('ships the diagram editor inside the one webview file and contributes Open Diagrams', () => {
+  const html = readEntry('extension/media/index.html');
+  assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);
+  assert.match(html, /root\.LedgerBoardDiagramEditor = /);
+  assert.match(html, /id="diagramsView"/);
+  assert.match(html, /script-src 'nonce-[^']+';">/);
+  assert.ok(![...names].some((name) => name.endsWith('.mjs')), 'Diagram modules must ship bundled, not as files.');
+  const bundle = readEntry('extension/dist/extension.js');
+  for (const message of ['diagramOpen', 'diagramSave', 'diagramSaveAs', 'diagramExport', 'diagramResult', 'showDiagrams']) {
+    assert.ok(bundle.includes(`'${message}'`) || bundle.includes(`"${message}"`), `${message} is not handled by the host.`);
+  }
+  const command = manifest.contributes.commands.find((entry) => entry.command === 'ledgerBoard.openDiagrams');
+  assert.equal(command?.title, 'Open Diagrams');
+  const explorer = manifest.contributes.menus['explorer/context'].find((entry) => entry.command === 'ledgerBoard.openDiagrams');
+  assert.equal(explorer?.when, 'resourceFilename =~ /\\.ledger\\.json$/');
+});
+
 test('ships a resolvable collaboration link in the installed board standard', () => {
   const standard = readEntry('extension/BOARD-STANDARDS.md');
   assert.match(
