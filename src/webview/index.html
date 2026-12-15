@@ -656,6 +656,12 @@
               <button class="secondary-button" id="diagramSvgButton" type="button" disabled>Export SVG</button>
             </div>
           </div>
+          <div class="diagram-file-actions" role="group" aria-label="Diagram interchange">
+            <button class="secondary-button" id="diagramPasteMermaid" type="button">Paste Mermaid</button>
+            <button class="secondary-button" id="diagramPasteProposal" type="button" disabled>Paste proposal</button>
+            <button class="secondary-button" id="diagramExportMermaid" type="button" disabled>Export Mermaid</button>
+            <button class="secondary-button" id="diagramExportPng" type="button" disabled>Export PNG</button>
+          </div>
           <div class="diagram-panel" id="diagramRecovery" hidden role="region" aria-label="Diagram file recovery">
             <p id="diagramRecoveryMessage" role="status"></p>
             <div class="diagram-file-actions">
@@ -852,6 +858,44 @@
         <span id="lastLoadedLabel"></span>
       </footer>
     </div>
+
+    <dialog class="card-dialog diagram-transfer" id="diagramTransfer" aria-labelledby="diagramTransferTitle">
+      <div class="dialog-header"><h2 id="diagramTransferTitle">Diagram interchange</h2></div>
+      <div class="diagram-transfer-body">
+        <div id="diagramTransferInput" hidden>
+          <label class="field"><span id="diagramTransferLabel">Source</span>
+            <textarea id="diagramTransferSource" rows="6" spellcheck="false"></textarea>
+          </label>
+          <details id="diagramTransferMapping" hidden>
+            <summary>Map source IDs to existing nodes</summary>
+            <p id="diagramMappingHelp">Enter one source ID and existing node ID per line, separated by a space. Unmapped nodes are added as new, even when IDs match. Existing objects are never deleted.</p>
+            <label class="field"><span>Existing node ID mapping</span>
+              <textarea id="diagramMappingSource" rows="3" spellcheck="false" aria-describedby="diagramMappingHelp"></textarea>
+            </label>
+            <p>Existing node IDs:</p>
+            <ul id="diagramMappingTargets"></ul>
+          </details>
+        </div>
+        <div id="diagramPngOptions" class="diagram-geometry" hidden>
+          <label class="field"><span>Background</span>
+            <select id="diagramPngBackground"><option value="white">White</option><option value="transparent">Transparent</option></select>
+          </label>
+          <label class="field"><span>Scale</span>
+            <select id="diagramPngScale"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option></select>
+          </label>
+        </div>
+        <p id="diagramTransferStatus" role="status"></p>
+        <section id="diagramTransferPreview" aria-label="Review" hidden>
+          <img id="diagramTransferImage" alt="Proposed diagram" hidden>
+          <ol id="diagramTransferChanges" aria-label="Changes or export losses"></ol>
+        </section>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="diagramTransferCancel" type="button">Cancel</button>
+        <button class="secondary-button" id="diagramTransferCheck" type="button">Preview</button>
+        <button class="primary-button" id="diagramTransferApply" type="button" disabled>Apply</button>
+      </div>
+    </dialog>
 
     <dialog class="card-dialog" id="cardDialog">
       <form method="dialog" id="cardForm">

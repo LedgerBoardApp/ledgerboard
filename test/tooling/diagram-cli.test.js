@@ -84,3 +84,24 @@ test('CLI fails loudly and emits no partial output or file changes on refusal', 
   assert.equal(fs.readFileSync(unsupported, 'utf8'), original);
   assert.equal(fs.readFileSync(base, 'utf8'), JSON.stringify(checkoutDiagram()));
 });
+
+test('CLI renders deterministic SVG and detects missing or stale committed previews without writing inputs', t => {
+  const create = localFiles(t);
+  const fixture = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.ledger.json');
+  const committed = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.svg');
+  const generated = run('render', fixture);
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.match(generated.stdout, /<svg [^>]+viewBox=/);
+  assert.equal(run('render', fixture, 'p1').stdout, generated.stdout);
+  assert.match(run('render', fixture, 'missing').stderr, /Unknown page/);
+  const checked = run('check-preview', fixture, committed);
+  assert.equal(checked.status, 0, checked.stderr);
+  const stale = create('stale preview.svg', generated.stdout.replace('Checkout', 'Outdated'));
+  const refused = run('check-preview', fixture, stale, 'p1');
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /stale preview/i);
+  const longer = create('long stale preview.svg', `${generated.stdout}\n`);
+  assert.match(run('check-preview', fixture, longer).stderr, /stale preview/i);
+  assert.match(run('check-preview', fixture, `${stale}.missing`).stderr, /ENOENT/);
+  assert.match(fs.readFileSync(stale, 'utf8'), /Outdated/);
+});

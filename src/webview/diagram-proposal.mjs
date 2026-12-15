@@ -1,4 +1,5 @@
 import { compact, fields, has, limits, requireDiagram, shapes, writeDiagram } from './diagram-document.mjs';
+import { pageObjectChanges } from './diagram-diff.mjs';
 import { applyTransaction, requireId, setRecord } from './diagram-transaction.mjs';
 
 async function hash(source) {
@@ -119,7 +120,7 @@ async function evaluate(document, proposal, protectedIds, mode) {
   operations.push({ op: 'setOrder', page, order: [...order] });
   const result = applyTransaction(original, operations);
   if (protection.length) protect(before.objects, result.document.pages[page].objects, protection);
-  return { result, proposal: { ...envelope, base } };
+  return { result, operations, proposal: { ...envelope, base } };
 }
 
 export async function makeProposal(document, page, ops, { protectedIds = [] } = {}) {
@@ -130,4 +131,15 @@ export async function makeProposal(document, page, ops, { protectedIds = [] } = 
 export async function applyProposal(document, proposal, { protectedIds = [] } = {}) {
   const { result } = await evaluate(document, proposal, protectedIds, 'apply');
   return result;
+}
+
+export async function reviewProposal(document, proposal, { protectedIds = [] } = {}) {
+  const { result, operations, proposal: { page } } = await evaluate(document, proposal, protectedIds, 'apply');
+  const before = document.pages[page];
+  const after = result.document.pages[page];
+  const beforeOrder = before.order.filter(id => has(after.objects, id));
+  const afterOrder = after.order.filter(id => has(before.objects, id));
+  const orderChange = beforeOrder.some((id, index) => id !== afterOrder[index])
+    ? { before: beforeOrder, after: afterOrder } : null;
+  return { document: result.document, pageId: page, operations, changes: pageObjectChanges(before, after), orderChange };
 }
