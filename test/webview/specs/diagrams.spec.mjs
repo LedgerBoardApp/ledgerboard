@@ -589,6 +589,85 @@ test.describe('Diagrams in the web app', () => {
     });
   }
 
+  test('opts in separately, verifies the chosen diagram, and reopens it without a local save target', async ({ page }) => {
+    await installPickers(page);
+    await page.addInitScript(() => {
+      const versions = new Map();
+      window.__oneDriveDiagramFiles = versions;
+      window.__oneDriveDiagramConnectCalls = 0;
+      window.__oneDriveDiagramUploadNames = [];
+      window.__ledgerboardDiagramOneDriveConnect = async () => {
+        window.__oneDriveDiagramConnectCalls += 1;
+        return {
+          list: async () => [...versions.values()],
+          find: async (name) => versions.get(name) ?? null,
+          read: async (item) => item.bytes,
+          upload: async (name, bytes) => {
+            if (versions.has(name)) throw new Error('Remote version replacement');
+            const item = { id: name, name, eTag: '"1"', bytes };
+            window.__oneDriveDiagramUploadNames.push(name);
+            if (window.__interruptOneDriveDiagram) {
+              window.__committedOneDriveDiagram = item;
+              throw new Error('Mock acknowledgement lost');
+            }
+            versions.set(name, item);
+          },
+          disconnect: async () => {},
+        };
+      };
+    });
+    await page.goto('/?standalone');
+    await page.evaluate((text) => {
+      window.__diagramDisk.set('checkout.ledger.json', text);
+      window.__nextOpen = 'checkout.ledger.json';
+    }, CHECKOUT);
+    await openDiagrams(page);
+    await page.locator('#diagramOpenButton').click();
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    await page.locator('#diagramOneDriveVersions summary').click();
+    await expect(page.locator('#diagramOneDriveSave')).toBeHidden();
+    expect(await page.evaluate(() => window.__oneDriveDiagramConnectCalls)).toBe(0);
+    await page.getByRole('button', { name: 'Connect for diagram versions' }).click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('No OneDrive diagram versions');
+    await outline(page).first().click();
+    await page.locator('#diagramLabelInput').fill('Selected diagram');
+    await page.locator('#diagramLabelInput').press('Control+Enter');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.locator('#diagramOneDriveSave').click();
+    expect(await page.evaluate(() => window.__oneDriveDiagramUploadNames)).toEqual([]);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#diagramOneDriveSave').click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('saved and verified');
+    const [remoteSource] = await page.evaluate(() => [...window.__oneDriveDiagramFiles.values()]
+      .map(({ bytes }) => new TextDecoder().decode(bytes)));
+    const { id, pages } = JSON.parse(remoteSource);
+    expect(id).toBe('checkout');
+    expect(pages.p1.objects.a.text).toBe('Selected diagram');
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: /Open version / }).click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('unsaved local copy');
+    await expect(page.locator('#diagramFileState')).toContainText('Unsaved');
+    await expect(page.locator('#diagramCanvas')).toBeFocused();
+    expect(await page.evaluate(() => window.__diagramDisk.get('checkout.ledger.json'))).toBe(CHECKOUT);
+
+    await page.evaluate(() => { window.__interruptOneDriveDiagram = true; });
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#diagramOneDriveSave').click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('has not verified this version');
+    await expect(page.locator('#diagramOneDriveSave')).toBeDisabled();
+    await page.evaluate(() => {
+      const item = window.__committedOneDriveDiagram;
+      window.__oneDriveDiagramFiles.set(item.name, item);
+    });
+    await page.getByRole('button', { name: 'Check interrupted save' }).click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('saved and verified');
+    expect(await page.evaluate(() => window.__oneDriveDiagramUploadNames)).toHaveLength(2);
+    await page.getByRole('button', { name: 'Disconnect diagram versions' }).click();
+    await expect(page.locator('#diagramOneDriveStatus')).toContainText('No OneDrive files were deleted');
+    expect(await page.evaluate(() => window.__oneDriveDiagramFiles.size)).toBe(2);
+  });
+
   test('opens, edits and saves a file in place, and refuses a stale write', async ({ page }) => {
     await installPickers(page);
     await page.goto('/?standalone');

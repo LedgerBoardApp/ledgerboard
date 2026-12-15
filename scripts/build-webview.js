@@ -92,6 +92,8 @@ function buildWebviewHtml() {
     ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram'), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'))],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
   ]);
   let html = readSource('index.html');

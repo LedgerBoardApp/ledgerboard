@@ -184,6 +184,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(html, /connect-src 'none'/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']onedrive-storage["']/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
+  assert.doesNotMatch(html, /data-ledgerboard-module=["']diagram-onedrive-(?:versions|panel)["']|id="diagramOneDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["'](?:onedrive-storage|google-drive-storage)["']/);
   assert.doesNotMatch(
     html,
@@ -196,6 +197,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   );
   assert.deepEqual(validatePagesHtml(html), []);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
+  assert.doesNotMatch(diagramHtml, /id="diagramOneDriveVersions"/);
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
   assert.match(diagramHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);

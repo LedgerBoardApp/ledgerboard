@@ -1141,7 +1141,22 @@
     }
   }
 
+  let diagramOneDriveSession;
+
   async function handleDiagramMessage(message) {
+    if (message.type.startsWith("diagramOneDrive")) {
+      if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
+        diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
+          readDiagram: window.LedgerBoardDiagram.readDiagram,
+          connect: window.__ledgerboardDiagramOneDriveConnect,
+        });
+      }
+      const state = diagramOneDriveSession
+        ? await diagramOneDriveSession.request(message)
+        : { ok: message.type === "diagramOneDriveStatus", available: false };
+      dispatch({ ...state, type: "diagramResult", requestId: message.requestId });
+      return;
+    }
     let result;
     try {
       result = await diagramRequest(message);
