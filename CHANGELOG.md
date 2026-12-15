@@ -2,6 +2,31 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.0.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.12.0...v1.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* the Draw decision-note editor, the `/draw/` web address, the Decision note ticket action, the Try an example sample board and the `review:draw` command are removed. Existing note files are left exactly as they are. Open any `draw/*.md` note in a text editor or on GitHub, which still renders its flowchart, and copy its fenced `mermaid` block into any Mermaid-compatible tool to reuse the diagram. Before updating a browser tab that runs an earlier release, save or download any note open there, because a note that existed only in that tab is lost when the update reloads it.
+
+### Added
+
+* browse local diagrams and open diagram links in the offline web ([d481649](https://github.com/LedgerBoardApp/ledgerboard/commit/d481649b0e59c68b5d63f0cb0951f5be166e7584))
+* compare external diagram changes and recover open drafts without ([d481649](https://github.com/LedgerBoardApp/ledgerboard/commit/d481649b0e59c68b5d63f0cb0951f5be166e7584))
+* export diagrams as PNG with scale and background options ([c46a0b6](https://github.com/LedgerBoardApp/ledgerboard/commit/c46a0b69ba3f9bc3cff4c696c275144e23f1a0e7))
+* export the current diagram page or all pages as SVG ([3b39c29](https://github.com/LedgerBoardApp/ledgerboard/commit/3b39c29f3c4448e9959a2e2bca8d55dbfad5b3ac))
+* import and export Mermaid flows in Diagrams ([#236](https://github.com/LedgerBoardApp/ledgerboard/issues/236)) ([c46a0b6](https://github.com/LedgerBoardApp/ledgerboard/commit/c46a0b69ba3f9bc3cff4c696c275144e23f1a0e7))
+* link tickets to local diagrams and autosave edits ([#235](https://github.com/LedgerBoardApp/ledgerboard/issues/235)) ([d481649](https://github.com/LedgerBoardApp/ledgerboard/commit/d481649b0e59c68b5d63f0cb0951f5be166e7584)), closes [#225](https://github.com/LedgerBoardApp/ledgerboard/issues/225)
+* open a `.ledger.json` diagram from the VS Code Explorer or the ([3a5472c](https://github.com/LedgerBoardApp/ledgerboard/commit/3a5472c2f1b0903b836c01872541297de296c62e))
+* organize diagrams with pages, layers and reusable shapes ([#234](https://github.com/LedgerBoardApp/ledgerboard/issues/234)) ([3b39c29](https://github.com/LedgerBoardApp/ledgerboard/commit/3b39c29f3c4448e9959a2e2bca8d55dbfad5b3ac)), closes [#230](https://github.com/LedgerBoardApp/ledgerboard/issues/230)
+* propose diagram edits with an optional VS Code model ([#239](https://github.com/LedgerBoardApp/ledgerboard/issues/239)) ([e22854c](https://github.com/LedgerBoardApp/ledgerboard/commit/e22854cea0d9da72ef0c4906c3e20cf0c7d67200))
+* retire Draw decision-note editing and review ([#232](https://github.com/LedgerBoardApp/ledgerboard/issues/232)) ([cf7971e](https://github.com/LedgerBoardApp/ledgerboard/commit/cf7971e0e89a79657fdd998310b7acc9567c0d3f))
+* review pasted diagram proposals and undo them in one step ([c46a0b6](https://github.com/LedgerBoardApp/ledgerboard/commit/c46a0b69ba3f9bc3cff4c696c275144e23f1a0e7))
+* route diagram connectors around obstacles with pinned waypoints ([3b39c29](https://github.com/LedgerBoardApp/ledgerboard/commit/3b39c29f3c4448e9959a2e2bca8d55dbfad5b3ac))
+* sketch, save and reopen diagrams in the web app and VS Code ([#233](https://github.com/LedgerBoardApp/ledgerboard/issues/233)) ([3a5472c](https://github.com/LedgerBoardApp/ledgerboard/commit/3a5472c2f1b0903b836c01872541297de296c62e)), closes [#224](https://github.com/LedgerBoardApp/ledgerboard/issues/224)
+* start diagram pages from five editable templates ([3b39c29](https://github.com/LedgerBoardApp/ledgerboard/commit/3b39c29f3c4448e9959a2e2bca8d55dbfad5b3ac))
+* validate and compare open diagram files offline ([#231](https://github.com/LedgerBoardApp/ledgerboard/issues/231)) ([96c89f3](https://github.com/LedgerBoardApp/ledgerboard/commit/96c89f3ddb5f30cef61963cadf12673efcc3a78c)), closes [#223](https://github.com/LedgerBoardApp/ledgerboard/issues/223)
+
 ## [0.12.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.11.1...v0.12.0) (2026-12-14)
 
 
