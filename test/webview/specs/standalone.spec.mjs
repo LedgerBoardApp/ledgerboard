@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
-import { addDrawNode, openCardDialog, openDecisionNote } from './helpers.mjs';
+import { openCardDialog } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -1890,8 +1890,6 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
     }),
   ).toEqual([
     '/pwa/',
-    '/pwa/draw/',
-    '/pwa/draw/index.html',
     '/pwa/icon-192.png',
     '/pwa/icon-512.png',
     '/pwa/index.html',
@@ -2121,115 +2119,34 @@ test('an imported bundle is exported before an update can reload it', async ({ p
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
 });
 
-test('an unsaved Draw note blocks an update until it is downloaded', async ({ page }) => {
-  const id = swapScope();
-  await serveSwapBuild(page, id, 'release-9.8.7');
-  await page.goto(`/pwa-swap/${id}/draw/`);
-  await waitForController(page);
-  await page.locator('#drawNewNoteButton').click();
-  await addDrawNode(page, 'update_guard', 'Update guard');
-
-  await deployReplacement(page, id, 'release-9.9.0');
-  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
-  await page.locator('#ledgerboardUpdateButton').click();
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Save or download your decision note first');
-  await expect(page.locator('#ledgerboardUpdateNotice')).toBeVisible();
-  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
-  expect(await page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration()).waiting)))
-    .toBe(true);
-  await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Update guard');
-
-  const downloadPromise = page.waitForEvent('download');
-  await page.locator('#drawDownloadButton').click();
-  const download = await downloadPromise;
-  expect(await readFile(await download.path(), 'utf8')).toContain('Update guard');
-  await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'false');
-
-  await page.locator('#ledgerboardUpdateButton').click();
-  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
-  expect(await runningBuild(page)).toMatchObject({ version: '9.9.0' });
-});
-
-test('Save and reload never saves the board and reloads over an unsaved Draw note', async ({ page }) => {
-  await installStandaloneOpfs(page, createBundle(model));
-  const id = await openSwapScope(page, 'release-9.8.7');
-  await page.locator('#welcomeConnectButton').click();
-  await expect(page.locator('.kanban-column')).toHaveCount(5);
-  await editFirstCard(page, 'Saved with the decision note');
-  await openDecisionNote(page, 'AO-002');
-  await addDrawNode(page, 'update_guard', 'Update guard');
-  await page.locator('#drawBackButton').click();
-
-  await deployReplacement(page, id, 'release-9.9.0');
-  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save and reload');
-  await page.locator('#ledgerboardUpdateButton').click();
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Save or download your decision note first');
-  await expect(page.locator('#saveReviewDialog')).toBeHidden();
-  await expect(page.locator('#unsavedIndicator')).toBeVisible();
-  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
-
-  await page.locator('#drawResumeButton').click();
-  await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Update guard');
-  await page.locator('#drawSaveButton').click();
-  await expect(page.locator('#drawSaveState')).toHaveText('Saved draw/ao-002.md.');
-  await page.locator('#drawBackButton').click();
-
-  await page.locator('#ledgerboardUpdateButton').click();
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Saving your changes');
-  await confirmReviewed(page);
-  await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
-  const saved = await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const directory = await root.getDirectoryHandle('remembered-board');
-    const read = async (folder, name) => (await (await folder.getFileHandle(name)).getFile()).text();
-    return {
-      board: await read(directory, 'BOARD.md'),
-      note: await read(await directory.getDirectoryHandle('draw'), 'ao-002.md'),
-    };
+test('an update from a Draw-era worker drops its cached Draw page and opens the board at old Draw URLs', async ({ page }) => {
+  const id = await openSwapScope(page, 'draw-era');
+  const cachedPaths = () => page.evaluate(async () => {
+    const paths = [];
+    for (const name of await caches.keys()) {
+      for (const request of await (await caches.open(name)).keys()) paths.push(new URL(request.url).pathname);
+    }
+    return paths.sort();
   });
-  expect(saved.board).toContain('Saved with the decision note');
-  expect(saved.note).toContain('Update guard');
-});
-
-test('an unexported imported board and an unsaved Draw note both block an update', async ({ page }) => {
-  const bundle = createBundle(model);
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
-  });
-  const id = await openSwapScope(page, 'release-9.8.7');
-  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
-  await editFirstCard(page, 'Exported with the decision note');
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
-  await openDecisionNote(page, 'AO-002');
-  await addDrawNode(page, 'update_guard', 'Update guard');
-  await page.locator('#drawBackButton').click();
+  await expect.poll(cachedPaths).toContain(`/pwa-swap/${id}/draw/index.html`);
 
   await deployReplacement(page, id, 'release-9.9.0');
-  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');
-  let downloads = 0;
-  page.on('download', () => { downloads += 1; });
-  await page.locator('#ledgerboardUpdateButton').click();
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Save or download your decision note first');
-  expect(downloads).toBe(0);
-  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
-
-  await page.locator('#drawResumeButton').click();
-  const noteDownload = page.waitForEvent('download');
-  await page.locator('#drawDownloadButton').click();
-  expect(await readFile(await (await noteDownload).path(), 'utf8')).toContain('Update guard');
-  await page.locator('#drawBackButton').click();
-
-  const bundleDownload = page.waitForEvent('download');
-  await page.locator('#ledgerboardUpdateButton').click();
-  const files = readStoredZip(await readFile(await (await bundleDownload).path()));
-  expect(files.get('BOARD.md')).toContain('Exported with the decision note');
-  await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Bundle exported');
-  expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
-
   await page.locator('#ledgerboardUpdateButton').click();
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
+  await expect.poll(cachedPaths).toEqual([
+    `/pwa-swap/${id}/`,
+    `/pwa-swap/${id}/icon-192.png`,
+    `/pwa-swap/${id}/icon-512.png`,
+    `/pwa-swap/${id}/index.html`,
+    `/pwa-swap/${id}/manifest.webmanifest`,
+  ]);
+
+  for (const path of ['draw', 'draw/', 'draw/index.html']) {
+    await page.goto(`/pwa-swap/${id}/${path}`);
+    await expect(page.locator('#welcomePanel')).toBeVisible();
+    await expect(page.locator('#drawView')).toHaveCount(0);
+    expect(await runningBuild(page)).toMatchObject({ version: '9.9.0' });
+  }
 });
 
 test('activating an update in one tab never reloads another tab that is still editing', async ({ context }) => {

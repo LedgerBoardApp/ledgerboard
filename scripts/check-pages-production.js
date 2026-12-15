@@ -15,8 +15,6 @@ const RELEASE_TAG_PATTERN = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$
 const SHELL_FILES = [
   '',
   'index.html',
-  'draw/',
-  'draw/index.html',
   'manifest.webmanifest',
   'sw.js',
   'icon-192.png',
@@ -163,11 +161,6 @@ async function startPreviewServer(directory) {
   const server = http.createServer((request, response) => {
     try {
       const requestUrl = new URL(request.url ?? '/', 'http://127.0.0.1');
-      if (requestUrl.pathname === '/draw') {
-        response.writeHead(301, { Location: '/draw/' });
-        response.end();
-        return;
-      }
       const pathname = requestUrl.pathname.endsWith('/') ? `${requestUrl.pathname}index.html` : requestUrl.pathname;
       const relativeName = decodeURIComponent(pathname.replace(/^\/+/, '')) || 'index.html';
       const absolutePath = path.resolve(root, relativeName);
@@ -335,8 +328,6 @@ async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#welcomePanel').waitFor({ state: 'visible' });
     await page.locator('#ledgerboardOfflineNotice').waitFor({ state: 'visible' });
-    await page.goto(new URL('./draw/', url).href, { waitUntil: 'domcontentloaded' });
-    await page.locator('#drawLanding').waitFor({ state: 'visible' });
     await context.setOffline(false);
     return { findings: validateObservedRequests(url, observed), served };
   } finally {

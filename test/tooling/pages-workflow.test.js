@@ -8,7 +8,6 @@ const vm = require('node:vm');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 const {
-  DRAW_CANONICAL_URL,
   buildPagesHtml,
   buildPagesSite,
   createPagesArtifact,
@@ -169,21 +168,14 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
-    'draw',
     'icon-192.png',
     'icon-512.png',
     'index.html',
     'manifest.webmanifest',
     'sw.js',
   ]);
-  assert.deepEqual(fs.readdirSync(path.join(outputDirectory, 'draw')), ['index.html']);
-  const drawHtml = fs.readFileSync(path.join(outputDirectory, 'draw', 'index.html'), 'utf8');
-  assert.deepEqual(validatePagesHtml(drawHtml, DRAW_CANONICAL_URL), []);
-  assert.match(drawHtml, /rel="canonical" href="https:\/\/ledgerboard\.app\/draw\/"/);
-  assert.match(drawHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
-  assert.match(drawHtml, /id="openDrawLink"[^>]*href="\.\/"|href="\.\/"[^>]*id="openDrawLink"/);
-  assert.match(drawHtml, /LedgerBoardDrawHost/);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /LedgerBoardDraw|href="\.\/draw\/"/);
   const baseHtml = fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8');
   assert.notEqual(html, baseHtml);
   assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
@@ -217,6 +209,43 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.doesNotMatch(serviceWorker, /boardSource|BOARD\.md|KANBAN-HISTORY\.md/);
   assert.match(serviceWorker, /request\.method !== ['"]GET['"]/);
   assert.match(serviceWorker, /responseToCache/);
+});
+
+test('the service worker caches no Draw page and serves the board shell to an old Draw URL', async () => {
+  const handlers = {};
+  const cached = [];
+  const matched = [];
+  vm.runInNewContext(artifactFiles().get('sw.js').toString('utf8'), {
+    Object,
+    URL,
+    Promise,
+    caches: {
+      open: async () => ({ addAll: async (urls) => { cached.push(...urls); } }),
+      match: async (url) => { matched.push(url); return 'board shell'; },
+    },
+    fetch: async () => assert.fail('A cached shell navigation must not reach the network.'),
+    self: {
+      addEventListener: (type, handler) => {
+        handlers[type] = handler;
+      },
+      registration: { scope: 'https://ledgerboard.app/' },
+    },
+  });
+  let installing;
+  handlers.install({ waitUntil: (promise) => { installing = promise; } });
+  await installing;
+  assert.ok(cached.includes('https://ledgerboard.app/index.html'));
+  assert.deepEqual(cached.filter((url) => /draw/i.test(url)), []);
+
+  for (const url of ['https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {
+    let response;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'navigate', url },
+      respondWith: (promise) => { response = promise; },
+    });
+    assert.equal(await response, 'board shell');
+  }
+  assert.deepEqual([...new Set(matched)], ['https://ledgerboard.app/index.html']);
 });
 
 test('Pages build defaults to the exact current commit when no rollback is supplied', () => {

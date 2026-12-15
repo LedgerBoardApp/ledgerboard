@@ -72,16 +72,6 @@
         </div>
       </header>
 
-      <p class="sample-banner" id="sampleBanner" role="status" hidden>
-        <strong>Example board, in memory only.</strong>
-        Nothing is saved to this device or sent anywhere. Use Export board bundle and Download note
-        to keep separate copies.
-      </p>
-      <div class="draw-resume-notice" id="drawResumeNotice" role="status" hidden>
-        <span id="drawResumeText"></span>
-        <button class="secondary-button" id="drawResumeButton" type="button">Return to note</button>
-      </div>
-
       <main>
         <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
           <p id="externalChangeMessage"></p>
@@ -181,12 +171,6 @@
                     </button>
                   </div>
                 </div>
-                <button class="secondary-button large-button" id="tryExampleButton" type="button" hidden>
-                  Try an example
-                </button>
-                <a class="secondary-button large-button" id="openDrawLink" href="./draw/" hidden>
-                  Open LedgerBoard Draw
-                </a>
                 <section class="folder-permission-guide" id="folderPermissionGuide" aria-labelledby="folderPermissionTitle" hidden>
                   <h3 id="folderPermissionTitle">What happens next</h3>
                   <ol>
@@ -656,49 +640,6 @@
       </footer>
     </div>
 
-    <section class="draw-host" id="drawView" hidden aria-labelledby="drawHostTitle">
-      <header class="draw-host-bar">
-        <button class="secondary-button" id="drawBackButton" type="button" hidden>Back to board</button>
-        <div class="draw-host-heading">
-          <p class="eyebrow" id="drawHostContext">LedgerBoard Draw</p>
-          <h2 id="drawHostTitle" tabindex="-1">Draw a design decision</h2>
-          <p class="draw-host-path" id="drawHostPath"></p>
-        </div>
-        <div class="draw-host-actions">
-          <button class="secondary-button" id="drawRevealButton" type="button" hidden>Open in text editor</button>
-          <button class="secondary-button" id="drawDownloadButton" type="button" hidden>Download note</button>
-          <button class="primary-button" id="drawSaveButton" type="button" hidden disabled>Save note</button>
-        </div>
-      </header>
-      <p class="draw-host-notice" id="drawHostNotice"></p>
-      <p class="draw-host-status" id="drawSaveState" role="status" aria-live="polite"></p>
-      <div class="draw-host-alert" id="drawHostAlert" role="alert" hidden>
-        <p id="drawAlertMessage"></p>
-        <div class="draw-host-alert-actions">
-          <button class="secondary-button" id="drawCompareButton" type="button">Compare with disk</button>
-          <button class="secondary-button" id="drawReloadButton" type="button">Reload from disk</button>
-          <button class="secondary-button" id="drawSaveNewButton" type="button">Save as a new file</button>
-          <button class="secondary-button" id="drawRetryButton" type="button">Retry save</button>
-          <button class="secondary-button" id="drawAlertDownloadButton" type="button">Download my version</button>
-        </div>
-        <div class="draw-host-comparison" id="drawConflictComparison" hidden></div>
-      </div>
-      <div class="draw-landing" id="drawLanding" hidden>
-        <p>
-          Explain one design change as an ordinary Markdown note with a flowchart that GitHub renders.
-          Nothing is uploaded, and no folder access is needed to try it.
-        </p>
-        <div class="draw-landing-actions">
-          <button class="primary-button large-button" id="drawTryExampleButton" type="button">Try an example</button>
-          <button class="secondary-button large-button" id="drawNewNoteButton" type="button">Create a new note</button>
-          <button class="secondary-button large-button" id="drawOpenFileButton" type="button">Open a note file</button>
-          <a class="secondary-button large-button" href="../">Open a board</a>
-        </div>
-        <input id="drawOpenFileInput" type="file" accept=".md,text/markdown" hidden>
-      </div>
-      <div class="draw-host-editor" id="drawEditorContainer" hidden></div>
-    </section>
-
     <dialog class="card-dialog" id="cardDialog">
       <form method="dialog" id="cardForm">
         <div class="dialog-header">
@@ -747,7 +688,6 @@
 
         <div class="dialog-footer">
           <button class="danger-button" id="deleteCardButton" type="button" hidden>Delete</button>
-          <button class="secondary-button" id="cardDrawNoteButton" type="button" hidden>Decision note</button>
           <span class="dialog-spacer"></span>
           <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
           <button class="primary-button" id="submitCardButton" type="submit">Add ticket</button>
@@ -960,12 +900,6 @@
           </span>
           Duplicate
         </button>
-        <button class="card-action-menu-item" id="drawNoteCardActionButton" type="button" role="menuitem">
-          <span class="card-action-menu-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" focusable="false"><path d="M4 5h6v5H4zM14 14h6v5h-6zM7 10v6h7"/></svg>
-          </span>
-          Decision note
-        </button>
         <button class="card-action-menu-item is-danger" id="deleteCardActionButton" type="button" role="menuitem">
           <span class="card-action-menu-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2m-9 0 1 13h10l1-13"/></svg>
@@ -981,8 +915,6 @@
     <!-- LEDGERBOARD_HOST -->
     <!-- LEDGERBOARD_STORAGE -->
     <!-- LEDGERBOARD_MODEL -->
-    <!-- LEDGERBOARD_DRAW -->
-    <!-- LEDGERBOARD_DRAW_SAMPLE -->
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
     <!-- LEDGERBOARD_STANDALONE -->

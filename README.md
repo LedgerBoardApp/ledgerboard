@@ -41,9 +41,8 @@ requires review, export, or reload before another replacement can be attempted.
 
 When another editor, script, background process, or Git operation changes the board files, the
 open board refreshes on its own shortly after the write settles, keeping your filters, scroll
-position, and focus. If you have unsaved changes, including unsaved edits to an open decision note
-in Draw, LedgerBoard keeps them and asks you to compare before saving or load the external version
-instead. An open ticket dialog or inline edit delays the
+position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
+before saving or load the external version instead. An open ticket dialog or inline edit delays the
 refresh until it closes. Malformed external content leaves the last valid board on screen with an
 explanation until the file is fixed.
 
@@ -68,26 +67,19 @@ stale saves, pull requests, conflicts, rollback, and command-line or agent edits
 people and an agent on a reviewed sequential path without promising transactional simultaneous
 direct writes.
 
-### Draw decision notes
+### Existing Draw decision notes
 
-A Draw decision note is an optional Markdown file that explains one design change: the reason, the
-behavior that must stay the same, an optional ticket reference, and the affected flow as a Mermaid
-flowchart. GitHub renders it in an ordinary pull request without LedgerBoard installed, and it is
-not part of the board, so boards without notes are unaffected. Start from the
-[Draw decision note profile](docs/draw-notes.md), its copyable template, and the worked
-receipt-delivery example.
+The Draw decision-note editor, the `/draw/` web address, the **Decision note** ticket action, the
+**Try an example** sample board, and the `review:draw` command have been retired. The board format
+is unchanged.
 
-Open a ticket's note with **Decision note** on the ticket's action menu or in the ticket dialog.
-The note lives at `draw/<ticket-id>.md` beside `BOARD.md` and is created only when you save.
-**Back to board** keeps unsaved note edits, and a save that would overwrite a change made
-elsewhere is refused with your version kept for comparison. In the browser app, **Try an
-example** opens a sample board and notes in memory, and the `/draw/` address opens Draw on its own
-for a standalone or imported note. Follow the [three-minute Board + Draw walkthrough](docs/board-draw-walkthrough.md)
-or see [host integration](docs/draw-editor.md#host-integration).
+LedgerBoard never deletes, moves, or converts note files. Any `draw/<ticket-id>.md` or other note
+you saved remains an ordinary Markdown file beside your board. Open it in any text editor, or view
+it on GitHub, which still renders its fenced `mermaid` flowchart. To reuse a diagram, copy the
+contents of that `mermaid` block into any Mermaid-compatible tool.
 
-Generate the same copyable PR review as a person or local agent with the
-[offline Draw review command](docs/draw-review.md). It reads explicit files or a selected local
-Git base, reports computed connections and base freshness, and never posts or applies changes.
+Before updating a browser tab that still runs an earlier release, save or download any note you
+were editing there. A note that existed only in that tab is not kept after the update reloads it.
 
 ### Standalone browser app
 

@@ -3,7 +3,6 @@ import * as assert from 'node:assert/strict';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
-import { DrawNoteError, DrawNoteStore } from '../drawNoteStore';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { boardModel } from '../model';
@@ -12,9 +11,6 @@ import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../template
 
 const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
 	LEGACY_CONFIG: string;
-};
-const drawLinkModule = require('../../src/webview/draw-link.js') as {
-	createTicketNote(ticket: { id: string; title: string }): string;
 };
 
 async function removeFixture(uri: vscode.Uri): Promise<void> {
@@ -959,92 +955,35 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
-	test('a ticket decision note is created, saved, and reopened beside the board without touching it', async () => {
-		await withWorkspace('draw-round-trip', async (root) => {
+	test('existing decision note files stay byte-identical through board reads and saves', async () => {
+		await withWorkspace('retired-draw-notes', async (root) => {
 			const repository = new BoardRepository(root);
 			await repository.initialize();
-			const before = await repository.readFromDisk();
-			const store = new DrawNoteStore();
-			try {
-				const opened = await store.openTicket(root, { id: 'AO-002', title: 'Ship receipts' });
-				assert.equal(opened.source, null);
-				assert.equal(opened.association, null);
-				assert.match(opened.path, /draw[\\/]ao-002\.md$/);
+			const noteFolder = vscode.Uri.joinPath(root, 'draw');
+			const noteUri = vscode.Uri.joinPath(noteFolder, 'ao-001.md');
+			// CRLF, a BOM and trailing spaces would all be lost by any rewrite.
+			const noteBytes = new TextEncoder().encode(
+				'\uFEFF<!-- ledgerboard-draw-note: v1 -->\r\n# Plan  \r\n\r\n```mermaid\r\nflowchart LR\r\n    a --> b\r\n```\r\n',
+			);
+			await vscode.workspace.fs.createDirectory(noteFolder);
+			await vscode.workspace.fs.writeFile(noteUri, noteBytes);
 
-				const created = drawLinkModule.createTicketNote({ id: 'AO-002', title: 'Ship receipts' });
-				await store.save(opened.token, null, created);
-				const noteUri = vscode.Uri.joinPath(root, 'draw', 'ao-002.md');
-				assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(noteUri)), created);
+			const base = await repository.read();
+			await saveReviewed(repository, {
+				base,
+				nextBoardSource: base.boardSource.replace(
+					'<!-- empty -->',
+					'- [ ] AO-001 — Keep the note · P1 · area:meta',
+				),
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+			});
+			await repository.readFromDisk();
 
-				const edited = created.replace('Next step', 'Send receipt');
-				assert.notEqual(edited, created);
-				await store.save(opened.token, created, edited);
-
-				const reopened = await store.openTicket(root, { id: 'AO-002' });
-				assert.equal(reopened.source, edited);
-				assert.equal(reopened.association?.status, 'linked');
-				assert.deepEqual(await repository.readFromDisk(), before);
-			} finally {
-				store.dispose();
-			}
-		});
-	});
-
-	test('a decision note save never replaces an external edit or a file created elsewhere', async () => {
-		await withWorkspace('draw-conflict', async (root) => {
-			const store = new DrawNoteStore();
-			try {
-				const noteUri = vscode.Uri.joinPath(root, 'draw', 'ao-001.md');
-				const created = drawLinkModule.createTicketNote({ id: 'AO-001', title: 'Plan' });
-				const fresh = await store.openTicket(root, { id: 'AO-001' });
-				await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, 'draw'));
-				const elsewhere = created.replace('Next step', 'Made elsewhere');
-				await vscode.workspace.fs.writeFile(noteUri, new TextEncoder().encode(elsewhere));
-				await assert.rejects(store.save(fresh.token, null, created), (error: unknown) =>
-					error instanceof DrawNoteError && error.code === 'conflict' && error.reason === 'created');
-				assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(noteUri)), elsewhere);
-
-				const opened = await store.openTicket(root, { id: 'AO-001' });
-				assert.equal(opened.source, elsewhere);
-				const external = elsewhere.replace('Made elsewhere', 'Changed outside');
-				await vscode.workspace.fs.writeFile(noteUri, new TextEncoder().encode(external));
-				await assert.rejects(store.save(opened.token, elsewhere, created), (error: unknown) =>
-					error instanceof DrawNoteError && error.code === 'conflict' && error.reason === 'changed');
-				assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(noteUri)), external);
-				assert.equal(await store.readCurrent(opened.token), external);
-			} finally {
-				store.dispose();
-			}
-		});
-	});
-
-	test('a decision note save waits while the same file has unsaved editor changes', async () => {
-		await withWorkspace('draw-dirty-buffer', async (root) => {
-			const store = new DrawNoteStore();
-			try {
-				const noteUri = vscode.Uri.joinPath(root, 'draw', 'ao-003.md');
-				const original = drawLinkModule.createTicketNote({ id: 'AO-003', title: 'Review' });
-				await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, 'draw'));
-				await vscode.workspace.fs.writeFile(noteUri, new TextEncoder().encode(original));
-				const document = await vscode.workspace.openTextDocument(noteUri);
-				const edit = new vscode.WorkspaceEdit();
-				edit.insert(noteUri, document.positionAt(document.getText().length), '\nUnsaved editor text\n');
-				assert.equal(await vscode.workspace.applyEdit(edit), true);
-
-				const opened = await store.openTicket(root, { id: 'AO-003' });
-				assert.equal(opened.source, original);
-				assert.match(opened.association?.message ?? '', /unsaved changes in an editor/);
-				await assert.rejects(
-					store.save(opened.token, original, original.replace('Next step', 'Mine')),
-					(error: unknown) => error instanceof DrawNoteError && error.code === 'dirty-buffer',
-				);
-				assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(noteUri)), original);
-				store.close(opened.token);
-				await assert.rejects(store.readCurrent(opened.token), (error: unknown) =>
-					error instanceof DrawNoteError && error.code === 'unavailable');
-			} finally {
-				store.dispose();
-			}
+			assert.deepEqual([...await vscode.workspace.fs.readFile(noteUri)], [...noteBytes]);
+			const entries = await vscode.workspace.fs.readDirectory(noteFolder);
+			assert.deepEqual(entries, [['ao-001.md', vscode.FileType.File]]);
 		});
 	});
 

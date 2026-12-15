@@ -27,53 +27,12 @@ function inlineScript(source, moduleName) {
   return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, 6)}\n    </script>`;
 }
 
-function readRepositoryFile(...segments) {
-  return fs.readFileSync(path.join(REPOSITORY_ROOT, ...segments), 'utf8').replace(/\r\n/g, '\n');
-}
-
-function retargetTicket(source, ticketId, fileName) {
-  const original = `Ticket: [${ticketId}](../board/BOARD.md)`;
-  if (!source.includes(original)) {
-    throw new Error(`The Draw sample ${fileName} no longer links ${ticketId} to ../board/BOARD.md.`);
-  }
-  return source.replace(original, `Ticket: [${ticketId}](../BOARD.md)`);
-}
-
-/**
- * The in-memory "Try an example" data, generated from the public worked example so
- * the sample and docs/draw/examples/receipt-delivery can never drift apart. Each
- * note is relinked to the board-relative path it has inside the sample's draw folder.
- */
-function buildDrawSample() {
-  const example = ['docs', 'draw', 'examples', 'receipt-delivery'];
-  return {
-    rootName: 'Example board',
-    board: {
-      boardSource: readRepositoryFile(...example, 'board', 'BOARD.md'),
-      configSource: readRepositoryFile(...example, 'board', 'KANBAN-CONFIG.md'),
-      historySource: readRepositoryFile(...example, 'board', 'KANBAN-HISTORY.md'),
-    },
-    notes: {
-      'AO-001': retargetTicket(readRepositoryFile(...example, 'base', 'receipt-delivery.md'), 'AO-001', 'base note'),
-      'AO-002': retargetTicket(readRepositoryFile(...example, 'proposed', 'receipt-delivery.md'), 'AO-002', 'proposed note'),
-    },
-  };
-}
-
-function drawSampleScript() {
-  const json = JSON.stringify(buildDrawSample()).replaceAll('<', '\\u003c');
-  return inlineScript(`globalThis.LedgerBoardDrawSample = Object.freeze(${json});`, 'draw-sample');
-}
-
 function buildWebviewHtml() {
   const replacements = new Map([
-    ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(`${readSource('styles.css')}\n${readSource('draw-editor.css')}\n${readSource('draw-host.css')}`)],
+    ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
-    ['    <!-- LEDGERBOARD_DRAW -->', ['draw-note.js', 'draw-comparison.js', 'draw-editor-model.js', 'draw-editor.js', 'draw-link.js', 'draw-host.js']
-      .map((name) => inlineScript(readSource(name))).join('\n')],
-    ['    <!-- LEDGERBOARD_DRAW_SAMPLE -->', drawSampleScript()],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
@@ -119,4 +78,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { INLINE_NONCE, OUTPUT_FILE, buildDrawSample, buildWebviewHtml, watchWebview, writeWebview };
+module.exports = { INLINE_NONCE, OUTPUT_FILE, buildWebviewHtml, watchWebview, writeWebview };

@@ -125,8 +125,6 @@ test('production smoke allowlists only Pages shell requests', () => {
   const allowed = [
     new URL('./', baseUrl),
     new URL('./index.html', baseUrl),
-    new URL('./draw/', baseUrl),
-    new URL('./draw/index.html', baseUrl),
     new URL('./manifest.webmanifest', baseUrl),
     new URL('./sw.js', baseUrl),
     new URL('./icon-192.png', baseUrl),
@@ -136,14 +134,15 @@ test('production smoke allowlists only Pages shell requests', () => {
   assert.deepEqual(canonicalShellPaths(baseUrl), new Set([
     '/',
     '/index.html',
-    '/draw/',
-    '/draw/index.html',
     '/manifest.webmanifest',
     '/sw.js',
     '/icon-192.png',
     '/icon-512.png',
   ]));
   assert.deepEqual(validateObservedRequests(baseUrl, allowed), []);
+  assert.ok(validateObservedRequests(baseUrl, [
+    { method: 'GET', postData: null, url: 'https://ledgerboard.app/draw/index.html' },
+  ]).some((finding) => /unexpected path/.test(finding)), 'The retired Draw entry page is not part of the shell.');
   assert.ok(validateObservedRequests(baseUrl, [
     { method: 'POST', postData: 'board text', url: 'https://ledgerboard.app/api' },
   ]).some((finding) => /method POST|unexpected origin|unexpected path/.test(finding)));

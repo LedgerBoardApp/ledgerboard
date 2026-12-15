@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  addDrawNode, boardSource, columnCardIds, dragCardTo, finishDrag,
-  openBoard, openCardDialog, openDecisionNote, saveNow, startDrag,
+  boardSource, columnCardIds, dragCardTo, finishDrag,
+  openBoard, openCardDialog, saveNow, startDrag,
 } from './helpers.mjs';
 
 function externalWrite(page, edit) {
@@ -281,45 +281,18 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#welcomePanel')).toBeHidden();
   });
 
-  test('treats unsaved Draw note edits as local work and never refreshes over them', async ({ page }) => {
-    await openBoard(page);
-    await openDecisionNote(page, 'AO-001');
-    await addDrawNode(page, 'kept_step', 'Kept step');
-    await page.locator('#drawBackButton').click();
-    await expect(page.locator('#drawResumeText')).toContainText('has unsaved changes');
-    const reloadsBefore = await externalReloads(page);
-
-    await externalWrite(page, { board: RENAME_AO_002 });
-
-    const notice = page.locator('#externalChangeNotice');
-    await expect(notice).toHaveAttribute('data-kind', 'conflict');
-    await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
-    expect(await externalReloads(page)).toBe(reloadsBefore);
-    await page.locator('#drawResumeButton').click();
-    await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Kept step');
-    await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
-
-    await page.locator('#drawSaveButton').click();
-    await expect(page.locator('#drawSaveState')).toHaveText('Saved draw/ao-001.md.');
-    await page.locator('#drawBackButton').click();
-    await externalWrite(page, { board: [RENAME_AO_002[1], 'Define reporting signal after the note was saved'] });
-
-    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signal after the note was saved');
-    await expect(notice).toBeHidden();
-  });
-
-  test('keeps Draw note edits made while an external refresh is in flight', async ({ page }) => {
+  test('keeps a ticket edit opened while an external refresh is in flight', async ({ page }) => {
     await openBoard(page);
     await page.evaluate(() => window.ledgerboardHarness.holdExternalReloads());
     await externalWrite(page, { board: RENAME_AO_002 });
-    await openDecisionNote(page, 'AO-001');
-    await addDrawNode(page, 'late_step', 'Late step');
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Typed during the refresh');
 
     await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
 
-    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('#externalChangeNotice')).toBeVisible();
+    await expect(page.locator('#cardDialog')).toBeVisible();
+    await expect(page.locator('#cardTitle')).toHaveValue('Typed during the refresh');
     await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
-    await expect(page.getByRole('region', { name: 'Flow outline', exact: true })).toContainText('Late step');
-    await expect(page.locator('#drawView')).toHaveAttribute('data-unsaved', 'true');
   });
 });
