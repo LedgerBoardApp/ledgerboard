@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "checkout",
+  "title": "Checkout",
+  "tickets": ["AO-002"],
+  "pages": {
+    "p1": {
+      "name": "Overview",
+      "objects": {
+        "a": {"box":[0,0,140,60],"kind":"rect","text":"Checkout"},
+        "b": {"box":[260,0,140,60],"kind":"rect","text":"Mail"},
+        "e": {"from":["a","east"],"kind":"arrow","text":"send","to":["b","west"]}
+      },
+      "order": [
+        "e",
+        "a",
+        "b"
+      ]
+    }
+  },
+  "pageOrder": [
+    "p1"
+  ]
+}

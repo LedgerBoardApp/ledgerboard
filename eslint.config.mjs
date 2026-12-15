@@ -126,6 +126,7 @@ export default [
       "*.mjs",
       "scripts/**/*.mjs",
       "test/**/*.mjs",
+      "src/webview/diagram-*.mjs",
       ".github/extensions/**/*.mjs",
     ],
     languageOptions: {
