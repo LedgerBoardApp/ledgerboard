@@ -556,7 +556,8 @@ export function sceneElements(page, theme = lightTheme, { interactive = false } 
 }
 
 function escapeXml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\uFFFD')
+    .replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
 export function serializeElement(element) {
@@ -566,24 +567,44 @@ export function serializeElement(element) {
   return `<${element.tag}${attrs}>${content}</${element.tag}>`;
 }
 
-/** A standalone SVG document for one page, with no scripts, links or external references. */
-export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
-  const page = pageOf(document, pageId);
+function svgFrame(page, padding) {
   const bounds = pageBounds(page) ?? [0, 0, 1, 1];
-  const x = roundUnits(bounds[0] - padding);
-  const y = roundUnits(bounds[1] - padding);
-  const width = roundUnits(bounds[2] - bounds[0] + padding * 2);
-  const height = roundUnits(bounds[3] - bounds[1] + padding * 2);
+  return [bounds[0] - padding, bounds[1] - padding, bounds[2] - bounds[0] + padding * 2,
+    bounds[3] - bounds[1] + padding * 2].map(value => Number(value.toFixed(2)));
+}
+
+function renderSvg(document, page, theme, [x, y, width, height]) {
+  const description = page.description ?? document.description;
   const root = {
     tag: 'svg',
     attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${x} ${y} ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
     children: [
       { tag: 'title', text: document.title },
+      ...(description ? [{ tag: 'desc', text: description }] : []),
       { tag: 'rect', attrs: { x: String(x), y: String(y), width: String(width), height: String(height), fill: theme.background } },
       ...sceneElements(page, theme),
     ],
   };
   return `<?xml version="1.0" encoding="UTF-8"?>\n${serializeElement(root)}\n`;
+}
+
+/** A standalone SVG document for one page, with no scripts, links or external references. */
+export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
+  const page = pageOf(document, pageId);
+  return renderSvg(document, page, theme, svgFrame(page, padding));
+}
+
+export function scenePngPlan(document, pageId, { scale = 1, background = 'white' } = {}) {
+  requireDiagram([0.5, 1, 2, 3].includes(scale), 'Choose a supported PNG scale.');
+  requireDiagram(background === 'white' || background === 'transparent', 'Choose a supported PNG background.');
+  const page = pageOf(document, pageId);
+  const frame = svgFrame(page, 20);
+  const width = Math.ceil(frame[2] * scale);
+  const height = Math.ceil(frame[3] * scale);
+  requireDiagram(width <= 4096 && height <= 4096 && width * height <= 8 * 1024 * 1024,
+    'This page is too large for PNG at that scale. Choose a smaller scale or export SVG.');
+  const theme = background === 'transparent' ? { ...lightTheme, background: 'none' } : lightTheme;
+  return { width, height, svg: renderSvg(document, page, theme, frame) };
 }
 
 export function diagramFileName(title, extension = '.ledger.json') {

@@ -36,6 +36,7 @@ const DIAGRAM_MODULES = [
   'diagram-diff.mjs',
   'diagram-proposal.mjs',
   'diagram-editor-model.mjs',
+  'diagram-mermaid.mjs',
 ];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;

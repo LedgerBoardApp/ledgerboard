@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
-import { DiagramFileError, DiagramFileStore, type DiagramFile } from './diagramFiles';
+import { diagramExportTypes, DiagramFileError, DiagramFileStore, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -315,22 +315,30 @@ export class BoardPanel implements vscode.Disposable {
             file: await this.diagrams.save(message.fileId ?? '', message.expectedSource ?? '', message.source),
           });
           break;
-        case 'diagramSaveAs':
-        case 'diagramExport': {
-          const svg = message.type === 'diagramExport' && message.format === 'svg';
+        case 'diagramSaveAs': {
           const uri = await vscode.window.showSaveDialog({
             defaultUri: this.defaultDiagramUri(message.suggestedName),
-            title: svg ? 'Export the diagram as SVG' : message.type === 'diagramExport' ? 'Download a copy of the diagram' : 'Save the diagram as',
-            saveLabel: svg ? 'Export SVG' : 'Save diagram',
-            filters: svg ? { 'SVG image': ['svg'] } : { 'LedgerBoard diagram': ['json'] },
+            title: 'Save the diagram as',
+            saveLabel: 'Save diagram',
+            filters: { 'LedgerBoard diagram': ['json'] },
           });
-          if (!uri) {
-            await reply({ ok: false, cancelled: true });
-            break;
+          await reply(uri ? { ok: true, file: await this.diagrams.saveAs(uri, message.source) }
+            : { ok: false, cancelled: true });
+          break;
+        }
+        case 'diagramExport': {
+          if (!isDiagramExportFormat(message.format)) {
+            throw new DiagramFileError('Unsupported diagram export format.', 'invalid');
           }
-          const file = await this.diagrams.saveAs(uri, message.source);
-          // An export is a copy, so the editor stays linked to its own file.
-          await reply({ ok: true, file: message.type === 'diagramSaveAs' ? file : { name: file.name } });
+          const type = diagramExportTypes[message.format];
+          const uri = await vscode.window.showSaveDialog({
+            defaultUri: this.defaultDiagramUri(message.suggestedName),
+            title: type.title,
+            saveLabel: type.label,
+            filters: { [type.filter]: [type.extension] },
+          });
+          await reply(uri ? { ok: true, file: await this.diagrams.exportCopy(uri, message.format, message.source) }
+            : { ok: false, cancelled: true });
           break;
         }
         default:

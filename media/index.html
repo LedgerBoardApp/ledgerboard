@@ -2428,6 +2428,51 @@
         width: min(460px, calc(100vw - 28px));
       }
 
+      .diagram-transfer {
+        width: min(720px, calc(100vw - 28px));
+        max-height: calc(100dvh - 28px);
+        overflow: auto;
+      }
+
+      .diagram-transfer-body {
+        padding: 0 24px;
+        overflow-wrap: anywhere;
+      }
+
+      .diagram-transfer-body textarea {
+        width: 100%;
+      }
+
+      .diagram-transfer-body details {
+        margin-block: 12px;
+      }
+
+      .diagram-transfer-body ul {
+        max-height: 10em;
+        overflow: auto;
+      }
+
+      .diagram-transfer-body img {
+        display: block;
+        max-width: 100%;
+        max-height: 240px;
+        margin-block: 8px;
+        border: 1px solid var(--line);
+      }
+
+      #diagramTransferChanges p {
+        margin: 4px 0 8px;
+        white-space: pre-wrap;
+      }
+
+      #diagramTransferStatus {
+        white-space: pre-line;
+      }
+
+      #diagramTransfer .dialog-footer {
+        flex-wrap: wrap;
+      }
+
       #oneDriveConnectDialog,
       #googleDriveConnectDialog {
         width: min(620px, calc(100vw - 28px));
@@ -4303,6 +4348,12 @@
               <button class="secondary-button" id="diagramSvgButton" type="button" disabled>Export SVG</button>
             </div>
           </div>
+          <div class="diagram-file-actions" role="group" aria-label="Diagram interchange">
+            <button class="secondary-button" id="diagramPasteMermaid" type="button">Paste Mermaid</button>
+            <button class="secondary-button" id="diagramPasteProposal" type="button" disabled>Paste proposal</button>
+            <button class="secondary-button" id="diagramExportMermaid" type="button" disabled>Export Mermaid</button>
+            <button class="secondary-button" id="diagramExportPng" type="button" disabled>Export PNG</button>
+          </div>
           <input id="diagramOpenInput" type="file" accept=".json,application/json" hidden>
           <div class="diagram-empty" id="diagramEmpty">
             <h3>Sketch a diagram without a board</h3>
@@ -4418,6 +4469,44 @@
         <span id="lastLoadedLabel"></span>
       </footer>
     </div>
+
+    <dialog class="card-dialog diagram-transfer" id="diagramTransfer" aria-labelledby="diagramTransferTitle">
+      <div class="dialog-header"><h2 id="diagramTransferTitle">Diagram interchange</h2></div>
+      <div class="diagram-transfer-body">
+        <div id="diagramTransferInput" hidden>
+          <label class="field"><span id="diagramTransferLabel">Source</span>
+            <textarea id="diagramTransferSource" rows="6" spellcheck="false"></textarea>
+          </label>
+          <details id="diagramTransferMapping" hidden>
+            <summary>Map source IDs to existing nodes</summary>
+            <p id="diagramMappingHelp">Enter one source ID and existing node ID per line, separated by a space. Unmapped nodes are added as new, even when IDs match. Existing objects are never deleted.</p>
+            <label class="field"><span>Existing node ID mapping</span>
+              <textarea id="diagramMappingSource" rows="3" spellcheck="false" aria-describedby="diagramMappingHelp"></textarea>
+            </label>
+            <p>Existing node IDs:</p>
+            <ul id="diagramMappingTargets"></ul>
+          </details>
+        </div>
+        <div id="diagramPngOptions" class="diagram-geometry" hidden>
+          <label class="field"><span>Background</span>
+            <select id="diagramPngBackground"><option value="white">White</option><option value="transparent">Transparent</option></select>
+          </label>
+          <label class="field"><span>Scale</span>
+            <select id="diagramPngScale"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option></select>
+          </label>
+        </div>
+        <p id="diagramTransferStatus" role="status"></p>
+        <section id="diagramTransferPreview" aria-label="Review" hidden>
+          <img id="diagramTransferImage" alt="Proposed diagram" hidden>
+          <ol id="diagramTransferChanges" aria-label="Changes or export losses"></ol>
+        </section>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="diagramTransferCancel" type="button">Cancel</button>
+        <button class="secondary-button" id="diagramTransferCheck" type="button">Preview</button>
+        <button class="primary-button" id="diagramTransferApply" type="button" disabled>Apply</button>
+      </div>
+    </dialog>
 
     <dialog class="card-dialog" id="cardDialog">
       <form method="dialog" id="cardForm">
@@ -12499,6 +12588,14 @@
         change(aBound || bBound ? diff.topology : diff.movement, path, key, before, after);
       }
 
+      function pageObjectChanges(before, after) {
+        return [...new Set([...before.order, ...after.order])].flatMap(id => {
+          const left = has(before.objects, id) ? before.objects[id] : null;
+          const right = has(after.objects, id) ? after.objects[id] : null;
+          return compact(left) === compact(right) ? [] : [{ id, before: left, after: right }];
+        });
+      }
+
       function diffDiagrams(before, after) {
         writeDiagram(before);
         writeDiagram(after);
@@ -12534,10 +12631,11 @@
         }
         return diff;
       }
-      return Object.freeze({ diffDiagrams });
+      return Object.freeze({ pageObjectChanges, diffDiagrams });
       })();
       modules["diagram-proposal.mjs"] = (() => {
       const { compact, fields, has, limits, requireDiagram, shapes, writeDiagram } = modules["diagram-document.mjs"];
+      const { pageObjectChanges } = modules["diagram-diff.mjs"];
       const { applyTransaction, requireId, setRecord } = modules["diagram-transaction.mjs"];
 
       async function hash(source) {
@@ -12658,7 +12756,7 @@
         operations.push({ op: 'setOrder', page, order: [...order] });
         const result = applyTransaction(original, operations);
         if (protection.length) protect(before.objects, result.document.pages[page].objects, protection);
-        return { result, proposal: { ...envelope, base } };
+        return { result, operations, proposal: { ...envelope, base } };
       }
 
       async function makeProposal(document, page, ops, { protectedIds = [] } = {}) {
@@ -12670,7 +12768,18 @@
         const { result } = await evaluate(document, proposal, protectedIds, 'apply');
         return result;
       }
-      return Object.freeze({ diagramDigest, makeProposal, applyProposal });
+
+      async function reviewProposal(document, proposal, { protectedIds = [] } = {}) {
+        const { result, operations, proposal: { page } } = await evaluate(document, proposal, protectedIds, 'apply');
+        const before = document.pages[page];
+        const after = result.document.pages[page];
+        const beforeOrder = before.order.filter(id => has(after.objects, id));
+        const afterOrder = after.order.filter(id => has(before.objects, id));
+        const orderChange = beforeOrder.some((id, index) => id !== afterOrder[index])
+          ? { before: beforeOrder, after: afterOrder } : null;
+        return { document: result.document, pageId: page, operations, changes: pageObjectChanges(before, after), orderChange };
+      }
+      return Object.freeze({ diagramDigest, makeProposal, applyProposal, reviewProposal });
       })();
       modules["diagram-editor-model.mjs"] = (() => {
       const { has, limits, requireDiagram, shapes } = modules["diagram-document.mjs"];
@@ -13231,7 +13340,8 @@
       }
 
       function escapeXml(value) {
-        return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+        return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\uFFFD')
+          .replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
       }
 
       function serializeElement(element) {
@@ -13241,19 +13351,20 @@
         return `<${element.tag}${attrs}>${content}</${element.tag}>`;
       }
 
-      /** A standalone SVG document for one page, with no scripts, links or external references. */
-      function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
-        const page = pageOf(document, pageId);
+      function svgFrame(page, padding) {
         const bounds = pageBounds(page) ?? [0, 0, 1, 1];
-        const x = roundUnits(bounds[0] - padding);
-        const y = roundUnits(bounds[1] - padding);
-        const width = roundUnits(bounds[2] - bounds[0] + padding * 2);
-        const height = roundUnits(bounds[3] - bounds[1] + padding * 2);
+        return [bounds[0] - padding, bounds[1] - padding, bounds[2] - bounds[0] + padding * 2,
+          bounds[3] - bounds[1] + padding * 2].map(value => Number(value.toFixed(2)));
+      }
+
+      function renderSvg(document, page, theme, [x, y, width, height]) {
+        const description = page.description ?? document.description;
         const root = {
           tag: 'svg',
           attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${x} ${y} ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
           children: [
             { tag: 'title', text: document.title },
+            ...(description ? [{ tag: 'desc', text: description }] : []),
             { tag: 'rect', attrs: { x: String(x), y: String(y), width: String(width), height: String(height), fill: theme.background } },
             ...sceneElements(page, theme),
           ],
@@ -13261,11 +13372,349 @@
         return `<?xml version="1.0" encoding="UTF-8"?>\n${serializeElement(root)}\n`;
       }
 
+      /** A standalone SVG document for one page, with no scripts, links or external references. */
+      function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
+        const page = pageOf(document, pageId);
+        return renderSvg(document, page, theme, svgFrame(page, padding));
+      }
+
+      function scenePngPlan(document, pageId, { scale = 1, background = 'white' } = {}) {
+        requireDiagram([0.5, 1, 2, 3].includes(scale), 'Choose a supported PNG scale.');
+        requireDiagram(background === 'white' || background === 'transparent', 'Choose a supported PNG background.');
+        const page = pageOf(document, pageId);
+        const frame = svgFrame(page, 20);
+        const width = Math.ceil(frame[2] * scale);
+        const height = Math.ceil(frame[3] * scale);
+        requireDiagram(width <= 4096 && height <= 4096 && width * height <= 8 * 1024 * 1024,
+          'This page is too large for PNG at that scale. Choose a smaller scale or export SVG.');
+        const theme = background === 'transparent' ? { ...lightTheme, background: 'none' } : lightTheme;
+        return { width, height, svg: renderSvg(document, page, theme, frame) };
+      }
+
       function diagramFileName(title, extension = '.ledger.json') {
         const stem = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
         return `${stem || 'diagram'}${extension}`;
       }
-      return Object.freeze({ objectKinds, defaultNodeSize, lightTheme, historyLimit, roundUnits, isNode, isConnector, createDiagram, nextObjectId, portPoint, endPoint, facingPort, objectBounds, unionBounds, pageBounds, clampZoom, fitView, normalizeBox, placeNode, addNodeEdit, connectEdit, reconnectEdit, moveEdit, resizeEdit, setLabelEdit, removeEdit, inkEdit, setTitleEdit, createHistory, commitEdit, undoEdit, redoEdit, objectLabel, readingOrder, outlineEntries, describeEntry, sceneElements, serializeElement, sceneSvg, diagramFileName });
+      return Object.freeze({ objectKinds, defaultNodeSize, lightTheme, historyLimit, roundUnits, isNode, isConnector, createDiagram, nextObjectId, portPoint, endPoint, facingPort, objectBounds, unionBounds, pageBounds, clampZoom, fitView, normalizeBox, placeNode, addNodeEdit, connectEdit, reconnectEdit, moveEdit, resizeEdit, setLabelEdit, removeEdit, inkEdit, setTitleEdit, createHistory, commitEdit, undoEdit, redoEdit, objectLabel, readingOrder, outlineEntries, describeEntry, sceneElements, serializeElement, sceneSvg, scenePngPlan, diagramFileName });
+      })();
+      modules["diagram-mermaid.mjs"] = (() => {
+      const { compact, has, idPattern, limits, requireDiagram } = modules["diagram-document.mjs"];
+      const { pageObjectChanges } = modules["diagram-diff.mjs"];
+      const { defaultNodeSize, facingPort, objectKinds, pageBounds, portPoint } = modules["diagram-editor-model.mjs"];
+      const { applyTransaction, setRecord } = modules["diagram-transaction.mjs"];
+
+      const mermaidLimits = Object.freeze({ bytes: 512 * 1024, objects: 480, diagnostics: 20 });
+      const nodeShapes = new Map([
+        ['rect', ['[', ']']],
+        ['roundedRect', ['(', ')']],
+        ['ellipse', ['((', '))']],
+        ['diamond', ['{', '}']],
+      ]);
+      const shapeTokens = [...nodeShapes].reverse();
+      const reserved = /^(?:accTitle|accDescr|class|classDef|click|default|direction|end|flowchart|graph|href|linkStyle|style|subgraph|call|TB|TD|BT|RL|LR)$/i;
+      const unsafeLabel = /[<`\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u;
+
+      function isMermaidId(id) {
+        return idPattern.test(id) && !id.includes('--') && !reserved.test(id);
+      }
+
+      function checkLabel(text) {
+        if (text.length > limits.text || unsafeLabel.test(text)) {
+          throw new SyntaxError('Unsupported label: use bounded single-line plain text, not HTML or Markdown labels.');
+        }
+        return text;
+      }
+
+      function parseStatement(line) {
+        let rest = line.trim();
+        function take(token) {
+          if (!rest.startsWith(token)) return false;
+          rest = rest.slice(token.length).trimStart();
+          return true;
+        }
+        function label() {
+          const match = /^"([^"]*)"/.exec(rest);
+          if (!match) throw new SyntaxError('Expected a double-quoted label.');
+          take(match[0]);
+          return checkLabel(match[1].replace(/#(quot|\d+);/g, (_, entity) => {
+            if (entity === 'quot') return '"';
+            const codePoint = Number(entity);
+            if (codePoint > 0x10ffff) throw new SyntaxError('Invalid numeric label escape.');
+            return String.fromCodePoint(codePoint);
+          }));
+        }
+        function node() {
+          const id = /^[A-Za-z](?:[A-Za-z0-9_]|-(?!->))*/.exec(rest)?.[0];
+          if (!id || !isMermaidId(id)) throw new SyntaxError('Expected a non-reserved simple node ID.');
+          take(id);
+          for (const [kind, [open, close]] of shapeTokens) {
+            if (!take(open)) continue;
+            const text = label();
+            if (!take(close)) throw new SyntaxError(`Expected ${close} after the node label.`);
+            return { id, kind, text };
+          }
+          return { id };
+        }
+        const from = node();
+        if (!rest) return { nodes: [from] };
+        let text;
+        if (take('-->')) {
+          if (take('|')) {
+            text = label();
+            if (!take('|')) throw new SyntaxError('Expected | after the arrow label.');
+          }
+        } else if (take('--')) {
+          text = label();
+          if (!take('-->')) throw new SyntaxError('Expected --> after the arrow label.');
+        } else {
+          throw new SyntaxError('Unsupported statement: use a node or a single directed arrow per line.');
+        }
+        const to = node();
+        if (rest) throw new SyntaxError('Unsupported syntax after the arrow target.');
+        return { nodes: [from, to], edge: { from: from.id, to: to.id, ...(text === undefined ? {} : { text }) } };
+      }
+
+      class MermaidCycleError extends SyntaxError {
+        constructor(edge) {
+          super(`Arrow ${edge.from} to ${edge.to} closes a directed cycle.`);
+          this.edge = edge;
+        }
+      }
+
+      function flowRanks(nodes, edges) {
+        const outgoing = new Map(nodes.map(({ id }) => [id, []]));
+        for (const edge of edges) outgoing.get(edge.from).push(edge);
+        const visiting = new Set();
+        const finished = new Set();
+        const ordered = [];
+        function visit(id) {
+          visiting.add(id);
+          for (const edge of outgoing.get(id)) {
+            if (visiting.has(edge.to)) throw new MermaidCycleError(edge);
+            if (!finished.has(edge.to)) visit(edge.to);
+          }
+          visiting.delete(id);
+          finished.add(id);
+          ordered.push(id);
+        }
+        for (const { id } of nodes) if (!finished.has(id)) visit(id);
+        const ranks = new Map(nodes.map(({ id }) => [id, 0]));
+        for (const id of ordered.reverse()) {
+          for (const { to } of outgoing.get(id)) ranks.set(to, Math.max(ranks.get(to), ranks.get(id) + 1));
+        }
+        return ranks;
+      }
+
+      /** Reads only the supported flowchart grammar. A diagnostic means no graph is returned. */
+      function parseMermaid(source) {
+        const diagnostics = [];
+        const refuse = (line, message) => ({ graph: null, diagnostics: [{ line, message }] });
+        if (typeof source !== 'string' || source.length > mermaidLimits.bytes
+          || new TextEncoder().encode(source).length > mermaidLimits.bytes) {
+          return refuse(1, 'Mermaid source exceeds the 512 KiB limit or is not text.');
+        }
+        const lines = source.split(/\r\n?|\n/);
+        const header = lines.findIndex(line => line.trim());
+        const direction = /^\s*flowchart[ \t]+(LR|TD|RL|BT)\s*$/.exec(lines[header])?.[1];
+        if (!direction) return refuse(Math.max(1, header + 1), 'Expected flowchart LR, TD, RL or BT on the first nonblank line.');
+        const nodes = new Map();
+        const edges = [];
+        const edgeLines = new Map();
+        for (let index = header + 1; index < lines.length; index++) {
+          if (!lines[index].trim()) continue;
+          try {
+            const statement = parseStatement(lines[index]);
+            for (const node of statement.nodes) {
+              const previous = nodes.get(node.id);
+              if (previous?.kind && node.kind && compact(previous) !== compact(node)) {
+                throw new SyntaxError(`Conflicting definitions for node ${node.id}.`);
+              }
+              if (!previous?.kind) nodes.set(node.id, node);
+            }
+            if (statement.edge) {
+              edges.push(statement.edge);
+              edgeLines.set(statement.edge, index + 1);
+            }
+            if (nodes.size + edges.length > mermaidLimits.objects) {
+              return refuse(index + 1, `A flowchart can contain at most ${mermaidLimits.objects} nodes and arrows combined.`);
+            }
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            diagnostics.push({ line: index + 1, message: error.message });
+            if (diagnostics.length === mermaidLimits.diagnostics) break;
+          }
+        }
+        if (diagnostics.length) return { graph: null, diagnostics };
+        if (!nodes.size) return refuse(header + 1, 'The flowchart contains no nodes.');
+        const graph = { direction, nodes: [...nodes.values()].map(node => ({ kind: 'rect', ...node })), edges };
+        try {
+          flowRanks(graph.nodes, edges);
+        } catch (error) {
+          if (!(error instanceof MermaidCycleError)) throw error;
+          return refuse(edgeLines.get(error.edge), error.message);
+        }
+        return { graph, diagnostics };
+      }
+
+      function placeFlow(page, graph, ranks, nodeIds, mapping) {
+        const horizontal = graph.direction === 'LR' || graph.direction === 'RL';
+        const sign = graph.direction === 'LR' || graph.direction === 'TD' ? 1 : -1;
+        const tracks = new Map();
+        const boxes = new Map();
+        for (const { id } of graph.nodes) {
+          if (has(mapping, id)) continue;
+          const rank = ranks.get(id);
+          const track = tracks.get(rank) ?? 0;
+          tracks.set(rank, track + 1);
+          const position = horizontal ? [rank * sign * 240, track * 120] : [track * 200, rank * sign * 140];
+          boxes.set(nodeIds[id], [...position, defaultNodeSize.width, defaultNodeSize.height]);
+        }
+        if (!boxes.size) return boxes;
+        const existing = pageBounds(page);
+        if (!existing) return boxes;
+        const values = [...boxes.values()];
+        const left = Math.min(...values.map(([x]) => x));
+        const top = Math.min(...values.map(([, y]) => y));
+        const right = Math.max(...values.map(([x, , width]) => x + width));
+        const bottom = Math.max(...values.map(([, y, , height]) => y + height));
+        const [x0, y0, x1, y1] = existing;
+        const attempts = [[x1 + 80 - left, y0 - top], [x0 - left, y1 + 80 - top],
+          [x0 - 80 - right, y0 - top], [x0 - left, y0 - 80 - bottom]];
+        const offset = attempts.find(([dx, dy]) => Math.max(Math.abs(left + dx), Math.abs(right + dx),
+          Math.abs(top + dy), Math.abs(bottom + dy)) <= limits.coordinate);
+        requireDiagram(offset, 'There is no room beside the existing diagram. Import into an empty page instead.');
+        return new Map([...boxes].map(([id, [x, y, width, height]]) => [
+          id, [Number((x + offset[0]).toFixed(2)), Number((y + offset[1]).toFixed(2)), width, height],
+        ]));
+      }
+
+      function edgeKey(from, to, text) {
+        return JSON.stringify([from, to, text ?? '']);
+      }
+
+      /**
+       * Reviews a parsed graph against a page. Only explicit source-to-existing-node
+       * mappings can change records. Preview operations are for this exact revision.
+       */
+      function previewMermaidImport(document, pageId, graph, mapping = {}) {
+        requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}.`);
+        const page = document.pages[pageId];
+        const sourceIds = new Set(graph.nodes.map(({ id }) => id));
+        const mapped = new Set();
+        for (const [id, target] of Object.entries(mapping)) {
+          requireDiagram(sourceIds.has(id) && typeof target === 'string' && has(page.objects, target)
+            && nodeShapes.has(page.objects[target].kind), `Invalid mapping ${id} to ${target}: name a source ID and an existing supported shape ID.`);
+          requireDiagram(!mapped.has(target), `Two source IDs cannot map to ${target}.`);
+          mapped.add(target);
+        }
+        const taken = new Set([...page.order, ...sourceIds]);
+        let next = 0;
+        function allocate() {
+          let id;
+          do { id = `m${++next}`; } while (taken.has(id));
+          taken.add(id);
+          return id;
+        }
+        const nodeIds = Object.fromEntries(graph.nodes.map(({ id }) => [
+          id, has(mapping, id) ? mapping[id] : has(page.objects, id) ? allocate() : id,
+        ]));
+        const ranks = flowRanks(graph.nodes, graph.edges);
+        const boxes = placeFlow(page, graph, ranks, nodeIds, mapping);
+        const objects = { ...page.objects };
+        const nodes = [];
+        const arrows = [];
+        const operations = [];
+        function put(id, object) {
+          if (has(objects, id) && compact(objects[id]) === compact(object)) return;
+          setRecord(objects, id, object);
+          operations.push({ op: 'putObject', page: pageId, id, object });
+        }
+        for (const node of graph.nodes) {
+          const id = nodeIds[node.id];
+          const existing = has(mapping, node.id) ? page.objects[id] : null;
+          const object = { ...existing, kind: node.kind, box: existing?.box ?? boxes.get(id) };
+          if (node.text === undefined) delete object.text;
+          else object.text = node.text;
+          if (!existing) nodes.push(id);
+          put(id, object);
+        }
+        const matching = new Map();
+        for (const object of Object.values(page.objects)) {
+          if (object.kind !== 'arrow' || object.style?.arrowhead === 'none'
+            || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') continue;
+          const key = edgeKey(object.from[0], object.to[0], object.text);
+          matching.set(key, (matching.get(key) ?? 0) + 1);
+        }
+        for (const edge of graph.edges) {
+          const from = nodeIds[edge.from];
+          const to = nodeIds[edge.to];
+          const key = edgeKey(from, to, edge.text);
+          const count = matching.get(key);
+          if (count) {
+            matching.set(key, count - 1);
+            continue;
+          }
+          const a = objects[from].box;
+          const b = objects[to].box;
+          const id = allocate();
+          arrows.push(id);
+          put(id, { kind: 'arrow', from: [from, facingPort(a, portPoint(b, 'center'))],
+            to: [to, facingPort(b, portPoint(a, 'center'))], ...(edge.text === undefined ? {} : { text: edge.text }) });
+        }
+        if (nodes.length || arrows.length) operations.push({ op: 'setOrder', page: pageId, order: [...page.order, ...arrows, ...nodes] });
+        const after = operations.length ? applyTransaction(document, operations).document : document;
+        return { document: after, operations, nodeIds, changes: pageObjectChanges(page, after.pages[pageId]) };
+      }
+
+      function quoteLabel(text, id) {
+        try {
+          checkLabel(text);
+        } catch {
+          throw new Error(`${id}: the label cannot be represented as single-line Mermaid plain text.`);
+        }
+        return `"${text.replace(/[^\p{L}\p{N} .,_?!:\-]/gu, character =>
+          character === '"' ? '#quot;' : `#${character.codePointAt(0)};`)}"`;
+      }
+
+      /** Returns inert source plus all loss categories. The caller must confirm before exporting. */
+      function exportMermaid(document, pageId) {
+        requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}.`);
+        const page = document.pages[pageId];
+        const losses = new Set(['Node positions, sizes and paint order', 'Document and page metadata']);
+        const nodes = [];
+        const edges = [];
+        for (const id of Object.keys(page.objects).sort()) {
+          const object = page.objects[id];
+          if (object.kind === 'ink' || object.kind === 'group') {
+            losses.add(`${objectKinds[object.kind]} ${id} is omitted`);
+            continue;
+          }
+          if (object.kind === 'arrow' || object.kind === 'line') {
+            requireDiagram(object.kind === 'arrow' && object.style?.arrowhead !== 'none'
+              && typeof object.from[0] === 'string' && typeof object.to[0] === 'string',
+            `${id}: only a directed arrow connecting two nodes can be exported.`);
+            const { from, to, text } = object;
+            losses.add('Connector IDs, ports and waypoints');
+            edges.push(`${from[0]} -->${text === undefined ? '' : `|${quoteLabel(text, id)}|`} ${to[0]}`);
+          } else {
+            const shape = nodeShapes.get(object.kind);
+            requireDiagram(shape, `${id}: unsupported Mermaid node shape.`);
+            requireDiagram(isMermaidId(id), `${id}: this node ID is reserved by Mermaid.`);
+            requireDiagram(object.kind === 'rect' || object.text !== undefined,
+              `${id}: add a label before exporting this node shape.`);
+            nodes.push(object.text === undefined ? id : `${id}${shape[0]}${quoteLabel(object.text, id)}${shape[1]}`);
+          }
+          if (object.style) losses.add('Custom style');
+          if (['name', 'description', 'extensions'].some(key => has(object, key))) losses.add('Object names, descriptions and extensions');
+        }
+        if (document.pageOrder.length > 1) losses.add('Other pages are omitted');
+        const source = `flowchart LR\n${[...nodes, ...edges].map(line => `  ${line}\n`).join('')}`;
+        requireDiagram(nodes.length > 0, 'This page has no exportable nodes.');
+        requireDiagram(nodes.length + edges.length <= mermaidLimits.objects
+          && new TextEncoder().encode(source).length <= mermaidLimits.bytes, 'This page exceeds the Mermaid export limits.');
+        return { source, losses: [...losses] };
+      }
+      return Object.freeze({ mermaidLimits, parseMermaid, previewMermaidImport, exportMermaid });
       })();
       root.LedgerBoardDiagram = Object.freeze(Object.assign(Object.create(null), ...Object.values(modules)));
       })(window);
@@ -13294,6 +13743,7 @@
           const canonicalCache = new WeakMap();
           const pending = new Map();
           let requestSequence = 0;
+          let transfer = null;
           const state = {
             document: null,
             pageId: null,
@@ -13325,6 +13775,12 @@
               "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
               "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
               "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
+              "diagramPasteMermaid", "diagramPasteProposal", "diagramExportMermaid", "diagramExportPng",
+              "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
+              "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
+              "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges",
+              "diagramPngOptions", "diagramPngBackground", "diagramPngScale",
+              "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
             ];
             return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
           }
@@ -13339,6 +13795,17 @@
             elements.diagramSaveAsButton.addEventListener("click", () => saveAs());
             elements.diagramDownloadButton.addEventListener("click", downloadCopy);
             elements.diagramSvgButton.addEventListener("click", exportSvg);
+            elements.diagramPasteMermaid.addEventListener("click", () => openTransfer("import"));
+            elements.diagramPasteProposal.addEventListener("click", () => openTransfer("proposal"));
+            elements.diagramExportMermaid.addEventListener("click", () => openTransfer("mermaid"));
+            elements.diagramExportPng.addEventListener("click", () => openTransfer("png"));
+            elements.diagramTransferCheck.addEventListener("click", () => void previewTransfer());
+            elements.diagramTransferApply.addEventListener("click", () => void applyTransfer());
+            elements.diagramTransferCancel.addEventListener("click", () => elements.diagramTransfer.close());
+            elements.diagramTransfer.addEventListener("close", closeTransfer);
+            for (const field of [elements.diagramTransferSource, elements.diagramMappingSource]) {
+              field.addEventListener("input", invalidateTransfer);
+            }
             elements.diagramUndoButton.addEventListener("click", undo);
             elements.diagramRedoButton.addEventListener("click", redo);
             elements.diagramDeleteButton.addEventListener("click", removeSelection);
@@ -13663,13 +14130,263 @@
 
           function download(name, source, mimeType) {
             const url = URL.createObjectURL(new Blob([source], { type: mimeType }));
+            downloadUrl(name, url);
+            root.setTimeout(() => URL.revokeObjectURL(url), 0);
+          }
+
+          function downloadUrl(name, url) {
             const link = document.createElement("a");
             link.href = url;
             link.download = name;
             document.body.append(link);
             link.click();
             link.remove();
-            root.setTimeout(() => URL.revokeObjectURL(url), 0);
+          }
+
+          // ---- Interchange and proposal review --------------------------------
+
+          function openTransfer(mode) {
+            if (state.busy || state.gesture || elements.diagramTransfer.open || (mode !== "import" && !state.document)) return false;
+            const importing = mode === "import";
+            const editing = importing || mode === "proposal";
+            transfer = { mode, invoker: document.activeElement, revision: 0, review: null,
+              base: state.document, pageId: state.pageId };
+            invalidateTransfer();
+            elements.diagramTransferTitle.textContent = { import: "Paste Mermaid", proposal: "Paste proposal",
+              mermaid: "Export Mermaid", png: "Export PNG" }[mode];
+            elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : "Proposal JSON";
+            elements.diagramTransferInput.hidden = !editing;
+            elements.diagramTransferSource.value = "";
+            elements.diagramTransferSource.placeholder = importing ? 'flowchart LR\nA["Start"] --> B["Finish"]' : "";
+            elements.diagramTransferMapping.hidden = !importing || !state.document;
+            elements.diagramTransferMapping.open = false;
+            elements.diagramMappingSource.value = "";
+            elements.diagramMappingTargets.replaceChildren();
+            if (!elements.diagramTransferMapping.hidden) {
+              const nodes = model.readingOrder(page()).filter(id => page().objects[id].kind !== "text");
+              elements.diagramMappingTargets.replaceChildren(...nodes.map(id => {
+                const item = document.createElement("li");
+                item.textContent = `${id}: ${model.objectLabel(page().objects[id], id).slice(0, 100)}`;
+                return item;
+              }));
+            }
+            elements.diagramPngOptions.hidden = mode !== "png";
+            elements.diagramTransferCheck.hidden = !editing;
+            elements.diagramTransferApply.textContent = mode === "mermaid" ? "Export with losses" : mode === "png" ? "Export PNG" : "Apply";
+            elements.diagramTransfer.showModal();
+            if (editing) {
+              elements.diagramTransferSource.focus();
+            } else if (mode === "png") {
+              elements.diagramPngBackground.focus();
+              elements.diagramTransferApply.disabled = false;
+            } else {
+              elements.diagramTransferCancel.focus();
+              try {
+                const review = model.exportMermaid(transfer.base, transfer.pageId);
+                transfer.review = review;
+                elements.diagramTransferStatus.textContent = "Only this page’s supported topology and labels are exported. Review the losses before exporting.";
+                elements.diagramTransferChanges.replaceChildren(...review.losses.map(loss => {
+                  const item = document.createElement("li");
+                  item.textContent = loss;
+                  return item;
+                }));
+                elements.diagramTransferPreview.hidden = false;
+                elements.diagramTransferApply.disabled = false;
+              } catch (error) {
+                elements.diagramTransferStatus.textContent = friendlyError(error);
+              }
+            }
+            return true;
+          }
+
+          function invalidateTransfer() {
+            if (!transfer) return;
+            transfer.revision++;
+            transfer.review = null;
+            elements.diagramTransferStatus.textContent = "";
+            elements.diagramTransferPreview.hidden = true;
+            elements.diagramTransferImage.hidden = true;
+            elements.diagramTransferImage.removeAttribute("src");
+            elements.diagramTransferChanges.replaceChildren();
+            elements.diagramTransferApply.disabled = true;
+          }
+
+          function closeTransfer() {
+            if (elements.diagramTransfer.open || !transfer) return;
+            const { invoker } = transfer;
+            invalidateTransfer();
+            elements.diagramTransferSource.value = "";
+            elements.diagramMappingSource.value = "";
+            elements.diagramMappingTargets.replaceChildren();
+            transfer = null;
+            if (invoker instanceof HTMLElement && !invoker.closest("[hidden]")) invoker.focus();
+          }
+
+          function stillCurrent(pendingReview, revision) {
+            return transfer === pendingReview && transfer.revision === revision && elements.diagramTransfer.open;
+          }
+
+          function checkTransferBase(review) {
+            if (review.base !== state.document || review.pageId !== state.pageId || state.gesture || state.busy) {
+              throw new Error("The open diagram changed. Close this review and open it again.");
+            }
+          }
+
+          function readMapping(source) {
+            if (source.length > model.mermaidLimits.objects * 140) throw new Error("The ID mapping is too large.");
+            const mapping = new Map();
+            for (const [index, raw] of source.split("\n").entries()) {
+              const line = raw.trim();
+              if (!line) continue;
+              const [from, to, extra] = line.split(/\s+/);
+              if (!model.idPattern.test(from) || !to || !model.idPattern.test(to) || extra || mapping.has(from)) {
+                throw new Error(`Mapping line ${index + 1}: enter one unique source ID followed by an existing node ID.`);
+              }
+              mapping.set(from, to);
+            }
+            return Object.fromEntries(mapping);
+          }
+
+          function describeRecord(record, id) {
+            if (!record) return "Not present";
+            const { kind, box, from, to, ...fields } = record;
+            const end = endpoint => endpoint.join(", ");
+            const geometry = box ? `; box ${box.join(", ")}` : from ? `; from ${end(from)} to ${end(to)}` : "";
+            const details = Object.entries(fields).map(([field, value]) => `${field}: ${model.compact(value)}`).join("; ");
+            return `${model.objectKinds[kind]} ${id}${geometry}${details ? `; ${details}` : ""}`;
+          }
+
+          function svgDataUrl(svg) {
+            return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          }
+
+          function renderTransferReview(current, base, review) {
+            current.review = { ...review, documentBefore: base };
+            const { changes, document: after, pageId, nodeIds, orderChange } = review;
+            function changeItem(label, before, after) {
+              const item = document.createElement("li");
+              const action = document.createElement("strong");
+              action.textContent = label;
+              const beforeText = document.createElement("p");
+              beforeText.textContent = `Before: ${before}`;
+              const afterText = document.createElement("p");
+              afterText.textContent = `After: ${after}`;
+              item.append(action, beforeText, afterText);
+              return item;
+            }
+            const items = changes.map(({ id, before, after: object }) => changeItem(
+              `${!before ? "Add" : !object ? "Remove" : "Change"} ${id}`, describeRecord(before, id), describeRecord(object, id)));
+            if (orderChange) items.push(changeItem("Change paint order", orderChange.before.join(", "), orderChange.after.join(", ")));
+            const canApply = items.length > 0;
+            elements.diagramTransferStatus.textContent = canApply
+              ? `${items.length} changes on ${after.pages[pageId].name}. Apply changes the open diagram only; it does not save a file.`
+              : "No changes to apply.";
+            if (nodeIds && Object.entries(nodeIds).some(([source, id]) => source !== id)) {
+              const mapping = document.createElement("li");
+              mapping.textContent = `Node IDs: ${Object.entries(nodeIds).map(([source, id]) => `${source} → ${id}`).join(", ")}`;
+              items.unshift(mapping);
+            }
+            elements.diagramTransferChanges.replaceChildren(...items);
+            elements.diagramTransferImage.src = svgDataUrl(model.sceneSvg(after, pageId));
+            elements.diagramTransferImage.hidden = false;
+            elements.diagramTransferPreview.hidden = false;
+            elements.diagramTransferApply.disabled = !canApply;
+          }
+
+          async function previewTransfer(proposal) {
+            const current = transfer;
+            invalidateTransfer();
+            const revision = current.revision;
+            try {
+              checkTransferBase(current);
+              const source = elements.diagramTransferSource.value;
+              const base = current.base ?? model.createDiagram({ id: `d${Date.now().toString(36)}`, title: "Imported flowchart" });
+              let review;
+              if (current.mode === "import") {
+                const parsed = model.parseMermaid(source);
+                if (!parsed.graph) {
+                  elements.diagramTransferStatus.textContent = parsed.diagnostics.map(({ line, message }) => `Line ${line}: ${message}`).join("\n");
+                  return false;
+                }
+                const pageId = current.pageId ?? base.pageOrder[0];
+                review = { ...model.previewMermaidImport(base, pageId, parsed.graph, readMapping(elements.diagramMappingSource.value)), pageId };
+              } else {
+                review = await model.reviewProposal(base, proposal ?? model.readDiagramJson(source), current.proposalOptions);
+              }
+              if (!stillCurrent(current, revision)) return false;
+              checkTransferBase(current);
+              if (proposal !== undefined) elements.diagramTransferSource.value = JSON.stringify(proposal, null, 2);
+              renderTransferReview(current, base, review);
+              return true;
+            } catch (error) {
+              if (stillCurrent(current, revision)) elements.diagramTransferStatus.textContent = friendlyError(error);
+              return false;
+            }
+          }
+
+          function openProposalReview(proposal, options) {
+            if (!openTransfer("proposal")) return Promise.resolve(false);
+            transfer.proposalOptions = structuredClone(options);
+            return previewTransfer(proposal);
+          }
+
+          async function rasterizePng({ width, height, svg }) {
+            const image = new Image();
+            image.src = svgDataUrl(svg);
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("PNG rendering is unavailable in this editor.");
+            context.drawImage(image, 0, 0, width, height);
+            const url = canvas.toDataURL("image/png");
+            if (!url.startsWith("data:image/png;base64,")) throw new Error("The page could not be encoded as PNG.");
+            return url;
+          }
+
+          async function applyTransfer() {
+            const current = transfer;
+            try {
+              checkTransferBase(current);
+              if (current.mode === "png") {
+                const plan = model.scenePngPlan(state.document, state.pageId, {
+                  scale: Number(elements.diagramPngScale.value), background: elements.diagramPngBackground.value,
+                });
+                const name = suggestedName(".png");
+                elements.diagramTransferApply.disabled = true;
+                const url = await withBusy(() => rasterizePng(plan));
+                if (transfer !== current || !elements.diagramTransfer.open) return;
+                elements.diagramTransfer.close();
+                if (standalone) {
+                  downloadUrl(name, url);
+                  announce(`Downloaded ${name}.`);
+                } else {
+                  await exportCopy(name, url.slice("data:image/png;base64,".length), "image/png", "png");
+                }
+              } else if (current.mode === "mermaid" && current.review) {
+                elements.diagramTransfer.close();
+                await exportCopy(suggestedName(".mmd"), current.review.source, "text/plain", "mermaid");
+              } else if (current.review?.changes.length || current.review?.orderChange) {
+                if (!state.document) loadDocument(current.review.documentBefore, null, null);
+                const previousPage = state.pageId;
+                state.pageId = current.review.pageId;
+                const edit = { operations: current.review.operations, select: [] };
+                if (!commit(edit, current.mode === "import" ? "Imported Mermaid flowchart." : "Applied the reviewed proposal.")) {
+                  state.pageId = previousPage;
+                  return;
+                }
+                elements.diagramTransfer.close();
+                if (current.mode === "import" || previousPage !== state.pageId) fit();
+              }
+            } catch (error) {
+              if (transfer === current && elements.diagramTransfer.open) {
+                elements.diagramTransferStatus.textContent = friendlyError(error);
+                elements.diagramTransferApply.disabled = current.mode !== "png";
+              } else {
+                fail(error);
+              }
+            }
           }
 
           // ---- Viewport -------------------------------------------------------
@@ -13844,9 +14561,11 @@
             const dirty = isDirty();
             elements.diagramsTitle.textContent = open ? state.document.title : "Diagram";
             if (open && document.activeElement !== elements.diagramTitleInput) elements.diagramTitleInput.value = state.document.title;
-            for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton]) {
+            for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton,
+              elements.diagramPasteProposal, elements.diagramExportMermaid, elements.diagramExportPng]) {
               button.disabled = !open || state.busy;
             }
+            elements.diagramPasteMermaid.disabled = state.busy;
             elements.diagramNewButton.disabled = state.busy;
             elements.diagramOpenButton.disabled = state.busy;
             elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
@@ -14364,6 +15083,7 @@
             show,
             save,
             openFile,
+            openProposalReview,
             handleHostMessage,
             hasUnsavedWork,
             hasOpenGesture,

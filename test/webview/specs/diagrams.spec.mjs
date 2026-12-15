@@ -1,4 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { checkoutDiagram, queueOperations } from '../../fixtures/diagram-fixtures.js';
+import { makeProposal } from '../../../src/webview/diagram-proposal.mjs';
 
 import { openBoard, openCardDialog } from './helpers.mjs';
 
@@ -272,6 +275,139 @@ test.describe('Diagrams view', () => {
     expect(await page.evaluate(() => window.__injected)).toBeUndefined();
   });
 
+  test('previews Mermaid, reports unsupported lines, and only updates explicitly mapped nodes', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    const trigger = page.getByRole('button', { name: 'Paste Mermaid' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Paste Mermaid' });
+    const source = dialog.getByLabel('Mermaid flowchart');
+    await expect(source).toBeFocused();
+    await source.fill('flowchart LR\nA["Order"] --> B["Mail"]\nclick A "https://example.test/"');
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(dialog.getByRole('status')).toContainText('Line 3');
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await expect(page.locator('#diagramEmpty')).toBeVisible();
+    await source.fill('flowchart LR\nA["Order"] -->|"send"| B["Mail"]');
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(dialog.getByRole('img', { name: 'Proposed diagram' })).toBeVisible();
+    await expect(dialog.getByText('Add A', { exact: true })).toBeVisible();
+    await expect(outline(page)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Apply' }).press('Enter');
+    await expect(trigger).toBeFocused();
+    await expect(outline(page)).toHaveCount(3);
+
+    await trigger.press('Enter');
+    await source.fill('flowchart LR\nA("Order v2") -->|"send"| B["Mail"]');
+    await dialog.locator('summary').press('Enter');
+    const mapping = dialog.getByLabel('Existing node ID mapping');
+    await mapping.fill('A A\nB B');
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(dialog.getByText('Change A', { exact: true })).toBeVisible();
+    await expect(outline(page).first()).toHaveText('Rectangle Order, connected to Mail (send)');
+    await mapping.fill('A B');
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(outline(page)).toHaveCount(3);
+
+    await trigger.press('Enter');
+    await source.fill('flowchart LR\nA("Order v2") -->|"send"| B["Mail"]');
+    await dialog.locator('summary').press('Enter');
+    await mapping.fill('A A\nB B');
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    await dialog.getByRole('button', { name: 'Apply' }).press('Enter');
+    await expect(outline(page).first()).toHaveText('Rounded rectangle Order v2, connected to Mail (send)');
+    await expect(outline(page)).toHaveCount(3);
+    await page.keyboard.press('Control+z');
+    await expect(outline(page).first()).toHaveText('Rectangle Order, connected to Mail (send)');
+    await page.keyboard.press('Control+z');
+    await expect(outline(page)).toHaveCount(0);
+  });
+
+  test('reviews a pasted queue proposal including its removed arrow, then undoes the entire edit', async ({ page }) => {
+    const before = checkoutDiagram();
+    const { objects, order } = before.pages.p1;
+    objects.pay = { kind: 'diamond', text: 'Payment', box: [180, 160, 120, 60] };
+    objects.payEdge = { kind: 'arrow', from: ['a', 'south'], to: ['pay', 'north'] };
+    order.push('payEdge', 'pay');
+    const proposal = await makeProposal(before, 'p1', queueOperations(), { protectedIds: ['pay'] });
+
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'queue.ledger.json', JSON.stringify(before));
+    const trigger = page.getByRole('button', { name: 'Paste proposal' });
+    await trigger.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Paste proposal' });
+    const source = dialog.getByLabel('Proposal JSON');
+    await expect(source).toBeFocused();
+    await source.fill(JSON.stringify(proposal));
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    const removal = dialog.getByRole('listitem').filter({ hasText: 'Remove e' });
+    await expect(removal).toContainText('Before: Arrow');
+    await expect(removal).toContainText('After: Not present');
+    await expect(dialog.getByText('Add q', { exact: true })).toBeVisible();
+    await expect(outline(page)).toHaveCount(5);
+    await dialog.getByRole('button', { name: 'Apply' }).press('Enter');
+    await expect(trigger).toBeFocused();
+    await expect(outline(page).filter({ hasText: 'Rectangle Queue,' })).toHaveCount(1);
+    expect(await boxOf(page, 'a')).toEqual([0, 0, 140, 60]);
+    await expect(outline(page).filter({ hasText: 'Diamond Payment' })).toHaveText('Diamond Payment, connected from Checkout');
+    await expect(page.locator('#diagramScene [data-object-id="pay"] polygon')).toHaveAttribute('points', '240,160 300,190 240,220 180,190');
+    await expect(page.locator('#diagramScene [data-object-id="e"]')).toHaveCount(0);
+    await trigger.press('Enter');
+    await source.fill(JSON.stringify(proposal));
+    await dialog.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(dialog.getByRole('status')).toContainText('Stale proposal base');
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await expect(outline(page)).toHaveCount(5);
+    await expect(page.locator('#diagramScene [data-object-id="e"]')).toHaveCount(1);
+    await expect(page.locator('#diagramsView')).toHaveAttribute('data-dirty', 'false');
+    expect(await savedDiagram(page, 'queue.ledger.json')).toBe(JSON.stringify(before));
+  });
+
+  test('requires confirmation of Mermaid losses and exports a scaled transparent PNG through the host', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+
+    const mermaid = page.getByRole('button', { name: 'Export Mermaid' });
+    await mermaid.click();
+    const review = page.getByRole('dialog', { name: 'Export Mermaid' });
+    await expect(review.getByText('Node positions, sizes and paint order')).toBeVisible();
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramExports)).toEqual([]);
+    await mermaid.click();
+    await review.getByRole('button', { name: 'Export with losses' }).click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(1);
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramExports[0])).toMatchObject({
+      name: 'checkout.mmd', format: 'mermaid', source: expect.stringContaining('a -->|"send"| b'),
+    });
+
+    await page.getByRole('button', { name: 'Export PNG' }).click();
+    const png = page.getByRole('dialog', { name: 'Export PNG' });
+    await png.getByLabel('Background').selectOption('transparent');
+    await png.getByLabel('Scale').selectOption('2');
+    await png.getByRole('button', { name: 'Export PNG' }).click();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(2);
+    const exported = await page.evaluate(() => window.ledgerboardHarness.diagramExports[1]);
+    expect(exported).toMatchObject({ name: 'checkout.png', format: 'png' });
+    const result = await page.evaluate(async (source) => {
+      const image = document.createElement('img');
+      image.src = `data:image/png;base64,${source}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      return { width: image.width, height: image.height, alpha: context.getImageData(0, 0, 1, 1).data[3] };
+    }, exported.source);
+    expect(result).toEqual({ width: 880, height: 200, alpha: 0 });
+    expect(await savedDiagram(page, 'checkout.ledger.json')).toBe(CHECKOUT);
+  });
+
   test('reports an unsupported version without opening or changing it', async ({ page }) => {
     await openBoard(page);
     await openDiagrams(page);
@@ -373,6 +509,21 @@ test.describe('Diagrams in the web app', () => {
     const svg = page.waitForEvent('download');
     await page.locator('#diagramSvgButton').click();
     expect((await svg).suggestedFilename()).toBe('checkout.svg');
+  });
+
+  test('downloads a PNG locally without a file picker or saving the diagram', async ({ page }) => {
+    await page.goto('/?standalone');
+    await newDiagram(page);
+    await addShape(page, 'PNG sample');
+    await page.getByRole('button', { name: 'Export PNG' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export PNG' });
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export PNG' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('untitled-diagram.png');
+    const bytes = await readFile(await file.path());
+    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    await expect(page.locator('#diagramsView')).toHaveAttribute('data-dirty', 'true');
   });
 });
 

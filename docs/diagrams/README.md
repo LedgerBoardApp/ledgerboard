@@ -11,11 +11,19 @@ From a repository checkout with Node 22:
 npm run diagram -- validate docs/diagrams/checkout.ledger.json
 npm run diagram -- diff before.ledger.json after.ledger.json
 npm run --silent diagram -- propose docs/diagrams/checkout.ledger.json p1 docs/diagrams/queue.ops.json
+npm run --silent diagram -- render docs/diagrams/checkout.ledger.json > docs/diagrams/checkout.svg
+npm run diagram -- check-preview docs/diagrams/checkout.ledger.json docs/diagrams/checkout.svg
 ```
 
-`diff` prints a JSON comparison, and `propose` prints a validated proposal. Use `--silent` if
-redirecting npm output to a **different** file. The CLI has no apply or write command; it never
-contacts a service. Invalid input produces a diagnostic on stderr and a nonzero exit.
+`diff` prints a JSON comparison, `propose` prints a validated proposal and `render` prints an
+inert SVG with deterministic UTF-8 bytes. `check-preview` compares a saved SVG against those
+bytes and fails if it is missing or stale. Both preview commands default to the first page;
+pass a page ID as their final argument to choose another. Use `--silent` if redirecting npm
+output to a **different** file. The CLI never writes scene files or contacts a service. Invalid
+input produces a diagnostic on stderr and a nonzero exit.
+
+The [checkout SVG](checkout.svg) is a generated preview, not the editable source. To show a
+preview in a note, explicitly add a relative Markdown image link to the SVG.
 
 ## Scene schema
 
@@ -113,11 +121,47 @@ Explorer opens that file directly.
 - **Save** writes back to the file that was opened. It reads the file again first and refuses to
   write if anything else changed it, so use **Save as…** or reopen the file instead. **Download**
   saves a copy of the canonical file, and **Export SVG** saves a standalone picture of the page.
+  **Export PNG** rasterizes that same local SVG on a white or transparent background at 0.5x,
+  1x, 2x or 3x scale. PNG is limited to 4,096 pixels on either side and 8,388,608 pixels total;
+  for larger previews, choose a smaller scale or export SVG.
   When a browser cannot write files, Open falls back to a file chooser and Save to a download.
 - While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
   and an installed update waits until the diagram is saved.
 
 Everything stays local: the editor makes no network requests and collects no telemetry.
+
+### Mermaid interchange
+
+Choose **Paste Mermaid** and paste the contents of a Mermaid code fence, not the fence or the
+Markdown note. Start with `flowchart LR`, `flowchart TD`, `flowchart RL` or `flowchart BT`.
+Use one statement per line, simple non-reserved IDs and double-quoted labels:
+
+```mermaid
+flowchart LR
+  A["Checkout"] -->|"send"| B("Mail")
+  A -- "check" --> C{"Payment received?"}
+  D(("Retry"))
+```
+
+Square brackets, parentheses, double parentheses and braces import as rectangle, rounded
+rectangle, ellipse and diamond respectively. Bare IDs default to rectangles. Use `#quot;` or
+decimal escapes such as `#124;` for label punctuation. The parser reports unsupported syntax
+with line numbers and refuses the entire import; directives, HTML, click handlers, links,
+subgraphs, chains and cycles are not supported. The limit is 512 KiB and 480 nodes and arrows
+combined.
+
+**Preview** shows the proposed page and the object changes before **Apply** places anything.
+On an existing page, optionally enter `sourceId existingId` on separate lines under **Map
+source IDs to existing nodes**. Only those nodes may change shape or label; their positions and
+sizes stay as they were. Unmapped nodes get new objects, even when their IDs collide. Identical
+directed arrows and labels are reused; old objects and arrows are never automatically deleted.
+Use **Undo** to reverse the whole import. Importing does not save a diagram or edit a note.
+
+**Export Mermaid** writes an `.mmd` copy after you confirm the listed losses. Export preserves
+supported node IDs, shapes, labels and directed topology, using `flowchart LR`. It does not
+preserve layout, paint order, styling, connector ports, waypoints, metadata or other pages.
+Ink and groups are listed as omissions. The editor refuses to export incompatible topology
+(for example free-ended arrows or undirected lines) instead of guessing at it.
 
 ### Keyboard and non-pointer use
 
@@ -157,8 +201,17 @@ The shared webview build (`scripts/build-webview.js`) bundles the diagram module
 nonce-bearing classic script that publishes `window.LedgerBoardDiagram`, because the content
 security policy admits no module URLs. `diagram-editor.js` defines
 `window.LedgerBoardDiagramEditor.create({postMessage, standalone, showToast, confirm, onStateChange})`,
-which returns `show`, `save`, `openFile`, `handleHostMessage`, `hasUnsavedWork`, `hasOpenGesture`,
-`updateSafety` and `isOpen`.
+which returns `show`, `save`, `openFile`, `openProposalReview`, `handleHostMessage`,
+`hasUnsavedWork`, `hasOpenGesture`, `updateSafety` and `isOpen`. `openProposalReview(proposal,
+{protectedIds})` opens the same local review as **Paste proposal**. Its result tells the caller
+whether it prepared a preview; it never applies or saves the proposal.
+
+`diagram-mermaid.mjs` provides `parseMermaid(source)` → `{graph,diagnostics}`; diagnostics contain
+`{line,message}` and `graph` is `null` on refusal. Pass a successful graph to
+`previewMermaidImport(document,pageId,graph,mapping?)` for a candidate `document`, transaction
+`operations`, a `nodeIds` map and a before/after `changes` list. A mapping is a record of source
+node IDs to existing node IDs. Apply the operations only to the same revision, after review.
+`exportMermaid(document,pageId)` returns `{source,losses}` or throws for incompatible topology.
 
 The webview and its host exchange these messages. Each request carries a `requestId`, and every
 reply is a `diagramResult` with the same `requestId`:
@@ -168,7 +221,7 @@ reply is a `diagramResult` with the same `requestId`:
 | `diagramOpen` | None | `file: {fileId,name,source}`, or `cancelled` |
 | `diagramSave` | `fileId`, `expectedSource`, `source` | `file`, or `code: "stale"` when the file no longer equals `expectedSource` |
 | `diagramSaveAs` | `suggestedName`, `source` | `file`, or `cancelled` |
-| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"` or `"svg"` | `file: {name}`, or `cancelled` |
+| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"`, `"svg"`, `"mermaid"` or `"png"`; PNG uses bare base64 | `file: {name}`, or `cancelled` |
 | `showDiagrams` (host to webview) | Optional `file` | Reveals the view and opens the file |
 
 A failed request replies with `ok: false`, a `code` of `stale`, `invalid`, `unsupported` or
@@ -203,3 +256,15 @@ the input. `makeProposal` and `applyProposal` both accept host-supplied `{protec
 selected page; protected records and any group or edge that refers to them cannot change.
 Protection is not sourced from the proposal: pass the same trusted IDs at preview and apply.
 Preview and save are separate host decisions; applying only returns a new in-memory scene.
+
+Choose **Paste proposal**, paste the JSON from `diagram propose`, then choose **Preview**.
+The editor shows the proposed page and lists the before and after records for each addition,
+replacement or removal. **Apply** commits all the reviewed operations as one undoable edit.
+Use **Cancel** or <kbd>Esc</kbd> to leave the scene untouched. Editing the input clears the
+preview, and an outdated proposal or changed scene must be reviewed again.
+
+`reviewProposal(document,proposal,{protectedIds})` validates the same base and constraints as
+`applyProposal`, but returns `{document,pageId,operations,changes,orderChange}` for review. Each
+object change contains `{id,before,after}`; a missing record is `null`. `orderChange` lists the
+before and after order of retained objects when their relative order changes, or is `null`.
+The host must apply the operations as one transaction on the reviewed revision only.

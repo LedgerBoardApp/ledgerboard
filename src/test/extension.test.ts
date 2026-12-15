@@ -648,6 +648,28 @@ suite('Extension Test Suite', function () {
 			await assert.rejects(readDiagramSource(broken), (error: unknown) =>
 				error instanceof DiagramFileError && error.code === 'invalid' && /not valid UTF-8/.test(error.message));
 		});
+
+		test('diagram exports write a separate text or binary copy and refuse Markdown targets', async () => {
+			await withWorkspace('diagram-export', async (root) => {
+				const store = new DiagramFileStore();
+				const note = vscode.Uri.joinPath(root, 'flow.md');
+				const markdown = Buffer.from('```mermaid\nflowchart LR\nA --> B\n```\n');
+				await vscode.workspace.fs.writeFile(note, markdown);
+
+				const source = 'flowchart LR\n  A --> B\n';
+				const mermaid = vscode.Uri.joinPath(root, 'flow.mmd');
+				assert.deepEqual(await store.exportCopy(mermaid, 'mermaid', source), { name: 'flow.mmd' });
+				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(mermaid)), Buffer.from(source));
+				await assert.rejects(store.exportCopy(note, 'mermaid', source), /Choose a \.mmd file/);
+				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(note)), markdown);
+
+				const png = vscode.Uri.joinPath(root, 'flow.png');
+				const payload = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXZsAAAAASUVORK5CYII=';
+				assert.deepEqual(await store.exportCopy(png, 'png', payload), { name: 'flow.png' });
+				await assert.rejects(store.exportCopy(png, 'png', 'invalid'), /not a valid PNG/);
+				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(png)), Buffer.from(payload, 'base64'));
+			});
+		});
 	});
 
 	test('the initialize command creates a complete bundle and opens the webview', async () => {

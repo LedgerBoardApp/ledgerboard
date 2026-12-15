@@ -21,6 +21,7 @@
     const canonicalCache = new WeakMap();
     const pending = new Map();
     let requestSequence = 0;
+    let transfer = null;
     const state = {
       document: null,
       pageId: null,
@@ -52,6 +53,12 @@
         "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
         "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
         "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
+        "diagramPasteMermaid", "diagramPasteProposal", "diagramExportMermaid", "diagramExportPng",
+        "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
+        "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
+        "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges",
+        "diagramPngOptions", "diagramPngBackground", "diagramPngScale",
+        "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
       ];
       return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
     }
@@ -66,6 +73,17 @@
       elements.diagramSaveAsButton.addEventListener("click", () => saveAs());
       elements.diagramDownloadButton.addEventListener("click", downloadCopy);
       elements.diagramSvgButton.addEventListener("click", exportSvg);
+      elements.diagramPasteMermaid.addEventListener("click", () => openTransfer("import"));
+      elements.diagramPasteProposal.addEventListener("click", () => openTransfer("proposal"));
+      elements.diagramExportMermaid.addEventListener("click", () => openTransfer("mermaid"));
+      elements.diagramExportPng.addEventListener("click", () => openTransfer("png"));
+      elements.diagramTransferCheck.addEventListener("click", () => void previewTransfer());
+      elements.diagramTransferApply.addEventListener("click", () => void applyTransfer());
+      elements.diagramTransferCancel.addEventListener("click", () => elements.diagramTransfer.close());
+      elements.diagramTransfer.addEventListener("close", closeTransfer);
+      for (const field of [elements.diagramTransferSource, elements.diagramMappingSource]) {
+        field.addEventListener("input", invalidateTransfer);
+      }
       elements.diagramUndoButton.addEventListener("click", undo);
       elements.diagramRedoButton.addEventListener("click", redo);
       elements.diagramDeleteButton.addEventListener("click", removeSelection);
@@ -390,13 +408,263 @@
 
     function download(name, source, mimeType) {
       const url = URL.createObjectURL(new Blob([source], { type: mimeType }));
+      downloadUrl(name, url);
+      root.setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+
+    function downloadUrl(name, url) {
       const link = document.createElement("a");
       link.href = url;
       link.download = name;
       document.body.append(link);
       link.click();
       link.remove();
-      root.setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+
+    // ---- Interchange and proposal review --------------------------------
+
+    function openTransfer(mode) {
+      if (state.busy || state.gesture || elements.diagramTransfer.open || (mode !== "import" && !state.document)) return false;
+      const importing = mode === "import";
+      const editing = importing || mode === "proposal";
+      transfer = { mode, invoker: document.activeElement, revision: 0, review: null,
+        base: state.document, pageId: state.pageId };
+      invalidateTransfer();
+      elements.diagramTransferTitle.textContent = { import: "Paste Mermaid", proposal: "Paste proposal",
+        mermaid: "Export Mermaid", png: "Export PNG" }[mode];
+      elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : "Proposal JSON";
+      elements.diagramTransferInput.hidden = !editing;
+      elements.diagramTransferSource.value = "";
+      elements.diagramTransferSource.placeholder = importing ? 'flowchart LR\nA["Start"] --> B["Finish"]' : "";
+      elements.diagramTransferMapping.hidden = !importing || !state.document;
+      elements.diagramTransferMapping.open = false;
+      elements.diagramMappingSource.value = "";
+      elements.diagramMappingTargets.replaceChildren();
+      if (!elements.diagramTransferMapping.hidden) {
+        const nodes = model.readingOrder(page()).filter(id => page().objects[id].kind !== "text");
+        elements.diagramMappingTargets.replaceChildren(...nodes.map(id => {
+          const item = document.createElement("li");
+          item.textContent = `${id}: ${model.objectLabel(page().objects[id], id).slice(0, 100)}`;
+          return item;
+        }));
+      }
+      elements.diagramPngOptions.hidden = mode !== "png";
+      elements.diagramTransferCheck.hidden = !editing;
+      elements.diagramTransferApply.textContent = mode === "mermaid" ? "Export with losses" : mode === "png" ? "Export PNG" : "Apply";
+      elements.diagramTransfer.showModal();
+      if (editing) {
+        elements.diagramTransferSource.focus();
+      } else if (mode === "png") {
+        elements.diagramPngBackground.focus();
+        elements.diagramTransferApply.disabled = false;
+      } else {
+        elements.diagramTransferCancel.focus();
+        try {
+          const review = model.exportMermaid(transfer.base, transfer.pageId);
+          transfer.review = review;
+          elements.diagramTransferStatus.textContent = "Only this page’s supported topology and labels are exported. Review the losses before exporting.";
+          elements.diagramTransferChanges.replaceChildren(...review.losses.map(loss => {
+            const item = document.createElement("li");
+            item.textContent = loss;
+            return item;
+          }));
+          elements.diagramTransferPreview.hidden = false;
+          elements.diagramTransferApply.disabled = false;
+        } catch (error) {
+          elements.diagramTransferStatus.textContent = friendlyError(error);
+        }
+      }
+      return true;
+    }
+
+    function invalidateTransfer() {
+      if (!transfer) return;
+      transfer.revision++;
+      transfer.review = null;
+      elements.diagramTransferStatus.textContent = "";
+      elements.diagramTransferPreview.hidden = true;
+      elements.diagramTransferImage.hidden = true;
+      elements.diagramTransferImage.removeAttribute("src");
+      elements.diagramTransferChanges.replaceChildren();
+      elements.diagramTransferApply.disabled = true;
+    }
+
+    function closeTransfer() {
+      if (elements.diagramTransfer.open || !transfer) return;
+      const { invoker } = transfer;
+      invalidateTransfer();
+      elements.diagramTransferSource.value = "";
+      elements.diagramMappingSource.value = "";
+      elements.diagramMappingTargets.replaceChildren();
+      transfer = null;
+      if (invoker instanceof HTMLElement && !invoker.closest("[hidden]")) invoker.focus();
+    }
+
+    function stillCurrent(pendingReview, revision) {
+      return transfer === pendingReview && transfer.revision === revision && elements.diagramTransfer.open;
+    }
+
+    function checkTransferBase(review) {
+      if (review.base !== state.document || review.pageId !== state.pageId || state.gesture || state.busy) {
+        throw new Error("The open diagram changed. Close this review and open it again.");
+      }
+    }
+
+    function readMapping(source) {
+      if (source.length > model.mermaidLimits.objects * 140) throw new Error("The ID mapping is too large.");
+      const mapping = new Map();
+      for (const [index, raw] of source.split("\n").entries()) {
+        const line = raw.trim();
+        if (!line) continue;
+        const [from, to, extra] = line.split(/\s+/);
+        if (!model.idPattern.test(from) || !to || !model.idPattern.test(to) || extra || mapping.has(from)) {
+          throw new Error(`Mapping line ${index + 1}: enter one unique source ID followed by an existing node ID.`);
+        }
+        mapping.set(from, to);
+      }
+      return Object.fromEntries(mapping);
+    }
+
+    function describeRecord(record, id) {
+      if (!record) return "Not present";
+      const { kind, box, from, to, ...fields } = record;
+      const end = endpoint => endpoint.join(", ");
+      const geometry = box ? `; box ${box.join(", ")}` : from ? `; from ${end(from)} to ${end(to)}` : "";
+      const details = Object.entries(fields).map(([field, value]) => `${field}: ${model.compact(value)}`).join("; ");
+      return `${model.objectKinds[kind]} ${id}${geometry}${details ? `; ${details}` : ""}`;
+    }
+
+    function svgDataUrl(svg) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
+
+    function renderTransferReview(current, base, review) {
+      current.review = { ...review, documentBefore: base };
+      const { changes, document: after, pageId, nodeIds, orderChange } = review;
+      function changeItem(label, before, after) {
+        const item = document.createElement("li");
+        const action = document.createElement("strong");
+        action.textContent = label;
+        const beforeText = document.createElement("p");
+        beforeText.textContent = `Before: ${before}`;
+        const afterText = document.createElement("p");
+        afterText.textContent = `After: ${after}`;
+        item.append(action, beforeText, afterText);
+        return item;
+      }
+      const items = changes.map(({ id, before, after: object }) => changeItem(
+        `${!before ? "Add" : !object ? "Remove" : "Change"} ${id}`, describeRecord(before, id), describeRecord(object, id)));
+      if (orderChange) items.push(changeItem("Change paint order", orderChange.before.join(", "), orderChange.after.join(", ")));
+      const canApply = items.length > 0;
+      elements.diagramTransferStatus.textContent = canApply
+        ? `${items.length} changes on ${after.pages[pageId].name}. Apply changes the open diagram only; it does not save a file.`
+        : "No changes to apply.";
+      if (nodeIds && Object.entries(nodeIds).some(([source, id]) => source !== id)) {
+        const mapping = document.createElement("li");
+        mapping.textContent = `Node IDs: ${Object.entries(nodeIds).map(([source, id]) => `${source} → ${id}`).join(", ")}`;
+        items.unshift(mapping);
+      }
+      elements.diagramTransferChanges.replaceChildren(...items);
+      elements.diagramTransferImage.src = svgDataUrl(model.sceneSvg(after, pageId));
+      elements.diagramTransferImage.hidden = false;
+      elements.diagramTransferPreview.hidden = false;
+      elements.diagramTransferApply.disabled = !canApply;
+    }
+
+    async function previewTransfer(proposal) {
+      const current = transfer;
+      invalidateTransfer();
+      const revision = current.revision;
+      try {
+        checkTransferBase(current);
+        const source = elements.diagramTransferSource.value;
+        const base = current.base ?? model.createDiagram({ id: `d${Date.now().toString(36)}`, title: "Imported flowchart" });
+        let review;
+        if (current.mode === "import") {
+          const parsed = model.parseMermaid(source);
+          if (!parsed.graph) {
+            elements.diagramTransferStatus.textContent = parsed.diagnostics.map(({ line, message }) => `Line ${line}: ${message}`).join("\n");
+            return false;
+          }
+          const pageId = current.pageId ?? base.pageOrder[0];
+          review = { ...model.previewMermaidImport(base, pageId, parsed.graph, readMapping(elements.diagramMappingSource.value)), pageId };
+        } else {
+          review = await model.reviewProposal(base, proposal ?? model.readDiagramJson(source), current.proposalOptions);
+        }
+        if (!stillCurrent(current, revision)) return false;
+        checkTransferBase(current);
+        if (proposal !== undefined) elements.diagramTransferSource.value = JSON.stringify(proposal, null, 2);
+        renderTransferReview(current, base, review);
+        return true;
+      } catch (error) {
+        if (stillCurrent(current, revision)) elements.diagramTransferStatus.textContent = friendlyError(error);
+        return false;
+      }
+    }
+
+    function openProposalReview(proposal, options) {
+      if (!openTransfer("proposal")) return Promise.resolve(false);
+      transfer.proposalOptions = structuredClone(options);
+      return previewTransfer(proposal);
+    }
+
+    async function rasterizePng({ width, height, svg }) {
+      const image = new Image();
+      image.src = svgDataUrl(svg);
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("PNG rendering is unavailable in this editor.");
+      context.drawImage(image, 0, 0, width, height);
+      const url = canvas.toDataURL("image/png");
+      if (!url.startsWith("data:image/png;base64,")) throw new Error("The page could not be encoded as PNG.");
+      return url;
+    }
+
+    async function applyTransfer() {
+      const current = transfer;
+      try {
+        checkTransferBase(current);
+        if (current.mode === "png") {
+          const plan = model.scenePngPlan(state.document, state.pageId, {
+            scale: Number(elements.diagramPngScale.value), background: elements.diagramPngBackground.value,
+          });
+          const name = suggestedName(".png");
+          elements.diagramTransferApply.disabled = true;
+          const url = await withBusy(() => rasterizePng(plan));
+          if (transfer !== current || !elements.diagramTransfer.open) return;
+          elements.diagramTransfer.close();
+          if (standalone) {
+            downloadUrl(name, url);
+            announce(`Downloaded ${name}.`);
+          } else {
+            await exportCopy(name, url.slice("data:image/png;base64,".length), "image/png", "png");
+          }
+        } else if (current.mode === "mermaid" && current.review) {
+          elements.diagramTransfer.close();
+          await exportCopy(suggestedName(".mmd"), current.review.source, "text/plain", "mermaid");
+        } else if (current.review?.changes.length || current.review?.orderChange) {
+          if (!state.document) loadDocument(current.review.documentBefore, null, null);
+          const previousPage = state.pageId;
+          state.pageId = current.review.pageId;
+          const edit = { operations: current.review.operations, select: [] };
+          if (!commit(edit, current.mode === "import" ? "Imported Mermaid flowchart." : "Applied the reviewed proposal.")) {
+            state.pageId = previousPage;
+            return;
+          }
+          elements.diagramTransfer.close();
+          if (current.mode === "import" || previousPage !== state.pageId) fit();
+        }
+      } catch (error) {
+        if (transfer === current && elements.diagramTransfer.open) {
+          elements.diagramTransferStatus.textContent = friendlyError(error);
+          elements.diagramTransferApply.disabled = current.mode !== "png";
+        } else {
+          fail(error);
+        }
+      }
     }
 
     // ---- Viewport -------------------------------------------------------
@@ -571,9 +839,11 @@
       const dirty = isDirty();
       elements.diagramsTitle.textContent = open ? state.document.title : "Diagram";
       if (open && document.activeElement !== elements.diagramTitleInput) elements.diagramTitleInput.value = state.document.title;
-      for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton]) {
+      for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton,
+        elements.diagramPasteProposal, elements.diagramExportMermaid, elements.diagramExportPng]) {
         button.disabled = !open || state.busy;
       }
+      elements.diagramPasteMermaid.disabled = state.busy;
       elements.diagramNewButton.disabled = state.busy;
       elements.diagramOpenButton.disabled = state.busy;
       elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
@@ -1091,6 +1361,7 @@
       show,
       save,
       openFile,
+      openProposalReview,
       handleHostMessage,
       hasUnsavedWork,
       hasOpenGesture,
