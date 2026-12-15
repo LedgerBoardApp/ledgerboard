@@ -178,7 +178,9 @@ Explorer opens that file directly.
 - While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
   and an installed update waits until the diagram is saved.
 
-Everything stays local: the editor makes no network requests and collects no telemetry.
+Ordinary diagram editing and interchange stay local. The editor makes no network requests and
+collects no telemetry. Only the optional VS Code model request below can share diagram content,
+and only after explicit approval.
 
 ### Mermaid interchange
 
@@ -299,6 +301,8 @@ reply is a `diagramResult` with the same `requestId`:
 | `diagramWatch` (VS Code) | Optional `fileId` | Watches that one file and emits `diagramChanged {fileId}`; omit to stop watching |
 | `diagramCreate` | `source`, `boardOnly` (web app) | A new `file` in the local diagram gallery |
 | `diagramChooseFolder` (web app) | None | Authorizes the parent folder, or `cancelled` |
+| `diagramModelPropose` (VS Code only) | `payload`, the exact approved user-message text | `source`, or a recoverable error; suppressed if cancelled |
+| `diagramModelCancel` (VS Code only) | Same `requestId` as the model request | No reply |
 | `showDiagrams` (host to webview) | Optional `file` | Reveals the view and opens the file |
 
 A failed request replies with `ok: false`, a `code` of `stale`, `invalid`, `unsupported` or
@@ -345,4 +349,28 @@ preview, and an outdated proposal or changed scene must be reviewed again.
 `applyProposal`, but returns `{document,pageId,operations,changes,orderChange}` for review. Each
 object change contains `{id,before,after}`; a missing record is `null`. `orderChange` lists the
 before and after order of retained objects when their relative order changes, or is `null`.
+
+### Optional VS Code model
+
+In the VS Code panel, choose **Propose with VS Code**, describe an edit, then choose
+**Review payload**. Select shapes first to share just those editable shapes and the editable
+connectors between them. With no selection, the payload covers editable shapes and their
+connectors on the current page. It includes their IDs, types, labels and positions or endpoints,
+but excludes other pages, hidden and locked objects, ink, groups, file and board content,
+ticket links, and metadata. To narrow a payload, cancel and change the selection.
+
+Read **Exact payload to send**, including the model instructions, before choosing **Approve
+and send**. Only this text goes to the VS Code Copilot model; the provider may process it
+outside the device. LedgerBoard adds no workspace context, uses no model tools or fallback,
+and does not save prompts. The web app and CLI do not have a model option.
+
+**Cancel** or <kbd>Esc</kbd> stops waiting and discards late results; it cannot retract text
+already sent. If the model is unavailable, blocked by quota or access, or produces an invalid
+reply, nothing changes. Check access and review a fresh request, or use **Paste proposal**
+offline. The editor discards a reply if the open scene or page changed while waiting.
+
+A model can suggest adding, removing, connecting and relabeling objects; it cannot move or
+restyle existing objects. Read the text diff and proposed diagram before choosing **Apply**.
+Linked diagrams autosave after **Apply**, just like any other edit. **Undo** reverses the whole
+proposal, including after an autosave.
 The host must apply the operations as one transaction on the reviewed revision only.

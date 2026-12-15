@@ -162,6 +162,17 @@ test('ships the diagram editor inside the one webview file and contributes Open 
   assert.equal(explorer?.when, 'resourceFilename =~ /\\.ledger\\.json$/');
 });
 
+test('packages the VS Code model bridge only in the extension host, with no external runtime provider', () => {
+  const html = readEntry('extension/media/index.html');
+  assert.match(html, /id="diagramModelProposal"[^>]*hidden/);
+  assert.doesNotMatch(html, /selectChatModels|LanguageModelChatMessage|sendRequest\(/);
+  const host = readEntry('extension/dist/extension.js');
+  for (const marker of ['diagramModelPropose', 'diagramModelCancel', 'selectChatModels', 'LanguageModelChatMessage.User']) {
+    assert.ok(host.includes(marker), `${marker} must be shipped in the extension host`);
+  }
+  assert.deepEqual(JSON.parse(readEntry('extension/package.json')).dependencies ?? {}, {});
+});
+
 test('every shipped diagram symbol has original geometry and a matching provenance record', () => {
   const html = readEntry('extension/media/index.html');
   const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];

@@ -72,6 +72,17 @@ test('the shipped webview loads the diagram modules before the editor and the ap
   }
 });
 
+test('model provider calls are absent from both HTML builds and the standalone host', () => {
+  const providerCalls = /\b(?:selectChatModels|LanguageModelChatMessage|sendRequest)\b/;
+  assert.match(fs.readFileSync(repositoryPath('src', 'diagramModel.ts'), 'utf8'), providerCalls);
+  for (const html of [buildWebviewHtml(), buildPagesHtml()]) {
+    assert.doesNotMatch(html, providerCalls);
+    assert.match(html, /id="diagramModelProposal"[^>]*hidden/);
+  }
+  const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
+  assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
+});
+
 test('the Pages app ships the diagram editor with no network access', () => {
   const html = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(html), []);

@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
 import { diagramExportTypes, DiagramFileError, DiagramFileStore, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
+import { DiagramModelRequests } from './diagramModel';
 import { DiagramOneDriveHost, type ConnectDiagramOneDrive, type DiagramOneDriveSession } from './diagramOneDriveHost';
 import {
   storageContract,
@@ -18,6 +19,7 @@ export class BoardPanel implements vscode.Disposable {
 
   private repository: BoardRepository | undefined;
   private readonly diagrams = new DiagramFileStore();
+  private readonly diagramModels = new DiagramModelRequests();
   private readonly diagramOneDrive: DiagramOneDriveHost;
   private diagramWatcher: vscode.Disposable | undefined;
   private pendingDiagramMessage: Record<string, unknown> | undefined;
@@ -132,6 +134,7 @@ export class BoardPanel implements vscode.Disposable {
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
     this.activeSaveOperation?.controller.abort();
+    this.diagramModels.dispose();
     void this.repository?.disconnect();
     this.watcher?.dispose();
     this.diagramWatcher?.dispose();
@@ -170,6 +173,7 @@ export class BoardPanel implements vscode.Disposable {
     format?: string;
     parent?: string;
     version?: string;
+    payload?: unknown;
   }): Promise<void> {
     if (message.type?.startsWith('diagram')) {
       if (await this.diagramOneDrive.handle(message, (reply) => this.panel.webview.postMessage(reply))) {return;}
@@ -304,6 +308,7 @@ export class BoardPanel implements vscode.Disposable {
     source?: string;
     suggestedName?: string;
     format?: string;
+    payload?: unknown;
   }): Promise<void> {
     const requestId = message.requestId;
     const reply = (result: Record<string, unknown>) => this.panel.webview.postMessage({
@@ -331,6 +336,14 @@ export class BoardPanel implements vscode.Disposable {
           await reply({ ok: true, file: await this.diagrams.create(root, message.source) });
           break;
         }
+        case 'diagramModelPropose': {
+          const result = await this.diagramModels.propose(requestId, message.payload);
+          if (result) {await reply(result);}
+          break;
+        }
+        case 'diagramModelCancel':
+          this.diagramModels.cancel(requestId);
+          break;
         case 'diagramOpen': {
           const [uri] = await vscode.window.showOpenDialog({
             canSelectFiles: true,

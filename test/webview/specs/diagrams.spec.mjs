@@ -59,6 +59,14 @@ function savedDiagram(page, name) {
   return page.evaluate((fileName) => window.ledgerboardHarness.diagramSource(fileName), name);
 }
 
+function modelRequests(page) {
+  return page.evaluate(() => window.ledgerboardHarness.posted.filter(message => message.type === 'diagramModelPropose'));
+}
+
+function modelReply(page, requestId, result) {
+  return page.evaluate(({ id, reply }) => window.ledgerboardHarness.replyToDiagramModel(id, reply), { id: requestId, reply: result });
+}
+
 async function reopen(page, name, source) {
   await page.evaluate(({ fileName, text }) => window.ledgerboardHarness.queueDiagramOpen(fileName, text), { fileName: name, text: source });
   await page.locator('#diagramOpenButton').click();
@@ -685,6 +693,109 @@ test.describe('Diagrams view', () => {
     await expect(page.locator('#diagramsView')).toHaveAttribute('data-dirty', 'false');
   });
 
+  test('sends only an explicitly approved payload, then reviews and undoes the entire model edit', async ({ page }) => {
+    const before = checkoutDiagram();
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'model.ledger.json', JSON.stringify(before));
+    const trigger = page.getByRole('button', { name: 'Propose with VS Code' });
+    await trigger.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Propose with VS Code' });
+    const description = dialog.getByLabel('Describe the edit');
+    const review = dialog.getByRole('button', { name: 'Review payload' });
+    const outgoing = dialog.getByLabel('Exact payload to send');
+    const send = dialog.getByRole('button', { name: 'Approve and send' });
+    await expect(description).toBeFocused();
+    await description.fill('Add a queue');
+    await review.press('Enter');
+    await expect(outgoing).toBeFocused();
+    await expect(outgoing).toHaveValue(/Add a queue/);
+    expect(await modelRequests(page)).toEqual([]);
+    await description.fill('Insert a queue between Checkout and Mail');
+    await expect(send).toBeHidden();
+    await review.press('Enter');
+    const approved = await outgoing.inputValue();
+    await send.press('Enter');
+    const [request] = await modelRequests(page);
+    expect(request.payload).toBe(approved);
+    expect(approved).not.toContain('AO-002');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+
+    await modelReply(page, request.requestId, { ok: true, source: JSON.stringify({ ops: queueOperations() }) });
+    const diff = dialog.getByRole('region', { name: 'Review' });
+    await expect(diff).toBeFocused();
+    await expect(diff.getByRole('listitem').filter({ hasText: 'Remove e' })).toContainText('After: Not present');
+    await expect(diff.getByRole('listitem').filter({ hasText: 'Add q' })).toContainText('After: Rectangle q');
+    await expect(outline(page)).toHaveCount(3);
+    expect(await savedDiagram(page, 'model.ledger.json')).toBe(JSON.stringify(before));
+    await dialog.getByRole('button', { name: 'Apply' }).press('Enter');
+    await expect(trigger).toBeFocused();
+    await expect(outline(page).filter({ hasText: 'Rectangle Queue' })).toHaveCount(1);
+    await expect.poll(() => savedDiagram(page, 'model.ledger.json')).toContain('"text":"Queue"');
+    await page.keyboard.press('Control+z');
+    await expect(outline(page)).toHaveCount(3);
+    await expect(page.locator('#diagramsView')).toHaveAttribute('data-dirty', 'false');
+    expect(JSON.parse(await savedDiagram(page, 'model.ledger.json'))).toEqual(before);
+
+    await trigger.press('Enter');
+    await expect(description).toHaveValue('');
+    await expect(outgoing).toBeHidden();
+  });
+
+  test('recovers from unavailable models and quota, cancelling or rejecting replies for stale requests', async ({ page }) => {
+    const before = checkoutDiagram();
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'model.ledger.json', JSON.stringify(before));
+    const trigger = page.getByRole('button', { name: 'Propose with VS Code' });
+    const dialog = page.getByRole('dialog', { name: 'Propose with VS Code' });
+    const review = dialog.getByRole('button', { name: 'Review payload' });
+    const send = dialog.getByRole('button', { name: 'Approve and send' });
+    const result = { ok: true, source: JSON.stringify({ ops: queueOperations() }) };
+    async function approve() {
+      await review.press('Enter');
+      await send.press('Enter');
+      return (await modelRequests(page)).at(-1).requestId;
+    }
+
+    await trigger.press('Enter');
+    await dialog.getByLabel('Describe the edit').fill('Insert a queue');
+    for (const [code, message] of [
+      ['unavailable', 'No VS Code Copilot model is available.'],
+      ['quota', 'Check your quota or access, retry later, or use Paste proposal.'],
+    ]) {
+      const requestId = await approve();
+      await modelReply(page, requestId, { ok: false, code, message });
+      await expect(dialog.getByRole('status')).toHaveText(message);
+      await expect(send).toBeHidden();
+      await expect(review).toBeFocused();
+    }
+    const cancelled = await approve();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted
+      .filter(message => message.type === 'diagramModelCancel').map(message => message.requestId))).toEqual([cancelled]);
+
+    await trigger.press('Enter');
+    await dialog.getByLabel('Describe the edit').fill('Insert a queue');
+    const stale = await approve();
+    await modelReply(page, cancelled, result);
+    await expect(dialog.getByRole('status')).toContainText('Waiting for');
+    const changed = { ...before, title: 'New revision' };
+    await page.evaluate(source => {
+      window.ledgerboardHarness.writeDiagramExternally('model.ledger.json', source);
+      window.ledgerboardHarness.signalDiagramChange('model.ledger.json');
+    }, JSON.stringify(changed));
+    await expect(dialog.getByRole('status')).toContainText('The open diagram changed.');
+    await modelReply(page, stale, result);
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(outline(page)).toHaveCount(3);
+    expect(JSON.parse(await savedDiagram(page, 'model.ledger.json'))).toEqual(changed);
+    await trigger.press('Enter');
+    await expect(dialog.getByLabel('Describe the edit')).toHaveValue('');
+  });
+
   test('requires confirmation of Mermaid losses and exports a scaled transparent PNG through the host', async ({ page }) => {
     await openBoard(page);
     await openDiagrams(page);
@@ -743,6 +854,13 @@ test.describe('Diagrams view', () => {
 });
 
 test.describe('Diagrams in the web app', () => {
+  test('keeps proposals offline in the standalone editor', async ({ page }) => {
+    await page.goto('/?standalone');
+    await newDiagram(page);
+    await expect(page.getByRole('button', { name: 'Paste proposal' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Propose with VS Code' })).toHaveCount(0);
+  });
+
   // A stand-in for the File System Access API: each handle is one in-page text file.
   async function installPickers(page) {
     await page.addInitScript(() => {
