@@ -90,6 +90,124 @@ function boxOf(page, id) {
 }
 
 test.describe('Diagrams view', () => {
+  test('manages pages with the keyboard and saves and exports their current order', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+
+    const pages = page.getByRole('combobox', { name: 'Current page', exact: true });
+    await page.getByRole('button', { name: 'Add blank page' }).press('Enter');
+    const name = page.getByLabel('Page name', { exact: true });
+    await expect(name).toBeFocused();
+    await name.fill('Sketch');
+    await name.press('Enter');
+    await expect(pages.getByRole('option', { selected: true })).toHaveText('Sketch');
+    await page.getByRole('button', { name: 'Remove page' }).press('Enter');
+    await expect(pages).toBeFocused();
+    await expect(outline(page)).toHaveCount(3);
+
+    await page.getByLabel('Page template').selectOption({ label: 'Service map' });
+    await page.getByRole('button', { name: 'Add template page' }).press('Enter');
+    await page.getByRole('button', { name: 'Move page earlier' }).press('Enter');
+    await expect(pages).toBeFocused();
+    await expect(pages.locator('option')).toHaveText(['Service map', 'Overview']);
+    await expect(outline(page)).toHaveCount(7);
+    await pages.press('ArrowDown');
+    await expect(outline(page).last()).toHaveText('Arrow send, from Checkout to Mail');
+
+    await page.getByRole('button', { name: 'Export SVG' }).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(1);
+    await page.getByLabel('SVG pages').selectOption('all');
+    await page.getByRole('button', { name: 'Export SVG' }).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.length)).toBe(2);
+    const [current, all] = await page.evaluate(() => window.ledgerboardHarness.diagramExports);
+    expect(current).toMatchObject({ name: 'checkout-overview.svg', format: 'svg' });
+    expect(current.source).not.toContain('API service');
+    expect(all).toMatchObject({ name: 'checkout-all-pages.svg', format: 'svg' });
+    expect(all.source).toContain('API service');
+    expect(all.source.indexOf('Service map')).toBeLessThan(all.source.indexOf('Overview'));
+
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    const saved = await savedDiagram(page, 'checkout.ledger.json');
+    expect(JSON.parse(saved).pageOrder).toEqual(['p2', 'p1']);
+    await reopen(page, 'checkout.ledger.json', saved);
+    await expect(outline(page)).toHaveCount(7);
+    await pages.press('ArrowDown');
+    await expect(outline(page).last()).toHaveText('Arrow send, from Checkout to Mail');
+  });
+
+  test('locks and hides layers by keyboard without moving or losing objects and their edges', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+    await outline(page).nth(1).press('Enter');
+    const add = page.getByRole('button', { name: 'Add layer' });
+    await add.press('Enter');
+    const layerName = page.getByLabel('Layer name');
+    await expect(layerName).toBeFocused();
+    await layerName.fill('Services');
+    await layerName.press('Enter');
+    await page.getByRole('button', { name: 'Move selection to layer' }).press('Enter');
+    await expect(page.getByText('Layer: Services', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Send layer back' }).press('Enter');
+    const layers = page.getByLabel('Active layer');
+    await expect(layers).toBeFocused();
+    await expect(layers.locator('option')).toHaveText(['Services', 'Base']);
+    await expect(page.locator('#diagramScene > g').first()).toHaveAttribute('data-object-id', 'b');
+    await page.getByRole('button', { name: 'Lock layer' }).press('Space');
+    await expect(page.getByRole('button', { name: 'Lock layer' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('X', { exact: true })).toBeDisabled();
+    await page.getByRole('application', { name: 'Diagram canvas' }).press('ArrowRight');
+    expect(await boxOf(page, 'b')).toEqual([260, 0, 140, 60]);
+
+    await page.getByRole('button', { name: 'Hide layer' }).press('Space');
+    await expect(outline(page)).toHaveText(['Rectangle Checkout']);
+    await expect(page.locator('#diagramScene [data-object-id="e"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    const saved = await savedDiagram(page, 'checkout.ledger.json');
+    await reopen(page, 'checkout.ledger.json', saved);
+    await layers.press('ArrowUp');
+    await expect(layers.locator('option:checked')).toHaveText('Services (hidden) (locked)');
+    await page.getByRole('button', { name: 'Hide layer' }).press('Space');
+    await expect(outline(page).last()).toHaveText('Arrow send, from Checkout to Mail');
+    await page.getByRole('button', { name: 'Lock layer' }).press('Space');
+    await addShape(page, '', { kind: 'router', connect: false });
+    await expect(outline(page)).toContainText(['Rectangle Router']);
+    await expect(page.locator('#diagramScene [data-object-id="n1"] path')).toBeVisible();
+  });
+
+  test('pins connector waypoints and announces a fallback when a pin is inside an obstacle', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    const document = JSON.parse(CHECKOUT);
+    document.pages.p1.objects.blocker = { kind: 'rect', box: [180, 0, 40, 60], text: 'Obstacle' };
+    document.pages.p1.order.push('blocker');
+    await reopen(page, 'route.ledger.json', JSON.stringify(document));
+    await outline(page).last().press('Enter');
+    await page.getByLabel('Avoid obstacles').press('Space');
+    const pins = page.getByLabel('Pinned waypoints');
+    await pins.fill('160, 30\n240, 30');
+    const apply = page.getByRole('button', { name: 'Apply routing' });
+    await apply.press('Enter');
+    const edge = page.locator('#diagramScene [data-object-id="e"]');
+    await expect(edge).not.toHaveAttribute('data-route-fallback');
+    await expect(page.locator('#diagramOverlay circle')).toHaveCount(2);
+    await expect(edge.locator('polyline:not(.diagram-hit)')).toHaveAttribute('points', /160,30.*,-8.*240,30|160,30.*,68.*240,30/);
+    await pins.fill('200, 30');
+    await apply.press('Enter');
+    await expect(edge).toHaveAttribute('data-route-fallback', 'true');
+    await expect(page.locator('#diagramAnnouncer')).toContainText('Could not avoid every obstacle.');
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    const saved = await savedDiagram(page, 'route.ledger.json');
+    expect(JSON.parse(saved).pages.p1.objects.e.bends).toEqual([[200, 30]]);
+    await reopen(page, 'route.ledger.json', saved);
+    await expect(edge).toHaveAttribute('data-route-fallback', 'true');
+  });
+
   test('switches between Board and Diagrams without reloading or losing either draft', async ({ page }) => {
     await openBoard(page);
     await page.evaluate(() => {
@@ -286,6 +404,61 @@ test.describe('Diagrams view', () => {
     await expect(page.locator('#diagramRecovery')).toBeHidden();
   });
 
+  test('autosaves page and layer edits, then reloads without losing the active page or an unsubmitted route', async ({ page }) => {
+    await openBoard(page);
+    await openDiagrams(page);
+    await reopen(page, 'checkout.ledger.json', CHECKOUT);
+
+    await page.getByLabel('Page template').selectOption({ label: 'Service map' });
+    await page.getByRole('button', { name: 'Add template page' }).click();
+    await page.getByRole('button', { name: 'Add layer' }).click();
+    const layer = page.getByLabel('Layer name');
+    await layer.fill('Active services');
+    await layer.press('Enter');
+    await expect.poll(() => savedDiagram(page, 'checkout.ledger.json')).toContain('Active services');
+    await expect(page.locator('#diagramFileState')).toContainText('All changes saved');
+    const saved = JSON.parse(await savedDiagram(page, 'checkout.ledger.json'));
+    expect(saved.pageOrder).toEqual(['p1', 'p2']);
+    const activePage = page.locator('#diagramPageSelect');
+    const activeLayer = page.locator('#diagramLayerSelect');
+    const arrows = outline(page).filter({ hasText: /^Arrow / });
+    await arrows.first().click();
+    const reload = (source) => page.evaluate((text) => {
+      window.ledgerboardHarness.writeDiagramExternally('checkout.ledger.json', text);
+      window.ledgerboardHarness.signalDiagramChange('checkout.ledger.json');
+    }, JSON.stringify(source));
+
+    saved.pages.p2.name = 'Service map on disk';
+    await reload(saved);
+    await expect(activePage.locator('option:checked')).toHaveText('Service map on disk');
+    await expect(activeLayer.locator('option:checked')).toHaveText('Active services');
+    await expect(arrows.first()).toHaveAttribute('aria-pressed', 'true');
+
+    const pins = page.getByLabel('Pinned waypoints');
+    await pins.fill('160, 30');
+    const avoid = page.getByLabel('Avoid obstacles');
+    const avoidBefore = await avoid.isChecked();
+    await avoid.press('Space');
+    saved.pages.p2.name = 'Another disk edit';
+    await reload(saved);
+    await expect(page.locator('#diagramRecovery')).toBeVisible();
+    await expect(activePage.locator('option:checked')).toHaveText('Service map on disk');
+    await expect(pins).toHaveValue('160, 30');
+    await expect(avoid).toBeChecked({ checked: !avoidBefore });
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Reload with discard' }).click();
+    await expect(activePage.locator('option:checked')).toHaveText('Another disk edit');
+    await expect(pins).not.toHaveValue('160, 30');
+    await expect(avoid).toBeChecked({ checked: avoidBefore });
+
+    delete saved.pages.p2;
+    saved.pageOrder = ['p1'];
+    await reload(saved);
+    await expect(activePage).toHaveValue('p1');
+    await expect(outline(page).first()).toHaveAttribute('aria-pressed', 'false');
+  });
+
   test('draws, moves and resizes with the pointer, and one undo reverses one gesture', async ({ page }) => {
     await openBoard(page);
     await newDiagram(page);
@@ -313,7 +486,8 @@ test.describe('Diagrams view', () => {
     await expect(page.locator('#diagramSelectionSummary')).toHaveText(/^Arrow e1, from Rectangle n1 to Ellipse n2$/);
 
     await page.locator('[data-tool="ink"]').click();
-    await drag(page, [0, 300], [80, 340]);
+    // Keep the whole stroke in view below the page controls, including its pointer-up.
+    await drag(page, [0, 210], [80, 250]);
     await expect(outline(page).last()).toHaveText('Pen stroke k1');
     await page.keyboard.press('Control+z');
     await expect(outline(page).last()).toHaveText('Arrow e1, from Rectangle n1 to Ellipse n2');

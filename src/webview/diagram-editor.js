@@ -22,6 +22,7 @@
     const elements = collectElements();
     const canonicalCache = new WeakMap();
     const pending = new Map();
+    const formFields = new Map();
     let requestSequence = 0;
     let autosaveTimer = null;
     let checking = false;
@@ -30,6 +31,7 @@
     const state = {
       document: null,
       pageId: null,
+      layerId: model.baseLayer,
       history: model.createHistory(),
       savedSource: null,
       file: null,
@@ -65,6 +67,12 @@
         "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
         "diagramRecovery", "diagramRecoveryMessage", "diagramCompareButton", "diagramReloadButton",
         "diagramCopyButton", "diagramComparison", "diagramDownloadReceipt", "diagramConfirmDownload",
+        "diagramPageForm", "diagramPageSelect", "diagramPageName", "diagramPageBack", "diagramPageForward",
+        "diagramAddPage", "diagramRemovePage", "diagramTemplateSelect", "diagramAddTemplate",
+        "diagramLayerForm", "diagramLayerSelect", "diagramLayerName", "diagramAddLayer", "diagramLayerBack",
+        "diagramLayerForward", "diagramLayerVisibility", "diagramLayerLock", "diagramAssignLayer",
+        "diagramRouteForm", "diagramAvoidObstacles", "diagramWaypoints", "diagramRouteFallback", "diagramApplyRoute",
+        "diagramSvgScopeField", "diagramSvgScope", "diagramAddButton", "diagramSelectionLayer",
       ];
       return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
     }
@@ -83,6 +91,7 @@
       elements.diagramReloadButton.addEventListener("click", reloadWithDiscard);
       elements.diagramCopyButton.addEventListener("click", () => void saveAs());
       elements.diagramConfirmDownload.addEventListener("click", confirmDownload);
+      bindPageControls();
       elements.diagramUndoButton.addEventListener("click", undo);
       elements.diagramRedoButton.addEventListener("click", redo);
       elements.diagramDeleteButton.addEventListener("click", removeSelection);
@@ -114,6 +123,14 @@
           onStateChange();
         });
       }
+      for (const input of [elements.diagramPageName, elements.diagramLayerName,
+        elements.diagramWaypoints, elements.diagramAvoidObstacles]) {
+        input.addEventListener("input", () => {
+          changeSequence += 1;
+          scheduleAutosave();
+          onStateChange();
+        });
+      }
       elements.diagramLabelInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
@@ -130,6 +147,10 @@
       elements.diagramAddForm.addEventListener("submit", (event) => {
         event.preventDefault();
         addFromForm();
+      });
+      elements.diagramRouteForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        applyRouting();
       });
       elements.diagramTitleInput.addEventListener("change", () => {
         if (state.document) commit(model.setTitleEdit(state.document, elements.diagramTitleInput.value), "Renamed the diagram");
@@ -160,6 +181,64 @@
       }
     }
 
+    function bindPageControls() {
+      elements.diagramPageSelect.addEventListener("change", () => {
+        if (state.gesture) cancelGesture();
+        switchPage(elements.diagramPageSelect.value);
+        render();
+        announce(`Viewing ${page().name}.`);
+      });
+      elements.diagramPageForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        performEdit(
+          () => ({ ...model.renamePageEdit(state.document, state.pageId, elements.diagramPageName.value), select: state.selection }),
+          "Page renamed.", event.currentTarget,
+        );
+      });
+      elements.diagramPageBack.addEventListener("click", () => reorderPage(-1));
+      elements.diagramPageForward.addEventListener("click", () => reorderPage(1));
+      elements.diagramAddPage.addEventListener("click", () => addPage());
+      elements.diagramRemovePage.addEventListener("click", removePage);
+      for (const [id, name] of Object.entries(model.diagramTemplates)) {
+        elements.diagramTemplateSelect.add(new Option(name, id));
+      }
+      elements.diagramAddTemplate.addEventListener("click", () => addPage(elements.diagramTemplateSelect.value));
+
+      const packs = new Map();
+      for (const [id, symbol] of Object.entries(model.diagramSymbols)) {
+        if (!packs.has(symbol.pack)) {
+          const group = document.createElement("optgroup");
+          group.label = symbol.pack;
+          packs.set(symbol.pack, group);
+          elements.diagramAddKind.append(group);
+        }
+        packs.get(symbol.pack).append(new Option(symbol.name, id));
+      }
+      elements.diagramLayerSelect.addEventListener("change", () => {
+        state.layerId = elements.diagramLayerSelect.value;
+        if (state.gesture) cancelGesture();
+        render();
+        announce(`Active layer: ${activeLayer().name}.`);
+      });
+      elements.diagramLayerForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        updateLayer("rename", elements.diagramLayerName.value, "Layer renamed.", event.currentTarget);
+      });
+      elements.diagramAddLayer.addEventListener("click", () => {
+        if (updateLayer("add", undefined, "Layer added.")) {
+          elements.diagramLayerName.focus();
+          elements.diagramLayerName.select();
+        }
+      });
+      elements.diagramLayerBack.addEventListener("click", () => moveLayer(-1));
+      elements.diagramLayerForward.addEventListener("click", () => moveLayer(1));
+      elements.diagramLayerVisibility.addEventListener("click", () => updateLayer("hide", undefined, activeLayer().hidden ? "Layer shown." : "Layer hidden."));
+      elements.diagramLayerLock.addEventListener("click", () => updateLayer("lock", undefined, activeLayer().locked ? "Layer unlocked." : "Layer locked."));
+      elements.diagramAssignLayer.addEventListener("click", () => performEdit(
+        () => model.assignLayerEdit(state.document, state.pageId, state.selection, state.layerId), "Selection moved to the active layer.",
+      ));
+    }
+
     // ---- Document state -------------------------------------------------
 
     function canonical(documentValue) {
@@ -171,6 +250,22 @@
       return state.document.pages[state.pageId];
     }
 
+    function activeLayer() {
+      const layers = model.pageLayers(page());
+      return layers.find(({ id }) => id === state.layerId) ?? layers.find(({ id }) => id === model.baseLayer);
+    }
+
+    function selectionLocked() {
+      return state.selection.length > 0 && model.lockedInSelection(page(), state.selection);
+    }
+
+    function switchPage(id) {
+      state.pageId = id;
+      state.layerId = model.baseLayer;
+      state.selection = [];
+      state.needsFit = true;
+    }
+
     function isDirty() {
       if (!state.document) return false;
       if (state.savedSource === null) return state.newInGallery || state.history.undo.length > 0;
@@ -178,8 +273,26 @@
     }
 
     function hasUnsavedWork() {
-      return state.busy || Boolean(state.gesture || state.pendingInput)
+      return state.busy || Boolean(state.gesture) || hasPendingInput()
         || ((isDirty() || Boolean(state.external)) && !hasBackup());
+    }
+
+    function hasPendingInput() {
+      return Boolean(state.pendingInput) || [...formFields].some(([input, field]) => input[field.property] !== field.value);
+    }
+
+    function renderFormField(input, value, context, property = "value") {
+      const previous = formFields.get(input);
+      // A redraw of the same form must not erase text that has not been submitted.
+      if (previous?.context === context && previous.value === value) return;
+      formFields.set(input, { context, value, property });
+      input[property] = value;
+    }
+
+    function clearFormFields(form) {
+      for (const input of formFields.keys()) {
+        if (input.form === form) formFields.delete(input);
+      }
     }
 
     function hasBackup() {
@@ -208,21 +321,76 @@
       showToast(message, "error");
     }
 
-    function commit(edit, message) {
-      if (!edit.operations.length) return false;
+    function commit(edit, message, form) {
+      if (!edit.operations.length) {
+        if (form) {
+          clearFormFields(form);
+          render();
+          scheduleAutosave();
+        }
+        return false;
+      }
       try {
-        state.document = model.commitEdit(state.history, state.document, edit.operations);
+        const current = page();
+        const operations = edit.operations.map((operation) => {
+          if (operation.op !== "putObject" || operation.page !== state.pageId || Object.hasOwn(current.objects, operation.id)) return operation;
+          const layer = activeLayer();
+          if (layer.hidden || layer.locked) throw new Error("Choose a visible, unlocked layer to draw on.");
+          return { ...operation, object: model.withObjectLayer(operation.object, layer.id) };
+        });
+        state.document = model.commitEdit(state.history, state.document, operations);
       } catch (error) {
         fail(error);
         return false;
       }
-      state.selection = edit.select.filter((id) => Object.hasOwn(page().objects, id));
+      if (edit.pageId && edit.pageId !== state.pageId) switchPage(edit.pageId);
+      if (edit.layerId) state.layerId = edit.layerId;
+      retainVisibleSelection(edit.select);
       changeSequence += 1;
       elements.diagramComparison.hidden = true;
-      scheduleAutosave();
+      if (form) clearFormFields(form);
       render();
+      scheduleAutosave();
       if (message) announce(message);
       return true;
+    }
+
+    function performEdit(build, message, form) {
+      if (!state.document || state.gesture) return false;
+      try {
+        return commit(build(), message, form);
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    }
+
+    function addPage(template) {
+      if (performEdit(() => model.addPageEdit(state.document, template), "Page added.")) {
+        elements.diagramPageName.focus();
+        elements.diagramPageName.select();
+      }
+    }
+
+    function removePage() {
+      if (page().order.length && !confirm(`Remove "${page().name}" and its objects? You can undo this.`)) return;
+      if (performEdit(() => model.removePageEdit(state.document, state.pageId), "Page removed.")) elements.diagramPageSelect.focus();
+    }
+
+    function reorderPage(step) {
+      if (performEdit(() => ({ ...model.reorderPageEdit(state.document, state.pageId, step), select: state.selection }), "Page order updated.")) {
+        if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramPageSelect.focus();
+      }
+    }
+
+    function updateLayer(action, value, message, form) {
+      return performEdit(() => ({ ...model.layerEdit(state.document, state.pageId, action, state.layerId, value), select: state.selection }), message, form);
+    }
+
+    function moveLayer(step) {
+      if (updateLayer("move", step, "Layer order updated.")) {
+        if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramLayerSelect.focus();
+      }
     }
 
     function combine(builders) {
@@ -252,38 +420,46 @@
       const next = step(state.history, state.document);
       if (!next) return;
       state.document = next;
+      if (!Object.hasOwn(next.pages, state.pageId)) switchPage(next.pageOrder[0]);
+      retainVisibleSelection(state.selection);
       changeSequence += 1;
       elements.diagramComparison.hidden = true;
-      scheduleAutosave();
-      if (!Object.hasOwn(next.pages, state.pageId)) state.pageId = next.pageOrder[0];
-      state.selection = state.selection.filter((id) => Object.hasOwn(page().objects, id));
       render();
+      scheduleAutosave();
       announce(message);
+    }
+
+    function retainVisibleSelection(selection) {
+      const { objects } = model.visibleDiagramPage(page());
+      state.selection = selection.filter((id) => Object.hasOwn(objects, id));
     }
 
     function loadDocument(documentValue, file, savedSource, { keepSelection = false, newInGallery = false } = {}) {
       changeSequence += 1;
       root.clearTimeout(autosaveTimer);
       state.document = documentValue;
-      if (!keepSelection || !Object.hasOwn(documentValue.pages, state.pageId)) {
-        state.pageId = documentValue.pageOrder[0];
+      const samePage = keepSelection && Object.hasOwn(documentValue.pages, state.pageId);
+      if (samePage) {
+        retainVisibleSelection(state.selection);
+      } else {
+        switchPage(documentValue.pageOrder[0]);
       }
       state.history = model.createHistory();
       state.savedSource = savedSource;
       state.file = file;
-      state.selection = keepSelection
-        ? state.selection.filter((id) => Object.hasOwn(page().objects, id)) : [];
       state.gesture = null;
       state.external = null;
       state.pendingInput = null;
+      formFields.clear();
       state.backup = null;
       state.downloadOffered = null;
       state.newInGallery = newInGallery;
       elements.diagramComparison.hidden = true;
-      state.needsFit = !keepSelection;
-      if (!keepSelection) setTool("select");
+      if (!keepSelection) {
+        elements.diagramSvgScope.value = "current";
+        setTool("select");
+      }
       render();
-      if (!keepSelection) fit();
       watchFile();
     }
 
@@ -510,9 +686,9 @@
 
     function scheduleAutosave() {
       root.clearTimeout(autosaveTimer);
-      if (!state.file?.fileId || state.external || !isDirty() || state.busy || state.gesture || state.pendingInput) return;
+      if (!state.file?.fileId || state.external || !isDirty() || state.busy || state.gesture || hasPendingInput()) return;
       autosaveTimer = root.setTimeout(() => {
-        if (!state.pendingInput) void save();
+        if (!hasPendingInput()) void save();
       }, AUTOSAVE_IDLE_MS);
     }
 
@@ -559,7 +735,7 @@
       checking = true;
       checkAgain = false;
       const sequence = changeSequence;
-      const editing = isDirty() || state.gesture || state.pendingInput;
+      const editing = isDirty() || state.gesture || hasPendingInput();
       try {
         const result = await stableRead(file.fileId, file.source);
         if (!result || file !== state.file || state.external) return;
@@ -573,7 +749,7 @@
         }
         try {
           const next = readEditable(result.file);
-          if (editing || isDirty() || state.gesture || state.pendingInput || sequence !== changeSequence) {
+          if (editing || isDirty() || state.gesture || hasPendingInput() || sequence !== changeSequence) {
             pauseForChange(`${file.name} changed outside LedgerBoard. Your draft was kept.`);
           } else {
             loadDocument(next, { ...result.file, gallery: file.gallery }, canonical(next), { keepSelection: true });
@@ -634,7 +810,11 @@
 
     function exportSvg() {
       if (!state.document) return;
-      void exportCopy(suggestedName(".svg"), model.sceneSvg(state.document, state.pageId), "image/svg+xml", "svg");
+      const multiPage = state.document.pageOrder.length > 1;
+      const all = multiPage && elements.diagramSvgScope.value === "all";
+      const name = all ? `${state.document.title} - all pages` : multiPage ? `${state.document.title} - ${page().name}` : state.document.title;
+      const source = all ? model.allPagesSvg(state.document) : model.sceneSvg(state.document, state.pageId);
+      void exportCopy(model.diagramFileName(name, ".svg"), source, "image/svg+xml", "svg");
     }
 
     function download(name, source, mimeType) {
@@ -766,19 +946,26 @@
       const nodes = [];
       if (state.document) {
         const current = previewPage ?? page();
+        const visible = model.visibleDiagramPage(current);
+        const routes = model.connectorRoutes(current);
         for (const id of state.selection) {
-          const bounds = model.objectBounds(current.objects, id);
+          const bounds = model.objectBounds(visible.objects, id, new Set(), routes);
           if (bounds) nodes.push(overlayRect(bounds, "diagram-selection"));
         }
         if (state.selection.length === 1 && !state.gesture) {
           const object = current.objects[state.selection[0]];
-          if (model.isNode(object)) {
+          if (model.isNode(object) && !selectionLocked()) {
             const [x, y, width, height] = object.box;
             nodes.push(handle(x + width, y + height, "resize"));
           } else if (model.isConnector(object)) {
-            const from = model.endPoint(current.objects, object.from);
-            const to = model.endPoint(current.objects, object.to);
-            nodes.push(handle(from[0], from[1], "from"), handle(to[0], to[1], "to"));
+            if (!selectionLocked()) {
+              const from = model.endPoint(current.objects, object.from);
+              const to = model.endPoint(current.objects, object.to);
+              nodes.push(handle(from[0], from[1], "from"), handle(to[0], to[1], "to"));
+            }
+            for (const [x, y] of object.bends ?? []) {
+              nodes.push(toNode({ tag: "circle", attrs: { cx: String(x), cy: String(y), r: String(4 / state.view.zoom), class: "diagram-pin" } }));
+            }
           }
         }
         const gesture = state.gesture;
@@ -798,6 +985,7 @@
     }
 
     function render() {
+      const hadPendingInput = hasPendingInput();
       const open = Boolean(state.document);
       elements.diagramEmpty.hidden = open;
       elements.diagramWorkspace.hidden = !open;
@@ -805,8 +993,10 @@
       renderOverlay();
       renderOutline();
       renderInspector();
+      if (open) renderManagement();
       renderControls();
       renderViewport();
+      if (hadPendingInput && !hasPendingInput()) scheduleAutosave();
       onStateChange();
     }
 
@@ -834,7 +1024,8 @@
       elements.diagramOpenButton.disabled = state.busy;
       elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
       elements.diagramRedoButton.disabled = !open || !state.history.redo.length;
-      elements.diagramDeleteButton.disabled = !state.selection.length;
+      elements.diagramDeleteButton.disabled = !state.selection.length || selectionLocked();
+      elements.diagramSvgScopeField.hidden = !open || state.document.pageOrder.length < 2;
       if (!open) {
         setFileState("No diagram is open. Nothing is saved until you choose Save.");
       } else if (state.busy) {
@@ -849,6 +1040,47 @@
       elements.diagramsView.dataset.dirty = String(dirty);
     }
 
+    function setOptions(select, options, value) {
+      if (select.options.length !== options.length || options.some(([id, name], index) => {
+        const option = select.options[index];
+        return option.value !== id || option.textContent !== name;
+      })) {
+        select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
+      }
+      select.value = value;
+    }
+
+    function renderManagement() {
+      const order = state.document.pageOrder;
+      const index = order.indexOf(state.pageId);
+      const full = order.length >= model.limits.pages;
+      setOptions(elements.diagramPageSelect, order.map((id) => [id, state.document.pages[id].name]), state.pageId);
+      renderFormField(elements.diagramPageName, page().name, state.pageId);
+      elements.diagramPageBack.disabled = index === 0;
+      elements.diagramPageForward.disabled = index === order.length - 1;
+      elements.diagramRemovePage.disabled = order.length === 1;
+      elements.diagramAddPage.disabled = full;
+      elements.diagramAddTemplate.disabled = full;
+
+      const layer = activeLayer();
+      state.layerId = layer.id;
+      const layers = model.pageLayers(page());
+      const layerIndex = layers.findIndex(({ id }) => id === layer.id);
+      setOptions(elements.diagramLayerSelect, layers.map(({ id, name, hidden, locked }) => [
+        id, `${name}${hidden ? " (hidden)" : ""}${locked ? " (locked)" : ""}`,
+      ]), layer.id);
+      renderFormField(elements.diagramLayerName, layer.name, `${state.pageId}/${layer.id}`);
+      elements.diagramAddLayer.disabled = layers.length >= model.layerLimit;
+      elements.diagramLayerBack.disabled = layerIndex === 0;
+      elements.diagramLayerForward.disabled = layerIndex === layers.length - 1;
+      elements.diagramLayerVisibility.setAttribute("aria-pressed", String(layer.hidden));
+      elements.diagramLayerLock.setAttribute("aria-pressed", String(layer.locked));
+      const writable = !layer.hidden && !layer.locked;
+      elements.diagramAssignLayer.disabled = !writable || !state.selection.length || selectionLocked()
+        || state.selection.every((id) => model.objectLayer(page(), page().objects[id]).id === layer.id);
+      elements.diagramAddButton.disabled = !writable;
+    }
+
     function entries() {
       return state.document ? model.outlineEntries(page()) : [];
     }
@@ -857,7 +1089,7 @@
       const list = entries();
       const selected = new Set(state.selection);
       const active = document.activeElement?.closest?.("#diagramOutline [data-object-id]")?.dataset.objectId;
-      const focusId = selected.size ? state.selection[0] : list[0]?.id;
+      const focusId = list.some(({ id }) => id === active) ? active : state.selection[0] ?? list[0]?.id;
       elements.diagramOutlineEmpty.hidden = list.length > 0;
       elements.diagramOutline.replaceChildren(...list.map((entry) => {
         const item = document.createElement("li");
@@ -868,16 +1100,16 @@
         button.dataset.kind = entry.kind;
         button.textContent = model.describeEntry(entry);
         button.setAttribute("aria-pressed", String(selected.has(entry.id)));
-        button.tabIndex = entry.id === (active ?? focusId) ? 0 : -1;
+        button.tabIndex = entry.id === focusId ? 0 : -1;
         button.addEventListener("click", (event) => selectObject(entry.id, event.shiftKey));
         item.append(button);
         return item;
       }));
-      if (active) elements.diagramOutline.querySelector(`[data-object-id="${CSS.escape(active)}"]`)?.focus();
+      if (active) (elements.diagramOutline.querySelector("button[tabindex='0']") ?? elements.diagramCanvas).focus();
     }
 
     function nodeOptions(select, exclude, current) {
-      const options = model.readingOrder(page()).filter((id) => id !== exclude).map((id) => {
+      const options = model.readingOrder(model.visibleDiagramPage(page())).filter((id) => id !== exclude).map((id) => {
         const option = document.createElement("option");
         option.value = id;
         option.textContent = model.objectLabel(page().objects[id], id);
@@ -891,17 +1123,26 @@
       const single = state.selection.length === 1 ? page().objects[state.selection[0]] : null;
       const id = state.selection[0];
       elements.diagramObjectForm.hidden = !single;
-      elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(page()).length < 2;
+      const connector = model.isConnector(single);
+      elements.diagramRouteForm.hidden = !connector;
+      if (!connector) clearFormFields(elements.diagramRouteForm);
+      elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(model.visibleDiagramPage(page())).length < 2;
+      const locked = selectionLocked();
+      elements.diagramSelectionLayer.hidden = !single || model.pageLayers(page()).length < 2;
+      if (!elements.diagramSelectionLayer.hidden) {
+        elements.diagramSelectionLayer.textContent = `Layer: ${model.objectLayer(page(), single).name}`;
+      }
       if (!state.document || !state.selection.length) {
         elements.diagramSelectionSummary.textContent = "Nothing selected.";
         return;
       }
       if (!single) {
-        elements.diagramSelectionSummary.textContent = `${state.selection.length} objects selected.`;
+        elements.diagramSelectionSummary.textContent = `${state.selection.length} objects selected.${locked ? " Selection includes locked objects." : ""}`;
         return;
       }
       const entry = entries().find((candidate) => candidate.id === id);
-      elements.diagramSelectionSummary.textContent = model.describeEntry(entry);
+      elements.diagramSelectionSummary.textContent = `${model.describeEntry(entry)}${locked ? " (locked)" : ""}`;
+      for (const control of elements.diagramObjectForm.querySelectorAll("input, textarea, select, button")) control.disabled = locked;
       if (document.activeElement !== elements.diagramLabelInput) elements.diagramLabelInput.value = single.text ?? "";
       elements.diagramGeometryFields.hidden = !model.isNode(single);
       elements.diagramEndFields.hidden = !model.isConnector(single);
@@ -912,7 +1153,14 @@
             if (document.activeElement !== input) input.value = String(value);
           });
         nodeOptions(elements.diagramConnectTarget, id);
-      } else if (model.isConnector(single)) {
+      } else if (connector) {
+        const context = `${state.pageId}/${id}`;
+        renderFormField(elements.diagramAvoidObstacles, model.routesAroundObstacles(single), context, "checked");
+        renderFormField(elements.diagramWaypoints, (single.bends ?? []).map((point) => point.join(", ")).join("\n"), context);
+        elements.diagramAvoidObstacles.disabled = locked;
+        elements.diagramWaypoints.disabled = locked;
+        elements.diagramApplyRoute.disabled = locked;
+        elements.diagramRouteFallback.hidden = model.connectorRoutes(page()).get(id)?.fallback !== true;
         for (const [select, key] of [[elements.diagramFromSelect, "from"], [elements.diagramToSelect, "to"]]) {
           const end = single[key];
           nodeOptions(select, null);
@@ -929,7 +1177,7 @@
     // ---- Selection and editing -------------------------------------------
 
     function selectObject(id, additive = false) {
-      if (!state.document || !Object.hasOwn(page().objects, id)) return;
+      if (!state.document || !Object.hasOwn(model.visibleDiagramPage(page()).objects, id)) return;
       state.selection = additive
         ? (state.selection.includes(id) ? state.selection.filter((value) => value !== id) : [...state.selection, id])
         : [id];
@@ -949,13 +1197,15 @@
     function removeSelection() {
       if (!state.document || !state.selection.length) return;
       const count = state.selection.length;
-      if (commit(model.removeEdit(state.document, state.pageId, state.selection), count === 1 ? "Deleted one object" : `Deleted ${count} objects`)) {
+      if (performEdit(() => model.removeEdit(state.document, state.pageId, state.selection), count === 1 ? "Deleted one object" : `Deleted ${count} objects`)) {
         elements.diagramCanvas.focus();
       }
     }
 
     function nudge(dx, dy) {
-      commit(model.moveEdit(state.document, state.pageId, state.selection, dx, dy), `Moved to ${describePosition()}`);
+      if (performEdit(() => model.moveEdit(state.document, state.pageId, state.selection, dx, dy))) {
+        announce(`Moved to ${describePosition()}`);
+      }
     }
 
     function describePosition() {
@@ -969,7 +1219,7 @@
     }
 
     function applyObjectForm() {
-      if (state.selection.length !== 1) return;
+      if (state.selection.length !== 1 || selectionLocked()) return;
       const id = state.selection[0];
       const object = page().objects[id];
       const builders = [(doc) => model.setLabelEdit(doc, state.pageId, id, elements.diagramLabelInput.value)];
@@ -1004,15 +1254,28 @@
       commit({ operations: [{ op: "putObject", page: state.pageId, id, object: final }], select: [id] }, "Updated the selection");
     }
 
+    function applyRouting() {
+      if (state.selection.length !== 1 || selectionLocked()) return;
+      const bends = elements.diagramWaypoints.value.split("\n").filter((line) => line.trim())
+        .map((line) => line.split(",").map((value) => value.trim() ? Number(value) : NaN));
+      if (performEdit(() => model.connectorRouteEdit(
+        state.document, state.pageId, state.selection[0], elements.diagramAvoidObstacles.checked, bends,
+      ), undefined, elements.diagramRouteForm)) {
+        announce(elements.diagramRouteFallback.hidden ? "Connector routing updated." : elements.diagramRouteFallback.textContent);
+      }
+    }
+
     function addFromForm() {
       if (!state.document) newDiagram();
       if (!state.document) return;
       const from = state.selection.length === 1 && model.isNode(page().objects[state.selection[0]]) ? state.selection[0] : null;
-      const kind = elements.diagramAddKind.value;
-      const text = elements.diagramAddLabel.value;
+      const value = elements.diagramAddKind.value;
+      const symbol = model.symbolOptions(value);
+      const kind = symbol?.kind ?? value;
+      const text = elements.diagramAddLabel.value || symbol?.text;
       let createdId = null;
       const builders = [(doc) => {
-        const edit = model.addNodeEdit(doc, state.pageId, { kind, text, nearId: from });
+        const edit = model.addNodeEdit(doc, state.pageId, { kind, text, nearId: from, extensions: symbol?.extensions });
         createdId = edit.select[0];
         return edit;
       }];
@@ -1127,7 +1390,7 @@
           announce("Selection cleared.");
         },
         Enter: () => {
-          if (state.selection.length === 1) elements.diagramLabelInput.focus();
+          if (state.selection.length === 1 && !selectionLocked()) elements.diagramLabelInput.focus();
         },
         "]": () => selectRelative(1),
         "[": () => selectRelative(-1),
@@ -1167,6 +1430,10 @@
       const handleName = event.target.closest?.("[data-handle]")?.dataset.handle;
       const hit = event.target.closest?.("#diagramScene [data-object-id]")?.dataset.objectId ?? null;
       const base = { pointerId: event.pointerId, start, client: [event.clientX, event.clientY], moved: false };
+      if (event.button !== 1 && state.tool !== "select" && (activeLayer().hidden || activeLayer().locked)) {
+        announce("Choose a visible, unlocked layer to draw on.");
+        return;
+      }
       if (event.button === 1) {
         state.gesture = { ...base, kind: "pan", view: state.view };
       } else if (handleName === "resize") {
@@ -1183,7 +1450,7 @@
             state.selection = [hit];
             render();
           }
-          state.gesture = { ...base, kind: "move", ids: [...state.selection] };
+          if (!selectionLocked()) state.gesture = { ...base, kind: "move", ids: [...state.selection] };
         } else {
           state.gesture = { ...base, kind: "pan", view: state.view, clearSelection: true };
         }
@@ -1340,7 +1607,7 @@
     }
 
     function updateSafety() {
-      if (state.gesture || state.pendingInput) return { status: "editing", message: "Finish the diagram edit, then try again." };
+      if (state.gesture || hasPendingInput()) return { status: "editing", message: "Finish the diagram edit, then try again." };
       if (hasUnsavedWork()) {
         return {
           status: "diagram",

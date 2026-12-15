@@ -35,6 +35,9 @@ const DIAGRAM_MODULES = [
   'diagram-transaction.mjs',
   'diagram-diff.mjs',
   'diagram-proposal.mjs',
+  'diagram-layers.mjs',
+  'diagram-catalog.mjs',
+  'diagram-routing.mjs',
   'diagram-editor-model.mjs',
   'diagram-gallery-model.mjs',
 ];
