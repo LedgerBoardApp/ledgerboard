@@ -9,6 +9,8 @@ const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_SHELL = [
   './',
   './index.html',
+  './diagram/',
+  './diagram/index.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -50,8 +52,11 @@ self.addEventListener('fetch', (event) => {
   const requestedUrl = new URL(request.url);
   requestedUrl.search = '';
   if (request.mode === 'navigate' && requestedUrl.pathname.startsWith(SCOPE_URL.pathname)) {
+    const diagram = new URL('./diagram/', SCOPE_URL);
+    const shell = [diagram.pathname, `${diagram.pathname}index.html`, diagram.pathname.slice(0, -1)]
+      .includes(requestedUrl.pathname) ? './diagram/index.html' : './index.html';
     event.respondWith(
-      caches.match(new URL('./index.html', SCOPE_URL).href)
+      caches.match(new URL(shell, SCOPE_URL).href)
         .then((cached) => cached || fetch(request)),
     );
     return;

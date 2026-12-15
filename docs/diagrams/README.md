@@ -132,6 +132,18 @@ Explorer opens that file directly.
 
 - **New** starts an empty diagram; **Open…** reads a `.ledger.json` file. A newer format version
   is reported and the file is left unchanged.
+- **Folder diagram gallery** lists direct `diagrams/*.ledger.json` files under the open local
+  board or workspace folder. In the web app, **Choose parent folder…** also works without a
+  board. The gallery does not recurse and inspects titles and ticket links in batches.
+- Choose **Linked diagrams** in a ticket's action menu to find diagrams for that ticket or
+  start a new one. **Save** creates the new linked file in the local board's `diagrams/` folder;
+  **Save as…** can put it elsewhere. Backlinks are resolved against the open board; missing
+  tickets are shown without blocking the diagram. **Back to ticket** returns to the originating
+  ticket. No operation changes board Markdown or adds diagrams to the board ZIP.
+- Open the web editor directly at `/diagram/`. A gallery address like `/diagram/#d=checkout`
+  identifies a diagram by its document ID, never by its file name or contents. Reloading can
+  reopen a unique match in an authorized folder, even offline with the installed shell. If
+  access is missing, choose the folder again or open a file. An address does not store a draft.
 - Draw rectangles, rounded rectangles, ellipses, diamonds and text, connect shapes with lines and
   arrows whose ends stay bound to the shapes, and sketch with the pen. Select, move, resize,
   delete, pan, zoom and fit the page.
@@ -147,14 +159,22 @@ Explorer opens that file directly.
   never moves a shape or a pin. If a route cannot be found, including when a pin is blocked or the
   search limit is reached, a dotted path marked `!` shows the authored connection instead.
 - **Undo** and **Redo** reverse one complete gesture or command at a time.
-- **Save** writes back to the file that was opened. It reads the file again first and refuses to
-  write if anything else changed it, so use **Save as…** or reopen the file instead. **Download**
-  copies the entire editable diagram, including hidden layers. **Export SVG** uses the visible
-  layers; choose **Current page** or **All pages in one SVG**. The all-pages picture stacks named
-  pages in their current order. **Export PNG** rasterizes the current page’s SVG on a white or
-  transparent background at 0.5x, 1x, 2x or 3x scale. PNG is limited to 4,096 pixels on either
-  side and 8,388,608 pixels total; for larger previews, choose a smaller scale or export SVG.
-  When a browser cannot write files, Open falls back to a file chooser and Save to a download.
+- Once a diagram is linked to a writable file, committed edits save after a brief pause. **Save**
+  writes sooner. Each save rechecks the exact text before writing and verifies the result. A
+  clean diagram reloads when the file changes, retaining the active page and layer if they still
+  exist and keeping any selection that is still visible on that page. If access is lost, the file
+  is invalid or missing, or an edit is in progress, saving pauses.
+  **Compare with disk**, **Reload with discard…**, and **Save a copy…** let you decide what to
+  keep. An unavailable file does not clear the open draft. These checks do not lock other apps
+  out of the file: avoid editing the same diagram in two apps at once.
+- **Download** copies the entire editable diagram, including hidden layers. **Export SVG** uses
+  the visible layers; choose **Current page** or **All pages in one SVG**. The all-pages picture
+  stacks named pages in their current order. **Export PNG** rasterizes the current page’s SVG
+  on a white or transparent background at 0.5x, 1x, 2x or 3x scale. PNG is limited to 4,096 pixels
+  on either side and 8,388,608 pixels total; for larger previews, choose a smaller scale or
+  export SVG. When a browser cannot write files, Open falls back to a file chooser and Save to
+  a download. Confirm that you kept the diagram download before applying an app update; export
+  any tab-only board changes separately.
 - While a diagram has unsaved changes, the web app asks before the page is closed or reloaded,
   and an installed update waits until the diagram is saved.
 
@@ -186,7 +206,9 @@ source IDs to existing nodes**. Only those nodes may change shape or label; thei
 sizes stay as they were. Targets must be visible and unlocked. Unmapped nodes get new objects
 on the active writable layer, even when their IDs collide. Identical visible
 directed arrows and labels are reused; old objects and arrows are never automatically deleted.
-Use **Undo** to reverse the whole import. Importing does not save a diagram or edit a note.
+Use **Undo** to reverse the whole import. The preview does not save a file or edit a note.
+Once applied, the import follows the same save rules as other diagram edits. If the file
+changes during review, the open draft is kept and the stale preview cannot be applied.
 
 **Export Mermaid** writes an `.mmd` copy after you confirm the listed losses. Export preserves
 supported node IDs, shapes, labels and directed topology, using `flowchart LR`. It does not
@@ -250,8 +272,9 @@ The shared webview build (`scripts/build-webview.js`) bundles the diagram module
 nonce-bearing classic script that publishes `window.LedgerBoardDiagram`, because the content
 security policy admits no module URLs. `diagram-editor.js` defines
 `window.LedgerBoardDiagramEditor.create({postMessage, standalone, showToast, confirm, onStateChange})`,
-which returns `show`, `save`, `openFile`, `openProposalReview`, `handleHostMessage`,
-`hasUnsavedWork`, `hasOpenGesture`, `updateSafety` and `isOpen`. `openProposalReview(proposal,
+which returns `show`, `save`, `openFile`, `openProposalReview`, `request`, `confirmDiscard`,
+`createNew`, `current`, `handleHostMessage`, `hasUnsavedWork`, `hasOpenGesture`, `updateSafety`
+and `isOpen`. `openProposalReview(proposal,
 {protectedIds})` opens the same local review as **Paste proposal**. Its result tells the caller
 whether it prepared a preview; it never applies or saves the proposal.
 
@@ -269,8 +292,13 @@ reply is a `diagramResult` with the same `requestId`:
 |---|---|---|
 | `diagramOpen` | None | `file: {fileId,name,source}`, or `cancelled` |
 | `diagramSave` | `fileId`, `expectedSource`, `source` | `file`, or `code: "stale"` when the file no longer equals `expectedSource` |
-| `diagramSaveAs` | `suggestedName`, `source` | `file`, or `cancelled` |
-| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"`, `"svg"`, `"mermaid"` or `"png"`; PNG uses bare base64 | `file: {name}`, or `cancelled` |
+| `diagramSaveAs` | `suggestedName`, `source`, optional open `fileId` | `file`, or `cancelled` |
+| `diagramExport` (VS Code) | `suggestedName`, `source`, `format: "json"`, `"svg"`, `"mermaid"` or `"png"`, optional open `fileId`; PNG uses bare base64 | `file: {name}`, or `cancelled` |
+| `diagramList` | Optional `boardOnly` (web app) | `entries: [{fileId,name}]`, `truncated` |
+| `diagramRead` | `fileId` | `file` |
+| `diagramWatch` (VS Code) | Optional `fileId` | Watches that one file and emits `diagramChanged {fileId}`; omit to stop watching |
+| `diagramCreate` | `source`, `boardOnly` (web app) | A new `file` in the local diagram gallery |
+| `diagramChooseFolder` (web app) | None | Authorizes the parent folder, or `cancelled` |
 | `showDiagrams` (host to webview) | Optional `file` | Reveals the view and opens the file |
 
 A failed request replies with `ok: false`, a `code` of `stale`, `invalid`, `unsupported` or

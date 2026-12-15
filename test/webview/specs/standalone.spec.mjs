@@ -1890,6 +1890,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
     }),
   ).toEqual([
     '/pwa/',
+    '/pwa/diagram/',
+    '/pwa/diagram/index.html',
     '/pwa/icon-192.png',
     '/pwa/icon-512.png',
     '/pwa/index.html',
@@ -2090,25 +2092,42 @@ test('a failed save keeps the board open and the update waiting', async ({ page 
   expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
 });
 
-test('an imported bundle is exported before an update can reload it', async ({ page }) => {
+test('a download-only update waits for the diagram copy and the separate board bundle', async ({ page }) => {
   const bundle = createBundle(model);
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined });
   });
   const id = await openSwapScope(page, 'release-9.8.7');
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
   await editFirstCard(page, 'Exported before the update');
+  await expect(page.locator('#saveButton')).toBeInViewport({ ratio: 1 });
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
 
+  const diagramsTab = page.getByRole('button', { name: 'Diagrams', exact: true });
+  await expect(diagramsTab).toBeInViewport({ ratio: 1 });
+  await diagramsTab.click();
+  await page.locator('#diagramNewButton').click();
+  await page.locator('#diagramAddLabel').fill('Kept separately from the board');
+  await page.locator('#diagramAddLabel').press('Enter');
   await deployReplacement(page, id, 'release-9.9.0');
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
+  const diagramDownload = page.waitForEvent('download');
+  await page.locator('#diagramSaveButton').click();
+  const diagram = JSON.parse(await readFile(await (await diagramDownload).path(), 'utf8'));
+  expect(Object.values(diagram.pages.p1.objects).map(({ text }) => text)).toEqual(['Kept separately from the board']);
+  await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
+  await page.locator('#diagramConfirmDownload').click();
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
   // Saved in this tab is not a disk save, so the update offers an export.
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#ledgerboardUpdateButton').click();
   const download = await downloadPromise;
   const files = readStoredZip(await readFile(await download.path()));
+  expect([...files.keys()].sort()).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
   expect(files.get('BOARD.md')).toContain('Exported before the update');
   await expect(page.locator('#ledgerboardUpdateStatus')).toContainText('Bundle exported');
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Reload to update');
@@ -2135,6 +2154,8 @@ test('an update from a Draw-era worker drops its cached Draw page and opens the 
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
   await expect.poll(cachedPaths).toEqual([
     `/pwa-swap/${id}/`,
+    `/pwa-swap/${id}/diagram/`,
+    `/pwa-swap/${id}/diagram/index.html`,
     `/pwa-swap/${id}/icon-192.png`,
     `/pwa-swap/${id}/icon-512.png`,
     `/pwa-swap/${id}/index.html`,

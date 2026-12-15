@@ -17,6 +17,7 @@ export class BoardPanel implements vscode.Disposable {
 
   private repository: BoardRepository | undefined;
   private readonly diagrams = new DiagramFileStore();
+  private diagramWatcher: vscode.Disposable | undefined;
   private pendingDiagramMessage: Record<string, unknown> | undefined;
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
@@ -127,6 +128,7 @@ export class BoardPanel implements vscode.Disposable {
     this.activeSaveOperation?.controller.abort();
     void this.repository?.disconnect();
     this.watcher?.dispose();
+    this.diagramWatcher?.dispose();
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
   }
 
@@ -297,6 +299,26 @@ export class BoardPanel implements vscode.Disposable {
     });
     try {
       switch (message.type) {
+        case 'diagramList': {
+          const root = this.diagramRoot();
+          await reply(root
+            ? { ok: true, ...(await this.diagrams.list(root)) }
+            : { ok: false, message: 'Open a workspace folder to browse its diagrams.' });
+          break;
+        }
+        case 'diagramRead':
+          await reply({ ok: true, file: await this.diagrams.read(message.fileId ?? '') });
+          break;
+        case 'diagramWatch':
+          this.watchDiagram(message.fileId);
+          await reply({ ok: true });
+          break;
+        case 'diagramCreate': {
+          const root = this.diagramRoot();
+          if (!root) {throw new Error('Open a workspace folder to save to its diagram gallery.');}
+          await reply({ ok: true, file: await this.diagrams.create(root, message.source) });
+          break;
+        }
         case 'diagramOpen': {
           const [uri] = await vscode.window.showOpenDialog({
             canSelectFiles: true,
@@ -322,7 +344,7 @@ export class BoardPanel implements vscode.Disposable {
             saveLabel: 'Save diagram',
             filters: { 'LedgerBoard diagram': ['json'] },
           });
-          await reply(uri ? { ok: true, file: await this.diagrams.saveAs(uri, message.source) }
+          await reply(uri ? { ok: true, file: await this.diagrams.saveAs(uri, message.source, message.fileId) }
             : { ok: false, cancelled: true });
           break;
         }
@@ -337,7 +359,7 @@ export class BoardPanel implements vscode.Disposable {
             saveLabel: type.label,
             filters: { [type.filter]: [type.extension] },
           });
-          await reply(uri ? { ok: true, file: await this.diagrams.exportCopy(uri, message.format, message.source) }
+          await reply(uri ? { ok: true, file: await this.diagrams.exportCopy(uri, message.format, message.source, message.fileId) }
             : { ok: false, cancelled: true });
           break;
         }
@@ -357,8 +379,21 @@ export class BoardPanel implements vscode.Disposable {
     const name = typeof suggestedName === 'string' && /^[\w.-]{1,120}$/.test(suggestedName)
       ? suggestedName
       : 'diagram.ledger.json';
-    const folder = this.repository?.root ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+    const folder = this.diagramRoot();
     return folder ? vscode.Uri.joinPath(folder, name) : undefined;
+  }
+
+  private diagramRoot(): vscode.Uri | undefined {
+    return this.repository?.root ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+  }
+
+  private watchDiagram(fileId: string | undefined): void {
+    this.diagramWatcher?.dispose();
+    this.diagramWatcher = undefined;
+    if (!fileId) {return;}
+    this.diagramWatcher = this.diagrams.watch(fileId, () => {
+      void this.panel.webview.postMessage({ type: 'diagramChanged', fileId });
+    });
   }
 
   private beginSaveOperation(requestId: string | undefined): BoardPanel['activeSaveOperation'] {

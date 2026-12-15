@@ -648,27 +648,97 @@ suite('Extension Test Suite', function () {
 			await assert.rejects(readDiagramSource(broken), (error: unknown) =>
 				error instanceof DiagramFileError && error.code === 'invalid' && /not valid UTF-8/.test(error.message));
 		});
+	});
 
-		test('diagram exports write a separate text or binary copy and refuse Markdown targets', async () => {
-			await withWorkspace('diagram-export', async (root) => {
-				const store = new DiagramFileStore();
-				const note = vscode.Uri.joinPath(root, 'flow.md');
-				const markdown = Buffer.from('```mermaid\nflowchart LR\nA --> B\n```\n');
-				await vscode.workspace.fs.writeFile(note, markdown);
+	test('diagram exports write separate copies but never over the linked diagram or Markdown targets', async () => {
+		await withWorkspace('diagram-export', async (root) => {
+			const store = new DiagramFileStore();
+			const created = await store.create(root, '{"version":1}');
+			const linked = store.uri(created.fileId);
+			assert.ok(linked);
+			await assert.rejects(store.saveAs(linked, '{"version":1,"modified":true}', created.fileId), /Choose a new file/);
+			await assert.rejects(store.exportCopy(linked, 'json', '{"version":1,"modified":true}', created.fileId), /Choose a new file/);
+			assert.deepEqual(await store.read(created.fileId), created);
 
-				const source = 'flowchart LR\n  A --> B\n';
-				const mermaid = vscode.Uri.joinPath(root, 'flow.mmd');
-				assert.deepEqual(await store.exportCopy(mermaid, 'mermaid', source), { name: 'flow.mmd' });
-				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(mermaid)), Buffer.from(source));
-				await assert.rejects(store.exportCopy(note, 'mermaid', source), /Choose a \.mmd file/);
-				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(note)), markdown);
+			const note = vscode.Uri.joinPath(root, 'flow.md');
+			const markdown = Buffer.from('```mermaid\nflowchart LR\nA --> B\n```\n');
+			await vscode.workspace.fs.writeFile(note, markdown);
 
-				const png = vscode.Uri.joinPath(root, 'flow.png');
-				const payload = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXZsAAAAASUVORK5CYII=';
-				assert.deepEqual(await store.exportCopy(png, 'png', payload), { name: 'flow.png' });
-				await assert.rejects(store.exportCopy(png, 'png', 'invalid'), /not a valid PNG/);
-				assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(png)), Buffer.from(payload, 'base64'));
-			});
+			const source = 'flowchart LR\n  A --> B\n';
+			const mermaid = vscode.Uri.joinPath(root, 'flow.mmd');
+			assert.deepEqual(await store.exportCopy(mermaid, 'mermaid', source, created.fileId), { name: 'flow.mmd' });
+			assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(mermaid)), Buffer.from(source));
+			await assert.rejects(store.exportCopy(note, 'mermaid', source, created.fileId), /Choose a \.mmd file/);
+			assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(note)), markdown);
+
+			const png = vscode.Uri.joinPath(root, 'flow.png');
+			const payload = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXZsAAAAASUVORK5CYII=';
+			assert.deepEqual(await store.exportCopy(png, 'png', payload, created.fileId), { name: 'flow.png' });
+			await assert.rejects(store.exportCopy(png, 'png', 'invalid', created.fileId), /not a valid PNG/);
+			assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(png)), Buffer.from(payload, 'base64'));
+		});
+	});
+
+	test('diagram gallery lists direct diagram files without opening them or touching board files', async () => {
+		await withWorkspace('diagram-gallery', async (root) => {
+			const store = new DiagramFileStore();
+			const directory = vscode.Uri.joinPath(root, 'diagrams');
+			const nested = vscode.Uri.joinPath(directory, 'nested.ledger.json');
+			await vscode.workspace.fs.createDirectory(nested);
+			for (const target of [
+				vscode.Uri.joinPath(root, 'outside.ledger.json'),
+				vscode.Uri.joinPath(directory, 'notes.json'),
+				vscode.Uri.joinPath(nested, 'inside.ledger.json'),
+			]) {
+				await vscode.workspace.fs.writeFile(target, Buffer.from('{}'));
+			}
+			const raw = vscode.Uri.joinPath(directory, 'unread.ledger.json');
+			await vscode.workspace.fs.writeFile(raw, Buffer.from([0xff]));
+			const created = await store.create(root, '{"version":1,"tickets":["AO-001","AO-002"]}\n');
+			const gallery = await store.list(root);
+			assert.deepEqual(gallery.entries.map(({ name }) => name).sort(), [created.name, 'unread.ledger.json'].sort());
+			assert.equal(gallery.truncated, false);
+			assert.deepEqual(await store.read(created.fileId), created);
+			const unread = gallery.entries.find(({ name }) => name === 'unread.ledger.json');
+			assert.ok(unread);
+			await assert.rejects(store.read(unread.fileId), /UTF-8/);
+			assert.deepEqual((await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort(),
+				['diagrams', 'outside.ledger.json']);
+		});
+	});
+
+	test('simultaneous diagram saves recheck their base after the preceding write', async () => {
+		await withWorkspace('diagram-serial-write', async (root) => {
+			const store = new DiagramFileStore();
+			const uri = vscode.Uri.joinPath(root, 'flow.ledger.json');
+			const original = await store.saveAs(uri, '{}');
+			const first = store.save(original.fileId, original.source, '{"generation":1}');
+			const second = store.save(original.fileId, original.source, '{"generation":2}');
+			const rejected = assert.rejects(second, /changed outside LedgerBoard/);
+			assert.equal((await first).source, '{"generation":1}');
+			await rejected;
+			assert.equal(await readDiagramSource(uri), '{"generation":1}');
+		});
+	});
+
+	test('diagram watcher observes an external edit to the registered file', async () => {
+		await withWorkspace('diagram-watch', async (root) => {
+			const store = new DiagramFileStore();
+			const target = vscode.Uri.joinPath(root, 'flow.ledger.json');
+			const base = await store.saveAs(target, '{}');
+			let detected = false;
+			const watcher = store.watch(base.fileId, () => { detected = true; });
+			try {
+				const deadline = Date.now() + 5000;
+				let revision = 0;
+				while (!detected && Date.now() < deadline) {
+					await vscode.workspace.fs.writeFile(target, Buffer.from(`{"revision":${++revision}}`));
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				}
+				assert.equal(detected, true, 'Editing the watched diagram should trigger recovery.');
+			} finally {
+				watcher.dispose();
+			}
 		});
 	});
 

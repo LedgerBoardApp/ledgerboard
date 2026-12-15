@@ -215,10 +215,11 @@ function buildPagesHtml(sourceRef, buildInfo) {
 function createPagesArtifact({ sourceRef, buildInfo } = {}) {
   validateSourceRef(sourceRef);
   const build = resolveBuildInfo(sourceRef, buildInfo);
+  const html = buildPagesHtml(sourceRef, build);
   const files = [
     {
       name: 'index.html',
-      content: Buffer.from(buildPagesHtml(sourceRef, build), 'utf8'),
+      content: Buffer.from(html, 'utf8'),
     },
     ...STATIC_ASSETS.map((name) => ({
       name,
@@ -226,6 +227,17 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     })),
   ];
   const serviceWorker = readPagesAsset('sw.js', sourceRef).toString('utf8');
+  // An older rollback source can predate the diagram route.
+  if (serviceWorker.includes("'./diagram/index.html'")) {
+    const diagramCanonical = `${CANONICAL_URL}diagram/`;
+    const diagramHtml = html
+      .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${diagramCanonical}"`)
+      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
+      .replace('href="./icon-192.png"', 'href="../icon-192.png"');
+    const findings = validatePagesHtml(diagramHtml, diagramCanonical);
+    if (findings.length) throw new Error(`Diagram Pages document validation failed:\n- ${findings.join('\n- ')}`);
+    files.push({ name: 'diagram/index.html', content: Buffer.from(diagramHtml, 'utf8') });
+  }
   if (!serviceWorker.includes('__LEDGERBOARD_CACHE_VERSION__')) {
     throw new Error('The service worker has no cache version placeholder to stamp.');
   }

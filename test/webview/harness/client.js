@@ -177,6 +177,8 @@
   const diagramOpenQueue = [];
   const diagramExports = [];
   let diagramFileNumber = 0;
+  let holdDiagramSaves = false;
+  const heldDiagramSaves = [];
 
   function diagramFileId(name) {
     for (const [fileId, file] of diagramFiles) {
@@ -189,7 +191,17 @@
 
   function handleDiagramMessage(message) {
     const reply = (result) => dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
-    if (message.type === "diagramOpen") {
+    if (message.type === "diagramList") {
+      const entries = [...diagramFiles].filter(([, file]) => file.gallery)
+        .map(([fileId, file]) => ({ fileId, name: file.name }));
+      reply({ ok: true, entries, truncated: false });
+    } else if (message.type === "diagramRead") {
+      const file = diagramFiles.get(message.fileId);
+      reply(file ? { ok: true, file: { ...file, fileId: message.fileId } }
+        : { ok: false, code: "stale", message: "The diagram was deleted." });
+    } else if (message.type === "diagramWatch") {
+      reply({ ok: true });
+    } else if (message.type === "diagramOpen") {
       const next = diagramOpenQueue.shift();
       if (!next) {
         reply({ ok: false, cancelled: true });
@@ -199,6 +211,10 @@
       diagramFiles.get(fileId).source = next.source;
       reply({ ok: true, file: { fileId, name: next.name, source: next.source } });
     } else if (message.type === "diagramSave") {
+      if (holdDiagramSaves) {
+        heldDiagramSaves.push(message);
+        return;
+      }
       const file = diagramFiles.get(message.fileId);
       if (!file) {
         reply({ ok: false, code: "error", message: "This diagram is no longer linked to a file. Use Save as." });
@@ -208,10 +224,12 @@
         file.source = message.source;
         reply({ ok: true, file: { fileId: message.fileId, name: file.name, source: file.source } });
       }
-    } else if (message.type === "diagramSaveAs") {
-      const fileId = diagramFileId(message.suggestedName);
+    } else if (message.type === "diagramSaveAs" || message.type === "diagramCreate") {
+      const name = message.suggestedName ?? "new-linked.ledger.json";
+      const fileId = diagramFileId(name);
       diagramFiles.get(fileId).source = message.source;
-      reply({ ok: true, file: { fileId, name: message.suggestedName, source: message.source } });
+      diagramFiles.get(fileId).gallery = message.type === "diagramCreate";
+      reply({ ok: true, file: { fileId, name, source: message.source } });
     } else if (message.type === "diagramExport") {
       diagramExports.push({ name: message.suggestedName, source: message.source, format: message.format });
       reply({ ok: true, file: { name: message.suggestedName } });
@@ -354,8 +372,16 @@
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
     replaceSources: (sources) => { Object.assign(state, sources); },
     queueDiagramOpen: (name, source) => { diagramOpenQueue.push({ name, source }); },
+    addGalleryDiagram: (name, source) => diagramFiles.set(diagramFileId(name), { name, source, gallery: true }),
     diagramSource: (name) => [...diagramFiles.values()].find((file) => file.name === name)?.source ?? null,
     writeDiagramExternally: (name, source) => { diagramFiles.get(diagramFileId(name)).source = source; },
+    signalDiagramChange: (name) => dispatch({ type: "diagramChanged", fileId: diagramFileId(name) }),
+    holdDiagramSaves: () => { holdDiagramSaves = true; },
+    heldDiagramSaveCount: () => heldDiagramSaves.length,
+    releaseDiagramSaves: () => {
+      holdDiagramSaves = false;
+      for (const message of heldDiagramSaves.splice(0)) handleDiagramMessage(message);
+    },
     diagramExports,
     showDiagrams: (file) => dispatch({ type: "showDiagrams", ...(file ? { file } : {}) }),
   };

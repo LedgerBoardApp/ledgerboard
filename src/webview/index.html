@@ -662,6 +662,35 @@
             <button class="secondary-button" id="diagramExportMermaid" type="button" disabled>Export Mermaid</button>
             <button class="secondary-button" id="diagramExportPng" type="button" disabled>Export PNG</button>
           </div>
+          <div class="diagram-panel" id="diagramRecovery" hidden role="region" aria-label="Diagram file recovery">
+            <p id="diagramRecoveryMessage" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramCompareButton" type="button">Compare with disk</button>
+              <button class="secondary-button" id="diagramReloadButton" type="button">Reload with discard…</button>
+              <button class="secondary-button" id="diagramCopyButton" type="button">Save a copy…</button>
+            </div>
+            <pre id="diagramComparison" hidden tabindex="0" aria-label="Diagram comparison"></pre>
+          </div>
+          <p id="diagramDownloadReceipt" hidden>
+            Keep the downloaded diagram before reloading.
+            <button class="secondary-button" id="diagramConfirmDownload" type="button">I kept the diagram copy</button>
+          </p>
+          <section class="diagram-panel" id="diagramBacklinks" hidden aria-label="Linked tickets">
+            <button class="secondary-button" id="diagramBackToTicket" type="button" hidden>Back to ticket</button>
+            <ul id="diagramTicketLinks" aria-label="Diagram ticket backlinks"></ul>
+          </section>
+          <details class="diagram-panel" id="diagramGallery">
+            <summary>Folder diagram gallery</summary>
+            <p id="diagramGalleryStatus" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramChooseFolder" type="button" hidden>Choose parent folder…</button>
+              <button class="secondary-button" id="diagramRefreshGallery" type="button">Refresh gallery</button>
+              <button class="secondary-button" id="diagramNewLinked" type="button" hidden>New linked diagram</button>
+              <button class="secondary-button" id="diagramAllFiles" type="button" hidden>Show all diagrams</button>
+            </div>
+            <ul class="diagram-outline" id="diagramGalleryList" aria-label="Diagrams in the selected folder"></ul>
+            <button class="secondary-button" id="diagramMoreFiles" type="button" hidden>Inspect more diagrams</button>
+          </details>
           <input id="diagramOpenInput" type="file" accept=".json,application/json" hidden>
           <div class="diagram-empty" id="diagramEmpty">
             <h3>Sketch a diagram without a board</h3>
@@ -1115,6 +1144,7 @@
           </span>
           Duplicate
         </button>
+        <button class="card-action-menu-item" id="diagramCardActionButton" type="button" role="menuitem">Linked diagrams</button>
         <button class="card-action-menu-item is-danger" id="deleteCardActionButton" type="button" role="menuitem">
           <span class="card-action-menu-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h16M10 11v6m4-6v6M9 7l1-2h4l1 2m-9 0 1 13h10l1-13"/></svg>
@@ -1136,6 +1166,7 @@
     <!-- LEDGERBOARD_MENU_POSITION -->
     <!-- LEDGERBOARD_DIAGRAM_MODULES -->
     <!-- LEDGERBOARD_DIAGRAM_EDITOR -->
+    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->
     <!-- LEDGERBOARD_APP -->
   </body>
 </html>
