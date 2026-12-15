@@ -96,6 +96,8 @@ function buildWebviewHtml({ mockDiagramDrive = false } = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'))],
     ['          <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->', mockDiagramDrive ? readSource('diagram-drive-panel.html').trimEnd() : ''],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->', mockDiagramDrive ? inlineScript(readSource('diagram-drive-panel.js'), 'diagram-drive-panel') : ''],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
   ]);
   let html = readSource('index.html');

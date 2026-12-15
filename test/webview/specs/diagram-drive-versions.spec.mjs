@@ -74,3 +74,55 @@ test('denied diagram scope leaves local editing available', async ({ page }) => 
     ['connect'], ['revoke', 'grant-1'],
   ]);
 });
+
+test('Google Drive and OneDrive opt-ins, versions and disconnects stay independent', async ({ page }) => {
+  await page.addInitScript(() => {
+    const files = new Map();
+    window.__diagramOneDriveMock = { files, connections: 0, disconnects: 0 };
+    window.__ledgerboardDiagramOneDriveConnect = async () => {
+      window.__diagramOneDriveMock.connections += 1;
+      return {
+        list: async () => [...files.values()],
+        find: async (name) => files.get(name) ?? null,
+        read: async (item) => item.bytes,
+        upload: async (name, bytes) => {
+          if (files.has(name)) throw new Error('Remote version replacement');
+          files.set(name, { id: name, name, eTag: '"1"', bytes });
+        },
+        disconnect: async () => { window.__diagramOneDriveMock.disconnects += 1; },
+      };
+    };
+  });
+  await page.goto('/?driveVersions&standalone');
+  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await page.getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.locator('#diagramDriveVersions summary').click();
+  await page.locator('#diagramOneDriveVersions summary').click();
+  const drive = page.locator('#diagramDriveVersions');
+  const oneDrive = page.locator('#diagramOneDriveVersions');
+
+  await drive.getByRole('button', { name: /review consent/i }).click();
+  await expect(drive.getByRole('status')).toContainText('Connected for diagram versions only.');
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.connections)).toBe(0);
+  await drive.getByRole('button', { name: 'Create version' }).click();
+  await expect(drive.getByRole('status')).toContainText('Verified');
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(0);
+
+  await oneDrive.getByRole('button', { name: 'Connect for diagram versions' }).click();
+  await expect(oneDrive.getByRole('status')).toContainText('No OneDrive diagram versions');
+  page.once('dialog', (dialog) => dialog.accept());
+  await oneDrive.locator('#diagramOneDriveSave').click();
+  await expect(oneDrive.getByRole('status')).toContainText('saved and verified');
+  expect(await page.evaluate(() => window.ledgerboardDriveHarness.files.size)).toBe(1);
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(1);
+
+  await drive.getByRole('button', { name: 'Disconnect Google Drive' }).click();
+  await expect(drive.getByRole('status')).toContainText('revoked broker access');
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(0);
+  await oneDrive.getByRole('button', { name: 'Disconnect diagram versions' }).click();
+  await expect(oneDrive.getByRole('status')).toContainText('No OneDrive files were deleted');
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(1);
+  expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([
+    ['connect'], ['create', 'file-1'], ['revoke', 'grant-1'],
+  ]);
+});

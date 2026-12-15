@@ -4,6 +4,7 @@ import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from '.
 import { stampExtensionBuildInfo } from './buildInfo';
 import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
 import { diagramExportTypes, DiagramFileError, DiagramFileStore, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
+import { DiagramOneDriveHost, type ConnectDiagramOneDrive, type DiagramOneDriveSession } from './diagramOneDriveHost';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -18,6 +19,7 @@ export class BoardPanel implements vscode.Disposable {
 
   private repository: BoardRepository | undefined;
   private readonly diagrams = new DiagramFileStore();
+  private readonly diagramOneDrive: DiagramOneDriveHost;
   private diagramWatcher: vscode.Disposable | undefined;
   private pendingDiagramMessage: Record<string, unknown> | undefined;
   private readonly panel: vscode.WebviewPanel;
@@ -34,9 +36,11 @@ export class BoardPanel implements vscode.Disposable {
   private constructor(
     private readonly context: vscode.ExtensionContext,
     repository: BoardRepository | undefined,
+    connectDiagramOneDrive?: ConnectDiagramOneDrive,
     private readonly diagramDriveHost?: DiagramDriveHost,
   ) {
     this.repository = repository;
+    this.diagramOneDrive = new DiagramOneDriveHost(connectDiagramOneDrive && createDiagramOneDriveSession(connectDiagramOneDrive));
     this.panel = vscode.window.createWebviewPanel(
       'ledgerBoard.board',
       panelTitle(repository),
@@ -72,12 +76,13 @@ export class BoardPanel implements vscode.Disposable {
   public static async showDiagrams(
     context: vscode.ExtensionContext,
     uri?: vscode.Uri,
+    connectDiagramOneDrive?: ConnectDiagramOneDrive,
     diagramDriveHost?: DiagramDriveHost,
   ): Promise<DiagramFile | undefined> {
     if (BoardPanel.current) {
       BoardPanel.current.panel.reveal(vscode.ViewColumn.One);
     } else {
-      BoardPanel.current = new BoardPanel(context, undefined, diagramDriveHost);
+      BoardPanel.current = new BoardPanel(context, undefined, connectDiagramOneDrive, diagramDriveHost);
     }
     const panel = BoardPanel.current;
     const file = uri ? await panel.diagrams.open(uri) : undefined;
@@ -140,6 +145,9 @@ export class BoardPanel implements vscode.Disposable {
     }
     this.watcher?.dispose();
     this.diagramWatcher?.dispose();
+    void this.diagramOneDrive.dispose().catch(() => {
+      void vscode.window.showWarningMessage('LedgerBoard could not close the OneDrive diagram session cleanly.');
+    });
     while (this.disposables.length > 0) {this.disposables.pop()?.dispose();}
   }
 
@@ -172,12 +180,15 @@ export class BoardPanel implements vscode.Disposable {
     format?: string;
     id?: string;
     otherId?: string;
+    parent?: string;
+    version?: string;
   }): Promise<void> {
     if (message.type?.startsWith('diagramDrive')) {
       await this.panel.webview.postMessage(await diagramDriveReply(message, this.diagramDriveHost));
       return;
     }
     if (message.type?.startsWith('diagram')) {
+      if (await this.diagramOneDrive.handle(message, (reply) => this.panel.webview.postMessage(reply))) {return;}
       await this.handleDiagramMessage(message);
       return;
     }
@@ -555,6 +566,16 @@ export class BoardPanel implements vscode.Disposable {
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
     return stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context);
   }
+}
+
+function createDiagramOneDriveSession(connect: ConnectDiagramOneDrive): DiagramOneDriveSession {
+  const { readDiagram } = require('./webview/diagram-document.mjs') as {
+    readDiagram(source: string): unknown;
+  };
+  const { createOneDriveDiagramSession } = require('./webview/diagram-onedrive-versions.js') as {
+    createOneDriveDiagramSession(options: { readDiagram: typeof readDiagram; connect: ConnectDiagramOneDrive }): DiagramOneDriveSession;
+  };
+  return createOneDriveDiagramSession({ readDiagram, connect });
 }
 
 function panelTitle(repository: BoardRepository | undefined): string {

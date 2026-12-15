@@ -128,6 +128,19 @@ test('ships no retired Draw editor, note store, sample or review script', () => 
   assert.equal(manifest.scripts['review:draw'], undefined);
 });
 
+test('packages the dormant OneDrive diagram bridge without the live Graph transport', () => {
+  const html = readEntry('extension/media/index.html');
+  assert.match(html, /id="diagramOneDriveVersions" hidden/);
+  for (const module of ['diagram-onedrive-versions', 'diagram-onedrive-panel']) {
+    assert.ok(html.includes(`data-ledgerboard-module="${module}"`));
+  }
+  const bundle = readEntry('extension/dist/extension.js');
+  assert.ok(bundle.includes('diagramOneDriveStatus'));
+  assert.doesNotMatch(bundle, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
+  assert.doesNotMatch(html, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
+  assert.ok(![...names].some((name) => name.includes('diagram-onedrive-transport')));
+});
+
 test('ships the diagram editor inside the one webview file and contributes Open Diagrams', () => {
   const html = readEntry('extension/media/index.html');
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);

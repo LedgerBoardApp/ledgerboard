@@ -1,5 +1,37 @@
 # OneDrive storage proof of concept
 
+## Diagram versions (disabled pending provider review)
+
+Diagram versions are separate from the board connector below. The browser and VS Code host can
+exercise the version workflow with an injected provider in tests. No production connection
+factory, credential configuration, extra scope, or Graph transport is shipped for diagram
+versions. The GitHub Pages build strips the feature; local diagrams remain available there.
+
+After separate opt-in, an explicit save uploads only the open diagram, including its own ticket
+references but no ticket records, board files, history, or filesystem path. The default local
+save and autosave never upload. Each new name identifies the diagram by a hash of its ID, an
+independent version ID, its optional parent version ID, and a SHA-256 digest of the bytes.
+A first save without a known parent starts a separate history. Later saves from a version that
+was just saved or reopened continue that history; independent heads are called out instead of
+overwritten or merged.
+
+The transport uses the scoped app folder and requests new items with `conflictBehavior: fail`.
+It does not replace a drive item or rely on an ETag at upload-session creation. An acknowledgement
+alone is not success: the browser and VS Code use the same readback of the exact name, digest,
+diagram ID and stable item revision. If the last upload request is interrupted, **Check
+interrupted save** looks for those same bytes. An absent item does not prove that the upload
+failed, and the request is never replayed. Opening a verified version creates an unsaved local
+copy, not a remote editing target. Disconnecting forgets in-memory state without deleting
+provider files. Closing the VS Code panel also aborts its in-flight provider session. Reconnect
+and list again to rediscover committed versions.
+
+A controlled smoke test with a separately approved app registration, the app-folder scope,
+and synthetic data is still required before enabling a real connection. In particular, verify
+that a second last-fragment upload racing for the same name is rejected without changing the
+first version, and that a lost response can be reconciled via independent readback.
+
+## Board storage connector
+
 The OneDrive connector is an opt-in browser adapter for the complete three-file LedgerBoard
 bundle. Local folder, ZIP import/export, and VS Code storage remain the default workflows. The
 connector does not run until a user explicitly chooses **Connect OneDrive**, enters a public

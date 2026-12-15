@@ -82,12 +82,14 @@
 
   const elements = collectElements();
   let diagramGallery;
+  let diagramOneDrive;
   const diagramEditor = window.LedgerBoardDiagramEditor.create({
     postMessage: (message) => vscode.postMessage(message),
     standalone,
     showToast: (message, tone) => showToast(message, tone),
     onStateChange: () => {
       diagramGallery?.onDocumentChange(state.currentView === "diagrams");
+      diagramOneDrive?.update();
       scheduleUpdateSafetyCheck();
     },
   });
@@ -102,6 +104,7 @@
     showView: (view) => setView(view, { fromLocation: true }),
     showToast,
   });
+  diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor);
 
   initialize();
   window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
@@ -175,6 +178,7 @@
     exposeUpdateSafety();
     window.addEventListener("message", handleExtensionMessage);
     diagramGallery.start();
+    diagramOneDrive?.start();
     vscode.postMessage({ type: "ready" });
   }
 
