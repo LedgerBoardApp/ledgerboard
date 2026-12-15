@@ -2414,6 +2414,51 @@ dialog::backdrop {
   width: min(460px, calc(100vw - 28px));
 }
 
+.diagram-transfer {
+  width: min(720px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+}
+
+.diagram-transfer-body {
+  padding: 0 24px;
+  overflow-wrap: anywhere;
+}
+
+.diagram-transfer-body textarea {
+  width: 100%;
+}
+
+.diagram-transfer-body details {
+  margin-block: 12px;
+}
+
+.diagram-transfer-body ul {
+  max-height: 10em;
+  overflow: auto;
+}
+
+.diagram-transfer-body img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  margin-block: 8px;
+  border: 1px solid var(--line);
+}
+
+#diagramTransferChanges p {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+}
+
+#diagramTransferStatus {
+  white-space: pre-line;
+}
+
+#diagramTransfer .dialog-footer {
+  flex-wrap: wrap;
+}
+
 #oneDriveConnectDialog,
 #googleDriveConnectDialog {
   width: min(620px, calc(100vw - 28px));

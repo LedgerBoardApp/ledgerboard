@@ -1,10 +1,11 @@
 const { open } = require('node:fs/promises');
 
-async function read(path, max) {
+async function read(path, max, tooLarge = 'expected a regular file within the byte limit') {
   const file = await open(path, 'r');
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > max) throw new Error(`${path}: expected a regular file within the byte limit`);
+    if (!info.isFile()) throw new Error(`${path}: expected a regular file`);
+    if (info.size > max) throw new Error(`${path}: ${tooLarge}`);
     const bytes = Buffer.alloc(info.size + 1);
     let length = 0;
     while (length < bytes.length) {
@@ -39,8 +40,22 @@ async function main([command, ...args]) {
     const [document, source] = await Promise.all([load(path), read(opsFile, limits.bytes)]);
     const proposal = await makeProposal(document, page, readDiagramJson(source));
     console.log(JSON.stringify(proposal, null, 2));
+  } else if ((command === 'render' && [1, 2].includes(args.length))
+    || (command === 'check-preview' && [2, 3].includes(args.length))) {
+    const { sceneSvg } = await import('../src/webview/diagram-editor-model.mjs');
+    const document = await load(args[0]);
+    const page = args.at(command === 'render' ? 1 : 2) ?? document.pageOrder[0];
+    const preview = sceneSvg(document, page);
+    if (command === 'render') {
+      process.stdout.write(preview);
+    } else {
+      const stale = 'stale preview; regenerate it with diagram render.';
+      if (await read(args[1], Buffer.byteLength(preview, 'utf8'), stale) !== preview) {
+        throw new Error(`${args[1]}: ${stale}`);
+      }
+    }
   } else {
-    throw new Error('Usage: diagram validate FILE | diff BEFORE AFTER | propose BASE PAGE OPS.json');
+    throw new Error('Usage: diagram validate FILE | diff BEFORE AFTER | propose BASE PAGE OPS.json | render FILE [PAGE] | check-preview FILE SVG [PAGE]');
   }
 }
 

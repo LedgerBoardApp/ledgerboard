@@ -662,7 +662,8 @@ export function sceneElements(page, theme = lightTheme, { interactive = false } 
 }
 
 function escapeXml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\uFFFD')
+    .replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
 export function serializeElement(element) {
@@ -672,16 +673,19 @@ export function serializeElement(element) {
   return `<${element.tag}${attrs}>${content}</${element.tag}>`;
 }
 
-function svgPageRecord(page, title, theme, padding) {
+function svgFrame(page, padding) {
   const bounds = pageBounds(page) ?? [0, 0, 1, 1];
-  const [x, y] = bounds.slice(0, 2).map(value => value - padding);
-  const width = bounds[2] - bounds[0] + padding * 2;
-  const height = bounds[3] - bounds[1] + padding * 2;
+  return [bounds[0] - padding, bounds[1] - padding, bounds[2] - bounds[0] + padding * 2,
+    bounds[3] - bounds[1] + padding * 2].map(value => Number(value.toFixed(2)));
+}
+
+function svgPageRecord(page, title, description, theme, [x, y, width, height]) {
   return {
     tag: 'svg',
     attrs: { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${x} ${y} ${width} ${height}`, width: String(width), height: String(height), role: 'img' },
     children: [
       { tag: 'title', text: title },
+      ...(description ? [{ tag: 'desc', text: description }] : []),
       { tag: 'rect', attrs: { x: String(x), y: String(y), width: String(width), height: String(height), fill: theme.background } },
       ...sceneElements(page, theme),
     ],
@@ -694,7 +698,21 @@ function svgSource(root) {
 
 /** A standalone SVG document for one page, with no scripts, links or external references. */
 export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } = {}) {
-  return svgSource(svgPageRecord(pageOf(document, pageId), document.title, theme, padding));
+  const page = pageOf(document, pageId);
+  return svgSource(svgPageRecord(page, document.title, page.description ?? document.description, theme, svgFrame(page, padding)));
+}
+
+export function scenePngPlan(document, pageId, { scale = 1, background = 'white' } = {}) {
+  requireDiagram([0.5, 1, 2, 3].includes(scale), 'Choose a supported PNG scale.');
+  requireDiagram(background === 'white' || background === 'transparent', 'Choose a supported PNG background.');
+  const page = pageOf(document, pageId);
+  const frame = svgFrame(page, 20);
+  const width = Math.ceil(frame[2] * scale);
+  const height = Math.ceil(frame[3] * scale);
+  requireDiagram(width <= 4096 && height <= 4096 && width * height <= 8 * 1024 * 1024,
+    'This page is too large for PNG at that scale. Choose a smaller scale or export SVG.');
+  const theme = background === 'transparent' ? { ...lightTheme, background: 'none' } : lightTheme;
+  return { width, height, svg: svgSource(svgPageRecord(page, document.title, page.description ?? document.description, theme, frame)) };
 }
 
 export function allPagesSvg(document, { theme = lightTheme, padding = 20 } = {}) {
@@ -703,7 +721,7 @@ export function allPagesSvg(document, { theme = lightTheme, padding = 20 } = {})
   const children = [{ tag: 'title', text: document.title }];
   for (const id of document.pageOrder) {
     const page = document.pages[id];
-    const record = svgPageRecord(page, page.name, theme, padding);
+    const record = svgPageRecord(page, page.name, page.description, theme, svgFrame(page, padding));
     width = Math.max(width, Number(record.attrs.width));
     children.push({
       tag: 'text', attrs: { x: String(padding), y: String(height + 22), fill: theme.text, 'font-family': theme.fontFamily },
