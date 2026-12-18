@@ -77,10 +77,14 @@ sources. The shared `planBundleSave` operation:
    `KANBAN-HISTORY.md`.
 
 No file is written until the complete intended bundle validates. When conditional writes are
-unavailable, changes remain pending in the current session. A manual save reads the complete bundle
-and opens a comparison showing original, current, and intended content. The user must explicitly
-confirm replacement. History changes cannot be overwritten by this action. The adapter rereads all
-files before each write and aborts if the reviewed state no longer matches.
+unavailable, ordinary edits remain pending in the current session. Ticket moves on the VS Code
+workspace and standalone browser-folder adapters are staged and committed automatically only when
+all three current sources still match the complete base. Other edits stay subject to explicit
+review; a move does not silently save earlier pending edits. Imported bundles still require
+explicit export. A manual save, or a move that encounters a changed base, opens a comparison
+showing original, current, and intended content; the user must explicitly confirm replacement.
+History changes cannot be overwritten by this action. The adapter rereads all files before each
+write and aborts if the reviewed state no longer matches.
 
 When independent writes cannot be atomic, the shared commit logic records the verified prefix and
 the failed file. Hosts reread the complete bundle before and after each write. A rejected

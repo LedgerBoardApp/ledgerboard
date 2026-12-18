@@ -30,6 +30,7 @@
     historyEvents: [],
     dirtyBoard: false,
     dirtyConfig: false,
+    autoSaveMove: false,
     boardRevision: 0,
     configRevision: 0,
     autosaveTimer: null,
@@ -791,6 +792,7 @@
     }
     state.boardRevision = 0;
     state.configRevision = 0;
+    state.autoSaveMove = false;
     state.saveInFlight = false;
     state.saveQueued = false;
     state.saveOutcomeUnknown = false;
@@ -1204,6 +1206,7 @@
     state.historyEvents = [];
     state.dirtyBoard = false;
     state.dirtyConfig = false;
+    state.autoSaveMove = false;
     state.saveInFlight = false;
     state.saveOutcomeUnknown = false;
     state.pendingSave = null;
@@ -1309,6 +1312,7 @@
     state.historyEvents = [];
     state.dirtyBoard = false;
     state.dirtyConfig = false;
+    state.autoSaveMove = false;
     state.saveInFlight = false;
     state.saveOutcomeUnknown = false;
     state.pendingSave = null;
@@ -1436,6 +1440,10 @@
   }
 
   function showExternalConflict(fileNames) {
+    if (state.autoSaveMove) {
+      clearAutosaveTimer();
+      state.autoSaveMove = false;
+    }
     state.externalChange = {
       kind: "conflict",
       fileNames: mergeFileNames(
@@ -1456,6 +1464,10 @@
   }
 
   function showExternalInvalid(fileNames, failure) {
+    if (state.autoSaveMove) {
+      clearAutosaveTimer();
+      state.autoSaveMove = false;
+    }
     state.externalChange = {
       kind: "invalid",
       fileNames,
@@ -2160,9 +2172,13 @@
       const cardId = event.dataTransfer.getData("text/plain") || state.draggedCardId;
       const targetIndex = updateDropFeedback(cardList, column, event.clientY);
       try {
+        const source = model.findCard(state.board, cardId);
         model.moveCard(state.board, cardId, column.id, targetIndex);
+        const destination = model.findCard(state.board, cardId);
         clearDropFeedback();
-        markDirty("board");
+        if (source.column.id !== destination.column.id || source.cardIndex !== destination.cardIndex) {
+          markDirty("board", { ticketMove: true });
+        }
         renderBoard();
       } catch (error) {
         clearDropFeedback();
@@ -2411,13 +2427,14 @@
     const values = readCardForm();
     try {
       validateCardForm(values);
+      let ticketMove = false;
       if (state.editingCardId) {
-        updateExistingCard(state.editingCardId, values);
+        ticketMove = updateExistingCard(state.editingCardId, values);
       } else {
         addNewCard(values);
       }
       model.validateBoard(state.board);
-      markDirty("board");
+      markDirty("board", { ticketMove });
       renderBoard();
       populateAreaFilter();
       elements.cardDialog.close();
@@ -2468,6 +2485,7 @@
     card.area = values.area;
     card.detailValues = { ...card.detailValues, ...values.detailValues };
     card.checked = values.columnId === "done";
+    return originalColumn !== values.columnId;
   }
 
   function addNewCard(values) {
@@ -2792,6 +2810,7 @@
       board: structuredClone(state.board),
       dirtyBoard: state.dirtyBoard,
       dirtyConfig: state.dirtyConfig,
+      autoSaveMove: state.autoSaveMove,
       boardRevision: state.boardRevision,
       configRevision: state.configRevision,
     };
@@ -2822,6 +2841,7 @@
     state.board = baseline.board;
     state.dirtyBoard = baseline.dirtyBoard;
     state.dirtyConfig = baseline.dirtyConfig;
+    state.autoSaveMove = baseline.autoSaveMove;
     state.boardRevision = baseline.boardRevision;
     state.configRevision = baseline.configRevision;
     state.columnEditBaseline = null;
@@ -2833,6 +2853,8 @@
     updateDirtyState();
     if (!state.dirtyBoard && !state.dirtyConfig) {
       updateSaveState("saved", "Up to date", "Column changes discarded");
+    } else if (state.autoSaveMove) {
+      scheduleAutosave();
     }
   }
 
@@ -4008,11 +4030,17 @@
     }).format(new Date(timestamp));
   }
 
-  function markDirty(target, { autosave = true } = {}) {
+  function markDirty(target, { autosave = true, ticketMove = false } = {}) {
     if (target === "board") {
+      if (!state.dirtyBoard && !state.dirtyConfig) {
+        state.autoSaveMove = ticketMove;
+      } else if (!ticketMove) {
+        state.autoSaveMove = false;
+      }
       state.dirtyBoard = true;
       state.boardRevision += 1;
     } else {
+      state.autoSaveMove = false;
       state.dirtyConfig = true;
       state.configRevision += 1;
     }
@@ -4156,12 +4184,25 @@
     });
   }
 
+  function canAutosaveMove() {
+    return state.autoSaveMove && !state.dirtyConfig
+      && ["vscode-workspace", "browser-folder"].includes(state.storage?.adapterId)
+      && !state.externalReloadPending && !state.externalChange;
+  }
+
   function scheduleAutosave() {
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
     clearAutosaveTimer();
-    if (!state.storage?.capabilities?.conditionalWrite) {
+    if (["conflict", "invalid"].includes(state.externalChange?.kind)) return;
+    if (state.autoSaveMove && (state.externalReloadPending || state.externalChange)) {
+      if (!state.externalChange) {
+        updateSaveState("pending", "Unsaved changes", "Waiting for external refresh");
+      }
+      return;
+    }
+    if (!state.storage?.capabilities?.conditionalWrite && !canAutosaveMove()) {
       updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
       return;
     }
@@ -4197,7 +4238,7 @@
       state.saveQueued = true;
       return;
     }
-    if (!manual && !state.storage?.capabilities?.conditionalWrite) return;
+    if (!manual && !state.storage?.capabilities?.conditionalWrite && !canAutosaveMove()) return;
     if (state.storageRecovery) {
       updateSaveState("error", "Recovery required", "Compare or export the incomplete save before reloading");
       if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
@@ -4245,6 +4286,7 @@
         boardRevision,
         configRevision,
         manual,
+        automaticMove: canAutosaveMove(),
         duplicateSources,
         retryCount: 0,
         phase: "stage",
@@ -4290,6 +4332,13 @@
   function acceptSaveReview(review) {
     if (!state.pendingSave) return;
     finishSaveOperation(state.activeSaveOperation?.id);
+    // The host rereads before writing; a changed base must still get explicit review.
+    if (state.pendingSave.automaticMove && reviewedBundleMatchesBase(review)) {
+      state.saveReview = review;
+      writeReviewedSave(review);
+      return;
+    }
+    if (state.pendingSave.automaticMove) state.autoSaveMove = false;
     state.pendingSave.phase = "review";
     state.saveInFlight = false;
     updateDirtyState();
@@ -4324,6 +4373,7 @@
       state.dirtyConfig = false;
       state.columnEditBaseline = null;
     }
+    if (!state.dirtyBoard && !state.dirtyConfig) state.autoSaveMove = false;
     state.pendingSave = null;
     state.saveInFlight = false;
     if (state.externalChange?.kind === "conflict") {
@@ -4404,6 +4454,7 @@
     }
     state.pendingSave = null;
     state.saveInFlight = false;
+    state.autoSaveMove = false;
     state.providerFailure = failure?.code ? failure : null;
     state.storageRecovery = failure?.recovery || previousRecovery
       || (["stale-conflict", "missing-bundle-file", "missing-provider-item", "revision-mismatch", "provider-conflict"]
@@ -4512,6 +4563,7 @@
     }
     state.pendingSave = null;
     state.saveInFlight = false;
+    state.autoSaveMove = false;
     updateDirtyState();
     if (!state.storageRecovery && !state.saveOutcomeUnknown) {
       updateSaveState("pending", "Review required", "Changes remain in this session until reviewed");
@@ -4519,15 +4571,23 @@
     elements.saveButton.focus();
   }
 
+  function reviewedBundleMatchesBase(review) {
+    const names = window.LedgerBoardStorage.BUNDLE_FILES;
+    const source = window.LedgerBoardStorage.bundleSource;
+    return names.every((name) => source(review.base, name) === source(review.current, name)
+      && review.base.revision?.files?.[name] === review.current.revision?.files?.[name])
+      && review.base.revision?.aggregate === review.current.revision?.aggregate;
+  }
+
   function confirmReviewedSave() {
     const review = state.saveReview;
     if (!review || elements.replaceReviewedButton.disabled) return;
-    const source = window.LedgerBoardStorage.bundleSource;
-    const changed = window.LedgerBoardStorage.BUNDLE_FILES.some((name) =>
-      source(review.base, name) !== source(review.current, name)
-      || review.base.revision?.files?.[name] !== review.current.revision?.files?.[name])
-      || review.base.revision?.aggregate !== review.current.revision?.aggregate;
-    if (changed && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
+    if (!reviewedBundleMatchesBase(review)
+        && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
+    writeReviewedSave(review);
+  }
+
+  function writeReviewedSave(review) {
     elements.saveReviewDialog.close();
     if (!state.pendingSave) return;
     state.saveInFlight = true;

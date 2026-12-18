@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   boardSource, columnCardIds, dragCardTo, finishDrag,
-  openBoard, openCardDialog, saveNow, startDrag,
+  openBoard, openCardDialog, saveNow, startDrag, waitForSaved,
 } from './helpers.mjs';
 
 function externalWrite(page, edit) {
@@ -95,7 +95,7 @@ test.describe('external Markdown changes', () => {
     expect(await columnCardIds(page, 'doing')).toContain('AO-001');
     await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
     await dragCardTo(page, 'AO-001', 'done');
-    await saveNow(page);
+    await waitForSaved(page);
     expect(await boardSource(page)).toContain('- [x] AO-001');
   });
 

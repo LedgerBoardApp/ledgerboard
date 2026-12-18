@@ -8,11 +8,150 @@ import {
   finishDrag,
   historySource,
   openBoard,
+  openCardDialog,
   saveNow,
   startDrag,
+  waitForSaved,
 } from './helpers.mjs';
 
 test.describe('drag and drop', () => {
+  test('autosaves ticket moves without opening the bundle review', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await dragCardTo(page, 'AO-001', 'doing');
+
+    await expect(page.locator('#saveStateLabel')).toHaveText('Unsaved changes');
+    expect(await boardSource(page)).not.toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    await page.clock.fastForward(1001);
+    await waitForSaved(page);
+
+    expect(await columnCardIds(page, 'doing')).toEqual(['AO-004', 'AO-001']);
+    const markdown = await boardSource(page);
+    expect(markdown).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    const events = await page.evaluate(() => window.LedgerBoardModel
+      .parseHistory(window.ledgerboardHarness.historySource()).events
+      .filter((event) => event.card === 'AO-001' && event.event === 'moved'));
+    expect(events).toMatchObject([{ from: 'inbox', to: 'doing' }]);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    await expect(page.locator('#externalChangeNotice')).toBeHidden();
+    await expect(page.locator('#saveButton')).toBeDisabled();
+  });
+
+  test('autosaves a ticket moved through its editor and keeps subsequent moves', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardColumn').selectOption('done');
+    await page.locator('#submitCardButton').click();
+
+    await page.clock.fastForward(1001);
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('- [x] AO-001 —');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+
+    await dragCardTo(page, 'AO-001', 'inbox');
+    await page.clock.fastForward(1001);
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('- [ ] AO-001 —');
+    const events = await page.evaluate(() => window.LedgerBoardModel
+      .parseHistory(window.ledgerboardHarness.historySource()).events
+      .filter((event) => event.card === 'AO-001' && event.event === 'moved'));
+    expect(events).toMatchObject([{ from: 'inbox', to: 'done' }, { from: 'done', to: 'inbox' }]);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+
+  test('expedites an unchanged local move from Save now without opening review', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await dragCardTo(page, 'AO-001', 'doing');
+
+    await page.locator('#saveButton').click();
+    await waitForSaved(page);
+
+    expect(await boardSource(page)).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  });
+
+  test('does not save a ticket dropped back into its existing position', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await startDrag(page, 'AO-001', 'inbox', { position: 'start' });
+    await finishDrag(page, 'AO-001', 'inbox');
+    await page.clock.fastForward(3000);
+
+    await expect(page.locator('#unsavedIndicator')).toBeHidden();
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
+  });
+
+  test('leaves a move pending when another source changes the board', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await dragCardTo(page, 'AO-001', 'doing');
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.externalWrite({ boardSource: harness.boardSource().replace(
+        'Define reporting signal', 'Define reporting signal externally',
+      ) });
+    });
+
+    await page.clock.fastForward(3000);
+
+    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    expect(await boardSource(page)).toContain('Define reporting signal externally');
+    expect(await boardSource(page)).not.toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
+    expect(await columnCardIds(page, 'doing')).toContain('AO-001');
+
+    await page.locator('#saveButton').click();
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#saveReviewComparison')).toContainText('Define reporting signal externally');
+    await expect(page.locator('#saveReviewComparison')).toContainText('Confirm research themes');
+  });
+
+  test('does not overwrite a change that arrives after an automatic review', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
+    await dragCardTo(page, 'AO-001', 'doing');
+    await page.clock.fastForward(1001);
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).not.toBeNull();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.externalWrite({ boardSource: harness.boardSource().replace(
+        'Define reporting signal', 'Define reporting signal externally',
+      ) });
+      harness.releaseStageSave();
+    });
+
+    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#saveReviewDialog')).toBeVisible();
+    await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+    expect(await boardSource(page)).toContain('Define reporting signal externally');
+    expect(await boardSource(page)).not.toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    expect(await columnCardIds(page, 'doing')).toContain('AO-001');
+  });
+
+  test('does not silently save an earlier manual edit when a ticket is then moved', async ({ page }) => {
+    await page.clock.install();
+    await openBoard(page);
+    await openCardDialog(page, 'AO-002');
+    await page.locator('#cardTitle').fill('Manual title edit');
+    await page.locator('#submitCardButton').click();
+    await dragCardTo(page, 'AO-001', 'doing');
+
+    await page.clock.fastForward(3000);
+
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    expect(await boardSource(page)).not.toContain('Manual title edit');
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
+    await saveNow(page);
+    expect(await boardSource(page)).toContain('Manual title edit');
+    expect(await boardSource(page)).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+  });
+
   test('moves a card to another column and records the move', async ({ page }) => {
     await openBoard(page);
     await dragCardTo(page, 'AO-001', 'doing');
@@ -20,7 +159,7 @@ test.describe('drag and drop', () => {
     expect(await columnCardIds(page, 'doing')).toEqual(['AO-004', 'AO-001']);
     expect(await columnCardIds(page, 'inbox')).toEqual(['AO-002']);
 
-    await saveNow(page);
+    await waitForSaved(page);
     const history = await historySource(page);
     expect(history).toContain('"card":"AO-001"');
     expect(history).toContain('"from":"inbox"');
@@ -37,7 +176,7 @@ test.describe('drag and drop', () => {
     await finishDrag(page, 'AO-001', 'inbox');
     expect(await columnCardIds(page, 'inbox')).toEqual(['AO-002', 'AO-001']);
 
-    await saveNow(page);
+    await waitForSaved(page);
     const markdown = await boardSource(page);
     expect(markdown.indexOf('AO-002')).toBeLessThan(markdown.indexOf('AO-001'));
   });
@@ -58,11 +197,11 @@ test.describe('drag and drop', () => {
   test('checks the card when it lands in Done and unchecks it when it leaves', async ({ page }) => {
     await openBoard(page);
     await dragCardTo(page, 'AO-001', 'done');
-    await saveNow(page);
+    await waitForSaved(page);
     expect(await boardSource(page)).toContain('- [x] AO-001 —');
 
     await dragCardTo(page, 'AO-006', 'inbox');
-    await saveNow(page);
+    await waitForSaved(page);
     expect(await boardSource(page)).toContain('- [ ] AO-006 —');
   });
 
@@ -121,7 +260,7 @@ test.describe('drag and drop', () => {
       .toEqual(['AO-001', 'AO-002', 'AO-003', 'AO-005', 'AO-006']);
     await expect(page.locator('.kanban-card')).toHaveCount(6);
 
-    await saveNow(page);
+    await waitForSaved(page);
     const markdown = await boardSource(page);
     for (const cardId of ['AO-001', 'AO-002', 'AO-003', 'AO-004', 'AO-005', 'AO-006']) {
       expect(markdown).toContain(cardId);
