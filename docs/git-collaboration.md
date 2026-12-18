@@ -152,10 +152,12 @@ three files physically, but the review decision covers all three as a coherent b
 1. Refresh the target branch and switch to the responsible change branch before opening the board.
    Do not pull, rebase, merge, or switch branches while LedgerBoard has unreviewed pending edits.
 2. Run **LedgerBoard: Open Board** and choose the dedicated board folder.
-3. Make the intended change in the board. LedgerBoard plans a complete save and validates the
-   intended board, configuration, and history before offering replacement.
-4. Choose **Save** and inspect the original, current, and intended sources for all three files.
-   Inspect the **Files to replace** and **Changes since the original base** summary.
+3. Make the intended change in the board. Ticket moves autosave when all three loaded files are
+   unchanged. LedgerBoard validates the intended board, configuration, and history before any
+   replacement; other edits remain pending for review.
+4. For other edits or a genuine external conflict, choose **Save** and inspect the original,
+   current, and intended sources for all three files. Inspect the **Files to replace** and
+   **Changes since the original base** summary.
 5. Confirm replacement only after the complete bundle is valid and the Markdown intent is correct.
    A configuration-only or board-only model change does not make unrelated stale files safe to
    ignore.
@@ -179,7 +181,8 @@ When the browser supports the File System Access API:
    reconnecting the board folder permission.
 2. Open only the dedicated board folder and let LedgerBoard validate the complete three-file
    bundle.
-3. Make the change and inspect the reviewed comparison before replacement.
+3. Ticket moves autosave when the complete loaded bundle is unchanged. Inspect the reviewed
+   comparison before replacing other edits or resolving a genuine conflict.
 4. Leave the app or close pending edits before another process changes the checked-out Git branch.
 5. Wait for the board to show the refreshed files, or reload, before resuming after external Git
    work. Browsers have no file watcher for a granted folder, so the browser folder adapter checks

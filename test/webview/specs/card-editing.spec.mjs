@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, historySource, openBoard, openCardDialog, saveNow } from './helpers.mjs';
+import { boardSource, columnCardIds, historySource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('card editing', () => {
   test('places the first pointer-invoked action menu beside the pointer', async ({ page }) => {
@@ -297,8 +297,9 @@ test.describe('card editing', () => {
     await page.locator('#submitCardButton').click();
 
     await expect(page.locator('.card-list[data-column="done"] [data-card-id="AO-001"]')).toBeVisible();
-    await saveNow(page);
+    await waitForSaved(page);
     expect(await boardSource(page)).toContain('- [x] AO-001 — Confirm research themes');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
   });
 
   test('opens the create dialog when the host requests a new card', async ({ page }) => {

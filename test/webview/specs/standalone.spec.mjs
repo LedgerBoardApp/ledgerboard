@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
-import { openCardDialog } from './helpers.mjs';
+import { dragCardTo, openCardDialog, waitForSaved } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -606,6 +606,22 @@ test('does not report its own browser-folder save as an external change', async 
   const reports = await page.evaluate(() => window.__externalChangeMessages);
   expect(reports.map((message) => message.fileNames)).toEqual([['KANBAN-CONFIG.md']]);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved from this tab');
+});
+
+test('autosaves a browser-folder ticket move without reviewing or reporting it as external', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await dragCardTo(page, 'AO-001', 'doing');
+  await waitForSaved(page);
+
+  const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
+  expect(saved['BOARD.md']).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+  expect(saved['KANBAN-HISTORY.md']).toContain('"card":"AO-001","event":"moved"');
+  await expect(page.locator('#saveReviewDialog')).toBeHidden();
+
+  await writeStandaloneFile(page, 'KANBAN-CONFIG.md', 'Northstar launch', 'Northstar programme');
+  await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toHaveText('Northstar programme');
+  const reports = await page.evaluate(() => window.__externalChangeMessages);
+  expect(reports.map((message) => message.fileNames)).toEqual([['KANBAN-CONFIG.md']]);
 });
 
 test('keeps unsaved browser-folder edits when the folder changes underneath them', async ({ page }) => {

@@ -25,7 +25,8 @@ or proprietary export.
 - **Local-first by design.** No telemetry, cloud sync, login, or hosted service.
 - **Useful beyond software teams.** Labels can represent projects, clients, products, teams, or workstreams.
 - **History without a database.** Semantic create, move, update, and delete events append to a readable ledger.
-- **Review around human edits.** Compare current and intended files before explicitly replacing them.
+- **Review around other edits and conflicts.** Ticket moves autosave when the loaded bundle is unchanged;
+  compare current and intended files before explicitly replacing other edits or resolving conflicts.
 - **Fast at runtime.** The extension has no runtime package dependencies.
 
 ## Quick Start
@@ -33,7 +34,8 @@ or proprietary export.
 1. Open a folder in VS Code.
 2. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette.
 3. Add people and labels, assign tickets, and drag cards between columns.
-4. Choose **Save**, review the complete bundle, and confirm replacement. Commit the resulting Markdown diff when ready.
+4. Move tickets between columns; ordinary moves save automatically when the loaded bundle is unchanged.
+   Choose **Save** to review other edits or a genuine external change. Commit the resulting Markdown diff when ready.
 
 Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
@@ -151,7 +153,7 @@ remain available independently, including before a hosted deployment.
 - Search and label, assignee, and priority filters
 - Responsive desktop and narrow-editor layouts
 - Clear destination and insertion indicators while dragging tickets
-- Pending changes and explicit bundle review before replacing files
+- Automatic ticket moves when the complete bundle is unchanged; explicit review for other edits and conflicts
 - Conflict comparison and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for contextual edit and confirmed delete actions
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
