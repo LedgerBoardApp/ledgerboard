@@ -2,6 +2,13 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.0.1](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.0.0...v1.0.1) (2026-12-18)
+
+
+### Fixed
+
+* autosave ticket moves without opening bundle review ([#243](https://github.com/LedgerBoardApp/ledgerboard/issues/243)) ([95c9a97](https://github.com/LedgerBoardApp/ledgerboard/commit/95c9a977a4df29bd3a5fb28ea2278909750ec802)), closes [#241](https://github.com/LedgerBoardApp/ledgerboard/issues/241)
+
 ## [1.0.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v0.12.0...v1.0.0) (2026-12-15)
 
 
