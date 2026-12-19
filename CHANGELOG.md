@@ -2,6 +2,29 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.1.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.0.1...v1.1.0) (2026-12-19)
+
+
+### Added
+
+* autosave every diagram change and keep unsaved text safe ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* autosave ordinary ticket edits without a review dialog ([ed90c4f](https://github.com/LedgerBoardApp/ledgerboard/commit/ed90c4f66552ca9fcdb79055b73fc5fcde14dde0))
+* browse diagrams in a folder tree with a thumbnail Home gallery ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* choose cloud folders and reopen existing diagram files ([5b76663](https://github.com/LedgerBoardApp/ledgerboard/commit/5b766638cee8f7b53843f1915e4a0aacf7cfee08))
+* distinguish imported tab saves from folder writes ([ed90c4f](https://github.com/LedgerBoardApp/ledgerboard/commit/ed90c4f66552ca9fcdb79055b73fc5fcde14dde0))
+* draw diagrams with shape libraries, drag and drop, and arrows ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* export diagrams as SVG, PNG or Mermaid, and import Mermaid ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* merge disjoint board edits and resolve conflicts in place ([#247](https://github.com/LedgerBoardApp/ledgerboard/issues/247)) ([ed90c4f](https://github.com/LedgerBoardApp/ledgerboard/commit/ed90c4f66552ca9fcdb79055b73fc5fcde14dde0)), closes [#242](https://github.com/LedgerBoardApp/ledgerboard/issues/242)
+* replace the diagram editor with a drawing studio and the compact .ledgerdraw format ([#249](https://github.com/LedgerBoardApp/ledgerboard/issues/249)) ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* save and reopen diagrams in OneDrive and Google Drive ([#248](https://github.com/LedgerBoardApp/ledgerboard/issues/248)) ([5b76663](https://github.com/LedgerBoardApp/ledgerboard/commit/5b766638cee8f7b53843f1915e4a0aacf7cfee08))
+* save drawings in the compact, merge-friendly .ledgerdraw format ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+* style shapes and text, and organize with pages and layers ([0118d19](https://github.com/LedgerBoardApp/ledgerboard/commit/0118d196022d760019f79aca6657bf317991e7e6))
+
+
+### Fixed
+
+* improve the web update confirmation ([#246](https://github.com/LedgerBoardApp/ledgerboard/issues/246)) ([069d694](https://github.com/LedgerBoardApp/ledgerboard/commit/069d694cb3f0df927d915d9fff943f628d889f3e))
+
 ## [1.0.1](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.0.0...v1.0.1) (2026-12-18)
 
 
