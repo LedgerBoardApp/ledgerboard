@@ -11,6 +11,7 @@
     "src/webview/onedrive-storage.js",
     "src/webview/context-menu-position.js",
     "src/webview/diagram-*.mjs",
+    "src/webview/diagram-tree-rules.js",
     "src/webview/build-info.js",
     "scripts/audit-dependencies.js",
     "scripts/check-product-origin.js",
@@ -26,8 +27,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 99.05,
-    "branches": 97.00,
-    "functions": 99.53
+    "lines": 99.45,
+    "branches": 98.50,
+    "functions": 99.70
   }
 }

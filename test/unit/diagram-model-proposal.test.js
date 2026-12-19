@@ -84,6 +84,37 @@ test('rejects invalid or out-of-scope model edits instead of partially applying 
   assert.deepEqual(diagram, checkoutDiagram());
 });
 
+test('version 2 payloads share pack shapes but never locked objects, and reviews keep version 2 fields', async () => {
+  const { buildModelPayload, reviewModelProposal } = await api;
+  const { upgradeDocument } = await import('../../src/webview/diagram-codec.mjs');
+  const diagram = upgradeDocument(checkoutDiagram());
+  const { objects, order } = diagram.pages.p1;
+  Object.assign(objects, {
+    s: { kind: 'shape', shape: 'flowchart.decision', box: [0, 200, 120, 80], text: 'Paid?', rotation: 10 },
+    fixed: { kind: 'rect', box: [400, 200, 100, 50], text: 'Locked node', locked: true },
+    toFixed: { kind: 'arrow', from: ['s', 'east'], to: ['fixed', 'west'] },
+    pinned: { kind: 'line', from: ['a', 'south'], to: ['s', 'north'], locked: true, text: 'Locked link' },
+  });
+  order.push('s', 'fixed', 'toFixed', 'pinned');
+  const scope = buildModelPayload(diagram, 'p1', [], 'Rename the decision');
+  assert.deepEqual(scope.ids, ['e', 'a', 'b', 's']);
+  assert.ok(!scope.text.includes('No arrow cycles'));
+  assert.ok(buildModelPayload(checkoutDiagram(), 'p1', [], 'Rename').text.includes('No arrow cycles.'));
+  const input = JSON.parse(scope.text.slice(scope.text.indexOf('{"request":')));
+  assert.deepEqual(input.objects.at(-1),
+    { id: 's', kind: 'shape', shape: 'flowchart.decision', text: 'Paid?', box: [0, 200, 120, 80] });
+  assert.ok(!scope.text.includes('Locked'));
+  assert.throws(() => buildModelPayload(diagram, 'p1', ['fixed'], 'Rename'), /select an editable shape/i);
+  const review = await reviewModelProposal(diagram, 'p1', scope.ids, JSON.stringify({
+    ops: [{ op: 'setLabel', id: 's', text: 'Settled?' }],
+  }));
+  assert.deepEqual(review.document.pages.p1.objects.s, { ...objects.s, text: 'Settled?' });
+  assert.equal(review.document.version, 2);
+  await assert.rejects(reviewModelProposal(diagram, 'p1', scope.ids, JSON.stringify({
+    ops: [{ op: 'setLabel', id: 'fixed', text: 'Changed' }],
+  })), /reviewed scope/);
+});
+
 test('requires a bounded request and rejects a payload too large for exact review', async () => {
   const { buildModelPayload } = await api;
   const diagram = checkoutDiagram();

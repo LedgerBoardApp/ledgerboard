@@ -137,13 +137,25 @@
     useFolder.addEventListener("click", () => void chooseFolder(false));
     createFolder.addEventListener("click", () => void chooseFolder(true));
     path.addEventListener("input", update);
-    save.addEventListener("click", () => {
+
+    async function confirmSave() {
+      const message = "Save a new version of the open diagram to OneDrive? No board files will be sent.";
+      const dialog = root.LedgerBoardStudio?.ui?.dialog;
+      if (!dialog?.confirm) return root.confirm(message);
+      return dialog.confirm({ title: "Save a OneDrive version?", message, confirmLabel: "Save version" });
+    }
+
+    save.addEventListener("click", async () => {
+      if (!editor.versionSnapshot()) {
+        status.textContent = "Finish editing the diagram before saving a OneDrive version.";
+        return;
+      }
+      if (!await confirmSave()) return;
       const source = editor.versionSnapshot();
       if (!source) {
         status.textContent = "Finish editing the diagram before saving a OneDrive version.";
         return;
       }
-      if (!root.confirm("Save a new version of the open diagram to OneDrive? No board files will be sent.")) return;
       void run(async () => {
         attemptedId = editor.current().id;
         await completeSave(await request("Save", {

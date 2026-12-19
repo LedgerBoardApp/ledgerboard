@@ -116,6 +116,11 @@
           "command": "ledgerBoard.openDiagrams",
           "when": "resourceFilename =~ /\\.ledger\\.json$/",
           "group": "navigation@91"
+        },
+        {
+          "command": "ledgerBoard.openDiagrams",
+          "when": "resourceFilename =~ /\\.ledgerdraw$/",
+          "group": "navigation@91"
         }
       ],
       "editor/title": [

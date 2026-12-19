@@ -28,11 +28,34 @@ test('requires separate consent and publishes only canonical diagram bytes as a 
   assert.equal(file.visibility, 'my-drive');
   assert.equal(file.kind, kind);
   assert.equal(file.mimeType, 'application/json');
-  const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-document.mjs');
+  const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
   assert.equal(file.source, writeDiagram({ ...checkoutDiagram(), tickets: [] }));
   assert.deepEqual((await request('Open', { id: file.id })).file, { name: file.name, source: file.source });
   assert.equal(readDiagram(file.source).document.id, 'checkout');
   assert.doesNotMatch(JSON.stringify(result), /account-a|grant-|# Board|not diagram data/);
+});
+
+test('names a version and sets its media type by the format of its content, and reopens both formats', async () => {
+  const { request, checkout, files } = await setup();
+  const { readDiagram, upgradeDocument, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
+  const drawing = writeDiagram(upgradeDocument(checkoutDiagram()));
+  const modern = files.get((await request('Create', { source: drawing })).version.id);
+  assert.match(modern.name, /^checkout-[\w-]+\.ledgerdraw$/);
+  assert.equal(modern.mimeType, 'application/vnd.ledgerboard.drawing');
+  assert.equal(readDiagram(modern.source).document.version, 2);
+  const legacy = files.get((await request('Create', { source: checkout() })).version.id);
+  assert.match(legacy.name, /\.ledger\.json$/);
+  assert.equal(legacy.mimeType, 'application/json');
+  for (const file of [modern, legacy]) {
+    assert.deepEqual((await request('Open', { id: file.id })).file, { name: file.name, source: file.source });
+  }
+  modern.mimeType = 'application/json';
+  assert.equal((await request('Open', { id: modern.id })).code, 'unverified');
+  modern.mimeType = 'application/vnd.ledgerboard.drawing';
+  legacy.name = legacy.name.replace(/\.ledger\.json$/, '.ledgerdraw');
+  legacy.mimeType = 'application/vnd.ledgerboard.drawing';
+  assert.equal((await request('Open', { id: legacy.id })).code, 'unverified');
+  assert.equal((await request('Open', { id: modern.id })).ok, true);
 });
 
 test('reconciles an accepted create after a lost response and never creates a duplicate', async () => {

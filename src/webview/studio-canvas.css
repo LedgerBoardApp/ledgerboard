@@ -1,0 +1,1196 @@
+/* Studio canvas: drawing surface, selection chrome, tool dock, inline text editor, quick create
+   and the shortcut sheet (owned by studio-canvas.js). */
+
+/* Selection colours are shared by the canvas, the dock and the canvas popovers. Handles keep at
+   least 3:1 contrast against the canvas in both themes. */
+body {
+  --studio-sel: #1f6feb;
+  --studio-sel-ink: #1a5fd0;
+  --studio-sel-soft: color-mix(in srgb, var(--studio-sel) 13%, var(--surface));
+  --studio-guide: #e0367f;
+  --studio-knob-fill: #ffffff;
+  --studio-tip-bg: #17202a;
+  --studio-tip-ink: #f4f5f2;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast {
+  --studio-sel: #4c9aff;
+  --studio-sel-ink: #8bbcff;
+  --studio-sel-soft: color-mix(in srgb, var(--studio-sel) 20%, var(--surface));
+  --studio-guide: #ff5fa2;
+  --studio-tip-bg: #f1f4f6;
+  --studio-tip-ink: #17202a;
+}
+
+/* ---- Surface and dot grid ---- */
+
+/* Registered as non-inherited so that the canvas changing it with the zoom restyles only the host,
+   not every node of the drawing. */
+@property --studio-grid-dot {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+
+.studio-canvas-host.studio-canvas-ready {
+  --studio-canvas-paper: #f7f8f6;
+  --studio-canvas-dot: rgb(23 32 42 / 17%);
+  --studio-sel: #1f6feb;
+  --studio-guide: #e0367f;
+  --studio-knob-fill: #ffffff;
+  --studio-chrome-ink: #17202a;
+  --studio-chrome-surface: #ffffff;
+  --studio-chrome-line: #d8ddd8;
+  background-color: var(--studio-canvas-paper);
+  background-image: radial-gradient(circle at center, var(--studio-canvas-dot) var(--studio-grid-dot, 1px), transparent calc(var(--studio-grid-dot, 1px) + 0.75px));
+  /* The canvas sets the grid's size and position on the host as the view changes. */
+  background-position: 0 0;
+  background-size: 20px 20px;
+  transition: box-shadow 150ms ease;
+}
+
+.studio-canvas-host.studio-canvas-ready[data-theme="dark"] {
+  --studio-canvas-paper: #15191d;
+  --studio-canvas-dot: rgb(226 234 240 / 15%);
+  --studio-sel: #4c9aff;
+  --studio-guide: #ff5fa2;
+  --studio-knob-fill: #f8fafc;
+  --studio-chrome-ink: #edf2f5;
+  --studio-chrome-surface: #252f36;
+  --studio-chrome-line: #44525c;
+}
+
+.studio-canvas-host.studio-canvas-ready[data-grid="off"] {
+  background-image: none;
+}
+
+.studio-canvas-host[data-dropping] {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--studio-sel) 55%, transparent);
+}
+
+.studio .studio-canvas-host .studio-canvas:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--studio-sel) 70%, transparent);
+  outline-offset: -2px;
+}
+
+/* A large page keeps the canvas on its own compositor layer: a wheel or pinch zoom scales it as a
+   picture until the zoom rests, instead of laying out thousands of labels again on every step. */
+.studio-canvas-host[data-culling] .studio-canvas {
+  overflow: visible;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* While the canvas is scaled, its host draws the focus ring so the ring stays on the canvas edge. */
+.studio .studio-canvas-host[data-zooming] .studio-canvas:focus-visible {
+  outline-color: transparent;
+}
+
+.studio-canvas-host[data-zooming]:has(> .studio-canvas:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--studio-sel) 70%, transparent);
+  outline-offset: -2px;
+}
+
+/* The edge the scaled canvas uncovers takes the canvas's gestures, touch included. */
+.studio-canvas-host[data-zooming] {
+  touch-action: none;
+}
+
+/* ---- Cursors ---- */
+
+/* Set on the host, which the canvas inherits from, because the host's edge is canvas too while a
+   zoom scales the drawing below the host's size. The host's other children keep their own cursors. */
+:where(.studio-canvas-host > :not(.studio-canvas)) {
+  cursor: auto;
+}
+
+.studio-canvas-host[data-tool="hand"],
+.studio-canvas-host[data-space] {
+  cursor: grab;
+}
+
+.studio-canvas-host:is([data-tool="rect"], [data-tool="rounded"], [data-tool="ellipse"], [data-tool="diamond"], [data-tool="shape"], [data-tool="arrow"], [data-tool="line"], [data-tool="pen"]) {
+  cursor: crosshair;
+}
+
+.studio-canvas-host[data-tool="text"] {
+  cursor: text;
+}
+
+.studio-canvas-host[data-tool="eraser"] {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='6.5' fill='white' fill-opacity='0.85' stroke='%2317202a' stroke-width='1.5'/%3E%3C/svg%3E") 10 10, crosshair;
+}
+
+.studio-canvas-host[data-gesture="pan"],
+.studio-canvas-host[data-space][data-gesture] {
+  cursor: grabbing;
+}
+
+.studio-canvas-host[data-tool="select"] #studioScene [data-locked] {
+  cursor: default;
+}
+
+/* ---- Scene states ---- */
+
+#studioScene [data-editing] text {
+  visibility: hidden;
+}
+
+#studioScene [data-erasing] {
+  opacity: 0.28;
+  transition: opacity 90ms ease;
+}
+
+.studio-ghost {
+  pointer-events: none;
+}
+
+.studio-drop-ghost {
+  opacity: 0.62;
+}
+
+.studio-pen-stroke {
+  opacity: 0.9;
+}
+
+/* ---- Overlay: selection, hover, handles ---- */
+
+#studioOverlay,
+#studioGuides {
+  pointer-events: none;
+}
+
+#studioOverlay .studio-handle {
+  pointer-events: auto;
+}
+
+.studio-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+
+.studio-knob {
+  fill: var(--studio-knob-fill);
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 1px rgb(15 23 42 / 18%));
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 120ms ease, fill 120ms ease;
+}
+
+.studio-handle:hover .studio-knob {
+  transform: scale(1.2);
+}
+
+.studio-handle:hover .studio-knob--round:not(.studio-end, .studio-bend) {
+  fill: var(--studio-sel);
+}
+
+.studio-sel-box {
+  fill: none;
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+}
+
+.studio-sel-box.is-multi {
+  stroke-dasharray: 5 4;
+}
+
+.studio-sel-box.is-group {
+  stroke-dasharray: 8 3;
+}
+
+.studio-sel-item {
+  fill: none;
+  stroke: var(--studio-sel);
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+
+.studio-sel-connector {
+  fill: none;
+  stroke: var(--studio-sel);
+  stroke-width: 7;
+  stroke-opacity: 0.22;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.studio-hover-outline {
+  fill: none;
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+  stroke-opacity: 0.55;
+}
+
+path.studio-hover-outline {
+  stroke-width: 6;
+  stroke-opacity: 0.18;
+  stroke-linecap: round;
+}
+
+.studio-target-outline {
+  fill: color-mix(in srgb, var(--studio-sel) 7%, transparent);
+  stroke: var(--studio-sel);
+  stroke-width: 2.5;
+}
+
+.studio-rotate-stem {
+  stroke: var(--studio-sel);
+  stroke-width: 1;
+  stroke-opacity: 0.7;
+}
+
+.studio-end {
+  fill: var(--studio-knob-fill);
+}
+
+.studio-end.is-bound {
+  fill: var(--studio-sel);
+  stroke: var(--studio-knob-fill);
+  stroke-width: 2;
+}
+
+.studio-bend {
+  stroke-width: 1.5;
+}
+
+.studio-bend-insert {
+  fill: var(--studio-sel);
+  fill-opacity: 0.45;
+  stroke: var(--studio-knob-fill);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 120ms ease, fill-opacity 120ms ease;
+}
+
+.studio-handle:hover .studio-bend-insert {
+  fill-opacity: 1;
+  transform: scale(1.35);
+}
+
+.studio-port {
+  fill: var(--studio-knob-fill);
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+}
+
+.studio-port.is-active {
+  fill: var(--studio-sel);
+  stroke: var(--studio-knob-fill);
+  stroke-width: 2;
+}
+
+/* Connection handles: a soft dot that turns into a solid "+" on hover. */
+.studio-connect-dot {
+  fill: color-mix(in srgb, var(--studio-sel) 16%, var(--studio-canvas-paper));
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 140ms ease, fill 140ms ease;
+}
+
+.studio-connect-plus {
+  fill: none;
+  stroke: var(--studio-sel);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.studio-connect:hover .studio-connect-dot {
+  fill: var(--studio-sel);
+  transform: scale(1.7);
+}
+
+.studio-connect:hover .studio-connect-plus {
+  stroke: #ffffff;
+  opacity: 1;
+}
+
+/* ---- Guides, badges, marquee ---- */
+
+.studio-guide {
+  stroke: var(--studio-guide);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.studio-guide.is-center {
+  stroke-dasharray: 4 3;
+}
+
+.studio-guide.is-spacing {
+  stroke-width: 1;
+}
+
+.studio-badge-bg {
+  fill: var(--studio-sel);
+  filter: drop-shadow(0 1px 2px rgb(15 23 42 / 22%));
+}
+
+.studio-guide ~ .studio-badge .studio-badge-bg {
+  fill: var(--studio-guide);
+}
+
+.studio-badge-text {
+  fill: #ffffff;
+  font: 700 11px/1 Aptos, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.studio-lock-bg {
+  fill: var(--studio-chrome-surface);
+  stroke: var(--studio-chrome-line);
+  stroke-width: 1;
+  filter: drop-shadow(0 1px 2px rgb(15 23 42 / 18%));
+}
+
+.studio-lock-icon {
+  color: var(--studio-chrome-ink);
+}
+
+.studio-marquee {
+  fill: color-mix(in srgb, var(--studio-sel) 8%, transparent);
+  stroke: var(--studio-sel);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.studio-eraser-trail {
+  fill: none;
+  stroke: color-mix(in srgb, var(--studio-chrome-ink) 22%, transparent);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.studio-quick-link {
+  stroke: var(--studio-sel);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+}
+
+.studio-quick-anchor {
+  fill: var(--studio-sel);
+  stroke: var(--studio-knob-fill);
+  stroke-width: 2;
+}
+
+/* ---- Empty canvas ---- */
+
+.studio-empty-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: min(320px, calc(100% - 48px));
+  color: var(--ink-faint);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: studio-canvas-fade 240ms ease both;
+}
+
+.studio-empty-hint-art {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 10px;
+  color: var(--studio-sel);
+  background: color-mix(in srgb, var(--studio-sel) 9%, transparent);
+  border: 1.5px dashed color-mix(in srgb, var(--studio-sel) 45%, transparent);
+  border-radius: 16px;
+}
+
+.studio-empty-hint-title {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.studio-empty-hint-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.studio-empty-hint kbd {
+  margin: 0 2px;
+}
+
+.studio-empty-hint-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin: 12px 0 2px;
+  padding: 0 16px 0 13px;
+  color: var(--studio-sel);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--studio-sel) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--studio-sel) 35%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.studio-empty-hint-search:hover {
+  background: color-mix(in srgb, var(--studio-sel) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--studio-sel) 55%, transparent);
+}
+
+.studio-empty-hint-search:active {
+  transform: translateY(1px);
+}
+
+.studio-empty-hint-search:focus-visible {
+  outline: 2px solid var(--studio-sel);
+  outline-offset: 2px;
+}
+
+.studio-empty-hint-key {
+  font-size: 12px;
+}
+
+@keyframes studio-canvas-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---- Tool dock ---- */
+
+.studio-dock.studio-dock-ready {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(23 32 42 / 6%), 0 10px 28px rgb(23 32 42 / 11%);
+  backdrop-filter: blur(14px) saturate(1.5);
+}
+
+body.vscode-dark .studio-dock.studio-dock-ready,
+body.vscode-high-contrast .studio-dock.studio-dock-ready {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 28px rgb(0 0 0 / 34%);
+}
+
+.studio-dock-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
+.studio-dock-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.studio-dock-button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.studio-dock-button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.studio-dock-button.is-active,
+.studio-dock-button.is-active:hover:not(:disabled) {
+  color: var(--studio-sel-ink);
+  background: var(--studio-sel-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--studio-sel) 32%, transparent);
+}
+
+.studio-dock-button:disabled {
+  opacity: 0.38;
+}
+
+.studio .studio-dock-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.studio-dock-key {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  color: var(--ink-faint);
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.studio-dock-button.is-active .studio-dock-key {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.studio-dock-shapes-button {
+  width: 44px;
+  grid-template-columns: 20px 8px;
+  gap: 2px;
+  justify-content: center;
+}
+
+.studio-dock-shapes-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+.studio-dock-caret {
+  width: 0;
+  height: 0;
+  border-top: 4px solid currentColor;
+  border-right: 3.5px solid transparent;
+  border-left: 3.5px solid transparent;
+  opacity: 0.7;
+}
+
+.studio-dock-lock.is-active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.studio-dock-button[hidden],
+.studio-dock-sep[hidden] {
+  display: none;
+}
+
+.studio-menu[aria-label="More tools"] .studio-menu-item[aria-checked="true"] {
+  color: var(--studio-sel-ink);
+  background: var(--studio-sel-soft);
+}
+
+.studio-dock-tip {
+  --studio-tip-x: -50%;
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px 5px 9px;
+  color: var(--studio-tip-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: var(--studio-tip-bg);
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+  opacity: 0;
+  transform: translate(var(--studio-tip-x), -3px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 0s linear 120ms;
+}
+
+.studio .studio-dock-tip kbd {
+  min-width: 18px;
+  padding: 1px 4px;
+  color: inherit;
+  font: 700 10px/1.4 inherit;
+  text-align: center;
+  background: color-mix(in srgb, var(--studio-tip-ink) 16%, transparent);
+  border: 0;
+  border-radius: 4px;
+}
+
+.studio-dock-button:hover .studio-dock-tip,
+.studio-dock:not(:hover) .studio-dock-button:focus-visible .studio-dock-tip {
+  opacity: 1;
+  transform: translate(var(--studio-tip-x), 0);
+  visibility: visible;
+  transition-delay: 350ms, 350ms, 0s;
+}
+
+.studio-dock:not(:hover) .studio-dock-button:focus-visible .studio-dock-tip {
+  transition-delay: 0s;
+}
+
+.studio-dock-button[aria-expanded="true"] .studio-dock-tip {
+  visibility: hidden;
+}
+
+/* The first and last buttons' tips line up with the dock's ends so a narrow stage does not clip them. */
+.studio-dock-button:first-child .studio-dock-tip {
+  --studio-tip-x: 0%;
+  left: 0;
+}
+
+.studio-dock-lock .studio-dock-tip,
+.studio-dock-more-tools .studio-dock-tip {
+  --studio-tip-x: 0%;
+  right: 0;
+  left: auto;
+}
+
+/* Shape picker popover */
+
+.studio-popover.studio-dock-pop {
+  width: 296px;
+  padding: 10px;
+}
+
+.studio-dock-shapes {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-dock-shapes-title {
+  margin: 2px 4px 0;
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.studio-dock-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.studio-dock-shape {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 2px 6px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.studio-dock-shape:hover {
+  background: var(--surface-muted);
+}
+
+.studio-dock-shape[aria-pressed="true"] {
+  background: var(--studio-sel-soft);
+  border-color: color-mix(in srgb, var(--studio-sel) 40%, transparent);
+}
+
+.studio-dock-shape:focus-visible,
+.studio-dock-more:focus-visible,
+.studio-quick-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.studio-dock-shape-name {
+  display: -webkit-box;
+  max-width: 100%;
+  min-height: 2.5em;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.studio-dock-shape-recent {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  background: var(--studio-sel);
+  border-radius: 50%;
+}
+
+.studio-dock-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.studio-dock-more:hover {
+  border-color: var(--line-strong);
+}
+
+/* ---- Inline text editor ---- */
+
+.studio-canvas-host .studio-text-editor {
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  transform-origin: 0 0;
+  pointer-events: auto;
+}
+
+.studio-canvas-host .studio-text-editor[hidden] {
+  display: none;
+}
+
+.studio-text-editor[data-valign="middle"] {
+  justify-content: center;
+}
+
+.studio-text-editor[data-valign="bottom"] {
+  justify-content: flex-end;
+}
+
+.studio .studio-text-input {
+  display: block;
+  flex: none;
+  min-width: 4px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  caret-color: var(--studio-sel);
+  box-shadow: none;
+}
+
+.studio .studio-text-input:focus-visible {
+  outline: none;
+}
+
+.studio-text-input::selection {
+  background: color-mix(in srgb, var(--studio-sel) 30%, transparent);
+}
+
+.studio-text-editor[data-kind="connector"] .studio-text-input {
+  background: var(--studio-canvas-paper, var(--paper));
+  border-radius: 3px;
+  box-shadow: 0 0 0 3px var(--studio-canvas-paper, var(--paper));
+}
+
+/* Text taller than its shape: the editor becomes a card so every line stays readable. */
+.studio-text-editor[data-overflow="true"] {
+  background: color-mix(in srgb, var(--studio-canvas-paper, var(--paper)) 94%, transparent);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--studio-canvas-paper, var(--paper)) 94%, transparent),
+    0 0 0 5px color-mix(in srgb, var(--studio-sel) 55%, transparent),
+    0 8px 24px rgb(15 23 42 / 16%);
+}
+
+.studio-text-counter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  padding: 2px 8px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 12%);
+}
+
+.studio-text-counter[hidden] {
+  display: none;
+}
+
+.studio-text-counter[data-full="true"] {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
+}
+
+/* ---- Quick create ---- */
+
+.studio-popover.studio-quick-pop {
+  width: 320px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.studio-quick {
+  display: grid;
+}
+
+.studio-quick-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.studio-quick-search {
+  color: var(--ink-faint);
+}
+
+.studio-quick-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.studio-quick-input:focus-visible {
+  outline: none;
+}
+
+.studio-quick-input::placeholder {
+  color: var(--ink-faint);
+}
+
+.studio-quick-list {
+  display: grid;
+  gap: 1px;
+  max-height: 312px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.studio-quick-option {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 10px 4px 6px;
+  color: var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.studio-quick-option.is-active {
+  background: var(--studio-sel-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--studio-sel) 30%, transparent);
+}
+
+.studio-quick-preview {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink);
+  background: var(--surface-muted);
+  border-radius: 7px;
+}
+
+.studio-quick-option.is-active .studio-quick-preview {
+  color: var(--studio-sel-ink);
+  background: var(--surface);
+}
+
+.studio-quick-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-quick-meta {
+  color: var(--ink-faint);
+  font-size: 11px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.studio-quick-empty {
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--ink-faint);
+  font-size: 13px;
+  text-align: center;
+}
+
+.studio-quick-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  background: var(--surface-raised, var(--surface));
+  border-top: 1px solid var(--line);
+}
+
+:is(.studio-quick, .studio-dock-shapes, .studio-shortcuts, .studio-empty-hint) kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  color: var(--ink-soft);
+  font: 600 11px/1.5 Aptos, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+
+.studio-lib-svg.is-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Shortcut sheet ---- */
+
+.studio-dialog.studio-shortcuts {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+}
+
+/* The title and Close stay put; only the list scrolls when the window is short. */
+.studio-shortcuts .studio-dialog-form {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: calc(100vh - 50px);
+  padding: 22px 24px 18px;
+}
+
+.studio-shortcuts-body {
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 4px 8px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The columns live inside the scroller with no height limit, so a short window scrolls the list
+   down instead of pushing extra columns off to the side. */
+.studio-shortcuts-columns {
+  columns: 3 280px;
+  column-gap: 32px;
+}
+
+.studio-shortcuts-group {
+  margin: 0 0 16px;
+  break-inside: avoid;
+}
+
+.studio-shortcuts-title {
+  margin: 0 0 6px;
+  padding-bottom: 6px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--line);
+}
+
+.studio-shortcuts-list {
+  display: grid;
+  margin: 0;
+}
+
+.studio-shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 28px;
+  padding: 1px 0;
+}
+
+.studio-shortcuts-label {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.studio-shortcuts-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0;
+}
+
+.studio-shortcuts-combo {
+  display: inline-flex;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.studio-shortcuts-sep {
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+
+/* ---- Motion and forced colours ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-canvas-host,
+  .studio-canvas-host *,
+  .studio-dock *,
+  .studio-empty-hint {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  /* The scene is drawn with the render module's system-colour theme, so the browser keeps it as is. */
+  #studioScene,
+  #studioGhost {
+    forced-color-adjust: none;
+  }
+
+  .studio-canvas-host.studio-canvas-ready {
+    --studio-canvas-paper: Canvas;
+    --studio-sel: Highlight;
+    --studio-guide: Highlight;
+    --studio-knob-fill: Canvas;
+    /* Forced colours drop gradient backgrounds, so the dot grid is left out rather than half drawn. */
+    background-image: none;
+  }
+
+  .studio-knob,
+  .studio-port,
+  .studio-end,
+  .studio-connect-dot,
+  .studio-bend-insert,
+  .studio-lock-bg {
+    fill: Canvas;
+    stroke: Highlight;
+    filter: none;
+  }
+
+  .studio-end.is-bound,
+  .studio-port.is-active,
+  .studio-quick-anchor,
+  .studio-badge-bg,
+  .studio-connect:hover .studio-connect-dot {
+    fill: Highlight;
+    stroke: Canvas;
+    filter: none;
+  }
+
+  .studio-sel-box,
+  .studio-sel-item,
+  .studio-sel-connector,
+  .studio-hover-outline,
+  .studio-target-outline,
+  .studio-rotate-stem,
+  .studio-guide,
+  .studio-marquee,
+  .studio-quick-link,
+  .studio-connect-plus {
+    stroke: Highlight;
+  }
+
+  .studio-marquee,
+  .studio-target-outline {
+    fill: none;
+  }
+
+  .studio-badge-text {
+    fill: HighlightText;
+  }
+
+  .studio-connect:hover .studio-connect-plus {
+    stroke: HighlightText;
+  }
+
+  .studio-eraser-trail {
+    stroke: GrayText;
+  }
+
+  .studio-lock-icon {
+    color: CanvasText;
+  }
+
+  .studio-dock.studio-dock-ready {
+    border-color: CanvasText;
+  }
+
+  .studio-dock-button.is-active,
+  .studio-dock-lock.is-active,
+  .studio-quick-option.is-active,
+  .studio-dock-shape[aria-pressed="true"] {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .studio-dock-tip {
+    color: CanvasText;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .studio-text-input {
+    color: CanvasText !important;
+  }
+}

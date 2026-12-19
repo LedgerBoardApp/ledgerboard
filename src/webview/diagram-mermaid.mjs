@@ -1,6 +1,7 @@
 import { compact, has, idPattern, limits, requireDiagram } from './diagram-document.mjs';
 import { pageObjectChanges } from './diagram-diff.mjs';
-import { defaultNodeSize, facingPort, objectKinds, pageBounds, portPoint } from './diagram-editor-model.mjs';
+import { defaultNodeSize, facingPort, objectKinds, portPoint } from './diagram-geometry.mjs';
+import { pageBounds } from './diagram-routing.mjs';
 import { baseLayer, objectLayer, pageLayers, visibleDiagramPage, withObjectLayer } from './diagram-layers.mjs';
 import { applyTransaction, setRecord } from './diagram-transaction.mjs';
 
@@ -77,7 +78,7 @@ function parseStatement(line) {
 
 class MermaidCycleError extends SyntaxError {
   constructor(edge) {
-    super(`Arrow ${edge.from} to ${edge.to} closes a directed cycle.`);
+    super(`Arrow ${edge.from} to ${edge.to} closes a directed cycle; Mermaid import supports only acyclic flowcharts.`);
     this.edge = edge;
   }
 }
@@ -193,6 +194,18 @@ function edgeKey(from, to, text) {
   return JSON.stringify([from, to, text ?? '']);
 }
 
+// A connector is directed when its end carries a head: arrows default to one, lines do not.
+function endHead(object) {
+  const { arrowEnd, arrowhead } = object.style ?? {};
+  if (arrowEnd !== undefined) return arrowEnd;
+  return object.kind === 'arrow' && arrowhead !== 'none' ? 'triangle' : 'none';
+}
+
+function directedEdge(object) {
+  return (object.kind === 'arrow' || object.kind === 'line') && endHead(object) !== 'none'
+    && typeof object.from[0] === 'string' && typeof object.to[0] === 'string';
+}
+
 /**
  * Reviews a parsed graph against a page. Only explicit source-to-existing-node
  * mappings can change records. Preview operations are for this exact revision.
@@ -207,7 +220,8 @@ export function previewMermaidImport(document, pageId, graph, mapping = {}, { la
   const mapped = new Set();
   for (const [id, target] of Object.entries(mapping)) {
     requireDiagram(sourceIds.has(id) && typeof target === 'string' && has(visible.objects, target)
-      && nodeShapes.has(visible.objects[target].kind) && !objectLayer(page, visible.objects[target]).locked,
+      && nodeShapes.has(visible.objects[target].kind) && visible.objects[target].locked !== true
+      && !objectLayer(page, visible.objects[target]).locked,
     `Invalid mapping ${id} to ${target}: name a source ID and a visible, unlocked supported shape ID.`);
     requireDiagram(!mapped.has(target), `Two source IDs cannot map to ${target}.`);
     mapped.add(target);
@@ -245,8 +259,7 @@ export function previewMermaidImport(document, pageId, graph, mapping = {}, { la
   }
   const matching = new Map();
   for (const object of Object.values(visible.objects)) {
-    if (object.kind !== 'arrow' || object.style?.arrowhead === 'none'
-      || typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') continue;
+    if (!directedEdge(object)) continue;
     const key = edgeKey(object.from[0], object.to[0], object.text);
     matching.set(key, (matching.get(key) ?? 0) + 1);
   }
@@ -297,21 +310,22 @@ export function exportMermaid(document, pageId) {
       continue;
     }
     if (object.kind === 'arrow' || object.kind === 'line') {
-      requireDiagram(object.kind === 'arrow' && object.style?.arrowhead !== 'none'
-        && typeof object.from[0] === 'string' && typeof object.to[0] === 'string',
-      `${id}: only a directed arrow connecting two nodes can be exported.`);
+      requireDiagram(directedEdge(object), `${id}: only a directed arrow connecting two nodes can be exported.`);
       const { from, to, text } = object;
       losses.add('Connector IDs, ports and waypoints');
       edges.push(`${from[0]} -->${text === undefined ? '' : `|${quoteLabel(text, id)}|`} ${to[0]}`);
     } else {
-      const shape = nodeShapes.get(object.kind);
+      const shape = nodeShapes.get(object.kind === 'shape' ? 'rect' : object.kind);
       requireDiagram(shape, `${id}: unsupported Mermaid node shape.`);
       requireDiagram(isMermaidId(id), `${id}: this node ID is reserved by Mermaid.`);
-      requireDiagram(object.kind === 'rect' || object.text !== undefined,
+      requireDiagram(object.kind === 'rect' || object.kind === 'shape' || object.text !== undefined,
         `${id}: add a label before exporting this node shape.`);
+      if (object.kind === 'shape') losses.add('Pack shapes are exported as rectangles');
       nodes.push(object.text === undefined ? id : `${id}${shape[0]}${quoteLabel(object.text, id)}${shape[1]}`);
     }
     if (object.style) losses.add('Custom style');
+    if (has(object, 'rotation')) losses.add('Rotation');
+    if (has(object, 'locked')) losses.add('Locked objects');
     if (['name', 'description', 'extensions'].some(key => has(object, key))) losses.add('Object names, descriptions and extensions');
   }
   if (document.pageOrder.length > 1) losses.add('Other pages are omitted');

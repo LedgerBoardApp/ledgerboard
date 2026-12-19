@@ -1,0 +1,495 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const modules = Promise.all([
+  import('../../src/webview/diagram-packs.mjs'),
+  import('../../src/webview/diagram-pack-basic.mjs'),
+]);
+
+async function load() {
+  const [packs, basic] = await modules;
+  return { ...packs, ...basic };
+}
+
+const sides = ['north', 'east', 'south', 'west'];
+
+function samplePack(overrides = {}) {
+  return {
+    format: 1,
+    id: 'sample',
+    name: 'Sample pack',
+    version: '1.0.0',
+    license: 'MIT',
+    origin: 'Test geometry',
+    categories: [{ id: 'things', name: 'Things' }],
+    shapes: [{
+      id: 'box',
+      name: 'Box',
+      category: 'things',
+      keywords: ['square'],
+      size: [80, 40],
+      geometry: [{ d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']] }],
+    }],
+    ...overrides,
+  };
+}
+
+function withShape(shape) {
+  const pack = samplePack();
+  pack.shapes[0] = { ...pack.shapes[0], ...shape };
+  return pack;
+}
+
+function errorsOf(api, pack) {
+  const result = api.validatePack(pack);
+  assert.equal(result.ok, false, 'The pack must be rejected');
+  return result.errors.join('\n');
+}
+
+function register(t, api, pack) {
+  const record = api.registerPack(pack);
+  t.after(() => api.unregisterPack(record.id));
+  return record;
+}
+
+function numbersIn(d) {
+  return (d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?|NaN|Infinity/g) ?? []).map(Number);
+}
+
+function signedArea(points) {
+  return points.reduce((area, [x, y], index) => {
+    const [nx, ny] = points[(index + 1) % points.length];
+    return area + x * ny - nx * y;
+  }, 0) / 2;
+}
+
+function assertInside([x, y], width, height, label) {
+  const slack = 0.51;
+  assert.ok(x >= -slack && x <= width + slack && y >= -slack && y <= height + slack, `${label} (${x}, ${y}) lies in ${width}x${height}`);
+}
+
+test('the built-in packs register every shape with complete, searchable metadata', async () => {
+  const api = await load();
+  const registered = api.listPacks();
+  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation']);
+  assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
+  const all = registered.flatMap(pack => pack.shapes);
+  assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
+  assert.equal(new Set(all.map(shape => shape.ref)).size, all.length, 'Shape refs are unique');
+  for (const pack of registered) {
+    assert.equal(pack.license, 'MIT');
+    assert.deepEqual(api.validatePack(api.builtInShapePacks.find(entry => entry.id === pack.id)), { ok: true, errors: [] });
+    for (const shape of pack.shapes) {
+      assert.ok(pack.categories.some(category => category.id === shape.category), `${shape.ref} has a declared category`);
+      assert.ok(shape.keywords?.length > 0, `${shape.ref} has search keywords`);
+      assert.equal(api.resolveShape(shape.ref), shape);
+      assert.equal(api.resolveShape(`${pack.id}.${shape.id}`), shape);
+    }
+  }
+  for (const [kind, ref] of Object.entries(api.classicShapeRefs)) {
+    assert.equal(api.resolveShape(kind).ref, kind, `${kind} resolves by its bare id`);
+    assert.equal(api.resolveShape(ref), api.resolveShape(kind));
+  }
+  assert.equal(api.resolveShape('basic.missing'), undefined);
+  assert.equal(api.resolveShape('toString'), undefined);
+  assert.equal(api.resolveShape(42), undefined);
+});
+
+test('every built-in shape produces finite paths, a valid outline, side ports and a text box at any size', async () => {
+  const api = await load();
+  for (const shape of api.listPacks().flatMap(pack => pack.shapes)) {
+    for (const [width, height] of [shape.size, [12, 12], [40, 20], [320, 80], [90, 400]]) {
+      const label = `${shape.ref} at ${width}x${height}`;
+      const geometry = api.shapeGeometry(shape.ref, width, height);
+      assert.ok(Object.isFrozen(geometry) && Object.isFrozen(geometry.paths[0]) && Object.isFrozen(geometry.outline[0]), `${label} is frozen`);
+      assert.ok(geometry.paths.length > 0, `${label} has paths`);
+      for (const path of geometry.paths) {
+        assert.match(path.d, /^[Mm]/, `${label} path starts with a move`);
+        assert.ok(numbersIn(path.d).every(Number.isFinite), `${label} path data is finite`);
+        assert.ok(['fill', 'stroke', 'none'].includes(path.fill) || /^#[0-9a-f]{6}$/i.test(path.fill), `${label} fill role`);
+        if (path.transform) assert.ok(path.transform.scale > 0, `${label} icon scale`);
+      }
+      const { outline, ports, textBox } = geometry;
+      assert.ok(outline.length >= 3 && outline.length <= api.packLimits.outline, `${label} outline size`);
+      assert.ok(signedArea(outline) > 0, `${label} outline has a consistent winding and an area`);
+      for (const point of outline) assertInside(point, width, height, `${label} outline`);
+      assert.deepEqual(ports.slice(0, 4).map(port => port.id), sides, `${label} starts with the side ports`);
+      assert.equal(new Set(ports.map(port => port.id)).size, ports.length, `${label} port ids are unique`);
+      for (const port of ports) {
+        assertInside([port.x, port.y], width, height, `${label} port ${port.id}`);
+        assert.ok(Math.abs(Math.hypot(port.dx, port.dy) - 1) < 1e-3, `${label} port ${port.id} has a unit direction`);
+      }
+      assert.ok(textBox.width >= 0 && textBox.height >= 0, `${label} text box is not negative`);
+      assertInside([textBox.x + textBox.width, textBox.y + textBox.height], width, height, `${label} text box`);
+    }
+  }
+});
+
+test('geometry is deterministic, memoised in a bounded cache and frozen', async t => {
+  const api = await load();
+  const first = api.shapeGeometry('flowchart.document', 160, 80);
+  assert.equal(api.shapeGeometry('flowchart.document', 160, 80), first, 'A repeated request is served from the cache');
+  assert.equal(Reflect.set(first.paths[0], 'd', 'M0 0'), false, 'Cached geometry cannot be modified');
+  for (let size = 1; size <= api.packLimits.cache; size++) api.shapeGeometry('basic.hexagon', size, 50);
+  const evicted = api.shapeGeometry('flowchart.document', 160, 80);
+  assert.notEqual(evicted, first, 'The least recently used entry is evicted once the cache is full');
+  assert.deepEqual(evicted, first, 'Recomputed geometry is identical');
+  assert.equal(api.shapeGeometry('basic.hexagon', api.packLimits.cache, 50), api.shapeGeometry('basic.hexagon', api.packLimits.cache, 50));
+  assert.equal(api.shapeGeometry('basic.unknown', 10, 10), undefined);
+  assert.deepEqual(api.shapeGeometry('rect', -5, Number.NaN).outline, [[0, 0], [0, 0], [0, 0], [0, 0]]);
+  assert.deepEqual(api.shapeGeometry('rect', 1e9, 10).ports[1], { id: 'east', x: 200000, y: 5, dx: 1, dy: 0 });
+  const input = samplePack();
+  const record = register(t, api, input);
+  input.shapes[0].name = 'Changed';
+  assert.equal(record.shapes[0].name, 'Box', 'Registration copies the pack');
+  assert.ok(Object.isFrozen(record) && Object.isFrozen(record.shapes[0].geometry[0].d[0]));
+  assert.equal(api.listPacks().at(-1), record);
+});
+
+test('shape refs and parameters come from the object kind, shape field, legacy symbol and corner radius', async () => {
+  const api = await load();
+  assert.equal(api.shapeRef({ kind: 'rect' }), 'rect');
+  assert.equal(api.shapeRef({ kind: 'shape', shape: 'flowchart.delay' }), 'flowchart.delay');
+  assert.equal(api.shapeRef({ kind: 'shape', shape: 7 }), undefined);
+  assert.equal(api.shapeRef({ kind: 'line' }), undefined);
+  assert.equal(api.shapeRef({ kind: 'toString' }), undefined);
+  assert.equal(api.shapeRef({ kind: 3 }), undefined);
+  assert.equal(api.shapeRef(null), undefined);
+  assert.equal(api.shapeRef([]), undefined);
+  const symbol = id => ({ 'app.ledgerboard.symbol': id });
+  assert.equal(api.shapeRef({ kind: 'rect', extensions: symbol('router') }), 'symbols.router');
+  assert.equal(api.shapeRef({ kind: 'ellipse', extensions: symbol('router') }), 'ellipse', 'A symbol only applies to its own kind');
+  assert.equal(api.shapeRef({ kind: 'rect', extensions: symbol('Not a symbol') }), 'rect');
+  assert.equal(api.shapeRef({ kind: 'rect', extensions: symbol('missing') }), 'rect');
+  assert.deepEqual(api.shapeParams({ kind: 'rect', style: { cornerRadius: 6 } }), { r: 6 });
+  assert.deepEqual(api.shapeParams({ kind: 'roundedRect', box: [0, 0, 40, 20] }), { r: 5 });
+  assert.deepEqual(api.shapeParams({ kind: 'roundedRect', box: [0, 0, 400, 200] }), { r: 12 });
+  assert.equal(api.shapeParams({ kind: 'roundedRect', style: { cornerRadius: -1 } }), undefined);
+  assert.equal(api.shapeParams(undefined), undefined);
+  assert.match(api.shapeGeometryOf({ kind: 'roundedRect', box: [9, 9, 40, 20] }).paths[0].d, /^M5 0 H35 A5 5 0 0 1 40 5 /);
+  assert.equal(api.shapeGeometryOf({ kind: 'rect' }), undefined);
+  assert.equal(api.shapeGeometryOf({ kind: 'line', box: [0, 0, 1, 1] }), undefined);
+});
+
+test('the expression language evaluates bounded arithmetic and nothing else', async () => {
+  const api = await load();
+  const evaluate = api.evaluateShapeExpression;
+  assert.equal(evaluate('1 + 2 * 3'), 7);
+  assert.equal(evaluate('(1 + 2) * 3 - 4 / 2'), 7);
+  assert.equal(evaluate('--w', { w: 5 }), 5);
+  assert.equal(evaluate('-w + .5', { w: 2 }), -1.5);
+  assert.equal(evaluate('min(w, h, 3)', { w: 8, h: 4 }), 3);
+  assert.equal(evaluate('max(w, h)', { w: 8, h: 4 }), 8);
+  assert.equal(evaluate('clamp(r, 0, 10)', { r: 15 }), 10);
+  assert.equal(evaluate('w / h'), 0, 'A division by zero evaluates to 0, never NaN or Infinity');
+  assert.equal(evaluate('w', { w: 'wide' }), 0);
+  assert.equal(evaluate('w', null), 0);
+  assert.equal(evaluate(12.5), 12.5);
+  const rejected = {
+    '': /must be a number or an expression/,
+    '  ': /must be a number or an expression/,
+    'alert(1)': /unknown function "alert"/,
+    'hasOwnProperty(1)': /unknown function "hasOwnProperty"/,
+    constructor: /unknown name "constructor"/,
+    toString: /unknown name "toString"/,
+    'w.constructor': /unsupported character "\."/,
+    'w[0]': /unsupported character "\["/,
+    '"w"': /unsupported character """/,
+    __proto__: /unsupported character "_"/,
+    'w = 1': /unsupported character "="/,
+    'w ** 2': /unexpected "\*"/,
+    '1 2': /unexpected "2"/,
+    '1e3': /unexpected "e3"/,
+    '(1': /expects "\)"/,
+    '1 +': /ends unexpectedly/,
+    ')': /unexpected "\)"/,
+    'min(1)': /calls min with 1 arguments/,
+    'clamp(1, 2)': /calls clamp with 2 arguments/,
+    'max(1,2,3,4,5,6,7,8,9)': /calls max with 9 arguments/,
+    [`${'('.repeat(13)}1${')'.repeat(13)}`]: /nests deeper than 12 levels/,
+    [`${'-'.repeat(13)}1`]: /nests deeper than 12 levels/,
+    [`${'min(1,'.repeat(13)}1${')'.repeat(13)}`]: /nests deeper than 12 levels/,
+    [`${'1+'.repeat(40)}1`]: /more than 80 tokens/,
+    ['1'.repeat(161)]: /at most 160 characters/,
+  };
+  for (const [source, message] of Object.entries(rejected)) assert.throws(() => evaluate(source), message, source);
+  assert.throws(() => evaluate(Number.POSITIVE_INFINITY), /finite number/);
+  assert.throws(() => evaluate(null), /must be a number or an expression/);
+  assert.throws(() => evaluate({ toString: () => 'w' }), /must be a number or an expression/);
+});
+
+test('the validator rejects malformed packs with one located message per problem', async () => {
+  const api = await load();
+  assert.deepEqual(api.validatePack(samplePack()), { ok: true, errors: [] });
+  const circular = samplePack();
+  circular.self = circular;
+  assert.match(errorsOf(api, circular), /^pack: must be JSON-serialisable data$/);
+  assert.match(errorsOf(api, { ...samplePack(), big: 1n }), /JSON-serialisable/);
+  assert.match(errorsOf(api, undefined), /^pack: must be an object$/);
+  assert.match(errorsOf(api, []), /^pack: must be an object$/);
+  assert.match(errorsOf(api, samplePack({ description: 'x'.repeat(api.packLimits.bytes) })), /pack: must be at most 4194304 bytes/);
+  const pack = errorsOf(api, samplePack({
+    format: 2, id: 'Bad', name: ' ', version: 1, license: 'x'.repeat(81), origin: undefined, description: 'x'.repeat(401), script: 'x',
+  }));
+  for (const message of ['pack: has unknown field "script"', 'format: must be 1', 'id: must match', 'name: must be text',
+    'version: must be text', 'license: must be text', 'origin: must be text', 'description: must be text of at most 400']) {
+    assert.ok(pack.includes(message), message);
+  }
+  assert.match(errorsOf(api, samplePack({ categories: [] })), /categories: must be a list of 1 to 32/);
+  const categories = errorsOf(api, samplePack({
+    categories: [{ id: 'things', name: 'Things' }, 'x', { id: 'things', name: 'Again' }, { id: 'more', name: 'More', icon: 'x' }],
+  }));
+  assert.match(categories, /categories\[1\]: must have an id and a name/);
+  assert.match(categories, /categories\[2\]: repeats category "things"/);
+  assert.match(categories, /categories\[3\]: has unknown field "icon"/);
+  assert.match(errorsOf(api, samplePack({ shapes: [] })), /^shapes: must be a list of 1 to 512 shapes$/);
+  assert.match(errorsOf(api, samplePack({ shapes: 'box' })), /^shapes: must be a list/);
+});
+
+test('the validator rejects malformed shapes, parameters, paths, icons, ports and text boxes', async () => {
+  const api = await load();
+  const box = samplePack().shapes[0];
+  const cases = [
+    [{ ...samplePack(), shapes: [box, box] }, 'shapes[1].id: repeats shape "box"'],
+    [{ ...samplePack(), shapes: [null] }, 'shapes[0]: must be an object'],
+    [withShape({ id: 'Box' }), 'shapes[0].id: must match'],
+    [withShape({ name: '' }), 'shapes[0].name: must be text'],
+    [withShape({ category: 'other' }), 'shapes[0].category: must name a declared category'],
+    [withShape({ keywords: 'square' }), 'shapes[0].keywords: must be at most 24 words'],
+    [withShape({ keywords: [''] }), 'shapes[0].keywords: must be at most 24 words'],
+    [withShape({ size: [0, 10] }), 'shapes[0].size: must be [width, height] from 1 to 4096'],
+    [withShape({ size: [10] }), 'shapes[0].size'],
+    [withShape({ resize: 'stretch' }), 'shapes[0].resize: must be free, square or aspect'],
+    [withShape({ outline: 'circle' }), 'shapes[0].outline: must be path or box'],
+    [withShape({ legacyKind: 'line' }), 'shapes[0].legacyKind: must be a classic shape kind'],
+    [withShape({ onload: 'x' }), 'shapes[0]: has unknown field "onload"'],
+    [withShape({ style: 'red' }), 'shapes[0].style: must be an object'],
+    [withShape({ style: { fill: 'red' } }), 'shapes[0].style.fill: must be a #RRGGBB colour'],
+    [withShape({ style: { textColor: 'none' } }), 'shapes[0].style.textColor: must be a #RRGGBB colour'],
+    [withShape({ style: { font: '#000000' } }), 'shapes[0].style: has unknown field "font"'],
+    [withShape({ params: [] }), 'shapes[0].params: must be an object with at most 8 parameters'],
+    [withShape({ params: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`p${index}`, { default: 0, min: 0, max: 1 }])) }), 'at most 8 parameters'],
+    [withShape({ params: { w: { default: 0, min: 0, max: 1 } } }), 'shapes[0].params.w: must be a lowercase name other than'],
+    [withShape({ params: { r: { default: 5, min: 0, max: 1 } } }), 'shapes[0].params.r: must declare numbers min <= default <= max'],
+    [withShape({ params: { r: { default: 0, min: 1, max: 0 } } }), 'shapes[0].params.r: must declare'],
+    [withShape({ params: { r: { default: 0, min: 0, max: 1, step: 1 } } }), 'shapes[0].params.r: has unknown field "step"'],
+    [withShape({ geometry: [] }), 'shapes[0].geometry: must be a list of 1 to 16 paths'],
+    [withShape({ geometry: ['M0 0'] }), 'shapes[0].geometry[0]: must be an object'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], href: 'x' }] }), 'shapes[0].geometry[0]: has unknown field "href"'],
+    [withShape({ geometry: [{}] }), 'shapes[0].geometry[0]: must declare exactly one of d or icon'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], icon: { viewBox: [0, 0, 1, 1], d: 'M0 0' } }] }), 'exactly one of d or icon'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], frame: {} }] }), 'shapes[0].geometry[0].frame: applies only to icon paths'],
+    [withShape({ geometry: [{ d: 'M0 0' }] }), 'shapes[0].geometry[0].d: must be a list of 1 to 160 commands'],
+    [withShape({ geometry: [{ d: [['M', 0, 0], ['X', 1]] }] }), 'shapes[0].geometry[0].d[1]: must start with one of M, L'],
+    [withShape({ geometry: [{ d: [['M', 0, 0], 'L'] }] }), 'shapes[0].geometry[0].d[1]: must start with one of'],
+    [withShape({ geometry: [{ d: [['L', 0, 0]] }] }), 'shapes[0].geometry[0].d[0]: must be a move (M) command'],
+    [withShape({ geometry: [{ d: [['M', 0]] }] }), 'shapes[0].geometry[0].d[0]: M takes 2 arguments'],
+    [withShape({ geometry: [{ d: [['M', 0, 0], ['A', 1, 1, 0, 2, 0, 'w', 0]] }] }), 'shapes[0].geometry[0].d[1][4]: arc flags must be 0 or 1'],
+    [withShape({ geometry: [{ d: [['M', 0, 'x']] }] }), 'shapes[0].geometry[0].d[0][2]: uses unknown name "x"'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], fill: 'red' }] }), 'shapes[0].geometry[0].fill: must be fill, stroke, none or #RRGGBB'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], stroke: 'url(#x)' }] }), 'shapes[0].geometry[0].stroke: must be'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], strokeWidth: 101 }] }), 'shapes[0].geometry[0].strokeWidth: must be a number from 0 to 100'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], opacity: 2 }] }), 'shapes[0].geometry[0].opacity: must be a number from 0 to 1'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], round: 'yes' }] }), 'shapes[0].geometry[0].round: must be a boolean'],
+    [withShape({ geometry: [{ icon: 'M0 0' }] }), 'shapes[0].geometry[0].icon: must declare a viewBox'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 0, 1], d: 'M0 0' } }] }), 'shapes[0].geometry[0].icon: must declare a viewBox'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1, 1, 1], d: 'M0 0' } }] }), 'icon: must declare a viewBox'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1], d: 'M0 0' } }] }), 'icon: must declare a viewBox'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1, 1], d: 'M0 0', style: 'x' } }] }), 'shapes[0].geometry[0].icon: has unknown field "style"'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1, 1], d: 'M0 0"/><script>' } }] }), 'shapes[0].geometry[0].icon.d: must be SVG path data'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1, 1], d: `M${'0'.repeat(16384)}` } }] }), 'icon.d: must be SVG path data of at most 16384'],
+    [withShape({ geometry: [{ icon: { viewBox: [0, 0, 1, 1], d: 'M0 0' }, frame: { x: 0 } }] }), 'shapes[0].geometry[0].frame.y: must be a number or an expression'],
+    [withShape({ ports: {} }), 'shapes[0].ports: must be a list of at most 32 ports'],
+    [withShape({ ports: Array.from({ length: 33 }, (_, index) => ({ id: `p${index}`, x: 0, y: 0, dir: 'north' })) }), 'at most 32 ports'],
+    [withShape({ ports: [null] }), 'shapes[0].ports[0]: must be an object'],
+    [withShape({ ports: [{ id: 'center', x: 0, y: 0, dir: 'north' }] }), 'shapes[0].ports[0].id: must be a lowercase port id other than center or auto'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0, dir: 'north' }, { id: 'a', x: 0, y: 0, dir: 'north' }] }), 'shapes[0].ports[1].id: repeats port "a"'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0, dir: 'up' }] }), 'shapes[0].ports[0].dir: must be north, east, south, west or a non-zero [dx, dy]'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0, dir: [0, 0] }] }), 'shapes[0].ports[0].dir'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0, dir: [2, 0] }] }), 'shapes[0].ports[0].dir'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0 }] }), 'shapes[0].ports[0].dir: must be north'],
+    [withShape({ ports: [{ id: 'a', x: 'q', y: 0, dir: 'east', side: 1 }] }), 'shapes[0].ports[0].x: uses unknown name "q"'],
+    [withShape({ ports: [{ id: 'a', x: 0, y: 0, dir: 'east', side: 1 }] }), 'shapes[0].ports[0]: has unknown field "side"'],
+    [withShape({ textBox: [0, 0, 1, 1] }), 'shapes[0].textBox: must be an object with x, y, width and height'],
+    [withShape({ textBox: { x: 0, y: 0, width: 'w', height: 'h', z: 1 } }), 'shapes[0].textBox: has unknown field "z"'],
+    [withShape({ textBox: { x: 0, y: 0, width: 'w', height: 'h/0)' } }), 'shapes[0].textBox.height: has an unexpected ")"'],
+  ];
+  for (const [input, message] of cases) assert.ok(errorsOf(api, input).includes(message), `${message}\n${errorsOf(api, input)}`);
+  const icon = { viewBox: [0, 0, 1, 1], d: `M${'0'.repeat(16000)}` };
+  const heavy = samplePack({
+    shapes: Array.from({ length: 66 }, (_, index) => ({ ...box, id: `i${index}`, geometry: [{ icon }] })),
+  });
+  assert.match(errorsOf(api, heavy), /^shapes: icon paths must total at most 1048576 characters$/m);
+});
+
+test('registration refuses invalid and duplicate packs and unregistering removes every shape', async t => {
+  const api = await load();
+  assert.throws(() => api.registerPack(samplePack({ id: 'x'.repeat(40) })), /^Error: Invalid shape pack "x{32}": id: must match/);
+  assert.throws(() => api.registerPack({}), /^Error: Invalid shape pack pack: pack: has|^Error: Invalid shape pack pack: format/);
+  const many = samplePack({ format: 0, name: '', version: '', license: '', origin: '', description: '', categories: [] });
+  assert.throws(() => api.registerPack(many), /: format: must be 1; .*; and 3 more$/);
+  register(t, api, samplePack());
+  assert.throws(() => api.registerPack(samplePack()), /Shape pack "sample" is already registered/);
+  assert.throws(() => api.registerPack(api.builtInShapePacks[0]), /Shape pack "basic" is already registered/);
+  const before = api.shapeGeometry('flowchart.delay', 120, 60);
+  assert.equal(api.unregisterPack('flowchart'), true);
+  assert.equal(api.unregisterPack('flowchart'), false);
+  assert.equal(api.resolveShape('flowchart.delay'), undefined);
+  assert.equal(api.shapeGeometry('flowchart.delay', 120, 60), undefined);
+  assert.deepEqual(api.searchShapes('delay').filter(ref => ref.startsWith('flowchart.')), []);
+  api.registerPack(api.builtInShapePacks.find(pack => pack.id === 'flowchart'));
+  assert.deepEqual(api.shapeGeometry('flowchart.delay', 120, 60), before);
+  assert.equal(api.listPacks().at(-1).id, 'flowchart', 'A re-registered pack moves to the end');
+  assert.equal(api.unregisterPack(undefined), false);
+});
+
+test('pack geometry scales icons uniformly, clamps parameters and resolves explicit ports', async t => {
+  const api = await load();
+  register(t, api, samplePack({
+    id: 'geo',
+    shapes: [
+      {
+        id: 'tab', name: 'Tab', category: 'things', size: [80, 40],
+        params: { r: { default: 4, min: 0, max: 20 } },
+        geometry: [{ d: [['M', 'r', 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['V', 'r'], ['Z']], fill: '#ff0000', strokeWidth: 2, opacity: 0.5 }],
+        ports: [{ id: 'north', x: 'w/4', y: 0, dir: 'north' }, { id: 'tail', x: 'w', y: 'h', dir: [1, 1] }],
+        textBox: { x: -10, y: 'h', width: '2*w', height: 'h' },
+      },
+      {
+        id: 'glyph', name: 'Glyph', category: 'things', size: [100, 100],
+        geometry: [{ icon: { viewBox: [10, 0, 24, 12], d: 'M10 0h24v12H10z' }, stroke: 'none', round: false }],
+      },
+      {
+        id: 'framed', name: 'Framed', category: 'things', size: [100, 100],
+        geometry: [
+          { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']] },
+          { icon: { viewBox: [0, 0, 20, 20], d: 'M0 0h20v20H0z' }, frame: { x: 'w-30', y: 10, width: 20, height: 40 } },
+        ],
+      },
+    ],
+  }));
+  const tab = api.shapeGeometry('geo.tab', 80, 40, { r: 100 });
+  assert.equal(tab.paths[0].d, 'M20 0 H80 V40 H0 V20 Z', 'A parameter is clamped to its maximum');
+  assert.deepEqual({ ...tab.paths[0], d: undefined }, { d: undefined, fill: '#ff0000', stroke: 'stroke', strokeWidth: 2, opacity: 0.5 });
+  assert.equal(api.shapeGeometry('geo.tab', 80, 40, { r: Number.NaN }).paths[0].d, 'M4 0 H80 V40 H0 V4 Z', 'A non-finite parameter uses the default');
+  assert.equal(api.shapeGeometry('geo.tab', 80, 40, { r: '9' }).paths[0].d, 'M4 0 H80 V40 H0 V4 Z');
+  assert.equal(api.shapeGeometry('geo.tab', 80, 40, []).paths[0].d, 'M4 0 H80 V40 H0 V4 Z');
+  assert.deepEqual(tab.ports, [
+    { id: 'north', x: 20, y: 0, dx: 0, dy: -1 },
+    { id: 'east', x: 80, y: 20, dx: 1, dy: 0 },
+    { id: 'south', x: 40, y: 40, dx: 0, dy: 1 },
+    { id: 'west', x: 0, y: 20, dx: -1, dy: 0 },
+    { id: 'tail', x: 80, y: 40, dx: 0.7071, dy: 0.7071 },
+  ]);
+  assert.deepEqual(tab.textBox, { x: 0, y: 40, width: 80, height: 0 }, 'The text box is clamped into the shape box');
+  const glyph = api.shapeGeometry('geo.glyph', 100, 100);
+  assert.deepEqual(glyph.paths[0], { d: 'M10 0h24v12H10z', fill: 'fill', stroke: 'none', transform: { x: -41.67, y: 25, scale: 4.1667 } });
+  assert.deepEqual(glyph.outline, [[0, 0], [100, 0], [100, 100], [0, 100]], 'Icon-only shapes hit-test as their box');
+  const framed = api.shapeGeometry('geo.framed', 100, 100);
+  assert.deepEqual(framed.paths[1].transform, { x: 70, y: 20, scale: 1 });
+  assert.deepEqual(api.shapeGeometry('geo.glyph', 0, 0).paths[0].transform, { x: 0, y: 0, scale: 0 });
+});
+
+test('outlines follow curves and arcs, simplify to the limit and fall back to the box', async t => {
+  const api = await load();
+  const star = [['M', 50, 0]];
+  for (let index = 1; index < 100; index++) {
+    const angle = index * Math.PI / 50;
+    const radius = index % 2 ? 30 : 50;
+    star.push(['L', Math.round(50 + radius * Math.sin(angle)), Math.round(50 - radius * Math.cos(angle))]);
+  }
+  star.push(['Z']);
+  register(t, api, samplePack({
+    id: 'curves',
+    shapes: [
+      {
+        id: 'blob', name: 'Blob', category: 'things', size: [100, 60],
+        geometry: [{ d: [['M', 0, 'h/2'], ['C', 0, 0, 'w', 0, 'w', 'h/2'], ['Q', 'w/2', 'h', 0, 'h/2'], ['Z']] }],
+      },
+      {
+        id: 'arcs', name: 'Arcs', category: 'things', size: [100, 60],
+        geometry: [{ d: [['M', 0, 0], ['A', 0, 10, 0, 0, 1, 'w', 0], ['A', 5, 5, 0, 0, 1, 'w', 0], ['A', 1, 1, 0, 0, 1, 'w', 'h'],
+          ['A', 'w/2', 'h/2', 0, 1, 1, 0, 'h'], ['Z']] }],
+      },
+      { id: 'star', name: 'Star', category: 'things', size: [100, 100], geometry: [{ d: star }] },
+      { id: 'stroke', name: 'Stroke', category: 'things', size: [100, 20], geometry: [{ d: [['M', 0, 'h/2'], ['L', 'w', 'h/2']] }] },
+      { id: 'corner', name: 'Corner', category: 'things', size: [90, 90], geometry: [{ d: [['M', 0, 0], ['L', 'w/3', 0], ['L', 0, 'h/3'], ['Z']] }] },
+      {
+        id: 'reversed', name: 'Reversed', category: 'things', size: [40, 40], outline: 'path',
+        geometry: [{ d: [['M', 0, 0], ['V', 'h'], ['H', 'w'], ['V', 0], ['Z']] }],
+      },
+      { id: 'boxed', name: 'Boxed', category: 'things', size: [40, 40], outline: 'box', geometry: [{ d: [['M', 0, 0], ['L', 'w', 'h']] }] },
+    ],
+  }));
+  const blob = api.shapeGeometry('curves.blob', 100, 60);
+  assert.equal(blob.paths[0].d, 'M0 30 C0 0 100 0 100 30 Q50 60 0 30 Z');
+  assert.ok(blob.outline.length > 12, 'A cubic and a quadratic curve are flattened into many points');
+  assert.ok(blob.outline.every(([, y]) => y <= 45.01), 'The quadratic bulge reaches only half way down');
+  const arcs = api.shapeGeometry('curves.arcs', 100, 60);
+  assert.equal(arcs.paths[0].d, 'M0 0 L100 0 A1 1 0 0 1 100 60 A50 30 0 1 1 0 60 Z', 'Zero-radius arcs become lines and no-op arcs vanish');
+  assert.ok(arcs.outline.some(([x]) => x > 125), 'Radii too small for their chord are scaled up as SVG draws them');
+  assert.ok(arcs.outline.some(([, y]) => y > 85), 'A clockwise arc sweeps below its chord');
+  const outline = api.shapeGeometry('curves.star', 100, 100).outline;
+  assert.equal(outline.length, api.packLimits.outline, 'A 100-point outline is simplified to the limit');
+  assert.ok(outline.some(([x, y]) => x === 50 && y === 0), 'The sharpest points survive simplification');
+  assert.deepEqual(api.shapeGeometry('curves.stroke', 100, 20).outline, [[0, 0], [100, 0], [100, 20], [0, 20]]);
+  const corner = api.shapeGeometry('curves.corner', 90, 90);
+  assert.deepEqual(corner.ports.slice(0, 4).map(({ x, y }) => [x, y]), [[30, 0], [30, 0], [0, 30], [0, 30]],
+    'A port whose ray misses the outline snaps to its nearest outline point');
+  const reversed = api.shapeGeometry('curves.reversed', 40, 40).outline;
+  assert.deepEqual(reversed, [[40, 0], [40, 40], [0, 40], [0, 0]]);
+  assert.ok(signedArea(reversed) > 0, 'An anticlockwise path yields an outline with the same winding as the others');
+  assert.deepEqual(api.shapeGeometry('curves.boxed', 40, 40).outline, [[0, 0], [40, 0], [40, 40], [0, 40]]);
+});
+
+test('path data flattens into subpaths and ignores malformed commands', async () => {
+  const api = await load();
+  assert.deepEqual(api.flattenPathData('M0 0 L10 0 H20 V10 Z L5 5 M30 30 L31 31 Lx 1 L1 L40,40'), [
+    [[0, 0], [10, 0], [20, 0], [20, 10]],
+    [[0, 0], [5, 5]],
+    [[30, 30], [31, 31], [40, 40]],
+  ]);
+  assert.deepEqual(api.flattenPathData('L4 4'), [[[0, 0], [4, 4]]]);
+  const [arc] = api.flattenPathData('M0 0 A10 10 0 0 1 20 0');
+  assert.deepEqual(arc.at(-1), [20, 0]);
+  assert.ok(arc.length >= 3 && arc.every(([, y]) => y <= 1e-9), 'A clockwise arc bulges upwards in screen space');
+  assert.deepEqual(api.flattenPathData('M0 0 A0 4 0 0 1 9 9'), [[[0, 0], [9, 9]]]);
+  assert.deepEqual(api.flattenPathData('M0 0 A3 3 0 0 1 0 0'), [[[0, 0]]]);
+  const [rotated] = api.flattenPathData('M0 0 A1 2 30 0 0 10 0');
+  assert.deepEqual(rotated.at(-1), [10, 0], 'Radii that are too small are scaled up to reach the end point');
+  assert.deepEqual(api.flattenPathData(undefined), []);
+});
+
+test('search ranks exact names, prefixes, words, keywords and substrings, and honours limits', async t => {
+  const api = await load();
+  const shape = (id, name, keywords) => ({ id, name, category: 'gizmos', ...(keywords && { keywords }), size: [10, 10], geometry: [{ d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['Z']] }] });
+  register(t, api, samplePack({
+    id: 'rank',
+    name: 'Ranked pack',
+    categories: [{ id: 'gizmos', name: 'Gizmos' }],
+    shapes: [
+      shape('ks', 'Keysub', ['megawidget']),
+      shape('sub', 'Subwidgetx'),
+      shape('kp', 'Keyprefix', ['widgetry']),
+      shape('kw', 'Keyword', ['widget']),
+      shape('big', 'Big widget'),
+      shape('widgets-box', 'Widgets box'),
+      shape('widget', 'Widget'),
+      shape('plain', 'Plain'),
+    ],
+  }));
+  const ranked = query => api.searchShapes(query).filter(ref => ref.startsWith('rank.'));
+  assert.deepEqual(ranked('widget'), ['rank.widget', 'rank.widgets-box', 'rank.big', 'rank.kw', 'rank.kp', 'rank.sub', 'rank.ks']);
+  assert.deepEqual(ranked('  WIDGET  box '), ['rank.widgets-box']);
+  assert.deepEqual(ranked('gizmos'), ['rank.ks', 'rank.sub', 'rank.kp', 'rank.kw', 'rank.big', 'rank.widgets-box', 'rank.widget', 'rank.plain']);
+  assert.deepEqual(ranked('ranked plain'), ['rank.plain']);
+  const total = api.listPacks().reduce((count, pack) => count + pack.shapes.length, 0);
+  assert.equal(api.searchShapes('').length, total, 'An empty query lists every shape');
+  assert.equal(api.searchShapes(null).length, total);
+  assert.deepEqual(api.searchShapes('database', { limit: 1 }), ['flowchart.database']);
+  assert.deepEqual(api.searchShapes('rect').slice(0, 2), ['rect', 'roundedRect']);
+  assert.deepEqual(api.searchShapes('arrow left').slice(0, 1), ['basic.arrow-left']);
+  assert.deepEqual(api.searchShapes('widget', { limit: -1 }), []);
+  assert.deepEqual(api.searchShapes('no-such-shape-anywhere'), []);
+  assert.deepEqual(api.searchShapes(`${'x'.repeat(300)} widget`), [], 'An overlong query is truncated before matching');
+});

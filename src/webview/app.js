@@ -124,7 +124,7 @@
   function collectElements() {
     const ids = [
       "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
-      "saveState", "saveStateIcon", "saveStateLabel", "saveStateDetail",
+      "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView",
       "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
@@ -1048,11 +1048,11 @@
       downloadBundle(message);
     } else if (message.type === "diagramResult" || message.type === "diagramChanged") {
       diagramEditor.handleHostMessage(message);
+    } else if (message.type === "diagramTreeChanged") {
+      diagramGallery.handleHostMessage(message);
     } else if (message.type === "showDiagrams") {
       setView("diagrams");
-      if (message.file && diagramEditor.confirmDiscard()) {
-        diagramEditor.openFile(message.file);
-      }
+      void diagramGallery.reveal(message.file);
     }
   }
 
@@ -3733,6 +3733,7 @@
     elements.settingsView.hidden = view !== "settings";
     elements.analyticsView.hidden = view !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
+    labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view;
       button.classList.toggle("is-active", active);
@@ -3748,6 +3749,15 @@
       diagramEditor.show();
     }
     if (!fromLocation) diagramGallery.updateView(view);
+  }
+
+  // Diagrams save themselves, so beside the diagram's own save chip the board's status and
+  // manual save button are named for the board to avoid two competing "saved" signals.
+  function labelBoardSaveControls(diagrams) {
+    elements.saveStateScope.hidden = !diagrams;
+    elements.saveButton.textContent = diagrams ? "Save board" : "Save now";
+    if (diagrams) elements.saveButton.title = "Save the board's Markdown files now. Diagrams save on their own.";
+    else elements.saveButton.removeAttribute("title");
   }
 
   function renderAnalytics() {

@@ -1,0 +1,5 @@
+["ledgerdraw",2,{"id":"checkout","tickets":["AO-002"],"title":"Checkout"}]
+["page","p1","Overview"]
+["a","e","a:e","b:w",{"t":"send"}]
+["s","a","rect",0,0,140,60,{"t":"Checkout"}]
+["s","b","rect",260,0,140,60,{"t":"Mail"}]

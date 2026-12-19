@@ -3,8 +3,9 @@ const test = require('node:test');
 const { checkoutDiagram, queueOperations } = require('../fixtures/diagram-fixtures.js');
 
 const interchange = import('../../src/webview/diagram-mermaid.mjs');
-const documentModule = import('../../src/webview/diagram-document.mjs');
+const codecModule = import('../../src/webview/diagram-codec.mjs');
 const editor = import('../../src/webview/diagram-editor-model.mjs');
+const render = import('../../src/webview/diagram-render.mjs');
 
 const flow = `flowchart LR
 A["Checkout"] -->|"send #quot;mail#quot; #124; #35;quot; & notify"| B("Mail")
@@ -51,6 +52,7 @@ test('unsupported, ambiguous and cyclic input cannot yield a partial graph', asy
     ['flowchart LR\nA --> A', [2]],
     ['flowchart LR\nA[Unquoted]', [2]],
     ['flowchart LR\nA["No close"\nA -->|"Missing pipe" B\nA -- "Missing arrow" B\nA --- B', [2, 3, 4, 5]],
+    ['flowchart LR\nA ==> B', [2]],
     ['flowchart LR\nA["#9999999;"]', [2]],
     ['flowchart LR\nend --> B', [2]],
     ['flowchart LR\n\n', [1]],
@@ -98,7 +100,7 @@ test('re-import maps only explicitly named nodes, preserves geometry, and never 
   assert.equal(merged.changes.filter(({ after }) => !after).length, 0);
   assert.equal(merged.changes.filter(({ before }) => !before).length, 2);
   const { applyTransaction } = await import('../../src/webview/diagram-transaction.mjs');
-  const { writeDiagram } = await documentModule;
+  const { writeDiagram } = await codecModule;
   const accepted = applyTransaction(document, merged.operations);
   assert.equal(writeDiagram(applyTransaction(accepted.document, accepted.inverse).document), writeDiagram(document));
   for (const mapping of [{ unused: 'a' }, { a: 'e' }, { a: 'b', b: 'b' }]) {
@@ -127,7 +129,7 @@ test('new objects are placed beside existing content without exceeding scene bou
 
 test('import places new records on a writable layer and exports omit hidden content', async () => {
   const { parseMermaid, previewMermaidImport, exportMermaid } = await interchange;
-  const { scenePngPlan } = await editor;
+  const { scenePngPlan } = await render;
   const { layerEdit, objectLayer } = await import('../../src/webview/diagram-layers.mjs');
   const { applyTransaction } = await import('../../src/webview/diagram-transaction.mjs');
   const base = checkoutDiagram();
@@ -187,15 +189,56 @@ test('export discloses non-topology losses and refuses topology it cannot repres
   assert.match(exportMermaid(document, 'p1').source, /a --> b/);
 });
 
+test('Mermaid export and import respect version 2 shapes, heads, rotation and locks', async () => {
+  const { exportMermaid, parseMermaid, previewMermaidImport } = await interchange;
+  const { upgradeDocument, writeDiagram } = await codecModule;
+  const document = upgradeDocument(checkoutDiagram());
+  const page = document.pages.p1;
+  Object.assign(page.objects, { a: { ...page.objects.a, rotation: 30 }, b: { ...page.objects.b, locked: true } });
+  const graph = parseMermaid('flowchart LR\na["Renamed"] --> n["New"]\nb["Mail v2"]').graph;
+  assert.throws(() => previewMermaidImport(document, 'p1', graph, { b: 'b' }), /unlocked supported shape/);
+  const preview = previewMermaidImport(document, 'p1', graph, { a: 'a' });
+  assert.deepEqual(preview.document.pages.p1.objects.a, { ...page.objects.a, text: 'Renamed' });
+  assert.match(writeDiagram(preview.document), /^\["ledgerdraw",2,/);
+
+  Object.assign(page.objects, {
+    s: { kind: 'shape', shape: 'flowchart.process', box: [0, 200, 140, 60], text: 'Pack' },
+    e: { kind: 'line', from: ['a', 'south'], to: ['s', 'north'], style: { arrowEnd: 'triangle' } },
+    back: { kind: 'arrow', from: ['b', 'south'], to: ['s', 'east'], style: { arrowhead: 'none', arrowEnd: 'diamond' } },
+  });
+  page.order.push('s', 'back');
+  assert.throws(() => previewMermaidImport(document, 'p1', graph, { a: 's' }), /unlocked supported shape/);
+  const exported = exportMermaid(document, 'p1');
+  assert.equal(exported.source, 'flowchart LR\n  a["Checkout"]\n  b["Mail"]\n  s["Pack"]\n  b --> s\n  a --> s\n');
+  for (const loss of ['Pack shapes are exported as rectangles', 'Rotation', 'Locked objects']) {
+    assert.ok(exported.losses.includes(loss), loss);
+  }
+  page.objects.back = { ...page.objects.back, style: { arrowEnd: 'none' } };
+  assert.throws(() => exportMermaid(document, 'p1'), /back:.*directed arrow/);
+  delete page.objects.s.text;
+  page.objects.back = { kind: 'arrow', from: ['b', 'south'], to: ['s', 'east'] };
+  assert.match(exportMermaid(document, 'p1').source, /^ {2}s$/m);
+});
+
 test('Mermaid export refuses a cyclic draft instead of returning source the importer rejects', async () => {
-  const { exportMermaid } = await interchange;
-  const { writeDiagram } = await documentModule;
+  const { exportMermaid, parseMermaid, previewMermaidImport } = await interchange;
+  const { readDiagram, upgradeDocument, writeDiagram } = await codecModule;
   const document = checkoutDiagram();
   const page = document.pages.p1;
   page.objects.returnArrow = { kind: 'arrow', from: ['b', 'west'], to: ['a', 'east'] };
   page.order.push('returnArrow');
   assert.throws(() => writeDiagram(document), /connections: cycle/);
   assert.throws(() => exportMermaid(document, 'p1'), /Mermaid.*directed cycle/);
+  // Version 2 drawings may contain the loop; only the Mermaid conversion refuses it.
+  const drawing = { ...document, version: 2 };
+  assert.deepEqual(readDiagram(writeDiagram(drawing)).document, drawing);
+  assert.throws(() => exportMermaid(drawing, 'p1'), /directed cycle; Mermaid import supports only acyclic flowcharts/);
+  const reverse = parseMermaid('flowchart LR\nb --> a').graph;
+  const upgraded = upgradeDocument(checkoutDiagram());
+  const imported = previewMermaidImport(upgraded, 'p1', reverse, { a: 'a', b: 'b' });
+  const added = imported.changes.filter(({ before }) => !before).map(({ after }) => [after.kind, after.from[0], after.to[0]]);
+  assert.deepEqual(added, [['arrow', 'b', 'a']]);
+  assert.match(parseMermaid('flowchart LR\nA --> A').diagnostics[0].message, /Mermaid import supports only acyclic/);
 });
 
 test('a queue proposal review shows deletions and preserves payment through apply and one undo', async () => {
@@ -205,8 +248,8 @@ test('a queue proposal review shows deletions and preserves payment through appl
   page.objects.payEdge = { kind: 'arrow', from: ['a', 'south'], to: ['pay', 'north'] };
   page.order.push('payEdge', 'pay');
   const { makeProposal, reviewProposal } = await import('../../src/webview/diagram-proposal.mjs');
-  const { commitEdit, createHistory, undoEdit } = await editor;
-  const { writeDiagram } = await documentModule;
+  const { commitEdit, createHistory, undoEdit } = await import('../../src/webview/diagram-edits.mjs');
+  const { writeDiagram } = await codecModule;
   const options = { protectedIds: ['pay'] };
   const proposal = await makeProposal(base, 'p1', queueOperations(), options);
   const review = await reviewProposal(base, proposal, options);
@@ -234,7 +277,7 @@ test('a queue proposal review shows deletions and preserves payment through appl
 });
 
 test('PNG preparation bounds both dimensions and pixel count before returning an inert SVG', async () => {
-  const { scenePngPlan } = await editor;
+  const { scenePngPlan } = await render;
   const document = checkoutDiagram();
   const transparent = scenePngPlan(document, 'p1', { scale: 2, background: 'transparent' });
   assert.deepEqual([transparent.width, transparent.height], [880, 200]);

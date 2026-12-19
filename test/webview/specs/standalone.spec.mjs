@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
+import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { dragCardTo, holdOrdinaryAutosave, openCardDialog, waitForSaved } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
@@ -2225,17 +2226,21 @@ test('a download-only update waits for the diagram copy and the separate board b
   const diagramsTab = page.getByRole('button', { name: 'Diagrams', exact: true });
   await expect(diagramsTab).toBeInViewport({ ratio: 1 });
   await diagramsTab.click();
-  await page.locator('#diagramNewButton').click();
-  await page.locator('#diagramAddLabel').fill('Kept separately from the board');
-  await page.locator('#diagramAddLabel').press('Enter');
+  // Without a diagrams folder a new drawing is a draft that exists only in this tab.
+  await page.evaluate(async () => {
+    const { editor, store } = window.LedgerBoardStudio;
+    await editor.createNew();
+    store.addNode({ text: 'Kept separately from the board' });
+  });
   await deployReplacement(page, id, 'release-9.9.0');
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
+  await page.getByTestId('topbar-save').click();
   const diagramDownload = page.waitForEvent('download');
-  await page.locator('#diagramSaveButton').click();
-  const diagram = JSON.parse(await readFile(await (await diagramDownload).path(), 'utf8'));
-  expect(Object.values(diagram.pages.p1.objects).map(({ text }) => text)).toEqual(['Kept separately from the board']);
+  await page.getByRole('menuitem', { name: 'Download .ledgerdraw copy' }).click();
+  const diagram = readDiagram(await readFile(await (await diagramDownload).path(), 'utf8'));
+  expect(Object.values(diagram.document.pages.p1.objects).map(({ text }) => text)).toEqual(['Kept separately from the board']);
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
-  await page.locator('#diagramConfirmDownload').click();
+  await page.locator('#studioBanners [data-banner="download"]').getByRole('button', { name: 'I kept the file' }).click();
   await page.getByRole('button', { name: 'Board', exact: true }).click();
   // Saved in this tab is not a disk save, so the update offers an export.
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');

@@ -103,7 +103,7 @@ test('Google Drive wraps request-only brokers and reports known safe transport e
 
 test('OneDrive reuses existing folders, creates missing paths explicitly, and opens an ordinary existing diagram', async () => {
   const { createOneDriveDiagramSession } = require('../../src/webview/diagram-onedrive-versions');
-  const { readDiagram } = await import('../../src/webview/diagram-document.mjs');
+  const { readDiagram } = await import('../../src/webview/diagram-codec.mjs');
   const folders = new Map([['Projects', { id: 'projects', name: 'Projects' }]]);
   const items = new Map();
   const transport = {

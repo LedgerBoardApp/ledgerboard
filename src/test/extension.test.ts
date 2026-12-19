@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
@@ -77,7 +78,7 @@ suite('Extension Test Suite', function () {
 		const { createOneDriveDiagramSession } = require('../../src/webview/diagram-onedrive-versions.js') as {
 			createOneDriveDiagramSession(options: { readDiagram(source: string): unknown; connect: ConnectDiagramOneDrive }): DiagramOneDriveSession;
 		};
-		const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-document.mjs' as string);
+		const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-codec.mjs' as string);
 		const { checkoutDiagram } = require('../../test/fixtures/diagram-fixtures.js');
 		const files = new Map<string, DiagramOneDriveItem & { bytes: Uint8Array }>();
 		const session = createOneDriveDiagramSession({
@@ -915,6 +916,392 @@ suite('Extension Test Suite', function () {
 					await new Promise((resolve) => setTimeout(resolve, 50));
 				}
 				assert.equal(detected, true, 'Editing the watched diagram should trigger recovery.');
+			} finally {
+				watcher.dispose();
+			}
+		});
+	});
+
+	function diagramUri(root: vscode.Uri, treePath = ''): vscode.Uri {
+		return vscode.Uri.joinPath(root, 'diagrams', ...treePath.split('/').filter(Boolean));
+	}
+
+	async function writeDiagramFiles(root: vscode.Uri, files: Record<string, string>): Promise<void> {
+		for (const [treePath, source] of Object.entries(files)) {
+			await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(diagramUri(root, treePath), '..'));
+			await vscode.workspace.fs.writeFile(diagramUri(root, treePath), Buffer.from(source, 'utf8'));
+		}
+	}
+
+	async function diagramFolderNames(root: vscode.Uri, treePath = ''): Promise<string[]> {
+		return (await vscode.workspace.fs.readDirectory(diagramUri(root, treePath))).map(([name]) => name).sort();
+	}
+
+	function rejectsDiagram(operation: Promise<unknown>, code: string, message?: RegExp): Promise<void> {
+		return assert.rejects(operation, (error: unknown) => {
+			assert.ok(error instanceof DiagramFileError, String(error));
+			assert.equal(error.code, code, error.message);
+			if (message) {assert.match(error.message, message);}
+			return true;
+		});
+	}
+
+	function exactly(text: string): RegExp {
+		return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+	}
+
+	async function waitForDiagramEvent(seen: () => boolean, description: string, act?: () => PromiseLike<void>): Promise<void> {
+		const deadline = Date.now() + 10_000;
+		while (!seen() && Date.now() < deadline) {
+			await act?.();
+			await new Promise((resolve) => setTimeout(resolve, act ? 100 : 25));
+		}
+		assert.equal(seen(), true, description);
+	}
+
+	test('diagram tree lists nested diagrams and folders in order without creating or following anything', async () => {
+		await withWorkspace('diagram-tree', async (root) => {
+			const store = new DiagramFileStore();
+			const rootLabel = `${path.basename(root.fsPath)}/diagrams`;
+			assert.deepEqual(await store.tree(root), { entries: [], truncated: false, rootAvailable: true, rootLabel });
+			assert.deepEqual(await vscode.workspace.fs.readDirectory(root), [], 'Listing must not create the diagrams folder.');
+
+			const files: Record<string, string> = {
+				'Roadmap.ledgerdraw': 'roadmap',
+				'Roadmap 2.ledgerdraw': 'second roadmap',
+				'legacy.ledger.json': '{"version":1}',
+				'notes.txt': 'not a diagram',
+				'.hidden.ledgerdraw': 'hidden',
+				'.git/config.ledgerdraw': 'hidden folder',
+				'Azure/hub 10.ledgerdraw': 'hub ten',
+				'Azure/hub 9.ledgerdraw': 'hub nine',
+				'Azure/readme.md': 'not a diagram',
+				'Azure/Network/vnet.ledgerdraw': 'é',
+			};
+			await writeDiagramFiles(root, files);
+			const tree = await store.tree(root);
+			assert.deepEqual(tree.entries.map(({ path: treePath, type }) => [treePath, type]), [
+				['Azure', 'folder'],
+				['Azure/Network', 'folder'],
+				['Azure/Network/vnet.ledgerdraw', 'file'],
+				['Azure/hub 9.ledgerdraw', 'file'],
+				['Azure/hub 10.ledgerdraw', 'file'],
+				['legacy.ledger.json', 'file'],
+				['Roadmap 2.ledgerdraw', 'file'],
+				['Roadmap.ledgerdraw', 'file'],
+			]);
+			assert.deepEqual({ truncated: tree.truncated, rootAvailable: tree.rootAvailable, rootLabel: tree.rootLabel },
+				{ truncated: false, rootAvailable: true, rootLabel });
+			for (const entry of tree.entries) {
+				assert.equal(entry.name, entry.path.split('/').at(-1));
+				if (entry.type === 'folder') {
+					assert.deepEqual(Object.keys(entry).sort(), ['name', 'path', 'type']);
+					continue;
+				}
+				assert.equal(entry.size, Buffer.byteLength(files[entry.path], 'utf8'));
+				assert.equal(typeof entry.modified, 'number');
+				assert.deepEqual(await store.read(entry.fileId as string), { fileId: entry.fileId, name: entry.name, source: files[entry.path] });
+			}
+			assert.deepEqual((await store.tree(root)).entries.map(({ fileId }) => fileId), tree.entries.map(({ fileId }) => fileId),
+				'A listed diagram keeps its ID across listings.');
+
+			await writeDiagramFiles(root, { 'd1/d2/d3/d4/d5/d6/too deep.ledgerdraw': 'deep' });
+			const deep = await store.tree(root);
+			assert.equal(deep.truncated, true);
+			assert.deepEqual(deep.entries.filter(({ path: treePath }) => treePath.startsWith('d1')).map(({ path: treePath }) => treePath),
+				['d1', 'd1/d2', 'd1/d2/d3', 'd1/d2/d3/d4', 'd1/d2/d3/d4/d5', 'd1/d2/d3/d4/d5/d6']);
+			assert.equal(deep.entries.length, tree.entries.length + 6);
+		});
+	});
+
+	test('diagram tree stops at 5,000 entries and reports the listing as truncated', async () => {
+		await withWorkspace('diagram-tree-limit', async (root) => {
+			const folder = path.join(root.fsPath, 'diagrams', 'bulk');
+			await fs.mkdir(folder, { recursive: true });
+			const names = Array.from({ length: 5001 }, (_, index) => `d${String(index).padStart(4, '0')}.ledgerdraw`);
+			for (let start = 0; start < names.length; start += 250) {
+				await Promise.all(names.slice(start, start + 250).map((name) => fs.writeFile(path.join(folder, name), '')));
+			}
+			const store = new DiagramFileStore();
+			const tree = await store.tree(root);
+			assert.equal(tree.truncated, true);
+			assert.equal(tree.entries.length, 5000);
+			const files = tree.entries.filter(({ type }) => type === 'file');
+			assert.equal(new Set(files.map(({ fileId }) => fileId)).size, 4999);
+			await rejectsDiagram(store.delete(root, 'bulk'), 'unmanaged', exactly('bulk holds more than LedgerBoard can check '
+				+ '(over 5,000 items, or items nested more than 6 levels deep), so nothing was deleted. Delete it in your file manager instead.'));
+			assert.equal((await fs.readdir(folder)).length, 5001);
+		});
+	});
+
+	test('diagram tree creates nested diagrams with unique names and never overwrites', async () => {
+		await withWorkspace('diagram-tree-create', async (root) => {
+			const store = new DiagramFileStore();
+			const first = await store.createAt(root, 'Azure/Hub/Landing zone.ledgerdraw', 'one');
+			assert.deepEqual({ ...first, fileId: typeof first.fileId },
+				{ fileId: 'string', name: 'Landing zone.ledgerdraw', path: 'Azure/Hub/Landing zone.ledgerdraw', source: 'one' });
+			assert.deepEqual(await vscode.workspace.fs.readDirectory(root), [['diagrams', vscode.FileType.Directory]]);
+
+			await rejectsDiagram(store.createAt(root, 'azure/hub/landing ZONE.ledgerdraw', 'two'), 'exists', /already exists/);
+			const second = await store.createAt(root, 'azure/hub/landing ZONE.ledgerdraw', 'two', true);
+			assert.equal(second.path, 'Azure/Hub/landing ZONE 2.ledgerdraw', 'Existing folders keep their stored names.');
+			assert.notEqual(second.fileId, first.fileId);
+			assert.equal(await readDiagramSource(diagramUri(root, first.path)), 'one');
+			assert.equal(await readDiagramSource(diagramUri(root, second.path)), 'two');
+
+			const [left, right] = await Promise.all([
+				store.createAt(root, 'Same.ledger.json', 'left', true),
+				store.createAt(root, 'same.ledger.json', 'right', true),
+			]);
+			assert.deepEqual([left.path, right.path], ['Same.ledger.json', 'same 2.ledger.json']);
+
+			assert.deepEqual(await store.newFolder(root, 'AZURE/hub'), { path: 'Azure/Hub' });
+			assert.deepEqual(await store.newFolder(root, 'Azure/Spoke/Shared'), { path: 'Azure/Spoke/Shared' });
+			await rejectsDiagram(store.newFolder(root, 'Azure/Hub/Landing zone.ledgerdraw'), 'exists');
+			await rejectsDiagram(store.createAt(root, 'Azure/Hub/Landing zone.ledgerdraw/inner.ledgerdraw', 'x'), 'exists');
+			await rejectsDiagram(store.createAt(root, 'Azure/Spoke', 'x'), 'invalid');
+			await rejectsDiagram(store.createAt(root, 'Large.ledgerdraw', 'x'.repeat(DIAGRAM_BYTE_LIMIT + 1)), 'invalid');
+
+			assert.deepEqual(await diagramFolderNames(root), ['Azure', 'Same.ledger.json', 'same 2.ledger.json'].sort());
+			assert.deepEqual(await diagramFolderNames(root, 'Azure'), ['Hub', 'Spoke']);
+			assert.deepEqual(await diagramFolderNames(root, 'Azure/Hub'), ['Landing zone.ledgerdraw', 'landing ZONE 2.ledgerdraw'].sort());
+		});
+	});
+
+	test('renaming or moving an open diagram keeps its ID, its saves and its watcher', async () => {
+		await withWorkspace('diagram-tree-move', async (root) => {
+			const store = new DiagramFileStore();
+			const created = await store.createAt(root, 'Drafts/flow.ledgerdraw', 'v1');
+			await store.newFolder(root, 'Archive');
+			let changes = 0;
+			const watcher = store.watch(created.fileId, () => { changes += 1; });
+			try {
+				assert.deepEqual(await store.rename(root, 'Drafts/flow.ledgerdraw', 'Checkout'),
+					{ path: 'Drafts/Checkout.ledgerdraw', fileId: created.fileId });
+				assert.deepEqual(await store.save(created.fileId, 'v1', 'v2'),
+					{ fileId: created.fileId, name: 'Checkout.ledgerdraw', source: 'v2' });
+				assert.deepEqual(await store.rename(root, 'Drafts', 'Designs'), { path: 'Designs' });
+				assert.deepEqual(await store.move(root, 'Designs', 'Archive'), { path: 'Archive/Designs' });
+				assert.equal(await readDiagramSource(diagramUri(root, 'Archive/Designs/Checkout.ledgerdraw')), 'v2');
+				assert.deepEqual(await store.move(root, 'Archive/Designs/Checkout.ledgerdraw', ''),
+					{ path: 'Checkout.ledgerdraw', fileId: created.fileId });
+				assert.deepEqual(await store.rename(root, 'Checkout.ledgerdraw', 'checkout'),
+					{ path: 'checkout.ledgerdraw', fileId: created.fileId });
+				const current = diagramUri(root, 'checkout.ledgerdraw');
+				assert.equal(store.uri(created.fileId)?.toString(), current.toString());
+				assert.ok((await diagramFolderNames(root)).includes('checkout.ledgerdraw'));
+
+				changes = 0;
+				let revision = 0;
+				await waitForDiagramEvent(() => changes > 0, 'The watcher should follow the diagram to its new location.',
+					() => vscode.workspace.fs.writeFile(current, Buffer.from(`{"revision":${++revision}}`)));
+				const latest = await store.read(created.fileId);
+				assert.deepEqual(await store.save(created.fileId, latest.source, 'v3'),
+					{ fileId: created.fileId, name: 'checkout.ledgerdraw', source: 'v3' });
+				assert.equal(await readDiagramSource(current), 'v3');
+			} finally {
+				watcher.dispose();
+			}
+
+			await store.createAt(root, 'Other.ledgerdraw', 'other');
+			await store.createAt(root, 'Archive/Other.ledgerdraw', 'archived');
+			await store.newFolder(root, 'a/b/c/d/e');
+			await rejectsDiagram(store.rename(root, 'checkout.ledgerdraw', 'OTHER'), 'exists', /already exists/);
+			await rejectsDiagram(store.rename(root, 'checkout.ledgerdraw', 'checkout.ledger.json'), 'invalid');
+			await rejectsDiagram(store.rename(root, 'Missing.ledgerdraw', 'Found'), 'stale', /moved or deleted/);
+			await rejectsDiagram(store.move(root, 'Other.ledgerdraw', 'Archive'), 'exists', /already exists/);
+			await rejectsDiagram(store.move(root, 'Archive', 'Archive/Designs'), 'invalid', /into itself/);
+			await rejectsDiagram(store.move(root, 'Archive', 'Other.ledgerdraw'), 'invalid', /not a folder/);
+			await rejectsDiagram(store.move(root, 'Archive', 'Other.ledgerdraw/inner'), 'invalid');
+			await rejectsDiagram(store.move(root, 'Archive', 'a/b/c/d/e'), 'invalid', /levels deep/);
+			assert.deepEqual(await store.move(root, 'checkout.ledgerdraw', ''), { path: 'checkout.ledgerdraw', fileId: created.fileId });
+
+			assert.deepEqual((await store.tree(root)).entries.map(({ path: treePath }) => treePath), [
+				'a', 'a/b', 'a/b/c', 'a/b/c/d', 'a/b/c/d/e',
+				'Archive', 'Archive/Designs', 'Archive/Other.ledgerdraw',
+				'checkout.ledgerdraw', 'Other.ledgerdraw',
+			]);
+			assert.equal(await readDiagramSource(diagramUri(root, 'Other.ledgerdraw')), 'other');
+			assert.equal(await readDiagramSource(diagramUri(root, 'Archive/Other.ledgerdraw')), 'archived');
+		});
+	});
+
+	test('deleting a diagram or folder moves it to the trash and retires its open IDs', async () => {
+		await withWorkspace('diagram-tree-delete', async (root) => {
+			const store = new DiagramFileStore();
+			const kept = await store.createAt(root, 'Keep.ledgerdraw', 'keep');
+			const inner = await store.createAt(root, 'Old/Nested/inner.ledgerdraw', 'inner');
+			const deleted = await store.delete(root, 'Old').then(() => true, (error: unknown) => {
+				// Some Linux hosts have no trash; the store must then delete nothing.
+				assert.ok(error instanceof DiagramFileError && error.code === 'error' && /trash/.test(error.message), String(error));
+				return false;
+			});
+			if (!deleted) {
+				assert.equal(await readDiagramSource(diagramUri(root, inner.path)), 'inner');
+				return;
+			}
+			assert.deepEqual(await diagramFolderNames(root), ['Keep.ledgerdraw']);
+			await rejectsDiagram(store.save(inner.fileId, 'inner', 'lost'), 'stale', /inner\.ledgerdraw was moved or deleted/);
+			await rejectsDiagram(store.read(inner.fileId), 'stale');
+			await rejectsDiagram(store.delete(root, 'Old'), 'stale', /moved or deleted/);
+			assert.deepEqual(await store.delete(root, 'keep.LEDGERDRAW'), {});
+			await rejectsDiagram(store.save(kept.fileId, 'keep', 'lost'), 'stale');
+			assert.deepEqual(await store.newFolder(root, 'Empty'), { path: 'Empty' });
+			assert.deepEqual(await store.delete(root, 'empty'), {});
+			assert.deepEqual(await diagramFolderNames(root), []);
+
+			const recreated = await store.createAt(root, 'Old/Nested/inner.ledgerdraw', 'new');
+			assert.notEqual(recreated.fileId, inner.fileId, 'A deleted diagram ID must not reach a new file at the same path.');
+			await rejectsDiagram(store.save(inner.fileId, 'new', 'lost'), 'stale');
+			assert.equal(await readDiagramSource(diagramUri(root, recreated.path)), 'new');
+		});
+	});
+
+	test('deleting a folder deletes nothing while it holds anything LedgerBoard does not manage', async () => {
+		await withWorkspace('diagram-tree-delete-unmanaged', async (root) => {
+			const store = new DiagramFileStore();
+			const files: Record<string, string> = {
+				'Notes/Important.txt': 'keep me',
+				'Mixed/Flow.ledgerdraw': 'flow',
+				'Mixed/Notes.txt': 'notes',
+				'Nested/Plans/Plan.ledgerdraw': 'plan',
+				'Nested/Plans/photo.png': 'png',
+				'Nested/Plans/scan.pdf': 'pdf',
+				'Hidden/.cache/blob.ledgerdraw': 'blob',
+				'Deep/2/3/4/5/6/7.ledgerdraw': 'seven levels',
+			};
+			await writeDiagramFiles(root, files);
+			const flow = (await store.tree(root)).entries.find(({ path: treePath }) => treePath === 'Mixed/Flow.ledgerdraw')?.fileId;
+			assert.ok(flow);
+			const refusal = (treePath: string, contents: string, pronoun: string) => exactly(`${treePath} also contains ${contents} `
+				+ `that LedgerBoard does not manage, so nothing was deleted. Remove ${pronoun} in your file manager first.`);
+
+			await rejectsDiagram(store.delete(root, 'Notes'), 'unmanaged', refusal('Notes', '1 file', 'it'));
+			await rejectsDiagram(store.delete(root, 'mixed'), 'unmanaged', refusal('Mixed', '1 file', 'it'));
+			await rejectsDiagram(store.delete(root, 'Nested'), 'unmanaged', refusal('Nested', '2 files', 'them'));
+			await rejectsDiagram(store.delete(root, 'Hidden'), 'unmanaged', refusal('Hidden', '1 item', 'it'));
+			await rejectsDiagram(store.delete(root, 'Deep'), 'unmanaged', exactly('Deep holds more than LedgerBoard can check '
+				+ '(over 5,000 items, or items nested more than 6 levels deep), so nothing was deleted. Delete it in your file manager instead.'));
+			for (const [treePath, source] of Object.entries(files)) {
+				assert.equal(await readDiagramSource(diagramUri(root, treePath)), source, treePath);
+			}
+			assert.deepEqual(await store.save(flow, 'flow', 'flow 2'), { fileId: flow, name: 'Flow.ledgerdraw', source: 'flow 2' });
+
+			const outside = vscode.Uri.joinPath(root, 'outside');
+			await vscode.workspace.fs.createDirectory(outside);
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(outside, 'secret.ledgerdraw'), Buffer.from('secret'));
+			await store.newFolder(root, 'Linked');
+			try {
+				// A junction needs no elevated rights on Windows; other platforms ignore the type.
+				await fs.symlink(outside.fsPath, diagramUri(root, 'Linked/Shortcut').fsPath, 'junction');
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EPERM') {throw error;}
+				console.warn('  This host does not allow creating links, so the link refusal was not exercised.');
+				return;
+			}
+			await rejectsDiagram(store.delete(root, 'Linked'), 'unmanaged', refusal('Linked', '1 item', 'it'));
+			assert.deepEqual(await diagramFolderNames(root, 'Linked'), ['Shortcut']);
+			assert.deepEqual((await vscode.workspace.fs.readDirectory(outside)).map(([name]) => name), ['secret.ledgerdraw']);
+		});
+	});
+
+	test('deleting a folder deletes nothing when the folder changes after it was checked', async () => {
+		await withWorkspace('diagram-tree-delete-race', async (root) => {
+			let listings = 0;
+			class RacingStore extends DiagramFileStore {
+				protected override async readFolder(uri: vscode.Uri): Promise<[string, vscode.FileType][]> {
+					if (uri.path.endsWith('/diagrams/Shared') && ++listings === 2) {
+						await vscode.workspace.fs.writeFile(diagramUri(root, 'Shared/Late.ledgerdraw'), Buffer.from('late'));
+					}
+					return super.readFolder(uri);
+				}
+			}
+			const store = new RacingStore();
+			await writeDiagramFiles(root, { 'Shared/Flow.ledgerdraw': 'flow' });
+			await rejectsDiagram(store.delete(root, 'Shared'), 'stale',
+				exactly('Shared changed while it was being deleted, so nothing was deleted. Refresh the list and try again.'));
+			assert.equal(listings, 2);
+			assert.deepEqual(await diagramFolderNames(root, 'Shared'), ['Flow.ledgerdraw', 'Late.ledgerdraw']);
+		});
+	});
+
+	test('diagram tree applies the shared naming rules and rejects paths outside the diagrams folder', async () => {
+		await withWorkspace('diagram-tree-names', async (root) => {
+			const { DIAGRAM_NAME_RULES } = require('../../test/fixtures/diagram-name-rules.js') as {
+				DIAGRAM_NAME_RULES: readonly { name: string; folder: boolean; diagram: boolean }[];
+			};
+			const store = new DiagramFileStore();
+			await store.newFolder(root, 'Folder');
+			for (const rule of DIAGRAM_NAME_RULES) {
+				const renamed = await store.rename(root, 'Folder', rule.name).then(
+					(result) => result,
+					(error: unknown) => {
+						assert.ok(error instanceof DiagramFileError && error.code === 'invalid', `rename to ${JSON.stringify(rule.name)}: ${String(error)}`);
+						return undefined;
+					});
+				assert.equal(renamed !== undefined, rule.folder, `rename a folder to ${JSON.stringify(rule.name)}`);
+				if (renamed) {assert.deepEqual(await store.rename(root, renamed.path, 'Folder'), { path: 'Folder' });}
+				if (rule.name.includes('/')) {continue;}
+				const created = await store.createAt(root, rule.name, 'rule').then(
+					() => true,
+					(error: unknown) => {
+						assert.ok(error instanceof DiagramFileError && error.code === 'invalid', `create ${JSON.stringify(rule.name)}: ${String(error)}`);
+						return false;
+					});
+				assert.equal(created, rule.diagram, `create ${JSON.stringify(rule.name)}`);
+			}
+			for (const treePath of ['../escape.ledgerdraw', '/absolute.ledgerdraw', 'C:/drive.ledgerdraw', 'a//b.ledgerdraw',
+				'a/./b.ledgerdraw', 'Folder\\inner.ledgerdraw', '1/2/3/4/5/6/7.ledgerdraw', 'Folder/notes.txt', '', 42]) {
+				await rejectsDiagram(store.createAt(root, treePath, 'x'), 'invalid');
+			}
+			await rejectsDiagram(store.newFolder(root, 'Folder/../..'), 'invalid');
+			await rejectsDiagram(store.move(root, 'Folder', '..'), 'invalid');
+			await rejectsDiagram(store.rename(root, '../Folder', 'Other'), 'invalid');
+			await rejectsDiagram(store.delete(root, '..'), 'invalid');
+			const valid = DIAGRAM_NAME_RULES.filter(({ diagram }) => diagram).map(({ name }) => name);
+			assert.deepEqual(await diagramFolderNames(root), ['Folder', ...valid].sort());
+			assert.deepEqual((await vscode.workspace.fs.readDirectory(root)).map(([name]) => name), ['diagrams']);
+		});
+	});
+
+	test('diagram tree never lists or follows a link inside the diagrams folder', async () => {
+		await withWorkspace('diagram-tree-link', async (root) => {
+			const store = new DiagramFileStore();
+			await store.newFolder(root, 'Real');
+			const outside = vscode.Uri.joinPath(root, 'outside');
+			await vscode.workspace.fs.createDirectory(outside);
+			await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(outside, 'secret.ledgerdraw'), Buffer.from('secret'));
+			try {
+				// A junction needs no elevated rights on Windows; other platforms ignore the type.
+				await fs.symlink(outside.fsPath, diagramUri(root, 'Linked').fsPath, 'junction');
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EPERM') {throw error;}
+				console.warn('  This host does not allow creating links, so the link checks were not exercised.');
+				return;
+			}
+			assert.deepEqual((await store.tree(root)).entries.map(({ path: treePath }) => treePath), ['Real']);
+			await rejectsDiagram(store.createAt(root, 'Linked/new.ledgerdraw', 'x'), 'invalid', /link/);
+			await rejectsDiagram(store.newFolder(root, 'Linked/Inner'), 'invalid', /link/);
+			await rejectsDiagram(store.rename(root, 'Linked', 'Renamed'), 'invalid');
+			await rejectsDiagram(store.move(root, 'Real', 'Linked'), 'invalid');
+			await rejectsDiagram(store.delete(root, 'Linked'), 'invalid');
+			await rejectsDiagram(store.delete(root, 'Linked/secret.ledgerdraw'), 'invalid');
+			assert.deepEqual((await vscode.workspace.fs.readDirectory(outside)).map(([name]) => name), ['secret.ledgerdraw']);
+		});
+	});
+
+	test('diagram tree watcher reports entries appearing and disappearing anywhere under the diagrams folder', async () => {
+		await withWorkspace('diagram-tree-watch', async (root) => {
+			const store = new DiagramFileStore();
+			let events = 0;
+			const watcher = store.watchTree(root, () => { events += 1; }, 20);
+			try {
+				let attempt = 0;
+				await waitForDiagramEvent(() => events > 0, 'Creating a nested diagram should refresh the tree.',
+					async () => { await store.createAt(root, `Nested/first ${++attempt}.ledgerdraw`, '{}'); });
+				events = 0;
+				await vscode.workspace.fs.delete(diagramUri(root, 'Nested'), { recursive: true, useTrash: false });
+				await waitForDiagramEvent(() => events > 0, 'Deleting a folder outside LedgerBoard should refresh the tree.');
 			} finally {
 				watcher.dispose();
 			}

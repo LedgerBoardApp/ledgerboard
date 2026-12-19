@@ -2,16 +2,18 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
-const { checkoutDiagram, queueOperations, chainDiagram } = require('../fixtures/diagram-fixtures.js');
+const { checkoutDiagram, queueOperations, chainDiagram, drawingDiagram, largeDrawing } = require('../fixtures/diagram-fixtures.js');
 const { REPOSITORY_ROOT } = require('../helpers/repository.js');
 const { join } = require('node:path');
 
+// The first entry merges the document model and the codec, which owns readDiagram and writeDiagram.
 const modules = Promise.all([
   import('../../src/webview/diagram-document.mjs'),
+  import('../../src/webview/diagram-codec.mjs'),
   import('../../src/webview/diagram-transaction.mjs'),
   import('../../src/webview/diagram-diff.mjs'),
   import('../../src/webview/diagram-proposal.mjs'),
-]);
+]).then(([document, codec, ...rest]) => [{ ...document, ...codec }, ...rest]);
 
 test('canonical scene is independent of property order and a move changes only one record line', async () => {
   const [{ readDiagram, writeDiagram }] = await modules;
@@ -55,10 +57,11 @@ test('round trip preserves authored geometry, grouped objects, literal labels an
 });
 
 test('unknown versions retain exactly the original source; duplicate escaped keys never reach the model', async () => {
-  const [{ readDiagram, writeDiagram, readDiagramJson, limits }] = await modules;
+  const [{ readDiagram, writeDiagram, writeDiagramJson, readDiagramJson, limits }] = await modules;
   const source = '{\r\n "version":2,"new":1 \r\n}';
   assert.deepEqual(readDiagram(source), { kind: 'unsupported', version: 2, source });
-  assert.throws(() => writeDiagram({ ...checkoutDiagram(), version: 2 }), /Unsupported/);
+  assert.throws(() => writeDiagram({ ...checkoutDiagram(), version: 3 }), /Unsupported/);
+  assert.throws(() => writeDiagramJson({ ...checkoutDiagram(), version: 2 }), /Unsupported/);
   assert.throws(() => readDiagram('{"version":1,"\\u0076ersion":2}'), /Duplicate JSON key: version/);
   assert.throws(() => readDiagramJson('{"a":["{\\\"x\\\":1",{"b":1,"b":2}]}'), /Duplicate JSON key: b/);
   assert.throws(() => readDiagramJson('['.repeat(33) + ']'.repeat(33)), /nesting/);
@@ -319,4 +322,111 @@ test('automatic placement avoids occupied boxes and refuses a crowded scene', as
   assert.deepEqual(positioned.pages.p1.objects.q.box, [150, -65, 100, 50]);
   page.objects.blocker.box = [-500, -500, 1000, 1000];
   await assert.rejects(makeProposal(document, 'p1', queueOperations()), /No space/);
+});
+
+test('version 2 transactions validate version 2 records and their inverses restore exact .ledgerdraw bytes', async () => {
+  const [{ writeDiagram }, { applyTransaction }] = await modules;
+  const document = drawingDiagram();
+  const exact = writeDiagram(document);
+  assert.ok(exact.startsWith('["ledgerdraw",2,'));
+  const shape = { kind: 'shape', shape: 'flowchart.process', box: [600, 0, 120, 60], rotation: 45, locked: true,
+    style: { fontFamily: 'mono', arrowEnd: 'bar' } };
+  const { document: changed, inverse } = applyTransaction(document, [
+    { op: 'putObject', page: 'main', id: 'p', object: shape },
+    { op: 'putObject', page: 'main', id: 'e6', object: { kind: 'line', from: ['p', 'auto'], to: ['a', [1, 0.5]] } },
+    { op: 'setOrder', page: 'main', order: [...document.pages.main.order, 'p', 'e6'] },
+  ]);
+  assert.deepEqual(changed.pages.main.objects.p, shape);
+  assert.equal(writeDiagram(applyTransaction(changed, inverse).document), exact);
+  assert.equal(writeDiagram(document), exact);
+  const put = object => [{ op: 'putObject', page: 'main', id: 'a', object }];
+  assert.throws(() => applyTransaction(document, put({ ...shape, rotation: 360 })), /rotation: outside allowed range/);
+  assert.throws(() => applyTransaction(document, put({ ...shape, shape: 'process' })), /pack\.shape reference/);
+  assert.throws(() => applyTransaction(document, put({ ...shape, locked: false })), /locked: expected true/);
+  const version1 = checkoutDiagram();
+  const put1 = object => [{ op: 'putObject', page: 'p1', id: 'a', object }];
+  assert.throws(() => applyTransaction(version1, put1(shape)), /unsupported object kind/);
+  assert.throws(() => applyTransaction(version1, put1({ kind: 'rect', box: [0, 0, 1, 1], rotation: 5 })), /unknown field rotation/);
+  assert.throws(() => applyTransaction(version1, put1({ kind: 'rect', box: [0, 0, 1, 1], style: { textColor: '#000000' } })),
+    /unknown field textColor/);
+});
+
+test('version 2 arrows may loop back, and one version 2 transaction stages up to 20,000 operations', async () => {
+  const [{ limits, readDiagram, writeDiagram }, { applyTransaction }, , { applyProposal, makeProposal }] = await modules;
+  const document = drawingDiagram();
+  const { document: looped } = applyTransaction(document, [
+    { op: 'putObject', page: 'main', id: 'back', object: { kind: 'arrow', from: ['b', 'south'], to: ['a', 'south'] } },
+    { op: 'putObject', page: 'main', id: 'self', object: { kind: 'arrow', from: ['a', 'north'], to: ['a', 'east'], bends: [[70, -30]] } },
+    { op: 'setOrder', page: 'main', order: [...document.pages.main.order, 'back', 'self'] },
+  ]);
+  assert.deepEqual(readDiagram(writeDiagram(looped)).document, looped);
+  const reverse = [{ op: 'connect', id: 'ba', from: 'b', to: 'a' }];
+  const proposed = await applyProposal(document, await makeProposal(document, 'main', reverse));
+  assert.deepEqual(proposed.document.pages.main.objects.ba, { kind: 'arrow', from: ['b', 'center'], to: ['a', 'center'] });
+  await assert.rejects(makeProposal(checkoutDiagram(), 'p1', reverse), /connections: cycle/);
+
+  const reorder = (target, page, count) => Array.from({ length: count },
+    () => ({ op: 'setOrder', page, order: [...target.pages[page].order] }));
+  assert.equal(applyTransaction(document, reorder(document, 'main', 20000)).inverse.length, 20000);
+  assert.throws(() => applyTransaction(document, reorder(document, 'main', 20001)), /Invalid transaction length/);
+  const version1 = checkoutDiagram();
+  assert.equal(applyTransaction(version1, reorder(version1, 'p1', 500)).inverse.length, 500);
+  assert.throws(() => applyTransaction(version1, reorder(version1, 'p1', 501)), /Invalid transaction length/);
+  // A proposal is reviewed operation by operation, so it keeps the version 1 cap on every version.
+  await assert.rejects(makeProposal(document, 'main', Array(limits.operations)), /operation count/);
+  // A version 2 page can hold more objects than a version 1 scene, so the host may protect all of them.
+  const large = largeDrawing(2501);
+  const everything = large.pages.p1.order;
+  assert.ok(everything.length > limits.objects);
+  await makeProposal(large, 'p1', [{ op: 'addNode', id: 'x', shape: 'rect', box: [0, 5000, 100, 50] }], { protectedIds: everything });
+  await assert.rejects(makeProposal(checkoutDiagram(), 'p1', queueOperations(), { protectedIds: everything }),
+    /protected object list/);
+});
+
+test('diff reports version 2 fields by category and ignores differences that do not survive a save', async () => {
+  const [{ upgradeDocument }, , { diffDiagrams }] = await modules;
+  const before = drawingDiagram();
+  const after = structuredClone(before);
+  const objects = after.pages.main.objects;
+  objects.b.shape = 'flowchart.process';
+  objects.b.rotation = 30;
+  objects.a.style.cornerRadius = 4;
+  delete objects.d.locked;
+  objects.e2.to = ['c', [0.25, 1]];
+  objects.inner.members = ['b', 'a'];
+  objects.a.style.fill = '#E7F5FF';
+  const diff = diffDiagrams(before, after);
+  assert.deepEqual(diff.topology.map(({ id, field }) => [id, field]), [['b', 'shape'], ['e2', 'to']]);
+  assert.deepEqual(diff.movement.map(({ id, field, before: from, after: to }) => [id, field, from, to]), [['b', 'rotation', 15.25, 30]]);
+  assert.deepEqual(diff.appearance.map(({ id, field, after: style }) => [id, field, style.cornerRadius]), [['a', 'style', 4]]);
+  assert.deepEqual(diff.metadata.map(({ id, field, before: from, after: to }) => [id, field, from, to]), [['d', 'locked', true, null]]);
+  assert.deepEqual(diff.labels, []);
+  const version1 = checkoutDiagram();
+  const upgraded = diffDiagrams(version1, upgradeDocument(version1));
+  assert.deepEqual(upgraded.metadata, [{ field: 'version', before: 1, after: 2 }]);
+  assert.ok(['topology', 'labels', 'appearance', 'movement'].every(key => upgraded[key].length === 0));
+});
+
+test('version 2 proposals hash the .ledgerdraw bytes and add pack shapes only to version 2 drawings', async () => {
+  const [{ writeDiagram }, { applyTransaction }, , { applyProposal, diagramDigest, makeProposal, reviewProposal }] = await modules;
+  const document = drawingDiagram();
+  document.pages.main.objects.a.style.fill = '#E7F5FF';
+  const original = writeDiagram(document);
+  assert.equal(await diagramDigest(document), `sha256:${createHash('sha256').update(original).digest('hex')}`);
+  const ops = [
+    { op: 'addNode', id: 'x', shape: 'flowchart.decision', text: 'Retry?', box: [600, 0, 80, 80] },
+    { op: 'connect', id: 'ex', from: ['b', 'east'], to: 'x' },
+  ];
+  const proposal = await makeProposal(document, 'main', ops);
+  const review = await reviewProposal(document, proposal);
+  assert.deepEqual(review.document.pages.main.objects.x, { kind: 'shape', shape: 'flowchart.decision', box: [600, 0, 80, 80], text: 'Retry?' });
+  assert.deepEqual(review.changes.map(change => change.id), ['x', 'ex']);
+  assert.equal(review.orderChange, null);
+  const { document: next, inverse } = await applyProposal(document, proposal);
+  assert.equal(writeDiagram(applyTransaction(next, inverse).document), original);
+  await assert.rejects(makeProposal(document, 'main', [{ ...ops[0], shape: 'flowchart.' }]), /pack\.shape reference/);
+  await assert.rejects(makeProposal(checkoutDiagram(), 'p1', [{ ...ops[0], box: [600, 0, 80, 80] }]), /Unsupported node shape/);
+  const between = await applyProposal(document, await makeProposal(document, 'main',
+    [{ op: 'addNode', id: 'y', shape: 'ellipse', between: ['d', 'r'] }]));
+  assert.deepEqual(between.document.pages.main.objects.y, { kind: 'ellipse', box: [290, 202.5, 100, 50] });
 });

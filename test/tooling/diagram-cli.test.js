@@ -85,6 +85,71 @@ test('CLI fails loudly and emits no partial output or file changes on refusal', 
   assert.equal(fs.readFileSync(base, 'utf8'), JSON.stringify(checkoutDiagram()));
 });
 
+test('CLI reads .ledgerdraw files, prints headers and upgrades without overwriting anything', async t => {
+  const create = localFiles(t);
+  const drawingPath = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.ledgerdraw');
+  const legacyPath = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.ledger.json');
+  const drawing = fs.readFileSync(drawingPath, 'utf8');
+  const legacy = create('legacy checkout.ledger.json', fs.readFileSync(legacyPath, 'utf8'));
+  const legacyBytes = fs.readFileSync(legacy, 'utf8');
+
+  const valid = run('validate', drawingPath);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(valid.stdout, 'Valid diagram v2: checkout\n');
+  const header = { id: 'checkout', title: 'Checkout', tickets: ['AO-002'], version: 2 };
+  for (const file of [drawingPath, legacy]) {
+    const info = run('info', file);
+    assert.equal(info.status, 0, info.stderr);
+    assert.deepEqual(JSON.parse(info.stdout), { ...header, version: file === legacy ? 1 : 2 });
+  }
+  const future = create('future.ledgerdraw', '["ledgerdraw",3,{"id":"next","title":"Next","zz":1}]\n["?"]\n');
+  assert.deepEqual(JSON.parse(run('info', future).stdout), { id: 'next', title: 'Next', tickets: [], version: 3 });
+  assert.match(run('validate', future).stderr, /unsupported diagram version 3 \(read-only\)/);
+
+  const printed = run('upgrade', legacy);
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.equal(printed.stdout, drawing);
+  assert.equal(run('upgrade', drawingPath).stdout, drawing);
+  const output = path.join(path.dirname(legacy), 'upgraded checkout.ledgerdraw');
+  const written = run('upgrade', legacy, output);
+  assert.equal(written.status, 0, written.stderr);
+  assert.equal(fs.readFileSync(output, 'utf8'), drawing);
+  for (const target of [output, legacy]) {
+    const refused = run('upgrade', legacy, target);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /EEXIST/);
+    assert.equal(refused.stdout, '');
+  }
+  assert.equal(fs.readFileSync(output, 'utf8'), drawing);
+  assert.equal(fs.readFileSync(legacy, 'utf8'), legacyBytes);
+
+  const moved = create('moved.ledgerdraw', drawing.replace('["s","a","rect",0,', '["s","a","rect",15,'));
+  const diff = JSON.parse(run('diff', drawingPath, moved).stdout);
+  assert.deepEqual(diff.movement, [
+    { page: 'p1', id: 'a', field: 'box', before: [0, 0, 140, 60], after: [15, 0, 140, 60] },
+  ]);
+  assert.deepEqual(JSON.parse(run('diff', legacy, drawingPath).stdout).metadata, [
+    { field: 'version', before: 1, after: 2 },
+  ]);
+  const ops = create('queue edits.json', JSON.stringify(queueOperations()));
+  const proposed = run('propose', drawingPath, 'p1', ops);
+  assert.equal(proposed.status, 0, proposed.stderr);
+  const { applyProposal } = await import('../../src/webview/diagram-proposal.mjs');
+  const { readDiagram } = await import('../../src/webview/diagram-codec.mjs');
+  const applied = await applyProposal(readDiagram(drawing).document, JSON.parse(proposed.stdout));
+  assert.equal(applied.document.pages.p1.objects.q.text, 'Queue');
+  assert.equal(applied.document.version, 2);
+
+  const rendered = run('render', drawingPath);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  assert.equal(rendered.stdout, run('render', legacy).stdout);
+  const committed = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.svg');
+  assert.equal(run('check-preview', drawingPath, committed).status, 0);
+  const broken = create('broken.ledgerdraw', `${drawing.split('\n')[0]}\n["page","p1","Main",{"zz":1}]\n`);
+  assert.match(run('validate', broken).stderr, /^line 2: unknown option "zz"/);
+  assert.equal(fs.readFileSync(drawingPath, 'utf8'), drawing);
+});
+
 test('CLI renders deterministic SVG and detects missing or stale committed previews without writing inputs', t => {
   const create = localFiles(t);
   const fixture = path.join(REPOSITORY_ROOT, 'docs', 'diagrams', 'checkout.ledger.json');

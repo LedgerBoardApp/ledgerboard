@@ -1005,17 +1005,40 @@
   }
 
   const diagramFiles = new Map();
+  const diagramFileIds = new WeakMap();
   const diagramWrites = new Map();
+  // Diagrams in the folder tree are also tracked by path, so their fileIds stay
+  // valid when the file or a folder above it is renamed or moved.
+  const diagramTreeIds = new Map();
+  const diagramTreePaths = new Map();
+  const retiredDiagrams = new Map();
+  let diagramTreeOwner = null;
+  let diagramMutations = Promise.resolve();
+  let pendingDiagramMutations = 0;
   let diagramDirectory = null;
   let nextDiagramFile = 0;
   const DIAGRAM_BYTE_LIMIT = 4 * 1024 * 1024;
-  const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".json"] } }];
+  const DIAGRAM_COPY_BYTE_LIMIT = 64 * 1024 * 1024;
+  const DIAGRAM_STAT_BATCH = 32;
+  const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".ledgerdraw", ".json"] } }];
 
   class DiagramFileError extends Error {
     constructor(message, code) {
       super(message);
       this.code = code;
     }
+  }
+
+  function diagramTreeRules() {
+    const rules = window.LedgerBoardDiagramTreeRules;
+    if (!rules) throw new DiagramFileError("The diagram folder rules did not load. Reload LedgerBoard.", "error");
+    return rules;
+  }
+
+  function diagramFailureCode(error) {
+    if (error instanceof DiagramFileError) return error.code;
+    if (error?.name === "NotAllowedError" || error?.name === "SecurityError") return "permission";
+    return error?.name === "NotFoundError" ? "stale" : "error";
   }
 
   async function readDiagramHandle(handle) {
@@ -1028,19 +1051,53 @@
     }
   }
 
-  function registerDiagramHandle(handle) {
-    for (const [fileId, known] of diagramFiles) {
-      if (known === handle) return fileId;
-    }
-    const fileId = `browser-diagram-${++nextDiagramFile}`;
+  function bindDiagramHandle(fileId, handle) {
     diagramFiles.set(fileId, handle);
+    diagramFileIds.set(handle, fileId);
     return fileId;
   }
 
-  async function writeDiagramHandle(handle, source, expectedSource) {
+  function registerDiagramHandle(handle) {
+    const known = diagramFileIds.get(handle);
+    return known && diagramFiles.has(known) ? known : bindDiagramHandle(`browser-diagram-${++nextDiagramFile}`, handle);
+  }
+
+  function registerTreeDiagram(path, handle) {
+    const key = diagramTreeRules().nameKey(path);
+    const fileId = diagramTreeIds.get(key) ?? `browser-diagram-${++nextDiagramFile}`;
+    diagramTreeIds.set(key, fileId);
+    diagramTreePaths.set(fileId, path);
+    return bindDiagramHandle(fileId, handle);
+  }
+
+  /** Ends every tracked diagram at or below a path; its fileId then reports that the file moved. */
+  function retireDiagramTree(prefix) {
+    const rules = diagramTreeRules();
+    for (const [fileId, path] of [...diagramTreePaths]) {
+      if (!rules.isWithinTreePath(path, prefix)) continue;
+      diagramTreePaths.delete(fileId);
+      diagramTreeIds.delete(rules.nameKey(path));
+      diagramFiles.delete(fileId);
+      retiredDiagrams.set(fileId, rules.treeLeafName(path));
+    }
+  }
+
+  function requireDiagramHandle(fileId, missing) {
+    const handle = diagramFiles.get(fileId);
+    if (handle) return handle;
+    const retired = retiredDiagrams.get(fileId);
+    if (retired) throw new DiagramFileError(`${retired} was moved or deleted. Use Save as to keep your diagram.`, "stale");
+    throw new DiagramFileError(missing, "error");
+  }
+
+  function assertDiagramSource(source) {
     if (typeof source !== "string" || new TextEncoder().encode(source).length > DIAGRAM_BYTE_LIMIT) {
       throw new DiagramFileError("The diagram is not text or exceeds the 4 MiB limit.", "invalid");
     }
+  }
+
+  async function writeDiagramText(handle, source, expectedSource) {
+    assertDiagramSource(source);
     const beforeWrite = typeof expectedSource === "string" ? async () => {
       if (await readDiagramHandle(handle) !== expectedSource) {
         throw new DiagramFileError(`${handle.name} changed outside LedgerBoard. Nothing was overwritten.`, "stale");
@@ -1050,6 +1107,10 @@
     if (await readDiagramHandle(handle) !== source) {
       throw new DiagramFileError(`${handle.name} did not read back as written. Check the file before editing further.`, "error");
     }
+  }
+
+  async function writeDiagramHandle(handle, source, expectedSource) {
+    await writeDiagramText(handle, source, expectedSource);
     return { fileId: registerDiagramHandle(handle), name: handle.name, source };
   }
 
@@ -1071,27 +1132,572 @@
     }
   }
 
-  async function diagramFolder(boardOnly, create = false) {
-    const savedDiagram = !boardOnly && (diagramDirectory
-      ?? (canRememberDirectories() ? (await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY))?.handle : null));
-    const root = boardOnly ? (!providerAdapter && directoryHandle)
-      : savedDiagram || directoryHandle || rememberedHandle
-        || (canRememberDirectories() ? (await readRememberedDirectory())?.handle : null);
+  async function diagramRootHandle(boardOnly) {
+    if (boardOnly) return (!providerAdapter && directoryHandle) || null;
+    const savedDiagram = diagramDirectory
+      ?? (canRememberDirectories() ? (await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY))?.handle : null);
+    return savedDiagram || directoryHandle || rememberedHandle
+      || (canRememberDirectories() ? (await readRememberedDirectory())?.handle : null) || null;
+  }
+
+  /** Paths are relative to one folder, so tracked paths are dropped when the diagrams folder changes. */
+  async function adoptDiagramTreeRoot(root) {
+    if (diagramTreeOwner === root) return;
+    const same = Boolean(diagramTreeOwner) && typeof root.isSameEntry === "function"
+      && await root.isSameEntry(diagramTreeOwner).catch(() => false);
+    if (!same) {
+      diagramTreeIds.clear();
+      diagramTreePaths.clear();
+    }
+    diagramTreeOwner = root;
+  }
+
+  async function diagramFolderAt(root, create) {
     if (!root || await directoryPermission(root) !== "granted") {
       throw new DiagramFileError("Choose or reauthorize a local folder to browse its diagrams.", "permission");
     }
+    await adoptDiagramTreeRoot(root);
     try {
-      return await root.getDirectoryHandle("diagrams", { create });
+      return await root.getDirectoryHandle(diagramTreeRules().DIAGRAMS_FOLDER, { create });
     } catch (error) {
       if (!create && error.name === "NotFoundError") return null;
       throw error;
     }
   }
 
-  async function listDiagramFolder(boardOnly) {
+  async function diagramFolder(boardOnly, create = false) {
+    return diagramFolderAt(await diagramRootHandle(boardOnly), create);
+  }
+
+  async function existingDiagramFolder(boardOnly) {
     const folder = await diagramFolder(boardOnly);
-    return folder ? window.LedgerBoardDiagram.collectDiagramEntries(folder.values(), registerDiagramHandle)
+    if (!folder) throw new DiagramFileError("The diagrams folder was moved or deleted. Refresh the list.", "stale");
+    return folder;
+  }
+
+  async function listDiagramFolder(boardOnly) {
+    await diagramTreeIdle();
+    const folder = await diagramFolder(boardOnly);
+    return folder
+      ? window.LedgerBoardDiagram.collectDiagramEntries(folder.values(), (handle) => registerTreeDiagram(handle.name, handle))
       : { entries: [], truncated: false };
+  }
+
+  // Tree changes run one at a time, after every save in progress, and reads wait for them.
+  function mutateDiagramTree(operation) {
+    pendingDiagramMutations += 1;
+    const run = async () => {
+      await Promise.allSettled([...diagramWrites.values()]);
+      return operation();
+    };
+    const next = diagramMutations.then(run).finally(() => { pendingDiagramMutations -= 1; });
+    diagramMutations = next.catch(() => undefined);
+    return next;
+  }
+
+  async function diagramTreeIdle() {
+    while (pendingDiagramMutations > 0) await diagramMutations;
+  }
+
+  function diagramTreeSegments(path, allowRoot = false) {
+    const parsed = diagramTreeRules().parseTreePath(path, { allowRoot });
+    if (parsed.problem) throw new DiagramFileError(parsed.problem, "invalid");
+    return parsed.segments;
+  }
+
+  /** Finds a child by exact name, or by the name a case-insensitive file system would treat as the same. */
+  async function findDiagramChild(folder, name) {
+    const rules = diagramTreeRules();
+    const key = rules.nameKey(name);
+    let match = null;
+    for await (const child of folder.values()) {
+      if (child.name === name) return child;
+      if (!match && rules.nameKey(child.name) === key) match = child;
+    }
+    return match;
+  }
+
+  async function requireFreeDiagramName(folder, folderPath, name, currentName) {
+    const conflict = await findDiagramChild(folder, name);
+    if (conflict && conflict.name !== currentName) {
+      throw new DiagramFileError(
+        `${diagramTreeRules().joinTreePath(folderPath, conflict.name)} already exists. Nothing was overwritten.`, "exists");
+    }
+  }
+
+  async function ensureDiagramFolder(directory, segments) {
+    const rules = diagramTreeRules();
+    let handle = directory;
+    let path = "";
+    for (const segment of segments) {
+      const child = await findDiagramChild(handle, segment);
+      path = rules.joinTreePath(path, child?.name ?? segment);
+      if (child && child.kind !== "directory") throw new DiagramFileError(`${path} already exists and is not a folder.`, "exists");
+      handle = child ?? await handle.getDirectoryHandle(segment, { create: true });
+    }
+    return { handle, path };
+  }
+
+  /** Resolves a tree path to an existing diagram or folder, using the names stored on disk. */
+  async function locateDiagramEntry(directory, segments) {
+    const rules = diagramTreeRules();
+    let parent = directory;
+    let parentPath = "";
+    for (const [index, segment] of segments.entries()) {
+      const child = await findDiagramChild(parent, segment);
+      const path = rules.joinTreePath(parentPath, child?.name ?? segment);
+      if (!child) throw new DiagramFileError(`${path} was moved or deleted. Refresh the list.`, "stale");
+      if (index < segments.length - 1) {
+        if (child.kind !== "directory") throw new DiagramFileError(`${path} is not a folder.`, "invalid");
+        parent = child;
+        parentPath = path;
+        continue;
+      }
+      if (child.kind === "directory") return { handle: child, type: "folder", name: child.name, path, parent, parentPath };
+      if (rules.isValidDiagramName(child.name)) return { handle: child, type: "file", name: child.name, path, parent, parentPath };
+      throw new DiagramFileError(`${path} is not a diagram or a folder LedgerBoard manages.`, "invalid");
+    }
+    throw new DiagramFileError("Choose a diagram or folder.", "invalid");
+  }
+
+  async function resolveTreeDiagram(directory, path) {
+    const segments = path.split("/");
+    let folder = directory;
+    for (const segment of segments.slice(0, -1)) folder = await folder.getDirectoryHandle(segment);
+    return folder.getFileHandle(segments[segments.length - 1]);
+  }
+
+  /**
+   * Lists every diagram and folder under the diagrams folder, breadth first so a
+   * capped listing keeps the shallow entries, and returns them in tree order.
+   */
+  async function readDiagramTree(boardOnly) {
+    await diagramTreeIdle();
+    const rules = diagramTreeRules();
+    const root = await diagramRootHandle(boardOnly);
+    const rootLabel = typeof root?.name === "string" && root.name ? rules.joinTreePath(root.name, rules.DIAGRAMS_FOLDER) : "";
+    let directory;
+    try {
+      directory = await diagramFolderAt(root, false);
+    } catch (error) {
+      if (diagramFailureCode(error) !== "permission") throw error;
+      return { entries: [], truncated: false, rootAvailable: false, rootLabel };
+    }
+    const tree = { entries: [], truncated: false, rootAvailable: true, rootLabel };
+    if (!directory) return tree;
+    const files = [];
+    const folders = [{ handle: directory, path: "", depth: 0 }];
+    for (let index = 0; index < folders.length && !tree.truncated; index += 1) {
+      const folder = folders[index];
+      for await (const handle of folder.handle.values()) {
+        const isFolder = handle.kind === "directory" && rules.isValidFolderName(handle.name);
+        if (!isFolder && !(handle.kind === "file" && rules.isValidDiagramName(handle.name))) continue;
+        if (folder.depth >= rules.TREE_DEPTH_LIMIT || tree.entries.length >= rules.TREE_ENTRY_LIMIT) {
+          tree.truncated = true;
+          break;
+        }
+        const path = rules.joinTreePath(folder.path, handle.name);
+        if (isFolder) {
+          tree.entries.push({ path, type: "folder", name: handle.name });
+          folders.push({ handle, path, depth: folder.depth + 1 });
+        } else {
+          const entry = { path, type: "file", name: handle.name, fileId: registerTreeDiagram(path, handle) };
+          tree.entries.push(entry);
+          files.push({ entry, handle });
+        }
+      }
+    }
+    for (let start = 0; start < files.length; start += DIAGRAM_STAT_BATCH) {
+      await Promise.all(files.slice(start, start + DIAGRAM_STAT_BATCH).map(async ({ entry, handle }) => {
+        try {
+          const file = await handle.getFile();
+          entry.size = file.size;
+          entry.modified = file.lastModified;
+        } catch {
+          // A file removed during the listing keeps its entry; the next refresh drops it.
+        }
+      }));
+    }
+    tree.entries = rules.sortTreeEntries(tree.entries);
+    return tree;
+  }
+
+  /** Writes a new, empty file. A failed write removes the file again only while it is still empty. */
+  async function writeNewDiagram(folder, handle, source) {
+    try {
+      await writeDiagramText(handle, source, "");
+    } catch (error) {
+      try {
+        if ((await handle.getFile()).size === 0) await folder.removeEntry(handle.name);
+      } catch {
+        // The original error explains the failure; an empty file left behind holds no data.
+      }
+      throw error;
+    }
+  }
+
+  function createGalleryDiagram(message) {
+    assertDiagramSource(message.source);
+    return mutateDiagramTree(async () => {
+      const folder = await diagramFolder(message.boardOnly, true);
+      const name = `diagram-${window.crypto.randomUUID()}.ledger.json`;
+      const handle = await folder.getFileHandle(name, { create: true });
+      await writeNewDiagram(folder, handle, message.source);
+      retireDiagramTree(name);
+      return { fileId: registerTreeDiagram(name, handle), name, source: message.source };
+    });
+  }
+
+  function createTreeDiagram(message) {
+    const rules = diagramTreeRules();
+    const segments = diagramTreeSegments(message.path);
+    const requested = segments[segments.length - 1];
+    const problem = rules.diagramNameProblem(requested);
+    if (problem) throw new DiagramFileError(problem, "invalid");
+    assertDiagramSource(message.source);
+    const unique = message.unique === true;
+    return mutateDiagramTree(async () => {
+      const parent = await ensureDiagramFolder(await diagramFolder(message.boardOnly, true), segments.slice(0, -1));
+      const taken = new Set();
+      for await (const child of parent.handle.values()) taken.add(rules.nameKey(child.name));
+      const name = unique ? rules.uniqueTreeName(requested, taken) : taken.has(rules.nameKey(requested)) ? null : requested;
+      if (!name) {
+        throw new DiagramFileError(unique
+          ? `No free name is left for ${requested}. Nothing was created.`
+          : `${rules.joinTreePath(parent.path, requested)} already exists. Nothing was overwritten.`, "exists");
+      }
+      const path = rules.joinTreePath(parent.path, name);
+      const handle = await parent.handle.getFileHandle(name, { create: true });
+      await writeNewDiagram(parent.handle, handle, message.source);
+      retireDiagramTree(path);
+      return { fileId: registerTreeDiagram(path, handle), name, path, source: message.source };
+    });
+  }
+
+  function sameBytes(left, right) {
+    if (left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (left[index] !== right[index]) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Lists a file or folder and everything below it, of any kind, parents
+   * first, refusing anything too large to copy in a browser. Each file's size
+   * and modification time are part of its `stamp`, so a later listing shows
+   * whether anything changed.
+   */
+  async function listDiagramEntryTree(entry) {
+    const rules = diagramTreeRules();
+    const items = [{ path: entry.path, name: entry.name, kind: entry.handle.kind, handle: entry.handle, parent: entry.parent }];
+    let bytes = 0;
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item.kind === "file") {
+        const file = await item.handle.getFile();
+        bytes += file.size;
+        item.stamp = `${file.size} ${file.lastModified}`;
+      } else {
+        for await (const child of item.handle.values()) {
+          items.push({
+            path: rules.joinTreePath(item.path, child.name), name: child.name, kind: child.kind, handle: child, parent: item.handle,
+          });
+        }
+      }
+      if (bytes > DIAGRAM_COPY_BYTE_LIMIT || items.length > rules.TREE_ENTRY_LIMIT) {
+        throw new DiagramFileError(`${entry.name} is too large to move in this browser. Move it with your file manager.`,
+          "unsupported");
+      }
+    }
+    return items;
+  }
+
+  function diagramTreeSignature(items) {
+    return items.map((item) => `${item.kind} ${item.path} ${item.stamp ?? ""}`).sort().join("\n");
+  }
+
+  /** Orders entries so that everything inside a folder comes before the folder itself. */
+  function deepestFirst(items) {
+    const rules = diagramTreeRules();
+    const depth = (item) => item.path.split("/").length;
+    return [...items].sort((left, right) => depth(right) - depth(left) || rules.compareNames(left.path, right.path));
+  }
+
+  async function requireAbsentDiagramEntry(folder, name, path) {
+    for (const lookup of ["getFileHandle", "getDirectoryHandle"]) {
+      try {
+        await folder[lookup](name);
+      } catch (error) {
+        if (error?.name === "NotFoundError") continue;
+        if (error?.name !== "TypeMismatchError") throw error;
+      }
+      throw new DiagramFileError(`${path} already exists. Nothing was overwritten.`, "exists");
+    }
+  }
+
+  /**
+   * Copies listed entries byte for byte below `folder`, reading every copied
+   * file back. Records each entry it creates in `created`, so a failed copy can
+   * remove exactly what it made.
+   */
+  async function copyDiagramEntries(items, folder, folderPath, name, created) {
+    const rules = diagramTreeRules();
+    const rootPath = rules.joinTreePath(folderPath, name);
+    const targets = new Map();
+    for (const [index, item] of items.entries()) {
+      const into = index === 0 ? folder : targets.get(rules.parentTreePath(item.path));
+      const targetName = index === 0 ? name : item.name;
+      const targetPath = index === 0 ? rootPath : `${rootPath}/${item.path.slice(items[0].path.length + 1)}`;
+      await requireAbsentDiagramEntry(into, targetName, targetPath);
+      if (item.kind === "directory") {
+        targets.set(item.path, await into.getDirectoryHandle(targetName, { create: true }));
+        created.push({ parent: into, name: targetName, path: targetPath });
+        continue;
+      }
+      const bytes = new Uint8Array(await (await item.handle.getFile()).arrayBuffer());
+      const target = await into.getFileHandle(targetName, { create: true });
+      created.push({ parent: into, name: targetName, path: targetPath });
+      await writeText(target, bytes, { writableOptions: { mode: "exclusive" } });
+      if (!sameBytes(bytes, new Uint8Array(await (await target.getFile()).arrayBuffer()))) {
+        throw new DiagramFileError(`The copy of ${item.name} did not read back as written.`, "error");
+      }
+    }
+  }
+
+  /** Removes entries one at a time, never recursively, and reports how many went before one could not. */
+  async function removeDiagramEntries(items) {
+    let removed = 0;
+    for (const item of items) {
+      try {
+        await item.parent.removeEntry(item.name);
+      } catch (error) {
+        return { removed, failed: item, error };
+      }
+      removed += 1;
+    }
+    return { removed };
+  }
+
+  /**
+   * Moves by copying and then removing the original, for browsers without
+   * FileSystemHandle.move(). The original is removed only after the whole copy
+   * reads back and only if it is still exactly what was copied; a failed copy
+   * removes only what it created, so no data is lost.
+   */
+  async function copyThenRemoveDiagram(entry, folder, folderPath, name) {
+    const path = diagramTreeRules().joinTreePath(folderPath, name);
+    if (entry.parent === folder && diagramTreeRules().nameKey(name) === diagramTreeRules().nameKey(entry.name)) {
+      throw new DiagramFileError("This browser cannot change only the capitalization of a name. Choose another name.",
+        "unsupported");
+    }
+    const items = await listDiagramEntryTree(entry);
+    const created = [];
+    try {
+      await copyDiagramEntries(items, folder, folderPath, name, created);
+    } catch (error) {
+      const cleanup = await removeDiagramEntries([...created].reverse());
+      const leftover = cleanup.failed ? ` Part of the copy is left in ${path}; delete it if you do not need it.` : "";
+      throw new DiagramFileError(`${entry.path} could not be copied to ${path}, so nothing was moved. ${errorMessage(error)}${leftover}`,
+        diagramFailureCode(error));
+    }
+    const kept = (reason) => new DiagramFileError(`${entry.path} was copied to ${path}, but the original could not be removed. `
+      + `Both are kept; delete the one you do not need. ${reason}`, "error");
+    let current;
+    try {
+      current = await listDiagramEntryTree(entry);
+    } catch (error) {
+      throw kept(errorMessage(error));
+    }
+    if (diagramTreeSignature(current) !== diagramTreeSignature(items)) throw kept(`${entry.path} changed while it was being copied.`);
+    const { removed, error } = await removeDiagramEntries(deepestFirst(current));
+    if (!error) return;
+    if (removed === 0) throw kept(errorMessage(error));
+    const partial = new DiagramFileError(`${entry.path} was copied to ${path}, but only part of the original could be removed. `
+      + `Everything is in ${path}; delete what is left of ${entry.path}. ${errorMessage(error)}`, "error");
+    partial.copied = true;
+    throw partial;
+  }
+
+  /** Points every tracked fileId under a moved path at its new location. */
+  async function remapDiagramTree(directory, from, to) {
+    const rules = diagramTreeRules();
+    const depth = from.split("/").length;
+    const moved = [];
+    for (const [fileId, path] of diagramTreePaths) {
+      if (rules.isWithinTreePath(path, from)) moved.push([fileId, [to, ...path.split("/").slice(depth)].join("/")]);
+    }
+    for (const [fileId] of moved) {
+      diagramTreeIds.delete(rules.nameKey(diagramTreePaths.get(fileId)));
+      diagramTreePaths.delete(fileId);
+    }
+    retireDiagramTree(to);
+    for (const [fileId, path] of moved) {
+      try {
+        const handle = await resolveTreeDiagram(directory, path);
+        diagramTreeIds.set(rules.nameKey(path), fileId);
+        diagramTreePaths.set(fileId, path);
+        bindDiagramHandle(fileId, handle);
+      } catch {
+        diagramFiles.delete(fileId);
+        retiredDiagrams.set(fileId, rules.treeLeafName(path));
+      }
+    }
+  }
+
+  async function relocatedTreeEntry(directory, type, path) {
+    if (type === "folder") return { path };
+    const fileId = diagramTreeIds.get(diagramTreeRules().nameKey(path));
+    return { path, fileId: fileId ?? registerTreeDiagram(path, await resolveTreeDiagram(directory, path)) };
+  }
+
+  async function relocateDiagramEntry(directory, entry, folder, folderPath, name) {
+    const path = diagramTreeRules().joinTreePath(folderPath, name);
+    let moved = false;
+    if (typeof entry.handle.move === "function") {
+      try {
+        await entry.handle.move(folder, name);
+        moved = true;
+      } catch (error) {
+        if (error?.name !== "NotSupportedError") throw error;
+      }
+    }
+    if (!moved) {
+      try {
+        await copyThenRemoveDiagram(entry, folder, folderPath, name);
+      } catch (error) {
+        // Once the whole copy exists, open diagrams follow it even if part of the original is left behind.
+        if (error?.copied) await remapDiagramTree(directory, entry.path, path);
+        throw error;
+      }
+    }
+    await remapDiagramTree(directory, entry.path, path);
+    return relocatedTreeEntry(directory, entry.type, path);
+  }
+
+  /** Counts how many levels of diagrams and folders lie below a folder, stopping past the depth limit. */
+  async function diagramSubtreeHeight(folder) {
+    const rules = diagramTreeRules();
+    let level = [folder];
+    let height = 0;
+    while (level.length > 0 && height <= rules.TREE_DEPTH_LIMIT) {
+      const next = [];
+      let found = false;
+      for (const current of level) {
+        for await (const child of current.values()) {
+          if (child.kind === "directory" && rules.isValidFolderName(child.name)) {
+            found = true;
+            next.push(child);
+          } else if (child.kind === "file" && rules.isValidDiagramName(child.name)) {
+            found = true;
+          }
+        }
+      }
+      if (!found) break;
+      height += 1;
+      level = next;
+    }
+    return height;
+  }
+
+  function newDiagramFolder(message) {
+    const segments = diagramTreeSegments(message.path);
+    return mutateDiagramTree(async () => ({
+      path: (await ensureDiagramFolder(await diagramFolder(message.boardOnly, true), segments)).path,
+    }));
+  }
+
+  function renameDiagramEntry(message) {
+    const rules = diagramTreeRules();
+    const segments = diagramTreeSegments(message.path);
+    return mutateDiagramTree(async () => {
+      const directory = await existingDiagramFolder(message.boardOnly);
+      const entry = await locateDiagramEntry(directory, segments);
+      const { name, problem } = rules.renamedEntryName(entry.name, message.name, entry.type);
+      if (problem) throw new DiagramFileError(problem, "invalid");
+      if (name === entry.name) return relocatedTreeEntry(directory, entry.type, entry.path);
+      await requireFreeDiagramName(entry.parent, entry.parentPath, name, entry.name);
+      return relocateDiagramEntry(directory, entry, entry.parent, entry.parentPath, name);
+    });
+  }
+
+  function moveDiagramEntry(message) {
+    const rules = diagramTreeRules();
+    const segments = diagramTreeSegments(message.path);
+    const folderSegments = diagramTreeSegments(message.folder, true);
+    return mutateDiagramTree(async () => {
+      const directory = await existingDiagramFolder(message.boardOnly);
+      const entry = await locateDiagramEntry(directory, segments);
+      const target = folderSegments.length > 0
+        ? await locateDiagramEntry(directory, folderSegments)
+        : { handle: directory, path: "", type: "folder" };
+      if (target.type !== "folder") throw new DiagramFileError(`${target.path} is not a folder.`, "invalid");
+      if (entry.type === "folder" && rules.isWithinTreePath(target.path, entry.path)) {
+        throw new DiagramFileError(`${entry.name} cannot move into itself.`, "invalid");
+      }
+      if (rules.nameKey(target.path) === rules.nameKey(entry.parentPath)) {
+        return relocatedTreeEntry(directory, entry.type, entry.path);
+      }
+      const height = entry.type === "folder" ? await diagramSubtreeHeight(entry.handle) : 0;
+      if (folderSegments.length + 1 + height > rules.TREE_DEPTH_LIMIT) {
+        throw new DiagramFileError(
+          `Moving ${entry.name} there would nest diagrams more than ${rules.TREE_DEPTH_LIMIT} levels deep.`, "invalid");
+      }
+      await requireFreeDiagramName(target.handle, target.path, entry.name);
+      return relocateDiagramEntry(directory, entry, target.handle, target.path, entry.name);
+    });
+  }
+
+  /** Walks everything below a folder, refusing a delete that would remove anything LedgerBoard does not manage. */
+  async function surveyDiagramFolder(entry) {
+    const rules = diagramTreeRules();
+    let survey;
+    try {
+      survey = await rules.surveyTreeFolder(entry.path, entry.handle, async (folder) => {
+        const children = [];
+        for await (const child of folder.values()) children.push({ name: child.name, kind: child.kind, ref: child });
+        return children;
+      });
+    } catch (error) {
+      throw new DiagramFileError(
+        `LedgerBoard could not check everything in ${entry.path}, so nothing was deleted. ${errorMessage(error)}`,
+        diagramFailureCode(error));
+    }
+    const problem = rules.folderDeleteProblem(entry.path, survey);
+    if (problem) throw new DiagramFileError(problem, "unmanaged");
+    return survey;
+  }
+
+  /**
+   * Removes a diagram or folder permanently; browsers have no trash, so the UI
+   * confirms first. A folder is removed only when everything inside it is a
+   * diagram or a folder, checked twice, and then one entry at a time without
+   * recursion, so nothing that was not just checked can be removed.
+   */
+  function deleteDiagramEntry(message) {
+    const segments = diagramTreeSegments(message.path);
+    return mutateDiagramTree(async () => {
+      const entry = await locateDiagramEntry(await existingDiagramFolder(message.boardOnly), segments);
+      const items = [entry];
+      if (entry.type === "folder") {
+        const checked = await surveyDiagramFolder(entry);
+        const survey = await surveyDiagramFolder(entry);
+        if (survey.signature !== checked.signature) {
+          throw new DiagramFileError(
+            `${entry.path} changed while it was being deleted, so nothing was deleted. Refresh the list and try again.`, "stale");
+        }
+        items.unshift(...deepestFirst([...survey.files, ...survey.folders]));
+      }
+      const { removed, failed, error } = await removeDiagramEntries(items);
+      for (const item of items.slice(0, removed)) retireDiagramTree(item.path);
+      if (!error) return {};
+      if (removed === 0) {
+        throw new DiagramFileError(`${entry.path} could not be deleted, so nothing was removed. ${errorMessage(error)}`,
+          diagramFailureCode(error));
+      }
+      throw new DiagramFileError(`Only part of ${entry.path} was deleted because ${failed.path} could not be removed. `
+        + `Refresh the list to see what is left. ${errorMessage(error)}`, "error");
+    });
   }
 
   async function diagramRequest(message) {
@@ -1110,25 +1716,31 @@
       }
       case "diagramList":
         return { ok: true, ...await listDiagramFolder(message.boardOnly) };
+      case "diagramTree":
+        return { ok: true, ...await readDiagramTree(message.boardOnly) };
       case "diagramRead": {
-        const handle = diagramFiles.get(message.fileId);
-        if (!handle) throw new DiagramFileError("This diagram file was not opened in this tab.", "error");
+        await diagramTreeIdle();
+        const handle = requireDiagramHandle(message.fileId, "This diagram file was not opened in this tab.");
         return { ok: true, file: { fileId: message.fileId, name: handle.name, source: await readDiagramHandle(handle) } };
       }
-      case "diagramCreate": {
-        const folder = await diagramFolder(message.boardOnly, true);
-        const name = `diagram-${window.crypto.randomUUID()}.ledger.json`;
-        const handle = await folder.getFileHandle(name, { create: true });
-        return { ok: true, file: await writeDiagramHandle(handle, message.source, "") };
-      }
+      case "diagramCreate":
+        return { ok: true, file: await (message.path === undefined ? createGalleryDiagram(message) : createTreeDiagram(message)) };
+      case "diagramNewFolder":
+        return { ok: true, ...await newDiagramFolder(message) };
+      case "diagramRename":
+        return { ok: true, ...await renameDiagramEntry(message) };
+      case "diagramMove":
+        return { ok: true, ...await moveDiagramEntry(message) };
+      case "diagramDelete":
+        return { ok: true, ...await deleteDiagramEntry(message) };
       case "diagramOpen": {
         if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
         const [handle] = await window.showOpenFilePicker({ multiple: false, types: DIAGRAM_TYPES });
         return { ok: true, file: { fileId: registerDiagramHandle(handle), name: handle.name, source: await readDiagramHandle(handle) } };
       }
       case "diagramSave": {
-        const handle = diagramFiles.get(message.fileId);
-        if (!handle) throw new DiagramFileError("This diagram is no longer linked to a file. Use Save as.", "error");
+        await diagramTreeIdle();
+        const handle = requireDiagramHandle(message.fileId, "This diagram is no longer linked to a file. Use Save as.");
         if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
         return { ok: true, file: await saveDiagramHandle(handle, message.source, message.expectedSource) };
       }
@@ -1195,7 +1807,7 @@
     } catch (error) {
       result = error instanceof DOMException && error.name === "AbortError"
         ? { ok: false, cancelled: true }
-        : { ok: false, code: error instanceof DiagramFileError ? error.code : "error", message: errorMessage(error) };
+        : { ok: false, code: diagramFailureCode(error), message: errorMessage(error) };
     }
     dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
   }

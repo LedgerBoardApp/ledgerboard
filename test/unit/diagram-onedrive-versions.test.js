@@ -9,7 +9,7 @@ const { Response } = globalThis;
 const diagramSource = () => JSON.stringify(checkoutDiagram());
 
 async function setup({ upload, read } = {}) {
-  const { readDiagram } = await import('../../src/webview/diagram-document.mjs');
+  const { readDiagram } = await import('../../src/webview/diagram-codec.mjs');
   const files = new Map();
   const uploads = [];
   const store = (name, bytes) => {
@@ -85,6 +85,32 @@ test('reconciles an interrupted upload only by reading the same immutable name, 
   assert.ok(verified.ok, verified.message);
   assert.equal(verified.version, uploads[0]);
   assert.deepEqual(uploads, [verified.version]);
+});
+
+test('names a version by the format of its content and reopens both formats', async () => {
+  const { request, files } = await setup();
+  const { upgradeDocument, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
+  const { parseVersionName } = require('../../src/webview/diagram-onedrive-versions');
+  await request('Connect');
+  const drawing = writeDiagram(upgradeDocument(checkoutDiagram()));
+  const modern = await request('Save', { source: drawing });
+  assert.ok(modern.ok, modern.message);
+  assert.match(modern.version, /^lb-diagram-v1-[0-9a-f]{64}-[0-9a-f]{32}-0-[0-9a-f]{64}\.ledgerdraw$/);
+  assert.equal(parseVersionName(modern.version).format, 'ledgerdraw');
+  const legacy = await request('Save', { source: diagramSource(), parent: modern.version });
+  assert.ok(legacy.ok, legacy.message);
+  assert.match(legacy.version, /\.ledger\.json$/);
+  assert.equal(parseVersionName(legacy.version).format, 'ledger.json');
+  assert.equal((await request('Open', { version: modern.version })).source, drawing);
+  assert.equal((await request('Open', { version: legacy.version })).source, diagramSource());
+  const { versions } = await request('List');
+  assert.deepEqual(versions.map(({ name, head }) => [name, head]).sort(),
+    [[legacy.version, true], [modern.version, false]].sort());
+  const renamed = legacy.version.replace(/\.ledger\.json$/, '.ledgerdraw');
+  files.set(renamed, { ...files.get(legacy.version), id: renamed, name: renamed });
+  const mismatch = await request('Open', { version: renamed });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.source, undefined);
 });
 
 test('refuses to open a version whose exact content changed', async () => {

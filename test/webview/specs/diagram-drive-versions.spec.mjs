@@ -1,59 +1,100 @@
 import { expect, test } from '@playwright/test';
 
+import { menuItem } from './studio-chrome-fixture.mjs';
+
+/** Starts an editable diagram: a draft in the web app without a folder, a file in VS Code. */
+async function startDiagram(page, { standalone }) {
+  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await page.locator(`[data-testid="${standalone ? 'home-try-draft' : 'home-new'}"]`).click();
+  await expect(page.locator('#studioHome')).toBeHidden();
+  // A new file in the folder asks for its name straight away; a draft does not.
+  if (!standalone) await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
+}
+
+async function rename(page, name) {
+  const title = page.locator('[data-testid="topbar-title"]');
+  const input = page.locator('[data-testid="topbar-title-input"]');
+  if (!await input.isVisible()) await title.click();
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(title).toHaveText(name);
+}
+
+/** Opens More → Version history… and returns the dialog that holds the version panels. */
+async function openVersions(page) {
+  await page.locator('[data-testid="topbar-more"]').click();
+  await menuItem(page, 'Version history…').click();
+  const versions = page.locator('[data-testid="topbar-versions"]');
+  await expect(versions).toBeVisible();
+  return versions;
+}
+
+async function closeVersions(page) {
+  await page.locator('dialog.studio-dialog[open]').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('[data-testid="topbar-versions"]')).toBeHidden();
+}
+
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: explicitly saves, reconciles, compares and reopens Drive copies`, async ({ page }) => {
-    await page.goto(`/?driveVersions${host === 'web app' ? '&standalone' : ''}`);
+    const standalone = host === 'web app';
+    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
     expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([]);
-    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-    await page.getByText('Google Drive diagram versions', { exact: true }).click();
+    await startDiagram(page, { standalone });
+    const title = page.locator('[data-testid="topbar-title"]');
+    await rename(page, 'First draft');
+
+    await openVersions(page);
     const panel = page.locator('#diagramDriveVersions');
     const status = panel.locator('#diagramDriveStatus');
     await panel.getByRole('button', { name: /review consent/i }).click();
     await expect(status).toHaveText('Connected for diagram versions only.');
-
-    await page.getByRole('button', { name: 'New diagram', exact: true }).click();
-    const title = page.locator('#diagramTitleInput');
-    await title.fill('First draft');
-    await title.press('Tab');
     await panel.getByRole('button', { name: 'Create version' }).click();
-    await expect(status).toContainText('Verified first-draft-file-1.ledger.json');
+    await expect(status).toContainText('Verified first-draft-file-1.ledgerdraw');
+    await closeVersions(page);
 
-    await title.fill('Second draft');
-    await title.press('Tab');
+    await rename(page, 'Second draft');
+    await openVersions(page);
     await page.evaluate(() => { window.ledgerboardDriveHarness.state.ambiguous = 'after'; });
     await panel.getByRole('button', { name: 'Create version' }).click();
     await expect(status).toContainText('has not verified');
     await page.evaluate(() => { window.ledgerboardDriveHarness.state.offline = true; });
     await panel.getByRole('button', { name: 'Check pending version' }).click();
     await expect(status).toContainText('Try again when online');
-    await expect(title).toHaveValue('Second draft');
+    await expect(title).toHaveText('Second draft');
     await page.evaluate(() => { window.ledgerboardDriveHarness.state.offline = false; });
     await panel.getByRole('button', { name: 'Check pending version' }).click();
-    await expect(status).toContainText('Verified second-draft-file-2.ledger.json');
+    await expect(status).toContainText('Verified second-draft-file-2.ledgerdraw');
 
     await panel.getByRole('button', { name: 'Refresh Drive versions' }).click();
     await expect(status).toHaveText('2 Drive diagram versions.');
-    await panel.getByLabel('Drive version', { exact: true }).selectOption('file-1');
-    await panel.getByLabel('Sibling version').selectOption('file-2');
+    await panel.getByLabel('Drive version', { exact: true }).selectOption('file-2');
+    await panel.getByLabel('Sibling version').selectOption('file-1');
     await panel.getByRole('button', { name: 'Compare versions' }).click();
     const diff = panel.getByLabel('Google Drive version comparison');
     await expect(diff).toContainText('"First draft"');
     await expect(diff).toContainText('"Second draft"');
     await expect(diff).toBeFocused();
-    await expect(title).toHaveValue('Second draft');
 
+    // A draft without a folder is unsaved work, so replacing it asks first; a saved file does not.
+    if (standalone) page.once('dialog', (dialog) => dialog.accept());
+    await panel.getByRole('button', { name: 'Open as local copy' }).click();
+    await expect(status).toContainText('as a local copy');
+    await expect(title).toHaveText('second-draft-file-2');
+    // A local copy of a version always counts as unsaved work.
+    await panel.getByLabel('Drive version', { exact: true }).selectOption('file-1');
     page.once('dialog', (dialog) => dialog.dismiss());
     await panel.getByRole('button', { name: 'Open as local copy' }).click();
     await expect(status).toContainText('Did not open');
-    await expect(title).toHaveValue('Second draft');
+    await expect(title).toHaveText('second-draft-file-2');
     page.once('dialog', (dialog) => dialog.accept());
     await panel.getByRole('button', { name: 'Open as local copy' }).click();
-    await expect(title).toHaveValue('First draft');
     await expect(status).toContainText('as a local copy');
-    await expect(page.locator('#diagramSaveButton')).toBeEnabled();
+    await expect(title).toHaveText('first-draft-file-1');
 
     await panel.getByRole('button', { name: 'Disconnect Google Drive' }).click();
     await expect(status).toContainText('revoked broker access');
+    await closeVersions(page);
+    await expect(page.locator('[data-testid="topbar-more"]')).toBeFocused();
     expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([
       ['connect'], ['create', 'file-1'], ['create', 'file-2'], ['revoke', 'grant-1'],
     ]);
@@ -68,12 +109,12 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
     }
   });
   await page.goto('/pwa/');
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-  await expect(page.locator('#diagramDriveVersions')).toBeVisible();
-  await expect(page.locator('#diagramOneDriveVersions')).toBeVisible();
-  await page.getByRole('button', { name: 'New diagram', exact: true }).click();
-  await page.locator('#diagramTitleInput').fill('Local only');
-  await page.locator('#diagramTitleInput').press('Tab');
+  await startDiagram(page, { standalone: true });
+  const versions = await openVersions(page);
+  await expect(versions.locator('#diagramDriveVersions')).toBeVisible();
+  await expect(versions.locator('#diagramOneDriveVersions')).toBeVisible();
+  await closeVersions(page);
+  await rename(page, 'Local only');
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: 'Board', exact: true }).click();
   await expect(page.locator('#connectOneDriveButton')).toBeHidden();
@@ -83,16 +124,44 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
 test('denied diagram scope leaves local editing available', async ({ page }) => {
   await page.goto('/?driveVersions&standalone');
   await page.evaluate(() => { window.ledgerboardDriveHarness.state.access = 'app-data'; });
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-  await page.getByText('Google Drive diagram versions', { exact: true }).click();
+  await startDiagram(page, { standalone: true });
+  await openVersions(page);
   await page.getByRole('button', { name: /review consent/i }).click();
   await expect(page.locator('#diagramDriveStatus')).toContainText('did not grant separate per-file');
   await expect(page.getByRole('button', { name: 'Create version' })).toBeHidden();
-  await page.getByRole('button', { name: 'New diagram', exact: true }).click();
-  await expect(page.locator('#diagramTitleInput')).toHaveValue('Untitled diagram');
+  await closeVersions(page);
+  await rename(page, 'Still editable');
   expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([
     ['connect'], ['revoke', 'grant-1'],
   ]);
+});
+
+test('reopens a Drive version from Home without a diagram open', async ({ page }) => {
+  await page.goto('/?driveVersions');
+  await startDiagram(page, { standalone: false });
+  await rename(page, 'Kept draft');
+  const versions = await openVersions(page);
+  const panel = versions.locator('#diagramDriveVersions');
+  const status = panel.getByRole('status');
+  await panel.getByRole('button', { name: /review consent/i }).click();
+  await expect(status).toHaveText('Connected for diagram versions only.');
+  await panel.getByRole('button', { name: 'Create version' }).click();
+  await expect(status).toContainText('Verified kept-draft-file-1.ledgerdraw');
+  await closeVersions(page);
+
+  await page.locator('[data-testid="topbar-home"]').click();
+  const home = page.locator('#studioHome');
+  await expect(home).toBeVisible();
+  await openVersions(page);
+  await expect(page.locator('dialog.studio-dialog[open]')).toContainText('open one as a local copy');
+  await panel.getByRole('button', { name: 'Refresh Drive versions' }).click();
+  await expect(status).toContainText('1 Drive diagram version');
+  await panel.getByRole('button', { name: 'Open as local copy' }).click();
+  await expect(status).toContainText('as a local copy');
+  await expect(home).toBeHidden();
+  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('kept-draft-file-1');
+  await closeVersions(page);
+  expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([['connect'], ['create', 'file-1']]);
 });
 
 test('Google Drive and OneDrive opt-ins, versions and disconnects stay independent', async ({ page }) => {
@@ -114,12 +183,12 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
     };
   });
   await page.goto('/?driveVersions&standalone');
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-  await page.getByRole('button', { name: 'New diagram', exact: true }).click();
-  await page.locator('#diagramDriveVersions summary').click();
-  await page.locator('#diagramOneDriveVersions summary').click();
-  const drive = page.locator('#diagramDriveVersions');
-  const oneDrive = page.locator('#diagramOneDriveVersions');
+  await startDiagram(page, { standalone: true });
+  const versions = await openVersions(page);
+  const drive = versions.locator('#diagramDriveVersions');
+  const oneDrive = versions.locator('#diagramOneDriveVersions');
+  await expect(drive).toBeVisible();
+  await expect(oneDrive).toBeVisible();
 
   await drive.getByRole('button', { name: /review consent/i }).click();
   await expect(drive.getByRole('status')).toContainText('Connected for diagram versions only.');
@@ -130,8 +199,9 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
 
   await oneDrive.getByRole('button', { name: 'Connect for diagram versions' }).click();
   await expect(oneDrive.getByRole('status')).toContainText('No OneDrive diagram versions');
-  page.once('dialog', (dialog) => dialog.accept());
   await oneDrive.locator('#diagramOneDriveSave').click();
+  const confirm = page.locator('dialog.studio-dialog[open]').last();
+  await confirm.getByRole('button', { name: 'Save version' }).click();
   await expect(oneDrive.getByRole('status')).toContainText('saved and verified');
   expect(await page.evaluate(() => window.ledgerboardDriveHarness.files.size)).toBe(1);
   expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(1);
@@ -142,6 +212,8 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
   await oneDrive.getByRole('button', { name: 'Disconnect diagram versions' }).click();
   await expect(oneDrive.getByRole('status')).toContainText('No OneDrive files were deleted');
   expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(1);
+  await closeVersions(page);
+  await expect(page.locator('#studioVersionPanels #diagramDriveVersions')).toBeAttached();
   expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([
     ['connect'], ['create', 'file-1'], ['revoke', 'grant-1'],
   ]);
@@ -149,19 +221,23 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
 
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: chooses a Drive folder and opens an existing file without replacing it`, async ({ page }) => {
-    await page.goto(`/?driveVersions${host === 'web app' ? '&standalone' : ''}`);
-    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-    await page.locator('#diagramDriveVersions summary').click();
-    const panel = page.locator('#diagramDriveVersions');
+    const standalone = host === 'web app';
+    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
+    await startDiagram(page, { standalone });
+    const versions = await openVersions(page);
+    const panel = versions.locator('#diagramDriveVersions');
     await panel.getByRole('button', { name: /review consent/i }).click();
     await panel.getByRole('button', { name: 'Choose Drive folder…' }).click();
     await expect(panel.getByText('Selected folder: Projects')).toBeVisible();
-    await page.getByRole('button', { name: 'New diagram', exact: true }).click();
     await panel.getByRole('button', { name: 'Create version' }).click();
     await expect(panel.getByRole('status').first()).toContainText('Verified');
     expect(await page.evaluate(() => [...window.ledgerboardDriveHarness.files.values()][0].parents)).toEqual(['folder-1']);
+    // A draft without a folder is unsaved work, so replacing it asks first; a saved file does not.
+    if (standalone) page.once('dialog', (dialog) => dialog.accept());
     await panel.getByRole('button', { name: 'Open existing Drive file…' }).click();
-    await expect(page.locator('#diagramTitleInput')).toHaveValue('Existing diagram');
+    await closeVersions(page);
+    // A diagram opened from a file is named after the file.
+    await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('existing');
     expect(await page.evaluate(() => window.ledgerboardDriveHarness.files.size)).toBe(1);
   });
 
@@ -186,10 +262,11 @@ for (const host of ['web app', 'VS Code']) {
         disconnect: async () => {},
       });
     });
-    await page.goto(`/?driveVersions${host === 'web app' ? '&standalone' : ''}`);
-    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
-    await page.locator('#diagramOneDriveVersions summary').click();
-    const panel = page.locator('#diagramOneDriveVersions');
+    const standalone = host === 'web app';
+    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
+    await startDiagram(page, { standalone });
+    const versions = await openVersions(page);
+    const panel = versions.locator('#diagramOneDriveVersions');
     await panel.getByRole('button', { name: 'Connect for diagram versions' }).click();
     await expect(panel.getByRole('status').first()).toContainText('No OneDrive diagram versions');
     await panel.getByRole('textbox', { name: 'Folder path (empty for root)' }).fill('Projects');
@@ -202,8 +279,11 @@ for (const host of ['web app', 'VS Code']) {
         path: 'Projects', eTag: '"1"', bytes: new TextEncoder().encode(source) });
     });
     await panel.getByRole('button', { name: 'Refresh versions' }).click();
+    if (standalone) page.once('dialog', (dialog) => dialog.accept());
     await panel.getByRole('button', { name: 'Open file existing.ledger.json' }).click();
-    await expect(page.locator('#diagramTitleInput')).toHaveValue('Existing diagram');
+    await closeVersions(page);
+    // A diagram opened from a file is named after the file.
+    await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('existing');
     expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(1);
   });
 }

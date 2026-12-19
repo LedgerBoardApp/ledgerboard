@@ -1,0 +1,291 @@
+# Shape packs
+
+A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships four
+built-in packs, and further packs (cloud provider icons, network symbols, domain notations) can be
+added later without changing the renderer, the file format or the editor. A pack never contains
+code, markup or links: every coordinate is a small arithmetic expression over the shape's size, so a
+pack can be validated completely before anything draws it.
+
+`src/webview/diagram-packs.mjs` implements the registry, the validator and the geometry engine.
+`src/webview/diagram-pack-basic.mjs` holds the built-in packs. `src/webview/diagram-render.mjs`
+draws the result.
+
+## How drawings refer to shapes
+
+A v2 drawing stores a pack shape as an object of kind `shape` whose `shape` field is a *shape ref*,
+`<pack>.<shape>`:
+
+```json
+{ "kind": "shape", "shape": "flowchart.document", "box": [40, 40, 140, 80], "text": "Invoice" }
+```
+
+The four classic kinds `rect`, `roundedRect`, `ellipse` and `diamond` are shapes of the `basic` pack
+that keep their bare ids as refs. Version 1 symbols (`app.ledgerboard.symbol` on a classic node)
+resolve to the matching shape in the `symbols` pack, so v1 drawings keep their look.
+
+A drawing that names a shape no registered pack provides still opens and saves unchanged. The
+renderer draws a dashed placeholder box with the object's text, or `?` if it has none, and a tooltip
+naming the missing ref.
+
+## Pack format
+
+```json
+{
+  "format": 1,
+  "id": "network",
+  "name": "Network",
+  "version": "1.0.0",
+  "license": "MIT",
+  "origin": "Original geometry",
+  "description": "Optional, up to 400 characters.",
+  "categories": [{ "id": "devices", "name": "Devices" }],
+  "shapes": [ ]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `format` | Always `1`. |
+| `id` | `[a-z][a-z0-9-]{0,31}`, unique among registered packs. It is the first half of every shape ref. |
+| `name`, `version`, `license`, `origin` | Required text, at most 80 characters. `license` and `origin` are the provenance shown to users. |
+| `description` | Optional text, at most 400 characters. |
+| `categories` | 1 to 32 `{id, name}` entries with unique ids. Palettes group shapes by category. |
+| `shapes` | 1 to 512 shapes with unique ids. |
+
+Unknown fields are rejected at every level, so a typo fails loudly instead of being ignored.
+
+### Shape
+
+| Field | Rule |
+| --- | --- |
+| `id` | `[a-z][a-z0-9-]{0,31}`, unique in the pack. |
+| `name` | Required text, at most 80 characters. |
+| `category` | The id of one of the pack's categories. |
+| `keywords` | Optional, at most 24 words of at most 40 characters, used by search. |
+| `size` | Default `[width, height]` for a new object, each from 1 to 4096. |
+| `resize` | Optional `free` (default), `square` (keep width equal to height) or `aspect` (keep the default proportions): the constraint an editor applies while resizing. |
+| `params` | Optional, at most 8 named numbers: `{ "r": { "default": 12, "min": 0, "max": 500 } }`. Names follow `[a-z][a-z0-9]{0,15}` and cannot be `w`, `h`, `min`, `max` or `clamp`. |
+| `geometry` | 1 to 16 paths, painted in order. The first path is the shape's body. |
+| `ports` | Optional, at most 32 connection points. |
+| `textBox` | Optional `{x, y, width, height}` of expressions: where the label is laid out. |
+| `outline` | Optional `path` (default) or `box`; see [Outline](#outline). |
+| `style` | Optional default `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), used when the object's own style leaves them unset. |
+| `legacyKind` | Only for shapes that re-express a v1 symbol: the classic kind the symbol was drawn on. |
+
+### Paths
+
+A path is either a command path or an icon path.
+
+A **command path** is `{ "d": [command, ...] }` with 1 to 160 commands. Each command is an array that
+starts with an absolute SVG command letter. Arguments are numbers or expressions:
+
+| Command | Arguments |
+| --- | --- |
+| `["M", x, y]` | Move. Every path starts with one. |
+| `["L", x, y]` | Line. |
+| `["H", x]`, `["V", y]` | Horizontal or vertical line. |
+| `["C", x1, y1, x2, y2, x, y]` | Cubic Bézier curve. |
+| `["Q", x1, y1, x, y]` | Quadratic Bézier curve. |
+| `["A", rx, ry, rotation, largeArc, sweep, x, y]` | Elliptical arc. The two flags must be the literal numbers `0` or `1`. |
+| `["Z"]` | Close the subpath. |
+
+Coordinates are local to the object's box: `(0, 0)` is its top-left corner and `(w, h)` its bottom
+right. Results are rounded to two decimal places. An arc with a zero radius becomes a straight line,
+as SVG specifies.
+
+An **icon path** carries literal SVG path data drawn in its own coordinate space and scaled
+uniformly into a frame:
+
+```json
+{ "icon": { "viewBox": [0, 0, 24, 24], "d": "M4 4h16v16H4z" },
+  "frame": { "x": "w/2-12", "y": 8, "width": 24, "height": 24 },
+  "fill": "none", "strokeWidth": 1.5, "round": true }
+```
+
+The icon is centred in `frame` (the whole box when omitted) at the largest scale that fits, keeping
+its aspect ratio. Icon data may only use path command letters, digits, signs, decimal points,
+exponents, commas and spaces, and is at most 16,384 characters (1 MiB in total per pack). Its stroke
+width is in icon units and is not overridden by the object's stroke width, so pictograms stay crisp.
+
+Both kinds accept paint options:
+
+| Option | Meaning |
+| --- | --- |
+| `fill`, `stroke` | A paint role: `fill` and `stroke` take the object's (or theme's) colours, `none` paints nothing, `#RRGGBB` is a fixed colour. Defaults: `fill` and `stroke`. |
+| `strokeWidth` | 0 to 100. The object's own `strokeWidth` overrides it on command paths. |
+| `opacity` | 0 to 1. |
+| `round` | `true` for round line caps. Joins are always round. |
+
+Use the `fill` role for the body and `fill: "none"` for interior details such as the lid of a
+cylinder or the fold of a note, so recolouring an object recolours the whole shape consistently.
+When the board is drawn in forced colours (the renderer's `forcedTheme`), every visible stroke,
+including a fixed `#RRGGBB` one, uses the system text colour so outlines stay legible; fixed fills
+keep their colour, and shadows, opacity and custom text colours are dropped. Exported SVG and PNG
+files never use system colours: the Studio and the command line export in the light theme, and an
+export that asks for `forcedTheme` gets the light theme instead.
+
+Icon paths are glyphs, so their `stroke` role takes the same ink as the object's label rather than
+the outline colour: the object's stroke while it keeps a 4.5:1 contrast with a `#RRGGBB` body fill,
+otherwise near-black or white, whichever contrasts more. A pale gear on a light blue service shape
+therefore draws dark. In forced colours a glyph on an authored fill takes near-black or white the same
+way, and one on an unfilled body takes the system text colour.
+
+## Expression language
+
+Wherever a coordinate, size or port position is expected, a pack may give a number or an
+expression string:
+
+```text
+expression := sum
+sum        := product (("+" | "-") product)*
+product    := unary (("*" | "/") unary)*
+unary      := "-" unary | primary
+primary    := number | name | call | "(" sum ")"
+call       := ("min" | "max") "(" sum ("," sum){1,7} ")" | "clamp" "(" sum "," sum "," sum ")"
+number     := digits with an optional fraction of up to six digits
+```
+
+- `w` and `h` are the object's width and height; parameters are available by name.
+- `clamp(value, low, high)` limits `value` to the range.
+- A result that is not finite, such as a division by zero, evaluates to `0`.
+- An expression is at most 160 characters and 80 tokens and nests at most 12 levels deep.
+- There are no strings, properties, comparisons, loops, assignments or user-defined functions, and
+  nothing is ever passed to a JavaScript evaluator: the module parses each expression into a tree of
+  arithmetic closures once, when the pack is registered.
+
+Examples:
+
+| Expression | Purpose |
+| --- | --- |
+| `min(r,w/2,h/2)` | A corner radius that never exceeds half the box. |
+| `w-min(w/2,h*0.8)` | Where a block arrow's head starts: proportional, but never longer than half the shape. |
+| `clamp(w*tail,10,w-34)` | A callout tail position, adjustable through the `tail` parameter but kept off the corners. |
+| `min(w,h)*0.2` | A fold that scales with the smaller side, so thin shapes stay tidy. |
+
+`evaluateShapeExpression(source, variables)` evaluates one expression, which is useful when
+authoring and testing a pack.
+
+## Geometry
+
+`shapeGeometry(ref, width, height, params)` returns frozen geometry in local box coordinates:
+
+```js
+{
+  paths: [{ d: 'M0 0 H140 ...', fill: 'fill', stroke: 'stroke' }, ...],
+  ports: [{ id: 'north', x: 70, y: 0, dx: 0, dy: -1 }, ...],
+  textBox: { x: 8, y: 4, width: 124, height: 52 },
+  outline: [[0, 0], [140, 0], [140, 60], [0, 60]],
+}
+```
+
+Icon paths keep their source `d` and add `transform: {x, y, scale}`. Results are memoised per ref,
+size and parameter values in a bounded cache of 1,024 entries, and registering or unregistering a
+pack clears it. `shapeGeometryOf(object)` does the same for a node object, taking its ref from
+`shapeRef(object)` and its parameters from `shapeParams(object)`. Unknown refs return `undefined`.
+
+### Parameters
+
+A parameter value comes from the object, falls back to the declared `default` and is always clamped
+to `min`..`max`. An object's `style.cornerRadius` drives the parameter `r`, which the rectangle,
+rounded rectangle, rounded note and v1 symbol shapes use for their corners.
+
+### Ports
+
+Every shape has the four side ports `north`, `east`, `south` and `west`. Unless the pack declares one
+explicitly, each sits where a ray from the box centre in that direction leaves the outline, so
+connectors attach to the visible edge of a triangle or a cloud rather than to its bounding box.
+
+Extra ports need an id, a position and a direction:
+
+```json
+{ "id": "tail", "x": "w*0.1", "y": "h", "dir": "south" }
+```
+
+`dir` is `north`, `east`, `south`, `west` or a non-zero `[dx, dy]` vector, which is normalised. It is
+the direction a connector leaves the port. `center` and `auto` are reserved for connector ends.
+
+### Text box
+
+The text box is where the renderer wraps and aligns the object's label. Without one, a shape uses an
+inset of `min(8, w/4)` horizontally and `min(4, h/4)` vertically. The result is clamped to the
+object's box. Shapes whose interior is smaller than the box declare their own, such as the inscribed
+square of an ellipse or the space above a document's wave.
+
+### Outline
+
+The outline is a polygon of at most 64 points used for hit testing, connector attachment and
+side ports. It is derived from the first subpath of the first path: curves are flattened (12 steps
+per cubic, 8 per quadratic, one point every 15 degrees of an arc), then the least significant
+vertices are removed until 64 remain, which keeps the corners and silhouette. Points run in a
+consistent winding order. A shape whose body is an icon, an open stroke (a bracket or divider) or a
+degenerate path uses its box, as does any shape that sets `"outline": "box"`.
+
+## Registering and using packs
+
+| Function | Purpose |
+| --- | --- |
+| `validatePack(pack)` | `{ok, errors}` with one message per problem, such as `shapes[2].geometry[0].d[3]: L takes 2 arguments`. Nothing is registered. |
+| `registerPack(pack)` | Validates, deep-copies and deep-freezes the pack and makes its shapes resolvable. Throws an `Error` listing the first five problems, or if the id is already registered. Returns the frozen record. |
+| `unregisterPack(id)` | Removes a pack. Drawings that use its shapes show placeholders until it returns. |
+| `listPacks()` | Frozen pack records in registration order; each shape carries its canonical `ref` and `pack`. |
+| `resolveShape(ref)` | The frozen shape definition, or `undefined`. |
+| `shapeRef(object)` | The ref an object draws: a classic kind, a `shape` object's ref, or the `symbols` shape for a v1 symbol. |
+| `searchShapes(query, {limit})` | Refs matching every word of the query, best first. |
+| `packLimits` | Every limit above, as a frozen object. |
+
+Search scores each query word against the shape's name, id, keywords, category and pack. An exact
+name or id ranks first, then a prefix, then a word in the name, then keywords, then substrings.
+Ties keep registration order, and an empty query lists every shape.
+
+### Adding a pack to LedgerBoard
+
+1. Create `src/webview/diagram-pack-<id>.mjs`. Import `registerPack` from `./diagram-packs.mjs`,
+   export the pack definition as frozen data and register it at the end of the module. Follow
+   `diagram-pack-basic.mjs`, whose helpers only assemble data.
+2. Add the module to the bundle order in `scripts/build-webview.js`, after `diagram-pack-basic.mjs`
+   and before `diagram-catalog.mjs`. The bundler requires single-line imports from earlier modules
+   and unique export names.
+3. Record `license` and `origin` truthfully. Third-party icon sets often restrict redistribution or
+   modification; include only artwork whose licence permits shipping it inside the extension, and
+   add a row to the provenance table below.
+4. Add tests in `test/unit/` that register the pack in a clean process, check that every shape has
+   finite, non-empty geometry at several sizes, and render a contact sheet to inspect by eye.
+
+## Security model
+
+- Packs are data. Validation copies the input through JSON, so only plain values reach the
+  registry (functions, prototypes and accessors are not kept), and the stored copy is deep-frozen.
+- Expressions are parsed by a small bounded parser into arithmetic closures. Nothing is evaluated as
+  JavaScript, and identifiers are limited to `w`, `h`, declared parameters and three functions.
+- Icon data is limited to path command letters and numbers, so it cannot carry markup, links or
+  references. The renderer serialises every value through text APIs and escapes it in exported SVG.
+- Size limits bound every list, string and expression, and the geometry cache is bounded.
+- A pack cannot change other packs, the file format, the theme or the editor; unregistering it only
+  turns its shapes into placeholders.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Pack size as JSON | 4 MiB (4,194,304 characters of serialised JSON) |
+| Shapes per pack, categories per pack | 512, 32 |
+| Paths per shape, commands per path | 16, 160 |
+| Ports, parameters | 32, 8 |
+| Keywords per shape, characters per keyword | 24, 40 |
+| Expression length, tokens, nesting depth | 160 characters, 80 tokens, 12 levels |
+| Icon data per path, per pack | 16,384 characters, 1 MiB |
+| Default size per side | 1 to 4096 |
+| Outline points | 64 |
+| Cached geometries | 1,024 |
+
+## Built-in packs
+
+| Pack | Shapes | Categories | Origin | License |
+| --- | --- | --- | --- | --- |
+| `basic` (Basic shapes) | 38: rectangle, rounded rectangle, ellipse, diamond, circle, triangles, polygons, star, cross, heart, cloud, cylinder, cube, document, folder, ring, note, callouts, block arrows, chevron, step, frame, braces and brackets | Shapes, Callouts, Block arrows, Containers | Original LedgerBoard geometry | MIT |
+| `flowchart` (Flowchart) | 28: the common flowchart symbols, including process, decision, terminator, data, documents, stored data, database, delay, display, off-page and on-page connectors, summing junction and or | Flowchart, Connectors | Original LedgerBoard geometry | MIT |
+| `symbols` (Symbols) | 7: the v1 symbols handoff, check, service, store, router, button and input | Process, Systems, Wireframe | Original LedgerBoard geometry | MIT |
+| `annotation` (Annotation) | 10: note, sticky note, comment, bracket label, divider, badge, tag, highlight, banner and number marker | Notes, Markup | Original LedgerBoard geometry | MIT |
+
+`builtInShapePacks` exports these definitions exactly as registered. The v1 symbols also keep their
+own provenance rows in [the diagram README](README.md#built-in-symbol-provenance).

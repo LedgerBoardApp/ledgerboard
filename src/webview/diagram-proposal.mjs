@@ -1,6 +1,11 @@
-import { compact, fields, has, limits, requireDiagram, shapes, writeDiagram } from './diagram-document.mjs';
+import { compact, fields, has, limits, limitsV2, nodeKinds, requireDiagram, shapes } from './diagram-document.mjs';
+import { decodeDiagram, writeDiagram } from './diagram-codec.mjs';
 import { pageObjectChanges } from './diagram-diff.mjs';
 import { applyTransaction, requireId, setRecord } from './diagram-transaction.mjs';
+
+// A proposal must stay small enough to review, so it keeps the version 1 transaction cap for every
+// drawing version. Its final setOrder operation is the 500th.
+const proposalOperations = limits.operations;
 
 async function hash(source) {
   const result = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
@@ -16,7 +21,7 @@ function place(objects, between) {
     'between must name two different nodes');
   for (const id of between) {
     requireId(id, 'between');
-    requireDiagram(has(objects, id) && shapes.includes(objects[id]?.kind) && Array.isArray(objects[id].box),
+    requireDiagram(has(objects, id) && nodeKinds.includes(objects[id]?.kind) && Array.isArray(objects[id].box),
       `Unknown placement node ${id}`);
   }
   const [a, b] = between.map(id => objects[id].box);
@@ -24,7 +29,7 @@ function place(objects, between) {
   const height = 50;
   const x = (a[0] + a[2] / 2 + b[0] + b[2] / 2 - width) / 2;
   const y = (a[1] + a[3] / 2 + b[1] + b[3] / 2 - height) / 2;
-  const boxes = Object.values(objects).filter(object => shapes.includes(object?.kind) && Array.isArray(object.box))
+  const boxes = Object.values(objects).filter(object => nodeKinds.includes(object?.kind) && Array.isArray(object.box))
     .map(object => object.box);
   for (const [dx, dy] of [[0, 0], [0, -70], [0, 70], [-120, 0], [120, 0]]) {
     const left = Number((x + dx).toFixed(2));
@@ -60,7 +65,7 @@ function protect(before, after, protectedIds) {
   }
 }
 
-function operation(command, page, objects, order) {
+function operation(command, page, objects, order, version) {
   const { op, id } = command ?? {};
   requireId(id, 'Proposal operation');
   const present = has(objects, id);
@@ -75,9 +80,12 @@ function operation(command, page, objects, order) {
   let object;
   if (op === 'addNode') {
     fields(command, ['op', 'id', 'shape', 'text', 'between', 'box'], op);
-    requireDiagram(shapes.includes(command.shape), 'Unsupported node shape');
+    // Version 2 drawings also take pack shape references such as "flowchart.decision".
+    const packShape = version === 2 && typeof command.shape === 'string' && command.shape.includes('.');
+    requireDiagram(shapes.includes(command.shape) || packShape, 'Unsupported node shape');
     requireDiagram(has(command, 'box') !== has(command, 'between'), 'Supply either box or between');
-    object = { kind: command.shape, box: has(command, 'box') ? command.box : place(objects, command.between) };
+    const box = has(command, 'box') ? command.box : place(objects, command.between);
+    object = packShape ? { kind: 'shape', shape: command.shape, box } : { kind: command.shape, box };
   } else if (op === 'connect') {
     fields(command, ['op', 'id', 'from', 'to', 'text'], op);
     const end = value => typeof value === 'string' ? [value, 'center'] : value;
@@ -103,24 +111,26 @@ async function evaluate(document, proposal, protectedIds, mode) {
   requireDiagram(envelope.version === 1, 'Unsupported proposal version');
   requireId(envelope.page, 'Proposal page');
   requireDiagram(Array.isArray(envelope.ops) && envelope.ops.length > 0
-    && envelope.ops.length < limits.operations, 'Invalid proposal operation count');
-  requireDiagram(Array.isArray(protection) && protection.length <= limits.objects, 'Invalid protected object list');
+    && envelope.ops.length < proposalOperations, 'Invalid proposal operation count');
+  const objectLimit = (document.version === 2 ? limitsV2 : limits).objects;
+  requireDiagram(Array.isArray(protection) && protection.length <= objectLimit, 'Invalid protected object list');
   const base = await hash(snapshot);
   if (mode === 'apply') {
     requireDiagram(typeof envelope.base === 'string' && /^sha256:[0-9a-f]{64}$/.test(envelope.base), 'Invalid proposal base');
     requireDiagram(envelope.base === base, 'Stale proposal base');
   }
-  const original = JSON.parse(snapshot);
+  // Version 2 text normalises color case and member order, so the proposal works on the saved form.
+  const original = document.version === 2 ? decodeDiagram(snapshot) : JSON.parse(snapshot);
   const page = envelope.page;
   requireDiagram(has(original.pages, page), `Unknown proposal page ${page}`);
   const before = original.pages[page];
   const objects = { ...before.objects };
   const order = new Set(before.order);
-  const operations = Array.from(envelope.ops, command => operation(command, page, objects, order));
+  const operations = Array.from(envelope.ops, command => operation(command, page, objects, order, original.version));
   operations.push({ op: 'setOrder', page, order: [...order] });
   const result = applyTransaction(original, operations);
   if (protection.length) protect(before.objects, result.document.pages[page].objects, protection);
-  return { result, operations, proposal: { ...envelope, base } };
+  return { result, operations, before, proposal: { ...envelope, base } };
 }
 
 export async function makeProposal(document, page, ops, { protectedIds = [] } = {}) {
@@ -134,8 +144,7 @@ export async function applyProposal(document, proposal, { protectedIds = [] } = 
 }
 
 export async function reviewProposal(document, proposal, { protectedIds = [] } = {}) {
-  const { result, operations, proposal: { page } } = await evaluate(document, proposal, protectedIds, 'apply');
-  const before = document.pages[page];
+  const { result, operations, before, proposal: { page } } = await evaluate(document, proposal, protectedIds, 'apply');
   const after = result.document.pages[page];
   const beforeOrder = before.order.filter(id => has(after.objects, id));
   const afterOrder = after.order.filter(id => has(before.objects, id));

@@ -1,0 +1,795 @@
+// Shape packs are declarative, JSON-serialisable shape libraries. A pack never contains code or
+// links: geometry is written as path commands whose coordinates are small arithmetic expressions
+// over the shape's width `w`, height `h` and declared parameters, evaluated by the parser below.
+// docs/diagrams/packs.md documents the schema.
+
+export const packLimits = Object.freeze({
+  bytes: 4 * 1024 * 1024, shapes: 512, categories: 32, keywords: 24, label: 80, keyword: 40,
+  paths: 16, commands: 160, expression: 160, depth: 12, tokens: 80, params: 8, ports: 32,
+  size: 4096, icon: 16384, iconTotal: 1024 * 1024, outline: 64, cache: 1024, query: 200,
+});
+
+export const classicShapeRefs = Object.freeze({
+  rect: 'basic.rect', roundedRect: 'basic.rounded-rect', ellipse: 'basic.ellipse', diamond: 'basic.diamond',
+});
+
+const symbolNamespace = 'app.ledgerboard.symbol';
+const legacySymbolPack = 'symbols';
+const maxExtent = 200000;
+const namePattern = /^[a-z][a-z0-9-]{0,31}$/;
+const portPattern = /^[a-z][a-z0-9]{0,15}$/;
+const colourPattern = /^#[0-9A-Fa-f]{6}$/;
+const iconPattern = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
+const reservedNames = new Set(['w', 'h', 'min', 'max', 'clamp']);
+const reservedPorts = new Set(['center', 'auto']);
+const sides = Object.freeze({ north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] });
+const arity = Object.freeze({ M: 2, L: 2, H: 1, V: 1, C: 6, Q: 4, A: 7, Z: 0 });
+const paintRoles = new Set(['fill', 'stroke', 'none']);
+const resizePolicies = new Set(['free', 'square', 'aspect']);
+const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes']);
+const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
+  'textBox', 'outline', 'style', 'legacyKind']);
+const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round']);
+const boxKeys = ['x', 'y', 'width', 'height'];
+const styleKeys = new Set(['fill', 'stroke', 'textColor']);
+const functions = new Map([
+  ['min', { least: 2, most: 8, apply: values => Math.min(...values) }],
+  ['max', { least: 2, most: 8, apply: values => Math.max(...values) }],
+  ['clamp', { least: 3, most: 3, apply: ([value, low, high]) => Math.min(Math.max(value, low), high) }],
+]);
+const defaultTextBox = { x: 'min(8,w/4)', y: 'min(4,h/4)', width: 'w-2*min(8,w/4)', height: 'h-2*min(4,h/4)' };
+
+const packs = new Map();
+const shapes = new Map();
+const geometryCache = new Map();
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isLabel(value, max = packLimits.label) {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= max;
+}
+
+function matches(value, pattern) {
+  return typeof value === 'string' && pattern.test(value);
+}
+
+function inRange(value, low, high) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
+}
+
+function round(value, places = 100) {
+  const rounded = Math.round(value * places) / places;
+  return rounded === 0 ? 0 : rounded;
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function tokenize(source) {
+  const tokens = [];
+  for (const [, number, name, symbol] of source.matchAll(/\s*(?:(\d{1,9}(?:\.\d{1,6})?|\.\d{1,6})|([A-Za-z][A-Za-z0-9]{0,15})|(\S))/g)) {
+    if (number !== undefined) tokens.push({ type: 'number', value: Number(number) });
+    else if (name !== undefined) tokens.push({ type: 'name', value: name });
+    else if ('+-*/(),'.includes(symbol)) tokens.push({ type: 'symbol', value: symbol });
+    else throw new Error(`has an unsupported character "${symbol}"`);
+    if (tokens.length > packLimits.tokens) throw new Error(`has more than ${packLimits.tokens} tokens`);
+  }
+  return tokens;
+}
+
+/**
+ * Compiles a shape expression into a function of a scope `{w, h, ...params}`. The grammar is
+ * numbers, names, `+ - * /`, unary minus, parentheses and `min`, `max`, `clamp`; it has no loops,
+ * strings, properties or assignment, and its length, token count and nesting depth are bounded.
+ * A non-finite result (such as a division by zero) evaluates to 0.
+ */
+function compileExpression(source, names) {
+  if (typeof source === 'number') {
+    if (!Number.isFinite(source)) throw new Error('must be a finite number');
+    return () => source;
+  }
+  if (typeof source !== 'string' || source.trim() === '') throw new Error('must be a number or an expression');
+  if (source.length > packLimits.expression) throw new Error(`must be at most ${packLimits.expression} characters`);
+  const known = new Set(['w', 'h', ...names]);
+  const tokens = tokenize(source);
+  let index = 0;
+  const peek = () => tokens[index]?.value;
+  const expect = value => {
+    if (peek() !== value) throw new Error(`expects "${value}"`);
+    index++;
+  };
+  const sum = depth => {
+    if (depth > packLimits.depth) throw new Error(`nests deeper than ${packLimits.depth} levels`);
+    let left = product(depth);
+    while (peek() === '+' || peek() === '-') {
+      const add = tokens[index++].value === '+';
+      const [a, b] = [left, product(depth)];
+      left = add ? scope => a(scope) + b(scope) : scope => a(scope) - b(scope);
+    }
+    return left;
+  };
+  const product = depth => {
+    let left = unary(depth);
+    while (peek() === '*' || peek() === '/') {
+      const multiply = tokens[index++].value === '*';
+      const [a, b] = [left, unary(depth)];
+      left = multiply ? scope => a(scope) * b(scope) : scope => a(scope) / b(scope);
+    }
+    return left;
+  };
+  const unary = depth => {
+    if (peek() !== '-') return primary(depth);
+    index++;
+    if (depth + 1 > packLimits.depth) throw new Error(`nests deeper than ${packLimits.depth} levels`);
+    const operand = unary(depth + 1);
+    return scope => -operand(scope);
+  };
+  const call = (name, depth) => {
+    const fn = functions.get(name);
+    if (!fn) throw new Error(`uses unknown function "${name}"`);
+    index++;
+    const args = [sum(depth + 1)];
+    while (peek() === ',') {
+      index++;
+      args.push(sum(depth + 1));
+    }
+    expect(')');
+    if (args.length < fn.least || args.length > fn.most) throw new Error(`calls ${name} with ${args.length} arguments`);
+    return scope => fn.apply(args.map(arg => arg(scope)));
+  };
+  const primary = depth => {
+    const token = tokens[index++];
+    if (!token) throw new Error('ends unexpectedly');
+    if (token.type === 'number') return () => token.value;
+    if (token.value === '(') {
+      const inner = sum(depth + 1);
+      expect(')');
+      return inner;
+    }
+    if (token.type === 'name') {
+      if (peek() === '(') return call(token.value, depth);
+      if (!known.has(token.value)) throw new Error(`uses unknown name "${token.value}"`);
+      return scope => scope[token.value];
+    }
+    throw new Error(`has an unexpected "${token.value}"`);
+  };
+  const compiled = sum(0);
+  if (index < tokens.length) throw new Error(`has an unexpected "${tokens[index].value}"`);
+  return scope => {
+    const value = compiled(scope);
+    return Number.isFinite(value) ? value : 0;
+  };
+}
+
+/** Evaluates one shape expression against `variables` (`w`, `h` and parameter values). */
+export function evaluateShapeExpression(source, variables = {}) {
+  const scope = Object.assign(Object.create(null), { w: 0, h: 0 });
+  for (const [name, value] of Object.entries(variables ?? {})) scope[name] = Number(value);
+  return compileExpression(source, Object.keys(scope))(scope);
+}
+
+function cloneData(value) {
+  let text;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    return { error: 'pack: must be JSON-serialisable data' };
+  }
+  if (typeof text !== 'string') return { error: 'pack: must be an object' };
+  if (text.length > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
+  return { data: JSON.parse(text) };
+}
+
+function unknownKeys(record, allowed, path, fail) {
+  for (const key of Object.keys(record)) if (!allowed.has(key)) fail(path, `has unknown field "${key}"`);
+}
+
+function inspectExpression(value, path, names, fail) {
+  try {
+    return compileExpression(value, names);
+  } catch (error) {
+    fail(path, error.message);
+    return undefined;
+  }
+}
+
+function inspectBox(value, path, names, fail) {
+  if (!isRecord(value)) {
+    fail(path, 'must be an object with x, y, width and height');
+    return undefined;
+  }
+  unknownKeys(value, new Set(boxKeys), path, fail);
+  return boxKeys.map(key => inspectExpression(value[key], `${path}.${key}`, names, fail));
+}
+
+function inspectParams(params, path, fail) {
+  if (params === undefined) return [];
+  if (!isRecord(params) || Object.keys(params).length > packLimits.params) {
+    fail(path, `must be an object with at most ${packLimits.params} parameters`);
+    return [];
+  }
+  const list = [];
+  for (const [id, spec] of Object.entries(params)) {
+    const at = `${path}.${id}`;
+    if (!matches(id, portPattern) || reservedNames.has(id)) fail(at, 'must be a lowercase name other than w, h, min, max or clamp');
+    else if (!isRecord(spec) || !inRange(spec.min, -maxExtent, maxExtent) || !inRange(spec.max, spec.min, maxExtent)
+      || !inRange(spec.default, spec.min, spec.max)) fail(at, 'must declare numbers min <= default <= max');
+    else {
+      unknownKeys(spec, new Set(['default', 'min', 'max']), at, fail);
+      list.push([id, spec]);
+    }
+  }
+  return list;
+}
+
+function inspectCommands(commands, path, names, fail) {
+  if (!Array.isArray(commands) || !commands.length || commands.length > packLimits.commands) {
+    fail(path, `must be a list of 1 to ${packLimits.commands} commands`);
+    return undefined;
+  }
+  const compiled = [];
+  commands.forEach((command, index) => {
+    const at = `${path}[${index}]`;
+    const op = Array.isArray(command) ? command[0] : undefined;
+    if (!Object.hasOwn(arity, op ?? '')) return fail(at, 'must start with one of M, L, H, V, C, Q, A or Z');
+    if (index === 0 && op !== 'M') return fail(at, 'must be a move (M) command');
+    if (command.length !== arity[op] + 1) return fail(at, `${op} takes ${arity[op]} arguments`);
+    compiled.push([op, ...command.slice(1).map((arg, position) => {
+      if (op === 'A' && (position === 3 || position === 4)) {
+        if (arg !== 0 && arg !== 1) fail(`${at}[${position + 1}]`, 'arc flags must be 0 or 1');
+        return arg;
+      }
+      return inspectExpression(arg, `${at}[${position + 1}]`, names, fail);
+    })]);
+    return undefined;
+  });
+  return compiled;
+}
+
+function inspectPaint(path, at, fail) {
+  const paint = { fill: path.fill ?? 'fill', stroke: path.stroke ?? 'stroke' };
+  for (const key of ['fill', 'stroke']) {
+    if (!paintRoles.has(paint[key]) && !matches(paint[key], colourPattern)) fail(`${at}.${key}`, 'must be fill, stroke, none or #RRGGBB');
+  }
+  if (path.strokeWidth !== undefined) {
+    if (inRange(path.strokeWidth, 0, 100)) paint.strokeWidth = path.strokeWidth;
+    else fail(`${at}.strokeWidth`, 'must be a number from 0 to 100');
+  }
+  if (path.opacity !== undefined) {
+    if (inRange(path.opacity, 0, 1)) paint.opacity = path.opacity;
+    else fail(`${at}.opacity`, 'must be a number from 0 to 1');
+  }
+  if (path.round !== undefined) {
+    if (path.round === true) paint.round = true;
+    else if (path.round !== false) fail(`${at}.round`, 'must be a boolean');
+  }
+  return paint;
+}
+
+function inspectPath(path, at, names, fail, budget) {
+  if (!isRecord(path)) {
+    fail(at, 'must be an object');
+    return undefined;
+  }
+  unknownKeys(path, pathKeys, at, fail);
+  const paint = inspectPaint(path, at, fail);
+  if ((path.d === undefined) === (path.icon === undefined)) {
+    fail(at, 'must declare exactly one of d or icon');
+    return undefined;
+  }
+  if (path.d !== undefined) {
+    if (path.frame !== undefined) fail(`${at}.frame`, 'applies only to icon paths');
+    return { commands: inspectCommands(path.d, `${at}.d`, names, fail), paint };
+  }
+  const icon = path.icon;
+  const viewBox = icon?.viewBox;
+  if (!isRecord(icon) || !Array.isArray(viewBox) || viewBox.length !== 4 || !viewBox.every(value => inRange(value, -maxExtent, maxExtent))
+    || viewBox[2] <= 0 || viewBox[3] <= 0) {
+    fail(`${at}.icon`, 'must declare a viewBox [x, y, width, height] with a positive size');
+    return undefined;
+  }
+  unknownKeys(icon, new Set(['viewBox', 'd']), `${at}.icon`, fail);
+  if (typeof icon.d !== 'string' || icon.d.length > packLimits.icon || !iconPattern.test(icon.d)) {
+    fail(`${at}.icon.d`, `must be SVG path data of at most ${packLimits.icon} characters`);
+    return undefined;
+  }
+  budget.icon += icon.d.length;
+  const frame = path.frame === undefined ? undefined : inspectBox(path.frame, `${at}.frame`, names, fail);
+  return { icon: { viewBox, d: icon.d }, frame, paint };
+}
+
+function inspectPort(port, at, names, fail, seen) {
+  if (!isRecord(port)) return fail(at, 'must be an object');
+  unknownKeys(port, new Set(['id', 'x', 'y', 'dir']), at, fail);
+  if (!matches(port.id, portPattern) || reservedPorts.has(port.id)) return fail(`${at}.id`, 'must be a lowercase port id other than center or auto');
+  if (seen.has(port.id)) return fail(`${at}.id`, `repeats port "${port.id}"`);
+  seen.add(port.id);
+  const direction = Object.hasOwn(sides, port.dir ?? '') ? sides[port.dir] : port.dir;
+  if (!Array.isArray(direction) || direction.length !== 2 || !direction.every(value => inRange(value, -1, 1))
+    || (direction[0] === 0 && direction[1] === 0)) return fail(`${at}.dir`, 'must be north, east, south, west or a non-zero [dx, dy]');
+  const length = Math.hypot(direction[0], direction[1]);
+  return {
+    id: port.id, x: inspectExpression(port.x, `${at}.x`, names, fail), y: inspectExpression(port.y, `${at}.y`, names, fail),
+    dx: round(direction[0] / length, 10000), dy: round(direction[1] / length, 10000),
+  };
+}
+
+function inspectStyle(style, at, fail) {
+  if (style === undefined) return;
+  if (!isRecord(style)) return fail(at, 'must be an object');
+  unknownKeys(style, styleKeys, at, fail);
+  for (const [key, value] of Object.entries(style)) {
+    if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) fail(`${at}.${key}`, 'must be a #RRGGBB colour');
+  }
+  return undefined;
+}
+
+function inspectShape(shape, at, categories, fail, budget) {
+  if (!isRecord(shape)) {
+    fail(at, 'must be an object');
+    return undefined;
+  }
+  unknownKeys(shape, shapeKeys, at, fail);
+  if (!matches(shape.id, namePattern)) fail(`${at}.id`, 'must match [a-z][a-z0-9-]{0,31}');
+  if (!isLabel(shape.name)) fail(`${at}.name`, `must be text of at most ${packLimits.label} characters`);
+  if (!categories.has(shape.category)) fail(`${at}.category`, 'must name a declared category');
+  if (shape.keywords !== undefined && (!Array.isArray(shape.keywords) || shape.keywords.length > packLimits.keywords
+    || !shape.keywords.every(keyword => isLabel(keyword, packLimits.keyword)))) {
+    fail(`${at}.keywords`, `must be at most ${packLimits.keywords} words of at most ${packLimits.keyword} characters`);
+  }
+  if (!Array.isArray(shape.size) || shape.size.length !== 2 || !shape.size.every(value => inRange(value, 1, packLimits.size))) {
+    fail(`${at}.size`, `must be [width, height] from 1 to ${packLimits.size}`);
+  }
+  if (shape.resize !== undefined && !resizePolicies.has(shape.resize)) fail(`${at}.resize`, 'must be free, square or aspect');
+  if (shape.outline !== undefined && shape.outline !== 'path' && shape.outline !== 'box') fail(`${at}.outline`, 'must be path or box');
+  if (shape.legacyKind !== undefined && !Object.hasOwn(classicShapeRefs, shape.legacyKind)) fail(`${at}.legacyKind`, 'must be a classic shape kind');
+  inspectStyle(shape.style, `${at}.style`, fail);
+  const params = inspectParams(shape.params, `${at}.params`, fail);
+  const names = params.map(([id]) => id);
+  if (!Array.isArray(shape.geometry) || !shape.geometry.length || shape.geometry.length > packLimits.paths) {
+    fail(`${at}.geometry`, `must be a list of 1 to ${packLimits.paths} paths`);
+    return undefined;
+  }
+  const paths = shape.geometry.map((path, index) => inspectPath(path, `${at}.geometry[${index}]`, names, fail, budget));
+  const seen = new Set();
+  let ports = [];
+  if (shape.ports !== undefined) {
+    if (!Array.isArray(shape.ports) || shape.ports.length > packLimits.ports) fail(`${at}.ports`, `must be a list of at most ${packLimits.ports} ports`);
+    else ports = shape.ports.map((port, index) => inspectPort(port, `${at}.ports[${index}]`, names, fail, seen));
+  }
+  const textBox = inspectBox(shape.textBox ?? defaultTextBox, `${at}.textBox`, names, fail);
+  return { params, paths, ports, textBox, outline: shape.outline === 'box' || paths[0]?.icon ? 'box' : 'path' };
+}
+
+function inspectPack(input) {
+  const errors = [];
+  const fail = (path, message) => {
+    errors.push(`${path}: ${message}`);
+  };
+  const { data: pack, error } = cloneData(input);
+  if (error) return { errors: [error] };
+  if (!isRecord(pack)) return { errors: ['pack: must be an object'] };
+  unknownKeys(pack, packKeys, 'pack', fail);
+  if (pack.format !== 1) fail('format', 'must be 1');
+  if (!matches(pack.id, namePattern)) fail('id', 'must match [a-z][a-z0-9-]{0,31}');
+  for (const key of ['name', 'version', 'license', 'origin']) {
+    if (!isLabel(pack[key])) fail(key, `must be text of at most ${packLimits.label} characters`);
+  }
+  if (pack.description !== undefined && !isLabel(pack.description, 400)) fail('description', 'must be text of at most 400 characters');
+  const categories = new Set();
+  if (!Array.isArray(pack.categories) || !pack.categories.length || pack.categories.length > packLimits.categories) {
+    fail('categories', `must be a list of 1 to ${packLimits.categories} categories`);
+  } else {
+    pack.categories.forEach((category, index) => {
+      if (!isRecord(category) || !matches(category.id, namePattern) || !isLabel(category.name)) return fail(`categories[${index}]`, 'must have an id and a name');
+      if (categories.has(category.id)) return fail(`categories[${index}]`, `repeats category "${category.id}"`);
+      unknownKeys(category, new Set(['id', 'name']), `categories[${index}]`, fail);
+      categories.add(category.id);
+      return undefined;
+    });
+  }
+  if (!Array.isArray(pack.shapes) || !pack.shapes.length || pack.shapes.length > packLimits.shapes) {
+    fail('shapes', `must be a list of 1 to ${packLimits.shapes} shapes`);
+    return { errors };
+  }
+  const budget = { icon: 0 };
+  const ids = new Set();
+  const compiled = pack.shapes.map((shape, index) => {
+    if (typeof shape?.id === 'string') {
+      if (ids.has(shape.id)) fail(`shapes[${index}].id`, `repeats shape "${shape.id}"`);
+      ids.add(shape.id);
+    }
+    return inspectShape(shape, `shapes[${index}]`, categories, fail, budget);
+  });
+  if (budget.icon > packLimits.iconTotal) fail('shapes', `icon paths must total at most ${packLimits.iconTotal} characters`);
+  return { errors, pack, compiled };
+}
+
+/** Checks a pack without registering it. Returns `{ok, errors}` with one message per problem. */
+export function validatePack(pack) {
+  const { errors } = inspectPack(pack);
+  return { ok: errors.length === 0, errors };
+}
+
+function canonicalRef(packId, shapeId) {
+  const ref = `${packId}.${shapeId}`;
+  return Object.keys(classicShapeRefs).find(kind => classicShapeRefs[kind] === ref) ?? ref;
+}
+
+/** Validates, copies and deep-freezes a pack, then makes its shapes resolvable. */
+export function registerPack(pack) {
+  const { errors, pack: data, compiled } = inspectPack(pack);
+  if (errors.length) {
+    const label = typeof pack?.id === 'string' ? `"${pack.id.slice(0, 32)}"` : 'pack';
+    const more = errors.length > 5 ? `; and ${errors.length - 5} more` : '';
+    throw new Error(`Invalid shape pack ${label}: ${errors.slice(0, 5).join('; ')}${more}`);
+  }
+  if (packs.has(data.id)) throw new Error(`Shape pack "${data.id}" is already registered`);
+  const entries = data.shapes.map((shape, index) => {
+    const ref = canonicalRef(data.id, shape.id);
+    const resolved = deepFreeze({ ...shape, ref, pack: data.id });
+    shapes.set(`${data.id}.${shape.id}`, { ref, shape: resolved, compiled: compiled[index] });
+    return resolved;
+  });
+  const record = deepFreeze({ ...data, shapes: entries });
+  packs.set(data.id, record);
+  geometryCache.clear();
+  return record;
+}
+
+/** Removes a registered pack. Returns whether a pack was removed. */
+export function unregisterPack(id) {
+  const record = packs.get(id);
+  if (!record) return false;
+  packs.delete(id);
+  for (const shape of record.shapes) shapes.delete(`${id}.${shape.id}`);
+  geometryCache.clear();
+  return true;
+}
+
+/** Registered packs in registration order; each shape carries its canonical `ref`. */
+export function listPacks() {
+  return [...packs.values()];
+}
+
+function entryOf(ref) {
+  if (typeof ref !== 'string') return undefined;
+  return shapes.get(Object.hasOwn(classicShapeRefs, ref) ? classicShapeRefs[ref] : ref);
+}
+
+/** The frozen shape definition for a ref such as `rect` or `flowchart.document`, or undefined. */
+export function resolveShape(ref) {
+  return entryOf(ref)?.shape;
+}
+
+/**
+ * The shape ref an object renders: a classic kind's own id, a `shape` object's `shape` field, or the
+ * pack shape that re-expresses a legacy v1 symbol. Other kinds have no shape ref.
+ */
+export function shapeRef(object) {
+  if (!isRecord(object)) return undefined;
+  if (object.kind === 'shape') return typeof object.shape === 'string' ? object.shape : undefined;
+  if (typeof object.kind !== 'string' || !Object.hasOwn(classicShapeRefs, object.kind)) return undefined;
+  const symbol = object.extensions?.[symbolNamespace];
+  const legacy = matches(symbol, namePattern) ? shapes.get(`${legacySymbolPack}.${symbol}`) : undefined;
+  return legacy?.shape.legacyKind === object.kind ? legacy.ref : object.kind;
+}
+
+/** Shape parameters an object's style implies: `cornerRadius` drives a shape's `r` parameter. */
+export function shapeParams(object) {
+  const radius = object?.style?.cornerRadius;
+  if (inRange(radius, 0, maxExtent)) return { r: radius };
+  if (object?.kind === 'roundedRect' && Array.isArray(object.box)) return { r: Math.min(12, object.box[2] / 4, object.box[3] / 4) };
+  return undefined;
+}
+
+function extent(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(maxExtent, Math.max(0, value)) : 0;
+}
+
+function pathData(commands) {
+  const parts = [];
+  let current = [0, 0];
+  let start = current;
+  for (const [op, ...args] of commands) {
+    const values = args.map(value => round(value));
+    const end = op === 'H' ? [values[0], current[1]] : op === 'V' ? [current[0], values[0]] : op === 'Z' ? start : values.slice(-2);
+    const still = end[0] === current[0] && end[1] === current[1];
+    // A zero-radius arc is a straight line in SVG, and an arc to the current point draws nothing.
+    if (op === 'A' && (still || values[0] === 0 || values[1] === 0)) {
+      if (!still) parts.push(`L${end.join(' ')}`);
+    } else parts.push(op + values.join(' '));
+    current = end;
+    if (op === 'M') start = end;
+  }
+  return parts.join(' ');
+}
+
+function cubicPoint([x0, y0], [x1, y1, x2, y2, x3, y3], t) {
+  const u = 1 - t;
+  return [
+    u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+    u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+  ];
+}
+
+function quadraticPoint([x0, y0], [x1, y1, x2, y2], t) {
+  const u = 1 - t;
+  return [u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2];
+}
+
+function vectorAngle(ux, uy, vx, vy) {
+  return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+}
+
+// Endpoint-to-centre conversion from the SVG specification, sampled every 15 degrees.
+function arcPoints([x1, y1], [rxIn, ryIn, rotation, large, sweep, x2, y2]) {
+  if (x1 === x2 && y1 === y2) return [];
+  let rx = Math.abs(rxIn);
+  let ry = Math.abs(ryIn);
+  if (!rx || !ry) return [[x2, y2]];
+  const phi = rotation * Math.PI / 180;
+  const [cos, sin] = [Math.cos(phi), Math.sin(phi)];
+  const [dx, dy] = [(x1 - x2) / 2, (y1 - y2) / 2];
+  const x = cos * dx + sin * dy;
+  const y = -sin * dx + cos * dy;
+  const lambda = (x * x) / (rx * rx) + (y * y) / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const numerator = rx * rx * ry * ry - rx * rx * y * y - ry * ry * x * x;
+  const factor = Math.sqrt(Math.max(0, numerator / (rx * rx * y * y + ry * ry * x * x))) * (large === sweep ? -1 : 1);
+  const [cx, cy] = [factor * rx * y / ry, -factor * ry * x / rx];
+  const start = vectorAngle(1, 0, (x - cx) / rx, (y - cy) / ry);
+  let delta = vectorAngle((x - cx) / rx, (y - cy) / ry, (-x - cx) / rx, (-y - cy) / ry);
+  if (!sweep && delta > 0) delta -= 2 * Math.PI;
+  if (sweep && delta < 0) delta += 2 * Math.PI;
+  const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 12)));
+  const [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  const points = [];
+  for (let step = 1; step <= steps; step++) {
+    const angle = start + delta * step / steps;
+    const [px, py] = [rx * Math.cos(angle), ry * Math.sin(angle)];
+    points.push(step === steps ? [x2, y2] : [cos * (px + cx) - sin * (py + cy) + mx, sin * (px + cx) + cos * (py + cy) + my]);
+  }
+  return points;
+}
+
+function flattenCommands(commands) {
+  const subpaths = [];
+  let current = [0, 0];
+  let start = current;
+  let points = null;
+  const push = point => {
+    if (!points) {
+      points = [current];
+      subpaths.push(points);
+    }
+    points.push(point);
+    current = point;
+  };
+  for (const [op, ...args] of commands) {
+    if (op === 'M') {
+      current = start = [args[0], args[1]];
+      points = [current];
+      subpaths.push(points);
+    } else if (op === 'L') push([args[0], args[1]]);
+    else if (op === 'H') push([args[0], current[1]]);
+    else if (op === 'V') push([current[0], args[0]]);
+    else if (op === 'C' || op === 'Q') {
+      const from = current;
+      const steps = op === 'C' ? 12 : 8;
+      for (let step = 1; step <= steps; step++) push(op === 'C' ? cubicPoint(from, args, step / steps) : quadraticPoint(from, args, step / steps));
+    } else if (op === 'A') for (const point of arcPoints(current, args)) push(point);
+    else {
+      current = start;
+      points = null;
+    }
+  }
+  return subpaths;
+}
+
+/**
+ * Flattens path data written with absolute `M L H V C Q A Z` commands (the form `shapeGeometry`
+ * produces) into subpaths of points, so sketch rendering and hit testing can follow curves.
+ */
+export function flattenPathData(d) {
+  const commands = [];
+  for (const [, op, rest] of String(d).matchAll(/([MLHVCQAZ])([^MLHVCQAZ]*)/g)) {
+    const args = rest.trim() ? rest.trim().split(/[\s,]+/).map(Number) : [];
+    if (args.length === arity[op] && args.every(Number.isFinite)) commands.push([op, ...args]);
+  }
+  return flattenCommands(commands);
+}
+
+function signedArea(points) {
+  let area = 0;
+  for (let index = 0; index < points.length; index++) {
+    const [a, b] = [points[index], points[(index + 1) % points.length]];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area / 2;
+}
+
+function triangleArea(a, b, c) {
+  return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+}
+
+// Drops repeated and collinear points, then removes the least significant vertex (smallest
+// triangle) until the polygon fits the outline limit, keeping corners and silhouette intact.
+function simplifyOutline(input) {
+  const points = input.filter((point, index) => {
+    const next = input[(index + 1) % input.length];
+    return point[0] !== next[0] || point[1] !== next[1];
+  });
+  while (points.length > 3) {
+    let weakest = 0;
+    let weakestArea = Infinity;
+    points.forEach((point, index) => {
+      const area = triangleArea(points[(index - 1 + points.length) % points.length], point, points[(index + 1) % points.length]);
+      if (area < weakestArea) [weakest, weakestArea] = [index, area];
+    });
+    if (points.length <= packLimits.outline && weakestArea > 1e-6) break;
+    points.splice(weakest, 1);
+  }
+  return points;
+}
+
+function boxOutline(width, height) {
+  return [[0, 0], [width, 0], [width, height], [0, height]];
+}
+
+// `commands` is the shape's first path, which always starts with a move, so it has a first subpath.
+function outlineOf(commands, width, height) {
+  const points = simplifyOutline(flattenCommands(commands)[0]);
+  if (points.length < 3 || Math.abs(signedArea(points)) < 1e-6) return boxOutline(width, height);
+  const ordered = signedArea(points) < 0 ? points.reverse() : points;
+  return ordered.map(([x, y]) => [round(x), round(y)]);
+}
+
+// The farthest point where a ray from the box centre leaves the outline.
+function rayExit(outline, [cx, cy], [dx, dy]) {
+  let best = 0;
+  outline.forEach((a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+    const denominator = dx * ey - dy * ex;
+    if (Math.abs(denominator) < 1e-12) return;
+    const [ax, ay] = [a[0] - cx, a[1] - cy];
+    const distance = (ax * ey - ay * ex) / denominator;
+    const along = (ax * dy - ay * dx) / denominator;
+    if (along >= -1e-9 && along <= 1 + 1e-9 && distance > best) best = distance;
+  });
+  return best > 0 ? [cx + dx * best, cy + dy * best] : undefined;
+}
+
+// The outline point closest to `point`, used when the box centre lies on or outside the outline.
+function nearestOnOutline(outline, [px, py]) {
+  let best = { distance: Infinity, point: outline[0] };
+  outline.forEach((a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+    const length = ex * ex + ey * ey;
+    const t = length ? Math.min(1, Math.max(0, ((px - a[0]) * ex + (py - a[1]) * ey) / length)) : 0;
+    const point = [a[0] + ex * t, a[1] + ey * t];
+    const distance = Math.hypot(point[0] - px, point[1] - py);
+    if (distance < best.distance) best = { distance, point };
+  });
+  return best.point;
+}
+
+function scopeOf(compiled, width, height, params) {
+  const scope = Object.assign(Object.create(null), { w: width, h: height });
+  for (const [id, spec] of compiled.params) {
+    const value = isRecord(params) && Object.hasOwn(params, id) && Number.isFinite(params[id]) ? params[id] : spec.default;
+    scope[id] = Math.min(spec.max, Math.max(spec.min, value));
+  }
+  return scope;
+}
+
+function evaluateGeometry(compiled, width, height, scope) {
+  const numeric = [];
+  const paths = compiled.paths.map(path => {
+    const output = { d: '', ...path.paint };
+    if (path.icon) {
+      const [fx, fy, fw, fh] = path.frame ? path.frame.map(fn => fn(scope)) : [0, 0, width, height];
+      const [vx, vy, vw, vh] = path.icon.viewBox;
+      const scale = Math.max(0, Math.min(fw / vw, fh / vh));
+      output.d = path.icon.d;
+      output.transform = {
+        x: round(fx + (fw - vw * scale) / 2 - vx * scale), y: round(fy + (fh - vh * scale) / 2 - vy * scale),
+        scale: round(scale, 10000),
+      };
+      return output;
+    }
+    const commands = path.commands.map(([op, ...args]) => [op, ...args.map(arg => typeof arg === 'function' ? arg(scope) : arg)]);
+    numeric.push(commands);
+    output.d = pathData(commands);
+    return output;
+  });
+  const outline = compiled.outline === 'box' ? boxOutline(width, height) : outlineOf(numeric[0], width, height);
+  const centre = [width / 2, height / 2];
+  const explicit = new Map(compiled.ports.map(port => [port.id, port]));
+  const ports = Object.entries(sides).map(([id, direction]) => {
+    if (explicit.has(id)) return explicit.get(id);
+    const [x, y] = rayExit(outline, centre, direction)
+      ?? nearestOnOutline(outline, [centre[0] + direction[0] * width / 2, centre[1] + direction[1] * height / 2]);
+    return { id, x: round(x), y: round(y), dx: direction[0], dy: direction[1] };
+  });
+  for (const port of compiled.ports) if (!Object.hasOwn(sides, port.id)) ports.push(port);
+  const resolvedPorts = ports.map(port => (typeof port.x === 'function'
+    ? { id: port.id, x: round(port.x(scope)), y: round(port.y(scope)), dx: port.dx, dy: port.dy } : port));
+  const [bx, by, bw, bh] = compiled.textBox.map(fn => fn(scope));
+  const x = Math.min(width, Math.max(0, bx));
+  const y = Math.min(height, Math.max(0, by));
+  const textBox = {
+    x: round(x), y: round(y),
+    width: round(Math.min(width - x, Math.max(0, bw))), height: round(Math.min(height - y, Math.max(0, bh))),
+  };
+  return deepFreeze({ paths, ports: resolvedPorts, textBox, outline });
+}
+
+/**
+ * Geometry for a shape drawn in a `width`×`height` box, in the box's local coordinates (origin top
+ * left): `{paths, ports, textBox, outline}`. Paths use paint roles (`fill`, `stroke`, `none` or a
+ * literal colour); icon paths keep their source data and carry a uniform `transform`
+ * `{x, y, scale}`. Results are frozen and memoised. Unknown refs return undefined.
+ */
+export function shapeGeometry(ref, width, height, params) {
+  const entry = entryOf(ref);
+  if (!entry) return undefined;
+  const [w, h] = [extent(width), extent(height)];
+  const scope = scopeOf(entry.compiled, w, h, params);
+  const key = `${entry.ref}|${w}|${h}|${entry.compiled.params.map(([id]) => scope[id]).join(',')}`;
+  let geometry = geometryCache.get(key);
+  if (geometry) geometryCache.delete(key);
+  else geometry = evaluateGeometry(entry.compiled, w, h, scope);
+  geometryCache.set(key, geometry);
+  if (geometryCache.size > packLimits.cache) geometryCache.delete(geometryCache.keys().next().value);
+  return geometry;
+}
+
+/** Geometry for a node object's box, using `shapeRef` and `shapeParams`; undefined without a shape. */
+export function shapeGeometryOf(object) {
+  const ref = shapeRef(object);
+  return ref && Array.isArray(object.box) ? shapeGeometry(ref, object.box[2], object.box[3], shapeParams(object)) : undefined;
+}
+
+function searchScore(shape, packName, categoryName, token) {
+  const name = shape.name.toLowerCase();
+  const keywords = (shape.keywords ?? []).map(keyword => keyword.toLowerCase());
+  if (name === token || shape.id === token) return 100;
+  if (name.startsWith(token) || shape.id.startsWith(token)) return 70;
+  if (name.split(/[^a-z0-9]+/).some(word => word.startsWith(token))) return 55;
+  if (keywords.includes(token)) return 50;
+  if (keywords.some(keyword => keyword.startsWith(token))) return 35;
+  if (name.includes(token)) return 25;
+  if (keywords.some(keyword => keyword.includes(token))) return 15;
+  return categoryName.includes(token) || packName.includes(token) ? 8 : 0;
+}
+
+/**
+ * Shape refs matching every word of `query`, best match first (exact names, then prefixes, then
+ * keywords, then substrings); ties keep registration order. An empty query lists every shape.
+ */
+export function searchShapes(query, { limit = Infinity } = {}) {
+  const tokens = String(query ?? '').toLowerCase().slice(0, packLimits.query).split(/\s+/).filter(Boolean).slice(0, 8);
+  const ranked = [];
+  for (const pack of packs.values()) {
+    const categories = new Map(pack.categories.map(category => [category.id, category.name.toLowerCase()]));
+    for (const shape of pack.shapes) {
+      const scores = tokens.map(token => searchScore(shape, pack.name.toLowerCase(), categories.get(shape.category), token));
+      if (scores.every(score => score > 0)) ranked.push({ ref: shape.ref, score: scores.reduce((sum, score) => sum + score, 0), order: ranked.length });
+    }
+  }
+  ranked.sort((a, b) => b.score - a.score || a.order - b.order);
+  return ranked.slice(0, Math.max(0, limit)).map(entry => entry.ref);
+}

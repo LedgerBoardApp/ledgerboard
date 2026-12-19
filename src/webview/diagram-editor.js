@@ -1,200 +1,181 @@
 /**
- * LedgerBoard Diagrams editor.
+ * LedgerBoard Diagram Studio controller.
  *
- * Renders one diagram page as SVG and keeps every pointer action reachable
- * from the keyboard, the outline and the selection panel. All edits go through
- * the shared transaction model, so each committed gesture is one undo step.
- * The host is reached only through `postMessage` requests answered by a
- * `diagramResult` message; the editor itself makes no network requests.
+ * Owns the open diagram's file: it builds the Studio store (`studio-store.js`), mounts the canvas,
+ * opens, creates, renames and closes diagrams, autosaves every committed edit, detects changes made
+ * outside LedgerBoard and runs the interchange flows (Mermaid, proposals, model proposals, PNG/SVG
+ * export, downloads and Save as). The host is reached only through `postMessage` requests answered by a
+ * `diagramResult` message; the controller itself makes no network requests.
+ *
+ * DOM it uses:
+ * - `#studioCanvasHost`, `#studioDock`, `#studioFloating`, `#studioTextEditor` (passed to the canvas);
+ * - `#studioBanners` and `#studioAnnouncer` through `LedgerBoardStudio.ui`, with the banner ids
+ *   `recovery`, `legacy`, `unsupported` and `download`;
+ * - the `#diagramTransfer` dialog: `diagramTransfer`, `diagramTransferTitle`, `diagramTransferInput`,
+ *   `diagramTransferLabel`, `diagramTransferSource`, `diagramTransferMapping`, `diagramMappingSource`,
+ *   `diagramMappingTargets`, `diagramTransferStatus`, `diagramTransferPreview`, `diagramTransferImage`,
+ *   `diagramTransferChanges`, `diagramPngOptions`, `diagramPngBackground`, `diagramPngScale`,
+ *   `diagramTransferCancel`, `diagramTransferCheck`, `diagramTransferApply`, `diagramModelDisclosure`,
+ *   `diagramModelPayload`, `diagramModelSend`.
+ *
+ * Store events it emits: `rename-focus` ({path, fileId}) after creating a diagram, and `tree-changed`
+ * ({path}) after it created, renamed or upgraded a file in the diagrams folder.
  */
 (function defineDiagramEditor(root) {
   "use strict";
 
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const NODE_TOOLS = new Set(["rect", "roundedRect", "ellipse", "diamond", "text"]);
-  const TOOL_KEYS = { v: "select", r: "rect", u: "roundedRect", o: "ellipse", d: "diamond", t: "text", l: "line", a: "arrow", p: "ink" };
-  const FREE_END = "__free";
-  const AUTOSAVE_IDLE_MS = 850;
   const FILE_POLL_MS = 3000;
+  const REQUEST_TIMEOUT_MS = 15_000;
+  const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"]);
+  const TRANSFER_MODES = new Set(["import", "proposal", "model", "mermaid", "png"]);
+  const PENDING_INPUT_MODES = new Set(["import", "proposal", "model"]);
+  const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download"];
+  const TRANSFER_IDS = [
+    "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
+    "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
+    "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges", "diagramPngOptions",
+    "diagramPngBackground", "diagramPngScale", "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
+    "diagramModelDisclosure", "diagramModelPayload", "diagramModelSend",
+  ];
 
-  function create({ postMessage, standalone = false, showToast = () => undefined, confirm = (text) => root.confirm(text), onStateChange = () => undefined }) {
+  function create({
+    postMessage,
+    standalone = false,
+    showToast = () => undefined,
+    confirm = (text) => root.confirm(text),
+    onStateChange = () => undefined,
+  }) {
     const model = root.LedgerBoardDiagram;
-    const elements = collectElements();
+    const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
+    const store = studio.createStore({ model });
+    studio.store = store;
+    const elements = collectTransferElements();
     const canonicalCache = new WeakMap();
     const pending = new Map();
-    const formFields = new Map();
     let requestSequence = 0;
-    let transfer = null;
+    let file = null;
+    let savedSource = null;
+    let savedDocument = null;
+    let savedAt = null;
+    let external = null;
+    let backup = null;
+    let downloadOffered = null;
+    let busy = false;
+    let saving = null;
     let autosaveTimer = null;
     let checking = false;
     let checkAgain = false;
+    let loadToken = 0;
     let changeSequence = 0;
-    const state = {
-      document: null,
-      pageId: null,
-      layerId: model.baseLayer,
-      history: model.createHistory(),
-      savedSource: null,
-      file: null,
-      selection: [],
-      tool: "select",
-      view: { x: -40, y: -40, zoom: 1 },
-      gesture: null,
-      busy: false,
-      needsFit: false,
-      frame: 0,
-      external: null,
-      downloadOffered: null,
-      backup: null,
-      pendingInput: null,
-      newInGallery: false,
-    };
+    let transfer = null;
+    let canvasApi = null;
+    let measurerInstalled = false;
+    let fileInput = null;
+
+    const transfers = Object.freeze({
+      get available() {
+        const state = store.getState();
+        const dialog = Boolean(elements);
+        const writable = state.open && !state.file?.readOnly;
+        const proposal = dialog && writable;
+        const mermaid = dialog && state.open;
+        const importing = dialog && (!state.open || writable);
+        return Object.freeze({
+          import: importing,
+          mermaidImport: importing,
+          proposal,
+          pasteProposal: proposal,
+          model: proposal && !standalone,
+          mermaid,
+          mermaidExport: mermaid,
+          png: mermaid,
+          svg: state.open,
+          download: state.open,
+          saveAs: state.open,
+          openFile: true,
+        });
+      },
+    });
+
+    const editor = Object.freeze({
+      store,
+      transfers,
+      show,
+      save,
+      openFile,
+      versionSnapshot,
+      openVersion,
+      openProposalReview,
+      request,
+      confirmDiscard,
+      createNew,
+      current,
+      handleHostMessage,
+      hasUnsavedWork,
+      hasOpenGesture: () => store.hasOpenGesture(),
+      updateSafety,
+      isOpen: () => store.getState().open,
+      openEntry,
+      closeDiagram,
+      renameOpen,
+      notePathChange,
+      noteDeleted,
+      upgradeLegacy,
+      flush,
+      saveAs,
+      downloadCopy,
+      exportSvg,
+      exportPng: () => openTransfer("png"),
+      exportMermaid: () => openTransfer("mermaid"),
+      importMermaid: () => openTransfer("import"),
+      pasteProposal: () => openTransfer("proposal"),
+      proposeWithModel: () => openTransfer("model"),
+      openTransfer,
+      openFromDevice,
+    });
 
     bind();
-    render();
+    mountCanvas();
+    studio.editor = editor;
+    return editor;
 
-    function collectElements() {
-      const ids = [
-        "diagramsView", "diagramsTitle", "diagramFileState", "diagramNewButton", "diagramOpenButton",
-        "diagramSaveButton", "diagramSaveAsButton", "diagramDownloadButton", "diagramSvgButton",
-        "diagramOpenInput", "diagramEmpty", "diagramEmptyNewButton", "diagramEmptyOpenButton",
-        "diagramWorkspace", "diagramToolbar", "diagramUndoButton", "diagramRedoButton", "diagramDeleteButton",
-        "diagramZoomOutButton", "diagramZoomLabel", "diagramZoomInButton", "diagramFitButton",
-        "diagramCanvas", "diagramScene", "diagramOverlay", "diagramOutline", "diagramOutlineEmpty",
-        "diagramSelectionSummary", "diagramObjectForm", "diagramLabelInput", "diagramGeometryFields",
-        "diagramXInput", "diagramYInput", "diagramWidthInput", "diagramHeightInput", "diagramEndFields",
-        "diagramFromSelect", "diagramToSelect", "diagramRemoveButton", "diagramConnectForm",
-        "diagramConnectTarget", "diagramConnectKind", "diagramConnectLabel", "diagramAddForm",
-        "diagramAddKind", "diagramAddLabel", "diagramAddConnect", "diagramTitleInput", "diagramAnnouncer",
-        "diagramPasteMermaid", "diagramPasteProposal", "diagramModelProposal", "diagramExportMermaid", "diagramExportPng",
-        "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
-        "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
-        "diagramTransferPreview", "diagramTransferImage", "diagramTransferChanges",
-        "diagramPngOptions", "diagramPngBackground", "diagramPngScale",
-        "diagramTransferCancel", "diagramTransferCheck", "diagramTransferApply",
-        "diagramRecovery", "diagramRecoveryMessage", "diagramCompareButton", "diagramReloadButton",
-        "diagramCopyButton", "diagramComparison", "diagramDownloadReceipt", "diagramConfirmDownload",
-        "diagramModelDisclosure", "diagramModelPayload", "diagramModelSend",
-        "diagramPageForm", "diagramPageSelect", "diagramPageName", "diagramPageBack", "diagramPageForward",
-        "diagramAddPage", "diagramRemovePage", "diagramTemplateSelect", "diagramAddTemplate",
-        "diagramLayerForm", "diagramLayerSelect", "diagramLayerName", "diagramAddLayer", "diagramLayerBack",
-        "diagramLayerForward", "diagramLayerVisibility", "diagramLayerLock", "diagramAssignLayer",
-        "diagramRouteForm", "diagramAvoidObstacles", "diagramWaypoints", "diagramRouteFallback", "diagramApplyRoute",
-        "diagramSvgScopeField", "diagramSvgScope", "diagramAddButton", "diagramSelectionLayer",
-      ];
-      return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+    // ---- Wiring ---------------------------------------------------------
+
+    function collectTransferElements() {
+      const found = Object.fromEntries(TRANSFER_IDS.map((id) => [id, document.getElementById(id)]));
+      return Object.values(found).every(Boolean) ? found : null;
     }
 
     function bind() {
-      elements.diagramNewButton.addEventListener("click", newDiagram);
-      elements.diagramEmptyNewButton.addEventListener("click", newDiagram);
-      elements.diagramOpenButton.addEventListener("click", openDiagram);
-      elements.diagramEmptyOpenButton.addEventListener("click", openDiagram);
-      elements.diagramOpenInput.addEventListener("change", openChosenFile);
-      elements.diagramSaveButton.addEventListener("click", () => save());
-      elements.diagramSaveAsButton.addEventListener("click", () => saveAs());
-      elements.diagramDownloadButton.addEventListener("click", downloadCopy);
-      elements.diagramSvgButton.addEventListener("click", exportSvg);
-      elements.diagramCompareButton.addEventListener("click", compareWithDisk);
-      elements.diagramReloadButton.addEventListener("click", reloadWithDiscard);
-      elements.diagramCopyButton.addEventListener("click", () => void saveAs());
-      elements.diagramConfirmDownload.addEventListener("click", confirmDownload);
-      bindPageControls();
-      elements.diagramPasteMermaid.addEventListener("click", () => openTransfer("import"));
-      elements.diagramPasteProposal.addEventListener("click", () => openTransfer("proposal"));
-      elements.diagramModelProposal.addEventListener("click", () => openTransfer("model"));
-      elements.diagramExportMermaid.addEventListener("click", () => openTransfer("mermaid"));
-      elements.diagramExportPng.addEventListener("click", () => openTransfer("png"));
-      elements.diagramTransferCheck.addEventListener("click", () => {
-        if (transfer.mode === "model") prepareModelPayload();
-        else void previewTransfer();
+      store.on("toast", (payload) => {
+        const message = typeof payload === "string" ? payload : payload?.message;
+        if (message) showToast(message, payload?.tone ?? "info");
       });
-      elements.diagramModelSend.addEventListener("click", sendModelPayload);
-      elements.diagramTransferApply.addEventListener("click", () => void applyTransfer());
-      elements.diagramTransferCancel.addEventListener("click", () => elements.diagramTransfer.close());
-      elements.diagramTransfer.addEventListener("close", closeTransfer);
-      for (const field of [elements.diagramTransferSource, elements.diagramMappingSource]) {
-        field.addEventListener("input", invalidateTransfer);
-      }
-      elements.diagramUndoButton.addEventListener("click", undo);
-      elements.diagramRedoButton.addEventListener("click", redo);
-      elements.diagramDeleteButton.addEventListener("click", removeSelection);
-      elements.diagramRemoveButton.addEventListener("click", removeSelection);
-      elements.diagramZoomInButton.addEventListener("click", () => zoomBy(1.25));
-      elements.diagramZoomOutButton.addEventListener("click", () => zoomBy(0.8));
-      elements.diagramFitButton.addEventListener("click", fit);
-      elements.diagramToolbar.querySelectorAll("[data-tool]").forEach((button) => {
-        button.addEventListener("click", () => setTool(button.dataset.tool));
+      store.on("announce", announce);
+      store.on("document-change", () => {
+        changeSequence++;
+        discardStaleModelReview();
+        if (downloadOffered) clearDownloadOffer();
+        scheduleAutosave();
+        refreshStatus();
+        onStateChange();
       });
-      elements.diagramToolbar.addEventListener("keydown", rovingKeys(() => [...elements.diagramToolbar.querySelectorAll("button:not(:disabled)")], "ArrowLeft", "ArrowRight"));
-      elements.diagramOutline.addEventListener("keydown", outlineKeys);
-      elements.diagramObjectForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        applyObjectForm();
+      store.on("gesture", () => {
+        scheduleAutosave();
+        refreshStatus();
+        onStateChange();
       });
-      for (const input of [elements.diagramXInput, elements.diagramYInput, elements.diagramWidthInput,
-        elements.diagramHeightInput, elements.diagramFromSelect, elements.diagramToSelect, elements.diagramLabelInput,
-        elements.diagramTitleInput]) {
-        input.addEventListener("input", () => {
-          state.pendingInput = input;
-          changeSequence += 1;
-          onStateChange();
-        });
-        input.addEventListener("change", () => {
-          state.pendingInput = null;
-          if (input !== elements.diagramTitleInput) applyObjectForm();
-          scheduleAutosave();
-          onStateChange();
-        });
-      }
-      for (const input of [elements.diagramPageName, elements.diagramLayerName,
-        elements.diagramWaypoints, elements.diagramAvoidObstacles]) {
-        input.addEventListener("input", () => {
-          changeSequence += 1;
-          scheduleAutosave();
-          onStateChange();
-        });
-      }
-      elements.diagramLabelInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-          event.preventDefault();
-          state.pendingInput = null;
-          applyObjectForm();
-          scheduleAutosave();
-          onStateChange();
-        }
+      store.on("pending", () => {
+        refreshStatus();
+        onStateChange();
       });
-      elements.diagramConnectForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        connectFromForm();
+      if (elements) bindTransfer();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") void flush();
       });
-      elements.diagramAddForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        addFromForm();
-      });
-      elements.diagramRouteForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        applyRouting();
-      });
-      elements.diagramTitleInput.addEventListener("change", () => {
-        if (state.document) commit(model.setTitleEdit(state.document, elements.diagramTitleInput.value), "Renamed the diagram");
-      });
-      elements.diagramsView.addEventListener("keydown", historyKeys);
-      const canvas = elements.diagramCanvas;
-      canvas.addEventListener("pointerdown", pointerDown);
-      canvas.addEventListener("pointermove", pointerMove);
-      canvas.addEventListener("pointerup", pointerUp);
-      canvas.addEventListener("pointercancel", cancelGesture);
-      canvas.addEventListener("lostpointercapture", () => {
-        if (state.gesture) cancelGesture();
-      });
-      canvas.addEventListener("wheel", wheel, { passive: false });
-      canvas.addEventListener("keydown", canvasKeys);
-      if (typeof root.ResizeObserver === "function") {
-        new root.ResizeObserver(() => renderViewport()).observe(canvas);
-      } else {
-        root.addEventListener("resize", () => renderViewport());
-      }
+      root.addEventListener("pagehide", () => void flush());
+      root.addEventListener("blur", () => void flush());
+      root.addEventListener("beforeunload", () => void flush());
       if (standalone) {
         const poll = () => {
           if (document.visibilityState === "visible") void checkExternal();
@@ -205,139 +186,60 @@
       }
     }
 
-    function bindPageControls() {
-      elements.diagramPageSelect.addEventListener("change", () => {
-        if (state.gesture) cancelGesture();
-        switchPage(elements.diagramPageSelect.value);
-        render();
-        announce(`Viewing ${page().name}.`);
+    function bindTransfer() {
+      elements.diagramTransferCheck.addEventListener("click", () => {
+        if (transfer?.mode === "model") prepareModelPayload();
+        else void previewTransfer();
       });
-      elements.diagramPageForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        performEdit(
-          () => ({ ...model.renamePageEdit(state.document, state.pageId, elements.diagramPageName.value), select: state.selection }),
-          "Page renamed.", event.currentTarget,
-        );
-      });
-      elements.diagramPageBack.addEventListener("click", () => reorderPage(-1));
-      elements.diagramPageForward.addEventListener("click", () => reorderPage(1));
-      elements.diagramAddPage.addEventListener("click", () => addPage());
-      elements.diagramRemovePage.addEventListener("click", removePage);
-      for (const [id, name] of Object.entries(model.diagramTemplates)) {
-        elements.diagramTemplateSelect.add(new Option(name, id));
-      }
-      elements.diagramAddTemplate.addEventListener("click", () => addPage(elements.diagramTemplateSelect.value));
-
-      const packs = new Map();
-      for (const [id, symbol] of Object.entries(model.diagramSymbols)) {
-        if (!packs.has(symbol.pack)) {
-          const group = document.createElement("optgroup");
-          group.label = symbol.pack;
-          packs.set(symbol.pack, group);
-          elements.diagramAddKind.append(group);
-        }
-        packs.get(symbol.pack).append(new Option(symbol.name, id));
-      }
-      elements.diagramLayerSelect.addEventListener("change", () => {
-        state.layerId = elements.diagramLayerSelect.value;
-        if (state.gesture) cancelGesture();
-        render();
-        announce(`Active layer: ${activeLayer().name}.`);
-      });
-      elements.diagramLayerForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        updateLayer("rename", elements.diagramLayerName.value, "Layer renamed.", event.currentTarget);
-      });
-      elements.diagramAddLayer.addEventListener("click", () => {
-        if (updateLayer("add", undefined, "Layer added.")) {
-          elements.diagramLayerName.focus();
-          elements.diagramLayerName.select();
-        }
-      });
-      elements.diagramLayerBack.addEventListener("click", () => moveLayer(-1));
-      elements.diagramLayerForward.addEventListener("click", () => moveLayer(1));
-      elements.diagramLayerVisibility.addEventListener("click", () => updateLayer("hide", undefined, activeLayer().hidden ? "Layer shown." : "Layer hidden."));
-      elements.diagramLayerLock.addEventListener("click", () => updateLayer("lock", undefined, activeLayer().locked ? "Layer unlocked." : "Layer locked."));
-      elements.diagramAssignLayer.addEventListener("click", () => performEdit(
-        () => model.assignLayerEdit(state.document, state.pageId, state.selection, state.layerId), "Selection moved to the active layer.",
-      ));
-    }
-
-    // ---- Document state -------------------------------------------------
-
-    function canonical(documentValue) {
-      if (!canonicalCache.has(documentValue)) canonicalCache.set(documentValue, model.writeDiagram(documentValue));
-      return canonicalCache.get(documentValue);
-    }
-
-    function page() {
-      return state.document.pages[state.pageId];
-    }
-
-    function activeLayer() {
-      const layers = model.pageLayers(page());
-      return layers.find(({ id }) => id === state.layerId) ?? layers.find(({ id }) => id === model.baseLayer);
-    }
-
-    function selectionLocked() {
-      return state.selection.length > 0 && model.lockedInSelection(page(), state.selection);
-    }
-
-    function switchPage(id) {
-      state.pageId = id;
-      state.layerId = model.baseLayer;
-      state.selection = [];
-      state.needsFit = true;
-    }
-
-    function isDirty() {
-      if (!state.document) return false;
-      if (state.savedSource === null) return state.newInGallery || state.file?.versionCopy === true || state.history.undo.length > 0;
-      return canonical(state.document) !== state.savedSource;
-    }
-
-    function hasUnsavedWork() {
-      return state.busy || Boolean(state.gesture) || hasPendingInput()
-        || ((isDirty() || Boolean(state.external)) && !hasBackup());
-    }
-
-    function hasPendingInput() {
-      return (elements.diagramTransfer.open && ["import", "proposal", "model"].includes(transfer?.mode))
-        || Boolean(state.pendingInput) || [...formFields].some(([input, field]) => input[field.property] !== field.value);
-    }
-
-    function renderFormField(input, value, context, property = "value") {
-      const previous = formFields.get(input);
-      // A redraw of the same form must not erase text that has not been submitted.
-      if (previous?.context === context && previous.value === value) return;
-      formFields.set(input, { context, value, property });
-      input[property] = value;
-    }
-
-    function clearFormFields(form) {
-      for (const input of formFields.keys()) {
-        if (input.form === form) formFields.delete(input);
+      elements.diagramModelSend.addEventListener("click", sendModelPayload);
+      elements.diagramTransferApply.addEventListener("click", () => void applyTransfer());
+      elements.diagramTransferCancel.addEventListener("click", () => elements.diagramTransfer.close());
+      elements.diagramTransfer.addEventListener("close", closeTransfer);
+      for (const field of [elements.diagramTransferSource, elements.diagramMappingSource]) {
+        field.addEventListener("input", invalidateTransfer);
       }
     }
 
-    function hasBackup() {
-      return state.backup !== null && state.backup === canonical(state.document);
+    function mountCanvas() {
+      if (canvasApi || typeof studio.canvas?.mount !== "function") return canvasApi;
+      const host = document.getElementById("studioCanvasHost");
+      if (!host) return null;
+      try {
+        canvasApi = studio.canvas.mount({
+          store,
+          editor,
+          root: host,
+          dock: document.getElementById("studioDock"),
+          floating: document.getElementById("studioFloating"),
+          textEditor: document.getElementById("studioTextEditor"),
+          announce,
+          showToast,
+          standalone,
+        }) ?? null;
+      } catch (error) {
+        canvasApi = null;
+        root.console?.warn?.("The diagram canvas could not start.", error);
+      }
+      if (canvasApi && !store.canvas) store.canvas = canvasApi;
+      return canvasApi;
     }
 
-    function hasOpenGesture() {
-      return Boolean(state.gesture);
+    function show() {
+      mountCanvas();
+    }
+
+    // ---- Messages -------------------------------------------------------
+
+    function ui() {
+      return studio.ui ?? null;
     }
 
     function announce(message) {
-      elements.diagramAnnouncer.textContent = "";
-      elements.diagramAnnouncer.textContent = message;
+      if (message) ui()?.announce(message);
     }
 
     function friendlyError(error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/connections: cycle/.test(message)) return "That arrow would close a loop. Diagram arrows cannot form a cycle; use a line instead.";
-      if (/two different shapes/.test(message)) return "A connector needs two different shapes.";
-      return message;
+      return model.studioErrorMessage(error);
     }
 
     function fail(error) {
@@ -346,205 +248,84 @@
       showToast(message, "error");
     }
 
-    function commit(edit, message, form, { reviewed = false } = {}) {
-      if (!edit.operations.length) {
-        if (form) {
-          clearFormFields(form);
-          render();
-          scheduleAutosave();
-        }
-        return false;
-      }
-      try {
-        const current = page();
-        const operations = reviewed ? edit.operations : edit.operations.map((operation) => {
-          if (operation.op !== "putObject" || operation.page !== state.pageId || Object.hasOwn(current.objects, operation.id)) return operation;
-          const layer = activeLayer();
-          if (layer.hidden || layer.locked) throw new Error("Choose a visible, unlocked layer to draw on.");
-          return { ...operation, object: model.withObjectLayer(operation.object, layer.id) };
-        });
-        state.document = model.commitEdit(state.history, state.document, operations);
-      } catch (error) {
-        fail(error);
-        return false;
-      }
-      if (edit.pageId && edit.pageId !== state.pageId) switchPage(edit.pageId);
-      if (edit.layerId) state.layerId = edit.layerId;
-      retainVisibleSelection(edit.select);
-      changeSequence += 1;
-      elements.diagramComparison.hidden = true;
-      if (form) clearFormFields(form);
-      render();
-      scheduleAutosave();
-      if (message) announce(message);
-      return true;
+    function focusCanvas() {
+      store.emit("focus-canvas");
     }
 
-    function performEdit(build, message, form) {
-      if (!state.document || state.gesture) return false;
-      try {
-        return commit(build(), message, form);
-      } catch (error) {
-        fail(error);
-        return false;
-      }
+    // ---- Document state -------------------------------------------------
+
+    function doc() {
+      return store.getState().document;
     }
 
-    function addPage(template) {
-      if (performEdit(() => model.addPageEdit(state.document, template), "Page added.")) {
-        elements.diagramPageName.focus();
-        elements.diagramPageName.select();
-      }
+    function canonical(value) {
+      if (!canonicalCache.has(value)) canonicalCache.set(value, model.writeDiagram(value));
+      return canonicalCache.get(value);
     }
 
-    function removePage() {
-      if (page().order.length && !confirm(`Remove "${page().name}" and its objects? You can undo this.`)) return;
-      if (performEdit(() => model.removePageEdit(state.document, state.pageId), "Page removed.")) elements.diagramPageSelect.focus();
+    function isDirty() {
+      const current = doc();
+      if (!current) return false;
+      if (file?.versionCopy && !file.fileId) return true;
+      if (current === savedDocument) return false;
+      return canonical(current) !== savedSource;
     }
 
-    function reorderPage(step) {
-      if (performEdit(() => ({ ...model.reorderPageEdit(state.document, state.pageId, step), select: state.selection }), "Page order updated.")) {
-        if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramPageSelect.focus();
-      }
+    function hasBackup() {
+      const current = doc();
+      return Boolean(current) && backup !== null && backup === canonical(current);
     }
 
-    function updateLayer(action, value, message, form) {
-      return performEdit(() => ({ ...model.layerEdit(state.document, state.pageId, action, state.layerId, value), select: state.selection }), message, form);
+    function hasPendingInput() {
+      if (elements?.diagramTransfer.open && PENDING_INPUT_MODES.has(transfer?.mode)) return true;
+      if (store.pending.hasPending()) return true;
+      const textEditor = document.getElementById("studioTextEditor");
+      return Boolean(textEditor && !textEditor.hidden && store.getState().open);
     }
 
-    function moveLayer(step) {
-      if (updateLayer("move", step, "Layer order updated.")) {
-        if (document.activeElement?.disabled || document.activeElement === document.body) elements.diagramLayerSelect.focus();
-      }
-    }
-
-    function combine(builders) {
-      let working = state.document;
-      const operations = [];
-      let select = [];
-      for (const build of builders) {
-        const edit = build(working);
-        if (!edit.operations.length) continue;
-        working = model.applyTransaction(working, edit.operations).document;
-        operations.push(...edit.operations);
-        select = edit.select;
-      }
-      return { operations, select };
-    }
-
-    function undo() {
-      replay(model.undoEdit, "Undone");
-    }
-
-    function redo() {
-      replay(model.redoEdit, "Redone");
-    }
-
-    function replay(step, message) {
-      if (!state.document || state.gesture) return;
-      const next = step(state.history, state.document);
-      if (!next) return;
-      state.document = next;
-      if (!Object.hasOwn(next.pages, state.pageId)) switchPage(next.pageOrder[0]);
-      retainVisibleSelection(state.selection);
-      changeSequence += 1;
-      elements.diagramComparison.hidden = true;
-      render();
-      scheduleAutosave();
-      announce(message);
-    }
-
-    function retainVisibleSelection(selection) {
-      const { objects } = model.visibleDiagramPage(page());
-      state.selection = selection.filter((id) => Object.hasOwn(objects, id));
-    }
-
-    function loadDocument(documentValue, file, savedSource, { keepSelection = false, newInGallery = false } = {}) {
-      changeSequence += 1;
-      root.clearTimeout(autosaveTimer);
-      discardStaleModelReview();
-      state.document = documentValue;
-      const samePage = keepSelection && Object.hasOwn(documentValue.pages, state.pageId);
-      if (samePage) {
-        retainVisibleSelection(state.selection);
-      } else {
-        switchPage(documentValue.pageOrder[0]);
-      }
-      state.history = model.createHistory();
-      state.savedSource = savedSource;
-      state.file = file;
-      state.gesture = null;
-      state.external = null;
-      state.pendingInput = null;
-      formFields.clear();
-      state.backup = null;
-      state.downloadOffered = null;
-      state.newInGallery = newInGallery;
-      elements.diagramComparison.hidden = true;
-      if (!keepSelection) {
-        elements.diagramSvgScope.value = "current";
-        setTool("select");
-      }
-      render();
-      watchFile();
+    function hasUnsavedWork() {
+      return busy || store.hasOpenGesture() || hasPendingInput() || ((isDirty() || Boolean(external)) && !hasBackup());
     }
 
     function confirmDiscard() {
-      return !state.busy && !state.gesture && (!hasUnsavedWork() || confirm("Discard unsaved diagram changes?"));
+      return !busy && !store.hasOpenGesture() && (!hasUnsavedWork() || confirm("Discard unsaved diagram changes?"));
     }
 
-    function newDiagram() {
-      createNew();
+    function current() {
+      const state = store.getState();
+      return { id: state.document?.id, tickets: state.document?.tickets ?? [], gallery: state.file?.gallery, sequence: changeSequence };
     }
 
-    function createNew(ticket = null) {
-      if (!confirmDiscard()) return false;
-      const id = `d${root.crypto.randomUUID()}`;
-      const next = model.createDiagram({ id, title: "Untitled diagram" });
-      loadDocument(ticket ? { ...next, tickets: [ticket] } : next, null, null, { newInGallery: Boolean(ticket) });
-      announce("New diagram. Add a shape from the panel or draw on the canvas.");
-      elements.diagramAddLabel.focus();
-      return true;
+    function fileForStore() {
+      if (!file) return null;
+      return {
+        fileId: file.fileId ?? null,
+        path: typeof file.path === "string" ? file.path : null,
+        name: file.name,
+        gallery: file.gallery === true,
+        readOnly: file.readOnly === true,
+      };
     }
 
-    /** Opens host-supplied text; opening never rewrites the file. */
-    function readEditable(file) {
-      const result = model.readDiagram(file.source);
-      if (result.kind !== "editable") {
-        throw new Error(`${file.name} uses unsupported diagram format version ${result.version}.`);
+    function refreshStatus() {
+      const state = store.getState();
+      if (!state.open) return;
+      const next = model.studioSaveStatus({
+        external,
+        saving: Boolean(saving),
+        fileId: file?.fileId ?? null,
+        versionCopy: file?.versionCopy === true,
+        backup: hasBackup(),
+        dirty: isDirty() || store.pending.hasPending(),
+        readOnly: state.file?.readOnly === true,
+        at: savedAt,
+        name: file?.name,
+      });
+      const previous = state.save;
+      if (previous?.status !== next.status || previous.label !== next.label || previous.message !== next.message
+        || previous.at !== next.at) {
+        store.host.patch({ save: next });
       }
-      return result.document;
-    }
-
-    function openFile(file, { keepSelection = false } = {}) {
-      let result;
-      try {
-        result = readEditable(file);
-      } catch (error) {
-        fail(new Error(`${file.name} is not a valid LedgerBoard diagram: ${friendlyError(error)}`));
-        return false;
-      }
-      loadDocument(result, file, canonical(result), { keepSelection });
-      announce(`Opened ${file.name}.`);
-      return true;
-    }
-
-    function versionSnapshot() {
-      if (!state.document || state.busy || state.gesture || hasPendingInput()) return null;
-      return canonical(state.document);
-    }
-
-    function openVersion(file, sequence) {
-      if (sequence !== changeSequence || !confirmDiscard()) return false;
-      try {
-        loadDocument(readEditable(file), { fileId: null, name: file.name, versionCopy: true }, null);
-      } catch (error) {
-        fail(error);
-        return false;
-      }
-      announce(`Opened ${file.name} as a local copy.`);
-      elements.diagramCanvas.focus();
-      return true;
     }
 
     // ---- Host requests --------------------------------------------------
@@ -552,11 +333,10 @@
     function request(type, payload = {}) {
       const requestId = `diagram-${++requestSequence}`;
       return new Promise((resolve) => {
-        const interactive = ["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"].includes(type);
-        const timeout = interactive ? null : root.setTimeout(() => {
+        const timeout = INTERACTIVE.has(type) ? null : root.setTimeout(() => {
           pending.delete(requestId);
           resolve({ ok: false, code: "error", message: "The diagram file operation did not respond." });
-        }, 15_000);
+        }, REQUEST_TIMEOUT_MS);
         pending.set(requestId, (message) => {
           root.clearTimeout(timeout);
           resolve(message);
@@ -567,7 +347,7 @@
 
     function handleHostMessage(message) {
       if (message?.type === "diagramChanged") {
-        if (message.fileId === state.file?.fileId) void checkExternal();
+        if (message.fileId && message.fileId === file?.fileId) void checkExternal();
         return true;
       }
       if (message?.type !== "diagramResult") return false;
@@ -583,182 +363,147 @@
     }
 
     async function withBusy(task) {
-      if (state.busy) return undefined;
-      state.busy = true;
-      renderControls();
+      if (busy) return undefined;
+      busy = true;
+      store.host.patch({ busy: true });
       onStateChange();
       try {
         return await task();
       } finally {
-        state.busy = false;
-        renderControls();
+        busy = false;
+        store.host.patch({ busy: false });
         onStateChange();
         scheduleAutosave();
         if (checkAgain) root.setTimeout(() => void checkExternal(), 0);
       }
     }
 
-    async function openDiagram() {
-      if (state.busy || !confirmDiscard()) return;
-      const sequence = changeSequence;
-      const result = await withBusy(() => request("diagramOpen"));
-      if (!result || result.cancelled) return;
-      if (result.ok) {
-        if (sequence === changeSequence && !state.gesture && !state.pendingInput) openFile(result.file);
-        else fail(new Error("The current draft changed while the file was opening. Open the file again when ready."));
-      } else if (result.code === "unsupported") {
-        elements.diagramOpenInput.value = "";
-        elements.diagramOpenInput.click();
-      } else {
-        fail(new Error(result.message || "The diagram could not be opened."));
-      }
-    }
+    // ---- Autosave -------------------------------------------------------
 
-    async function openChosenFile() {
-      const [file] = elements.diagramOpenInput.files ?? [];
-      if (!file) return;
-      try {
-        const sequence = changeSequence;
-        if (file.size > model.limits.bytes) throw new Error(`${file.name} exceeds the 4 MiB limit.`);
-        const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
-        if (sequence === changeSequence && !state.gesture && !state.pendingInput) openFile({ fileId: null, name: file.name, source });
-        else fail(new Error("The current draft changed while the file was opening."));
-      } catch (error) {
-        fail(error);
-      }
-    }
-
-    function suggestedName(extension) {
-      if (extension === ".ledger.json" && state.file?.name) return state.file.name;
-      return model.diagramFileName(state.document.title, extension);
-    }
-
-    function markSaved(source, file) {
-      state.savedSource = source;
-      if (file) state.file = file;
-      state.newInGallery = false;
-      state.external = null;
-      elements.diagramComparison.hidden = true;
-      render();
-      watchFile();
-      scheduleAutosave();
-    }
-
-    async function save() {
-      if (!state.document || state.busy || state.gesture) return false;
-      if (state.external) return false;
-      if (state.newInGallery) return saveToGallery();
-      if (!state.file?.fileId) return saveAs();
-      if (!isDirty()) return true;
-      const source = canonical(state.document);
-      const result = await withBusy(() => request("diagramSave", {
-        fileId: state.file.fileId,
-        expectedSource: state.file.source,
-        source,
-      }));
-      if (!result) return false;
-      if (result.ok) {
-        markSaved(source, { ...result.file, gallery: state.file.gallery });
-        announce(`Saved ${result.file.name}.`);
-        return true;
-      }
-      pauseForChange(result.message || "The diagram was not saved.");
-      fail(new Error(result.message || "The diagram was not saved."));
-      return false;
-    }
-
-    async function saveToGallery() {
-      const source = canonical(state.document);
-      const result = await withBusy(() => request("diagramCreate", { source, boardOnly: true }));
-      if (!result?.ok) {
-        if (result) fail(new Error(`${result.message} Use Save as to keep the draft elsewhere.`));
-        return false;
-      }
-      markSaved(source, { ...result.file, gallery: true });
-      announce(`Saved ${result.file.name} in the diagram gallery.`);
-      return true;
-    }
-
-    async function saveAs() {
-      if (!state.document || state.busy || state.gesture) return false;
-      const source = canonical(state.document);
-      const result = await withBusy(() => request("diagramSaveAs", {
-        suggestedName: suggestedName(".ledger.json"), source, fileId: state.file?.fileId,
-      }));
-      if (!result || result.cancelled) return false;
-      if (result.ok) {
-        markSaved(source, { fileId: result.file.fileId, name: result.file.name, source });
-        announce(`Saved ${result.file.name}.`);
-        return true;
-      }
-      if (result.code === "unsupported") {
-        const name = suggestedName(".ledger.json");
-        download(name, source, "application/json");
-        offerDownloadReceipt(source);
-        announce(`Requested download of ${name}. Confirm after keeping the file.`);
-        return true;
-      }
-      fail(new Error(result.message || "The diagram was not saved."));
-      return false;
-    }
-
-    async function exportCopy(name, source, mimeType, format) {
-      if (standalone) {
-        download(name, source, mimeType);
-        if (format === "json") offerDownloadReceipt(source);
-        announce(`Downloaded ${name}.`);
-        return;
-      }
-      const result = await withBusy(() => request("diagramExport", {
-        suggestedName: name, source, format, fileId: state.file?.fileId,
-      }));
-      if (!result || result.cancelled) return;
-      if (result.ok) announce(`Wrote ${result.file?.name ?? name}.`);
-      else fail(new Error(result.message || "The copy was not written."));
-    }
-
-    function offerDownloadReceipt(source) {
-      state.downloadOffered = source;
-      renderControls();
-      onStateChange();
-    }
-
-    function confirmDownload() {
-      if (!state.downloadOffered) return;
-      state.backup = state.downloadOffered;
-      state.downloadOffered = null;
-      renderControls();
-      onStateChange();
-      elements.diagramDownloadButton.focus();
-      announce("Diagram copy confirmed.");
+    function canAutosave() {
+      const state = store.getState();
+      return Boolean(state.document && file?.fileId && !state.file?.readOnly && !external && !busy
+        && !store.hasOpenGesture() && isDirty());
     }
 
     function scheduleAutosave() {
       root.clearTimeout(autosaveTimer);
-      if (!state.file?.fileId || state.external || !isDirty() || state.busy || state.gesture || hasPendingInput()) return;
+      autosaveTimer = null;
+      if (saving || !canAutosave()) return;
       autosaveTimer = root.setTimeout(() => {
-        if (!hasPendingInput()) void save();
-      }, AUTOSAVE_IDLE_MS);
+        autosaveTimer = null;
+        void saveNow();
+      }, model.studioAutosaveDelay);
     }
 
-    function watchFile() {
-      if (!standalone) {
-        const fileId = state.file?.fileId;
-        void request("diagramWatch", { fileId }).then((result) => {
-          if (fileId !== state.file?.fileId) return;
-          if (!result.ok && fileId) fail(new Error(result.message || "The file could not be watched."));
-          else if (fileId) void checkExternal();
-        });
-      }
-    }
-
-    function pauseForChange(message) {
-      state.external = message;
-      discardStaleModelReview();
+    /** Writes the open diagram until the file matches it; concurrent callers share one run. */
+    function saveNow() {
+      if (saving) return saving;
+      if (!canAutosave()) return Promise.resolve(!isDirty());
       root.clearTimeout(autosaveTimer);
-      elements.diagramComparison.hidden = true;
-      renderControls();
+      autosaveTimer = null;
+      saving = (async () => {
+        let outcome = true;
+        try {
+          while (outcome && canAutosave()) outcome = await writeOnce();
+        } finally {
+          saving = null;
+          refreshStatus();
+          onStateChange();
+          scheduleAutosave();
+          if (checkAgain) root.setTimeout(() => void checkExternal(), 0);
+        }
+        return outcome;
+      })();
+      refreshStatus();
+      return saving;
+    }
+
+    async function writeOnce() {
+      const token = loadToken;
+      const written = doc();
+      const source = canonical(written);
+      const result = await request("diagramSave", { fileId: file.fileId, expectedSource: file.source, source });
+      if (token !== loadToken) return false;
+      if (result.ok) {
+        file = { ...file, source: typeof result.file?.source === "string" ? result.file.source : source };
+        savedSource = source;
+        savedDocument = written;
+        savedAt = Date.now();
+        return true;
+      }
+      const message = result.message || "The diagram was not saved.";
+      pauseForChange(message, result.code);
+      showToast(message, "error");
+      return false;
+    }
+
+    /**
+     * Commits pending inputs, then waits for autosave to write everything it can; `ok` is false when
+     * the open diagram still has unsaved work.
+     */
+    async function flush() {
+      store.pending.flushAll();
+      return settle();
+    }
+
+    /** Waits for autosave to write everything it can after pending inputs were committed. */
+    async function settle() {
+      if (saving) await saving;
+      if (canAutosave()) await saveNow();
+      const state = store.getState();
+      if (!state.open) return { ok: true };
+      if (external) return { ok: false, reason: "attention" };
+      if (store.hasOpenGesture()) return { ok: false, reason: "gesture" };
+      if (store.pending.hasPending()) return { ok: false, reason: "pending" };
+      if (!isDirty() || hasBackup()) return { ok: true };
+      return { ok: false, reason: file?.fileId ? "dirty" : "draft" };
+    }
+
+    // ---- External changes and recovery ---------------------------------
+
+    function pauseForChange(message, code = null) {
+      // A typed value that is not committed yet becomes an ordinary local edit first, so the conflict
+      // flow (compare, reload or save a copy) keeps it beside the newer file instead of losing it.
+      store.pending.flushAll();
+      external = message;
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+      discardStaleModelReview();
+      store.host.patch({ externalChange: Object.freeze({ message, code: code ?? null }) });
+      showRecoveryBanner();
+      refreshStatus();
       onStateChange();
+    }
+
+    function clearExternal() {
+      external = null;
+      store.host.patch({ externalChange: null });
+      ui()?.banner.hide("recovery");
+    }
+
+    function showRecoveryBanner() {
+      if (!external) return;
+      const linked = Boolean(file?.fileId);
+      ui()?.banner.show("recovery", {
+        tone: "warning",
+        message: external,
+        actions: [
+          ...(linked ? [{ label: "Compare", onSelect: () => void compareWithDisk() }] : []),
+          ...(linked ? [{ label: "Reload from disk", onSelect: () => void reloadWithDiscard() }] : []),
+          { label: "Save a copy", primary: true, onSelect: () => void saveAs() },
+          ...(linked ? [{ label: "Try again", onSelect: () => void retrySave() }] : []),
+        ],
+      });
+    }
+
+    /** Opens host-supplied text; opening never rewrites the file. */
+    function readEditable(hostFile) {
+      const read = model.readDiagram(hostFile.source);
+      if (read.kind !== "editable") {
+        throw new Error(`${hostFile.name} uses diagram format version ${read.version}, which this version of LedgerBoard cannot open.`);
+      }
+      return read.document;
     }
 
     async function stableRead(fileId, base = null) {
@@ -773,98 +518,742 @@
     }
 
     async function checkExternal() {
-      const file = state.file;
-      if (!file?.fileId || state.external) {
+      const target = file;
+      if (!target?.fileId || external) {
         checkAgain = false;
         return;
       }
-      if (checking || state.busy) {
+      if (checking || busy || saving) {
         checkAgain = true;
         return;
       }
       checking = true;
       checkAgain = false;
       const sequence = changeSequence;
-      const editing = isDirty() || state.gesture || hasPendingInput();
+      const token = loadToken;
+      const editing = isDirty() || store.hasOpenGesture() || hasPendingInput();
       try {
-        const result = await stableRead(file.fileId, file.source);
-        if (!result || file !== state.file || state.external) return;
-        if (state.busy) {
+        const result = await stableRead(target.fileId, target.source);
+        if (!result || token !== loadToken || external) return;
+        if (busy || saving || file.source !== target.source) {
           checkAgain = true;
           return;
         }
         if (!result.ok) {
-          pauseForChange(result.message || "The diagram file is unavailable.");
+          pauseForChange(result.message || "The diagram file is unavailable.", result.code);
           return;
         }
         try {
-          const next = readEditable(result.file);
-          if (editing || isDirty() || state.gesture || hasPendingInput() || sequence !== changeSequence) {
-            pauseForChange(`${file.name} changed outside LedgerBoard. Your draft was kept.`);
-          } else {
-            loadDocument(next, { ...result.file, gallery: file.gallery }, canonical(next), { keepSelection: true });
-            announce(`Reloaded ${file.name} after an external change.`);
-          }
+          readEditable(result.file);
         } catch (error) {
-          pauseForChange(friendlyError(error));
+          pauseForChange(friendlyError(error), "invalid");
+          return;
+        }
+        if (editing || isDirty() || store.hasOpenGesture() || hasPendingInput() || sequence !== changeSequence) {
+          pauseForChange(`${target.name} changed outside LedgerBoard. Your draft was kept.`, "changed");
+        } else if (openFile({ ...file, source: result.file.source }, { keepSelection: true, quiet: true })) {
+          announce(`Reloaded ${target.name} after an external change.`);
         }
       } finally {
         checking = false;
-        if (checkAgain && !state.busy) void checkExternal();
+        if (checkAgain && !busy && !saving) void checkExternal();
       }
+    }
+
+    async function retrySave() {
+      if (!file?.fileId || busy || store.hasOpenGesture()) return false;
+      const target = file;
+      const token = loadToken;
+      const result = await withBusy(() => stableRead(target.fileId));
+      if (!result || token !== loadToken) return false;
+      if (!result.ok) {
+        pauseForChange(result.message || "The diagram file is unavailable.", result.code);
+        return false;
+      }
+      if (result.file.source !== file.source) {
+        announce(`${file.name} changed on disk. Compare it, reload it or save a copy.`);
+        return false;
+      }
+      clearExternal();
+      refreshStatus();
+      onStateChange();
+      await saveNow();
+      if (external) return false;
+      announce(`Saved ${file.name}.`);
+      return true;
     }
 
     async function compareWithDisk() {
-      if (!state.file?.fileId || state.gesture) return;
-      const file = state.file;
+      if (!file?.fileId || store.hasOpenGesture() || busy) return;
+      const target = file;
+      const token = loadToken;
       const sequence = changeSequence;
-      const result = await withBusy(() => stableRead(file.fileId));
-      if (!result || file !== state.file || sequence !== changeSequence || state.gesture || state.pendingInput) return;
+      const result = await withBusy(() => stableRead(target.fileId));
+      if (!result || token !== loadToken || sequence !== changeSequence) return;
       let text;
       try {
         if (!result.ok) throw new Error(result.message);
-        const diff = model.diffDiagrams(state.document, readEditable(result.file));
-        const lines = ["Your diagram → file on disk"];
-        for (const [section, entries] of Object.entries(diff)) {
-          if (!entries.length) continue;
-          lines.push(`${section}: ${entries.length}`);
-          for (const entry of entries.slice(0, 10)) {
-            const label = [entry.page, entry.id, entry.field].filter(Boolean).join(" / ");
-            const value = (part) => JSON.stringify(part).slice(0, 140);
-            lines.push(`${label}: ${entry.action || `${value(entry.before)} → ${value(entry.after)}`}`);
-          }
-        }
-        text = lines.length > 1 ? lines.join("\n") : "The validated diagram on disk has the same content.";
+        text = model.studioCompareText(model.diffDiagrams(doc(), readEditable(result.file)));
       } catch (error) {
-        text = `Cannot compare with disk: ${friendlyError(error)}. Your local diagram is unchanged.`;
+        text = `Cannot compare with the file: ${friendlyError(error)} Your diagram is unchanged.`;
       }
-      elements.diagramComparison.textContent = text;
-      elements.diagramComparison.hidden = false;
-      elements.diagramComparison.focus();
+      const dialog = ui()?.dialog;
+      const el = studio.dom?.el;
+      if (!dialog || !el) {
+        announce(text);
+        return;
+      }
+      const body = el("pre", {
+        class: "studio-dialog-text",
+        tabindex: "0",
+        "data-testid": "diagram-compare",
+        style: { "white-space": "pre-wrap", "max-height": "50vh", overflow: "auto" },
+      }, text);
+      const choice = await dialog.modal({
+        title: `Compare ${target.name} with the file on disk`,
+        description: "Each line shows a value in your diagram, then the value in the file.",
+        body,
+        actions: [
+          { label: "Close", value: "close" },
+          { label: "Reload from disk", value: "reload", danger: true },
+          { label: "Save a copy", value: "copy", primary: true, autofocus: true },
+        ],
+      });
+      if (choice === "reload") void reloadWithDiscard({ confirmed: false });
+      else if (choice === "copy") void saveAs();
     }
 
-    async function reloadWithDiscard() {
-      if (!state.file?.fileId || state.busy || state.gesture || !confirm("Reload from disk and discard changes to this diagram?")) return;
-      const file = state.file;
+    async function reloadWithDiscard({ confirmed = false } = {}) {
+      if (!file?.fileId || busy || store.hasOpenGesture()) return false;
+      const name = file.name;
+      if (!confirmed) {
+        const dialog = ui()?.dialog;
+        const agreed = dialog
+          ? await dialog.confirm({
+            title: "Reload from disk?",
+            message: `Your changes to ${name} will be discarded and the version on disk opened instead.`,
+            confirmLabel: "Discard and reload",
+            cancelLabel: "Keep my changes",
+            danger: true,
+          })
+          : confirm("Reload from disk and discard changes to this diagram?");
+        if (!agreed) return false;
+      }
+      const target = file;
+      const token = loadToken;
       const sequence = changeSequence;
-      const result = await withBusy(() => stableRead(file.fileId));
-      if (!result || file !== state.file || sequence !== changeSequence || state.gesture || state.pendingInput) return;
-      if (!result.ok) pauseForChange(result.message);
-      else if (openFile({ ...result.file, gallery: file.gallery }, { keepSelection: true })) elements.diagramCanvas.focus();
+      const result = await withBusy(() => stableRead(target.fileId));
+      if (!result || token !== loadToken || sequence !== changeSequence || store.hasOpenGesture()) return false;
+      if (!result.ok) {
+        pauseForChange(result.message || "The diagram file is unavailable.", result.code);
+        return false;
+      }
+      const opened = openFile({ ...file, source: result.file.source }, { keepSelection: true, quiet: true });
+      if (opened) {
+        announce(`Reloaded ${name} from disk.`);
+        focusCanvas();
+      }
+      return opened;
     }
 
+    function watchFile() {
+      if (standalone) return;
+      const fileId = file?.fileId ?? undefined;
+      void request("diagramWatch", { fileId }).then((result) => {
+        if (fileId !== (file?.fileId ?? undefined)) return;
+        if (!result.ok && fileId) fail(new Error(result.message || "The file could not be watched."));
+        else if (fileId) void checkExternal();
+      });
+    }
+
+    // ---- Opening and closing --------------------------------------------
+
+    function showUnsupported(name, version) {
+      const message = `${name} uses diagram format version ${version}, which this version of LedgerBoard cannot open. Update LedgerBoard to open it. The file was not changed.`;
+      ui()?.banner.show("unsupported", {
+        tone: "danger",
+        message,
+        actions: [{ label: "Dismiss", onSelect: () => ui()?.banner.hide("unsupported") }],
+      });
+      announce(message);
+    }
+
+    function updateLegacyBanner() {
+      const banner = ui()?.banner;
+      if (!banner) return;
+      const state = store.getState();
+      if (state.open && state.file?.legacy) {
+        banner.show("legacy", {
+          tone: "info",
+          message: `${state.file.name} uses the earlier diagram format, so it opens read-only. Upgrade it to edit; the original file is kept unchanged.`,
+          actions: [{
+            label: "Upgrade to the new format",
+            title: "Writes an editable .ledgerdraw copy beside the original",
+            primary: true,
+            onSelect: () => void upgradeLegacy(),
+          }],
+        });
+      } else {
+        banner.hide("legacy");
+      }
+    }
+
+    function loadDocument(next, hostFile, saved, { keepSelection = false } = {}) {
+      loadToken++;
+      changeSequence++;
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+      discardStaleModelReview();
+      const before = store.getState();
+      file = hostFile;
+      savedSource = saved;
+      savedDocument = saved !== null && saved === canonical(next) ? next : null;
+      savedAt = null;
+      external = null;
+      backup = null;
+      downloadOffered = null;
+      store.host.load(next, {
+        file: fileForStore(),
+        ...(keepSelection && before.open ? { pageId: before.pageId, selection: before.selection, keepTool: true } : {}),
+      });
+      const banner = ui()?.banner;
+      for (const id of ["recovery", "download", "unsupported"]) banner?.hide(id);
+      updateLegacyBanner();
+      refreshStatus();
+      scheduleAutosave();
+      watchFile();
+      onStateChange();
+    }
+
+    /**
+     * Shows `hostFile` ({fileId, name, source, path?, gallery?}). A `.ledgerdraw` file whose stored
+     * title differs from its name adopts the name in memory; with `writeAdoption` the new title is
+     * also saved. Returns false, leaving the open diagram as it was, when the file cannot be opened.
+     */
+    function openFile(hostFile, { keepSelection = false, quiet = false, writeAdoption = false } = {}) {
+      let read;
+      try {
+        read = model.readDiagram(hostFile.source);
+      } catch (error) {
+        fail(new Error(`${hostFile.name} is not a valid LedgerBoard diagram: ${friendlyError(error)}`));
+        return false;
+      }
+      if (read.kind !== "editable") {
+        showUnsupported(hostFile.name, read.version);
+        return false;
+      }
+      const original = read.document;
+      const adopt = Boolean(hostFile.fileId) && model.studioFileFormat(hostFile.name) === "ledgerdraw";
+      const next = adopt ? model.studioAdoptStem(original, hostFile.name) : original;
+      loadDocument(next, { ...hostFile }, canonical(writeAdoption ? original : next), { keepSelection });
+      if (!quiet) announce(`Opened ${model.diagramStem(hostFile.name) || hostFile.name}.`);
+      return true;
+    }
+
+    /** Flushes autosave, then asks before discarding work that could not be saved. */
+    async function leaveCurrent() {
+      if (!store.getState().open) return true;
+      await flush();
+      if (!hasUnsavedWork()) return true;
+      if (busy || store.hasOpenGesture()) return false;
+      const name = model.diagramStem(file?.name ?? "") || "This diagram";
+      const unapplied = store.pending.labels();
+      const message = unapplied.length
+        ? `${name} has a change that could not be applied (${unapplied.join(", ")}). Discard it, or keep editing to correct it.`
+        : !file?.fileId
+          ? `${name} has not been saved to a file. Discard it, or keep editing and download or save a copy.`
+          : `Changes to ${name} could not be saved. Discard them, or keep editing to compare, reload or save a copy.`;
+      const dialog = ui()?.dialog;
+      if (!dialog) return confirm("Discard unsaved diagram changes?");
+      return dialog.confirm({ title: "Discard unsaved changes?", message, confirmLabel: "Discard changes", cancelLabel: "Keep editing", danger: true });
+    }
+
+    function blockedResult() {
+      return { ok: false, reason: busy ? "busy" : "gesture" };
+    }
+
+    /** Opens a diagram from the tree; never rewrites it. */
+    async function openEntry(entry) {
+      if (!entry?.fileId) return { ok: false, reason: "invalid" };
+      const state = store.getState();
+      if (state.open && file?.fileId === entry.fileId) {
+        if (typeof entry.path === "string" && entry.path !== file.path) {
+          file = { ...file, path: entry.path, name: entry.name ?? file.name, gallery: true };
+          store.host.setFile(fileForStore());
+        }
+        return { ok: true };
+      }
+      if (busy || store.hasOpenGesture()) return blockedResult();
+      if (!(await leaveCurrent())) return { ok: false, reason: "cancelled" };
+      const sequence = changeSequence;
+      store.host.patch({ loading: true });
+      const result = await withBusy(() => request("diagramRead", { fileId: entry.fileId }));
+      store.host.patch({ loading: false });
+      if (!result) return blockedResult();
+      if (!result.ok) {
+        fail(new Error(result.message || `${entry.name ?? "The diagram"} could not be opened.`));
+        return { ok: false, reason: result.code || "error", code: result.code, notified: true };
+      }
+      if (sequence !== changeSequence && !(await leaveCurrent())) return { ok: false, reason: "cancelled" };
+      const opened = openFile({ ...result.file, path: typeof entry.path === "string" ? entry.path : null, gallery: true });
+      return opened ? { ok: true } : { ok: false, reason: "invalid", notified: true };
+    }
+
+    function resetAfterClose() {
+      loadToken++;
+      changeSequence++;
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+      if (elements?.diagramTransfer.open) elements.diagramTransfer.close();
+      const watched = file?.fileId;
+      file = null;
+      savedSource = null;
+      savedDocument = null;
+      savedAt = null;
+      external = null;
+      backup = null;
+      downloadOffered = null;
+      if (!standalone && watched) void request("diagramWatch", { fileId: undefined });
+      store.host.close();
+      for (const id of OWN_BANNERS) ui()?.banner.hide(id);
+      onStateChange();
+    }
+
+    async function closeDiagram() {
+      if (!store.getState().open) return true;
+      if (busy || store.hasOpenGesture()) return false;
+      if (!(await leaveCurrent())) return false;
+      resetAfterClose();
+      return true;
+    }
+
+    /** The open diagram, or the folder holding it, was deleted: close it without writing. */
+    function noteDeleted(path) {
+      if (!file?.path || !model.studioPathWithin(file.path, path)) return false;
+      const name = model.diagramStem(file.name);
+      resetAfterClose();
+      announce(`${name} was deleted and closed.`);
+      return true;
+    }
+
+    /** Keeps the stored title equal to the file name for writable version 2 diagrams. */
+    function adoptTitle() {
+      const state = store.getState();
+      if (!state.document || state.document.version !== 2 || state.file?.readOnly || !file?.name) return;
+      const stem = model.diagramStem(file.name).trim();
+      if (!stem || stem === state.document.title) return;
+      store.host.applySilently(model.setTitleEdit(state.document, stem).operations);
+    }
+
+    /** The tree renamed or moved the open diagram or one of its folders; its `fileId` is unchanged. */
+    function notePathChange(oldPath, newPath) {
+      const moved = file?.path ? model.studioMovedPath(file.path, oldPath, newPath) : null;
+      if (!moved) return false;
+      file = { ...file, path: moved, name: model.studioPathParts(moved).name, gallery: true };
+      store.host.setFile(fileForStore());
+      adoptTitle();
+      refreshStatus();
+      onStateChange();
+      return true;
+    }
+
+    async function renameOpen(value) {
+      if (!store.getState().open || !file) return { ok: false, reason: "closed" };
+      const checked = model.studioDiagramName(value);
+      if (!checked.ok) {
+        announce(checked.reason);
+        return { ok: false, reason: "invalid", message: checked.reason };
+      }
+      if (busy || store.hasOpenGesture()) return blockedResult();
+      store.pending.flushAll();
+      const extension = model.studioFileFormat(file.name) === "ledger.json" ? ".ledger.json" : ".ledgerdraw";
+      const name = `${checked.stem}${extension}`;
+      if (typeof file.path !== "string") {
+        if (file.fileId) {
+          const message = "Only diagrams in the diagrams folder can be renamed here.";
+          announce(message);
+          return { ok: false, reason: "unsupported", message };
+        }
+        file = { ...file, name };
+        store.host.setFile(fileForStore());
+        adoptTitle();
+        refreshStatus();
+        onStateChange();
+        announce(`Renamed to ${checked.stem}.`);
+        return { ok: true };
+      }
+      if (name === file.name) return { ok: true, unchanged: true, path: file.path };
+      await flush();
+      const target = file;
+      const token = loadToken;
+      const result = await withBusy(() => request("diagramRename", { path: target.path, name }));
+      if (!result) return blockedResult();
+      if (token !== loadToken) return { ok: false, reason: "closed" };
+      if (!result.ok) {
+        const message = result.message || "The diagram could not be renamed.";
+        announce(message);
+        return { ok: false, reason: result.code || "error", code: result.code, message };
+      }
+      const path = typeof result.path === "string"
+        ? result.path
+        : model.studioJoinPath(model.studioPathParts(target.path).folder, name);
+      file = { ...file, path, name: model.studioPathParts(path).name, fileId: result.fileId ?? file.fileId };
+      store.host.setFile(fileForStore());
+      adoptTitle();
+      refreshStatus();
+      onStateChange();
+      store.emit("tree-changed", { path });
+      announce(`Renamed to ${model.diagramStem(file.name)}.`);
+      return { ok: true, path };
+    }
+
+    function draftFile(stem) {
+      return { fileId: null, path: null, name: `${stem}.ledgerdraw`, draft: true };
+    }
+
+    /**
+     * Creates a diagram and opens it. `options` is `{folder, name, ticket, template, source, document,
+     * draft}` (a string is a ticket id). A `draft` stays in memory without a host request.
+     */
+    async function createNew(options = {}) {
+      const opts = typeof options === "string" ? { ticket: options } : options ?? {};
+      if (busy || store.hasOpenGesture()) return blockedResult();
+      const checked = model.studioDiagramName(opts.name ?? "Untitled diagram");
+      if (!checked.ok) {
+        announce(checked.reason);
+        return { ok: false, reason: "invalid", message: checked.reason };
+      }
+      let created;
+      try {
+        created = model.studioNewDocument({
+          id: `d${root.crypto.randomUUID()}`,
+          stem: checked.stem,
+          ticket: opts.ticket ?? null,
+          template: opts.template,
+          source: opts.source,
+          document: opts.document,
+        });
+      } catch (error) {
+        fail(error);
+        return { ok: false, reason: "invalid", notified: true };
+      }
+      if (!(await leaveCurrent())) return { ok: false, reason: "cancelled" };
+      if (opts.draft) {
+        const draft = draftFile(checked.stem);
+        loadDocument(created, draft, canonical(created));
+        announce(`New diagram ${checked.stem}. It is a draft until you download or save a copy.`);
+        return { ok: true, file: { path: null, fileId: null, name: draft.name } };
+      }
+      const path = model.studioJoinPath(opts.folder ?? "", `${checked.stem}.ledgerdraw`);
+      const sequence = changeSequence;
+      store.host.patch({ loading: true });
+      const result = await withBusy(() => request("diagramCreate", { path, source: canonical(created), unique: true }));
+      store.host.patch({ loading: false });
+      if (!result) return blockedResult();
+      if (!result.ok && ["permission", "unsupported"].includes(result.code)) {
+        // No writable diagrams folder: keep the work as a draft the person can download or save as.
+        const draft = draftFile(checked.stem);
+        loadDocument(created, draft, canonical(created));
+        announce(`New diagram ${checked.stem}. No diagrams folder is available, so it is a draft until you download or save a copy.`);
+        return { ok: true, draft: true, file: { path: null, fileId: null, name: draft.name } };
+      }
+      if (!result.ok) {
+        const message = result.message || "The diagram could not be created.";
+        fail(new Error(message));
+        return { ok: false, reason: result.code || "error", code: result.code, message, notified: true };
+      }
+      const hostFile = { ...result.file, path: typeof result.file.path === "string" ? result.file.path : path, gallery: true };
+      const summary = { path: hostFile.path, fileId: hostFile.fileId, name: hostFile.name };
+      store.emit("tree-changed", { path: hostFile.path });
+      if (sequence !== changeSequence && !(await leaveCurrent())) return { ok: true, file: summary, opened: false };
+      openFile(hostFile, { writeAdoption: true, quiet: true });
+      announce(`Created ${model.diagramStem(hostFile.name)}.`);
+      store.emit("rename-focus", { path: hostFile.path, fileId: hostFile.fileId });
+      return { ok: true, file: summary };
+    }
+
+    /** Writes a version 2 copy of the open legacy diagram beside it and opens the copy; the original is kept. */
+    async function upgradeLegacy() {
+      const state = store.getState();
+      if (!state.open || !state.file?.legacy) return { ok: false, reason: "unchanged" };
+      if (busy || store.hasOpenGesture()) return blockedResult();
+      const original = file;
+      const stem = model.diagramStem(original?.name ?? "").trim() || state.document.title;
+      const checked = model.studioDiagramName(stem);
+      const name = checked.ok ? checked.stem : "Upgraded diagram";
+      let upgraded;
+      try {
+        upgraded = model.studioNewDocument({ id: state.document.id, stem: name, document: state.document });
+      } catch (error) {
+        fail(error);
+        return { ok: false, reason: "error", notified: true };
+      }
+      const folder = model.studioPathParts(typeof original?.path === "string" ? original.path : "").folder;
+      const path = model.studioJoinPath(folder, `${name}.ledgerdraw`);
+      const result = await withBusy(() => request("diagramCreate", { path, source: canonical(upgraded), unique: true }));
+      if (!result) return blockedResult();
+      if (!result.ok) {
+        if (["permission", "unsupported"].includes(result.code)) {
+          loadDocument(upgraded, draftFile(name), null);
+          announce(`Upgraded a copy of ${original?.name ?? name}. Download it or save a copy to keep it; the original was kept unchanged.`);
+          return { ok: true, draft: true };
+        }
+        fail(new Error(result.message || "The upgraded diagram could not be created."));
+        return { ok: false, reason: result.code || "error", code: result.code, notified: true };
+      }
+      const hostFile = { ...result.file, path: typeof result.file.path === "string" ? result.file.path : path, gallery: true };
+      openFile(hostFile, { writeAdoption: true, quiet: true });
+      announce(`Upgraded to ${hostFile.name}. The original ${original?.name ?? "file"} was kept unchanged.`);
+      store.emit("tree-changed", { path: hostFile.path });
+      return { ok: true, file: { path: hostFile.path, fileId: hostFile.fileId, name: hostFile.name } };
+    }
+
+    async function openFromDevice() {
+      if (busy || store.hasOpenGesture()) return false;
+      if (!(await leaveCurrent())) return false;
+      const sequence = changeSequence;
+      const result = await withBusy(() => request("diagramOpen"));
+      if (!result || result.cancelled) return false;
+      if (result.ok) {
+        if (sequence !== changeSequence || store.hasOpenGesture()) {
+          fail(new Error("The current diagram changed while the file was opening. Open the file again when ready."));
+          return false;
+        }
+        return openFile({ ...result.file, gallery: false });
+      }
+      if (result.code === "unsupported") {
+        chooseLocalFile();
+        return true;
+      }
+      fail(new Error(result.message || "The diagram could not be opened."));
+      return false;
+    }
+
+    function chooseLocalFile() {
+      if (!fileInput) {
+        fileInput = document.createElement("input");
+        fileInput.type = "file";
+        fileInput.accept = ".ledgerdraw,.json";
+        fileInput.hidden = true;
+        fileInput.tabIndex = -1;
+        fileInput.setAttribute("aria-hidden", "true");
+        fileInput.dataset.testid = "diagram-open-input";
+        fileInput.addEventListener("change", () => void openChosenFile());
+        document.body.append(fileInput);
+      }
+      fileInput.value = "";
+      fileInput.click();
+    }
+
+    async function openChosenFile() {
+      const [chosen] = fileInput.files ?? [];
+      if (!chosen) return;
+      const sequence = changeSequence;
+      try {
+        const limit = (model.limitsV2 ?? model.limits).bytes;
+        if (chosen.size > limit) throw new Error(`${chosen.name} exceeds the ${Math.round(limit / 1048576)} MiB limit.`);
+        const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await chosen.arrayBuffer());
+        if (sequence !== changeSequence || store.hasOpenGesture()) throw new Error("The current diagram changed while the file was opening.");
+        openFile({ fileId: null, path: null, name: chosen.name, source });
+      } catch (error) {
+        fail(error);
+      }
+    }
+
+    // ---- Versions -------------------------------------------------------
+
+    function versionSnapshot() {
+      const open = doc();
+      if (!open || busy || store.hasOpenGesture() || hasPendingInput()) return null;
+      return canonical(open);
+    }
+
+    function openVersion(hostFile, sequence) {
+      if (sequence !== changeSequence || !confirmDiscard()) return false;
+      let read;
+      try {
+        read = readEditable(hostFile);
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+      loadDocument(read, { fileId: null, path: null, name: hostFile.name, versionCopy: true }, null);
+      announce(`Opened ${hostFile.name} as a local copy.`);
+      focusCanvas();
+      return true;
+    }
+
+    // ---- Saving copies and exports ----------------------------------------
+
+    function stemName() {
+      const stem = file?.name ? model.diagramStem(file.name).trim() : "";
+      const checked = model.studioDiagramName(stem || doc()?.title || "");
+      return checked.ok ? checked.stem : "diagram";
+    }
+
+    function fileSafe(name) {
+      const cleaned = String(name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 100);
+      return cleaned || "diagram";
+    }
+
+    function diagramName() {
+      const extension = doc().version === 1 ? ".ledger.json" : ".ledgerdraw";
+      if (file?.name && model.studioFileFormat(file.name) === model.studioFileFormat(`x${extension}`)) return file.name;
+      return `${stemName()}${extension}`;
+    }
+
+    /** The media type of a diagram file: `.ledgerdraw` text for version 2, JSON for version 1. */
+    function mediaType(value) {
+      return value.version === 1 ? "application/json" : "application/vnd.ledgerboard.drawing";
+    }
+
+    async function save() {
+      const state = store.getState();
+      if (!state.open || busy || store.hasOpenGesture()) return false;
+      store.pending.flushAll();
+      if (external) {
+        showRecoveryBanner();
+        announce(external);
+        return false;
+      }
+      if (state.file?.readOnly) {
+        announce(state.file.legacy
+          ? "This diagram uses the earlier format and is read-only. Upgrade it to edit and save."
+          : "This diagram is read-only.");
+        return false;
+      }
+      if (!file?.fileId) return saveAs();
+      // Pending inputs were committed above; committing a refused one again would repeat its warning.
+      const result = await settle();
+      if (!result.ok) return false;
+      announce(`Saved ${model.diagramStem(file.name)}.`);
+      return true;
+    }
+
+    /** Writes a copy to a place the person chooses and continues editing the copy. */
+    async function saveAs() {
+      if (!store.getState().open || busy || store.hasOpenGesture()) return false;
+      store.pending.flushAll();
+      if (saving) await saving;
+      const written = doc();
+      if (!written) return false;
+      const source = canonical(written);
+      const name = diagramName();
+      const result = await withBusy(() => request("diagramSaveAs", { suggestedName: name, source, fileId: file?.fileId ?? undefined }));
+      if (!result || result.cancelled) return false;
+      if (result.ok) {
+        loadToken++;
+        file = {
+          fileId: result.file.fileId,
+          path: null,
+          name: result.file.name,
+          source: typeof result.file.source === "string" ? result.file.source : source,
+          gallery: false,
+        };
+        savedSource = source;
+        savedDocument = written;
+        savedAt = Date.now();
+        backup = null;
+        clearDownloadOffer();
+        clearExternal();
+        store.host.setFile(fileForStore());
+        updateLegacyBanner();
+        refreshStatus();
+        watchFile();
+        scheduleAutosave();
+        onStateChange();
+        announce(`Saved a copy as ${result.file.name}. Changes now save to the copy.`);
+        store.emit("tree-changed", {});
+        return true;
+      }
+      if (result.code === "unsupported") {
+        download(name, source, mediaType(written));
+        offerDownloadReceipt(name, source);
+        return true;
+      }
+      fail(new Error(result.message || "The diagram was not saved."));
+      return false;
+    }
+
+    /**
+     * Downloads (or, in VS Code, writes) a `.ledgerdraw` copy. A version 1 diagram is upgraded for the copy so
+     * the file matches its name; the open diagram is unchanged.
+     */
     function downloadCopy() {
-      if (!state.document) return;
-      void exportCopy(suggestedName(".ledger.json"), canonical(state.document), "application/json", "json");
+      if (!doc()) return Promise.resolve(false);
+      store.pending.flushAll();
+      const open = doc();
+      const copy = open.version === 1 ? model.upgradeDocument(open) : open;
+      const name = open.version === 1 ? `${stemName()}.ledgerdraw` : diagramName();
+      return exportCopy(name, canonical(copy), mediaType(copy), "json", canonical(open));
     }
 
-    function exportSvg() {
-      if (!state.document) return;
+    function ensureMeasurer() {
+      if (store.canvas || measurerInstalled) return;
+      const context = document.createElement("canvas").getContext?.("2d");
+      if (!context) return;
+      measurerInstalled = true;
+      model.setTextMeasurer((text, { fontSize, fontStack, fontWeight, fontStyle }) => {
+        context.font = `${fontStyle === "italic" ? "italic " : ""}${fontWeight === "bold" ? "700 " : ""}${fontSize}px ${fontStack}`;
+        return context.measureText(text).width;
+      });
+    }
+
+    function exportSvg({ scope = "current" } = {}) {
+      const state = store.getState();
+      if (!state.document) return Promise.resolve(false);
+      ensureMeasurer();
       const multiPage = state.document.pageOrder.length > 1;
-      const all = multiPage && elements.diagramSvgScope.value === "all";
-      const name = all ? `${state.document.title} - all pages` : multiPage ? `${state.document.title} - ${page().name}` : state.document.title;
+      const all = multiPage && scope === "all";
+      const base = stemName();
+      const name = all ? `${base} - all pages` : multiPage ? `${base} - ${state.page.name}` : base;
       const source = all ? model.allPagesSvg(state.document) : model.sceneSvg(state.document, state.pageId);
-      void exportCopy(model.diagramFileName(name, ".svg"), source, "image/svg+xml", "svg");
+      return exportCopy(`${fileSafe(name)}.svg`, source, "image/svg+xml", "svg");
+    }
+
+    async function exportCopy(name, source, mimeType, format, receipt = source) {
+      if (standalone) {
+        if (format === "png") downloadUrl(name, `data:image/png;base64,${source}`);
+        else download(name, source, mimeType);
+        if (format === "json") offerDownloadReceipt(name, receipt);
+        else announce(`Downloaded ${name}.`);
+        return true;
+      }
+      const result = await withBusy(() => request("diagramExport", {
+        suggestedName: name, source, format, fileId: file?.fileId ?? undefined,
+      }));
+      if (!result || result.cancelled) return false;
+      if (result.ok) {
+        announce(`Wrote ${result.file?.name ?? name}.`);
+        return true;
+      }
+      fail(new Error(result.message || "The copy was not written."));
+      return false;
+    }
+
+    function offerDownloadReceipt(name, source) {
+      downloadOffered = source;
+      ui()?.banner.show("download", {
+        tone: "info",
+        message: `Requested a download of ${name}. Confirm when you have kept the file.`,
+        actions: [{ label: "I kept the file", primary: true, onSelect: confirmDownload }],
+      });
+      announce(`Requested download of ${name}. Confirm after keeping the file.`);
+      onStateChange();
+    }
+
+    function clearDownloadOffer() {
+      downloadOffered = null;
+      ui()?.banner.hide("download");
+    }
+
+    function confirmDownload() {
+      if (!downloadOffered) return;
+      backup = downloadOffered;
+      clearDownloadOffer();
+      refreshStatus();
+      onStateChange();
+      announce("Diagram copy confirmed.");
     }
 
     function download(name, source, mimeType) {
@@ -877,25 +1266,48 @@
       const link = document.createElement("a");
       link.href = url;
       link.download = name;
+      link.hidden = true;
       document.body.append(link);
       link.click();
       link.remove();
     }
 
+    function updateSafety() {
+      if (store.hasOpenGesture() || hasPendingInput()) return { status: "editing", message: "Finish the diagram edit, then try again." };
+      if (hasUnsavedWork()) {
+        return {
+          status: "diagram",
+          message: external
+            ? "The open diagram needs recovery. Reload from disk or keep a copy before updating."
+            : "The open diagram has unsaved changes. Save it, or download a copy, before reloading.",
+        };
+      }
+      return { status: "clean", message: "" };
+    }
+
     // ---- Interchange and proposal review --------------------------------
 
     function openTransfer(mode) {
-      if (state.busy || state.gesture || elements.diagramTransfer.open || (mode !== "import" && !state.document)
-        || (mode === "model" && standalone)) return false;
+      const state = store.getState();
+      if (!elements || !TRANSFER_MODES.has(mode) || busy || store.hasOpenGesture() || elements.diagramTransfer.open
+        || (mode !== "import" && !state.document) || (mode === "model" && standalone)) return false;
+      if (PENDING_INPUT_MODES.has(mode) && state.file?.readOnly) {
+        announce(state.file.legacy
+          ? "This diagram uses the earlier format and is read-only. Upgrade it to edit."
+          : "This diagram is read-only.");
+        return false;
+      }
       closeTransfer();
       const importing = mode === "import";
       const requesting = mode === "model";
-      const editing = importing || requesting || mode === "proposal";
-      transfer = { mode, invoker: document.activeElement, revision: 0, review: null,
-        base: state.document, pageId: state.pageId, layerId: state.layerId, external: state.external,
-        selection: [...state.selection] };
+      const editing = PENDING_INPUT_MODES.has(mode);
+      transfer = {
+        mode, invoker: document.activeElement, revision: 0, review: null,
+        base: state.document, pageId: state.pageId, layerId: state.activeLayer, external,
+        selection: [...state.selection],
+      };
       invalidateTransfer();
-      elements.diagramTransferTitle.textContent = { import: "Paste Mermaid", proposal: "Paste proposal",
+      elements.diagramTransferTitle.textContent = { import: "Import Mermaid", proposal: "Paste a proposal",
         model: "Propose with VS Code", mermaid: "Export Mermaid", png: "Export PNG" }[mode];
       elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : requesting ? "Describe the edit" : "Proposal JSON";
       elements.diagramTransferInput.hidden = !editing;
@@ -909,12 +1321,12 @@
       elements.diagramMappingSource.value = "";
       elements.diagramMappingTargets.replaceChildren();
       if (!elements.diagramTransferMapping.hidden) {
-        const visible = model.visibleDiagramPage(page());
-        const nodes = model.readingOrder(visible).filter(id => visible.objects[id].kind !== "text"
-          && !model.objectLayer(page(), visible.objects[id]).locked);
-        elements.diagramMappingTargets.replaceChildren(...nodes.map(id => {
+        const visible = model.visibleDiagramPage(state.page);
+        const nodes = model.readingOrder(visible).filter((id) => visible.objects[id].kind !== "text"
+          && !model.objectLayer(state.page, visible.objects[id]).locked);
+        elements.diagramMappingTargets.replaceChildren(...nodes.map((id) => {
           const item = document.createElement("li");
-          item.textContent = `${id}: ${model.objectLabel(page().objects[id], id).slice(0, 100)}`;
+          item.textContent = `${id}: ${model.objectLabel(state.page.objects[id], id).slice(0, 100)}`;
           return item;
         }));
       }
@@ -926,7 +1338,6 @@
       elements.diagramTransferApply.textContent = mode === "mermaid" ? "Export with losses" : mode === "png" ? "Export PNG" : "Apply";
       elements.diagramTransfer.showModal();
       if (editing) {
-        scheduleAutosave();
         onStateChange();
         if (requesting) {
           elements.diagramTransferStatus.textContent = transfer.selection.length
@@ -943,7 +1354,7 @@
           const review = model.exportMermaid(transfer.base, transfer.pageId);
           transfer.review = review;
           elements.diagramTransferStatus.textContent = "Only this page’s supported topology and labels are exported. Review the losses before exporting.";
-          elements.diagramTransferChanges.replaceChildren(...review.losses.map(loss => {
+          elements.diagramTransferChanges.replaceChildren(...review.losses.map((loss) => {
             const item = document.createElement("li");
             item.textContent = loss;
             return item;
@@ -978,8 +1389,8 @@
       }
     }
 
-    function clearModelPayload(current) {
-      current.payload = null;
+    function clearModelPayload(pendingReview) {
+      pendingReview.payload = null;
       elements.diagramModelDisclosure.hidden = true;
       elements.diagramModelPayload.value = "";
       elements.diagramModelSend.hidden = true;
@@ -987,7 +1398,7 @@
     }
 
     function discardStaleModelReview() {
-      if (transfer?.mode !== "model" || !elements.diagramTransfer.open) return;
+      if (transfer?.mode !== "model" || !elements?.diagramTransfer.open) return;
       invalidateTransfer();
       elements.diagramTransferSource.value = "";
       elements.diagramTransferCheck.disabled = true;
@@ -996,7 +1407,7 @@
     }
 
     function closeTransfer() {
-      if (elements.diagramTransfer.open || !transfer) return;
+      if (!elements || elements.diagramTransfer.open || !transfer) return;
       const { invoker } = transfer;
       invalidateTransfer();
       elements.diagramTransferSource.value = "";
@@ -1005,7 +1416,7 @@
       transfer = null;
       scheduleAutosave();
       onStateChange();
-      if (invoker instanceof HTMLElement && !invoker.closest("[hidden]")) invoker.focus();
+      if (invoker instanceof HTMLElement && invoker.isConnected && !invoker.closest("[hidden]")) invoker.focus();
     }
 
     function stillCurrent(pendingReview, revision) {
@@ -1013,20 +1424,21 @@
     }
 
     function checkTransferBase(review) {
-      if (review.base !== state.document || review.pageId !== state.pageId || review.layerId !== state.layerId
-        || review.external !== state.external || state.gesture || state.busy) {
+      const state = store.getState();
+      if (review.base !== state.document || review.pageId !== state.pageId || review.layerId !== state.activeLayer
+        || review.external !== external || store.hasOpenGesture() || busy) {
         throw new Error("The open diagram changed. Close this review and open it again.");
       }
     }
 
     function prepareModelPayload() {
-      const current = transfer;
+      const pendingReview = transfer;
       invalidateTransfer();
       try {
-        checkTransferBase(current);
-        current.payload = model.buildModelPayload(current.base, current.pageId,
-          current.selection, elements.diagramTransferSource.value);
-        elements.diagramModelPayload.value = current.payload.text;
+        checkTransferBase(pendingReview);
+        pendingReview.payload = model.buildModelPayload(pendingReview.base, pendingReview.pageId,
+          pendingReview.selection, elements.diagramTransferSource.value);
+        elements.diagramModelPayload.value = pendingReview.payload.text;
         elements.diagramModelDisclosure.hidden = false;
         elements.diagramModelSend.hidden = false;
         elements.diagramModelSend.disabled = false;
@@ -1038,74 +1450,51 @@
     }
 
     function sendModelPayload() {
-      const current = transfer;
-      if (current?.mode !== "model" || !current.payload || current.modelRequestId || !elements.diagramTransfer.open) return;
+      const pendingReview = transfer;
+      if (pendingReview?.mode !== "model" || !pendingReview.payload || pendingReview.modelRequestId
+        || !elements.diagramTransfer.open) return;
       try {
-        checkTransferBase(current);
+        checkTransferBase(pendingReview);
       } catch (error) {
         invalidateTransfer();
         elements.diagramTransferStatus.textContent = friendlyError(error);
         return;
       }
       const requestId = `diagram-${++requestSequence}`;
-      current.modelRequestId = requestId;
+      pendingReview.modelRequestId = requestId;
       elements.diagramTransferSource.disabled = true;
       elements.diagramTransferCheck.disabled = true;
       elements.diagramModelSend.disabled = true;
       elements.diagramTransferStatus.textContent = "Waiting for the VS Code model. You can cancel this request.";
       elements.diagramTransferCancel.focus();
-      postMessage({ type: "diagramModelPropose", requestId, payload: current.payload.text });
+      postMessage({ type: "diagramModelPropose", requestId, payload: pendingReview.payload.text });
     }
 
-    async function receiveModelProposal(current, message) {
-      current.modelRequestId = null;
-      const revision = current.revision;
-      const { ids } = current.payload;
-      clearModelPayload(current);
+    async function receiveModelProposal(pendingReview, message) {
+      pendingReview.modelRequestId = null;
+      const revision = pendingReview.revision;
+      const { ids } = pendingReview.payload;
+      clearModelPayload(pendingReview);
       try {
-        checkTransferBase(current);
+        checkTransferBase(pendingReview);
         if (!message.ok) throw new Error(message.message || "The VS Code model request failed.");
-        const review = await model.reviewModelProposal(current.base, current.pageId, ids, message.source);
-        if (!stillCurrent(current, revision)) return;
-        checkTransferBase(current);
-        checkProposalLayers(current.base, review);
-        renderTransferReview(current, current.base, review);
+        const review = await model.reviewModelProposal(pendingReview.base, pendingReview.pageId, ids, message.source);
+        if (!stillCurrent(pendingReview, revision)) return;
+        checkTransferBase(pendingReview);
+        checkProposalLayers(pendingReview.base, review);
+        renderTransferReview(pendingReview, pendingReview.base, review);
         elements.diagramTransferSource.value = "";
         elements.diagramTransferInput.hidden = true;
         elements.diagramTransferCheck.hidden = true;
         elements.diagramTransferApply.hidden = false;
         elements.diagramTransferPreview.focus();
       } catch (error) {
-        if (!stillCurrent(current, revision)) return;
+        if (!stillCurrent(pendingReview, revision)) return;
         elements.diagramTransferSource.disabled = false;
         elements.diagramTransferCheck.disabled = false;
         elements.diagramTransferStatus.textContent = friendlyError(error);
         elements.diagramTransferCheck.focus();
       }
-    }
-
-    function readMapping(source) {
-      if (source.length > model.mermaidLimits.objects * 140) throw new Error("The ID mapping is too large.");
-      const mapping = new Map();
-      for (const [index, raw] of source.split("\n").entries()) {
-        const line = raw.trim();
-        if (!line) continue;
-        const [from, to, extra] = line.split(/\s+/);
-        if (!model.idPattern.test(from) || !to || !model.idPattern.test(to) || extra || mapping.has(from)) {
-          throw new Error(`Mapping line ${index + 1}: enter one unique source ID followed by an existing node ID.`);
-        }
-        mapping.set(from, to);
-      }
-      return Object.fromEntries(mapping);
-    }
-
-    function describeRecord(record, id) {
-      if (!record) return "Not present";
-      const { kind, box, from, to, ...fields } = record;
-      const end = endpoint => endpoint.join(", ");
-      const geometry = box ? `; box ${box.join(", ")}` : from ? `; from ${end(from)} to ${end(to)}` : "";
-      const details = Object.entries(fields).map(([field, value]) => `${field}: ${model.compact(value)}`).join("; ");
-      return `${model.objectKinds[kind]} ${id}${geometry}${details ? `; ${details}` : ""}`;
     }
 
     function svgDataUrl(svg) {
@@ -1114,7 +1503,7 @@
 
     function checkProposalLayers(base, review) {
       const { pageId, changes, orderChange } = review;
-      if (pageId !== state.pageId) throw new Error("Open the proposal’s page before reviewing its changes.");
+      if (pageId !== store.getState().pageId) throw new Error("Open the proposal’s page before reviewing its changes.");
       const affected = new Set(changes.map(({ id }) => id));
       orderChange?.before.forEach((id, index) => {
         if (id !== orderChange.after[index]) affected.add(id);
@@ -1122,34 +1511,33 @@
       for (const diagram of [base, review.document]) {
         const page = diagram.pages[pageId];
         const visible = model.visibleDiagramPage(page);
-        const existing = [...affected].filter(id => Object.hasOwn(page.objects, id));
-        if (existing.some(id => !Object.hasOwn(visible.objects, id)) || model.lockedInSelection(page, existing)) {
+        const existing = [...affected].filter((id) => Object.hasOwn(page.objects, id));
+        if (existing.some((id) => !Object.hasOwn(visible.objects, id)) || model.lockedInSelection(page, existing)) {
           throw new Error("The proposal would change a hidden or locked object. Show or unlock its layer before reviewing.");
         }
       }
     }
 
-    function renderTransferReview(current, base, review) {
-      current.review = { ...review, documentBefore: base };
+    function renderTransferReview(pendingReview, base, review) {
+      pendingReview.review = { ...review, documentBefore: base };
       const { changes, document: after, pageId, nodeIds, orderChange } = review;
-      function changeItem(label, before, after) {
+      function changeItem(label, before, afterText) {
         const item = document.createElement("li");
         const action = document.createElement("strong");
         action.textContent = label;
-        const beforeText = document.createElement("p");
-        beforeText.textContent = `Before: ${before}`;
-        const afterText = document.createElement("p");
-        afterText.textContent = `After: ${after}`;
-        item.append(action, beforeText, afterText);
+        const beforeLine = document.createElement("p");
+        beforeLine.textContent = `Before: ${before}`;
+        const afterLine = document.createElement("p");
+        afterLine.textContent = `After: ${afterText}`;
+        item.append(action, beforeLine, afterLine);
         return item;
       }
       const items = changes.map(({ id, before, after: object }) => changeItem(
-        `${!before ? "Add" : !object ? "Remove" : "Change"} ${id}`, describeRecord(before, id), describeRecord(object, id)));
+        `${!before ? "Add" : !object ? "Remove" : "Change"} ${id}`,
+        model.studioDescribeRecord(before, id), model.studioDescribeRecord(object, id)));
       if (orderChange) items.push(changeItem("Change paint order", orderChange.before.join(", "), orderChange.after.join(", ")));
       const canApply = items.length > 0;
-      const saveHint = state.file?.fileId && !state.external
-        ? " Linked diagrams save after a brief pause."
-        : " Apply does not save a file.";
+      const saveHint = file?.fileId && !external ? " Once applied, changes save automatically as you work." : " Apply does not save a file.";
       elements.diagramTransferStatus.textContent = canApply
         ? `${items.length} changes on ${after.pages[pageId].name}.${saveHint}`
         : "No changes to apply.";
@@ -1158,6 +1546,7 @@
         mapping.textContent = `Node IDs: ${Object.entries(nodeIds).map(([source, id]) => `${source} → ${id}`).join(", ")}`;
         items.unshift(mapping);
       }
+      ensureMeasurer();
       elements.diagramTransferChanges.replaceChildren(...items);
       elements.diagramTransferImage.src = svgDataUrl(model.sceneSvg(after, pageId));
       elements.diagramTransferImage.hidden = false;
@@ -1166,34 +1555,35 @@
     }
 
     async function previewTransfer(proposal) {
-      const current = transfer;
+      const pendingReview = transfer;
+      if (!pendingReview) return false;
       invalidateTransfer();
-      const revision = current.revision;
+      const revision = pendingReview.revision;
       try {
-        checkTransferBase(current);
+        checkTransferBase(pendingReview);
         const source = elements.diagramTransferSource.value;
-        const base = current.base ?? model.createDiagram({ id: `d${Date.now().toString(36)}`, title: "Imported flowchart" });
+        const base = pendingReview.base ?? model.createDiagram({ id: `d${root.crypto.randomUUID()}`, title: "Imported flowchart" });
         let review;
-        if (current.mode === "import") {
+        if (pendingReview.mode === "import") {
           const parsed = model.parseMermaid(source);
           if (!parsed.graph) {
             elements.diagramTransferStatus.textContent = parsed.diagnostics.map(({ line, message }) => `Line ${line}: ${message}`).join("\n");
             return false;
           }
-          const pageId = current.pageId ?? base.pageOrder[0];
-          const mapping = readMapping(elements.diagramMappingSource.value);
-          review = { ...model.previewMermaidImport(base, pageId, parsed.graph, mapping, { layerId: current.layerId }), pageId };
+          const pageId = pendingReview.pageId ?? base.pageOrder[0];
+          const mapping = model.studioReadMapping(elements.diagramMappingSource.value);
+          review = { ...model.previewMermaidImport(base, pageId, parsed.graph, mapping, { layerId: pendingReview.layerId }), pageId };
         } else {
-          review = await model.reviewProposal(base, proposal ?? model.readDiagramJson(source), current.proposalOptions);
+          review = await model.reviewProposal(base, proposal ?? model.readDiagramJson(source), pendingReview.proposalOptions);
         }
-        if (!stillCurrent(current, revision)) return false;
-        checkTransferBase(current);
-        if (current.mode === "proposal") checkProposalLayers(base, review);
+        if (!stillCurrent(pendingReview, revision)) return false;
+        checkTransferBase(pendingReview);
+        if (pendingReview.mode === "proposal") checkProposalLayers(base, review);
         if (proposal !== undefined) elements.diagramTransferSource.value = JSON.stringify(proposal, null, 2);
-        renderTransferReview(current, base, review);
+        renderTransferReview(pendingReview, base, review);
         return true;
       } catch (error) {
-        if (stillCurrent(current, revision)) elements.diagramTransferStatus.textContent = friendlyError(error);
+        if (stillCurrent(pendingReview, revision)) elements.diagramTransferStatus.textContent = friendlyError(error);
         return false;
       }
     }
@@ -1220,855 +1610,52 @@
     }
 
     async function applyTransfer() {
-      const current = transfer;
+      const pendingReview = transfer;
+      if (!pendingReview) return;
       try {
-        checkTransferBase(current);
-        if (current.mode === "png") {
+        checkTransferBase(pendingReview);
+        if (pendingReview.mode === "png") {
+          const state = store.getState();
+          ensureMeasurer();
           const plan = model.scenePngPlan(state.document, state.pageId, {
             scale: Number(elements.diagramPngScale.value), background: elements.diagramPngBackground.value,
           });
-          const name = suggestedName(".png");
+          const multiPage = state.document.pageOrder.length > 1;
+          const name = `${fileSafe(multiPage ? `${stemName()} - ${state.page.name}` : stemName())}.png`;
           elements.diagramTransferApply.disabled = true;
           const url = await withBusy(() => rasterizePng(plan));
-          if (transfer !== current || !elements.diagramTransfer.open) return;
+          if (transfer !== pendingReview || !elements.diagramTransfer.open || !url) return;
           elements.diagramTransfer.close();
-          if (standalone) {
-            downloadUrl(name, url);
-            announce(`Downloaded ${name}.`);
-          } else {
-            await exportCopy(name, url.slice("data:image/png;base64,".length), "image/png", "png");
+          await exportCopy(name, url.slice("data:image/png;base64,".length), "image/png", "png");
+        } else if (pendingReview.mode === "mermaid" && pendingReview.review) {
+          elements.diagramTransfer.close();
+          await exportCopy(`${fileSafe(stemName())}.mmd`, pendingReview.review.source, "text/plain", "mermaid");
+        } else if (pendingReview.review?.changes.length || pendingReview.review?.orderChange) {
+          if (!pendingReview.base) {
+            elements.diagramTransfer.close();
+            await importAsNewDiagram(pendingReview.review.document);
+            return;
           }
-        } else if (current.mode === "mermaid" && current.review) {
+          const edit = { operations: pendingReview.review.operations, select: [] };
+          const message = pendingReview.mode === "import" ? "Imported Mermaid flowchart." : "Applied the reviewed proposal.";
+          const outcome = store.commit(edit, message, { reviewed: true });
+          if (!outcome.ok) return;
           elements.diagramTransfer.close();
-          await exportCopy(suggestedName(".mmd"), current.review.source, "text/plain", "mermaid");
-        } else if (current.review?.changes.length || current.review?.orderChange) {
-          if (!state.document) loadDocument(current.review.documentBefore, null, null);
-          const edit = { operations: current.review.operations, select: [] };
-          if (!commit(edit, current.mode === "import" ? "Imported Mermaid flowchart." : "Applied the reviewed proposal.", undefined, { reviewed: true })) return;
-          elements.diagramTransfer.close();
-          if (current.mode === "import") fit();
+          if (pendingReview.mode === "import") store.view.fit();
         }
       } catch (error) {
-        if (transfer === current && elements.diagramTransfer.open) {
+        if (transfer === pendingReview && elements.diagramTransfer.open) {
           elements.diagramTransferStatus.textContent = friendlyError(error);
-          elements.diagramTransferApply.disabled = current.mode !== "png";
+          elements.diagramTransferApply.disabled = pendingReview.mode !== "png";
         } else {
           fail(error);
         }
       }
     }
 
-    // ---- Viewport -------------------------------------------------------
-
-    function canvasSize() {
-      const canvas = elements.diagramCanvas;
-      const rect = canvas.getBoundingClientRect();
-      return { width: canvas.clientWidth, height: canvas.clientHeight, left: rect.left + canvas.clientLeft, top: rect.top + canvas.clientTop };
+    function importAsNewDiagram(imported) {
+      return createNew({ name: "Imported flowchart", document: imported });
     }
-
-    function renderViewport() {
-      const { width, height } = canvasSize();
-      if (state.needsFit && width > 0) {
-        state.needsFit = false;
-        fit();
-        return;
-      }
-      const { x, y, zoom } = state.view;
-      elements.diagramCanvas.setAttribute("viewBox", `${x} ${y} ${Math.max(1, width) / zoom} ${Math.max(1, height) / zoom}`);
-      elements.diagramZoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-    }
-
-    function fit() {
-      if (!state.document) return;
-      const { width, height } = canvasSize();
-      if (width <= 0) {
-        state.needsFit = true;
-        return;
-      }
-      state.view = model.fitView(model.pageBounds(page()), width, height);
-      renderViewport();
-    }
-
-    function zoomBy(factor, anchor) {
-      const { width, height, left, top } = canvasSize();
-      const zoom = model.clampZoom(state.view.zoom * factor);
-      const point = anchor ?? { x: left + width / 2, y: top + height / 2 };
-      const world = toWorld(point.x, point.y);
-      state.view = {
-        x: world[0] - (point.x - left) / zoom,
-        y: world[1] - (point.y - top) / zoom,
-        zoom,
-      };
-      renderViewport();
-    }
-
-    function panBy(dx, dy) {
-      state.view = { ...state.view, x: state.view.x + dx / state.view.zoom, y: state.view.y + dy / state.view.zoom };
-      renderViewport();
-    }
-
-    function toWorld(clientX, clientY) {
-      const { left, top } = canvasSize();
-      return [state.view.x + (clientX - left) / state.view.zoom, state.view.y + (clientY - top) / state.view.zoom];
-    }
-
-    function wheel(event) {
-      if (!state.document) return;
-      event.preventDefault();
-      if (event.ctrlKey || event.metaKey) {
-        zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, { x: event.clientX, y: event.clientY });
-      } else {
-        panBy(event.deltaX, event.deltaY);
-      }
-    }
-
-    // ---- Rendering ------------------------------------------------------
-
-    function theme() {
-      const style = getComputedStyle(elements.diagramCanvas);
-      const read = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
-      return {
-        background: read("--surface", "#ffffff"),
-        fill: read("--surface", "#ffffff"),
-        stroke: read("--ink", "#17202a"),
-        text: read("--ink", "#17202a"),
-        fontFamily: style.fontFamily || model.lightTheme.fontFamily,
-      };
-    }
-
-    function toNode(record) {
-      const node = document.createElementNS(SVG_NS, record.tag);
-      for (const [key, value] of Object.entries(record.attrs ?? {})) node.setAttribute(key, value);
-      if (record.text !== undefined) node.textContent = record.text;
-      for (const child of record.children ?? []) node.append(toNode(child));
-      return node;
-    }
-
-    function renderScene(previewPage) {
-      const records = state.document ? model.sceneElements(previewPage ?? page(), theme(), { interactive: true }) : [];
-      const selected = new Set(state.selection);
-      elements.diagramScene.replaceChildren(...records.map((record) => {
-        const node = toNode(record);
-        node.classList.add("diagram-object");
-        if (selected.has(record.attrs["data-object-id"])) node.classList.add("is-selected");
-        return node;
-      }));
-    }
-
-    function overlayRect(bounds, className) {
-      const pad = 4 / state.view.zoom;
-      return toNode({ tag: "rect", attrs: {
-        x: String(bounds[0] - pad), y: String(bounds[1] - pad),
-        width: String(bounds[2] - bounds[0] + pad * 2), height: String(bounds[3] - bounds[1] + pad * 2),
-        class: className,
-      } });
-    }
-
-    function handle(x, y, name) {
-      const size = 10 / state.view.zoom;
-      return toNode({ tag: "rect", attrs: {
-        x: String(x - size / 2), y: String(y - size / 2), width: String(size), height: String(size),
-        class: "diagram-handle", "data-handle": name,
-      } });
-    }
-
-    function renderOverlay(previewPage) {
-      const nodes = [];
-      if (state.document) {
-        const current = previewPage ?? page();
-        const visible = model.visibleDiagramPage(current);
-        const routes = model.connectorRoutes(current);
-        for (const id of state.selection) {
-          const bounds = model.objectBounds(visible.objects, id, new Set(), routes);
-          if (bounds) nodes.push(overlayRect(bounds, "diagram-selection"));
-        }
-        if (state.selection.length === 1 && !state.gesture) {
-          const object = current.objects[state.selection[0]];
-          if (model.isNode(object) && !selectionLocked()) {
-            const [x, y, width, height] = object.box;
-            nodes.push(handle(x + width, y + height, "resize"));
-          } else if (model.isConnector(object)) {
-            if (!selectionLocked()) {
-              const from = model.endPoint(current.objects, object.from);
-              const to = model.endPoint(current.objects, object.to);
-              nodes.push(handle(from[0], from[1], "from"), handle(to[0], to[1], "to"));
-            }
-            for (const [x, y] of object.bends ?? []) {
-              nodes.push(toNode({ tag: "circle", attrs: { cx: String(x), cy: String(y), r: String(4 / state.view.zoom), class: "diagram-pin" } }));
-            }
-          }
-        }
-        const gesture = state.gesture;
-        if (gesture?.kind === "create" && gesture.current) {
-          const box = model.normalizeBox([...gesture.start, gesture.current[0] - gesture.start[0], gesture.current[1] - gesture.start[1]]);
-          nodes.push(toNode({ tag: "rect", attrs: { x: String(box[0]), y: String(box[1]), width: String(box[2]), height: String(box[3]), class: "diagram-preview" } }));
-        } else if ((gesture?.kind === "connect" || gesture?.kind === "end") && gesture.current) {
-          nodes.push(toNode({ tag: "line", attrs: {
-            x1: String(gesture.anchor[0]), y1: String(gesture.anchor[1]),
-            x2: String(gesture.current[0]), y2: String(gesture.current[1]), class: "diagram-preview",
-          } }));
-        } else if (gesture?.kind === "ink") {
-          nodes.push(toNode({ tag: "polyline", attrs: { points: gesture.points.map((point) => point.join(",")).join(" "), class: "diagram-preview diagram-preview-ink" } }));
-        }
-      }
-      elements.diagramOverlay.replaceChildren(...nodes);
-    }
-
-    function render() {
-      const hadPendingInput = hasPendingInput();
-      const open = Boolean(state.document);
-      elements.diagramEmpty.hidden = open;
-      elements.diagramWorkspace.hidden = !open;
-      renderScene();
-      renderOverlay();
-      renderOutline();
-      renderInspector();
-      if (open) renderManagement();
-      renderControls();
-      renderViewport();
-      if (hadPendingInput && !hasPendingInput()) scheduleAutosave();
-      onStateChange();
-    }
-
-    function setFileState(message, tone = "info") {
-      elements.diagramFileState.textContent = message;
-      elements.diagramFileState.dataset.tone = tone;
-    }
-
-    function renderControls() {
-      const open = Boolean(state.document);
-      const dirty = isDirty();
-      elements.diagramsTitle.textContent = open ? state.document.title : "Diagram";
-      if (open && document.activeElement !== elements.diagramTitleInput) elements.diagramTitleInput.value = state.document.title;
-      for (const button of [elements.diagramSaveButton, elements.diagramSaveAsButton, elements.diagramDownloadButton, elements.diagramSvgButton,
-        elements.diagramPasteProposal, elements.diagramModelProposal, elements.diagramExportMermaid, elements.diagramExportPng]) {
-        button.disabled = !open || state.busy;
-      }
-      elements.diagramModelProposal.hidden = standalone;
-      elements.diagramPasteMermaid.disabled = state.busy;
-      elements.diagramSaveButton.disabled ||= Boolean(state.external);
-      elements.diagramRecovery.hidden = !state.external;
-      elements.diagramRecoveryMessage.textContent = state.external || "";
-      for (const button of [elements.diagramCompareButton, elements.diagramReloadButton, elements.diagramCopyButton]) {
-        button.disabled = state.busy || Boolean(state.gesture);
-      }
-      elements.diagramDownloadReceipt.hidden = !state.downloadOffered;
-      elements.diagramNewButton.disabled = state.busy;
-      elements.diagramOpenButton.disabled = state.busy;
-      elements.diagramUndoButton.disabled = !open || !state.history.undo.length;
-      elements.diagramRedoButton.disabled = !open || !state.history.redo.length;
-      elements.diagramDeleteButton.disabled = !state.selection.length || selectionLocked();
-      elements.diagramSvgScopeField.hidden = !open || state.document.pageOrder.length < 2;
-      if (!open) {
-        setFileState("No diagram is open. Nothing is saved until you choose Save.");
-      } else if (state.busy) {
-        setFileState("Working with the file…");
-      } else if (state.external) {
-        setFileState(`${state.file?.name} · Saving paused`, "error");
-      } else {
-        const name = state.file?.name ?? "Not saved yet";
-        const status = dirty ? (hasBackup() ? "Copy kept; original not saved" : "Unsaved changes") : "All changes saved";
-        setFileState(`${name} · ${status}`, dirty ? "dirty" : "info");
-      }
-      elements.diagramsView.dataset.dirty = String(dirty);
-    }
-
-    function setOptions(select, options, value) {
-      if (select.options.length !== options.length || options.some(([id, name], index) => {
-        const option = select.options[index];
-        return option.value !== id || option.textContent !== name;
-      })) {
-        select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
-      }
-      select.value = value;
-    }
-
-    function renderManagement() {
-      const order = state.document.pageOrder;
-      const index = order.indexOf(state.pageId);
-      const full = order.length >= model.limits.pages;
-      setOptions(elements.diagramPageSelect, order.map((id) => [id, state.document.pages[id].name]), state.pageId);
-      renderFormField(elements.diagramPageName, page().name, state.pageId);
-      elements.diagramPageBack.disabled = index === 0;
-      elements.diagramPageForward.disabled = index === order.length - 1;
-      elements.diagramRemovePage.disabled = order.length === 1;
-      elements.diagramAddPage.disabled = full;
-      elements.diagramAddTemplate.disabled = full;
-
-      const layer = activeLayer();
-      state.layerId = layer.id;
-      const layers = model.pageLayers(page());
-      const layerIndex = layers.findIndex(({ id }) => id === layer.id);
-      setOptions(elements.diagramLayerSelect, layers.map(({ id, name, hidden, locked }) => [
-        id, `${name}${hidden ? " (hidden)" : ""}${locked ? " (locked)" : ""}`,
-      ]), layer.id);
-      renderFormField(elements.diagramLayerName, layer.name, `${state.pageId}/${layer.id}`);
-      elements.diagramAddLayer.disabled = layers.length >= model.layerLimit;
-      elements.diagramLayerBack.disabled = layerIndex === 0;
-      elements.diagramLayerForward.disabled = layerIndex === layers.length - 1;
-      elements.diagramLayerVisibility.setAttribute("aria-pressed", String(layer.hidden));
-      elements.diagramLayerLock.setAttribute("aria-pressed", String(layer.locked));
-      const writable = !layer.hidden && !layer.locked;
-      elements.diagramAssignLayer.disabled = !writable || !state.selection.length || selectionLocked()
-        || state.selection.every((id) => model.objectLayer(page(), page().objects[id]).id === layer.id);
-      elements.diagramAddButton.disabled = !writable;
-    }
-
-    function entries() {
-      return state.document ? model.outlineEntries(page()) : [];
-    }
-
-    function renderOutline() {
-      const list = entries();
-      const selected = new Set(state.selection);
-      const active = document.activeElement?.closest?.("#diagramOutline [data-object-id]")?.dataset.objectId;
-      const focusId = list.some(({ id }) => id === active) ? active : state.selection[0] ?? list[0]?.id;
-      elements.diagramOutlineEmpty.hidden = list.length > 0;
-      elements.diagramOutline.replaceChildren(...list.map((entry) => {
-        const item = document.createElement("li");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "diagram-outline-item";
-        button.dataset.objectId = entry.id;
-        button.dataset.kind = entry.kind;
-        button.textContent = model.describeEntry(entry);
-        button.setAttribute("aria-pressed", String(selected.has(entry.id)));
-        button.tabIndex = entry.id === focusId ? 0 : -1;
-        button.addEventListener("click", (event) => selectObject(entry.id, event.shiftKey));
-        item.append(button);
-        return item;
-      }));
-      if (active) (elements.diagramOutline.querySelector("button[tabindex='0']") ?? elements.diagramCanvas).focus();
-    }
-
-    function nodeOptions(select, exclude, current) {
-      const options = model.readingOrder(model.visibleDiagramPage(page())).filter((id) => id !== exclude).map((id) => {
-        const option = document.createElement("option");
-        option.value = id;
-        option.textContent = model.objectLabel(page().objects[id], id);
-        return option;
-      });
-      select.replaceChildren(...options);
-      if (current !== undefined) select.value = current;
-    }
-
-    function renderInspector() {
-      const single = state.selection.length === 1 ? page().objects[state.selection[0]] : null;
-      const id = state.selection[0];
-      elements.diagramObjectForm.hidden = !single;
-      const connector = model.isConnector(single);
-      elements.diagramRouteForm.hidden = !connector;
-      if (!connector) clearFormFields(elements.diagramRouteForm);
-      elements.diagramConnectForm.hidden = !model.isNode(single) || model.readingOrder(model.visibleDiagramPage(page())).length < 2;
-      const locked = selectionLocked();
-      elements.diagramSelectionLayer.hidden = !single || model.pageLayers(page()).length < 2;
-      if (!elements.diagramSelectionLayer.hidden) {
-        elements.diagramSelectionLayer.textContent = `Layer: ${model.objectLayer(page(), single).name}`;
-      }
-      if (!state.document || !state.selection.length) {
-        elements.diagramSelectionSummary.textContent = "Nothing selected.";
-        return;
-      }
-      if (!single) {
-        elements.diagramSelectionSummary.textContent = `${state.selection.length} objects selected.${locked ? " Selection includes locked objects." : ""}`;
-        return;
-      }
-      const entry = entries().find((candidate) => candidate.id === id);
-      elements.diagramSelectionSummary.textContent = `${model.describeEntry(entry)}${locked ? " (locked)" : ""}`;
-      for (const control of elements.diagramObjectForm.querySelectorAll("input, textarea, select, button")) control.disabled = locked;
-      if (document.activeElement !== elements.diagramLabelInput) elements.diagramLabelInput.value = single.text ?? "";
-      elements.diagramGeometryFields.hidden = !model.isNode(single);
-      elements.diagramEndFields.hidden = !model.isConnector(single);
-      if (model.isNode(single)) {
-        const [x, y, width, height] = single.box;
-        [[elements.diagramXInput, x], [elements.diagramYInput, y], [elements.diagramWidthInput, width], [elements.diagramHeightInput, height]]
-          .forEach(([input, value]) => {
-            if (document.activeElement !== input) input.value = String(value);
-          });
-        nodeOptions(elements.diagramConnectTarget, id);
-      } else if (connector) {
-        const context = `${state.pageId}/${id}`;
-        renderFormField(elements.diagramAvoidObstacles, model.routesAroundObstacles(single), context, "checked");
-        renderFormField(elements.diagramWaypoints, (single.bends ?? []).map((point) => point.join(", ")).join("\n"), context);
-        elements.diagramAvoidObstacles.disabled = locked;
-        elements.diagramWaypoints.disabled = locked;
-        elements.diagramApplyRoute.disabled = locked;
-        elements.diagramRouteFallback.hidden = model.connectorRoutes(page()).get(id)?.fallback !== true;
-        for (const [select, key] of [[elements.diagramFromSelect, "from"], [elements.diagramToSelect, "to"]]) {
-          const end = single[key];
-          nodeOptions(select, null);
-          const free = document.createElement("option");
-          free.value = FREE_END;
-          const point = model.endPoint(page().objects, end);
-          free.textContent = `Free point (${point[0]}, ${point[1]})`;
-          select.prepend(free);
-          select.value = typeof end[0] === "string" ? end[0] : FREE_END;
-        }
-      }
-    }
-
-    // ---- Selection and editing -------------------------------------------
-
-    function selectObject(id, additive = false) {
-      if (!state.document || !Object.hasOwn(model.visibleDiagramPage(page()).objects, id)) return;
-      state.selection = additive
-        ? (state.selection.includes(id) ? state.selection.filter((value) => value !== id) : [...state.selection, id])
-        : [id];
-      render();
-      const entry = entries().find((candidate) => candidate.id === id);
-      if (entry) announce(`Selected ${model.describeEntry(entry)}.`);
-    }
-
-    function selectRelative(step) {
-      const list = entries().map((entry) => entry.id);
-      if (!list.length) return;
-      const index = list.indexOf(state.selection.at(-1));
-      const next = index < 0 ? (step > 0 ? 0 : list.length - 1) : (index + step + list.length) % list.length;
-      selectObject(list[next]);
-    }
-
-    function removeSelection() {
-      if (!state.document || !state.selection.length) return;
-      const count = state.selection.length;
-      if (performEdit(() => model.removeEdit(state.document, state.pageId, state.selection), count === 1 ? "Deleted one object" : `Deleted ${count} objects`)) {
-        elements.diagramCanvas.focus();
-      }
-    }
-
-    function nudge(dx, dy) {
-      if (performEdit(() => model.moveEdit(state.document, state.pageId, state.selection, dx, dy))) {
-        announce(`Moved to ${describePosition()}`);
-      }
-    }
-
-    function describePosition() {
-      const object = page().objects[state.selection[0]];
-      return model.isNode(object) ? `${object.box[0]}, ${object.box[1]}` : "the new position";
-    }
-
-    function numberValue(input) {
-      const value = Number(input.value);
-      return Number.isFinite(value) ? value : null;
-    }
-
-    function applyObjectForm() {
-      if (state.selection.length !== 1 || selectionLocked()) return;
-      const id = state.selection[0];
-      const object = page().objects[id];
-      const builders = [(doc) => model.setLabelEdit(doc, state.pageId, id, elements.diagramLabelInput.value)];
-      if (model.isNode(object)) {
-        const box = [elements.diagramXInput, elements.diagramYInput, elements.diagramWidthInput, elements.diagramHeightInput].map(numberValue);
-        if (box.every((value) => value !== null) && box.some((value, index) => value !== object.box[index])) {
-          builders.push((doc) => model.resizeEdit(doc, state.pageId, id, box));
-        }
-      } else if (model.isConnector(object)) {
-        for (const [select, key] of [[elements.diagramFromSelect, "from"], [elements.diagramToSelect, "to"]]) {
-          const current = typeof object[key][0] === "string" ? object[key][0] : FREE_END;
-          if (select.value === current) continue;
-          builders.push((doc) => {
-            const target = select.value === FREE_END
-              ? model.endPoint(doc.pages[state.pageId].objects, doc.pages[state.pageId].objects[id][key])
-              : select.value;
-            return model.reconnectEdit(doc, state.pageId, id, key, target);
-          });
-        }
-      }
-      let edit;
-      try {
-        edit = combine(builders);
-      } catch (error) {
-        fail(error);
-        renderInspector();
-        return;
-      }
-      if (!edit.operations.length) return;
-      // One field change is one undo step, recorded as the object's final record.
-      const final = model.applyTransaction(state.document, edit.operations).document.pages[state.pageId].objects[id];
-      commit({ operations: [{ op: "putObject", page: state.pageId, id, object: final }], select: [id] }, "Updated the selection");
-    }
-
-    function applyRouting() {
-      if (state.selection.length !== 1 || selectionLocked()) return;
-      const bends = elements.diagramWaypoints.value.split("\n").filter((line) => line.trim())
-        .map((line) => line.split(",").map((value) => value.trim() ? Number(value) : NaN));
-      if (performEdit(() => model.connectorRouteEdit(
-        state.document, state.pageId, state.selection[0], elements.diagramAvoidObstacles.checked, bends,
-      ), undefined, elements.diagramRouteForm)) {
-        announce(elements.diagramRouteFallback.hidden ? "Connector routing updated." : elements.diagramRouteFallback.textContent);
-      }
-    }
-
-    function addFromForm() {
-      if (!state.document) newDiagram();
-      if (!state.document) return;
-      const from = state.selection.length === 1 && model.isNode(page().objects[state.selection[0]]) ? state.selection[0] : null;
-      const value = elements.diagramAddKind.value;
-      const symbol = model.symbolOptions(value);
-      const kind = symbol?.kind ?? value;
-      const text = elements.diagramAddLabel.value || symbol?.text;
-      let createdId = null;
-      const builders = [(doc) => {
-        const edit = model.addNodeEdit(doc, state.pageId, { kind, text, nearId: from, extensions: symbol?.extensions });
-        createdId = edit.select[0];
-        return edit;
-      }];
-      if (from && elements.diagramAddConnect.checked) {
-        builders.push((doc) => ({ ...model.connectEdit(doc, state.pageId, { kind: "arrow", from, to: createdId }), select: [createdId] }));
-      }
-      let edit;
-      try {
-        edit = combine(builders);
-      } catch (error) {
-        fail(error);
-        return;
-      }
-      if (commit(edit, `Added ${model.describeEntry(entries().find((entry) => entry.id === createdId) ?? { kind, label: text || kind, connections: [] })}`)) {
-        elements.diagramAddLabel.value = "";
-        elements.diagramAddLabel.focus();
-      }
-    }
-
-    function connectFromForm() {
-      const from = state.selection[0];
-      const to = elements.diagramConnectTarget.value;
-      if (!from || !to) return;
-      let edit;
-      try {
-        edit = model.connectEdit(state.document, state.pageId, {
-          kind: elements.diagramConnectKind.value, from, to, text: elements.diagramConnectLabel.value,
-        });
-      } catch (error) {
-        fail(error);
-        return;
-      }
-      if (commit({ ...edit, select: [from] }, `Connected ${model.objectLabel(page().objects[from], from)} to ${model.objectLabel(page().objects[to], to)}`)) {
-        elements.diagramConnectLabel.value = "";
-      }
-    }
-
-    function setTool(tool) {
-      state.tool = tool;
-      elements.diagramToolbar.querySelectorAll("[data-tool]").forEach((button) => {
-        button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
-      });
-      elements.diagramCanvas.dataset.tool = tool;
-    }
-
-    // ---- Keyboard --------------------------------------------------------
-
-    function rovingKeys(items, previous, next) {
-      return (event) => {
-        if (![previous, next, "Home", "End"].includes(event.key)) return;
-        const list = items();
-        const index = list.indexOf(document.activeElement);
-        if (index < 0) return;
-        event.preventDefault();
-        const target = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1
-          : (index + (event.key === next ? 1 : -1) + list.length) % list.length;
-        list.forEach((item, position) => {
-          item.tabIndex = position === target ? 0 : -1;
-        });
-        list[target].focus();
-      };
-    }
-
-    function outlineKeys(event) {
-      if (event.key === "Delete" || event.key === "Backspace") {
-        const id = event.target.dataset?.objectId;
-        if (!id) return;
-        event.preventDefault();
-        if (!state.selection.includes(id)) state.selection = [id];
-        removeSelection();
-        return;
-      }
-      rovingKeys(() => [...elements.diagramOutline.querySelectorAll("button")], "ArrowUp", "ArrowDown")(event);
-    }
-
-    function editableTarget(target) {
-      return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-    }
-
-    function historyKeys(event) {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || editableTarget(event.target)) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        undo();
-      } else if ((key === "z" && event.shiftKey) || key === "y") {
-        event.preventDefault();
-        redo();
-      }
-    }
-
-    function canvasKeys(event) {
-      if (!state.document || event.altKey || event.ctrlKey || event.metaKey) return;
-      const step = event.shiftKey ? 10 : 1;
-      const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-      if (arrows[event.key]) {
-        event.preventDefault();
-        const [dx, dy] = arrows[event.key];
-        if (state.selection.length) nudge(dx, dy);
-        else panBy(dx * 20, dy * 20);
-        return;
-      }
-      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      const actions = {
-        Delete: removeSelection,
-        Backspace: removeSelection,
-        Escape: () => {
-          if (state.gesture) cancelGesture();
-          setTool("select");
-          state.selection = [];
-          render();
-          announce("Selection cleared.");
-        },
-        Enter: () => {
-          if (state.selection.length === 1 && !selectionLocked()) elements.diagramLabelInput.focus();
-        },
-        "]": () => selectRelative(1),
-        "[": () => selectRelative(-1),
-        "+": () => zoomBy(1.25),
-        "=": () => zoomBy(1.25),
-        "-": () => zoomBy(0.8),
-        "0": fit,
-      };
-      if (actions[key]) {
-        event.preventDefault();
-        actions[key]();
-      } else if (TOOL_KEYS[key] && !event.shiftKey) {
-        event.preventDefault();
-        setTool(TOOL_KEYS[key]);
-        announce(`${elements.diagramToolbar.querySelector(`[data-tool="${TOOL_KEYS[key]}"]`).textContent.trim()} tool.`);
-      }
-    }
-
-    // ---- Pointer gestures ------------------------------------------------
-
-    function objectAt(clientX, clientY, predicate = () => true) {
-      for (const element of document.elementsFromPoint(clientX, clientY)) {
-        const id = element.closest?.("#diagramScene [data-object-id]")?.dataset.objectId;
-        if (id && predicate(page().objects[id])) return id;
-      }
-      return null;
-    }
-
-    function roundPoint(point) {
-      return point.map((value) => model.roundUnits(Math.round(value)));
-    }
-
-    function pointerDown(event) {
-      if (!state.document || state.gesture || (event.pointerType === "mouse" && event.button !== 0 && event.button !== 1)) return;
-      elements.diagramCanvas.focus({ preventScroll: true });
-      const start = toWorld(event.clientX, event.clientY);
-      const handleName = event.target.closest?.("[data-handle]")?.dataset.handle;
-      const hit = event.target.closest?.("#diagramScene [data-object-id]")?.dataset.objectId ?? null;
-      const base = { pointerId: event.pointerId, start, client: [event.clientX, event.clientY], moved: false };
-      if (event.button !== 1 && state.tool !== "select" && (activeLayer().hidden || activeLayer().locked)) {
-        announce("Choose a visible, unlocked layer to draw on.");
-        return;
-      }
-      if (event.button === 1) {
-        state.gesture = { ...base, kind: "pan", view: state.view };
-      } else if (handleName === "resize") {
-        state.gesture = { ...base, kind: "resize", id: state.selection[0], box: page().objects[state.selection[0]].box };
-      } else if (handleName === "from" || handleName === "to") {
-        const object = page().objects[state.selection[0]];
-        const other = handleName === "from" ? "to" : "from";
-        state.gesture = { ...base, kind: "end", id: state.selection[0], key: handleName, anchor: model.endPoint(page().objects, object[other]) };
-      } else if (state.tool === "select") {
-        if (hit) {
-          if (event.shiftKey) {
-            selectObject(hit, true);
-          } else if (!state.selection.includes(hit)) {
-            state.selection = [hit];
-            render();
-          }
-          if (!selectionLocked()) state.gesture = { ...base, kind: "move", ids: [...state.selection] };
-        } else {
-          state.gesture = { ...base, kind: "pan", view: state.view, clearSelection: true };
-        }
-      } else if (NODE_TOOLS.has(state.tool)) {
-        state.gesture = { ...base, kind: "create", start: roundPoint(start) };
-      } else if (state.tool === "line" || state.tool === "arrow") {
-        const from = hit && model.isNode(page().objects[hit]) ? hit : roundPoint(start);
-        const anchor = typeof from === "string" ? model.endPoint(page().objects, [from, "center"]) : from;
-        state.gesture = { ...base, kind: "connect", from, anchor };
-      } else if (state.tool === "ink") {
-        state.gesture = { ...base, kind: "ink", points: [start] };
-      }
-      if (state.gesture) {
-        changeSequence += 1;
-        onStateChange();
-        elements.diagramCanvas.setPointerCapture?.(event.pointerId);
-        event.preventDefault();
-      }
-    }
-
-    function pointerMove(event) {
-      const gesture = state.gesture;
-      if (!gesture || event.pointerId !== gesture.pointerId) return;
-      const current = toWorld(event.clientX, event.clientY);
-      const distance = Math.hypot(event.clientX - gesture.client[0], event.clientY - gesture.client[1]);
-      if (distance > 3) gesture.moved = true;
-      gesture.current = current;
-      if (gesture.kind === "pan") {
-        state.view = {
-          ...gesture.view,
-          x: gesture.view.x - (event.clientX - gesture.client[0]) / gesture.view.zoom,
-          y: gesture.view.y - (event.clientY - gesture.client[1]) / gesture.view.zoom,
-        };
-        renderViewport();
-        return;
-      }
-      if (gesture.kind === "ink") {
-        const last = gesture.points.at(-1);
-        if (Math.hypot(current[0] - last[0], current[1] - last[1]) * state.view.zoom >= 2) gesture.points.push(current);
-      }
-      schedulePreview();
-    }
-
-    function schedulePreview() {
-      if (state.frame) return;
-      state.frame = root.requestAnimationFrame(() => {
-        state.frame = 0;
-        const gesture = state.gesture;
-        if (!gesture) return;
-        const edit = gestureEdit(gesture, false);
-        const preview = edit ? previewPage(edit.operations) : null;
-        if (preview) renderScene(preview);
-        renderOverlay(preview ?? undefined);
-      });
-    }
-
-    function previewPage(operations) {
-      const objects = { ...page().objects };
-      for (const operation of operations) {
-        if (operation.op === "putObject" && operation.page === state.pageId) objects[operation.id] = operation.object;
-      }
-      return { ...page(), objects };
-    }
-
-    function delta(gesture) {
-      return [Math.round(gesture.current[0] - gesture.start[0]), Math.round(gesture.current[1] - gesture.start[1])];
-    }
-
-    // The model refuses to join a shape to itself, so the start shape needs no special case here.
-    function endTarget(gesture, event) {
-      return objectAt(event.clientX, event.clientY, (object) => model.isNode(object)) ?? roundPoint(gesture.current);
-    }
-
-    function gestureEdit(gesture, final, event) {
-      if (!gesture.current || !gesture.moved) return null;
-      if (gesture.kind === "move") {
-        const [dx, dy] = delta(gesture);
-        return model.moveEdit(state.document, state.pageId, gesture.ids, dx, dy);
-      }
-      if (gesture.kind === "resize") {
-        const [x, y] = gesture.box;
-        return model.resizeEdit(state.document, state.pageId, gesture.id,
-          [x, y, Math.round(gesture.current[0] - x), Math.round(gesture.current[1] - y)]);
-      }
-      if (!final) return null;
-      if (gesture.kind === "create") {
-        const end = roundPoint(gesture.current);
-        return model.addNodeEdit(state.document, state.pageId, {
-          kind: state.tool, box: [...gesture.start, end[0] - gesture.start[0], end[1] - gesture.start[1]],
-        });
-      }
-      if (gesture.kind === "connect") {
-        return model.connectEdit(state.document, state.pageId, { kind: state.tool, from: gesture.from, to: endTarget(gesture, event) });
-      }
-      if (gesture.kind === "end") {
-        return model.reconnectEdit(state.document, state.pageId, gesture.id, gesture.key, endTarget(gesture, event));
-      }
-      if (gesture.kind === "ink") {
-        return model.inkEdit(state.document, state.pageId, gesture.points);
-      }
-      return null;
-    }
-
-    function pointerUp(event) {
-      const gesture = state.gesture;
-      if (!gesture || event.pointerId !== gesture.pointerId) return;
-      gesture.current = toWorld(event.clientX, event.clientY);
-      state.gesture = null;
-      scheduleAutosave();
-      elements.diagramCanvas.releasePointerCapture?.(event.pointerId);
-      if (gesture.kind === "pan") {
-        if (!gesture.moved && gesture.clearSelection && state.selection.length) {
-          state.selection = [];
-        }
-        render();
-        return;
-      }
-      if (gesture.kind === "create" && !gesture.moved) {
-        // A click places a default-sized shape at the pointer.
-        const size = state.tool === "text" ? [120, 30] : [model.defaultNodeSize.width, model.defaultNodeSize.height];
-        gesture.current = [gesture.start[0] + size[0], gesture.start[1] + size[1]];
-        gesture.moved = true;
-      }
-      if (gesture.kind === "ink" && !gesture.moved) gesture.moved = true;
-      let edit;
-      try {
-        edit = gestureEdit(gesture, true, event);
-      } catch (error) {
-        fail(error);
-        render();
-        return;
-      }
-      if (!edit) {
-        render();
-        return;
-      }
-      const labels = { move: "Moved", resize: "Resized", create: "Added a shape", connect: "Connected", end: "Reconnected", ink: "Added a pen stroke" };
-      if (!commit(edit, labels[gesture.kind])) render();
-      if (gesture.kind === "create" || gesture.kind === "connect") setTool("select");
-      if (gesture.kind === "create" && state.tool === "select" && page().objects[state.selection[0]]?.kind === "text") {
-        elements.diagramLabelInput.focus();
-      }
-    }
-
-    function cancelGesture() {
-      if (!state.gesture) return;
-      state.gesture = null;
-      scheduleAutosave();
-      render();
-    }
-
-    function show() {
-      renderViewport();
-    }
-
-    function updateSafety() {
-      if (state.gesture || hasPendingInput()) return { status: "editing", message: "Finish the diagram edit, then try again." };
-      if (hasUnsavedWork()) {
-        return {
-          status: "diagram",
-          message: state.external
-            ? "The open diagram needs recovery. Reload from disk or keep a copy before updating."
-            : "The open diagram has unsaved changes. Save it, or download a copy, before reloading.",
-        };
-      }
-      return { status: "clean", message: "" };
-    }
-
-    return Object.freeze({
-      show,
-      save,
-      openFile,
-      versionSnapshot,
-      openVersion,
-      openProposalReview,
-      request,
-      confirmDiscard,
-      createNew,
-      current: () => ({ id: state.document?.id, tickets: state.document?.tickets ?? [], gallery: state.file?.gallery, sequence: changeSequence }),
-      handleHostMessage,
-      hasUnsavedWork,
-      hasOpenGesture,
-      updateSafety,
-      isOpen: () => Boolean(state.document),
-    });
   }
 
   root.LedgerBoardDiagramEditor = Object.freeze({ create });
