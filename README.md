@@ -138,7 +138,8 @@ permission never enter the application-shell cache. **About LedgerBoard**, on th
 and in the toolbar, shows the exact build that is running and links a release to its **What's
 new** notes on GitHub. When a new web build is ready, LedgerBoard offers **Later** or a reload that
 first saves pending edits, or asks for an export of an imported bundle, so an update never
-discards local work. The [product-origin runbook](docs/product-origin.md)
+discards local work. After a reload, a confirmation names the running build and links to release
+notes when available; **Dismiss** closes it. The [product-origin runbook](docs/product-origin.md)
 records the ownership, DNS, HTTPS, and release checks behind the public origin. This origin is
 not a hosted-launch announcement for folder permissions. The offline file and VS Code extension
 remain available independently, including before a hosted deployment.

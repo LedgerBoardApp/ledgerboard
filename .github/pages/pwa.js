@@ -37,14 +37,35 @@
 
   const updatedNotice = createNotice();
   updatedNotice.id = 'ledgerboardUpdatedNotice';
+  updatedNotice.className += ' ledgerboard-updated-notice';
   updatedNotice.hidden = true;
+  const updatedIcon = document.createElement('span');
+  updatedIcon.className = 'ledgerboard-updated-icon';
+  updatedIcon.setAttribute('aria-hidden', 'true');
+  const updatedContent = document.createElement('div');
+  updatedContent.className = 'ledgerboard-updated-content';
+  const updatedHeading = document.createElement('h2');
+  updatedHeading.id = 'ledgerboardUpdatedTitle';
+  updatedHeading.textContent = 'LedgerBoard updated';
+  updatedNotice.setAttribute('aria-labelledby', updatedHeading.id);
+  const updatedCopy = updatedNotice.querySelector('p');
+  updatedCopy.id = 'ledgerboardUpdatedCopy';
+  const updatedActions = document.createElement('div');
+  updatedActions.className = 'ledgerboard-pwa-actions';
+  const updatedWhatsNew = createWhatsNewLink('ledgerboardUpdatedWhatsNew');
   const updatedDismiss = document.createElement('button');
+  updatedDismiss.id = 'ledgerboardUpdatedDismiss';
   updatedDismiss.type = 'button';
   updatedDismiss.className = 'is-secondary';
   updatedDismiss.textContent = 'Dismiss';
   updatedDismiss.addEventListener('click', () => {
+    const restoreFocus = updatedNotice.contains(document.activeElement);
     updatedNotice.hidden = true;
+    if (restoreFocus) document.getElementById('aboutButton')?.focus();
   });
+  updatedActions.append(updatedWhatsNew, updatedDismiss);
+  updatedContent.append(updatedHeading, updatedCopy, updatedActions);
+  updatedNotice.replaceChildren(updatedIcon, updatedContent);
   notices.append(updatedNotice);
 
   const offlineNotice = createNotice(
@@ -401,17 +422,16 @@
       }
       return;
     }
-    const copy = updatedNotice.querySelector('p');
-    copy.textContent = `LedgerBoard updated. This tab is now running ${describe(currentBuild)}.`;
-    updatedNotice.replaceChildren(copy);
+    updatedCopy.textContent = `This tab is now running ${describe(currentBuild)}.`;
     if (currentBuild?.releaseUrl) {
-      const link = createWhatsNewLink('ledgerboardUpdatedWhatsNew');
-      link.href = currentBuild.releaseUrl;
-      link.textContent = `What's new in ${currentBuild.version}`;
-      link.hidden = false;
-      updatedNotice.append(link);
+      updatedWhatsNew.href = currentBuild.releaseUrl;
+      updatedWhatsNew.textContent = `What's new in ${currentBuild.version}`;
+      updatedWhatsNew.hidden = false;
+    } else {
+      updatedWhatsNew.hidden = true;
+      updatedWhatsNew.removeAttribute('href');
+      updatedWhatsNew.textContent = '';
     }
-    updatedNotice.append(updatedDismiss);
     updatedNotice.hidden = false;
   }
 
