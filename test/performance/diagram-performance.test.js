@@ -24,7 +24,7 @@ test('folder enumeration stays bounded without opening files or traversing direc
 
 test('a near-limit scene can be opened, edited, compared and undone within a bounded time', async t => {
   const [{ readDiagram, writeDiagram }, { applyTransaction }, { diffDiagrams }] = await Promise.all([
-    import('../../src/webview/diagram-document.mjs'),
+    import('../../src/webview/diagram-codec.mjs'),
     import('../../src/webview/diagram-transaction.mjs'),
     import('../../src/webview/diagram-diff.mjs'),
   ]);
@@ -45,10 +45,13 @@ test('a near-limit scene can be opened, edited, compared and undone within a bou
 });
 
 test('the editor outlines, renders, moves and undoes a near-limit scene within a bounded time', async t => {
-  const [{ writeDiagram }, editor] = await Promise.all([
-    import('../../src/webview/diagram-document.mjs'),
-    import('../../src/webview/diagram-editor-model.mjs'),
+  const [{ writeDiagram }, edits, routing, render] = await Promise.all([
+    import('../../src/webview/diagram-codec.mjs'),
+    import('../../src/webview/diagram-edits.mjs'),
+    import('../../src/webview/diagram-routing.mjs'),
+    import('../../src/webview/diagram-render.mjs'),
   ]);
+  const editor = { ...edits, ...routing };
   const scene = chainDiagram(2500);
   const page = scene.pages.p1;
   const before = writeDiagram(scene);
@@ -56,8 +59,8 @@ test('the editor outlines, renders, moves and undoes a near-limit scene within a
   const entries = editor.outlineEntries(page);
   assert.equal(entries.length, 4999);
   assert.equal(editor.describeEntry(entries[0]), 'Rectangle n0, connected to Rectangle n1');
-  assert.equal(editor.sceneElements(page, editor.lightTheme, { interactive: true }).length, 4999);
-  assert.match(editor.sceneSvg(scene, 'p1'), /<\/svg>\n$/);
+  assert.equal(render.renderPage(page, { interactive: true }).length, 4999);
+  assert.match(render.sceneSvg(scene, 'p1'), /<\/svg>\n$/);
   const history = editor.createHistory();
   const moved = editor.commitEdit(history, scene, editor.moveEdit(scene, 'p1', ['n1200', 'n1201'], 10, 10).operations);
   assert.deepEqual(moved.pages.p1.objects.n1200.box, [10, 1210, 60, 40]);
@@ -87,18 +90,19 @@ test('a near-limit Mermaid flow previews once and oversized input is refused wit
 });
 
 test('routing an opted-in near-limit page stays bounded and renders every connector', async t => {
-  const [editor, { withConnectorRoute }] = await Promise.all([
-    import('../../src/webview/diagram-editor-model.mjs'),
+  const [{ isConnector }, { connectorRoutes, withConnectorRoute }, render] = await Promise.all([
+    import('../../src/webview/diagram-geometry.mjs'),
     import('../../src/webview/diagram-routing.mjs'),
+    import('../../src/webview/diagram-render.mjs'),
   ]);
   const diagram = chainDiagram(2500);
   const page = diagram.pages.p1;
   for (const [id, object] of Object.entries(page.objects)) {
-    if (editor.isConnector(object)) page.objects[id] = withConnectorRoute(object, true, [[80, 20]]);
+    if (isConnector(object)) page.objects[id] = withConnectorRoute(object, true, [[80, 20]]);
   }
   const start = performance.now();
-  const routes = editor.connectorRoutes(page);
-  const records = editor.sceneElements(page);
+  const routes = connectorRoutes(page);
+  const records = render.renderPage(page);
   const elapsed = performance.now() - start;
   assert.equal(routes.size, 2499);
   assert.equal(records.length, 4999);

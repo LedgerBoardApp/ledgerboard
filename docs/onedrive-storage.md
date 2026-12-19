@@ -11,7 +11,9 @@ authentication setup, and recovery.
 After separate opt-in, an explicit save uploads only the open diagram, including its own ticket
 references but no ticket records, board files, history, or filesystem path. The default local
 save and autosave never upload. Each new name identifies the diagram by a hash of its ID, an
-independent version ID, its optional parent version ID, and a SHA-256 digest of the bytes.
+independent version ID, its optional parent version ID, and a SHA-256 digest of the bytes, and ends
+in `.ledgerdraw` or `.ledger.json` to match the diagram's format. Opening a version whose content
+does not match its name fails verification.
 A first save without a known parent starts a separate history. Later saves from a version that
 was just saved or reopened continue that history; independent heads are called out instead of
 overwritten or merged.

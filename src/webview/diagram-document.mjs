@@ -10,10 +10,47 @@ export const limits = Object.freeze({
   operations: 500,
 });
 
+export const limitsV2 = Object.freeze({
+  bytes: 4 * 1024 * 1024,
+  pages: 32,
+  objects: 10000,
+  points: 250000,
+  chunk: 256,
+  text: 4096,
+  coordinate: 100000,
+  depth: 32,
+  // One undo step can move, paste or delete a large selection.
+  operations: 20000,
+});
+
 export const idPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ports = new Set(['north', 'east', 'south', 'west', 'center']);
 export const shapes = Object.freeze(['rect', 'roundedRect', 'ellipse', 'diamond', 'text']);
+export const nodeKinds = Object.freeze([...shapes, 'shape']);
 const common = ['kind', 'text', 'name', 'description', 'style', 'extensions'];
+const portsV2 = new Set([...ports, 'auto']);
+const packShape = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+const packPort = /^[a-z][a-z0-9]{0,15}$/;
+// Single letters are the compact .ledgerdraw spelling of the standard ports, so pack ports cannot use them.
+const reservedPorts = new Set(['n', 'e', 's', 'w', 'c', 'a']);
+const heads = ['none', 'arrow', 'triangle', 'triangleOpen', 'diamond', 'diamondOpen', 'circle', 'circleOpen', 'bar', 'crowFoot'];
+const styleChoices = Object.freeze({
+  dash: ['solid', 'dashed', 'dotted'],
+  arrowhead: ['none', 'end'],
+  fontFamily: ['sans', 'serif', 'mono', 'hand'],
+  fontWeight: ['normal', 'bold'],
+  fontStyle: ['normal', 'italic'],
+  textAlign: ['left', 'center', 'right'],
+  verticalAlign: ['top', 'middle', 'bottom'],
+  arrowStart: heads,
+  arrowEnd: heads,
+  routing: ['straight', 'elbow', 'curve'],
+  roughness: [0, 1, 2],
+  shadow: [true, false],
+});
+const styleRanges = [['strokeWidth', 0, 100], ['opacity', 0, 1], ['fontSize', 1, 200], ['cornerRadius', 0, 500],
+  ['labelPosition', 0, 1]];
+const styleKeysV2 = ['fill', 'stroke', 'textColor', ...styleRanges.map(([key]) => key), ...Object.keys(styleChoices)];
 
 export function requireDiagram(condition, message) {
   if (!condition) throw new Error(message);
@@ -105,6 +142,26 @@ function validateStyle(style, path) {
   }
 }
 
+function validateStyleV2(style, path) {
+  fields(style, styleKeysV2, path);
+  for (const key of ['fill', 'stroke', 'textColor']) {
+    if (has(style, key)) {
+      const color = key === 'textColor' ? /^#[0-9a-fA-F]{6}$/ : /^(?:none|#[0-9a-fA-F]{6})$/;
+      requireDiagram(typeof style[key] === 'string' && color.test(style[key]),
+        `${path}.${key}: expected a six-digit hex color${key === 'textColor' ? '' : ' or none'}`);
+    }
+  }
+  for (const [key, min, max] of styleRanges) {
+    if (has(style, key)) {
+      units(style[key], `${path}.${key}`);
+      requireDiagram(style[key] >= min && style[key] <= max, `${path}.${key}: outside allowed range`);
+    }
+  }
+  for (const [key, values] of Object.entries(styleChoices)) {
+    if (has(style, key)) requireDiagram(values.includes(style[key]), `${path}.${key}: unknown value`);
+  }
+}
+
 function records(value, path) {
   requireDiagram(isRecord(value), `${path}: expected an ID map`);
   const ids = Object.keys(value).sort();
@@ -141,13 +198,25 @@ function validateAcyclic(edges, path) {
   requireDiagram(ready.length === incoming.size, `${path}: cycle`);
 }
 
+function validPort(port, v2) {
+  if (!v2) return ports.has(port);
+  if (Array.isArray(port)) {
+    return port.length === 2 && port.every(value => Number.isFinite(value) && value >= 0 && value <= 1
+      && Number(value.toFixed(3)) === value);
+  }
+  return portsV2.has(port) || (typeof port === 'string' && packPort.test(port) && !reservedPorts.has(port));
+}
+
 function validatePage(page, path, budget) {
+  const { v2, bounds } = budget;
+  const extra = v2 ? ['locked'] : [];
+  const isNode = kind => (v2 ? nodeKinds : shapes).includes(kind);
   fields(page, ['name', 'description', 'objects', 'order', 'extensions'], path);
   text(page.name, `${path}.name`);
   metadata(page, path, 4, budget);
   const ids = records(page.objects, `${path}.objects`);
   budget.objects += ids.length;
-  requireDiagram(budget.objects <= limits.objects, `${path}: too many objects`);
+  requireDiagram(budget.objects <= bounds.objects, `${path}: too many objects`);
   validateOrder(page.order, ids, `${path}.order`);
   const groups = new Map();
   const arrows = new Map();
@@ -156,29 +225,38 @@ function validatePage(page, path, budget) {
     const object = page.objects[id];
     const at = `${path}.objects.${id}`;
     const kind = object?.kind;
-    if (shapes.includes(kind)) {
-      fields(object, [...common, 'box'], at);
+    if (isNode(kind)) {
+      fields(object, [...common, 'box', ...extra, ...(v2 ? ['rotation'] : []), ...(kind === 'shape' ? ['shape'] : [])], at);
       tuple(object.box, 4, `${at}.box`);
       for (let i = 0; i < 4; i++) units(object.box[i], `${at}.box`);
       requireDiagram(object.box[2] > 0 && object.box[3] > 0, `${at}.box: width and height must be positive`);
       units(Number((object.box[0] + object.box[2]).toFixed(2)), `${at}.box right`);
       units(Number((object.box[1] + object.box[3]).toFixed(2)), `${at}.box bottom`);
+      if (kind === 'shape') {
+        requireDiagram(typeof object.shape === 'string' && packShape.test(object.shape),
+          `${at}.shape: expected a pack.shape reference`);
+      }
+      if (has(object, 'rotation')) {
+        units(object.rotation, `${at}.rotation`);
+        requireDiagram(object.rotation >= 0 && object.rotation < 360, `${at}.rotation: outside allowed range`);
+      }
     } else if (kind === 'arrow' || kind === 'line') {
-      fields(object, [...common, 'from', 'to', 'bends'], at);
+      fields(object, [...common, 'from', 'to', 'bends', ...extra], at);
       for (const key of ['from', 'to']) {
         tuple(object[key], 2, `${at}.${key}`);
         const [target, port] = object[key];
         if (typeof target === 'string') {
-          requireDiagram(has(page.objects, target) && shapes.includes(page.objects[target]?.kind),
+          requireDiagram(has(page.objects, target) && isNode(page.objects[target]?.kind),
             `${at}.${key}: dangling or non-node endpoint`);
-          requireDiagram(ports.has(port), `${at}.${key}: unknown port`);
+          requireDiagram(validPort(port, v2), `${at}.${key}: unknown port`);
         } else {
           point(object[key], `${at}.${key}`);
         }
       }
       const [from] = object.from;
       const [to] = object.to;
-      if (kind === 'arrow' && typeof from === 'string' && typeof to === 'string') {
+      // Version 1 arrows form a directed acyclic graph; version 2 allows loops such as a retry path.
+      if (!v2 && kind === 'arrow' && typeof from === 'string' && typeof to === 'string') {
         if (!arrows.has(from)) arrows.set(from, []);
         arrows.get(from).push(to);
       }
@@ -188,17 +266,17 @@ function validatePage(page, path, budget) {
         budget.points += object.bends.length;
       }
     } else if (kind === 'ink') {
-      fields(object, [...common, 'chunks'], at);
+      fields(object, [...common, 'chunks', ...extra], at);
       requireDiagram(Array.isArray(object.chunks) && object.chunks.length > 0
-        && object.chunks.length <= limits.points, `${at}.chunks: invalid length`);
+        && object.chunks.length <= bounds.points, `${at}.chunks: invalid length`);
       for (const chunk of object.chunks) {
         requireDiagram(Array.isArray(chunk) && chunk.length > 0 && chunk.length <= limits.chunk, `${at}: invalid ink chunk`);
         budget.points += chunk.length;
-        requireDiagram(budget.points <= limits.points, `${at}: too many points`);
+        requireDiagram(budget.points <= bounds.points, `${at}: too many points`);
         for (const entry of chunk) point(entry, `${at}.chunks`);
       }
     } else if (kind === 'group') {
-      fields(object, [...common, 'members'], at);
+      fields(object, [...common, 'members', ...extra], at);
       uniqueList(object.members, ids.length, `${at}.members`);
       for (const member of object.members) {
         requireDiagram(typeof member === 'string' && has(page.objects, member), `${at}: dangling group member`);
@@ -209,28 +287,33 @@ function validatePage(page, path, budget) {
     } else {
       throw new Error(`${at}: unsupported object kind`);
     }
+    if (has(object, 'locked')) requireDiagram(object.locked === true, `${at}.locked: expected true`);
     metadata(object, at, 6, budget);
-    if (has(object, 'style')) validateStyle(object.style, `${at}.style`);
-    requireDiagram(budget.points <= limits.points, `${at}: too many points`);
+    if (has(object, 'style')) (v2 ? validateStyleV2 : validateStyle)(object.style, `${at}.style`);
+    requireDiagram(budget.points <= bounds.points, `${at}: too many points`);
   }
   validateAcyclic(groups, `${path} groups`);
   validateAcyclic(arrows, `${path} connections`);
 }
 
-function validateDocument(document) {
+/** Validates a version 1 or version 2 document and returns its sorted page IDs. */
+export function validateDiagram(document) {
   fields(document, ['version', 'id', 'title', 'description', 'tickets', 'pages', 'pageOrder', 'extensions'], 'diagram');
-  requireDiagram(document.version === 1, 'Unsupported diagram version');
+  requireDiagram(document.version === 1 || document.version === 2, 'Unsupported diagram version');
+  const v2 = document.version === 2;
+  const bounds = v2 ? limitsV2 : limits;
   requireDiagram(typeof document.id === 'string' && idPattern.test(document.id), 'diagram.id: invalid ID');
   text(document.title, 'diagram.title');
-  const budget = { objects: 0, points: 0, extensionUnits: 0 };
-  metadata(document, 'diagram', 2, budget);
+  const budget = { objects: 0, points: 0, extensionUnits: 0, v2, bounds };
+  // A .ledgerdraw header nests its extensions one level deeper than version 1 JSON does.
+  metadata(document, 'diagram', v2 ? 3 : 2, budget);
   uniqueList(document.tickets, 500, 'diagram.tickets');
   for (const ticket of document.tickets) {
     requireDiagram(typeof ticket === 'string' && ticket.length <= limits.text && /^AO-[0-9]{3,}$/.test(ticket),
       'diagram.tickets: invalid ticket ID');
   }
   const ids = records(document.pages, 'diagram.pages');
-  requireDiagram(ids.length > 0 && ids.length <= limits.pages, 'diagram.pages: invalid page count');
+  requireDiagram(ids.length > 0 && ids.length <= bounds.pages, 'diagram.pages: invalid page count');
   validateOrder(document.pageOrder, ids, 'diagram.pageOrder');
   for (const id of ids) validatePage(document.pages[id], `pages.${id}`, budget);
   return ids;
@@ -252,8 +335,10 @@ function entries(record, keys) {
   return keys.filter(key => has(record, key)).map(key => `"${key}": ${compact(record[key])}`);
 }
 
-export function writeDiagram(document) {
-  const ids = validateDocument(document);
+/** Writes the canonical version 1 JSON bytes. Version 2 documents use encodeDiagram. */
+export function writeDiagramJson(document) {
+  const ids = validateDiagram(document);
+  requireDiagram(document.version === 1, 'Unsupported diagram version');
   const pages = ids.map(id => {
     const page = document.pages[id];
     const objects = Object.keys(page.objects).sort().map(key => `"${key}": ${compact(page.objects[key])}`);
@@ -278,6 +363,12 @@ export function readDiagramJson(source) {
   requireDiagram(typeof source === 'string' && source.length <= limits.bytes
     && new TextEncoder().encode(source).length <= limits.bytes, 'Diagram JSON exceeds byte limit or is not text');
   const value = JSON.parse(source);
+  scanJsonKeys(source);
+  return value;
+}
+
+/** Rejects duplicate object keys and nesting deeper than the limit in text that JSON.parse accepted. */
+export function scanJsonKeys(source) {
   // JSON.parse checks grammar, but discards earlier duplicate keys.
   const stack = [];
   for (let i = 0; i < source.length; i++) {
@@ -300,14 +391,4 @@ export function readDiagramJson(source) {
       }
     }
   }
-  return value;
-}
-
-export function readDiagram(source) {
-  const document = readDiagramJson(source);
-  requireDiagram(isRecord(document) && Number.isSafeInteger(document.version) && document.version > 0,
-    'Invalid diagram version');
-  if (document.version !== 1) return { kind: 'unsupported', version: document.version, source };
-  writeDiagram(document);
-  return { kind: 'editable', document };
 }

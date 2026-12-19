@@ -1,4 +1,5 @@
-import { idPattern, limits, readDiagram, writeDiagram } from './diagram-document.mjs';
+import { idPattern, limits } from './diagram-document.mjs';
+import { readDiagram, writeDiagram } from './diagram-codec.mjs';
 import { diffDiagrams } from './diagram-diff.mjs';
 import { diagramFileName } from './diagram-editor-model.mjs';
 
@@ -8,6 +9,12 @@ const driveId = /^[A-Za-z0-9_-]{1,128}$/;
 const digestPattern = /^[a-f0-9]{64}$/;
 const folderMime = 'application/vnd.google-apps.folder';
 const driveFileFields = 'id,name,mimeType,appProperties,spaces,ownedByMe,driveId,trashed,version,parents';
+// A version is named and typed by the format of its content, so a download opens as what it is.
+const fileFormats = Object.freeze([
+  Object.freeze({ version: 1, extension: '.ledger.json', mimeType: 'application/json' }),
+  Object.freeze({ version: 2, extension: '.ledgerdraw', mimeType: 'application/vnd.ledgerboard.drawing' }),
+]);
+const fileName = /^[a-zA-Z0-9_-]+(\.ledger\.json|\.ledgerdraw)$/;
 const messages = Object.freeze({
   ambiguous: 'Google Drive has not verified the new file. Check for the same version before retrying.',
   busy: 'Wait for the current Google Drive operation.',
@@ -125,12 +132,17 @@ export function createDiagramDriveTransport(request) {
   });
 }
 
+function fileFormat(name) {
+  const extension = fileName.exec(name)?.[1];
+  return fileFormats.find((format) => format.extension === extension);
+}
+
 function metadata(record, id) {
   expect(record && validId(id) && record.id === id && record.kind === diagramDriveKind
-    && record.visibility === 'my-drive' && record.mimeType === 'application/json'
+    && record.visibility === 'my-drive'
+    && typeof record.name === 'string' && record.name.length <= 120 && Boolean(fileFormat(record.name))
+    && record.mimeType === fileFormat(record.name).mimeType
     && typeof record.documentId === 'string' && idPattern.test(record.documentId)
-    && typeof record.name === 'string' && record.name.length <= 120
-    && /^[a-zA-Z0-9_-]+\.ledger\.json$/.test(record.name)
     && typeof record.digest === 'string' && digestPattern.test(record.digest)
     && typeof record.revision === 'string' && record.revision.length > 0 && record.revision.length <= 128);
   const { name, documentId, digest, revision } = record;
@@ -171,6 +183,7 @@ async function verifiedFile(files, id, expected, ordinary = false) {
   const source = await files.download(id, limits.bytes);
   const document = parseDiagram(source, 'unverified');
   expect(document.id === before.documentId && document.tickets.length === 0
+    && document.version === fileFormat(before.name).version
     && source === writeDiagram(document) && await digest(source) === before.digest);
   const after = metadata(await files.inspect(id), id);
   expect(Object.keys(before).every((key) => before[key] === after[key]));
@@ -284,11 +297,12 @@ export function createDiagramDriveHost(broker) {
         expect(!pending, 'pending');
         const document = parseDiagram(source, 'invalid');
         const canonical = writeDiagram({ ...document, tickets: [] });
+        const format = fileFormats.find(({ version }) => version === document.version);
         const id = await grant.files.reserveId();
         expect(validId(id));
         const file = {
-          id, kind: diagramDriveKind, visibility: 'my-drive', mimeType: 'application/json',
-          name: diagramFileName(document.title, `-${id.slice(-12)}.ledger.json`),
+          id, kind: diagramDriveKind, visibility: 'my-drive', mimeType: format.mimeType,
+          name: diagramFileName(document.title, `-${id.slice(-12)}${format.extension}`),
           documentId: document.id, digest: await digest(canonical), source: canonical,
           ...(folder ? { parents: [folder.id] } : {}),
         };

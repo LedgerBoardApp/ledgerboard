@@ -1,0 +1,143 @@
+import { expect, test } from '@playwright/test';
+
+import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { diagramSource, watchErrors } from './studio-chrome-fixture.mjs';
+
+/** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
+async function openWebHome(page, viewport, names = ['Checkout']) {
+  const errors = watchErrors(page);
+  await page.setViewportSize(viewport);
+  await installDiagramFolder(page);
+  await page.goto('/?standalone');
+  await seedDiagramFolder(page, names.map((name) => ({ path: `${name}.ledgerdraw`, source: diagramSource(name.toLowerCase(), name) })));
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
+  await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(names.length);
+  return errors;
+}
+
+/** Waits two frames so resize observers and container queries have settled. */
+function settled(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+/**
+ * Every Studio control a person aims at while a diagram is open — the top bar, its title and the
+ * page strip — whose centre is covered by something else, as "<name> under <element>".
+ */
+function coveredControls(page) {
+  return page.evaluate(() => {
+    const controls = [
+      ...document.querySelectorAll('#studioTopbar button, #studioTopbar [data-testid="topbar-title"], #studioPages button, #studioPages [role="tab"]'),
+    ].filter((node) => node.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    const covered = [];
+    for (const control of new Set(controls)) {
+      const box = control.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (hit && control.contains(hit)) continue;
+      const name = control.dataset.testid || control.getAttribute('aria-label') || control.textContent.trim();
+      covered.push(`${name} under ${hit ? `${hit.tagName.toLowerCase()}.${[...hit.classList].join('.')}` : 'nothing'}`);
+    }
+    return covered;
+  });
+}
+
+test.describe('Studio shell at short heights', () => {
+  const sizes = [[480, 600], [620, 600], [800, 600], [900, 600], [1000, 600], [1440, 900]];
+  for (const [width, height] of sizes) {
+    test(`keeps the open diagram's toolbar and pages clear of the board header at ${width}×${height}`, async ({ page }) => {
+      const errors = await openWebHome(page, { width, height });
+      // Choosing the folder swaps the first-run hero for the gallery, which starts at its top.
+      await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
+      await expect(page.locator('#studioHomeTitle')).toBeInViewport({ ratio: 1 });
+      await page.locator('#studioHome').getByRole('button', { name: 'Open Checkout', exact: true }).click();
+      await expect(page.locator('#studioHome')).toBeHidden();
+      await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout');
+      await expect(page.locator('#studioPages')).toBeVisible();
+      await settled(page);
+
+      const layout = await page.evaluate(() => ({
+        overflow: document.scrollingElement.scrollHeight - window.innerHeight,
+        scrolled: document.scrollingElement.scrollTop,
+        stage: document.getElementById('studioStage').getBoundingClientRect().height,
+        status: document.querySelector('.app-shell > .statusbar').getBoundingClientRect().bottom - window.innerHeight,
+      }));
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+      expect(layout.scrolled).toBe(0);
+      expect(layout.stage).toBeGreaterThanOrEqual(200);
+      expect(layout.status).toBeLessThanOrEqual(1);
+      expect(await coveredControls(page)).toEqual([]);
+      for (const id of ['topbar-sidebar', 'topbar-title', 'topbar-inspector']) {
+        await expect(page.locator(`#studioTopbar [data-testid="${id}"]`)).toBeVisible();
+      }
+
+      // A real click on the sidebar toggle reaches Studio, not the header above it.
+      const toggle = page.locator('#studioTopbar [data-testid="topbar-sidebar"]');
+      const before = await page.locator('#diagramsView').getAttribute('data-sidebar');
+      await toggle.click();
+      await expect(page.locator('#diagramsView')).not.toHaveAttribute('data-sidebar', before);
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+test.describe('Studio Home heading', () => {
+  test('keeps the heading, its folder and New diagram readable at every width', async ({ page }) => {
+    test.slow();
+    const errors = await openWebHome(page, { width: 1280, height: 600 }, ['Checkout', 'Roadmap', 'Signup']);
+    const sidebar = page.locator('#studioTopbar [data-testid="topbar-sidebar"]');
+    const problems = [];
+    for (const open of [true, false]) {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      if ((await page.locator('#diagramsView').getAttribute('data-sidebar') !== 'collapsed') !== open) await sidebar.click();
+      await expect(page.locator('#diagramsView')).toHaveAttribute('data-sidebar', open ? 'expanded' : 'collapsed');
+      for (let width = 480; width <= 1280; width += 20) {
+        await page.setViewportSize({ width, height: 600 });
+        await settled(page);
+        const found = await page.evaluate(() => {
+          const homeBox = document.getElementById('studioHome').getBoundingClientRect();
+          const title = document.getElementById('studioHomeTitle');
+          const box = title.getBoundingClientRect();
+          const lines = Math.round(box.height / parseFloat(getComputedStyle(title).lineHeight));
+          const root = document.querySelector('#studioHome .studio-home__root');
+          const rootBox = root?.getBoundingClientRect();
+          const action = document.querySelector('#studioHome [data-testid="home-new"]');
+          const actionBox = action.getBoundingClientRect();
+          const inside = (rect) => rect.width > 0 && rect.left >= homeBox.left - 1 && rect.right <= homeBox.right + 1;
+          const issues = [];
+          if (box.width < 120) issues.push(`title ${Math.round(box.width)}px wide`);
+          if (lines > 2) issues.push(`title ${lines} lines`);
+          if (!root || !root.checkVisibility() || rootBox.width < 40 || !inside(rootBox)) issues.push(`path ${Math.round(rootBox?.width ?? 0)}px wide`);
+          if (!action.checkVisibility() || !inside(actionBox)) issues.push('New diagram off Home');
+          return issues;
+        });
+        if (found.length) problems.push(`${open ? 'sidebar' : 'no sidebar'} @${width}: ${found.join(', ')}`);
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('gives the first-run heading room beside its drawing at every width', async ({ page }) => {
+    const errors = await openWebHome(page, { width: 1280, height: 700 }, []);
+    await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
+    const problems = [];
+    for (let width = 480; width <= 1280; width += 40) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const found = await page.evaluate(() => {
+        const homeBox = document.getElementById('studioHome').getBoundingClientRect();
+        const box = document.getElementById('studioHomeTitle').getBoundingClientRect();
+        const action = document.querySelector('#studioHome [data-testid="home-new"]').getBoundingClientRect();
+        const issues = [];
+        if (box.width < 200) issues.push(`title ${Math.round(box.width)}px wide`);
+        if (!action.width || action.right > homeBox.right + 1) issues.push('New diagram off Home');
+        return issues;
+      });
+      if (found.length) problems.push(`@${width}: ${found.join(', ')}`);
+    }
+    expect(problems).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});

@@ -28,23 +28,28 @@ test('the shared build bundles the diagram ES modules into one script that match
 ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
 })`)(window);
   const bundled = window.LedgerBoardDiagram;
-  const [documentModule, editor, diff, transaction] = await Promise.all([
+  const [documentModule, codec, editor, diff, transaction, render, edits] = await Promise.all([
     import('../../src/webview/diagram-document.mjs'),
+    import('../../src/webview/diagram-codec.mjs'),
     import('../../src/webview/diagram-editor-model.mjs'),
     import('../../src/webview/diagram-diff.mjs'),
     import('../../src/webview/diagram-transaction.mjs'),
+    import('../../src/webview/diagram-render.mjs'),
+    import('../../src/webview/diagram-edits.mjs'),
   ]);
-  for (const module of [documentModule, editor, diff, transaction]) {
+  for (const module of [documentModule, codec, editor, diff, transaction, render, edits]) {
     for (const name of Object.keys(module)) assert.equal(typeof bundled[name], typeof module[name], name);
   }
   assert.equal(Object.isFrozen(bundled), true);
+  assert.equal(bundled.limits.text, documentModule.limits.text, 'editors read the text limit from the namespace');
+  assert.equal(typeof bundled.findFreeSpot, 'function');
   const local = checkoutDiagram();
   const diagram = checkoutDiagram();
-  assert.equal(bundled.writeDiagram(diagram), documentModule.writeDiagram(local));
-  assert.equal(bundled.sceneSvg(diagram, 'p1'), editor.sceneSvg(local, 'p1'));
+  assert.equal(bundled.writeDiagram(diagram), codec.writeDiagram(local));
+  assert.equal(bundled.sceneSvg(diagram, 'p1'), render.sceneSvg(local, 'p1'));
   const moved = bundled.applyTransaction(diagram, bundled.moveEdit(diagram, 'p1', ['a'], 5, 0).operations).document;
-  const expected = transaction.applyTransaction(local, editor.moveEdit(local, 'p1', ['a'], 5, 0).operations).document;
-  assert.equal(bundled.writeDiagram(moved), documentModule.writeDiagram(expected));
+  const expected = transaction.applyTransaction(local, edits.moveEdit(local, 'p1', ['a'], 5, 0).operations).document;
+  assert.equal(bundled.writeDiagram(moved), codec.writeDiagram(expected));
   assert.equal(JSON.stringify(bundled.diffDiagrams(diagram, moved)), JSON.stringify(diff.diffDiagrams(local, expected)));
 });
 
@@ -77,8 +82,9 @@ test('model provider calls are absent from both HTML builds and the standalone h
   assert.match(fs.readFileSync(repositoryPath('src', 'diagramModel.ts'), 'utf8'), providerCalls);
   for (const html of [buildWebviewHtml(), buildPagesHtml()]) {
     assert.doesNotMatch(html, providerCalls);
-    assert.match(html, /id="diagramModelProposal"[^>]*hidden/);
   }
+  const topbar = fs.readFileSync(repositoryPath('src', 'webview', 'studio-topbar.js'), 'utf8');
+  assert.match(topbar, /!ctx\.standalone && available\("model", "proposeWithModel"\)/);
   const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
   assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
 });

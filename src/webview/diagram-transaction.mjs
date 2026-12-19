@@ -1,4 +1,5 @@
-import { fields, has, idPattern, limits, requireDiagram, writeDiagram } from './diagram-document.mjs';
+import { fields, has, idPattern, limits, limitsV2, requireDiagram } from './diagram-document.mjs';
+import { writeDiagram } from './diagram-codec.mjs';
 
 /**
  * @typedef {{op:'putPage', id:string, page:object}
@@ -45,7 +46,8 @@ function replaceRecord(map, id, remove, value, restore, discard) {
  * @returns {{document:object, inverse:Operation[]}}
  */
 export function applyTransaction(document, operations) {
-  requireDiagram(Array.isArray(operations) && operations.length <= limits.operations, 'Invalid transaction length');
+  const cap = (document?.version === 2 ? limitsV2 : limits).operations;
+  requireDiagram(Array.isArray(operations) && operations.length <= cap, 'Invalid transaction length');
   writeDiagram(document);
   let next = structuredClone(document);
   const inverse = [];

@@ -32,18 +32,37 @@ function inlineScript(source, moduleName) {
 // inside one classic script, and its exports are published together.
 const DIAGRAM_MODULES = [
   'diagram-document.mjs',
+  'diagram-codec.mjs',
   'diagram-transaction.mjs',
   'diagram-diff.mjs',
   'diagram-proposal.mjs',
   'diagram-layers.mjs',
   'diagram-model-proposal.mjs',
+  'diagram-packs.mjs',
+  'diagram-pack-basic.mjs',
   'diagram-catalog.mjs',
+  'diagram-geometry.mjs',
   'diagram-routing.mjs',
+  'diagram-render.mjs',
+  'diagram-edits.mjs',
   'diagram-editor-model.mjs',
   'diagram-mermaid.mjs',
   'diagram-gallery-model.mjs',
   'diagram-drive-versions.mjs',
+  'diagram-studio-store.mjs',
+  'diagram-studio-tree.mjs',
+  'diagram-inspector-model.mjs',
+  'diagram-inspector-library.mjs',
+  'diagram-canvas-view.mjs',
+  'diagram-canvas-tools.mjs',
+  'diagram-canvas-gestures.mjs',
 ];
+// Studio UI scripts are classic scripts that share the `LedgerBoardStudio`
+// namespace; each file is its own nonce-bearing inline script, in this order.
+const STUDIO_BASE_SCRIPTS = ['studio-dom.js', 'studio-icons-canvas.js', 'studio-icons-chrome.js', 'studio-ui.js'];
+const STUDIO_CANVAS_SCRIPTS = ['studio-store.js', 'studio-canvas.js', 'studio-library.js'];
+const STUDIO_CHROME_SCRIPTS = ['studio-tree.js', 'studio-inspector.js', 'studio-topbar.js', 'studio-pages.js', 'studio-home.js'];
+const STUDIO_STYLES = ['studio.css', 'studio-canvas.css', 'studio-chrome.css'];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;
 
@@ -82,20 +101,29 @@ function bundleModules(fileNames, globalName) {
   ].join('\n');
 }
 
+function inlineScripts(fileNames) {
+  return fileNames.map((fileName) => inlineScript(readSource(fileName), fileName.replace(/\.js$/, ''))).join('\n');
+}
+
 function buildWebviewHtml(_options = {}) {
   const diagramModules = DIAGRAM_MODULES;
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
+    ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram'), 'diagram-modules')],
+    ['    <!-- LEDGERBOARD_STUDIO_BASE -->', inlineScripts(STUDIO_BASE_SCRIPTS)],
+    ['    <!-- LEDGERBOARD_STUDIO_CANVAS -->', inlineScripts(STUDIO_CANVAS_SCRIPTS)],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'))],
+    ['    <!-- LEDGERBOARD_STUDIO_CHROME -->', inlineScripts(STUDIO_CHROME_SCRIPTS)],
     ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'))],
     ['          <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->', readSource('diagram-drive-panel.html').trimEnd()],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->', inlineScript(readSource('diagram-drive-panel.js'), 'diagram-drive-panel')],
@@ -109,7 +137,7 @@ function buildWebviewHtml(_options = {}) {
     if (!html.includes(marker)) {
       throw new Error(`Missing webview build marker: ${marker.trim()}`);
     }
-    html = html.replace(marker, content);
+    html = html.replace(marker, () => content);
   }
   return `${html.trimEnd()}\n`;
 }
@@ -143,4 +171,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { DIAGRAM_MODULES, INLINE_NONCE, OUTPUT_FILE, bundleModules, buildWebviewHtml, watchWebview, writeWebview };
+module.exports = { DIAGRAM_MODULES, INLINE_NONCE, OUTPUT_FILE, STUDIO_BASE_SCRIPTS, STUDIO_CANVAS_SCRIPTS, STUDIO_CHROME_SCRIPTS, STUDIO_STYLES, bundleModules, buildWebviewHtml, watchWebview, writeWebview };

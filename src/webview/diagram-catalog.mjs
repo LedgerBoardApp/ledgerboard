@@ -1,15 +1,16 @@
-const symbolNamespace = 'app.ledgerboard.symbol';
+import { builtInShapePacks } from './diagram-pack-basic.mjs';
 
-export const diagramSymbols = Object.freeze(Object.fromEntries([
-  ['handoff', 'Process', 'Handoff', 'roundedRect', 'M2 5h10l4 4-4 4H2m0 4h16'],
-  ['check', 'Process', 'Checkpoint', 'rect', 'M3 10l5 5 10-10M3 19h15'],
-  ['service', 'Systems', 'Service', 'roundedRect', 'M3 4h14v12H3zM6 8h8m-8 4h5'],
-  ['store', 'Systems', 'Data store', 'rect', 'M3 5l7-3 7 3v10l-7 3-7-3zm0 0 7 3 7-3m-7 3v10'],
-  ['router', 'Systems', 'Router', 'rect', 'M2 10h16m-4-4 4 4-4 4M10 2v16m-4-4 4 4 4-4'],
-  ['button', 'Wireframe', 'Button', 'roundedRect', 'M3 6h14v8H3zm4 4h6'],
-  ['input', 'Wireframe', 'Text field', 'rect', 'M2 5h16v10H2zm4 2v6m4-3h5'],
-].map(([id, pack, name, kind, path]) => [id, Object.freeze({
-  pack, name, kind, path, origin: 'Original LedgerBoard geometry', license: 'MIT',
+// The v1 built-in symbols and the page starters. Symbols are shapes in the built-in `symbols` pack;
+// v1 files name them through the `app.ledgerboard.symbol` extension on a classic kind, and that form
+// keeps reading and rendering. New v2 content refers to the pack shape directly.
+const symbolNamespace = 'app.ledgerboard.symbol';
+const symbolPack = builtInShapePacks.find(pack => pack.id === 'symbols');
+const categoryNames = new Map(symbolPack.categories.map(category => [category.id, category.name]));
+
+export const diagramSymbols = Object.freeze(Object.fromEntries(symbolPack.shapes.map(shape => [shape.id, Object.freeze({
+  pack: categoryNames.get(shape.category), name: shape.name, kind: shape.legacyKind,
+  path: shape.geometry.find(path => path.icon).icon.d, shape: `${symbolPack.id}.${shape.id}`,
+  origin: symbolPack.origin, license: symbolPack.license,
 })])));
 
 export function diagramSymbol(id) {
@@ -21,12 +22,19 @@ export function symbolOf(object) {
   return symbol?.kind === object.kind ? symbol : undefined;
 }
 
-export function symbolOptions(id) {
+/**
+ * The object fields that insert symbol `id`: the v1 spelling (a classic kind plus the symbol
+ * extension) by default, or a `shape` object for version 2 documents.
+ */
+export function symbolOptions(id, { version = 1 } = {}) {
   const symbol = diagramSymbol(id);
-  return symbol ? { kind: symbol.kind, text: symbol.name, extensions: { [symbolNamespace]: id } } : undefined;
+  if (!symbol) return undefined;
+  return version >= 2
+    ? { kind: 'shape', shape: symbol.shape, text: symbol.name }
+    : { kind: symbol.kind, text: symbol.name, extensions: { [symbolNamespace]: id } };
 }
 
-// Each starter is made of ordinary v1 objects, including the editable connectors.
+// Each starter is made of ordinary objects, including the editable connectors.
 const templates = {
   process: {
     name: 'Process flow',
@@ -66,7 +74,11 @@ const templates = {
 
 export const diagramTemplates = Object.freeze(Object.fromEntries(Object.entries(templates).map(([id, { name }]) => [id, name])));
 
-export function diagramTemplatePage(id) {
+/**
+ * A new page for starter `id`. Version 1 pages use only v1 objects; version 2 pages place the
+ * symbols as pack shapes and keep the classic kinds, which both versions share.
+ */
+export function diagramTemplatePage(id, { version = 1 } = {}) {
   if (!Object.hasOwn(templates, id)) throw new Error('Unknown diagram template');
   const { name, nodes, edges } = templates[id];
   const connectors = edges.map((edge, index) => {
@@ -75,7 +87,7 @@ export function diagramTemplatePage(id) {
     return [`edge${index + 1}`, { kind, from: [...from], to: [...to], ...(text ? { text } : {}), ...(dash ? { style: { dash } } : {}) }];
   });
   const shapes = nodes.map(([key, shape, text, x, y, width = 140, height = 60]) => [
-    key, { ...(symbolOptions(shape) ?? { kind: shape }), text, box: [x, y, width, height] },
+    key, { ...(symbolOptions(shape, { version }) ?? { kind: shape }), text, box: [x, y, width, height] },
   ]);
   const entries = [...connectors, ...shapes];
   return { name, objects: Object.fromEntries(entries), order: entries.map(([key]) => key) };

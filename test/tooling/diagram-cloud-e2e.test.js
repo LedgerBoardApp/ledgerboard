@@ -14,7 +14,7 @@ test('real OneDrive diagram save and reopen is gated to a synthetic tenant', {
   skip: process.env.LEDGERBOARD_ONEDRIVE_DIAGRAM_E2E === '1' && Boolean(oneDriveToken)
     ? false : 'Set LEDGERBOARD_ONEDRIVE_DIAGRAM_E2E=1 and LEDGERBOARD_ONEDRIVE_E2E_ACCESS_TOKEN for a synthetic tenant.',
 }, async () => {
-  const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-document.mjs');
+  const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
   const transport = createOneDriveDiagramTransport({ getAccessToken: async () => oneDriveToken, disconnect: async () => {} });
   const session = createOneDriveDiagramSession({ readDiagram, connect: async () => transport });
   await session.request({ type: 'diagramOneDriveConnect' });

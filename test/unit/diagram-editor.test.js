@@ -5,10 +5,14 @@ const { checkoutDiagram, chainDiagram } = require('../fixtures/diagram-fixtures.
 const modules = Promise.all([
   import('../../src/webview/diagram-editor-model.mjs'),
   import('../../src/webview/diagram-document.mjs'),
+  import('../../src/webview/diagram-codec.mjs'),
   import('../../src/webview/diagram-transaction.mjs'),
   import('../../src/webview/diagram-layers.mjs'),
   import('../../src/webview/diagram-catalog.mjs'),
   import('../../src/webview/diagram-routing.mjs'),
+  import('../../src/webview/diagram-render.mjs'),
+  import('../../src/webview/diagram-geometry.mjs'),
+  import('../../src/webview/diagram-edits.mjs'),
 ]);
 
 async function load() {
@@ -92,6 +96,10 @@ test('layer order and visibility affect presentation without removing connected 
   assert.equal(api.writeDiagram(checkoutDiagram()).includes('"layers"'), false);
   assert.notEqual(api.writeDiagram(shown), baseBytes);
   assert.throws(() => api.layerEdit(document, 'p1', 'rename', id, ' '), /Enter a layer name/);
+  assert.deepEqual(api.layerEdit(document, 'p1', 'rename', id, 'x'.repeat(api.limits.text + 1)),
+    { operations: [], layerId: id, reason: 'too-long' }, 'an over-long name is refused, not shortened');
+  assert.equal(api.layerEdit(document, 'p1', 'rename', id, ` ${'x'.repeat(api.limits.text)} `)
+    .operations[0].metadata.extensions['app.ledgerboard.layers'][0].name, 'x'.repeat(api.limits.text));
   assert.throws(() => api.layerEdit(document, 'p1', 'lock', 'missing'), /Unknown layer/);
   assert.throws(() => api.layerEdit(document, 'missing', 'add'), /Unknown page/);
   assert.throws(() => api.assignLayerEdit(reopened, 'p1', ['a'], id), /visible, unlocked layer/);
@@ -124,16 +132,21 @@ test('layers protect nested selections and connected objects against direct edit
   document = apply(api, document, api.layerEdit(document, 'p1', 'add'));
   document = apply(api, document, api.assignLayerEdit(document, 'p1', ['a', 'e'], 'layer1'));
   document = apply(api, document, api.layerEdit(document, 'p1', 'lock', 'layer1'));
+  // Builders refuse locked targets with an empty, explained edit rather than an exception, so a drag
+  // over locked content simply does nothing; assigning layers still throws because it is an explicit command.
   for (const edit of [
     () => api.moveEdit(document, 'p1', ['h'], 1, 0),
-    () => api.assignLayerEdit(document, 'p1', ['a'], 'base'),
     () => api.resizeEdit(document, 'p1', 'a', [5, 5, 50, 50]),
     () => api.setLabelEdit(document, 'p1', 'a', 'Locked'),
     () => api.reconnectEdit(document, 'p1', 'e', 'from', [1, 2]),
     () => api.connectorRouteEdit(document, 'p1', 'e', true, []),
     () => api.removeEdit(document, 'p1', ['b']),
     () => api.removeEdit(document, 'p1', ['k']),
-  ]) assert.throws(edit, /Unlock/);
+  ]) {
+    const refused = edit();
+    assert.deepEqual([refused.operations, refused.reason], [[], 'locked']);
+  }
+  assert.throws(() => api.assignLayerEdit(document, 'p1', ['a'], 'base'), /Unlock/);
   assert.throws(() => api.assignLayerEdit(document, 'p1', ['b'], 'layer1'), /visible, unlocked layer/);
   const unlocked = apply(api, document, api.layerEdit(document, 'p1', 'lock', 'layer1'));
   assert.ok(api.moveEdit(unlocked, 'p1', ['a'], 1, 0).operations.length);
@@ -252,7 +265,8 @@ test('rounds units into the coordinate range and identifies object kinds', async
 test('creates a valid empty diagram and allocates unused object ids', async () => {
   const api = await load();
   const document = api.createDiagram({ id: 'flow' });
-  assert.equal(api.writeDiagram(document).includes('"title": "Untitled diagram"'), true);
+  assert.equal(document.version, 2);
+  assert.equal(api.writeDiagram(document).includes('"title":"Untitled diagram"'), true);
   assert.deepEqual(api.createDiagram({ id: 'x', title: 'Named' }).title, 'Named');
   assert.throws(() => api.createDiagram({ id: '' }));
   const page = { objects: { n1: {}, n2: {}, n4: {} } };
@@ -331,7 +345,8 @@ test('places new shapes beside the chosen shape, around obstacles, or below the 
 
 test('adds labelled shapes and text through a valid transaction', async () => {
   const api = await load();
-  let document = api.createDiagram({ id: 'd' });
+  // Version 1 documents keep readable ids; version 2 documents get random ids that merge without collisions.
+  let document = { ...api.createDiagram({ id: 'd' }), version: 1 };
   const first = api.addNodeEdit(document, 'p1', { text: 'Start' });
   assert.deepEqual(first.select, ['n1']);
   document = apply(api, document, first);
@@ -342,20 +357,26 @@ test('adds labelled shapes and text through a valid transaction', async () => {
   assert.deepEqual(document.pages.p1.objects.t1, { kind: 'text', box: [300, 0, 80, 20] });
   assert.deepEqual(document.pages.p1.order, ['n1', 't1']);
   const long = api.addNodeEdit(document, 'p1', { text: 'x'.repeat(api.limits.text + 10), nearId: 'n1' });
-  assert.equal(long.operations[0].object.text.length, api.limits.text);
+  assert.deepEqual(long, { operations: [], select: [], reason: 'too-long' }, 'over-long text is refused, never shortened');
   assert.throws(() => api.addNodeEdit(document, 'p1', { kind: 'arrow' }), /Unsupported node shape/);
   assert.throws(() => api.addNodeEdit(document, 'p9', {}), /Unknown page p9/);
-  assert.deepEqual(api.addNodeEdit(api.createDiagram({ id: 'e' }), 'p1').operations[0].object, { kind: 'rect', box: [0, 0, 140, 60] });
+  const fresh = api.addNodeEdit(api.createDiagram({ id: 'e' }), 'p1');
+  assert.deepEqual(fresh.operations[0].object, { kind: 'rect', box: [0, 0, 140, 60] });
+  assert.match(fresh.select[0], /^[a-z][a-z0-9]{7}$/);
 });
 
 test('connects shapes and points with facing ports and puts connectors behind shapes', async () => {
   const api = await load();
   let document = checkoutDiagram();
-  const edit = api.connectEdit(document, 'p1', { from: 'b', to: 'a', text: 'back' });
+  // An arrow that would close a cycle is refused while it is built, before it can reach a transaction.
+  assert.throws(() => api.connectEdit(document, 'p1', { from: 'b', to: 'a', text: 'back' }), /cycle/);
+  const edit = api.connectEdit(document, 'p1', { kind: 'line', from: 'b', to: 'a', text: 'back' });
   assert.deepEqual(edit.select, ['e1']);
-  document = apply(api, document, api.connectEdit(document, 'p1', { kind: 'line', from: 'b', to: 'a', text: 'back' }));
+  document = apply(api, document, edit);
   assert.deepEqual(document.pages.p1.objects.e1, { kind: 'line', from: ['b', 'west'], to: ['a', 'east'], text: 'back' });
-  assert.deepEqual(document.pages.p1.order, ['e1', 'e', 'a', 'b']);
+  // A new connector goes directly beneath the lowest shape it joins, not to the very back, so it stays
+  // visible above any background shape drawn earlier.
+  assert.deepEqual(document.pages.p1.order, ['e', 'e1', 'a', 'b']);
   const free = api.connectEdit(document, 'p1', { from: [0.004, 500], to: 'a' });
   assert.deepEqual(free.operations[0].object, { kind: 'arrow', from: [0, 500], to: ['a', 'south'] });
   assert.throws(() => api.connectEdit(document, 'p1', { kind: 'ink', from: 'a', to: 'b' }), /Unsupported connector/);
@@ -397,8 +418,8 @@ test('moves shapes, free geometry and groups while bound ends follow and limits 
   assert.deepEqual(moved.f, { kind: 'line', from: [610, -5], to: [710, 35], bends: [[660, 5]] });
   assert.deepEqual(moved.e, document.pages.p1.objects.e);
   assert.equal(edit.operations.some(operation => operation.id === 'g' || operation.id === 'h'), false);
-  const bound = api.moveEdit(document, 'p1', ['e'], 5, 5);
-  assert.deepEqual(bound.operations, [{ op: 'putObject', page: 'p1', id: 'e', object: document.pages.p1.objects.e }]);
+  // A connector bound at both ends cannot move by itself, so the edit is empty and adds no history entry.
+  assert.deepEqual(api.moveEdit(document, 'p1', ['e'], 5, 5).operations, []);
   const max = api.limits.coordinate;
   const clamped = api.moveEdit(document, 'p1', ['b'], 1e9, -1e9).operations[0].object.box;
   assert.deepEqual(clamped, [max - 140, -max, 140, 60]);
@@ -438,7 +459,7 @@ test('removes objects with their bound connectors and trims or drops affected gr
 
 test('records pen strokes in chunks without repeated points', async () => {
   const api = await load();
-  const document = api.createDiagram({ id: 'd' });
+  const document = { ...api.createDiagram({ id: 'd' }), version: 1 };
   assert.deepEqual(api.inkEdit(document, 'p1', []), { operations: [], select: [] });
   const points = [[0, 0], [0, 0], ...Array.from({ length: 300 }, (_, i) => [i + 1, i % 7])];
   const edit = api.inkEdit(document, 'p1', points);
@@ -531,7 +552,9 @@ test('renders every object kind as element records with escaped text and no mark
     n: { kind: 'line', from: ['o', 'east'], to: ['d', 'west'], style: { arrowhead: 'end', dash: 'dashed', strokeWidth: 3 } },
   });
   page.order.push('r', 'o', 'd', 't', 'p', 'n');
-  const plain = api.sceneElements(page);
+  // checkoutDiagram is a version 1 document, so it renders with the legacy v1 layout.
+  const legacy = { version: 1 };
+  const plain = api.sceneElements(page, undefined, legacy);
   assert.equal(plain.some(element => element.attrs['data-object-id'] === 'g'), false);
   const byId = Object.fromEntries(plain.map(element => [element.attrs['data-object-id'], element.children]));
   assert.equal(byId.r[0].attrs.rx, '5');
@@ -549,7 +572,7 @@ test('renders every object kind as element records with escaped text and no mark
   assert.deepEqual(byId.e.map(child => child.tag), ['polyline', 'polygon', 'text']);
   assert.deepEqual(byId.f.map(child => child.tag), ['polyline']);
   assert.equal(byId.k[0].attrs['stroke-linecap'], 'round');
-  const interactive = Object.fromEntries(api.sceneElements(page, api.lightTheme, { interactive: true })
+  const interactive = Object.fromEntries(api.sceneElements(page, api.lightTheme, { ...legacy, interactive: true })
     .map(element => [element.attrs['data-object-id'], element.children]));
   assert.equal(interactive.t[0].attrs.fill, 'transparent');
   assert.equal(interactive.e[0].attrs.class, 'diagram-hit');
@@ -571,9 +594,9 @@ test('exports a standalone SVG for a page and empty pages, and suggests safe fil
   const empty = api.sceneSvg(api.createDiagram({ id: 'd' }), 'p1', { padding: 0 });
   assert.equal(empty.includes('viewBox="0 0 1 1"'), true);
   assert.throws(() => api.sceneSvg(document, 'p2'), /Unknown page p2/);
-  assert.equal(api.diagramFileName('  Order flow: v2!  '), 'order-flow-v2.ledger.json');
+  assert.equal(api.diagramFileName('  Order flow: v2!  '), 'order-flow-v2.ledgerdraw');
   assert.equal(api.diagramFileName('***', '.svg'), 'diagram.svg');
-  assert.equal(api.diagramFileName('x'.repeat(80)).length, 60 + '.ledger.json'.length);
+  assert.equal(api.diagramFileName('x'.repeat(80)).length, 60 + '.ledgerdraw'.length);
 });
 
 test('edits on a large chain stay valid and reversible', async () => {

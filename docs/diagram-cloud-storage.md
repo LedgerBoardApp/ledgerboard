@@ -40,6 +40,14 @@ Only the chosen diagram is sent; ticket links are removed from new versions. Reo
 the file identity, revision and digest. Sibling versions can be compared without modifying the
 local diagram.
 
+## Version file formats
+
+A version is named and typed by the format of the diagram it holds. A current diagram is saved as a
+`.ledgerdraw` file (`application/vnd.ledgerboard.drawing` in Google Drive); a diagram in the older
+format is saved as a `.ledger.json` file (`application/json`). OneDrive version names end with the
+same extension. A version whose name, type and content disagree is refused when it is verified, so
+a download always opens as what it is. See [the `.ledgerdraw` format](diagrams/format.md).
+
 Google OAuth secrets are owned only by the separately deployed LedgerBoard broker. The public
 browser uses `https://api.ledgerboard.app/google-drive`; VS Code can use a trusted HTTPS broker
 through `ledgerBoard.googleDriveBrokerUrl`. The broker is dependency-free and can be run with:

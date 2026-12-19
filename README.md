@@ -211,10 +211,10 @@ lead-time, cycle-time, and time-in-status calculations.
 | **LedgerBoard: Repair Board Bundle** | Preview and apply safe formatting, directory, and bundle-format migrations |
 | **LedgerBoard: Restore Latest Board Repair Backup** | Restore the bundle saved before the most recent repair |
 | **LedgerBoard: Open Board Standard** | Open the complete format and agent-generation contract |
-| **LedgerBoard: Open Diagrams** | Sketch, open, and save `.ledger.json` diagrams without a board |
+| **LedgerBoard: Open Diagrams** | Open the Diagram Studio to draw and organize `.ledgerdraw` diagrams, with or without a board |
 
 You can also right-click a folder in Explorer and choose **Initialize Board in Folder**, or right-click a
-`.ledger.json` file and choose **Open Diagrams**.
+`.ledgerdraw` or `.ledger.json` file and choose **Open Diagrams**.
 
 The command is displayed as **LedgerBoard: Add Ticket** while its existing
 `ledgerBoard.addOutcome` identifier remains stable for automation.
@@ -290,7 +290,8 @@ small, deterministic, reviewable in Git, and durable without the extension.
 ## Privacy and Trust
 
 LedgerBoard does not collect telemetry and does not make network requests. It reads and writes only
-the three Markdown files in the board folder selected through the workspace. Webview scripts use a
+the three Markdown files in the board folder selected through the workspace, and the diagram files
+you open, create or save in the Diagram Studio. Webview scripts use a
 strict Content Security Policy, and every save is validated again in the extension host.
 
 The extension supports untrusted and virtual workspaces because it never executes workspace content.
@@ -306,14 +307,20 @@ There are no external runtime dependencies.
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and
 [SUPPORT.md](SUPPORT.md) before opening a pull request or security report.
 
-## Open diagram files
+## Diagram Studio
 
-Choose **Diagrams** beside **Board** in the web app or VS Code to sketch flows with shapes, bound
-connectors, and a pen, then save them as `.ledger.json` files or export SVG. The editor works
-with the keyboard alone, refuses to overwrite a file that changed elsewhere, and makes no network
-requests. Validate, compare, and prepare proposals for the same files offline with the
-[diagram file format and CLI](docs/diagrams/README.md), which also documents the editor's keyboard
-controls. Diagram files are independent of the Markdown board.
+Choose **Diagrams** beside **Board** in the web app or VS Code to open the Diagram Studio. Draw
+flowcharts, system maps and wireframes with a shape library, connectors that stay attached to their
+shapes, text, a pen, layers and pages. Diagrams are `.ledgerdraw` files in a `diagrams/` folder
+beside the board, organized in folders and saved automatically. Export SVG, PNG or Mermaid text,
+import a Mermaid flowchart, and link a diagram to tickets. The Studio works with the keyboard alone,
+refuses to overwrite a file that changed elsewhere, and makes no network requests. Diagram files are
+independent of the Markdown board.
+
+The [Diagram Studio guide](docs/diagrams/README.md) covers every feature and keyboard shortcut, and
+the [`.ledgerdraw` format](docs/diagrams/format.md) describes the compact, merge-friendly file
+format. Older `.ledger.json` diagrams open read-only until you upgrade them. Validate, compare,
+render and upgrade diagram files offline with the `npm run diagram` command line.
 
 ## Project links
 

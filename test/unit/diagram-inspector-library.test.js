@@ -1,0 +1,123 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const load = () => Promise.all([
+  // Importing the basic pack registers the built-in shapes the library lists.
+  import('../../src/webview/diagram-pack-basic.mjs').then(() => import('../../src/webview/diagram-inspector-library.mjs')),
+  import('../../src/webview/diagram-packs.mjs'),
+  import('../../src/webview/diagram-render.mjs'),
+]);
+
+const testPack = {
+  format: 1,
+  id: 'testcloud', name: 'Test cloud', version: '1.0.0', license: 'MIT', origin: 'Test fixture',
+  categories: [{ id: 'compute', name: 'Compute' }, { id: 'empty', name: 'Empty' }],
+  shapes: [
+    { id: 'server', name: 'Server', category: 'compute', size: [80, 60], keywords: ['vm'], geometry: [{ d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']] }] },
+    { id: 'queue', name: 'Queue', category: 'compute', size: [120, 40], geometry: [{ d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']] }] },
+  ],
+};
+
+test('sections follow pack registration and category order and skip empty categories', async () => {
+  const [{ librarySections, librarySignature }, { listPacks }] = await load();
+  const sections = librarySections();
+  assert.deepEqual(sections.map(section => section.id), listPacks().map(pack => pack.id));
+  const basic = sections[0];
+  assert.equal(basic.count, listPacks()[0].shapes.length);
+  assert.deepEqual(basic.groups.map(group => group.id), listPacks()[0].categories.map(category => category.id)
+    .filter(id => listPacks()[0].shapes.some(shape => shape.category === id)));
+  assert.equal(basic.groups[0].shapes[0].packName, basic.name);
+  assert.equal(basic.groups[0].shapes[0].ref, 'rect');
+  assert.match(librarySignature(), /^basic@/);
+});
+
+test('shapes with an undeclared category go under Other and a broken pack becomes an error row', async () => {
+  const [{ librarySections, librarySignature }] = await load();
+  const [odd, broken, nameless] = librarySections([
+    { id: 'odd', name: 'Odd', categories: [{ id: 'a', name: 'A' }], shapes: [
+      { ref: 'odd.one', id: 'one', name: 'One', pack: 'odd', category: 'a', size: [10, 10] },
+      { ref: 'odd.two', id: 'two', name: 'Two', pack: 'odd', category: 'zzz', size: [10, 10], keywords: ['x'] },
+    ] },
+    { id: 'broken', name: 'Broken', categories: [], shapes: [{ id: 'nope' }] },
+    { categories: null },
+  ]);
+  assert.deepEqual(odd.groups.map(group => group.name), ['A', 'Other']);
+  assert.deepEqual(odd.groups[1].shapes[0].keywords, ['x']);
+  assert.equal(odd.count, 2);
+  assert.match(broken.error, /could not be shown: Shape without a ref or name/);
+  assert.equal(broken.count, 0);
+  assert.equal(nameless.id, 'pack-3');
+  assert.equal(nameless.name, 'pack-3');
+  assert.ok(nameless.error);
+  assert.equal(librarySignature([{ id: 'x', version: '1', shapes: [1, 2] }, null]), 'x@1:2|undefined@undefined:0');
+});
+
+test('a pack registered at runtime appears in sections, search and the signature', async () => {
+  const [{ librarySections, librarySignature, libraryResults }, { registerPack, unregisterPack }] = await load();
+  const before = librarySignature();
+  registerPack(testPack);
+  try {
+    assert.notEqual(librarySignature(), before);
+    const section = librarySections().at(-1);
+    assert.equal(section.name, 'Test cloud');
+    assert.deepEqual(section.groups.map(group => group.id), ['compute']);
+    assert.deepEqual(libraryResults('vm').map(entry => [entry.ref, entry.packName]), [['testcloud.server', 'Test cloud']]);
+  } finally {
+    unregisterPack('testcloud');
+  }
+  assert.equal(librarySignature(), before);
+});
+
+test('search results and recents resolve to library entries', async () => {
+  const [{ libraryResults, libraryRecents, libraryEntryLabel }] = await load();
+  assert.deepEqual(libraryResults('   '), []);
+  assert.deepEqual(libraryResults(null), []);
+  const cylinder = libraryResults('database');
+  assert.ok(cylinder.length >= 1);
+  assert.equal(libraryResults('a', { limit: 3 }).length, 3);
+  assert.equal(libraryResults('server', { packs: [] }).every(entry => entry.packName === entry.pack), true);
+  const recents = libraryRecents(['ellipse', 'missing.shape', 'ellipse', 42, 'basic.ellipse', 'flowchart.document', 'rect'], { limit: 2 });
+  assert.deepEqual(recents.map(entry => entry.ref), ['ellipse', 'flowchart.document']);
+  assert.deepEqual(libraryRecents(null), []);
+  assert.equal(libraryEntryLabel(recents[1]), 'Document, Flowchart pack');
+});
+
+test('previews keep the shape aspect ratio inside the cell and render with the preview theme', async () => {
+  const [{ libraryPreview, libraryPreviewTheme }, , { renderObject }] = await load();
+  const wide = libraryPreview('basic.rect', { cell: 40, padding: 4 });
+  const [x, y, width, height] = wide.page.objects.preview.box;
+  assert.equal(wide.viewBox, '0 0 40 40');
+  assert.equal(wide.page.objects.preview.kind, 'rect');
+  assert.equal(width, 32);
+  assert.ok(height < width);
+  assert.equal(x, 4);
+  assert.ok(Math.abs(y - (40 - height) / 2) <= 0.01);
+  const document = libraryPreview('flowchart.document');
+  assert.equal(document.page.objects.preview.kind, 'shape');
+  assert.equal(document.page.objects.preview.shape, 'flowchart.document');
+  assert.equal(libraryPreview('missing.shape'), null);
+  const record = renderObject(wide.page, 'preview', { theme: libraryPreviewTheme });
+  assert.equal(record.children[0].attrs.fill, libraryPreviewTheme.fill);
+  assert.equal(record.children[0].attrs.stroke, libraryPreviewTheme.stroke);
+  const thin = libraryPreview('flowchart.document', { cell: 10, padding: 4.9 });
+  assert.ok(thin.page.objects.preview.box[2] >= 4 && thin.page.objects.preview.box[3] >= 4);
+});
+
+test('roving focus moves through the grid and stops at its edges', async () => {
+  const [{ libraryRovingIndex }] = await load();
+  const grid = { count: 10, columns: 4 };
+  assert.equal(libraryRovingIndex(0, 'ArrowRight', grid), 1);
+  assert.equal(libraryRovingIndex(0, 'ArrowLeft', grid), 0);
+  assert.equal(libraryRovingIndex(1, 'ArrowDown', grid), 5);
+  assert.equal(libraryRovingIndex(8, 'ArrowDown', grid), 8);
+  assert.equal(libraryRovingIndex(5, 'ArrowUp', grid), 1);
+  assert.equal(libraryRovingIndex(5, 'Home', grid), 0);
+  assert.equal(libraryRovingIndex(5, 'End', grid), 9);
+  assert.equal(libraryRovingIndex(1, 'PageDown', grid), 9);
+  assert.equal(libraryRovingIndex(9, 'PageUp', grid), 0);
+  assert.equal(libraryRovingIndex(3, 'Enter', grid), 3);
+  assert.equal(libraryRovingIndex(30, 'ArrowLeft', grid), 8);
+  assert.equal(libraryRovingIndex(-4, 'ArrowRight', { count: 3, columns: 0 }), 1);
+  assert.equal(libraryRovingIndex(0, 'ArrowDown', { count: 3 }), 1);
+  assert.equal(libraryRovingIndex(0, 'ArrowRight', { count: 0 }), -1);
+});

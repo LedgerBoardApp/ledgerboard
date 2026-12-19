@@ -71,8 +71,9 @@ export function layerEdit(document, pageId, action, id, value) {
   } else {
     requireDiagram(current, `Unknown layer ${id}`);
   }
-  const name = action === 'rename' ? String(value).trim().slice(0, limits.text) : current?.name ?? `Layer ${id.slice(5)}`;
+  const name = action === 'rename' ? String(value).trim() : current?.name ?? `Layer ${id.slice(5)}`;
   requireDiagram(name, 'Enter a layer name');
+  if (name.length > limits.text) return { operations: [], layerId: id, reason: 'too-long' };
   if (action === 'move') order = shiftOrder(order, id, value);
   const updated = {
     id, name, hidden: action === 'hide' ? !current.hidden : current?.hidden ?? false,
@@ -86,6 +87,47 @@ export function layerEdit(document, pageId, action, id, value) {
   };
 }
 
+const parentCache = new WeakMap();
+
+/** Maps each grouped object ID to the ID of the group that directly contains it. */
+export function parentGroups(page) {
+  if (!parentCache.has(page)) {
+    const parents = new Map();
+    for (const [id, object] of Object.entries(page.objects)) {
+      if (object?.kind !== 'group') continue;
+      for (const member of object.members) {
+        if (!parents.has(member)) parents.set(member, id);
+      }
+    }
+    parentCache.set(page, parents);
+  }
+  return parentCache.get(page);
+}
+
+/** The outermost group containing `id`, or `id` itself when it is not grouped. */
+export function rootGroup(page, id) {
+  const parents = parentGroups(page);
+  const seen = new Set([id]);
+  let root = id;
+  while (parents.has(root) && !seen.has(parents.get(root))) {
+    root = parents.get(root);
+    seen.add(root);
+  }
+  return root;
+}
+
+/** Whether an object is locked itself, sits on a locked layer, or belongs to a locked group. */
+export function lockedObject(page, id) {
+  const parents = parentGroups(page);
+  const seen = new Set();
+  for (let current = id; current !== undefined && !seen.has(current); current = parents.get(current)) {
+    seen.add(current);
+    const object = page.objects[current];
+    if (object?.locked === true || objectLayer(page, object).locked) return true;
+  }
+  return false;
+}
+
 export function lockedInSelection(page, ids) {
   const pending = [...ids];
   const seen = new Set();
@@ -93,8 +135,8 @@ export function lockedInSelection(page, ids) {
     const id = pending.pop();
     if (seen.has(id)) continue;
     seen.add(id);
+    if (lockedObject(page, id)) return true;
     const object = page.objects[id];
-    if (objectLayer(page, object).locked) return true;
     if (object?.kind === 'group') pending.push(...object.members);
   }
   return false;

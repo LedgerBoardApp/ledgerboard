@@ -7,7 +7,9 @@
   "use strict";
 
   const byteLimit = 4 * 1024 * 1024;
-  const namePattern = /^lb-diagram-v1-([0-9a-f]{64})-([0-9a-f]{32})-(0|[0-9a-f]{32})-([0-9a-f]{64})\.ledger\.json$/;
+  // The name ends with the extension of its content's format: .ledgerdraw (version 2) or .ledger.json (version 1).
+  const namePattern = /^lb-diagram-v1-([0-9a-f]{64})-([0-9a-f]{32})-(0|[0-9a-f]{32})-([0-9a-f]{64})\.(ledgerdraw|ledger\.json)$/;
+  const formatVersions = Object.freeze({ ledgerdraw: 2, "ledger.json": 1 });
   const encoder = new TextEncoder();
   const safeErrors = {
     "configuration-error": "Enter a valid public Microsoft app client ID before connecting.",
@@ -34,7 +36,9 @@
 
   function parseVersionName(name) {
     const match = typeof name === "string" && namePattern.exec(name);
-    return match && match[0] === name ? { name, key: match[1], id: match[2], parent: match[3], digest: match[4] } : null;
+    return match && match[0] === name
+      ? { name, key: match[1], id: match[2], parent: match[3], digest: match[4], format: match[5] }
+      : null;
   }
 
   class VersionError extends Error {
@@ -92,7 +96,8 @@
         throw new VersionError("The OneDrive version is not valid UTF-8.", "verification");
       }
       const document = documentFor(source);
-      if (!ordinary && await hash(encoder.encode(document.id)) !== version.key) {
+      if (!ordinary && (await hash(encoder.encode(document.id)) !== version.key
+        || document.version !== formatVersions[version.format])) {
         throw new VersionError("The OneDrive version does not match its diagram.", "verification");
       }
       return source;
@@ -143,14 +148,16 @@
       }
       const bytes = encoder.encode(source);
       if (bytes.length > byteLimit) throw new VersionError("Choose a diagram within the 4 MiB limit.", "invalid");
-      const key = await hash(encoder.encode(documentFor(source).id));
+      const document = documentFor(source);
+      const key = await hash(encoder.encode(document.id));
       const parent = parseVersionName(parentName);
       if (parentName != null && (!parent || parent.key !== key || (await activeTransport().find(parent.name, folder))?.name !== parent.name)) {
         throw new VersionError("The chosen OneDrive parent is not a version of this diagram.", "invalid-parent");
       }
       const id = crypto.randomUUID().replaceAll("-", "");
       const digest = await hash(bytes);
-      const name = `lb-diagram-v1-${key}-${id}-${parent?.id ?? "0"}-${digest}.ledger.json`;
+      const extension = document.version === 1 ? "ledger.json" : "ledgerdraw";
+      const name = `lb-diagram-v1-${key}-${id}-${parent?.id ?? "0"}-${digest}.${extension}`;
       pending = parseVersionName(name);
       try {
         await activeTransport().upload(name, bytes, folder);

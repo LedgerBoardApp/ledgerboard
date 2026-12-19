@@ -174,13 +174,37 @@
 
   // Diagram files mirror the extension host's DiagramFileStore: a save re-reads
   // the file and refuses to overwrite text that changed since it was opened.
+  // Files with a `path` also live in the diagrams folder tree, which follows
+  // the same rules and failure codes as both real hosts. Other items stand for
+  // anything else a file manager can put there; the tree never lists them and
+  // a folder that holds one is never deleted.
   const diagramFiles = new Map();
+  const diagramFolders = new Map();
+  const diagramOtherItems = new Map();
+  const retiredDiagramFiles = new Map();
+  const queuedDiagramTreeFailures = new Map();
   const diagramOpenQueue = [];
   const diagramExports = [];
   let diagramFileNumber = 0;
   let holdDiagramSaves = false;
   const heldDiagramSaves = [];
   let diagramOneDriveSession;
+  const diagramTreeState = { available: true, entryLimit: null, events: true, modified: 0 };
+  const diagramTreeMutations = new Set(["diagramCreate", "diagramNewFolder", "diagramRename", "diagramMove", "diagramDelete"]);
+
+  // client.js runs before the webview scripts, so the shared rules are read when first used.
+  function treeRules() {
+    const rules = window.LedgerBoardDiagramTreeRules;
+    if (!rules) throw new Error("The harness needs the diagram tree rules script.");
+    return rules;
+  }
+
+  class DiagramTreeFailure extends Error {
+    constructor(message, code) {
+      super(message);
+      this.code = code;
+    }
+  }
 
   function diagramFileId(name) {
     for (const [fileId, file] of diagramFiles) {
@@ -191,8 +215,247 @@
     return fileId;
   }
 
+  function treeFile(path) {
+    const key = treeRules().nameKey(path);
+    for (const [fileId, file] of diagramFiles) {
+      if (file.path !== undefined && treeRules().nameKey(file.path) === key) return [fileId, file];
+    }
+    return null;
+  }
+
+  function treeEntry(path) {
+    const key = treeRules().nameKey(path);
+    const folder = diagramFolders.get(key);
+    if (folder !== undefined) return { type: "folder", path: folder, name: treeRules().treeLeafName(folder) };
+    const found = treeFile(path);
+    if (found) return { type: "file", path: found[1].path, name: found[1].name, fileId: found[0] };
+    const other = diagramOtherItems.get(key);
+    return other ? { type: "other", path: other.path, name: treeRules().treeLeafName(other.path) } : null;
+  }
+
+  function treeChildren(folderPath) {
+    const rules = treeRules();
+    const key = rules.nameKey(folderPath);
+    const paths = [...diagramFolders.values(), ...[...diagramFiles.values()].filter((file) => file.path !== undefined)
+      .map((file) => file.path), ...[...diagramOtherItems.values()].map((item) => item.path)];
+    return paths.filter((path) => rules.nameKey(rules.parentTreePath(path)) === key);
+  }
+
+  function treeSegments(path, allowRoot = false) {
+    const parsed = treeRules().parseTreePath(path, { allowRoot });
+    if (parsed.problem) throw new DiagramTreeFailure(parsed.problem, "invalid");
+    return parsed.segments;
+  }
+
+  function ensureTreeFolder(segments) {
+    const rules = treeRules();
+    let path = "";
+    for (const segment of segments) {
+      const existing = treeEntry(rules.joinTreePath(path, segment));
+      path = existing?.path ?? rules.joinTreePath(path, segment);
+      if (existing && existing.type !== "folder") throw new DiagramTreeFailure(`${path} already exists and is not a folder.`, "exists");
+      if (!existing) diagramFolders.set(rules.nameKey(path), path);
+    }
+    return path;
+  }
+
+  function locateTreeEntry(segments) {
+    const rules = treeRules();
+    let path = "";
+    for (const [index, segment] of segments.entries()) {
+      const entry = treeEntry(rules.joinTreePath(path, segment));
+      if (!entry) throw new DiagramTreeFailure(`${rules.joinTreePath(path, segment)} was moved or deleted. Refresh the list.`, "stale");
+      if (index < segments.length - 1 && entry.type !== "folder") {
+        throw new DiagramTreeFailure(`${entry.path} is not a folder.`, "invalid");
+      }
+      path = entry.path;
+      if (index === segments.length - 1) {
+        if (entry.type === "other") throw new DiagramTreeFailure(`${path} is not a diagram or a folder LedgerBoard manages.`, "invalid");
+        return { ...entry, parentPath: rules.parentTreePath(entry.path) };
+      }
+    }
+    throw new DiagramTreeFailure("Choose a diagram or folder.", "invalid");
+  }
+
+  function requireFreeTreeName(folderPath, name, currentName) {
+    const conflict = treeEntry(treeRules().joinTreePath(folderPath, name));
+    if (conflict && conflict.name !== currentName) {
+      throw new DiagramTreeFailure(`${conflict.path} already exists. Nothing was overwritten.`, "exists");
+    }
+  }
+
+  function relocateTreeEntry(entry, path) {
+    const rules = treeRules();
+    const depth = entry.path.split("/").length;
+    const moved = (current) => [path, ...current.split("/").slice(depth)].join("/");
+    if (entry.type === "folder") {
+      for (const [key, folder] of [...diagramFolders]) {
+        if (!rules.isWithinTreePath(folder, entry.path)) continue;
+        diagramFolders.delete(key);
+        diagramFolders.set(rules.nameKey(moved(folder)), moved(folder));
+      }
+    }
+    for (const file of diagramFiles.values()) {
+      if (file.path === undefined || !rules.isWithinTreePath(file.path, entry.path)) continue;
+      file.path = moved(file.path);
+      file.name = rules.treeLeafName(file.path);
+    }
+    for (const [key, item] of [...diagramOtherItems]) {
+      if (!rules.isWithinTreePath(item.path, entry.path)) continue;
+      diagramOtherItems.delete(key);
+      item.path = moved(item.path);
+      diagramOtherItems.set(rules.nameKey(item.path), item);
+    }
+    return relocatedTreeEntry(entry.type, path);
+  }
+
+  function relocatedTreeEntry(type, path) {
+    return type === "folder" ? { path } : { path, fileId: treeFile(path)[0] };
+  }
+
+  function treeHeight(folderPath) {
+    const heights = treeChildren(folderPath).map((path) => {
+      const { type } = treeEntry(path);
+      return type === "folder" ? 1 + treeHeight(path) : type === "file" ? 1 : 0;
+    });
+    return Math.max(0, ...heights);
+  }
+
+  function addTreeFile(path, source, modified) {
+    const fileId = `harness-diagram-${++diagramFileNumber}`;
+    diagramTreeState.modified += 1;
+    diagramFiles.set(fileId, {
+      name: treeRules().treeLeafName(path),
+      source,
+      path,
+      modified: Number.isFinite(modified) ? modified : diagramTreeState.modified,
+    });
+    return fileId;
+  }
+
+  function listDiagramTree() {
+    const rules = treeRules();
+    if (!diagramTreeState.available) return { entries: [], truncated: false, rootAvailable: false, rootLabel: "" };
+    const entries = [
+      ...[...diagramFolders.values()].map((path) => ({ path, type: "folder", name: rules.treeLeafName(path) })),
+      ...[...diagramFiles].filter(([, file]) => file.path !== undefined).map(([fileId, file]) => ({
+        path: file.path,
+        type: "file",
+        name: file.name,
+        fileId,
+        size: new TextEncoder().encode(file.source).length,
+        modified: file.modified ?? 0,
+      })),
+    ].sort((left, right) => left.path.split("/").length - right.path.split("/").length || rules.compareNames(left.path, right.path));
+    const limit = diagramTreeState.entryLimit ?? rules.TREE_ENTRY_LIMIT;
+    return {
+      entries: rules.sortTreeEntries(entries.slice(0, limit)),
+      truncated: entries.length > limit,
+      rootAvailable: true,
+      rootLabel: "workspace/diagrams",
+    };
+  }
+
+  function retireTreeFiles(prefix) {
+    const rules = treeRules();
+    for (const [fileId, file] of [...diagramFiles]) {
+      if (file.path === undefined || !rules.isWithinTreePath(file.path, prefix)) continue;
+      diagramFiles.delete(fileId);
+      retiredDiagramFiles.set(fileId, file.name);
+    }
+    for (const [key, folder] of [...diagramFolders]) {
+      if (rules.isWithinTreePath(folder, prefix)) diagramFolders.delete(key);
+    }
+    for (const [key, item] of [...diagramOtherItems]) {
+      if (rules.isWithinTreePath(item.path, prefix)) diagramOtherItems.delete(key);
+    }
+  }
+
+  /**
+   * Refuses to delete a folder unless everything inside it is a diagram or a
+   * folder, as the real hosts do after walking it. Like them, it never looks
+   * inside an unmanaged folder: that folder alone is one unmanaged item.
+   */
+  function requireDeletableTreeFolder(path) {
+    const rules = treeRules();
+    const inside = (itemPath) => itemPath !== path && rules.isWithinTreePath(itemPath, path);
+    const others = [...diagramOtherItems.values()].filter((item) => inside(item.path));
+    const hidden = (itemPath) => others.some((outer) => outer.source === null && outer.path !== itemPath
+      && rules.isWithinTreePath(itemPath, outer.path));
+    const unmanaged = others.filter((item) => !hidden(item.path));
+    const managed = [...diagramFolders.values(), ...[...diagramFiles.values()].map((file) => file.path)]
+      .filter((itemPath) => itemPath !== undefined && inside(itemPath));
+    const problem = rules.folderDeleteProblem(path, {
+      unmanaged: unmanaged.length,
+      unmanagedFiles: unmanaged.filter((item) => item.source !== null).length,
+      incomplete: managed.length + unmanaged.length > rules.TREE_ENTRY_LIMIT,
+    });
+    if (problem) throw new DiagramTreeFailure(problem, "unmanaged");
+  }
+
+  function diagramTreeRequest(message) {
+    const rules = treeRules();
+    if (!diagramTreeState.available) {
+      throw new DiagramTreeFailure("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+    }
+    if (message.type === "diagramCreate") {
+      const segments = treeSegments(message.path);
+      const requested = segments[segments.length - 1];
+      const problem = rules.diagramNameProblem(requested);
+      if (problem) throw new DiagramTreeFailure(problem, "invalid");
+      if (typeof message.source !== "string") throw new DiagramTreeFailure("The diagram is not text.", "invalid");
+      const parent = ensureTreeFolder(segments.slice(0, -1));
+      const taken = new Set(treeChildren(parent).map((path) => rules.nameKey(rules.treeLeafName(path))));
+      const name = message.unique === true
+        ? rules.uniqueTreeName(requested, taken)
+        : taken.has(rules.nameKey(requested)) ? null : requested;
+      if (!name) {
+        throw new DiagramTreeFailure(message.unique === true
+          ? `No free name is left for ${requested}. Nothing was created.`
+          : `${rules.joinTreePath(parent, requested)} already exists. Nothing was overwritten.`, "exists");
+      }
+      const path = rules.joinTreePath(parent, name);
+      return { file: { fileId: addTreeFile(path, message.source), name, path, source: message.source } };
+    }
+    if (message.type === "diagramNewFolder") return { path: ensureTreeFolder(treeSegments(message.path)) };
+    const entry = locateTreeEntry(treeSegments(message.path));
+    if (message.type === "diagramRename") {
+      const { name, problem } = rules.renamedEntryName(entry.name, message.name, entry.type);
+      if (problem) throw new DiagramTreeFailure(problem, "invalid");
+      requireFreeTreeName(entry.parentPath, name, entry.name);
+      return relocateTreeEntry(entry, rules.joinTreePath(entry.parentPath, name));
+    }
+    if (message.type === "diagramMove") {
+      const folderSegments = treeSegments(message.folder, true);
+      const target = folderSegments.length > 0 ? locateTreeEntry(folderSegments) : { type: "folder", path: "" };
+      if (target.type !== "folder") throw new DiagramTreeFailure(`${target.path} is not a folder.`, "invalid");
+      if (entry.type === "folder" && rules.isWithinTreePath(target.path, entry.path)) {
+        throw new DiagramTreeFailure(`${entry.name} cannot move into itself.`, "invalid");
+      }
+      if (rules.nameKey(target.path) === rules.nameKey(entry.parentPath)) return relocatedTreeEntry(entry.type, entry.path);
+      const height = entry.type === "folder" ? treeHeight(entry.path) : 0;
+      if (folderSegments.length + 1 + height > rules.TREE_DEPTH_LIMIT) {
+        throw new DiagramTreeFailure(`Moving ${entry.name} there would nest diagrams more than ${rules.TREE_DEPTH_LIMIT} levels deep.`, "invalid");
+      }
+      requireFreeTreeName(target.path, entry.name);
+      return relocateTreeEntry(entry, rules.joinTreePath(target.path, entry.name));
+    }
+    if (entry.type === "folder") requireDeletableTreeFolder(entry.path);
+    retireTreeFiles(entry.path);
+    return {};
+  }
+
+  function signalDiagramTreeChange() {
+    dispatch({ type: "diagramTreeChanged" });
+  }
+
   function handleDiagramMessage(message) {
     const reply = (result) => dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
+    const failure = queuedDiagramTreeFailures.get(message.type)?.shift();
+    if (failure) {
+      reply({ ok: false, code: "error", ...failure });
+      return;
+    }
     if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
       if (!diagramOneDriveSession) {
         diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
@@ -202,13 +465,25 @@
       void diagramOneDriveSession.request(message).then(reply);
     } else if (message.type.startsWith("diagramOneDrive")) {
       reply({ ok: message.type === "diagramOneDriveStatus", available: false });
+    } else if (message.type === "diagramTree") {
+      reply({ ok: true, ...listDiagramTree() });
+    } else if (diagramTreeMutations.has(message.type) && (message.type !== "diagramCreate" || message.path !== undefined)) {
+      let result;
+      try {
+        result = diagramTreeRequest(message);
+      } catch (error) {
+        reply({ ok: false, code: error instanceof DiagramTreeFailure ? error.code : "error", message: error.message });
+        return;
+      }
+      reply({ ok: true, ...result });
+      if (diagramTreeState.events) signalDiagramTreeChange();
     } else if (message.type === "diagramList") {
       const entries = [...diagramFiles].filter(([, file]) => file.gallery)
         .map(([fileId, file]) => ({ fileId, name: file.name }));
       reply({ ok: true, entries, truncated: false });
     } else if (message.type === "diagramRead") {
       const file = diagramFiles.get(message.fileId);
-      reply(file ? { ok: true, file: { ...file, fileId: message.fileId } }
+      reply(file ? { ok: true, file: { fileId: message.fileId, name: file.name, source: file.source } }
         : { ok: false, code: "stale", message: "The diagram was deleted." });
     } else if (message.type === "diagramWatch") {
       reply({ ok: true });
@@ -227,7 +502,10 @@
         return;
       }
       const file = diagramFiles.get(message.fileId);
-      if (!file) {
+      const retired = retiredDiagramFiles.get(message.fileId);
+      if (!file && retired) {
+        reply({ ok: false, code: "stale", message: `${retired} was moved or deleted. Use Save as to keep your diagram.` });
+      } else if (!file) {
         reply({ ok: false, code: "error", message: "This diagram is no longer linked to a file. Use Save as." });
       } else if (file.source !== message.expectedSource) {
         reply({ ok: false, code: "stale", message: `${file.name} changed outside LedgerBoard. Nothing was overwritten. Use Save as, or reopen the file.` });
@@ -245,6 +523,84 @@
       diagramExports.push({ name: message.suggestedName, source: message.source, format: message.format });
       reply({ ok: true, file: { name: message.suggestedName } });
     }
+  }
+
+  /**
+   * Builds tree content for a spec. It throws on a path either real host would refuse. A file entry may
+   * carry `modified` (epoch milliseconds) so a spec controls ordering by time; otherwise a counter is used.
+   * An entry with `unmanaged: true` is anything else a file manager could put in the folder: a file
+   * when it has a `source`, otherwise a folder. It may sit inside another unmanaged folder.
+   */
+  function seedDiagramTree(entries) {
+    const rules = treeRules();
+    return entries.map(({ path, source, modified, unmanaged }) => {
+      if (unmanaged === true) return seedOtherTreeItem(path, source);
+      const segments = treeSegments(path);
+      if (source === undefined) return { path: ensureTreeFolder(segments) };
+      const problem = rules.diagramNameProblem(segments[segments.length - 1]);
+      if (problem || typeof source !== "string") throw new Error(`Cannot seed ${path}: ${problem ?? "source must be text"}`);
+      if (modified !== undefined && !Number.isFinite(modified)) throw new Error(`Cannot seed ${path}: modified must be a number`);
+      const parent = ensureTreeFolder(segments.slice(0, -1));
+      if (treeEntry(path)) throw new Error(`Cannot seed ${path}: it already exists.`);
+      const seeded = rules.joinTreePath(parent, rules.treeLeafName(path));
+      return { path: seeded, fileId: addTreeFile(seeded, source, modified) };
+    });
+  }
+
+  function seedOtherTreeItem(path, source) {
+    const rules = treeRules();
+    if (typeof path !== "string") throw new Error("Cannot seed an unmanaged item without a path.");
+    const leaf = rules.treeLeafName(path);
+    if (!leaf || leaf === "." || leaf === ".." || leaf.includes("\\")) throw new Error(`Cannot seed ${path}: the name is not valid.`);
+    if (source !== undefined && typeof source !== "string") throw new Error(`Cannot seed ${path}: source must be text`);
+    const enclosing = diagramOtherItems.get(rules.nameKey(rules.parentTreePath(path)));
+    let parent;
+    if (enclosing) {
+      if (enclosing.source !== null) throw new Error(`Cannot seed ${path}: ${enclosing.path} is a file.`);
+      parent = enclosing.path;
+    } else {
+      parent = ensureTreeFolder(treeSegments(rules.parentTreePath(path), true));
+      if (source === undefined ? rules.isValidFolderName(leaf) : rules.isValidDiagramName(leaf)) {
+        throw new Error(`Cannot seed ${path} as unmanaged: LedgerBoard manages it.`);
+      }
+    }
+    const seeded = rules.joinTreePath(parent, leaf);
+    if (treeEntry(seeded)) throw new Error(`Cannot seed ${path}: it already exists.`);
+    diagramOtherItems.set(rules.nameKey(seeded), { path: seeded, source: source ?? null });
+    return { path: seeded };
+  }
+
+  function diagramTreeSnapshot() {
+    return treeRules().sortTreeEntries([
+      ...[...diagramFolders.values()].map((path) => ({ path, type: "folder", name: treeRules().treeLeafName(path) })),
+      ...[...diagramFiles].filter(([, file]) => file.path !== undefined)
+        .map(([fileId, file]) => ({ path: file.path, type: "file", name: file.name, fileId, source: file.source })),
+      ...[...diagramOtherItems.values()]
+        .map((item) => ({ path: item.path, type: "other", name: treeRules().treeLeafName(item.path), source: item.source })),
+    ]).map((entry) => {
+      const snapshot = { ...entry };
+      delete snapshot.name;
+      return snapshot;
+    });
+  }
+
+  // A changed file is reported like a watched file; a new file is reported as a tree change.
+  function writeDiagramTreeExternally(path, source) {
+    const found = treeFile(path);
+    if (found) {
+      found[1].source = source;
+      dispatch({ type: "diagramChanged", fileId: found[0] });
+      return;
+    }
+    seedDiagramTree([{ path, source }]);
+    if (diagramTreeState.events) signalDiagramTreeChange();
+  }
+
+  function removeDiagramTreeExternally(path) {
+    const entry = treeEntry(path);
+    if (!entry) throw new Error(`Cannot remove ${path}: it does not exist.`);
+    retireTreeFiles(entry.path);
+    if (diagramTreeState.events) signalDiagramTreeChange();
   }
 
   const vscode = {
@@ -407,5 +763,18 @@
     diagramExports,
     replyToDiagramModel: (requestId, result) => dispatch({ type: "diagramResult", requestId, ...result }),
     showDiagrams: (file) => dispatch({ type: "showDiagrams", ...(file ? { file } : {}) }),
+    seedDiagramTree,
+    diagramTree: diagramTreeSnapshot,
+    diagramTreeSource: (path) => treeFile(path)?.[1].source ?? null,
+    writeDiagramTreeExternally,
+    removeDiagramTreeExternally,
+    signalDiagramTreeChange,
+    setDiagramTreeAvailable: (available) => { diagramTreeState.available = available; },
+    setDiagramTreeEntryLimit: (limit) => { diagramTreeState.entryLimit = limit; },
+    setDiagramTreeEvents: (enabled) => { diagramTreeState.events = enabled; },
+    queueDiagramFailure: (type, failure) => {
+      if (!queuedDiagramTreeFailures.has(type)) queuedDiagramTreeFailures.set(type, []);
+      queuedDiagramTreeFailures.get(type).push(failure);
+    },
   };
 })();

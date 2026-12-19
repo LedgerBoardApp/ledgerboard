@@ -46,4 +46,96 @@ function chainDiagram(length) {
   return document;
 }
 
-module.exports = { checkoutDiagram, queueOperations, chainDiagram };
+// A version 2 drawing that uses every kind, style field, endpoint form, nesting level and metadata
+// slot, so codec and model tests can round-trip the whole contract from one fixture.
+function drawingDiagram() {
+  return {
+    version: 2,
+    id: 'drawing',
+    title: 'Every feature',
+    description: 'Exercises every version 2 field.',
+    tickets: ['AO-002', 'AO-117'],
+    pages: {
+      main: {
+        name: 'Main',
+        description: 'First page',
+        objects: {
+          frame: { kind: 'group', members: ['inner', 'note'], name: 'Frame', locked: true },
+          inner: { kind: 'group', members: ['a', 'b'] },
+          a: {
+            kind: 'rect', text: 'Checkout', box: [0, 0, 140, 60],
+            style: { fill: '#e7f5ff', stroke: '#1971c2', strokeWidth: 2, cornerRadius: 8, shadow: true, roughness: 1 },
+          },
+          b: {
+            kind: 'shape', shape: 'flowchart.decision', text: 'Paid?', box: [260, -20.5, 120, 100], rotation: 15.25,
+            style: {
+              fontFamily: 'serif', fontWeight: 'bold', fontStyle: 'italic', textAlign: 'left', verticalAlign: 'top',
+              textColor: '#212529', fontSize: 14.5, opacity: 0.75, dash: 'dashed',
+            },
+          },
+          c: { kind: 'ellipse', box: [0, 200, 80, 80], extensions: { 'app.ledgerboard.layers': 'notes' } },
+          d: { kind: 'diamond', box: [200, 200, 60, 60], locked: true, extensions: { 'com.example.tool': { weight: 2 } } },
+          r: {
+            kind: 'roundedRect', box: [400, 200, 100, 50], name: 'Round', description: 'Rounded box',
+            extensions: { 'app.ledgerboard.layers': 'notes', 'com.example.tool': { tags: ['x', 'y'] } },
+          },
+          note: { kind: 'text', text: 'Sign in', box: [40, 120, 240, 36], rotation: 0, style: { fontSize: 24 } },
+          e1: {
+            kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'send',
+            style: { arrowStart: 'circleOpen', arrowEnd: 'crowFoot', routing: 'elbow', labelPosition: 0.25 },
+          },
+          e2: { kind: 'arrow', from: ['a', [0.5, 1]], to: ['c', 'auto'], bends: [[40, 150]], style: { arrowhead: 'none' } },
+          e3: { kind: 'line', from: ['b', 'yes'], to: [500.5, -40], bends: [], style: { routing: 'curve', stroke: 'none' } },
+          e4: { kind: 'line', from: ['c', 'center'], to: ['d', 'north'], extensions: {} },
+          e5: { kind: 'arrow', from: ['d', 'south'], to: ['r', [0, 0.125]] },
+          pen: {
+            kind: 'ink', chunks: [[[1200, 3400], [1212, 3396], [1215.5, 3401.25]], [[-10, -10]]],
+            style: { stroke: '#e03131', strokeWidth: 3 },
+          },
+        },
+        order: ['frame', 'inner', 'a', 'b', 'c', 'd', 'r', 'note', 'e1', 'e2', 'e3', 'e4', 'e5', 'pen'],
+        extensions: {
+          'app.ledgerboard.layers': [{ id: 'base', name: 'Base' }, { id: 'notes', name: 'Notes', locked: true }],
+        },
+      },
+      second: { name: 'Second', objects: {}, order: [], extensions: { 'com.example.tool': { pinned: true } } },
+    },
+    pageOrder: ['main', 'second'],
+    extensions: { 'com.example.tool': { revision: 3 } },
+  };
+}
+
+// A deterministic version 2 drawing of `count` labelled shapes, one connector per shape after the first,
+// and optional ink strokes of `inkPoints` points each.
+function largeDrawing(count, { inkStrokes = 0, inkPoints = 0 } = {}) {
+  if (!Number.isSafeInteger(count) || count < 1 || count + Math.max(0, count - 1) + inkStrokes > 10000
+    || (inkStrokes > 0 && !(inkPoints >= 1)) || inkStrokes * inkPoints > 250000) {
+    throw new Error(`largeDrawing cannot build ${count} shapes and ${inkStrokes} ink strokes within the drawing limits`);
+  }
+  const objects = {};
+  const order = [];
+  for (let i = 0; i < count; i++) {
+    const id = `n${i}`;
+    objects[id] = { kind: i % 4 === 0 ? 'roundedRect' : 'rect', text: `Step ${i}`, box: [i % 100 * 180, Math.floor(i / 100) * 120, 140, 60] };
+    if (i % 3 === 0) objects[id].style = { fill: '#e7f5ff', stroke: '#1971c2' };
+    order.push(id);
+    if (i > 0) {
+      objects[`e${i}`] = { kind: 'arrow', from: [`n${i - 1}`, 'east'], to: [id, 'west'] };
+      order.push(`e${i}`);
+    }
+  }
+  for (let s = 0; s < inkStrokes; s++) {
+    const points = [];
+    for (let p = 0; p < inkPoints; p++) points.push([s * 10 + p, 5000 + (p * 7 % 23)]);
+    const chunks = [];
+    for (let i = 0; i < points.length; i += 256) chunks.push(points.slice(i, i + 256));
+    objects[`ink${s}`] = { kind: 'ink', chunks, style: { stroke: '#e03131', strokeWidth: 2 } };
+    order.push(`ink${s}`);
+  }
+  return {
+    version: 2, id: 'large', title: 'Large drawing', tickets: [],
+    pages: { p1: { name: 'Page 1', objects, order } }, pageOrder: ['p1'],
+  };
+}
+
+module.exports = { checkoutDiagram, queueOperations, chainDiagram, drawingDiagram, largeDrawing };

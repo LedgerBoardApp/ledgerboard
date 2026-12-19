@@ -4,7 +4,7 @@ import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from '.
 import { stampExtensionBuildInfo } from './buildInfo';
 import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from './diagramCloudHosts';
 import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
-import { diagramExportTypes, DiagramFileError, DiagramFileStore, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
+import { diagramExportTypes, DiagramFileError, DiagramFileStore, diagramTreeRules, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
 import { DiagramModelRequests } from './diagramModel';
 import { DiagramOneDriveHost, type ConnectDiagramOneDrive, type DiagramOneDriveSession } from './diagramOneDriveHost';
 import {
@@ -24,6 +24,7 @@ export class BoardPanel implements vscode.Disposable {
   private readonly diagramModels = new DiagramModelRequests();
   private readonly diagramOneDrive: DiagramOneDriveHost;
   private diagramWatcher: vscode.Disposable | undefined;
+  private diagramTreeWatcher: { root: string; watcher: vscode.Disposable } | undefined;
   private pendingDiagramMessage: Record<string, unknown> | undefined;
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
@@ -134,6 +135,12 @@ export class BoardPanel implements vscode.Disposable {
     this.repository = repository;
     this.panel.title = panelTitle(repository);
     this.startWatching();
+    if (this.diagramTreeWatcher) {
+      // The diagrams folder follows the board, so a listed tree is now out of date.
+      this.diagramTreeWatcher.watcher.dispose();
+      this.diagramTreeWatcher = undefined;
+      if (this.ready) {await this.panel.webview.postMessage({ type: 'diagramTreeChanged' });}
+    }
     if (this.ready) {await this.postBundle(repository, bundle);}
   }
 
@@ -149,6 +156,8 @@ export class BoardPanel implements vscode.Disposable {
     }
     this.watcher?.dispose();
     this.diagramWatcher?.dispose();
+    this.diagramTreeWatcher?.watcher.dispose();
+    this.diagramTreeWatcher = undefined;
     void this.diagramOneDrive.dispose().catch(() => {
       void vscode.window.showWarningMessage('LedgerBoard could not close the OneDrive diagram session cleanly.');
     });
@@ -192,6 +201,8 @@ export class BoardPanel implements vscode.Disposable {
     mode?: 'app-folder' | 'my-drive';
     config?: { clientId?: string; tenant?: string };
     payload?: unknown;
+    folder?: string;
+    unique?: boolean;
   }): Promise<void> {
     if (message.type?.startsWith('diagramDrive')) {
       await this.panel.webview.postMessage(await diagramDriveReply(message, this.diagramDriveHost));
@@ -331,6 +342,10 @@ export class BoardPanel implements vscode.Disposable {
     suggestedName?: string;
     format?: string;
     payload?: unknown;
+    path?: string;
+    name?: string;
+    folder?: string;
+    unique?: boolean;
   }): Promise<void> {
     const requestId = message.requestId;
     const reply = (result: Record<string, unknown>) => this.panel.webview.postMessage({
@@ -345,6 +360,16 @@ export class BoardPanel implements vscode.Disposable {
             : { ok: false, message: 'Open a workspace folder to browse its diagrams.' });
           break;
         }
+        case 'diagramTree': {
+          const root = this.diagramRoot();
+          if (!root) {
+            await reply({ ok: true, entries: [], truncated: false, rootAvailable: false, rootLabel: '' });
+            break;
+          }
+          this.watchDiagramTree(root);
+          await reply({ ok: true, ...(await this.diagrams.tree(root)) });
+          break;
+        }
         case 'diagramRead':
           await reply({ ok: true, file: await this.diagrams.read(message.fileId ?? '') });
           break;
@@ -353,11 +378,27 @@ export class BoardPanel implements vscode.Disposable {
           await reply({ ok: true });
           break;
         case 'diagramCreate': {
-          const root = this.diagramRoot();
-          if (!root) {throw new Error('Open a workspace folder to save to its diagram gallery.');}
-          await reply({ ok: true, file: await this.diagrams.create(root, message.source) });
+          const root = this.requireDiagramRoot();
+          await reply({
+            ok: true,
+            file: message.path === undefined
+              ? await this.diagrams.create(root, message.source)
+              : await this.diagrams.createAt(root, message.path, message.source, message.unique === true),
+          });
           break;
         }
+        case 'diagramNewFolder':
+          await reply({ ok: true, ...(await this.diagrams.newFolder(this.requireDiagramRoot(), message.path)) });
+          break;
+        case 'diagramRename':
+          await reply({ ok: true, ...(await this.diagrams.rename(this.requireDiagramRoot(), message.path, message.name)) });
+          break;
+        case 'diagramMove':
+          await reply({ ok: true, ...(await this.diagrams.move(this.requireDiagramRoot(), message.path, message.folder)) });
+          break;
+        case 'diagramDelete':
+          await reply({ ok: true, ...(await this.diagrams.delete(this.requireDiagramRoot(), message.path)) });
+          break;
         case 'diagramModelPropose': {
           const result = await this.diagramModels.propose(requestId, message.payload);
           if (result) {await reply(result);}
@@ -373,7 +414,7 @@ export class BoardPanel implements vscode.Disposable {
             canSelectMany: false,
             title: 'Open a LedgerBoard diagram',
             openLabel: 'Open diagram',
-            filters: { 'LedgerBoard diagram': ['json'] },
+            filters: { 'LedgerBoard diagram': ['ledgerdraw', 'json'] },
           }) ?? [];
           await reply(uri ? { ok: true, file: await this.diagrams.open(uri) } : { ok: false, cancelled: true });
           break;
@@ -389,7 +430,7 @@ export class BoardPanel implements vscode.Disposable {
             defaultUri: this.defaultDiagramUri(message.suggestedName),
             title: 'Save the diagram as',
             saveLabel: 'Save diagram',
-            filters: { 'LedgerBoard diagram': ['json'] },
+            filters: { 'LedgerBoard diagram': ['ledgerdraw'], 'Legacy LedgerBoard diagram': ['json'] },
           });
           await reply(uri ? { ok: true, file: await this.diagrams.saveAs(uri, message.source, message.fileId) }
             : { ok: false, cancelled: true });
@@ -404,7 +445,7 @@ export class BoardPanel implements vscode.Disposable {
             defaultUri: this.defaultDiagramUri(message.suggestedName),
             title: type.title,
             saveLabel: type.label,
-            filters: { [type.filter]: [type.extension] },
+            filters: { [type.filter]: [...type.extensions] },
           });
           await reply(uri ? { ok: true, file: await this.diagrams.exportCopy(uri, message.format, message.source, message.fileId) }
             : { ok: false, cancelled: true });
@@ -423,15 +464,34 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   private defaultDiagramUri(suggestedName: string | undefined): vscode.Uri | undefined {
-    const name = typeof suggestedName === 'string' && /^[\w.-]{1,120}$/.test(suggestedName)
+    const name = typeof suggestedName === 'string' && diagramTreeRules.nameProblem(suggestedName) === null
       ? suggestedName
-      : 'diagram.ledger.json';
+      : `diagram${diagramTreeRules.DIAGRAM_EXTENSION}`;
     const folder = this.diagramRoot();
     return folder ? vscode.Uri.joinPath(folder, name) : undefined;
   }
 
   private diagramRoot(): vscode.Uri | undefined {
     return this.repository?.root ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+  }
+
+  private requireDiagramRoot(): vscode.Uri {
+    const root = this.diagramRoot();
+    if (!root) {throw new DiagramFileError('Open a board or workspace folder to keep diagrams in it.', 'permission');}
+    return root;
+  }
+
+  /** Watches the diagrams folder of the current root while the panel is open, replacing a watcher on another root. */
+  private watchDiagramTree(root: vscode.Uri): void {
+    const key = root.toString();
+    if (this.diagramTreeWatcher?.root === key) {return;}
+    this.diagramTreeWatcher?.watcher.dispose();
+    this.diagramTreeWatcher = {
+      root: key,
+      watcher: this.diagrams.watchTree(root, () => {
+        void this.panel.webview.postMessage({ type: 'diagramTreeChanged' });
+      }),
+    };
   }
 
   private watchDiagram(fileId: string | undefined): void {
@@ -590,7 +650,7 @@ export class BoardPanel implements vscode.Disposable {
 }
 
 function createDiagramOneDriveSession(connect: ConnectDiagramOneDrive): DiagramOneDriveSession {
-  const { readDiagram } = require('./webview/diagram-document.mjs') as {
+  const { readDiagram } = require('./webview/diagram-codec.mjs') as {
     readDiagram(source: string): unknown;
   };
   const { createOneDriveDiagramSession } = require('./webview/diagram-onedrive-versions.js') as {
