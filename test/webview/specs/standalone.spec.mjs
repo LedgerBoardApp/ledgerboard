@@ -2023,6 +2023,7 @@ for (const width of [900, 360, 320]) {
     const copy = notice.locator('p');
     const link = notice.getByRole('link', { name: "What's new in 9.9.0" });
     const dismiss = notice.getByRole('button', { name: 'Dismiss' });
+    await expect(copy).toHaveText('This tab is now running LedgerBoard 9.9.0.');
     await expect(link).toHaveAttribute('href', releaseNotes('9.9.0'));
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
