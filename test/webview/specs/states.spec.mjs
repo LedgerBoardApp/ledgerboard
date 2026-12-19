@@ -1,38 +1,24 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
+import { boardSource, holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('load, save, and recovery states', () => {
-  test('queues edits until the reviewed replacement is explicitly confirmed', async ({ page }) => {
+  test('autosaves ordinary edits after the brief pending state without a review dialog', async ({ page }) => {
     await page.clock.install();
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Review before writing');
     await page.locator('#submitCardButton').click();
     await page.clock.fastForward(3000);
-    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
-    await expect(page.locator('#saveStateLabel')).toHaveText('Review required');
-
-    await page.locator('#saveButton').click();
-    await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await expect(page.locator('#saveStateLabel')).toHaveText('Review required');
-    await expect(page.locator('#saveReviewDetails')).toContainText('BOARD.md');
-    await expect(page.locator('#saveReviewDetails')).toContainText('KANBAN-HISTORY.md');
-    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
-    await expect(page.locator('#keepLocalButton')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#saveReviewDialog')).toBeHidden();
-    await expect(page.locator('#saveButton')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await page.locator('#replaceReviewedButton').focus();
-    await page.keyboard.press('Enter');
     await waitForSaved(page);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('save'))).toBeNull();
     expect(await boardSource(page)).toContain('Review before writing');
   });
 
   test('blocks a changed preflight and exports both pending and current bundles', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending local change');
     await page.locator('#submitCardButton').click();
@@ -63,6 +49,7 @@ test.describe('load, save, and recovery states', () => {
 
   test('preserves and labels stored files and dirty editor buffers before reload', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending while editor is dirty');
     await page.locator('#submitCardButton').click();
@@ -122,6 +109,7 @@ test.describe('load, save, and recovery states', () => {
 
   test('requires a new review and separate confirmation before replacing a changed board', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending local replacement');
     await page.locator('#submitCardButton').click();
@@ -144,6 +132,7 @@ test.describe('load, save, and recovery states', () => {
 
   test('retains the original partial evidence when a later recovery read fails', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Recovery evidence');
     await page.locator('#submitCardButton').click();
@@ -466,9 +455,10 @@ test.describe('load, save, and recovery states', () => {
     await page.evaluate(() => window.ledgerboardHarness.corruptDisk('# Rewritten elsewhere\n'));
     await page.locator('#saveButton').click();
 
-    await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await expect(page.locator('#saveReviewDetails')).toContainText('BOARD.md');
-    await expect(page.locator('#saveReviewComparison')).toContainText('# Rewritten elsewhere');
+    await expect(page.locator('#mergeConflictPanel')).toBeVisible();
+    await expect(page.locator('#mergeConflictPanel')).toContainText('cannot be loaded');
+    await expect(page.locator('#mergeConflictMarkdown')).toContainText('# Rewritten elsewhere');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
     expect(await boardSource(page)).toBe('# Rewritten elsewhere\n');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Conflicting edit');
   });

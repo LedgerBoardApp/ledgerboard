@@ -7,6 +7,8 @@ import {
   type BoardDocument,
   type BundleMigration,
   type BoardRepairStep,
+  type BundleMergePlan,
+  type BundleSavePlan,
   type HistoryEvent,
   type KanbanConfig,
 } from './model';
@@ -411,15 +413,28 @@ export class BoardRepository implements StorageAdapterContract {
       throw new Error('Resolve the incomplete save before staging another replacement.');
     }
     const eventTimestamp = localIsoTimestamp();
-    let plan;
+    let plan: BundleSavePlan | BundleMergePlan;
+    let mergeCurrent: BoardBundle | undefined;
     try {
-      plan = boardModel.planBundleSave({
-        ...request,
-        recovery: undefined,
-        current: request.base,
-        at: eventTimestamp,
-      });
+      if (request.merge) {
+        const current = await this.read();
+        const disk = await this.readFromDisk();
+        if (!bundlesMatch(current, disk)) {
+          throw new storageContract.SaveConflictError(disk, current, request.base, request.base, null,
+            { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' });
+        }
+        mergeCurrent = current;
+        plan = boardModel.planBundleMergeSave({ request, current, at: eventTimestamp });
+      } else {
+        plan = boardModel.planBundleSave({
+          ...request,
+          recovery: undefined,
+          current: request.base,
+          at: eventTimestamp,
+        });
+      }
     } catch (error) {
+      if (request.merge && error instanceof storageContract.SaveConflictError) {throw error;}
       throw new storageContract.BundleStorageError(
         error instanceof Error
           ? error.message
@@ -442,6 +457,9 @@ export class BoardRepository implements StorageAdapterContract {
         { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
       );
     }
+    if (request.merge && mergeCurrent && !bundlesMatch(mergeCurrent, current)) {
+      plan = boardModel.planBundleMergeSave({ request, current, at: eventTimestamp });
+    }
     const stage = {
       operationId: randomUUID(),
       base: request.base,
@@ -450,6 +468,7 @@ export class BoardRepository implements StorageAdapterContract {
       events: plan.events,
       changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
+      ...('conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
     };
     throwIfSaveAborted(options.signal);
     this.stagedSave = stage;
@@ -473,7 +492,7 @@ export class BoardRepository implements StorageAdapterContract {
     if (!stage || stage.operationId !== operationId) {
       throw new Error('The reviewed save is no longer available. Review it again.');
     }
-    if (stage.current.historySource !== stage.base.historySource) {
+    if (!stage.semantic && stage.current.historySource !== stage.base.historySource) {
       throw new Error('KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.');
     }
     if (retry && (

@@ -9,7 +9,6 @@ import {
   historySource,
   openBoard,
   openCardDialog,
-  saveNow,
   startDrag,
   waitForSaved,
 } from './helpers.mjs';
@@ -83,7 +82,7 @@ test.describe('drag and drop', () => {
     expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
   });
 
-  test('leaves a move pending when another source changes the board', async ({ page }) => {
+  test('merges a move when another source changes a different ticket', async ({ page }) => {
     await page.clock.install();
     await openBoard(page);
     await dragCardTo(page, 'AO-001', 'doing');
@@ -96,21 +95,16 @@ test.describe('drag and drop', () => {
 
     await page.clock.fastForward(3000);
 
-    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
-    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await waitForSaved(page);
+    await expect(page.locator('#externalChangeNotice')).toBeHidden();
+    await expect(page.locator('#unsavedIndicator')).toBeHidden();
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
     expect(await boardSource(page)).toContain('Define reporting signal externally');
-    expect(await boardSource(page)).not.toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
-    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
+    expect(await boardSource(page)).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
     expect(await columnCardIds(page, 'doing')).toContain('AO-001');
-
-    await page.locator('#saveButton').click();
-    await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await expect(page.locator('#saveReviewComparison')).toContainText('Define reporting signal externally');
-    await expect(page.locator('#saveReviewComparison')).toContainText('Confirm research themes');
   });
 
-  test('does not overwrite a change that arrives after an automatic review', async ({ page }) => {
+  test('rebases a disjoint change that arrives after an automatic review', async ({ page }) => {
     await page.clock.install();
     await openBoard(page);
     await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
@@ -125,15 +119,14 @@ test.describe('drag and drop', () => {
       harness.releaseStageSave();
     });
 
-    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
-    await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await expect(page.locator('#replaceReviewedButton')).toBeDisabled();
+    await waitForSaved(page);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
     expect(await boardSource(page)).toContain('Define reporting signal externally');
-    expect(await boardSource(page)).not.toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
+    expect(await boardSource(page)).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
     expect(await columnCardIds(page, 'doing')).toContain('AO-001');
   });
 
-  test('does not silently save an earlier manual edit when a ticket is then moved', async ({ page }) => {
+  test('saves an earlier ticket edit together with a subsequent move', async ({ page }) => {
     await page.clock.install();
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
@@ -143,11 +136,9 @@ test.describe('drag and drop', () => {
 
     await page.clock.fastForward(3000);
 
-    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await waitForSaved(page);
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
-    expect(await boardSource(page)).not.toContain('Manual title edit');
-    expect(await page.evaluate(() => window.ledgerboardHarness.lastPosted('stageSave'))).toBeNull();
-    await saveNow(page);
+    expect(await page.evaluate(() => window.ledgerboardHarness.posted.filter((message) => message.type === 'stageSave').length)).toBe(1);
     expect(await boardSource(page)).toContain('Manual title edit');
     expect(await boardSource(page)).toMatch(/## Doing[\s\S]*AO-004[\s\S]*AO-001[\s\S]*## Review/);
   });

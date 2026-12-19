@@ -152,24 +152,24 @@ three files physically, but the review decision covers all three as a coherent b
 1. Refresh the target branch and switch to the responsible change branch before opening the board.
    Do not pull, rebase, merge, or switch branches while LedgerBoard has unreviewed pending edits.
 2. Run **LedgerBoard: Open Board** and choose the dedicated board folder.
-3. Make the intended change in the board. Ticket moves autosave when all three loaded files are
-   unchanged. LedgerBoard validates the intended board, configuration, and history before any
-   replacement; other edits remain pending for review.
-4. For other edits or a genuine external conflict, choose **Save** and inspect the original,
-   current, and intended sources for all three files. Inspect the **Files to replace** and
-   **Changes since the original base** summary.
-5. Confirm replacement only after the complete bundle is valid and the Markdown intent is correct.
-   A configuration-only or board-only model change does not make unrelated stale files safe to
-   ignore.
+3. Make the intended change in the board. Ordinary edits autosave after validating the complete
+   bundle. Disjoint external ticket and field edits merge automatically and append local history
+   events without replacing external rows.
+4. If the same field changed differently, a nonmodal panel shows the ticket, field, and before,
+   local, and on-disk values. Choose **Keep mine**, **Use on-disk**, or **Combine** for a
+   description. **Show Markdown** exposes the raw bundle; **Export recovery** retains unresolved
+   work before closing. Unrelated edits can still save when safely rebased.
+5. Malformed bundles, broken references, and rewritten or truncated history remain unresolved.
+   Concurrent proposals for the same new ticket ID stay distinct; **Keep both** explicitly assigns
+   a new ID to the local proposal. A configuration-only or board-only model change does not make
+   unrelated stale files safe to ignore.
 6. Inspect the resulting Git diff, validate again, and commit the complete result to the change
    branch.
 
 The VS Code adapter receives file-watcher notifications. LedgerBoard waits until a burst of writes
 settles and two consecutive reads agree, so a checkout or script that is still writing is never
-parsed halfway. A clean board then refreshes in place. With unsaved local changes, the board
-shows an external-change notice instead: compare before saving, or load the external version. The
-notice is not an instruction to overwrite the other editor's version, and a save still goes through
-the reviewed comparison.
+parsed halfway. A clean board refreshes in place. A dirty VS Code editor buffer is distinct from
+disk and is never silently overwritten; save or revert that buffer before refreshing or writing.
 
 ## Editing through the standalone browser
 
@@ -181,8 +181,8 @@ When the browser supports the File System Access API:
    reconnecting the board folder permission.
 2. Open only the dedicated board folder and let LedgerBoard validate the complete three-file
    bundle.
-3. Ticket moves autosave when the complete loaded bundle is unchanged. Inspect the reviewed
-   comparison before replacing other edits or resolving a genuine conflict.
+3. Ordinary edits autosave. Disjoint external edits merge automatically; genuine conflicts show
+   field-level decisions without a blocking dialog.
 4. Leave the app or close pending edits before another process changes the checked-out Git branch.
 5. Wait for the board to show the refreshed files, or reload, before resuming after external Git
    work. Browsers have no file watcher for a granted folder, so the browser folder adapter checks
@@ -198,7 +198,8 @@ transaction. A different process can still change a file after a reread and befo
 When direct directory access is unavailable, use import and export as a transfer boundary:
 
 1. Import all three files from the same coherent base commit.
-2. Edit the bundle in browser memory. This state is not synchronized with the original repository.
+2. Edit the bundle in browser memory. Ordinary edits autosave in the tab; **Saved in this tab**
+   is not a claim that the original repository changed.
 3. Export the validated ZIP before closing the tab.
 4. Extract the ZIP into the change branch's review location and deliberately replace the complete
    set of `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`.

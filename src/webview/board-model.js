@@ -248,6 +248,563 @@
     return { bundle: next, events, changedFiles };
   }
 
+  function sameMergeValue(left, right) {
+    if (left === right) return true;
+    if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      return Array.isArray(left) && Array.isArray(right) && left.length === right.length
+        && left.every((value, index) => sameMergeValue(value, right[index]));
+    }
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length
+      && keys.every((key) => Object.hasOwn(right, key) && sameMergeValue(left[key], right[key]));
+  }
+
+  function mergeBundlesMatch(left, right) {
+    return storage.BUNDLE_FILES.every((name) => storage.bundleSource(left, name) === storage.bundleSource(right, name));
+  }
+
+  function mergeChoice(resolutions, conflict, fallback) {
+    const choice = resolutions?.[conflict.id];
+    if (typeof choice === "object" && choice?.choice === "combine"
+      && conflict.kind === "field" && conflict.field === "description" && typeof choice.value === "string") {
+      return { selected: true, value: choice.value };
+    }
+    if (choice === "mine" || choice === "local") return { selected: true, value: conflict.local };
+    if (choice === "external" || choice === "on-disk") return { selected: true, value: conflict.external };
+    if (conflict.kind === "delete-edit" && (choice === "keep-edited" || choice === "delete")) {
+      return { selected: true, value: choice === "delete" ? null : conflict.local ?? conflict.external };
+    }
+    if (conflict.kind === "id-collision" && (choice === "keep-both" || choice?.choice === "keep-both")) {
+      return { selected: true, value: conflict.external };
+    }
+    return { selected: false, value: fallback };
+  }
+
+  function mergeField(base, local, external, conflict, resolutions, conflicts) {
+    if (sameMergeValue(local, external) || sameMergeValue(base, local)) return external;
+    if (sameMergeValue(base, external)) return local;
+    const decision = mergeChoice(resolutions, conflict, external);
+    if (!decision.selected) conflicts.push(conflict);
+    return decision.value;
+  }
+
+  function ticketConflict(ticketId, field, base, local, external, kind = "field") {
+    const title = local?.title || external?.title || base?.title || ticketId;
+    const column = local?.columnId || external?.columnId || base?.columnId || null;
+    return {
+      id: `ticket:${ticketId}:${field}`,
+      scope: "ticket",
+      kind,
+      ticketId,
+      title,
+      column,
+      field,
+      base,
+      local,
+      external,
+    };
+  }
+
+  function configConflict(path, base, local, external, conflicts, resolutions) {
+    const conflict = { id: `config:${path}`, scope: "config", kind: "field", field: path, base, local, external };
+    return mergeField(base, local, external, conflict, resolutions, conflicts);
+  }
+
+  function mergeObject(base, local, external, path, conflicts, resolutions) {
+    if (sameMergeValue(local, external) || sameMergeValue(base, local)) return external;
+    if (sameMergeValue(base, external)) return local;
+    const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(external)]);
+    const result = { ...external };
+    for (const key of keys) {
+      const nextPath = path ? `${path}.${key}` : key;
+      const before = base[key];
+      const here = local[key];
+      const there = external[key];
+      if (["entities", "people", "columns"].includes(nextPath)
+        && Array.isArray(before) && Array.isArray(here) && Array.isArray(there)) {
+        result[key] = mergeDirectory(before, here, there, nextPath, conflicts, resolutions);
+      } else if (isMergeObject(before) && isMergeObject(here) && isMergeObject(there)) {
+        result[key] = mergeObject(before, here, there, nextPath, conflicts, resolutions);
+      } else {
+        const value = configConflict(nextPath, before, here, there, conflicts, resolutions);
+        if (value === undefined) delete result[key];
+        else result[key] = value;
+      }
+    }
+    return result;
+  }
+
+  function isMergeObject(value) {
+    return Boolean(value && typeof value === "object" && !Array.isArray(value));
+  }
+
+  function mergeDirectory(base, local, external, path, conflicts, resolutions) {
+    const before = new Map(base.map((entry) => [entry.id, entry]));
+    const here = new Map(local.map((entry) => [entry.id, entry]));
+    const there = new Map(external.map((entry) => [entry.id, entry]));
+    const ids = new Set([...before.keys(), ...here.keys(), ...there.keys()]);
+    const chosen = new Map();
+    for (const id of ids) {
+      const old = before.get(id);
+      const mine = here.get(id);
+      const theirs = there.get(id);
+      if (sameMergeValue(mine, theirs) || sameMergeValue(old, mine)) {
+        if (theirs) chosen.set(id, theirs);
+      } else if (sameMergeValue(old, theirs)) {
+        if (mine) chosen.set(id, mine);
+      } else if (old && (!mine || !theirs)) {
+        const conflict = {
+          id: `config:${path}:${id}:entry`, scope: "config", kind: "delete-edit",
+          field: `${path}.${id}`, base: old, local: mine ?? null, external: theirs ?? null,
+        };
+        const decision = mergeChoice(resolutions, conflict, theirs ?? null);
+        if (!decision.selected) conflicts.push(conflict);
+        if (decision.value) chosen.set(id, decision.value);
+      } else if (old) {
+        chosen.set(id, mergeObject(old, mine, theirs, `${path}.${id}`, conflicts, resolutions));
+      } else {
+        const conflict = {
+          id: `config:${path}:${id}:id`, scope: "config", kind: "id-collision",
+          field: `${path}.${id}`, base: null, local: mine, external: theirs,
+        };
+        const decision = mergeChoice(resolutions, conflict, theirs);
+        if (!decision.selected) conflicts.push(conflict);
+        if (decision.value) chosen.set(id, decision.value);
+      }
+    }
+    const order = mergeOrder(base.map((entry) => entry.id), local.map((entry) => entry.id),
+      external.map((entry) => entry.id), new Set(chosen.keys()));
+    if (order.conflict) {
+      const conflict = { id: `config:${path}:order`, scope: "config", kind: "field", field: `${path}.order`,
+        base: base.map((entry) => entry.id), local: local.map((entry) => entry.id), external: external.map((entry) => entry.id) };
+      const decision = mergeChoice(resolutions, conflict, external.map((entry) => entry.id));
+      if (!decision.selected) conflicts.push(conflict);
+      const priority = new Map(decision.value.map((id, index) => [id, index]));
+      return [...chosen.values()].sort((a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity));
+    }
+    return order.ids.map((id) => chosen.get(id));
+  }
+
+  function stableMergeIds(base, side) {
+    const indexes = new Map(base.map((id, index) => [id, index]));
+    const values = side.filter((id) => indexes.has(id)).map((id) => indexes.get(id));
+    const tails = [];
+    const previous = new Array(values.length).fill(-1);
+    values.forEach((value, index) => {
+      let low = 0;
+      let high = tails.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (values[tails[middle]] < value) low = middle + 1;
+        else high = middle;
+      }
+      if (low > 0) previous[index] = tails[low - 1];
+      tails[low] = index;
+    });
+    const stable = new Set();
+    let index = tails.at(-1) ?? -1;
+    while (index !== -1) {
+      stable.add(base[values[index]]);
+      index = previous[index];
+    }
+    return stable;
+  }
+
+  function mergeOrder(base, local, external, available) {
+    if (sameMergeValue(local, external) || sameMergeValue(base, local)) {
+      return { ids: [...new Set([...external, ...local])].filter((id) => available.has(id)) };
+    }
+    if (sameMergeValue(base, external)) {
+      return { ids: [...new Set([...local, ...external])].filter((id) => available.has(id)) };
+    }
+    const baseSet = new Set(base);
+    const localStable = stableMergeIds(base, local);
+    const externalStable = stableMergeIds(base, external);
+    const localMoved = new Set([...local.filter((id) => !baseSet.has(id) || !localStable.has(id))]);
+    const externalMoved = new Set([...external.filter((id) => !baseSet.has(id) || !externalStable.has(id))]);
+    const stable = new Set(base.filter((id) => localStable.has(id) && externalStable.has(id) && available.has(id)));
+    const moved = new Set([...localMoved, ...externalMoved].filter((id) => available.has(id)));
+    const orderCache = new Map();
+    const orderedSide = (side) => {
+      if (!orderCache.has(side)) {
+        const ids = side.filter((item) => baseSet.has(item) && available.has(item));
+        orderCache.set(side, { ids, positions: new Map(ids.map((id, index) => [id, index])) });
+      }
+      return orderCache.get(side);
+    };
+    const neighbors = (side, id) => {
+      const { ids, positions } = orderedSide(side);
+      const index = positions.get(id) ?? -1;
+      return index < 0 ? null : [ids[index - 1] ?? null, ids[index + 1] ?? null];
+    };
+    const relativeChanged = (side, id) => {
+      const { ids, positions } = orderedSide(side);
+      const before = neighbors(base, id);
+      const index = positions.get(id) ?? -1;
+      if (index < 0 || !before) return false;
+      return (before[0] !== null && positions.has(before[0]) && positions.get(before[0]) > index)
+        || (before[1] !== null && positions.has(before[1]) && positions.get(before[1]) < index)
+        || (before[0] === null && index !== 0)
+        || (before[1] === null && index !== ids.length - 1);
+    };
+    for (const id of base) {
+      if (!available.has(id)) continue;
+      const here = neighbors(local, id);
+      const there = neighbors(external, id);
+      if (here && there && relativeChanged(local, id) && relativeChanged(external, id)
+        && !sameMergeValue(here, there)) {
+        return { ids: external.filter((item) => available.has(item)), conflict: id };
+      }
+    }
+    const edges = new Map();
+    const incoming = new Map();
+    const priority = new Map();
+    [...base, ...external, ...local].forEach((id) => {
+      if (!available.has(id) || priority.has(id)) return;
+      priority.set(id, priority.size);
+    });
+    for (const id of available) {
+      edges.set(id, new Set());
+      incoming.set(id, 0);
+    }
+    const edge = (from, to) => {
+      if (!from || !to || from === to || !available.has(from) || !available.has(to) || edges.get(from).has(to)) return;
+      edges.get(from).add(to);
+      incoming.set(to, incoming.get(to) + 1);
+    };
+    const baseStable = base.filter((id) => stable.has(id));
+    baseStable.forEach((id, index) => { if (index) edge(baseStable[index - 1], id); });
+    for (const [side, sideMoved] of [[local, localMoved], [external, externalMoved]]) {
+      let previous = null;
+      const group = [];
+      const flush = (next) => {
+        group.forEach((id, index) => {
+          if (index) edge(group[index - 1], id);
+          else edge(previous, id);
+        });
+        if (group.length) edge(group.at(-1), next);
+        group.length = 0;
+      };
+      for (const id of side) {
+        if (stable.has(id)) {
+          flush(id);
+          previous = id;
+        } else if (available.has(id) && sideMoved.has(id)) {
+          group.push(id);
+        }
+      }
+      flush(null);
+    }
+    const ready = [...available].filter((id) => !incoming.get(id));
+    const ids = [];
+    while (ready.length) {
+      ready.sort((a, b) => priority.get(a) - priority.get(b));
+      const id = ready.shift();
+      ids.push(id);
+      for (const to of edges.get(id)) {
+        incoming.set(to, incoming.get(to) - 1);
+        if (!incoming.get(to)) ready.push(to);
+      }
+    }
+    if (ids.length !== available.size) {
+      const fallback = [];
+      for (const id of new Set([...external, ...local])) {
+        if (available.has(id)) fallback.push(id);
+      }
+      return { ids: fallback, conflict: [...moved][0] };
+    }
+    return { ids };
+  }
+
+  function unknownCardDetails(card) {
+    const lines = [];
+    let previous = "";
+    for (const line of card.rawDetailLines) {
+      const match = line.match(DETAIL_PATTERN);
+      if (match) {
+        previous = DETAIL_KEY_BY_LABEL.get(match[1].trim().toLowerCase()) || "";
+        if (!previous) lines.push(line);
+      } else if (previous !== "description" || !DESCRIPTION_CONTINUATION_PATTERN.test(line)) {
+        lines.push(line);
+        previous = "";
+      }
+    }
+    return lines;
+  }
+
+  function mergeTicketFields(base, local, external, conflicts, resolutions) {
+    const card = { ...external, detailValues: { ...external.detailValues } };
+    const ticketId = card.id;
+    for (const field of ["title", "priority", "area", "description", "assignee", "column"]) {
+      const value = (item) => ["description", "assignee"].includes(field)
+        ? item.detailValues[field]
+        : field === "column" ? item.columnId : item[field];
+      const before = value(base);
+      const here = value(local);
+      const there = value(external);
+      const conflict = ticketConflict(ticketId, field, before, here, there);
+      const chosen = mergeField(before, here, there, conflict, resolutions, conflicts);
+      if (field === "description" || field === "assignee") card.detailValues[field] = chosen;
+      else if (field === "column") card.columnId = chosen;
+      else card[field] = chosen;
+    }
+    const raw = mergeField(unknownCardDetails(base), unknownCardDetails(local), unknownCardDetails(external),
+      ticketConflict(ticketId, "details", unknownCardDetails(base), unknownCardDetails(local), unknownCardDetails(external)),
+      resolutions, conflicts);
+    if (!sameMergeValue(raw, unknownCardDetails(card))) {
+      card.rawDetailLines = [...card.rawDetailLines.filter((line) => {
+        const match = line.match(DETAIL_PATTERN);
+        return Boolean(match && DETAIL_KEY_BY_LABEL.has(match[1].trim().toLowerCase()))
+          || (line.match(DESCRIPTION_CONTINUATION_PATTERN) && !raw.includes(line));
+      }), ...raw];
+    }
+    card.checked = card.columnId === "done";
+    return card;
+  }
+
+  function mergeHistory(base, local, external, conflicts) {
+    if (external !== base && !external.startsWith(base)) {
+      conflicts.push({ id: "history:rewrite", scope: "history", kind: "history-rewrite", field: "history",
+        base, local, external, message: "KANBAN-HISTORY.md was rewritten or truncated outside LedgerBoard. No history row will be replaced." });
+      return external;
+    }
+    if (local !== base && !local.startsWith(base)) {
+      conflicts.push({ id: "history:rewrite", scope: "history", kind: "history-rewrite", field: "history",
+        base, local, external, message: "The local history no longer extends the original ledger. No history row will be replaced." });
+      return external;
+    }
+    if (local === base) return external;
+    if (external === base) return local;
+    const suffix = local.slice(base.length);
+    const newline = external.includes("\r\n") ? "\r\n" : "\n";
+    const separator = external.endsWith("\n") || suffix.startsWith("\n") || suffix.startsWith("\r\n") ? "" : newline;
+    return `${external}${separator}${suffix}`;
+  }
+
+  function describeBundleChanges(base, external) {
+    const before = parseBoard(base.boardSource);
+    const after = parseBoard(external.boardSource);
+    const beforeCards = boardCardMap(before);
+    const afterCards = boardCardMap(after);
+    const changes = [];
+    for (const [id, current] of afterCards) {
+      const previous = beforeCards.get(id);
+      if (!previous) {
+        changes.push({ id: `ticket:${id}`, kind: "ticket-added", ticketId: id, title: current.card.title, column: current.columnId,
+          message: `${id} · ${current.card.title} was added to ${columnMergeLabel(after, current.columnId)}.` });
+        continue;
+      }
+      if (previous.columnId !== current.columnId) {
+        changes.push({ id: `ticket:${id}:column`, kind: "ticket-moved", ticketId: id, title: current.card.title, column: current.columnId,
+          field: "column", message: `${id} · ${current.card.title} was moved to ${columnMergeLabel(after, current.columnId)}.` });
+      }
+      for (const field of ["title", "priority", "area", "description", "assignee"]) {
+        const value = (item) => ["description", "assignee"].includes(field) ? item.card.detailValues[field] : item.card[field];
+        if (value(previous) !== value(current)) {
+          changes.push({ id: `ticket:${id}:${field}`, kind: "ticket-updated", ticketId: id, title: current.card.title, column: current.columnId,
+            field, message: `${id} · ${current.card.title}: ${field} changed.` });
+        }
+      }
+    }
+    for (const [id, previous] of beforeCards) {
+      if (!afterCards.has(id)) {
+        changes.push({ id: `ticket:${id}`, kind: "ticket-deleted", ticketId: id, title: previous.card.title, column: previous.columnId,
+          message: `${id} · ${previous.card.title} was deleted.` });
+      }
+    }
+    for (const column of before.columns) {
+      const next = after.columns.find((item) => item.id === column.id);
+      if (next && !sameMergeValue(column.cards.map((card) => card.id).filter((id) => afterCards.get(id)?.columnId === column.id
+        && beforeCards.get(id)?.columnId === column.id),
+      next.cards.map((card) => card.id).filter((id) => beforeCards.get(id)?.columnId === column.id))) {
+        changes.push({ id: `column:${column.id}:order`, kind: "column-reordered", column: column.id,
+          message: `Tickets in ${columnMergeLabel(after, column.id)} were reordered.` });
+      }
+    }
+    if (base.configSource !== external.configSource) {
+      changes.push({ id: "config", kind: "config-changed", message: "Board configuration changed outside LedgerBoard." });
+    }
+    if (base.historySource !== external.historySource) {
+      const count = parseHistory(external.historySource).events.length - parseHistory(base.historySource).events.length;
+      if (count > 0) changes.push({ id: "history", kind: "history-added", message: `${count} history ${count === 1 ? "event was" : "events were"} added outside LedgerBoard.` });
+    }
+    return changes;
+  }
+
+  function columnMergeLabel(board, id) {
+    return board.columns.find((column) => column.id === id).label;
+  }
+
+  function mergeBoardBundles({ base, local, external, resolutions = {} }) {
+    validateBundleSources(base.boardSource, base.configSource, base.historySource);
+    validateBundleSources(local.boardSource, local.configSource, local.historySource);
+    try {
+      validateBundleSources(external.boardSource, external.configSource, external.historySource);
+    } catch (error) {
+      return {
+        bundle: { ...external },
+        conflicts: [{ id: "bundle:invalid", scope: "bundle", kind: "bundle-invalid", field: "bundle",
+          base, local, external, message: `The external bundle cannot be loaded: ${error.message}` }],
+        changes: [],
+      };
+    }
+    if (mergeBundlesMatch(base, external)) {
+      const conflicts = [];
+      mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
+      return { bundle: { ...local }, conflicts, changes: [] };
+    }
+    if (mergeBundlesMatch(base, local)) {
+      const conflicts = [];
+      mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
+      return { bundle: { ...external }, conflicts, changes: describeBundleChanges(base, external) };
+    }
+    const conflicts = [];
+    const baseBoard = parseBoard(base.boardSource);
+    const localBoard = parseBoard(local.boardSource);
+    const externalBoard = parseBoard(external.boardSource);
+    const before = boardCardMap(baseBoard);
+    const here = boardCardMap(localBoard);
+    const there = boardCardMap(externalBoard);
+    const tickets = new Set([...before.keys(), ...here.keys(), ...there.keys()]);
+    const chosen = new Map();
+    const renames = new Map();
+    for (const id of tickets) {
+      const old = before.get(id)?.card;
+      const mine = here.get(id)?.card;
+      const theirs = there.get(id)?.card;
+      if (!old && mine && theirs) {
+        const conflict = ticketConflict(id, "id", null, mine, theirs, "id-collision");
+        const decision = mergeChoice(resolutions, conflict, theirs);
+        const renamedId = resolutions[conflict.id]?.renamedId;
+        if (!decision.selected) conflicts.push(conflict);
+        if (decision.selected && (resolutions[conflict.id] === "keep-both" || resolutions[conflict.id]?.choice === "keep-both")
+          && !(renamedId && here.has(renamedId) && !before.has(renamedId) && !there.has(renamedId))) {
+          const highest = [...tickets, ...parseHistory(base.historySource).events.map((item) => item.card),
+            ...parseHistory(local.historySource).events.map((item) => item.card),
+            ...parseHistory(external.historySource).events.map((item) => item.card)]
+            .map((item) => Number(item.slice(3))).filter(Number.isFinite);
+          let next = highest.reduce((maximum, value) => Math.max(maximum, value), 0) + 1;
+          const newId = `AO-${String(next).padStart(3, "0")}`;
+          renames.set(id, newId);
+          chosen.set(newId, { ...mine, id: newId, detailValues: { ...mine.detailValues }, rawDetailLines: [...mine.rawDetailLines] });
+        }
+        chosen.set(id, decision.value);
+      } else if (old && (!mine || !theirs)) {
+        if (mine === undefined && theirs === undefined) continue;
+        if (sameMergeValue(old, mine ?? theirs)) {
+          if (mine && !theirs) continue;
+          if (theirs && !mine) continue;
+        } else {
+          const conflict = ticketConflict(id, "ticket", old, mine ?? null, theirs ?? null, "delete-edit");
+          const decision = mergeChoice(resolutions, conflict, theirs ?? null);
+          if (!decision.selected) conflicts.push(conflict);
+          if (decision.value) chosen.set(id, decision.value);
+        }
+      } else if (mine || theirs) {
+        if (old && sameMergeValue(mine, theirs)) chosen.set(id, theirs);
+        else if (old && sameMergeValue(old, mine)) chosen.set(id, theirs);
+        else if (old && sameMergeValue(old, theirs)) chosen.set(id, mine);
+        else if (old) chosen.set(id, mergeTicketFields(old, mine, theirs, conflicts, resolutions));
+        else chosen.set(id, mine || theirs);
+      }
+    }
+    const baseConfig = parseConfigJson(base.configSource);
+    const localConfig = parseConfigJson(local.configSource);
+    const externalConfig = parseConfigJson(external.configSource);
+    const mergedConfig = mergeObject(baseConfig, localConfig, externalConfig, "", conflicts, resolutions);
+    const configSource = sameMergeValue(mergedConfig, externalConfig) ? external.configSource
+      : serializeMergeConfig(external.configSource, mergedConfig);
+    const finalConfig = parseConfig(configSource);
+    const board = parseBoard(external.boardSource);
+    const externalColumns = externalBoard.columns.map((column) => ({ id: column.id, name: column.label }));
+    const finalColumns = finalConfig.columns;
+    const aligned = sameMergeValue(externalColumns, finalColumns)
+      ? board : reconfigureColumns(board, finalColumns);
+    for (const column of aligned.columns) {
+      const baseIds = baseBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
+      const localIds = localBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
+      const externalIds = externalBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
+      const available = new Set([...chosen].filter(([, card]) => card.columnId === column.id).map(([id]) => id));
+      const localOrder = localIds.flatMap((id) => renames.has(id) ? [renames.get(id)] : [id]);
+      const order = mergeOrder(baseIds, localOrder, externalIds, available);
+      if (order.conflict) {
+        const conflict = ticketConflict(order.conflict, "order", baseIds, localOrder, externalIds);
+        conflict.column = column.id;
+        conflict.title = chosen.get(order.conflict).title;
+        const decision = mergeChoice(resolutions, conflict, externalIds);
+        if (!decision.selected) conflicts.push(conflict);
+        order.ids = [...new Set([...decision.value, ...available])].filter((id) => available.has(id));
+      }
+      column.cards = order.ids.map((id) => chosen.get(id));
+    }
+    const missingColumns = [...chosen.values()].filter((card) => !aligned.columns.some((column) => column.id === card.columnId));
+    if (missingColumns.length) {
+      conflicts.push({ id: "bundle:reference", scope: "bundle", kind: "reference", field: "column",
+        message: `Tickets reference a column that is no longer configured: ${missingColumns.map((card) => card.id).join(", ")}.`,
+        base, local, external });
+    }
+    const historySource = mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
+    let boardSource = sameMergeValue(
+      externalBoard.columns.map((column) => [column.id, column.cards.map((card) => card)]),
+      aligned.columns.map((column) => [column.id, column.cards.map((card) => card)]),
+    ) && sameMergeValue(externalColumns, finalColumns) ? external.boardSource : serializeBoard(aligned);
+    const bundle = { boardSource, configSource, historySource };
+    try {
+      validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+    } catch (error) {
+      conflicts.push({ id: "bundle:reference", scope: "bundle", kind: "reference", field: "bundle",
+        base, local, external, message: error.message });
+    }
+    return { bundle, conflicts, changes: describeBundleChanges(base, external) };
+  }
+
+  function serializeMergeConfig(markdown, config) {
+    const json = JSON.stringify(config, null, 2);
+    return markdown.replace(/```json\s*[\s\S]*?```/i, `\`\`\`json\n${json}\n\`\`\``);
+  }
+
+  function planBundleMergeSave({ request, current, at }) {
+    const modelPlan = planBundleSave({
+      ...request,
+      recovery: undefined,
+      current: request.base,
+      at,
+    });
+    const local = {
+      boardSource: request.saveBoard ? request.nextBoardSource : request.base.boardSource,
+      configSource: request.saveConfig ? request.nextConfigSource : request.base.configSource,
+      historySource: request.base.historySource,
+    };
+    const result = mergeBoardBundles({ base: request.base, local, external: current, resolutions: request.resolutions });
+    const currentBoard = (() => {
+      try { return parseBoard(current.boardSource); } catch { return null; }
+    })();
+    const nextBoard = (() => {
+      try { return parseBoard(result.bundle.boardSource); } catch { return null; }
+    })();
+    const blocked = result.conflicts.some((item) => ["bundle-invalid", "history-rewrite", "reference"].includes(item.kind));
+    const duplicateSources = Object.fromEntries(Object.entries(request.duplicateSources || {}).filter(([id, source]) =>
+      !modelCardExists(currentBoard, id) && modelCardExists(nextBoard, id)
+      && (modelCardExists(currentBoard, source) || modelCardExists(nextBoard, source)
+        || modelCardExists(parseBoard(request.base.boardSource), source))));
+    const events = !blocked && currentBoard && nextBoard
+      ? diffBoardEvents(currentBoard, nextBoard, at, duplicateSources, boardCardMap(parseBoard(request.base.boardSource))) : [];
+    const bundle = blocked ? { ...current } : {
+      ...result.bundle,
+      historySource: appendHistory(result.bundle.historySource, events),
+    };
+    const changedFiles = blocked ? [] : storage.BUNDLE_FILES.filter((name) =>
+      storage.bundleSource(current, name) !== storage.bundleSource(bundle, name));
+    if (!blocked) validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+    return { bundle, events, changedFiles, conflicts: result.conflicts, changes: result.changes,
+      safeChanges: !blocked && changedFiles.length > 0, semantic: true, modelPlan };
+  }
+
+  function modelCardExists(board, id) {
+    return Boolean(board && findCard(board, id));
+  }
+
   function normalizeBoardSource(markdown) {
     const analysis = analyzeBoardSource(markdown);
     if (!analysis.board || !analysis.canNormalize) {
@@ -1173,13 +1730,13 @@
     )));
   }
 
-  function diffBoardEvents(before, after, at, duplicateSources = undefined) {
+  function diffBoardEvents(before, after, at, duplicateSources = undefined, sourceCards = new Map()) {
     validateBoard(before);
     validateBoard(after);
     const events = [];
     const beforeCards = boardCardMap(before);
     const afterCards = boardCardMap(after);
-    const sourcesByDuplicate = normalizeDuplicateSources(duplicateSources, beforeCards, afterCards);
+    const sourcesByDuplicate = normalizeDuplicateSources(duplicateSources, beforeCards, afterCards, sourceCards);
 
     afterCards.forEach((current, cardId) => {
       const previous = beforeCards.get(cardId);
@@ -1232,7 +1789,7 @@
     ])));
   }
 
-  function normalizeDuplicateSources(duplicateSources, beforeCards, afterCards) {
+  function normalizeDuplicateSources(duplicateSources, beforeCards, afterCards, sourceCards) {
     if (duplicateSources === undefined) {
       return new Map();
     }
@@ -1250,7 +1807,7 @@
       if (beforeCards.has(cardId) || !afterCards.has(cardId)) {
         throw new Error(`Duplicate source metadata must identify a newly created card: ${cardId}.`);
       }
-      if (!beforeCards.has(sourceCardId) && !afterCards.has(sourceCardId)) {
+      if (!beforeCards.has(sourceCardId) && !afterCards.has(sourceCardId) && !sourceCards.has(sourceCardId)) {
         throw new Error(`Duplicate source card was not found: ${sourceCardId}.`);
       }
       return [cardId, sourceCardId];
@@ -2428,14 +2985,17 @@
     createBaselineEvents,
     createDefaultConfig,
     diffBoardEvents,
+    describeBundleChanges,
     duplicateCard,
     findCard,
+    mergeBoardBundles,
     moveCard,
     nextCardId,
     normalizeBoardSource,
     planBundleMigration,
     planBundleRepair,
     planBundleSave,
+    planBundleMergeSave,
     parseBoard,
     parseConfig,
     parseHistory,
