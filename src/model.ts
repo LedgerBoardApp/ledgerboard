@@ -149,6 +149,39 @@ export interface BundleSavePlan {
   changedFiles: Array<'BOARD.md' | 'KANBAN-CONFIG.md' | 'KANBAN-HISTORY.md'>;
 }
 
+export type MergeResolution = string | { choice: 'combine'; value: string } | { choice: 'keep-both'; renamedId: string };
+
+export interface BundleMergeConflict {
+  id: string;
+  scope: 'ticket' | 'config' | 'history' | 'bundle';
+  kind: 'field' | 'delete-edit' | 'id-collision' | 'history-rewrite' | 'bundle-invalid' | 'reference';
+  field: string;
+  ticketId?: string;
+  title?: string;
+  column?: string | null;
+  base?: unknown;
+  local?: unknown;
+  external?: unknown;
+  message?: string;
+}
+
+export interface BundleMergeChange {
+  id: string;
+  kind: string;
+  ticketId?: string;
+  title?: string;
+  column?: string;
+  field?: string;
+  message: string;
+}
+
+export interface BundleMergePlan extends BundleSavePlan {
+  conflicts: BundleMergeConflict[];
+  changes: BundleMergeChange[];
+  safeChanges: boolean;
+  semantic: true;
+}
+
 interface BoardModelApi {
   BUNDLE_FORMAT_VERSION: number;
   COLUMNS: Array<{ id: ColumnId; label: string }>;
@@ -168,9 +201,19 @@ interface BoardModelApi {
     after: BoardDocument,
     at: string,
     duplicateSources?: Record<string, string>,
+    sourceCards?: Map<string, { card: Card; columnId: ColumnId }>,
   ): HistoryEvent[];
+  describeBundleChanges(base: { boardSource: string; configSource: string; historySource: string },
+    external: { boardSource: string; configSource: string; historySource: string }): BundleMergeChange[];
   duplicateCard(document: BoardDocument, cardId: string, historyEvents?: HistoryEvent[]): Card;
   findCard(document: BoardDocument, cardId: string): { column: BoardColumn; card: Card; cardIndex: number } | null;
+  mergeBoardBundles(request: {
+    base: { boardSource: string; configSource: string; historySource: string };
+    local: { boardSource: string; configSource: string; historySource: string };
+    external: { boardSource: string; configSource: string; historySource: string };
+    resolutions?: Record<string, MergeResolution>;
+  }): { bundle: { boardSource: string; configSource: string; historySource: string };
+    conflicts: BundleMergeConflict[]; changes: BundleMergeChange[] };
   parseBoard(markdown: string): BoardDocument;
   parseConfig(markdown: string): KanbanConfig;
   parseHistory(markdown: string): {
@@ -234,6 +277,19 @@ interface BoardModelApi {
     };
     at: string;
   }): BundleSavePlan;
+  planBundleMergeSave(options: {
+    request: {
+      base: { boardSource: string; configSource: string; historySource: string };
+      nextBoardSource: string;
+      nextConfigSource: string;
+      saveBoard: boolean;
+      saveConfig: boolean;
+      duplicateSources?: Record<string, string>;
+      resolutions?: Record<string, MergeResolution>;
+    };
+    current: { boardSource: string; configSource: string; historySource: string };
+    at: string;
+  }): BundleMergePlan;
   planBundleMigration(
     boardSource: string,
     configSource: string,

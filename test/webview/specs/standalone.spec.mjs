@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
-import { dragCardTo, openCardDialog, waitForSaved } from './helpers.mjs';
+import { dragCardTo, holdOrdinaryAutosave, openCardDialog, waitForSaved } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -441,7 +441,8 @@ function readStoredZip(bytes) {
 
 async function confirmReviewed(page) {
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
-  await page.locator('#replaceReviewedButton').click();
+  if (await page.locator('#replaceReviewedButton').isEnabled()) await page.locator('#replaceReviewedButton').click();
+  else await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
 }
 
 function zipCrc32(bytes) {
@@ -549,9 +550,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved in the air-gapped board');
   await page.locator('#submitCardButton').click();
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
-  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await waitForSaved(page);
 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(saved['BOARD.md']).toContain('Saved in the air-gapped board');
@@ -589,14 +588,33 @@ test('refreshes a browser-folder board after another program edits the Markdown'
   await expect(page.locator('#externalChangeNotice')).toBeHidden();
 });
 
+test('detects a same-size browser-folder edit even when file metadata is unchanged', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await page.evaluate(() => {
+    const directory = window.__standaloneDirectory;
+    const getHandle = directory.getFileHandle;
+    directory.getFileHandle = async (name) => {
+      const handle = await getHandle(name);
+      return {
+        ...handle,
+        getFile: async () => ({
+          lastModified: 1234,
+          size: window.__standaloneSources[name].length,
+          text: async () => window.__standaloneSources[name],
+        }),
+      };
+    };
+  });
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Define reporting signaX');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signaX');
+});
+
 test('does not report its own browser-folder save as an external change', async ({ page }) => {
   await openStandaloneFolder(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved from this tab');
   await page.locator('#submitCardButton').click();
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
-  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await waitForSaved(page);
 
   // A later genuine edit anchors the assertion: once it is reported, any
   // report of the earlier own save would already have been delivered.
@@ -624,7 +642,7 @@ test('autosaves a browser-folder ticket move without reviewing or reporting it a
   expect(reports.map((message) => message.fileNames)).toEqual([['KANBAN-CONFIG.md']]);
 });
 
-test('keeps unsaved browser-folder edits when the folder changes underneath them', async ({ page }) => {
+test('merges browser-folder edits when another program changes a different ticket', async ({ page }) => {
   await openStandaloneFolder(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Unsaved local title');
@@ -632,11 +650,12 @@ test('keeps unsaved browser-folder edits when the folder changes underneath them
 
   await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Reporting signal from a script');
 
-  await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+  await waitForSaved(page);
+  await expect(page.locator('#externalChangeNotice')).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Unsaved local title');
   const disk = await page.evaluate(() => window.__standaloneSources['BOARD.md']);
   expect(disk).toContain('Reporting signal from a script');
-  expect(disk).not.toContain('Unsaved local title');
+  expect(disk).toContain('Unsaved local title');
 });
 
 test('keeps the last valid browser-folder board when a file becomes malformed or missing', async ({ page }) => {
@@ -1130,6 +1149,7 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
   await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md'], ['KANBAN-HISTORY.md']);
   await page.goto('/?standalone=1');
   await page.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(page);
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Resume the unfinished bundle save');
@@ -1160,6 +1180,7 @@ test('blocks a reviewed save when a required file disappears', async ({ page }) 
   await installStandaloneFolder(page, bundle);
   await page.goto('/?standalone=1');
   await page.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending after deletion');
   await page.locator('#submitCardButton').click();
@@ -1180,6 +1201,7 @@ test('blocks a reviewed folder write when multiple files change after review', a
   await installStandaloneFolder(page, bundle);
   await page.goto('/?standalone=1');
   await page.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending folder change');
   await page.locator('#submitCardButton').click();
@@ -1204,6 +1226,7 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await installStandaloneFolder(page, bundle, 'reconnect-board', ['KANBAN-HISTORY.md']);
   await page.goto('/?standalone=1');
   await page.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(page);
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Visible after reconnect');
@@ -1238,9 +1261,7 @@ test('duplicates a ticket and records its source in a local Markdown bundle', as
   await page.locator('#duplicateCardActionButton').click();
   await expect(page.locator('[data-card-id="AO-007"]')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
-  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await waitForSaved(page);
 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
   expect(saved['BOARD.md']).toContain('AO-007 — Confirm research themes (Copy)');
@@ -1582,9 +1603,7 @@ test('preserves edits and the save target after rejecting an incomplete replacem
   expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
   await page.locator('#folderRecoveryKeepButton').click();
   await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
-  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await waitForSaved(page);
   await expect.poll(() => page.evaluate(async () => (
     await (await (await window.__standaloneOpfsDirectory.getFileHandle('BOARD.md')).getFile()).text()
   ))).toContain('Kept local edit');
@@ -1638,8 +1657,7 @@ for (const failure of ['permission', 'invalid Markdown']) {
     await expect(page.locator('.kanban-card').filter({ hasText: 'Edit survives rejected replacement' }))
       .toBeVisible();
     await expect(page.locator('#connectButton')).toBeFocused();
-    await page.locator('#saveButton').click();
-    await confirmReviewed(page);
+    await waitForSaved(page);
     await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md']))
       .toContain('Edit survives rejected replacement');
     expect(await page.evaluate(() => window.__rejectedWrites)).toBe(0);
@@ -1761,8 +1779,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Exported from the fallback browser');
   await page.locator('#submitCardButton').click();
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
+  await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.locator('#disconnectBoardButton').click();
@@ -2069,6 +2086,7 @@ test('Save and reload waits for a confirmed save and keeps the remembered folder
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await holdOrdinaryAutosave(page);
   await editFirstCard(page, 'Saved before the update');
 
   await deployReplacement(page, id, 'release-9.9.0');
@@ -2096,6 +2114,7 @@ test('a failed save keeps the board open and the update waiting', async ({ page 
   await installStandaloneFolder(page, createBundle(model), 'offline-board', ['BOARD.md']);
   const id = await openSwapScope(page, 'release-9.8.7');
   await page.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(page);
   await editFirstCard(page, 'Kept when the save fails');
 
   await deployReplacement(page, id, 'release-9.9.0');
@@ -2118,8 +2137,7 @@ test('a download-only update waits for the diagram copy and the separate board b
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
   await editFirstCard(page, 'Exported before the update');
   await expect(page.locator('#saveButton')).toBeInViewport({ ratio: 1 });
-  await page.locator('#saveButton').click();
-  await confirmReviewed(page);
+  await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
 
   const diagramsTab = page.getByRole('button', { name: 'Diagrams', exact: true });
@@ -2191,6 +2209,7 @@ test('activating an update in one tab never reloads another tab that is still ed
   await installStandaloneFolder(editing, createBundle(model));
   const id = await openSwapScope(editing, 'release-9.8.7');
   await editing.locator('#welcomeConnectButton').click();
+  await holdOrdinaryAutosave(editing);
   await editFirstCard(editing, 'Still editing in the other tab');
   await editing.evaluate(() => {
     window.__originalDocument = true;

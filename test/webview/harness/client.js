@@ -57,6 +57,7 @@
       message: error.message,
       line: typeof error.line === "number" ? error.line : null,
       canNormalize: Boolean(error.canNormalize),
+      bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource },
     };
   }
 
@@ -71,7 +72,8 @@
     Object.assign(state, sources);
     try {
       validateState();
-      dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+      dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames,
+        bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource } });
     } catch (error) {
       dispatch(externalFailure(error, fileNames));
     }
@@ -118,16 +120,14 @@
     if (!request || !request.base) {
       throw new Error("The harness received an empty save request.");
     }
-    const plan = model.planBundleSave({
-      ...request,
-      current: request.base,
-      at: "2026-04-03T12:00:00.000Z",
-    });
     const current = {
         boardSource: state.boardSource,
         configSource: state.configSource,
         historySource: state.historySource,
     };
+    const plan = request.merge
+      ? model.planBundleMergeSave({ request, current, at: "2026-04-03T12:00:00.000Z" })
+      : model.planBundleSave({ ...request, current: request.base, at: "2026-04-03T12:00:00.000Z" });
     reviewedSave = {
       operationId: `harness-save-${++operationNumber}`,
       base: request.base,
@@ -138,6 +138,7 @@
         window.LedgerBoardStorage.bundleSource(current, name)
         !== window.LedgerBoardStorage.bundleSource(plan.bundle, name)),
       eventTimestamp: "2026-04-03T12:00:00.000Z",
+      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
     };
     return reviewedSave;
   }
@@ -145,7 +146,7 @@
   async function saveReviewed(operationId) {
     const stage = reviewedSave;
     if (!stage || stage.operationId !== operationId) throw new Error("Review is no longer available.");
-    if (stage.base.historySource !== stage.current.historySource) throw new Error("History changed.");
+    if (!stage.semantic && stage.base.historySource !== stage.current.historySource) throw new Error("History changed.");
     const contract = window.LedgerBoardStorage;
     await contract.commitReviewedBundle({
       adapterId: storage.adapterId,
@@ -335,7 +336,8 @@
     boardSource: () => state.boardSource,
     configSource: () => state.configSource,
     historySource: () => state.historySource,
-    externalChange: (fileName) => dispatch({ type: "externalChange", fileName }),
+    externalChange: (fileName) => dispatch({ type: "externalChange", fileName, status: "valid",
+      bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource } }),
     externalWrite,
     holdExternalReloads: ({ snapshot = false } = {}) => {
       holdExternalReloads = true;

@@ -19,6 +19,12 @@ validates the current files if access is granted. Otherwise, **Reauthorize previ
 access to the saved folder from a user gesture. A canceled or invalid selection does not replace the
 last successfully opened folder. LedgerBoard never stores board text for reconnect.
 
+While the tab is visible, direct folder mode checks file metadata about once per second and again
+on focus. It rereads stable content, preserves filters, scroll and focus, and can merge disjoint
+edits from VS Code or another program working in that same folder. A conflicting field is kept
+for a nonmodal decision; raw Markdown and recovery export remain available. This is local
+filesystem detection, not an instant cross-device synchronization service.
+
 Before **Choose board folder**, the **What happens next** panel explains the folder-wide grant,
 why saving needs write access, and that board content is not uploaded. The browser controls its own
 picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
@@ -33,7 +39,8 @@ Without direct folder support, LedgerBoard accepts:
 
 The imported bundle exists only in tab memory. It is validated before load, malformed or duplicate
 bundles fail without partial state, and every change keeps the existing validation and stale-base
-rules inside that memory bundle. Reloading or closing the tab discards unexported in-memory edits.
+rules inside that memory bundle. Ordinary edits autosave in that tab and show **Saved in this tab**
+with an export reminder. Reloading or closing the tab discards unexported in-memory edits.
 
 Export creates a deterministic ZIP containing the three canonical filenames. The user downloads
 and deliberately replaces the original files; LedgerBoard does not claim that export writes to,

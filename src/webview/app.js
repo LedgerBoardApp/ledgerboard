@@ -11,12 +11,14 @@
   const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
   const BOARD_FILE = "BOARD.md";
   const AUTOSAVE_DELAY_MS = 1000;
+  const ORDINARY_AUTOSAVE_DELAY_MS = 1500;
   const SAVE_CHECK_TIMEOUT_MS = 15_000;
   const SAVE_WRITE_TIMEOUT_MS = 30_000;
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
   const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
+  const MERGE_RETRY_LIMIT = 2;
   const updateSafetyWaiters = new Set();
   let updateSafetyCheckQueued = false;
 
@@ -31,6 +33,15 @@
     dirtyBoard: false,
     dirtyConfig: false,
     autoSaveMove: false,
+    autoSaveEligible: true,
+    mergeConflicts: [],
+    mergeExternal: null,
+    mergeResolutions: {},
+    mergePanelHidden: false,
+    mergeAutoBlocked: false,
+    mergeRetries: 0,
+    mergeRenderPending: false,
+    externalSummary: [],
     boardRevision: 0,
     configRevision: 0,
     autosaveTimer: null,
@@ -160,6 +171,9 @@
       "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton", "diagramCardActionButton",
       "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
       "externalRepairButton", "externalDismissButton",
+      "externalChangeSummary", "externalChangeSummaryText", "externalChangeViewButton", "externalChangeDismissButton",
+      "mergeConflictIndicator", "mergeConflictPanel", "mergeConflictSummary", "mergeConflictDismiss",
+      "mergeConflictList", "mergeConflictExport", "mergeConflictReview", "mergeConflictMarkdown", "cardExternalNotice",
       "toastRegion",
       "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
       "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
@@ -277,6 +291,27 @@
     elements.externalLoadButton.addEventListener("click", reloadRepository);
     elements.externalRepairButton.addEventListener("click", () => vscode.postMessage({ type: "repair" }));
     elements.externalDismissButton.addEventListener("click", dismissExternalChange);
+    elements.externalChangeDismissButton.addEventListener("click", () => {
+      state.externalSummary = [];
+      renderExternalSummary();
+    });
+    elements.externalChangeViewButton.addEventListener("click", viewExternalChange);
+    elements.mergeConflictIndicator.addEventListener("click", () => {
+      state.mergePanelHidden = false;
+      state.mergeRenderPending = false;
+      renderMergeConflicts();
+      elements.mergeConflictPanel.scrollIntoView({ block: "nearest" });
+    });
+    elements.mergeConflictDismiss.addEventListener("click", () => {
+      state.mergePanelHidden = true;
+      renderMergeConflicts();
+      elements.mergeConflictIndicator.focus();
+    });
+    elements.mergeConflictExport.addEventListener("click", exportMergeRecovery);
+    elements.mergeConflictReview.addEventListener("click", () => {
+      const review = semanticReview();
+      if (review) showSaveReview(review);
+    });
     [
       elements.cardDialog,
       elements.deleteConfirmationDialog,
@@ -699,7 +734,7 @@
       // Reading the bundle is asynchronous: a move, edit, or save can happen
       // after the refresh request but before its response reaches this tab.
       if (hasUnsavedBoardWork() || hasEditInProgress()) {
-        handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid" });
+        handleExternalChange({ fileNames: externalRefresh.fileNames, status: "valid", bundle: payload });
         return;
       }
       if (state.boardRevision !== externalRefresh.boardRevision
@@ -710,6 +745,15 @@
     }
     state.externalChange = null;
     renderExternalNotice();
+    if (!externalRefresh) {
+      state.mergeConflicts = [];
+      state.mergeExternal = null;
+      state.mergeResolutions = {};
+      state.mergePanelHidden = false;
+      state.externalSummary = [];
+      renderMergeConflicts();
+      renderExternalSummary();
+    }
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: true });
     const {
@@ -793,6 +837,9 @@
     state.boardRevision = 0;
     state.configRevision = 0;
     state.autoSaveMove = false;
+    state.autoSaveEligible = true;
+    state.mergeAutoBlocked = false;
+    state.mergeRetries = 0;
     state.saveInFlight = false;
     state.saveQueued = false;
     state.saveOutcomeUnknown = false;
@@ -924,12 +971,16 @@
       ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
       : "";
     if (externalRefresh) {
+      if (payload.boardSource && state.externalSummary.length === 0 && externalRefresh.base) {
+        state.externalSummary = model.describeBundleChanges(externalRefresh.base, payload);
+      }
       setStatus(
         `${externalFileList(externalRefresh.fileNames)} changed outside LedgerBoard. The board was refreshed.`
           + (compatibilityMessage ? ` ${compatibilityMessage}` : ""),
         compatibilityWarnings.length > 0 ? "warning" : "online",
       );
-      showToast("Board refreshed from external changes.", "info");
+      renderExternalSummary();
+      if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
       restoreViewState(externalRefresh.view);
     } else {
       setStatus(
@@ -1371,6 +1422,48 @@
       showExternalInvalid(fileNames, message);
       return;
     }
+    if (message.bundle) {
+      state.mergeExternal = bundleSnapshot(message.bundle);
+      if (state.mergeConflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
+        state.mergeConflicts = state.mergeConflicts.filter((conflict) => conflict.kind !== "bundle-invalid");
+        state.mergeAutoBlocked = false;
+        renderMergeConflicts();
+      }
+      if (elements.cardDialog.open) {
+        elements.cardExternalNotice.textContent = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
+        elements.cardExternalNotice.hidden = false;
+      }
+      const result = inspectSemanticExternal(message.bundle);
+      if (result?.conflicts.some((conflict) => ["history-rewrite", "bundle-invalid", "reference"].includes(conflict.kind))
+        && !hasUnsavedBoardWork()) {
+        state.externalChange = null;
+        renderExternalNotice();
+        setMergeConflicts(result.conflicts);
+        state.mergeAutoBlocked = true;
+        return;
+      }
+      if (result?.conflicts.length && hasUnsavedBoardWork()) {
+        state.externalChange = null;
+        renderExternalNotice();
+        setMergeConflicts(result.conflicts);
+        if (!state.saveInFlight && !state.mergeAutoBlocked) scheduleAutosave();
+        return;
+      }
+      if (hasUnsavedBoardWork() && result?.changes.length) {
+        state.externalChange = null;
+        renderExternalNotice();
+        if (state.mergeConflicts.length) setMergeConflicts(state.mergeConflicts);
+        else if (!state.saveInFlight) scheduleAutosave();
+        return;
+      }
+      if (hasUnsavedBoardWork() && !result?.changes.length && state.mergeConflicts.length) return;
+      if (hasUnsavedBoardWork() && message.fileNames?.length && !result?.changes.length) {
+        state.externalChange = null;
+        renderExternalNotice();
+        if (!state.saveInFlight) scheduleAutosave();
+        return;
+      }
+    }
     if (hasUnsavedBoardWork()) {
       showExternalConflict(fileNames);
       return;
@@ -1392,6 +1485,430 @@
       return;
     }
     requestExternalRefresh(fileNames);
+  }
+
+  function bundleSnapshot(bundle) {
+    return {
+      boardSource: bundle.boardSource,
+      configSource: bundle.configSource,
+      historySource: bundle.historySource,
+    };
+  }
+
+  function currentBundle() {
+    return { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource };
+  }
+
+  function localBundle() {
+    return {
+      boardSource: model.serializeBoard(state.board),
+      configSource: model.serializeConfig(state.configSource, state.config),
+      historySource: state.historySource,
+    };
+  }
+
+  function inspectSemanticExternal(external) {
+    if (!state.board) return null;
+    const bundle = bundleSnapshot(external);
+    const base = currentBundle();
+    const local = localBundle();
+    try {
+      const result = model.mergeBoardBundles({ base, local, external: bundle, resolutions: state.mergeResolutions });
+      if (result.changes.length) {
+        state.externalSummary = result.changes;
+        if (!hasUnsavedBoardWork()) renderExternalSummary();
+      }
+      return result;
+    } catch (error) {
+      if (hasUnsavedBoardWork()) showError(error);
+      return null;
+    }
+  }
+
+  function setMergeConflicts(conflicts) {
+    state.mergeConflicts = conflicts;
+    state.mergePanelHidden = false;
+    renderMergeConflicts();
+    if (conflicts.length) {
+      updateSaveState("pending", mergeConflictLabel(), state.dirtyBoard || state.dirtyConfig
+        ? "Your edits are kept. Resolve only the affected fields."
+        : "The external bundle needs review. No files were changed.");
+      setStatus(state.dirtyBoard || state.dirtyConfig
+        ? "A change needs a decision. Unrelated edits can still save; nothing was overwritten."
+        : "The external bundle needs review. No files were changed.", "warning");
+    }
+  }
+
+  function mergeConflictLabel() {
+    return `${state.mergeConflicts.length} ${state.mergeConflicts.length === 1 ? "change needs" : "changes need"} a decision`;
+  }
+
+  function formatMergeValue(value, field) {
+    if (value === undefined || value === null || value === "") return "(empty)";
+    if (field === "column" && typeof value === "string") {
+      return state.board?.columns.find((column) => column.id === value)?.label || value;
+    }
+    if (field === "order" && Array.isArray(value)) return value.join(" → ");
+    if (typeof value === "object") {
+      if (value.id && value.title) return `${value.id} · ${value.title} (${columnMergeName(value.columnId)})`;
+      return JSON.stringify(value, null, 2);
+    }
+    return String(value);
+  }
+
+  function columnMergeName(id) {
+    return state.board?.columns.find((column) => column.id === id)?.label || id || "(no column)";
+  }
+
+  function renderMergeConflicts() {
+    const conflicts = state.mergeConflicts;
+    const active = document.activeElement;
+    const focused = active?.closest?.("[data-conflict-id]")?.dataset.conflictId;
+    const choice = active?.dataset.choice;
+    elements.mergeConflictPanel.hidden = conflicts.length === 0 || state.mergePanelHidden;
+    elements.mergeConflictIndicator.hidden = conflicts.length === 0;
+    if (!conflicts.length) {
+      elements.mergeConflictList.replaceChildren();
+      elements.mergeConflictMarkdown.textContent = "";
+      return;
+    }
+    elements.mergeConflictIndicator.textContent = mergeConflictLabel();
+    elements.mergeConflictSummary.textContent = mergeConflictLabel();
+    elements.mergeConflictList.replaceChildren(...conflicts.map((conflict) => {
+      const entry = document.createElement("article");
+      entry.className = "merge-conflict-entry";
+      entry.dataset.conflictId = conflict.id;
+      const heading = document.createElement("h3");
+      const title = conflict.ticketId ? `${conflict.ticketId} · ${conflict.title || conflict.ticketId}` : conflict.scope === "config" ? "Board configuration" : "Board bundle";
+      heading.textContent = `${title} — ${conflict.kind === "delete-edit" ? "delete versus edit" : conflict.kind === "id-collision" ? "the same ID was proposed twice" : conflict.field}`;
+      entry.append(heading);
+      if (conflict.message) {
+        const message = document.createElement("p");
+        message.textContent = conflict.message;
+        entry.append(message);
+      }
+      if (conflict.column) {
+        const column = document.createElement("p");
+        column.textContent = `Column: ${columnMergeName(conflict.column)}`;
+        entry.append(column);
+      }
+      const values = document.createElement("dl");
+      values.className = "merge-conflict-values";
+      for (const [label, value] of [["Before", conflict.base], ["Yours", conflict.local], ["On disk", conflict.external]]) {
+        const item = document.createElement("div");
+        const term = document.createElement("dt");
+        const detail = document.createElement("dd");
+        term.textContent = label;
+        detail.textContent = formatMergeValue(value, conflict.field);
+        item.append(term, detail);
+        values.append(item);
+      }
+      entry.append(values);
+      const actions = document.createElement("div");
+      actions.className = "external-change-actions";
+      if (conflict.kind === "delete-edit" && conflict.scope === "ticket") {
+        actions.append(mergeChoiceButton(conflict, "keep-edited", "Keep the edited ticket"),
+          mergeChoiceButton(conflict, "delete", "Delete it"));
+      } else if (conflict.kind === "id-collision" && conflict.scope === "ticket") {
+        actions.append(mergeChoiceButton(conflict, "keep-both", "Keep both"));
+      } else if (conflict.kind === "field" || conflict.scope === "config"
+        && ["id-collision", "delete-edit"].includes(conflict.kind)) {
+        actions.append(mergeChoiceButton(conflict, "mine", "Keep mine"),
+          mergeChoiceButton(conflict, "external", "Use on-disk"));
+        if (conflict.field === "description") actions.append(mergeChoiceButton(conflict, "combine", "Combine"));
+      }
+      entry.append(actions);
+      if (conflict.field === "description" && conflict.kind === "field") {
+        const combine = document.createElement("div");
+        combine.className = "merge-conflict-combine";
+        combine.hidden = true;
+        const label = document.createElement("label");
+        label.textContent = "Combined description";
+        const textarea = document.createElement("textarea");
+        textarea.value = [conflict.local, conflict.external].filter(Boolean).join("\n\n");
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.className = "primary-button";
+        apply.textContent = "Apply combined value";
+        apply.addEventListener("click", () => chooseConflict(conflict, { choice: "combine", value: textarea.value }));
+        label.append(textarea);
+        combine.append(label, apply);
+        entry.append(combine);
+        entry.querySelector('[data-choice="combine"]').addEventListener("click", () => {
+          combine.hidden = false;
+          textarea.focus();
+        });
+      }
+      return entry;
+    }));
+    elements.mergeConflictMarkdown.textContent = Object.entries({
+      Original: currentBundle(), Yours: state.board ? localBundle() : null, "On disk": state.mergeExternal,
+    }).map(([label, bundle]) => `${label}\n${bundle ? window.LedgerBoardStorage.BUNDLE_FILES.map((name) =>
+      `${name}\n${window.LedgerBoardStorage.bundleSource(bundle, name)}`).join("\n\n") : "(not available)"}`).join("\n\n");
+    if (focused && choice) {
+      const target = [...elements.mergeConflictList.querySelectorAll("[data-conflict-id]")]
+        .find((entry) => entry.dataset.conflictId === focused)?.querySelector(`[data-choice="${choice}"]`);
+      if (target) target.focus();
+    }
+  }
+
+  function mergeChoiceButton(conflict, choice, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button";
+    button.dataset.choice = choice;
+    button.textContent = label;
+    if (choice !== "combine") button.addEventListener("click", () => chooseConflict(conflict, choice));
+    return button;
+  }
+
+  function renderExternalSummary() {
+    const changes = state.externalSummary;
+    elements.externalChangeSummary.hidden = changes.length === 0;
+    if (!changes.length) return;
+    const first = changes[0];
+    elements.externalChangeSummaryText.textContent = changes.length === 1
+      ? first.message : `${first.message} ${changes.length - 1} more ${changes.length === 2 ? "change" : "changes"}.`;
+  }
+
+  function viewExternalChange() {
+    const change = state.externalSummary[0];
+    if (!change) return;
+    if (change.kind === "config-changed") {
+      setView("settings");
+      return;
+    }
+    if (change.kind === "history-added") {
+      setView("analytics");
+      return;
+    }
+    setView("board");
+    if (change.ticketId) {
+      const card = [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+        .find((item) => item.dataset.cardId === change.ticketId);
+      if (card) {
+        if (card.classList.contains("is-filtered-out")) {
+          elements.searchInput.value = "";
+          elements.areaFilter.value = "";
+          elements.assigneeFilter.value = "";
+          elements.priorityFilter.value = "";
+          renderBoard();
+        }
+        const target = [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+          .find((item) => item.dataset.cardId === change.ticketId);
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+  }
+
+  function semanticReview() {
+    if (state.saveReview?.operationId) return state.saveReview;
+    const current = state.mergeExternal || currentBundle();
+    const local = localBundle();
+    return {
+      base: currentBundle(), current, next: local, events: [], operationId: null,
+      changedFiles: window.LedgerBoardStorage.BUNDLE_FILES.filter((name) =>
+        window.LedgerBoardStorage.bundleSource(current, name) !== window.LedgerBoardStorage.bundleSource(local, name)),
+    };
+  }
+
+  function exportMergeRecovery() {
+    const content = sanitizeRecoveryExport({
+      base: currentBundle(),
+      local: state.board ? localBundle() : null,
+      external: state.mergeExternal,
+      conflicts: state.mergeConflicts,
+    });
+    downloadRecovery(content);
+  }
+
+  function setTicketField(board, conflict, value) {
+    const found = model.findCard(board, conflict.ticketId);
+    if (conflict.field === "ticket") {
+      if (value === null) {
+        if (found) found.column.cards.splice(found.cardIndex, 1);
+        return;
+      }
+      if (!value) return;
+      const card = { ...value, detailValues: { ...value.detailValues }, rawDetailLines: [...value.rawDetailLines] };
+      if (found) {
+        if (found.column.id === card.columnId) found.column.cards.splice(found.cardIndex, 1, card);
+        else {
+          found.column.cards.splice(found.cardIndex, 1);
+          insertMergeCard(board, card);
+        }
+      } else {
+        insertMergeCard(board, card);
+      }
+      return;
+    }
+    if (conflict.field === "order" && Array.isArray(value)) {
+      const column = board.columns.find((item) => item.id === conflict.column);
+      if (column) {
+        const priority = new Map(value.map((id, index) => [id, index]));
+        column.cards.sort((a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity));
+      }
+      return;
+    }
+    if (!found || value === undefined) return;
+    if (conflict.field === "column") {
+      model.moveCard(board, conflict.ticketId, value);
+      return;
+    }
+    if (conflict.field === "description" || conflict.field === "assignee") {
+      found.card.detailValues[conflict.field] = value ?? "";
+    } else if (conflict.field === "details") {
+      found.card.rawDetailLines = [...(found.card.rawDetailLines || []).filter((line) => {
+        const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
+        return Boolean(match && ["description", "assignee"].includes(match[1].toLowerCase()));
+      }), ...(Array.isArray(value) ? value : [])];
+    } else {
+      found.card[conflict.field] = value;
+    }
+  }
+
+  function insertMergeCard(board, card) {
+    const column = board.columns.find((item) => item.id === card.columnId);
+    if (!column) return;
+    const externalBoard = state.mergeExternal ? model.analyzeBoardSource(state.mergeExternal.boardSource).board : null;
+    const external = externalBoard ? model.findCard(externalBoard, card.id) : null;
+    const index = external?.column.id === card.columnId ? external.cardIndex : column.cards.length;
+    column.cards.splice(index, 0, card);
+  }
+
+  function configMergePath(config, field) {
+    const segments = field.split(".");
+    let target = config;
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      const segment = segments[index];
+      if (Array.isArray(target)) target = target.find((item) => item.id === segment);
+      else target = target?.[segment];
+    }
+    return { target, key: segments.at(-1) };
+  }
+
+  function setConfigField(config, conflict, value) {
+    const field = conflict.field;
+    if (field.endsWith(".order")) {
+      const path = configMergePath(config, field.slice(0, -6));
+      const directory = path.target?.[path.key];
+      if (Array.isArray(directory) && Array.isArray(value)) {
+        const priority = new Map(value.map((id, index) => [id, index]));
+        directory.sort((a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity));
+      }
+      return;
+    }
+    const { target, key } = configMergePath(config, field);
+    if (!target) return;
+    if (Array.isArray(target)) {
+      const index = target.findIndex((item) => item.id === key);
+      if (value === null || value === undefined) {
+        if (index >= 0) target.splice(index, 1);
+      } else if (index >= 0) target.splice(index, 1, value);
+      else target.push(value);
+    } else if (value === null || value === undefined) {
+      delete target[key];
+    } else {
+      target[key] = value;
+    }
+  }
+
+  function applyConflictToDraft(board, config, conflict, choice = "external") {
+    if (conflict.kind === "history-rewrite" || conflict.kind === "bundle-invalid" || conflict.kind === "reference") return;
+    const value = choice === "mine" ? conflict.local : choice === "external" ? conflict.external : choice;
+    if (conflict.scope === "ticket") {
+      if (conflict.kind === "id-collision") {
+        if (choice === "external" && conflict.external) setTicketField(board, { ...conflict, field: "ticket" }, conflict.external);
+        if (choice === "mine" && conflict.local) setTicketField(board, { ...conflict, field: "ticket" }, conflict.local);
+      } else if (conflict.kind === "delete-edit") {
+        setTicketField(board, conflict, choice === "delete" ? null : choice === "keep-edited"
+          ? conflict.local ?? conflict.external : value);
+      } else {
+        setTicketField(board, conflict, value);
+      }
+    } else if (conflict.scope === "config") {
+      setConfigField(config, conflict, value);
+      if (conflict.field.startsWith("columns.") && !sameColumnConfig(board, config)) {
+        const aligned = model.reconfigureColumns(board, config.columns);
+        board.lines = aligned.lines;
+        board.columns = aligned.columns;
+      }
+    }
+  }
+
+  function sameColumnConfig(board, config) {
+    return board.columns.length === config.columns.length && board.columns.every((column, index) =>
+      column.id === config.columns[index].id && column.label === config.columns[index].name);
+  }
+
+  function draftForSave() {
+    const board = model.parseBoard(model.serializeBoard(state.board));
+    const config = model.parseConfig(model.serializeConfig(state.configSource, state.config));
+    state.mergeConflicts.forEach((conflict) => applyConflictToDraft(board, config, conflict, "external"));
+    return {
+      boardSource: model.serializeBoard(board),
+      configSource: model.serializeConfig(state.configSource, config),
+    };
+  }
+
+  function chooseConflict(conflict, choice) {
+    if (choice === "combine") return;
+    const choiceKey = typeof choice === "object" ? choice.choice : choice;
+    if (conflict.kind === "id-collision" && choice === "keep-both") {
+      const current = model.findCard(state.board, conflict.ticketId)?.card;
+      const proposal = current && current.title !== conflict.external?.title ? current : conflict.local;
+      if (!proposal) return;
+      const externalBoard = state.mergeExternal ? model.parseBoard(state.mergeExternal.boardSource) : null;
+      const occupied = new Set([
+        ...state.board.columns.flatMap((column) => column.cards.map((card) => card.id)),
+        ...(externalBoard?.columns.flatMap((column) => column.cards.map((card) => card.id)) || []),
+        ...state.historyEvents.map((event) => event.card),
+        ...(state.mergeExternal ? model.parseHistory(state.mergeExternal.historySource).events.map((event) => event.card) : []),
+      ]);
+      let number = [...occupied].map((id) => Number(id.slice(3))).filter(Number.isFinite)
+        .reduce((maximum, value) => Math.max(maximum, value), 0) + 1;
+      while (occupied.has(`AO-${String(number).padStart(3, "0")}`)) number += 1;
+      const newId = `AO-${String(number).padStart(3, "0")}`;
+      setTicketField(state.board, { ...conflict, field: "ticket" }, conflict.external);
+      const column = state.board.columns.find((item) => item.id === proposal.columnId);
+      if (column) {
+        const anchor = column.cards.findIndex((card) => card.id === conflict.ticketId);
+        column.cards.splice(anchor < 0 ? column.cards.length : anchor + 1, 0, {
+          ...proposal, id: newId, detailValues: { ...proposal.detailValues }, rawDetailLines: [...proposal.rawDetailLines],
+        });
+      }
+      state.mergeResolutions[conflict.id] = { choice: "keep-both", renamedId: newId };
+    } else {
+      const previousConfig = structuredClone(state.config);
+      try {
+        applyConflictToDraft(state.board, state.config, conflict, typeof choice === "object" ? choice.value : choice);
+      } catch (error) {
+        state.config = previousConfig;
+        showError(error);
+        return;
+      }
+      state.mergeResolutions[conflict.id] = choice;
+    }
+    state.mergeConflicts = state.mergeConflicts.filter((item) => item.id !== conflict.id);
+    state.mergeAutoBlocked = false;
+    state.mergePanelHidden = false;
+    if (conflict.scope === "ticket") markDirty("board", { autosave: false });
+    if (conflict.scope === "config") markDirty("config", { autosave: false });
+    if (state.mergeConflicts.length === 0) {
+      state.mergeExternal = null;
+      state.externalChange = null;
+      renderExternalNotice();
+    }
+    renderMergeConflicts();
+    renderAll();
+    if (state.mergeConflicts.length) {
+      elements.mergeConflictList.querySelector("button")?.focus();
+    } else if (state.dirtyBoard || state.dirtyConfig) {
+      elements.saveButton.focus();
+    }
+    state.autoSaveEligible = true;
+    persistChanges({ manual: true, resolved: true });
   }
 
   function mergeFileNames(current, next) {
@@ -1419,7 +1936,7 @@
 
   function hasUnsavedBoardWork() {
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
-      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown;
+      || Boolean(state.storageRecovery) || state.saveOutcomeUnknown || state.mergeConflicts.length > 0;
   }
 
   function hasEditInProgress() {
@@ -1474,6 +1991,14 @@
       message: externalFailureMessage(fileNames, failure),
     };
     renderExternalNotice();
+    if (hasUnsavedBoardWork() && !state.mergeConflicts.some((conflict) => conflict.id === "bundle:invalid")) {
+      if (failure.bundle) state.mergeExternal = bundleSnapshot(failure.bundle);
+      setMergeConflicts([...state.mergeConflicts, {
+        id: "bundle:invalid", scope: "bundle", kind: "bundle-invalid", field: "bundle",
+        message: state.externalChange.message,
+      }]);
+      state.mergeAutoBlocked = true;
+    }
     if (!saveLifecycleOwnsState()) {
       updateSaveState(
         "error",
@@ -1517,9 +2042,16 @@
   }
 
   function resumeExternalRefresh() {
+    flushMergeRender();
     const pending = state.externalChange;
     if (pending?.kind !== "deferred" || hasEditInProgress()) return;
     if (hasUnsavedBoardWork()) {
+      if (state.mergeExternal) {
+        state.externalChange = null;
+        renderExternalNotice();
+        handleExternalChange({ fileNames: pending.fileNames, status: "valid", bundle: state.mergeExternal });
+        return;
+      }
       showExternalConflict(pending.fileNames);
       return;
     }
@@ -1536,6 +2068,7 @@
     state.externalReloadPending = {
       fileNames,
       view: captureViewState(),
+      base: currentBundle(),
       boardRevision: state.boardRevision,
       configRevision: state.configRevision,
     };
@@ -2404,6 +2937,7 @@
     }
     const found = cardId ? model.findCard(state.board, cardId) : null;
     const card = found?.card;
+    elements.cardExternalNotice.hidden = true;
     state.editingCardId = cardId;
     state.pendingDeletionCardId = null;
     state.deleteConfirmationFocusTarget = null;
@@ -4031,6 +4565,8 @@
   }
 
   function markDirty(target, { autosave = true, ticketMove = false } = {}) {
+    state.autoSaveEligible = autosave;
+    state.mergeAutoBlocked = false;
     if (target === "board") {
       if (!state.dirtyBoard && !state.dirtyConfig) {
         state.autoSaveMove = ticketMove;
@@ -4044,6 +4580,7 @@
       state.dirtyConfig = true;
       state.configRevision += 1;
     }
+    refreshMergeConflictDrafts();
     updateDirtyState();
     if (!autosave) {
       updateSaveState("pending", "Unsaved changes", "Save column changes or discard them");
@@ -4054,6 +4591,22 @@
       return;
     }
     scheduleAutosave();
+  }
+
+  function refreshMergeConflictDrafts() {
+    if (!state.mergeConflicts.length) return;
+    state.mergeConflicts = state.mergeConflicts.map((conflict) => {
+      if (conflict.scope !== "ticket") return conflict;
+      const card = model.findCard(state.board, conflict.ticketId)?.card ?? null;
+      if (conflict.kind === "id-collision" || conflict.kind === "delete-edit") {
+        return { ...conflict, local: card };
+      }
+      if (conflict.field === "column") return { ...conflict, local: card?.columnId };
+      if (["description", "assignee"].includes(conflict.field)) return { ...conflict, local: card?.detailValues[conflict.field] };
+      if (conflict.field === "order") return conflict;
+      return { ...conflict, local: card?.[conflict.field] };
+    });
+    renderMergeConflicts();
   }
 
   function updateDirtyState() {
@@ -4185,9 +4738,13 @@
   }
 
   function canAutosaveMove() {
-    return state.autoSaveMove && !state.dirtyConfig
-      && ["vscode-workspace", "browser-folder"].includes(state.storage?.adapterId)
+    return state.autoSaveEligible
+      && ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId)
       && !state.externalReloadPending && !state.externalChange;
+  }
+
+  function usesSemanticMerge() {
+    return ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId);
   }
 
   function scheduleAutosave() {
@@ -4196,7 +4753,8 @@
     }
     clearAutosaveTimer();
     if (["conflict", "invalid"].includes(state.externalChange?.kind)) return;
-    if (state.autoSaveMove && (state.externalReloadPending || state.externalChange)) {
+    if (state.mergeAutoBlocked && state.mergeConflicts.length) return;
+    if (state.autoSaveEligible && (state.externalReloadPending || state.externalChange)) {
       if (!state.externalChange) {
         updateSaveState("pending", "Unsaved changes", "Waiting for external refresh");
       }
@@ -4210,10 +4768,10 @@
     state.autosaveTimer = window.setTimeout(() => {
       state.autosaveTimer = null;
       persistChanges();
-    }, AUTOSAVE_DELAY_MS);
+    }, state.autoSaveMove ? AUTOSAVE_DELAY_MS : ORDINARY_AUTOSAVE_DELAY_MS);
   }
 
-  function persistChanges({ manual = false } = {}) {
+  function persistChanges({ manual = false, resolved = false, retry = false } = {}) {
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
@@ -4238,7 +4796,7 @@
       state.saveQueued = true;
       return;
     }
-    if (!manual && !state.storage?.capabilities?.conditionalWrite && !canAutosaveMove()) return;
+    if (!manual && !retry && !state.storage?.capabilities?.conditionalWrite && !canAutosaveMove()) return;
     if (state.storageRecovery) {
       updateSaveState("error", "Recovery required", "Compare or export the incomplete save before reloading");
       if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
@@ -4273,10 +4831,9 @@
     try {
       model.validateBoard(state.board);
       model.validateConfig(state.config);
-      const nextBoardSource = saveBoard ? model.serializeBoard(state.board) : state.boardSource;
-      const nextConfigSource = saveConfig
-        ? model.serializeConfig(state.configSource, state.config)
-        : state.configSource;
+      const draft = draftForSave();
+      const nextBoardSource = saveBoard ? draft.boardSource : state.boardSource;
+      const nextConfigSource = saveConfig ? draft.configSource : state.configSource;
       const duplicateSources = saveBoard && Object.keys(state.duplicateSources).length > 0
         ? { ...state.duplicateSources }
         : undefined;
@@ -4286,9 +4843,13 @@
         boardRevision,
         configRevision,
         manual,
-        automaticMove: canAutosaveMove(),
+        automatic: !manual,
+        automaticMove: state.autoSaveMove && canAutosaveMove(),
+        resolved,
         duplicateSources,
         retryCount: 0,
+        mergeConflicts: [...state.mergeConflicts],
+        mergeExternal: state.mergeExternal,
         phase: "stage",
         request: {
           base: state.storageRecovery?.base || {
@@ -4302,6 +4863,7 @@
           saveBoard,
           saveConfig,
           duplicateSources,
+          ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions } } : {}),
           recovery: state.storageRecovery || undefined,
         },
       };
@@ -4332,14 +4894,54 @@
   function acceptSaveReview(review) {
     if (!state.pendingSave) return;
     finishSaveOperation(state.activeSaveOperation?.id);
-    // The host rereads before writing; a changed base must still get explicit review.
-    if (state.pendingSave.automaticMove && reviewedBundleMatchesBase(review)) {
+    const pending = state.pendingSave;
+    const known = [...(pending.mergeConflicts || []), ...state.mergeConflicts, ...(review.conflicts || [])];
+    const conflicts = [...new Map(known.map((conflict) => [conflict.id, conflict])).values()];
+    pending.mergeConflicts = conflicts;
+    pending.mergeExternal = review.current;
+    pending.semantic = review.semantic === true;
+    if (review.semantic && review.changes?.length) state.externalSummary = review.changes;
+    if (conflicts.length) {
+      state.mergeExternal = bundleSnapshot(review.current);
+      setMergeConflicts(conflicts);
+    }
+    if (review.semantic && conflicts.length && !review.safeChanges && !pending.resolved) {
+      state.pendingSave = null;
+      state.saveInFlight = false;
+      state.mergeAutoBlocked = true;
+      state.saveReview = review;
+      updateDirtyState();
+      updateSaveState("pending", mergeConflictLabel(), "Your edits are kept. Resolve only the affected fields.");
+      return;
+    }
+    if (review.semantic && pending.resolved) {
+      pending.autoCommit = true;
       state.saveReview = review;
       writeReviewedSave(review);
       return;
     }
-    if (state.pendingSave.automaticMove) state.autoSaveMove = false;
-    state.pendingSave.phase = "review";
+    if (review.semantic && (pending.automatic
+      || (!reviewedBundleMatchesBase(review) && review.changes?.length && !conflicts.length))) {
+      if (conflicts.length && !review.safeChanges) {
+        state.pendingSave = null;
+        state.saveInFlight = false;
+        state.mergeAutoBlocked = true;
+        updateDirtyState();
+        return;
+      }
+      pending.autoCommit = true;
+      state.saveReview = review;
+      writeReviewedSave(review);
+      return;
+    }
+    if (pending.automaticMove && reviewedBundleMatchesBase(review)) {
+      pending.autoCommit = true;
+      state.saveReview = review;
+      writeReviewedSave(review);
+      return;
+    }
+    if (pending.automaticMove) state.autoSaveMove = false;
+    pending.phase = "review";
     state.saveInFlight = false;
     updateDirtyState();
     updateSaveState("pending", "Review required", "Confirm the reviewed bundle replacement");
@@ -4350,14 +4952,12 @@
     const pending = state.pendingSave;
     if (!pending) return;
     finishSaveOperation(state.activeSaveOperation?.id);
-    const recoveredStorageOperation = Boolean(state.storageRecovery);
+    if (pending.semantic) rebaseAfterSave(result, pending);
 
     state.boardSource = result.boardSource;
     state.configSource = result.configSource;
     state.historySource = result.historySource;
-    state.historyEvents = recoveredStorageOperation
-      ? model.parseHistory(result.historySource).events
-      : [...state.historyEvents, ...result.events];
+    state.historyEvents = model.parseHistory(result.historySource).events;
     state.storageMode = result.storageMode || state.storageMode;
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
@@ -4374,13 +4974,27 @@
       state.columnEditBaseline = null;
     }
     if (!state.dirtyBoard && !state.dirtyConfig) state.autoSaveMove = false;
+    if (pending.semantic && pending.mergeConflicts?.length) {
+      state.mergeConflicts = pending.mergeConflicts;
+      state.mergeExternal = bundleSnapshot(result);
+      state.dirtyBoard ||= state.mergeConflicts.some((conflict) => conflict.scope === "ticket");
+      state.dirtyConfig ||= state.mergeConflicts.some((conflict) => conflict.scope === "config");
+      state.mergeAutoBlocked = true;
+    }
+    if (pending.semantic && !state.mergeConflicts.length) {
+      state.mergeResolutions = {};
+      state.mergeExternal = null;
+    }
+    state.mergeRetries = 0;
     state.pendingSave = null;
     state.saveInFlight = false;
-    if (state.externalChange?.kind === "conflict") {
+    if (state.externalChange?.kind === "conflict" && !state.mergeConflicts.length) {
       state.externalChange = null;
       renderExternalNotice();
     }
     updateDirtyState();
+    renderMergeConflicts();
+    renderExternalSummary();
     renderAnalytics();
     const savedAt = new Date();
     elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
@@ -4394,7 +5008,9 @@
             : "Markdown files saved. Source control has the authoritative diff.",
       "online",
     );
-    if (!state.dirtyBoard && !state.dirtyConfig) {
+    if (state.mergeConflicts.length) {
+      updateSaveState("pending", mergeConflictLabel(), "Unrelated edits were saved; these fields still need a decision.");
+    } else if (!state.dirtyBoard && !state.dirtyConfig) {
       updateSaveState(
         "saved",
         state.storageMode === "imported" ? "Saved in this tab" : "Saved",
@@ -4418,13 +5034,95 @@
       vscode.postMessage({ type: "exportBundle" });
       return;
     }
-    if (state.saveQueued || state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
+    if (state.saveQueued || ((state.dirtyBoard || state.dirtyConfig) && !state.mergeAutoBlocked)) scheduleAutosave();
+  }
+
+  function rebaseAfterSave(result, pending) {
+    const view = captureViewState();
+    const local = localBundle();
+    const resolutions = {};
+    const staged = model.parseBoard(pending.request.nextBoardSource);
+    const base = model.parseBoard(pending.request.base.boardSource);
+    for (const card of staged.columns.flatMap((column) => column.cards)) {
+      if (!model.findCard(base, card.id) && model.findCard(model.parseBoard(result.boardSource), card.id)) {
+        resolutions[`ticket:${card.id}:id`] = "mine";
+      }
+    }
+    for (const conflict of pending.mergeConflicts || []) {
+      if (conflict.kind === "field") resolutions[conflict.id] = "mine";
+      if (conflict.kind === "delete-edit") resolutions[conflict.id] = conflict.local === null ? "delete" : "keep-edited";
+      if (conflict.kind === "id-collision") delete resolutions[conflict.id];
+    }
+    try {
+      const options = {
+        base: pending.request.base,
+        local,
+        external: bundleSnapshot(result),
+        resolutions,
+      };
+      let merged = model.mergeBoardBundles(options);
+      if (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision) {
+        for (const conflict of merged.conflicts) {
+          const card = conflict.ticketId ? model.findCard(staged, conflict.ticketId)?.card : null;
+          const own = conflict.field === "column" ? card?.columnId
+            : ["description", "assignee"].includes(conflict.field) ? card?.detailValues[conflict.field]
+              : conflict.field === "id" ? card : card?.[conflict.field];
+          if (card && JSON.stringify(own) === JSON.stringify(conflict.external)) resolutions[conflict.id] = "mine";
+        }
+        merged = model.mergeBoardBundles(options);
+      }
+      if (merged.conflicts.length) {
+        pending.mergeConflicts = [...new Map([...(pending.mergeConflicts || []), ...merged.conflicts]
+          .map((conflict) => [conflict.id, conflict])).values()];
+      }
+      state.board = model.parseBoard(merged.bundle.boardSource);
+      state.config = model.parseConfig(merged.bundle.configSource);
+      for (const conflict of pending.mergeConflicts || []) {
+        if (conflict.kind === "id-collision") {
+          const proposal = model.findCard(model.parseBoard(local.boardSource), conflict.ticketId)?.card || conflict.local;
+          if (proposal) applyConflictToDraft(state.board, state.config, { ...conflict, local: proposal }, "mine");
+        }
+      }
+      state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
+        ? state.mobileColumn : state.board.columns[0].id;
+      if (hasEditInProgress()) {
+        state.mergeRenderPending = true;
+      } else {
+        renderAll();
+        restoreViewState(view);
+      }
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function flushMergeRender() {
+    if (!state.mergeRenderPending || hasEditInProgress()) return;
+    state.mergeRenderPending = false;
+    const view = captureViewState();
+    renderAll();
+    restoreViewState(view);
   }
 
   function failSave(failure) {
     const message = typeof failure === "string" ? failure : failure?.message;
     const pending = state.pendingSave;
     finishSaveOperation(state.activeSaveOperation?.id);
+    if (pending?.autoCommit && failure?.code === "stale-conflict" && !failure.recovery
+      && !failure.documentDiskDivergence && state.mergeRetries < MERGE_RETRY_LIMIT) {
+      state.mergeRetries += 1;
+      if (failure.current) {
+        state.mergeExternal = bundleSnapshot(failure.current);
+        const result = inspectSemanticExternal(failure.current);
+        if (result?.conflicts.length) setMergeConflicts(result.conflicts);
+      }
+      state.pendingSave = null;
+      state.saveInFlight = false;
+      state.saveQueued = false;
+      updateDirtyState();
+      persistChanges({ retry: true });
+      return;
+    }
     const retryableStageFailure = pending?.phase === "stage"
       && failure?.canRetry === true
       && failure?.code !== "save-timeout"
@@ -4455,6 +5153,10 @@
     state.pendingSave = null;
     state.saveInFlight = false;
     state.autoSaveMove = false;
+    if (failure?.code === "stale-conflict" && state.mergeRetries >= MERGE_RETRY_LIMIT) {
+      state.mergeAutoBlocked = true;
+      failure.message = "The files kept changing while saving. Your edits are retained; compare the latest bundle or retry when it settles.";
+    }
     state.providerFailure = failure?.code ? failure : null;
     state.storageRecovery = failure?.recovery || previousRecovery
       || (["stale-conflict", "missing-bundle-file", "missing-provider-item", "revision-mismatch", "provider-conflict"]
@@ -4546,7 +5248,8 @@
       : historyChanged
         ? "History changed since the original base. It cannot be replaced; compare or export before reloading."
         : atomicityNotice;
-    elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged;
+    elements.replaceReviewedButton.disabled = Boolean(failure) || historyChanged
+      || (state.mergeConflicts.length > 0 && !review.operationId);
     elements.reviewReloadButton.disabled = failure?.documentDiskDivergence === true;
     elements.retryReviewedButton.hidden = !failure?.canRetry || !failure?.recovery || Boolean(failure.recovery.ambiguous);
     elements.reviewLatestButton.hidden = failure?.code !== "stale-conflict" || Boolean(failure.recovery);
@@ -4660,6 +5363,10 @@
         configSource: model.serializeConfig(state.configSource, state.config),
       },
     });
+    downloadRecovery(content);
+  }
+
+  function downloadRecovery(content) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -4766,6 +5473,9 @@
         message: "A save needs review before this tab can update. Compare or export the pending save, then try again.",
       };
     }
+    if (state.mergeConflicts.length) {
+      return { status: "blocked", message: "A change needs a decision. Your edits are retained; export recovery before closing or resolve the affected fields." };
+    }
     if (hasOpenEdit()) {
       return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
     }
@@ -4871,7 +5581,8 @@
     const icons = { idle: "•", pending: "•", saving: "", saved: "✓", error: "!" };
     elements.saveState.dataset.state = status;
     elements.saveStateIcon.textContent = icons[status] ?? "•";
-    elements.saveStateLabel.textContent = label;
+    elements.saveStateLabel.textContent = state.mergeConflicts.length && ["pending", "saving"].includes(status)
+      ? mergeConflictLabel() : label;
     elements.saveStateDetail.textContent = detail;
     scheduleUpdateSafetyCheck();
   }

@@ -110,6 +110,26 @@ test('prepares and verifies a reviewed 1,000-card save within the performance bu
   assert.ok(durationMs < 2_000, `Reviewed 1,000-card save took ${Math.round(durationMs)}ms; budget is 2000ms.`);
 });
 
+test('merges disjoint 1,000-card reorders within the performance budget', () => {
+  const base = { boardSource: createBoard(1_000), configSource: CURRENT_CONFIG, historySource: HISTORY };
+  const local = model.parseBoard(base.boardSource);
+  const external = model.parseBoard(base.boardSource);
+  model.moveCard(local, 'AO-0002', 'inbox', 0);
+  model.moveCard(external, 'AO-1000', 'inbox', 998);
+  const started = performance.now();
+  const result = model.mergeBoardBundles({
+    base,
+    local: { ...base, boardSource: model.serializeBoard(local) },
+    external: { ...base, boardSource: model.serializeBoard(external) },
+  });
+  const durationMs = performance.now() - started;
+  assert.deepEqual(result.conflicts, []);
+  const ids = model.parseBoard(result.bundle.boardSource).columns[0].cards.map((card) => card.id);
+  assert.equal(ids[0], 'AO-0002');
+  assert.equal(ids[998], 'AO-1000');
+  assert.ok(durationMs < 2_000, `1,000-card semantic merge took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
 test('streams a large OneDrive board through bounded upload fragments', async () => {
   const stored = {
     boardSource: createBoard(10_000),
