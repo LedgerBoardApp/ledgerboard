@@ -194,26 +194,31 @@ test('injected Drive transport uses only the reserved create ID and My Drive dia
     if (request.multipart) return { id: 'opaque-id' };
     if (request.query.alt === 'media') return 'diagram bytes';
     if (request.path.endsWith('/opaque-id')) return visible;
-    return { files: [visible, { ...visible, id: 'hidden', spaces: ['appDataFolder'] }], incompleteSearch: true };
+    return { files: [visible, { ...visible, id: 'hidden', spaces: ['appDataFolder'] },
+      { ...visible, id: 'shared', ownedByMe: false }], incompleteSearch: true };
   });
   const id = await transport.reserveId();
   await transport.create({ id, name: visible.name, mimeType: visible.mimeType, kind: diagramDriveKind,
-    documentId: 'checkout', digest: appProperties.sha256, source: 'diagram bytes', boardSource: '# Board' });
+    documentId: 'checkout', digest: appProperties.sha256, source: 'diagram bytes', boardSource: '# Board', parents: ['folder-1'] });
   assert.equal((await transport.inspect(id)).revision, '42');
   assert.equal(await transport.download(id, 4_194_304), 'diagram bytes');
   const list = await transport.list({ limit: 100 });
   assert.equal(list.truncated, true);
-  assert.deepEqual(list.files.map(({ visibility }) => visibility), ['my-drive', null]);
+  assert.deepEqual(list.files.map(({ visibility }) => visibility), ['my-drive', null, 'shared']);
   assert.deepEqual(calls.map(({ method, path }) => `${method} ${path}`), [
     'GET /drive/v3/files/generateIds', 'POST /upload/drive/v3/files', 'GET /drive/v3/files/opaque-id',
     'GET /drive/v3/files/opaque-id', 'GET /drive/v3/files',
   ]);
   assert.deepEqual(calls[1].multipart, {
-    metadata: { id, name: visible.name, mimeType: visible.mimeType, appProperties }, source: 'diagram bytes',
+    metadata: { id, name: visible.name, mimeType: visible.mimeType, parents: ['folder-1'], appProperties }, source: 'diagram bytes',
   });
   assert.equal(calls[3].maxBytes, 4_194_304);
   assert.equal(calls[4].query.spaces, 'drive');
   assert.match(calls[4].query.q, /ledgerboardKind.*ledgerboard-diagram-version-v1/);
+  await transport.list({ limit: 100, folder: 'folder-1' });
+  assert.match(calls.at(-1).query.q, /'folder-1' in parents/);
+  await assert.rejects(transport.list({ limit: 100, folder: 'invalid/id' }), { code: 'unverified' });
+  await assert.rejects(transport.create({ id, kind: diagramDriveKind, parents: [] }), { code: 'unverified' });
   await assert.rejects(transport.inspect('../not-a-file'), { code: 'unverified' });
   await assert.rejects(createDiagramDriveTransport(async () => ({ ids: [] })).reserveId(), { code: 'unverified' });
 });

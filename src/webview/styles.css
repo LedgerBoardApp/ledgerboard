@@ -3649,6 +3649,23 @@ dialog::backdrop {
   font-size: 13px;
 }
 
+.diagram-cloud-config,
+.diagram-cloud-folder {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.diagram-cloud-config .field,
+.diagram-cloud-folder .field {
+  max-width: 440px;
+}
+
+.diagram-cloud-folder input,
+.diagram-cloud-config input[type="text"] {
+  width: 100%;
+}
+
 .diagram-panel-note {
   margin: 0 0 8px;
   color: var(--ink-soft);

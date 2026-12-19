@@ -7,7 +7,7 @@ for (const host of ['web app', 'VS Code']) {
     await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
     await page.getByText('Google Drive diagram versions', { exact: true }).click();
     const panel = page.locator('#diagramDriveVersions');
-    const status = panel.getByRole('status');
+    const status = panel.locator('#diagramDriveStatus');
     await panel.getByRole('button', { name: /review consent/i }).click();
     await expect(status).toHaveText('Connected for diagram versions only.');
 
@@ -59,6 +59,26 @@ for (const host of ['web app', 'VS Code']) {
     ]);
   });
 }
+
+test('public Pages exposes diagram opt-in without contacting providers during local editing', async ({ page }) => {
+  const requests = [];
+  page.on('request', (request) => {
+    if (/^https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|www\.googleapis\.com|api\.ledgerboard\.app)/.test(request.url())) {
+      requests.push(request.url());
+    }
+  });
+  await page.goto('/pwa/');
+  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await expect(page.locator('#diagramDriveVersions')).toBeVisible();
+  await expect(page.locator('#diagramOneDriveVersions')).toBeVisible();
+  await page.getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.locator('#diagramTitleInput').fill('Local only');
+  await page.locator('#diagramTitleInput').press('Tab');
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await expect(page.locator('#connectOneDriveButton')).toBeHidden();
+  await expect(page.locator('#connectGoogleDriveButton')).toBeHidden();
+});
 
 test('denied diagram scope leaves local editing available', async ({ page }) => {
   await page.goto('/?driveVersions&standalone');
@@ -126,3 +146,64 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
     ['connect'], ['create', 'file-1'], ['revoke', 'grant-1'],
   ]);
 });
+
+for (const host of ['web app', 'VS Code']) {
+  test(`${host}: chooses a Drive folder and opens an existing file without replacing it`, async ({ page }) => {
+    await page.goto(`/?driveVersions${host === 'web app' ? '&standalone' : ''}`);
+    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+    await page.locator('#diagramDriveVersions summary').click();
+    const panel = page.locator('#diagramDriveVersions');
+    await panel.getByRole('button', { name: /review consent/i }).click();
+    await panel.getByRole('button', { name: 'Choose Drive folder…' }).click();
+    await expect(panel.getByText('Selected folder: Projects')).toBeVisible();
+    await page.getByRole('button', { name: 'New diagram', exact: true }).click();
+    await panel.getByRole('button', { name: 'Create version' }).click();
+    await expect(panel.getByRole('status').first()).toContainText('Verified');
+    expect(await page.evaluate(() => [...window.ledgerboardDriveHarness.files.values()][0].parents)).toEqual(['folder-1']);
+    await panel.getByRole('button', { name: 'Open existing Drive file…' }).click();
+    await expect(page.locator('#diagramTitleInput')).toHaveValue('Existing diagram');
+    expect(await page.evaluate(() => window.ledgerboardDriveHarness.files.size)).toBe(1);
+  });
+
+  test(`${host}: OneDrive folder selection reuses an existing folder and opens an ordinary file`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const files = new Map();
+      const folders = new Set(['Projects']);
+      window.__diagramOneDriveMock = { files, folders };
+      window.__ledgerboardDiagramOneDriveConnect = async () => ({
+        folder: async (path, create) => {
+          if (folders.has(path)) return { id: path, name: path };
+          if (!create) return null;
+          folders.add(path);
+          return { id: path, name: path };
+        },
+        list: async (path) => [...files.values()].filter((file) => file.path === path),
+        find: async (name, path) => [...files.values()].find((file) => file.name === name && file.path === path) ?? null,
+        read: async (item) => item.bytes,
+        upload: async (name, bytes, path) => {
+          files.set(name, { id: name, name, path, eTag: '"1"', bytes });
+        },
+        disconnect: async () => {},
+      });
+    });
+    await page.goto(`/?driveVersions${host === 'web app' ? '&standalone' : ''}`);
+    await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+    await page.locator('#diagramOneDriveVersions summary').click();
+    const panel = page.locator('#diagramOneDriveVersions');
+    await panel.getByRole('button', { name: 'Connect for diagram versions' }).click();
+    await expect(panel.getByRole('status').first()).toContainText('No OneDrive diagram versions');
+    await panel.getByRole('textbox', { name: 'Folder path (empty for root)' }).fill('Projects');
+    await panel.getByRole('button', { name: 'Use folder' }).click();
+    await expect(panel.getByText('Selected folder: Projects')).toBeVisible();
+    await page.evaluate(() => {
+      const source = JSON.stringify({ version: 1, id: 'existing', title: 'Existing diagram', tickets: [],
+        pages: { p1: { name: 'Page 1', objects: {}, order: [] } }, pageOrder: ['p1'] });
+      window.__diagramOneDriveMock.files.set('existing.ledger.json', { id: 'existing', name: 'existing.ledger.json',
+        path: 'Projects', eTag: '"1"', bytes: new TextEncoder().encode(source) });
+    });
+    await panel.getByRole('button', { name: 'Refresh versions' }).click();
+    await panel.getByRole('button', { name: 'Open file existing.ledger.json' }).click();
+    await expect(page.locator('#diagramTitleInput')).toHaveValue('Existing diagram');
+    expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(1);
+  });
+}

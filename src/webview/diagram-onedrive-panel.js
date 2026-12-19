@@ -1,7 +1,7 @@
 (function defineOneDriveDiagramPanel(root) {
   "use strict";
 
-  function create(editor) {
+  function create(editor, { standalone = false } = {}) {
     const byId = (suffix) => document.getElementById(`diagramOneDrive${suffix}`);
     const panel = byId("Versions");
     const status = byId("Status");
@@ -11,20 +11,38 @@
     const disconnect = byId("Disconnect");
     const reconcile = byId("Reconcile");
     const items = byId("ListItems");
+    const config = byId("Config");
+    const clientField = byId("ClientField");
+    const client = byId("Client");
+    const myDrive = byId("MyDrive");
+    const folderControls = byId("FolderControls");
+    const path = byId("Path");
+    const useFolder = byId("Folder");
+    const createFolder = byId("CreateFolder");
+    const folderStatus = byId("FolderStatus");
     let connected = false;
     let pending = false;
     let busy = false;
     let parent = null;
     let attemptedId;
+    let folder = "";
+    clientField.hidden = !standalone;
 
     function update() {
       connect.hidden = connected;
       connect.disabled = busy;
+      config.hidden = connected;
+      client.disabled = myDrive.disabled = busy;
       list.hidden = disconnect.hidden = save.hidden = !connected;
       list.disabled = disconnect.disabled = busy;
       save.disabled = busy || pending || !editor.isOpen();
       reconcile.hidden = !connected || !pending;
       reconcile.disabled = busy;
+      folderControls.hidden = !connected;
+      useFolder.disabled = busy || pending;
+      createFolder.disabled = busy || pending || !path.value.trim();
+      path.disabled = busy || pending;
+      folderStatus.textContent = folder ? `Selected folder: ${folder}` : "Selected folder: root.";
       items.inert = busy;
     }
 
@@ -33,6 +51,7 @@
       if (typeof result.connected === "boolean") {
         connected = result.connected;
         pending = result.pending;
+        if (typeof result.folder === "string") folder = result.folder;
       }
       if (!result.ok) status.textContent = result.message || "The OneDrive version operation did not complete.";
       return result;
@@ -52,26 +71,21 @@
       }
     }
 
-    async function refresh(message) {
-      const result = await request("List");
-      if (!result.ok) {
-        if (message) status.textContent = `${message} ${status.textContent}`;
-        return;
-      }
-      items.replaceChildren(...result.versions.map((version) => {
+    function showVersions(versions) {
+      items.replaceChildren(...versions.map((version) => {
         const row = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
         button.className = "diagram-outline-item";
         const date = typeof version.created === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(version.created)
           ? ` (${version.created.slice(0, 10)} ${version.created.slice(11, 19)} UTC)` : "";
-        button.textContent = `Open version ${version.id.slice(0, 8)}${date}`;
+        button.textContent = version.ordinary ? `Open file ${version.name}` : `Open version ${version.id.slice(0, 8)}${date}`;
         button.addEventListener("click", () => void run(async () => {
           const { sequence } = editor.current();
-          const opened = await request("Open", { version: version.name });
+          const opened = await request(version.ordinary ? "OpenFile" : "Open", version.ordinary ? { name: version.name } : { version: version.name });
           if (!opened.ok) return;
-          if (editor.openVersion({ name: opened.title, source: opened.source }, sequence)) {
-            parent = { id: editor.current().id, version: version.name };
+          if (editor.openVersion({ name: version.ordinary ? version.name : opened.title, source: opened.source }, sequence)) {
+            parent = version.ordinary ? null : { id: editor.current().id, version: version.name };
             status.textContent = "Verified and opened as an unsaved local copy.";
           } else {
             status.textContent = "The current diagram stayed open. Choose the OneDrive version again to retry.";
@@ -85,6 +99,15 @@
         }
         return row;
       }));
+    }
+
+    async function refresh(message) {
+      const result = await request("List");
+      if (!result.ok) {
+        if (message) status.textContent = `${message} ${status.textContent}`;
+        return;
+      }
+      showVersions(result.versions);
       status.textContent = message || (result.versions.length
         ? `${result.versions.length} OneDrive diagram versions.` : "No OneDrive diagram versions yet.");
     }
@@ -98,9 +121,22 @@
     }
 
     connect.addEventListener("click", () => void run(async () => {
-      const result = await request("Connect");
+      const result = await request("Connect", { mode: myDrive.checked ? "my-drive" : "app-folder",
+        ...(standalone ? { config: { clientId: client.value.trim(), tenant: "common" } } : {}) });
       if (result.ok) await refresh();
     }, list));
+    async function chooseFolder(create) {
+      await run(async () => {
+        const result = await request("Folder", { path: path.value.trim(), create });
+        if (!result.ok) return;
+        parent = null;
+        showVersions(result.versions);
+        status.textContent = `Selected ${folder || "root"}. ${result.versions.length} OneDrive diagram versions.`;
+      }, useFolder);
+    }
+    useFolder.addEventListener("click", () => void chooseFolder(false));
+    createFolder.addEventListener("click", () => void chooseFolder(true));
+    path.addEventListener("input", update);
     save.addEventListener("click", () => {
       const source = editor.versionSnapshot();
       if (!source) {

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const ts = require('typescript');
 const { REPOSITORY_ROOT } = require('../helpers/repository.js');
 
 const packageJson = JSON.parse(fs.readFileSync(
@@ -28,6 +29,16 @@ test('integration tests use the maintained Electron harness without the vulnerab
   assert.match(integrationRunner, /extensionTestsPath: path\.join\(repositoryRoot, 'out', 'test', 'runTestSuite\.js'\)/);
   assert.match(testSuiteRunner, /export async function run\(\): Promise<void>/);
   assert.match(testSuiteRunner, /await import\('\.\/extension\.test\.js'\)/);
+});
+
+test('the compiled integration host includes shared browser runtime modules', () => {
+  const config = ts.readConfigFile(path.join(REPOSITORY_ROOT, 'tsconfig.json'), ts.sys.readFile);
+  assert.equal(config.error, undefined);
+  const tsconfig = config.config;
+  assert.equal(tsconfig.compilerOptions.allowJs, true);
+  assert.equal(tsconfig.compilerOptions.checkJs, false);
+  assert.ok(tsconfig.include.includes('src/webview/**/*.js'));
+  assert.ok(tsconfig.include.includes('src/webview/**/*.mjs'));
 });
 
 test('the integration harness launches an isolated, non-interactive editor profile', () => {

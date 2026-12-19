@@ -14,11 +14,11 @@ The LedgerBoard web application has two distinct pieces of data flow:
    not upload `BOARD.md`, `KANBAN-CONFIG.md`, `KANBAN-HISTORY.md`, folder names, ticket content,
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
-The production Pages document keeps `connect-src 'none'`. The Pages build strips the optional
-OneDrive and Google Drive modules and restores that local-only policy. The separate
-`media/index.html` proof-of-concept artifact can allow only the reviewed Microsoft identity/Graph
-origins, the Google APIs origin, and the reviewed LedgerBoard token broker when a reviewed
-non-Pages origin serves it; it makes no request until the explicit connector action.
+The production Pages document permits only reviewed Microsoft identity/Graph origins, the Google
+APIs origin, and the LedgerBoard token broker for explicit diagram cloud actions. No request is
+made until the user chooses to connect, select a folder, save, or reopen. The board cloud
+connectors remain disabled in Pages; their separate proof-of-concept behavior is documented
+below. The `media/index.html` artifact has the same reviewed origin allowlist.
 Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
 A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
 it requires a separately reviewed mode, origin, scope, credential boundary, disclosure, and user
@@ -57,15 +57,16 @@ data, not instructions.
 The Pages shell and the VS Code webview retain the strict Content Security Policy. In particular:
 
 - `default-src 'none'` denies unreviewed resource classes;
-- `connect-src 'none'` blocks network clients in the public Pages artifact; the separately hosted
-  proof-of-concept artifact replaces it only with the exact reviewed Microsoft origins;
+- `connect-src` permits only the exact reviewed Microsoft, Google API and broker origins; local
+  mode makes no request to them;
 - `script-src` permits only the reviewed nonce-bearing inline script;
 - `style-src` permits only the reviewed nonce-bearing inline style;
 - `object-src 'none'` and `form-action 'none'` block plugin and form exfiltration paths;
 - `img-src data:` permits bundled data images but not remote images.
 
-Tests reject remote application assets, network clients, HTML-string assignment, and
-injection-shaped board content that executes.
+Tests reject remote application assets, unreviewed network clients, HTML-string assignment, and
+injection-shaped board content that executes. Webview tests also assert that local diagram
+editing makes no provider request.
 
 ## Application shell and browser storage
 
@@ -125,13 +126,15 @@ They must:
   response before publication.
 
 The separate-origin OneDrive proof of concept is documented in
-[OneDrive storage](onedrive-storage.md). Its explicit connector mode uses only the app-folder
-scope and keeps the access token in current-tab memory. The public Pages build removes that mode
-and its provider code entirely.
+[OneDrive storage](onedrive-storage.md). Its explicit board connector mode uses only the
+app-folder scope and keeps the access token in current-tab memory. The public Pages build
+disables that board mode. The diagram connector uses the same narrow default scope and an
+optional, separate consent for the user's own OneDrive folders.
 The Google Drive proof of concept is documented in
 [Google Drive storage](google-drive-storage.md). Its `drive.appdata` access uses an injected
 reviewed token broker; Google client secrets and refresh tokens remain outside this static app.
-The public Pages build removes that mode and its provider code entirely.
+The public Pages build removes that board mode and its provider code. Diagram versions instead
+use only `drive.file` and Google's native picker through a separate broker grant.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

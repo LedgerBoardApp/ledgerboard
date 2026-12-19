@@ -83,11 +83,15 @@ test('model provider calls are absent from both HTML builds and the standalone h
   assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
 });
 
-test('the Pages app ships the diagram editor with no network access', () => {
+test('the Pages app ships opt-in diagram cloud controls without enabling board cloud storage', () => {
   const html = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(html), []);
   const policy = policyOf(html);
-  assert.equal(policy, "default-src 'none'; base-uri 'none'; connect-src 'none'; form-action 'none'; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';");
+  assert.equal(policy, "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';");
   assert.match(html, /data-ledgerboard-module="diagram-modules"/);
   assert.match(html, /id="diagramsView"/);
+  assert.match(html, /data-board-cloud="false"/);
+  assert.match(html, /id="diagramDriveVersions"/);
+  assert.match(html, /id="diagramOneDriveVersions"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="google-drive-storage"/);
 });
