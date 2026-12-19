@@ -1,0 +1,512 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const model = require('../../src/webview/board-model.js');
+const fixtures = require('../fixtures/board-fixtures.js');
+
+const at = '2026-04-03T12:00:00.000Z';
+const a = (title = 'Alpha', details = []) => fixtures.card({ id: 'AO-001', title, details });
+const b = (title = 'Beta') => fixtures.card({ id: 'AO-002', title });
+const c = (title = 'Gamma') => fixtures.card({ id: 'AO-003', title });
+const d = (title = 'Delta') => fixtures.card({ id: 'AO-004', title });
+const e = (title = 'Epsilon') => fixtures.card({ id: 'AO-005', title });
+
+function board(columns = {}) {
+  return fixtures.buildBoard(Object.fromEntries(
+    Object.entries(columns).map(([column, cards]) => [column, cards.join('\n\n')]),
+  ));
+}
+
+function bundle(boardSource = board({ Inbox: [a(), b(), c(), d()] }), configSource = fixtures.CURRENT_CONFIG, historySource = fixtures.HISTORY) {
+  return { boardSource, configSource, historySource };
+}
+
+function configChange(source, edit) {
+  const parsed = model.parseConfig(source);
+  edit(parsed);
+  return model.serializeConfig(source, parsed);
+}
+
+function merge(base, local, external, resolutions) {
+  return model.mergeBoardBundles({ base, local, external, resolutions });
+}
+
+function ids(source, column = 'inbox') {
+  return model.parseBoard(source).columns.find((item) => item.id === column).cards.map((card) => card.id);
+}
+
+const event = (card, title, atValue = at) => `    ${JSON.stringify({
+  at: atValue, card, event: 'updated', changes: ['title'], title,
+})}\n`;
+
+test('merges disjoint tickets and preserves an external addition and its exact history', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [b(), c(), d()], Doing: [a()] }));
+  const external = bundle(board({ Inbox: [a(), b(), c(), d(), e()] }), fixtures.CURRENT_CONFIG,
+    fixtures.HISTORY + event('AO-005', 'Epsilon'));
+  const result = merge(base, local, external);
+
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(ids(result.bundle.boardSource), ['AO-002', 'AO-003', 'AO-004', 'AO-005']);
+  assert.deepEqual(ids(result.bundle.boardSource, 'doing'), ['AO-001']);
+  assert.equal(result.bundle.historySource, external.historySource);
+  assert.ok(result.changes.some((item) => item.ticketId === 'AO-005' && item.kind === 'ticket-added'));
+  model.validateBundleSources(result.bundle.boardSource, result.bundle.configSource, result.bundle.historySource);
+});
+
+test('merges different fields on the same ticket without overwriting either edit', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a('Alpha', [['Assignee', 'alex-smith']]), b(), c(), d()] }));
+  const external = bundle(board({ Inbox: [a('External title'), b(), c(), d()] }));
+  const result = merge(base, local, external);
+
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001').card.title, 'External title');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001').card.detailValues.assignee, 'alex-smith');
+  assert.ok(result.changes.some((item) => item.ticketId === 'AO-001' && item.field === 'title'));
+});
+
+test('reports field conflicts without choosing last writer and applies a field-specific decision', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a('Local title'), b('Local beta'), c(), d()] }));
+  const external = bundle(board({ Inbox: [a('External title'), b(), c(), d()] }));
+  const result = merge(base, local, external);
+
+  assert.equal(result.conflicts.length, 1);
+  const conflict = result.conflicts[0];
+  assert.equal(conflict.id, 'ticket:AO-001:title');
+  assert.equal(conflict.base, 'Alpha');
+  assert.equal(conflict.local, 'Local title');
+  assert.equal(conflict.external, 'External title');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001').card.title, 'External title');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-002').card.title, 'Local beta');
+  const chosen = merge(base, local, external, { [conflict.id]: 'mine' });
+  assert.deepEqual(chosen.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(chosen.bundle.boardSource), 'AO-001').card.title, 'Local title');
+  assert.equal(model.findCard(model.parseBoard(chosen.bundle.boardSource), 'AO-002').card.title, 'Local beta');
+});
+
+test('merges disjoint same-column reorders by stable neighbors without using numeric positions', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [b(), a(), c(), d()] }));
+  const external = bundle(board({ Inbox: [a(), b(), d(), c()] }));
+  const result = merge(base, local, external);
+
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(ids(result.bundle.boardSource), ['AO-002', 'AO-001', 'AO-004', 'AO-003']);
+});
+
+test('reports competing moves and competing placements of the same ticket', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [b(), c(), d()], Doing: [a()] }));
+  const external = bundle(board({ Inbox: [b(), c(), d()], Next: [a()] }));
+  const moved = merge(base, local, external);
+  assert.equal(moved.conflicts[0].id, 'ticket:AO-001:column');
+  assert.equal(moved.conflicts[0].local, 'doing');
+  assert.equal(moved.conflicts[0].external, 'next');
+
+  const order = merge(base,
+    bundle(board({ Inbox: [b(), a(), c(), d()] })),
+    bundle(board({ Inbox: [b(), c(), a(), d()] })));
+  assert.ok(order.conflicts.some((item) => item.field === 'order'));
+});
+
+test('preserves delete versus edit on either side until an explicit decision', () => {
+  const base = bundle();
+  const edited = bundle(board({ Inbox: [a('Edited externally'), b(), c(), d()] }));
+  const deleted = bundle(board({ Inbox: [b(), c(), d()] }));
+  for (const [local, external] of [[deleted, edited], [edited, deleted]]) {
+    const result = merge(base, local, external);
+    assert.equal(result.conflicts.length, 1);
+    assert.equal(result.conflicts[0].kind, 'delete-edit');
+    assert.equal(result.conflicts[0].ticketId, 'AO-001');
+    assert.equal(result.conflicts[0].field, 'ticket');
+    assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001')?.card.title,
+      external === edited ? 'Edited externally' : undefined);
+    const kept = merge(base, local, external, { [result.conflicts[0].id]: 'keep-edited' });
+    assert.equal(model.findCard(model.parseBoard(kept.bundle.boardSource), 'AO-001').card.title, 'Edited externally');
+    const removed = merge(base, local, external, { [result.conflicts[0].id]: 'delete' });
+    assert.equal(model.findCard(model.parseBoard(removed.bundle.boardSource), 'AO-001'), null);
+  }
+});
+
+test('detects concurrent ID allocation and only renumbers a proposal with explicit permission', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a(), b(), c(), d(), e('Local proposal')] }));
+  const external = bundle(board({ Inbox: [a(), b(), c(), d(), e('External proposal')] }));
+  const result = merge(base, local, external);
+  assert.equal(result.conflicts[0].kind, 'id-collision');
+  assert.equal(result.conflicts[0].local.title, 'Local proposal');
+  assert.equal(result.conflicts[0].external.title, 'External proposal');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-005').card.title, 'External proposal');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-006'), null);
+
+  const kept = merge(base, local, external, { [result.conflicts[0].id]: 'keep-both' });
+  assert.deepEqual(kept.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(kept.bundle.boardSource), 'AO-005').card.title, 'External proposal');
+  assert.equal(model.findCard(model.parseBoard(kept.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
+});
+
+test('merges configuration fields and directories by stable ID, preserving unknown fields', () => {
+  const base = bundle(undefined, fixtures.FUTURE_FIELDS_CONFIG);
+  const local = bundle(undefined, configChange(base.configSource, (config) => {
+    config.workspace.boardTitle = 'Local title';
+    config.entities[0].color = '#123456';
+  }));
+  const external = bundle(undefined, configChange(base.configSource, (config) => {
+    config.workspace.timezone = 'Europe/Paris';
+    config.entities[0].name = 'External label';
+  }));
+  const result = merge(base, local, external);
+  assert.deepEqual(result.conflicts, []);
+  const config = model.parseConfig(result.bundle.configSource);
+  assert.equal(config.workspace.boardTitle, 'Local title');
+  assert.equal(config.workspace.timezone, 'Europe/Paris');
+  assert.equal(config.entities[0].color, '#123456');
+  assert.equal(config.entities[0].name, 'External label');
+  assert.deepEqual(config.workspace.futureWorkspaceField, { mode: 'preserve' });
+  assert.equal(config.futureBundleField, true);
+});
+
+test('reports overlapping configuration and a broken external reference without guessing', () => {
+  const base = bundle();
+  const local = bundle(undefined, configChange(base.configSource, (config) => { config.workspace.boardTitle = 'Local'; }));
+  const external = bundle(undefined, configChange(base.configSource, (config) => { config.workspace.boardTitle = 'External'; }));
+  assert.equal(merge(base, local, external).conflicts[0].id, 'config:workspace.boardTitle');
+
+  const broken = bundle(board({ Inbox: [fixtures.card({ id: 'AO-001', title: 'Alpha', area: 'missing' }), b(), c(), d()] }));
+  const invalid = merge(base, local, broken);
+  assert.equal(invalid.conflicts[0].kind, 'bundle-invalid');
+  assert.match(invalid.conflicts[0].message, /Missing label configuration: missing/);
+});
+
+test('preserves external history bytes and appends local rows, but reports rewrite or truncation', () => {
+  const base = bundle();
+  const local = bundle(undefined, undefined, fixtures.HISTORY + event('AO-001', 'Local'));
+  const external = bundle(undefined, undefined, fixtures.HISTORY + event('AO-002', 'External', '2026-04-03T12:01:00.000Z'));
+  const result = merge(base, local, external);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.bundle.historySource, external.historySource + event('AO-001', 'Local'));
+
+  const rewritten = bundle(undefined, undefined, '# History\n\n## Events\n' + event('AO-009', 'Rewritten'));
+  const historyBase = bundle(undefined, undefined, fixtures.HISTORY + event('AO-008', 'Original'));
+  const conflict = merge(historyBase, historyBase, rewritten);
+  assert.equal(conflict.conflicts[0].kind, 'history-rewrite');
+  assert.equal(conflict.bundle.historySource, rewritten.historySource);
+  assert.equal(merge(historyBase, historyBase, bundle()).conflicts[0].kind, 'history-rewrite');
+});
+
+test('planning an automatic save generates only local events and remains stable across repeated stages', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a('Local title'), b(), c(), d()] }));
+  const external = bundle(board({ Inbox: [a(), b('External beta'), c(), d()] }), undefined,
+    fixtures.HISTORY + event('AO-002', 'External beta'));
+  const request = { base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource, saveBoard: true, saveConfig: false, merge: true };
+  const result = model.planBundleMergeSave({ request, current: external, at });
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].card, 'AO-001');
+  assert.equal(result.events[0].event, 'updated');
+  assert.ok(result.bundle.historySource.startsWith(external.historySource));
+  assert.equal(model.parseHistory(result.bundle.historySource).events.length, 2);
+  const repeated = model.planBundleMergeSave({ request, current: external, at });
+  assert.deepEqual(repeated.bundle, result.bundle);
+  assert.deepEqual(repeated.events, result.events);
+});
+
+test('combines descriptions explicitly and preserves disjoint unsupported detail lines', () => {
+  const base = bundle(board({ Inbox: [a('Alpha', [['Description', 'Original\n      continued'], ['Future', 'old']]), b(), c(), d()] }));
+  const local = bundle(board({ Inbox: [a('Alpha', [['Description', 'Local\n      continued'], ['Future', 'old']]), b(), c(), d()] }));
+  const external = bundle(board({ Inbox: [a('Alpha', [['Description', 'External\n      continued'], ['Future', 'external']]), b(), c(), d()] }));
+  const result = merge(base, local, external);
+  assert.equal(result.conflicts[0].id, 'ticket:AO-001:description');
+  const combined = merge(base, local, external, {
+    'ticket:AO-001:description': { choice: 'combine', value: 'Local\nExternal' },
+  });
+  assert.deepEqual(combined.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(combined.bundle.boardSource), 'AO-001').card.detailValues.description, 'Local\nExternal');
+  assert.match(combined.bundle.boardSource, /\*\*Future:\*\* external/);
+
+  const unknownLocal = bundle(board({ Inbox: [a('Local title', [['Description', 'Original\n      continued'], ['Future', 'local']]), b(), c(), d()] }));
+  const unknownExternal = bundle(board({ Inbox: [a('Alpha', [['Description', 'Original\n      continued'], ['Future', 'external']]), b(), c(), d()] }));
+  const blank = (source) => source.replace('continued\n    - **Future', 'continued\n\n    - **Future');
+  const blankBase = { ...base, boardSource: blank(base.boardSource) };
+  unknownLocal.boardSource = blank(unknownLocal.boardSource);
+  unknownExternal.boardSource = blank(unknownExternal.boardSource);
+  const conflict = merge(blankBase, unknownLocal, unknownExternal);
+  assert.equal(conflict.conflicts[0].field, 'details');
+  assert.match(conflict.bundle.boardSource, /\*\*Future:\*\* external/);
+  assert.match(merge(blankBase, unknownLocal, unknownExternal, { 'ticket:AO-001:details': 'local' }).bundle.boardSource, /\*\*Future:\*\* local/);
+});
+
+test('merges identical deletions and preserves a local deletion when external did not edit the ticket', () => {
+  const base = bundle();
+  const deleted = bundle(board({ Inbox: [b(), c(), d()] }));
+  assert.deepEqual(merge(base, deleted, deleted).conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(merge(base, deleted, deleted).bundle.boardSource), 'AO-001'), null);
+  assert.deepEqual(merge(base, deleted, base).conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(merge(base, base, deleted).bundle.boardSource), 'AO-001'), null);
+  const editedElsewhere = bundle(board({ Inbox: [a(), b('Local beta'), c(), d()] }));
+  assert.equal(model.findCard(model.parseBoard(merge(base, editedElsewhere, deleted).bundle.boardSource), 'AO-001'), null);
+  assert.equal(model.findCard(model.parseBoard(merge(base, editedElsewhere, deleted).bundle.boardSource), 'AO-002').card.title, 'Local beta');
+});
+
+test('merges configuration directory deletions and reports delete versus edit and concurrent IDs', () => {
+  const base = bundle();
+  const deleted = bundle(undefined, configChange(base.configSource, (config) => { config.people = []; }));
+  const renamed = bundle(undefined, configChange(base.configSource, (config) => { config.people[0].name = 'External person'; }));
+  const conflict = merge(base, deleted, renamed);
+  assert.equal(conflict.conflicts[0].id, 'config:people:alex-smith:entry');
+  assert.equal(model.parseConfig(conflict.bundle.configSource).people[0].name, 'External person');
+  assert.equal(model.parseConfig(merge(base, deleted, renamed, { [conflict.conflicts[0].id]: 'delete' }).bundle.configSource).people.length, 0);
+  assert.equal(model.parseConfig(merge(base, deleted, base).bundle.configSource).people.length, 0);
+  assert.equal(model.parseConfig(merge(base, base, deleted).bundle.configSource).people.length, 0);
+
+  const local = bundle(undefined, configChange(base.configSource, (config) => {
+    config.people.push({ id: 'new-person', name: 'Local person', color: '#123456' });
+  }));
+  const external = bundle(undefined, configChange(base.configSource, (config) => {
+    config.people.push({ id: 'new-person', name: 'External person', color: '#654321' });
+  }));
+  const collision = merge(base, local, external);
+  assert.equal(collision.conflicts[0].kind, 'id-collision');
+  assert.equal(model.parseConfig(collision.bundle.configSource).people.at(-1).name, 'External person');
+
+  const reverse = merge(base, renamed, deleted);
+  assert.equal(reverse.conflicts[0].kind, 'delete-edit');
+  assert.equal(model.parseConfig(merge(base, renamed, deleted, { [reverse.conflicts[0].id]: 'keep-edited' }).bundle.configSource).people[0].name, 'External person');
+  const added = bundle(undefined, configChange(base.configSource, (config) => {
+    config.people.push({ id: 'added', name: 'Added', color: '#123456' });
+  }));
+  const disjoint = merge(base, renamed, added);
+  assert.deepEqual(disjoint.conflicts, []);
+  assert.deepEqual(model.parseConfig(disjoint.bundle.configSource).people.map((item) => item.name), ['External person', 'Added']);
+});
+
+test('aligns a local column rename with an external ticket edit and merges a new column safely', () => {
+  const base = bundle();
+  const renamedColumns = fixtures.CURRENT_COLUMNS.map((column) => column.id === 'inbox' ? { ...column, name: 'Incoming' } : column);
+  const localBoard = model.reconfigureColumns(model.parseBoard(base.boardSource), renamedColumns);
+  const local = bundle(model.serializeBoard(localBoard), configChange(base.configSource, (config) => { config.columns = renamedColumns; }));
+  const external = bundle(board({ Inbox: [a('External title'), b(), c(), d()] }));
+  const result = merge(base, local, external);
+  assert.deepEqual(result.conflicts, []);
+  assert.match(result.bundle.boardSource, /## Incoming/);
+  assert.match(result.bundle.boardSource, /External title/);
+  model.validateBundleSources(result.bundle.boardSource, result.bundle.configSource, result.bundle.historySource);
+
+  const newColumns = [...fixtures.CURRENT_COLUMNS, { id: 'archive', name: 'Archive' }];
+  const newBoard = model.reconfigureColumns(model.parseBoard(base.boardSource), newColumns);
+  const added = bundle(model.serializeBoard(newBoard), configChange(base.configSource, (config) => { config.columns = newColumns; }));
+  const withNew = merge(base, added, external);
+  assert.deepEqual(withNew.conflicts, []);
+  assert.equal(model.parseBoard(withNew.bundle.boardSource).columns.at(-1).id, 'archive');
+  const externalNew = merge(base, external, added);
+  assert.deepEqual(externalNew.conflicts, []);
+  assert.equal(model.parseBoard(externalNew.bundle.boardSource).columns.at(-1).id, 'archive');
+});
+
+test('retains a delete versus move conflict when one side empties a column', () => {
+  const base = bundle(board({ Inbox: [a(), b()] }));
+  const deleted = bundle(board({}));
+  const moved = bundle(board({ Inbox: [b()], Doing: [a()] }));
+  const result = merge(base, deleted, moved);
+  assert.equal(result.conflicts[0].kind, 'delete-edit');
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-001').card.columnId, 'doing');
+  const editedAndReordered = bundle(board({ Inbox: [a('External edit'), b(), d(), c()] }));
+  const localDelete = bundle(board({ Inbox: [b(), c(), d()] }));
+  const overlap = merge(bundle(), localDelete, editedAndReordered);
+  assert.equal(overlap.conflicts[0].kind, 'delete-edit');
+  assert.equal(model.findCard(model.parseBoard(overlap.bundle.boardSource), 'AO-001').card.title, 'External edit');
+});
+
+test('reports competing configuration order and applies only that explicit decision', () => {
+  const initial = configChange(fixtures.CURRENT_CONFIG, (config) => {
+    config.entities.push(
+      { id: 'second', name: 'Second', color: '#123456' },
+      { id: 'third', name: 'Third', color: '#654321' },
+      { id: 'fourth', name: 'Fourth', color: '#abcdef' },
+    );
+  });
+  const base = bundle(undefined, initial);
+  const local = bundle(undefined, configChange(initial, (config) => {
+    [config.entities[0], config.entities[1]] = [config.entities[1], config.entities[0]];
+    config.entities.push({ id: 'local-new', name: 'Local new', color: '#123456' });
+  }));
+  const external = bundle(undefined, configChange(initial, (config) => {
+    [config.entities[1], config.entities[2]] = [config.entities[2], config.entities[1]];
+  }));
+  const result = merge(base, local, external);
+  assert.equal(result.conflicts[0].id, 'config:entities:order');
+  assert.deepEqual(model.parseConfig(result.bundle.configSource).entities.map((item) => item.id),
+    ['internal', 'third', 'second', 'fourth', 'local-new']);
+  const chosen = merge(base, local, external, { 'config:entities:order': 'mine' });
+  assert.deepEqual(chosen.conflicts, []);
+  assert.deepEqual(model.parseConfig(chosen.bundle.configSource).entities.map((item) => item.id),
+    ['second', 'internal', 'third', 'fourth', 'local-new']);
+});
+
+test('blocks a merge when an external column removal invalidates a local move', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [b(), c(), d()], Next: [a()] }));
+  const externalBoard = model.reconfigureColumns(model.parseBoard(base.boardSource),
+    fixtures.CURRENT_COLUMNS.filter((column) => column.id !== 'next'));
+  const external = bundle(model.serializeBoard(externalBoard), configChange(base.configSource, (config) => {
+    config.columns = config.columns.filter((column) => column.id !== 'next');
+  }));
+  const result = merge(base, local, external);
+  assert.ok(result.conflicts.some((conflict) => conflict.kind === 'reference'));
+  assert.match(result.conflicts.find((conflict) => conflict.kind === 'reference').message, /AO-001/);
+  const plan = model.planBundleMergeSave({
+    request: { base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource, saveBoard: true, saveConfig: false },
+    current: external, at,
+  });
+  assert.equal(plan.safeChanges, false);
+  assert.deepEqual(plan.changedFiles, []);
+  assert.deepEqual(plan.events, []);
+});
+
+test('reports a broken person reference and never stages an invalid external bundle', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [a('Alpha', [['Assignee', 'alex-smith']]), b(), c(), d()] }));
+  const external = bundle(undefined, configChange(base.configSource, (config) => { config.people = []; }));
+  const result = merge(base, local, external);
+  assert.ok(result.conflicts.some((conflict) => conflict.kind === 'reference'));
+  assert.match(result.conflicts.find((conflict) => conflict.kind === 'reference').message, /Missing person configuration/);
+  const invalid = bundle('# Invalid\n');
+  const plan = model.planBundleMergeSave({
+    request: { base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource, saveBoard: true, saveConfig: false },
+    current: invalid, at,
+  });
+  assert.equal(plan.conflicts[0].kind, 'bundle-invalid');
+  assert.equal(plan.safeChanges, false);
+  assert.deepEqual(plan.events, []);
+  assert.deepEqual(plan.changedFiles, []);
+});
+
+test('preserves raw history suffixes and flags a rewritten local ledger', () => {
+  const base = bundle(undefined, undefined, fixtures.HISTORY + event('AO-008', 'Original'));
+  const local = bundle(undefined, undefined, base.historySource + event('AO-001', 'Local'));
+  const external = bundle(undefined, undefined, base.historySource + event('AO-002', 'External').trimEnd());
+  const merged = merge(base, local, external);
+  assert.equal(merged.bundle.historySource, external.historySource + '\n' + event('AO-001', 'Local'));
+  const rewritten = bundle(undefined, undefined, fixtures.HISTORY + event('AO-008', 'Rewritten'));
+  assert.equal(merge(base, rewritten, base).conflicts[0].kind, 'history-rewrite');
+  assert.equal(merge(base, rewritten, external).conflicts[0].kind, 'history-rewrite');
+});
+
+test('retains duplicate provenance and preserves an explicit renamed collision proposal', () => {
+  const base = bundle();
+  const localBoard = model.parseBoard(base.boardSource);
+  model.duplicateCard(localBoard, 'AO-001');
+  const local = bundle(model.serializeBoard(localBoard));
+  const external = bundle(board({ Inbox: [a(), b('External beta'), c(), d()] }));
+  const request = { base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource,
+    saveBoard: true, saveConfig: false, duplicateSources: { 'AO-005': 'AO-001' } };
+  const plan = model.planBundleMergeSave({ request, current: external, at });
+  assert.equal(plan.events[0].duplicatedFrom, 'AO-001');
+  assert.equal(plan.events[0].card, 'AO-005');
+  const deletedSource = bundle(board({ Inbox: [b(), c(), d()] }));
+  const preservedProvenance = model.planBundleMergeSave({ request, current: deletedSource, at });
+  assert.equal(preservedProvenance.events.find((item) => item.card === 'AO-005').duplicatedFrom, 'AO-001');
+
+  const collisionExternal = bundle(board({ Inbox: [a(), b(), c(), d(), e('External')] }));
+  const collisionLocal = bundle(board({ Inbox: [a(), b(), c(), d(), e('Local')] }));
+  const collision = merge(base, collisionLocal, collisionExternal);
+  assert.equal(collision.conflicts[0].kind, 'id-collision');
+  const resolved = merge(base, collisionLocal, collisionExternal, {
+    [collision.conflicts[0].id]: { choice: 'keep-both', renamedId: 'AO-006' },
+  });
+  assert.equal(model.findCard(model.parseBoard(resolved.bundle.boardSource), 'AO-006').card.title, 'Local');
+  const alreadyRenamed = bundle(board({ Inbox: [a(), b(), c(), d(), e('External'),
+    fixtures.card({ id: 'AO-006', title: 'Local' })] }));
+  const again = merge(base, alreadyRenamed, collisionExternal, {
+    [collision.conflicts[0].id]: { choice: 'keep-both', renamedId: 'AO-006' },
+  });
+  assert.deepEqual(again.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(again.bundle.boardSource), 'AO-006').card.title, 'Local');
+
+  const historyBase = bundle(undefined, undefined, fixtures.HISTORY + event('AO-009', 'Historical'));
+  const historyLocal = { ...collisionLocal, historySource: historyBase.historySource + event('AO-010', 'Local history') };
+  const historyExternal = { ...collisionExternal, historySource: historyBase.historySource + event('AO-011', 'External history') };
+  const historyCollision = merge(historyBase, historyLocal, historyExternal);
+  const historyResolved = merge(historyBase, historyLocal, historyExternal, { [historyCollision.conflicts[0].id]: 'keep-both' });
+  assert.equal(model.findCard(model.parseBoard(historyResolved.bundle.boardSource), 'AO-012').card.title, 'Local');
+});
+
+test('merges configuration-only changes and preserves unknown-field deletion without guessing', () => {
+  const base = bundle(undefined, fixtures.FUTURE_FIELDS_CONFIG);
+  const local = bundle(undefined, configChange(base.configSource, (config) => { delete config.futureBundleField; }));
+  const external = bundle(board({ Inbox: [a('External title'), b(), c(), d()] }), configChange(base.configSource, (config) => {
+    config.workspace.name = 'External workspace';
+  }));
+  const result = merge(base, local, external);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(Object.hasOwn(model.parseConfig(result.bundle.configSource), 'futureBundleField'), false);
+  assert.equal(model.parseConfig(result.bundle.configSource).workspace.name, 'External workspace');
+  const plan = model.planBundleMergeSave({ request: {
+    base, nextBoardSource: base.boardSource, nextConfigSource: local.configSource, saveBoard: false, saveConfig: true,
+  }, current: external, at });
+  assert.deepEqual(plan.events, []);
+  assert.match(plan.bundle.boardSource, /External title/);
+  assert.deepEqual(plan.changedFiles, ['KANBAN-CONFIG.md']);
+});
+
+test('keeps unknown configuration conflicts explicit and accepts only valid field choices', () => {
+  const base = bundle(undefined, fixtures.FUTURE_FIELDS_CONFIG);
+  const local = bundle(undefined, configChange(base.configSource, (config) => { config.futureBundleField = 'local'; }));
+  const external = bundle(undefined, configChange(base.configSource, (config) => { config.futureBundleField = 'external'; }));
+  const conflict = merge(base, local, external).conflicts[0];
+  assert.equal(conflict.id, 'config:futureBundleField');
+  assert.equal(model.parseConfig(merge(base, local, external, { [conflict.id]: 'on-disk' }).bundle.configSource).futureBundleField, 'external');
+  assert.equal(model.parseConfig(merge(base, local, external, { [conflict.id]: 'local' }).bundle.configSource).futureBundleField, 'local');
+  assert.equal(merge(base, local, external, { [conflict.id]: { choice: 'combine', value: 42 } }).conflicts.length, 1);
+});
+
+test('merges CRLF history without changing external bytes and handles an absent final newline', () => {
+  const original = fixtures.HISTORY.replaceAll('\n', '\r\n');
+  const base = bundle(undefined, undefined, original);
+  const local = bundle(undefined, undefined, original + event('AO-001', 'Local').replaceAll('\n', '\r\n'));
+  const external = bundle(board({ Inbox: [a('External title'), b(), c(), d()] }), undefined,
+    original + event('AO-002', 'External').replaceAll('\n', '\r\n').trimEnd());
+  const merged = merge(base, local, external);
+  assert.equal(merged.bundle.historySource, external.historySource + '\r\n' + event('AO-001', 'Local').replaceAll('\n', '\r\n'));
+  assert.equal(merge(base, local, bundle(board({ Inbox: [a('External title'), b(), c(), d()] }), undefined, original)).bundle.historySource, local.historySource);
+  const plural = bundle(undefined, undefined, fixtures.HISTORY + event('AO-001', 'One') + event('AO-002', 'Two'));
+  assert.match(model.describeBundleChanges(bundle(), plural).at(-1).message, /2 history events were/);
+});
+
+test('describes external deletion, movement, reorder, configuration and history without inventing an actor', () => {
+  const base = bundle();
+  const external = bundle(board({ Inbox: [c(), b()], Next: [a()] }), configChange(base.configSource, (config) => {
+    config.workspace.name = 'External workspace';
+  }), fixtures.HISTORY + event('AO-001', 'External title'));
+  const changes = model.describeBundleChanges(base, external);
+  assert.ok(changes.some((change) => change.kind === 'ticket-deleted' && change.ticketId === 'AO-004'));
+  assert.ok(changes.some((change) => change.kind === 'ticket-moved' && change.column === 'next'));
+  assert.ok(changes.some((change) => change.kind === 'column-reordered'));
+  assert.ok(changes.some((change) => change.kind === 'config-changed'));
+  assert.ok(changes.some((change) => change.kind === 'history-added'));
+  assert.ok(changes.every((change) => !change.actor));
+});
+
+test('never drops tickets or chooses different output for identical concurrent orders', () => {
+  function permutations(items) {
+    if (!items.length) return [[]];
+    return items.flatMap((item, index) => permutations(items.filter((_, candidate) => candidate !== index))
+      .map((tail) => [item, ...tail]));
+  }
+  const tickets = [a(), b(), c(), d()];
+  const base = bundle(board({ Inbox: tickets }));
+  for (const local of permutations(tickets)) {
+    for (const external of permutations(tickets)) {
+      const result = merge(base, bundle(board({ Inbox: local })), bundle(board({ Inbox: external })));
+      const ids = model.parseBoard(result.bundle.boardSource).columns[0].cards.map((card) => card.id).sort();
+      assert.deepEqual(ids, ['AO-001', 'AO-002', 'AO-003', 'AO-004']);
+      if (local.join() === external.join()) {
+        assert.deepEqual(result.conflicts, []);
+      }
+    }
+  }
+});

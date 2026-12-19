@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   boardSource, columnCardIds, dragCardTo, finishDrag,
-  openBoard, openCardDialog, saveNow, startDrag, waitForSaved,
+  holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, startDrag, waitForSaved,
 } from './helpers.mjs';
 
 function externalWrite(page, edit) {
@@ -47,8 +47,7 @@ test.describe('external Markdown changes', () => {
       await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
 
       expect(await columnCardIds(page, target)).toContain('AO-001');
-      await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
-      await expect(page.locator('#unsavedIndicator')).toBeVisible();
+      await expect(page.locator('#externalChangeNotice')).toBeHidden();
       await saveNow(page);
       // Repeated watcher notifications for our own save must not undo the move.
       await page.evaluate(() => {
@@ -81,7 +80,10 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('[data-card-id="AO-001"]')).toHaveClass(/is-dragging/);
     await finishDrag(page, 'AO-001', 'doing');
     expect(await columnCardIds(page, 'doing')).toContain('AO-001');
-    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('#externalChangeNotice')).toBeHidden();
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('Define reporting signal externally');
+    expect(await columnCardIds(page, 'doing')).toContain('AO-001');
   });
 
   test('ignores a stale refresh snapshot when a move has already been saved', async ({ page }) => {
@@ -109,8 +111,8 @@ test.describe('external Markdown changes', () => {
     await externalWrite(page, { board: RENAME_AO_002 });
     await dragCardTo(page, 'AO-001', 'done');
     await page.locator('#saveButton').click();
-    await page.locator('#replaceReviewedButton').click();
     await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saving');
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
     await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
     expect(await columnCardIds(page, 'done')).toContain('AO-001');
     await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saving');
@@ -164,53 +166,51 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#entityChart')).toContainText('Northstar programme');
   });
 
-  test('keeps unsaved edits and offers a decision when the files change underneath them', async ({ page }) => {
+  test('keeps overlapping unsaved edits and offers a field decision when the files change underneath them', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local work in progress');
     await page.locator('#submitCardButton').click();
     const reloadsBefore = await externalReloads(page);
 
-    await externalWrite(page, { board: RENAME_AO_002 });
+    await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
 
-    const notice = page.locator('#externalChangeNotice');
+    const notice = page.locator('#mergeConflictPanel');
     await expect(notice).toBeVisible();
-    await expect(notice).toHaveAttribute('data-kind', 'conflict');
-    await expect(notice).toContainText('while you have unsaved changes. Nothing was overwritten.');
-    await expect(page.locator('#saveStateLabel')).toHaveText('External change');
-    await expect(page.locator('#statusMessage')).toContainText('Your unsaved changes are kept');
+    await expect(notice).toContainText('Nothing is overwritten');
+    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local work in progress');
-    await expect(page.locator('[data-card-id="AO-002"]')).not.toContainText('externally');
-    expect(await boardSource(page)).toContain('Define reporting signal externally');
+    expect(await boardSource(page)).toContain('External work');
     expect(await externalReloads(page)).toBe(reloadsBefore);
 
-    await page.locator('#externalCompareButton').click();
+    await page.locator('#mergeConflictReview').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
-    await expect(page.locator('#saveReviewComparison')).toContainText('Define reporting signal externally');
+    await expect(page.locator('#saveReviewComparison')).toContainText('External work');
     await expect(page.locator('#saveReviewComparison')).toContainText('Local work in progress');
     await page.locator('#keepLocalButton').click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local work in progress');
 
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('#externalLoadButton').click();
+    await notice.getByRole('button', { name: 'Use on-disk' }).click();
 
-    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signal externally');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External work');
     await expect(page.locator('[data-card-id="AO-001"]')).not.toContainText('Local work in progress');
     await expect(notice).toBeHidden();
   });
 
-  test('keeps the conflict visible when the user chooses to keep editing', async ({ page }) => {
+  test('keeps a persistent indicator when the user hides a conflict to keep editing', async ({ page }) => {
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Still editing locally');
     await page.locator('#submitCardButton').click();
-    await externalWrite(page, { board: RENAME_AO_002 });
+    await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
 
-    await page.locator('#externalDismissButton').click();
+    await page.locator('#mergeConflictDismiss').click();
 
-    await expect(page.locator('#externalChangeNotice')).toBeHidden();
-    await expect(page.locator('#searchInput')).toBeFocused();
-    await expect(page.locator('#saveStateLabel')).toHaveText('External change');
+    await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+    await expect(page.locator('#mergeConflictIndicator')).toBeFocused();
+    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still editing locally');
   });
 
@@ -233,7 +233,7 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('#externalChangeNotice')).toBeHidden();
   });
 
-  test('turns a deferred refresh into a conflict when the open dialog creates local edits', async ({ page }) => {
+  test('merges a deferred refresh when the open dialog edits a different ticket', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Applied after the external write');
@@ -241,9 +241,10 @@ test.describe('external Markdown changes', () => {
     await externalWrite(page, { board: RENAME_AO_002 });
     await page.locator('#submitCardButton').click();
 
-    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'conflict');
+    await expect(page.locator('#externalChangeNotice')).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Applied after the external write');
-    expect(await externalReloads(page)).toBe(0);
+    await waitForSaved(page);
+    expect(await boardSource(page)).toContain('Define reporting signal externally');
   });
 
   test('keeps the last valid board when an external write is malformed, then recovers', async ({ page }) => {

@@ -25,8 +25,9 @@ or proprietary export.
 - **Local-first by design.** No telemetry, cloud sync, login, or hosted service.
 - **Useful beyond software teams.** Labels can represent projects, clients, products, teams, or workstreams.
 - **History without a database.** Semantic create, move, update, and delete events append to a readable ledger.
-- **Review around other edits and conflicts.** Ticket moves autosave when the loaded bundle is unchanged;
-  compare current and intended files before explicitly replacing other edits or resolving conflicts.
+- **Quiet, field-level conflict recovery.** Ordinary edits autosave. Disjoint external changes merge
+  automatically; overlapping ticket fields stay visible for an explicit decision without blocking
+  unrelated edits.
 - **Fast at runtime.** The extension has no runtime package dependencies.
 
 ## Quick Start
@@ -34,8 +35,8 @@ or proprietary export.
 1. Open a folder in VS Code.
 2. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette.
 3. Add people and labels, assign tickets, and drag cards between columns.
-4. Move tickets between columns; ordinary moves save automatically when the loaded bundle is unchanged.
-   Choose **Save** to review other edits or a genuine external change. Commit the resulting Markdown diff when ready.
+4. Move or edit tickets; ordinary changes save automatically. The toolbar briefly says **Saving…**,
+   then **Saved**. Commit the resulting Markdown diff when ready.
 
 Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
@@ -43,14 +44,18 @@ requires review, export, or reload before another replacement can be attempted.
 
 When another editor, script, background process, or Git operation changes the board files, the
 open board refreshes on its own shortly after the write settles, keeping your filters, scroll
-position, and focus. If you have unsaved changes, LedgerBoard keeps them and asks you to compare
-before saving or load the external version instead. An open ticket dialog or inline edit delays the
-refresh until it closes. Malformed external content leaves the last valid board on screen with an
-explanation until the file is fixed.
+position, and focus. A quiet, clickable notice describes the ticket or configuration change.
+Disjoint edits, including changes to different fields of the same ticket, merge and save automatically.
+If the same field was changed differently, a nonmodal panel keeps both values and offers **Keep mine**
+or **Use on-disk**; descriptions can also be combined. Delete-versus-edit and concurrent ticket ID
+proposals remain explicit decisions. Unrelated edits can still save while a field decision is pending.
+An open ticket editor keeps your typing and shows a notice inside it. Malformed external content
+leaves the last valid board on screen with an explanation until the file is fixed.
 
 Moves and edits made while an external refresh is loading are kept, including changes saved before
-the refresh finishes. A refresh arriving during a drag or ticket edit waits until that action ends;
-if it creates unsaved work, compare or load the external version instead of replacing that work.
+the refresh finishes. A refresh arriving during a drag or ticket edit waits until that action ends.
+Unresolved work stays in the session, is never labelled **Saved**, and can be exported through
+**Export recovery** before closing. Raw Markdown is available under **Show Markdown**.
 
 Initialization creates only missing files and never overwrites an existing one:
 
@@ -94,6 +99,8 @@ Browser folder access requires the File System Access API. The VS Code extension
 compatible option for browsers that do not provide it. Browsers without that API can instead
 import all three Markdown files, edit the bundle in memory, and export a validated ZIP with the
 canonical filenames. Import/export is deliberately not live filesystem synchronization.
+Imported edits autosave only in the current tab; the toolbar says **Saved in this tab** and
+reminds you to export. It never claims that VS Code or the source folder received those edits.
 
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the
@@ -154,8 +161,8 @@ remain available independently, including before a hosted deployment.
 - Search and label, assignee, and priority filters
 - Responsive desktop and narrow-editor layouts
 - Clear destination and insertion indicators while dragging tickets
-- Automatic ticket moves when the complete bundle is unchanged; explicit review for other edits and conflicts
-- Conflict comparison and recovery export for incomplete writes
+- Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
+- Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for contextual edit and confirmed delete actions
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 

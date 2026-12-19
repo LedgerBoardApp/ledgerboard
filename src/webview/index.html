@@ -47,6 +47,9 @@
               <small id="saveStateDetail">Open the repository</small>
             </span>
           </div>
+          <button class="secondary-button merge-indicator" id="mergeConflictIndicator" type="button" hidden>
+            Review changes
+          </button>
           <div class="connection-state" id="connectionState" data-state="offline">
             <span class="status-dot" aria-hidden="true"></span>
             <span id="connectionLabel">Folder not connected</span>
@@ -85,6 +88,31 @@
             <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
           </div>
         </div>
+        <aside class="external-change-summary" id="externalChangeSummary" aria-label="Changes outside LedgerBoard" hidden>
+          <p id="externalChangeSummaryText" role="status"></p>
+          <div class="external-change-actions">
+            <button class="link-button" id="externalChangeViewButton" type="button">View change</button>
+            <button class="link-button" id="externalChangeDismissButton" type="button">Dismiss</button>
+          </div>
+        </aside>
+        <aside class="merge-conflict-panel" id="mergeConflictPanel" aria-label="Changes needing a decision" hidden>
+          <div class="merge-conflict-heading">
+            <div>
+              <h2 id="mergeConflictSummary">Changes need a decision</h2>
+              <p>Nothing is overwritten. Your choices apply only to the affected fields.</p>
+            </div>
+            <button class="secondary-button" id="mergeConflictDismiss" type="button">Keep editing</button>
+          </div>
+          <div id="mergeConflictList"></div>
+          <div class="external-change-actions">
+            <button class="secondary-button" id="mergeConflictExport" type="button">Export recovery</button>
+            <button class="secondary-button" id="mergeConflictReview" type="button">Compare Markdown</button>
+          </div>
+          <details>
+            <summary>Show Markdown</summary>
+            <pre id="mergeConflictMarkdown"></pre>
+          </details>
+        </aside>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
           <div class="command-strip">
             <div class="search-control">
@@ -917,6 +945,7 @@
         </div>
 
         <div class="dialog-body">
+          <p class="card-external-notice" id="cardExternalNotice" role="status" hidden></p>
           <input id="cardId" type="hidden">
           <label class="field full-field">
             <span>Ticket title</span>

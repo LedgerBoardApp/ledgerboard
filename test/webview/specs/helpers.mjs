@@ -39,12 +39,30 @@ export async function waitForSaved(page) {
  * The keyboard shortcut opens a review, and the explicit confirmation commits it.
  */
 export async function saveNow(page) {
+  if (await page.locator('#unsavedIndicator').isHidden()) return;
   await page.evaluate(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
   });
-  await expect(page.locator('#saveReviewDialog')).toBeVisible();
-  await page.locator('#replaceReviewedButton').click();
+  await expect.poll(() => page.evaluate(() => (
+    document.getElementById('saveReviewDialog').open
+    || document.getElementById('unsavedIndicator').hidden
+  ))).toBe(true);
+  if (await page.locator('#saveReviewDialog').isVisible()) {
+    await page.locator('#replaceReviewedButton').click();
+  }
   await waitForSaved(page);
+}
+
+export async function holdAutosave(page) {
+  await page.clock.install({ time: new Date('2026-04-03T12:00:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-04-03T12:00:01.000Z'));
+}
+
+export async function holdOrdinaryAutosave(page) {
+  await page.evaluate(() => {
+    const original = window.setTimeout.bind(window);
+    window.setTimeout = (callback, delay, ...args) => original(callback, delay === 1500 ? 60_000 : delay, ...args);
+  });
 }
 
 /** Open the create/edit dialog for a card, or the create dialog when id is null. */

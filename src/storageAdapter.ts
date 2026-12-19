@@ -1,4 +1,4 @@
-import type { BundleValidationResult, HistoryEvent } from './model';
+import type { BundleMergeChange, BundleMergeConflict, BundleValidationResult, HistoryEvent, MergeResolution } from './model';
 
 export const STORAGE_ADAPTER_CONTRACT_VERSION = 1;
 
@@ -62,6 +62,8 @@ export interface BundleSaveRequest {
   saveConfig: boolean;
   duplicateSources?: Record<string, string>;
   recovery?: BundleSaveRecovery;
+  merge?: boolean;
+  resolutions?: Record<string, MergeResolution>;
 }
 
 export interface ReviewedBundleSave {
@@ -72,6 +74,10 @@ export interface ReviewedBundleSave {
   events: HistoryEvent[];
   changedFiles: StorageBundleFile[];
   eventTimestamp: string;
+  conflicts?: BundleMergeConflict[];
+  changes?: BundleMergeChange[];
+  safeChanges?: boolean;
+  semantic?: boolean;
 }
 
 export interface ReviewedSaveRecovery {

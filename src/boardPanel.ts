@@ -510,7 +510,7 @@ export class BoardPanel implements vscode.Disposable {
         try {
           repository.validate(bundle);
         } catch (error) {
-          void this.postExternalChangeFailure(error, fileNames);
+          void this.postExternalChangeFailure(error, fileNames, bundle);
           return;
         }
         void this.panel.webview.postMessage({
@@ -518,6 +518,7 @@ export class BoardPanel implements vscode.Disposable {
           status: 'valid',
           fileName: fileNames[0],
           fileNames,
+          bundle,
         });
       },
       onError: ({ error, fileNames }) => {
@@ -555,7 +556,7 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
-  private async postExternalChangeFailure(error: unknown, fileNames: StorageBundleFile[]): Promise<void> {
+  private async postExternalChangeFailure(error: unknown, fileNames: StorageBundleFile[], bundle?: BoardBundle): Promise<void> {
     const serialized = storageContract.serializeError(error);
     const fileName = fileNames[0] ?? serialized.fileName;
     const message = serialized.documentDiskDivergence
@@ -569,6 +570,7 @@ export class BoardPanel implements vscode.Disposable {
       message,
       line: errorLine(error),
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
+      ...(bundle ? { bundle } : {}),
     });
   }
 

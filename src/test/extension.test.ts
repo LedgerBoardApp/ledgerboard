@@ -1211,6 +1211,97 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('semantic workspace saves retain disjoint external tickets and append-only history', async () => {
+		await withWorkspace('semantic-merge', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const empty = await repository.read();
+			const base = await saveReviewed(repository, {
+				base: empty,
+				nextBoardSource: empty.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Original ticket · P2 · area:meta'),
+				nextConfigSource: empty.configSource,
+				saveBoard: true,
+				saveConfig: false,
+			});
+			const externalBoard = base.boardSource.replace('<!-- empty -->', '- [ ] AO-002 — External ticket · P2 · area:meta');
+			const externalHistory = boardModel.appendHistory(base.historySource, [{
+				at: '2026-04-03T12:00:00.000Z', card: 'AO-002', event: 'created', to: 'next',
+				area: 'meta', priority: 'P2', title: 'External ticket',
+			}]);
+			for (const [file, source] of [[BOARD_FILE, externalBoard], [HISTORY_FILE, externalHistory]] as const) {
+				const document = await vscode.workspace.openTextDocument(repository.uri(file));
+				const edit = new vscode.WorkspaceEdit();
+				edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), source);
+				assert.equal(await vscode.workspace.applyEdit(edit), true);
+				assert.equal(await document.save(), true);
+			}
+			const staged = await repository.stageSave({
+				base,
+				nextBoardSource: base.boardSource.replace('Original ticket', 'Local title'),
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+				merge: true,
+			});
+			assert.deepEqual(staged.conflicts, []);
+			assert.equal(staged.safeChanges, true);
+			assert.match(staged.next.boardSource, /AO-001 — Local title/);
+			assert.match(staged.next.boardSource, /AO-002 — External ticket/);
+			assert.ok(staged.next.historySource.startsWith(externalHistory));
+			const result = await repository.saveReviewed(staged.operationId);
+			assert.equal(result.historySource, staged.next.historySource);
+			assert.deepEqual(boardModel.parseHistory(result.historySource).events.filter((event) => event.card === 'AO-001' && event.event === 'updated').map((event) => event.title), ['Local title']);
+			assert.deepEqual(await repository.readFromDisk(), {
+				boardSource: result.boardSource, configSource: result.configSource, historySource: result.historySource,
+			});
+		});
+	});
+
+	test('semantic workspace staging preserves a rewritten history as an unresolved conflict', async () => {
+		await withWorkspace('semantic-history', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const base = await repository.read();
+			const history = boardModel.appendHistory(base.historySource, [{
+				at: '2026-04-03T12:00:00.000Z', card: 'AO-009', event: 'created', to: 'inbox',
+				area: 'meta', priority: 'P2', title: 'Existing row',
+			}]);
+			const document = await vscode.workspace.openTextDocument(repository.uri(HISTORY_FILE));
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), history);
+			assert.equal(await vscode.workspace.applyEdit(edit), true);
+			assert.equal(await document.save(), true);
+			const staged = await repository.stageSave({
+				base,
+				nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Local · P2 · area:meta'),
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+				merge: true,
+			});
+			assert.deepEqual(staged.conflicts, []);
+			assert.ok(staged.next.historySource.startsWith(history));
+			const rewritten = history.replace('Existing row', 'Rewritten row');
+			const rewrite = new vscode.WorkspaceEdit();
+			rewrite.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), rewritten);
+			assert.equal(await vscode.workspace.applyEdit(rewrite), true);
+			assert.equal(await document.save(), true);
+			const nextBase = { ...base, historySource: history };
+			const conflict = await repository.stageSave({
+				base: nextBase,
+				nextBoardSource: base.boardSource.replace('<!-- empty -->', '- [ ] AO-001 — Local · P2 · area:meta'),
+				nextConfigSource: base.configSource,
+				saveBoard: true,
+				saveConfig: false,
+				merge: true,
+			});
+			assert.equal(conflict.conflicts?.[0].kind, 'history-rewrite');
+			assert.equal(conflict.safeChanges, false);
+			assert.deepEqual(conflict.changedFiles, []);
+			assert.equal((await repository.readFromDisk()).historySource, rewritten);
+		});
+	});
+
 	test('saving a board that fails validation leaves every file untouched', async () => {
 		await withWorkspace('atomic-save', async (root) => {
 			const repository = new BoardRepository(root);

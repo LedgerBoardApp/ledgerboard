@@ -316,7 +316,7 @@
     return error && typeof error === "object" && typeof error.line === "number" ? error.line : null;
   }
 
-  function dispatchExternalFailure(error, fileNames) {
+  function dispatchExternalFailure(error, fileNames, bundle) {
     const fileName = fileNames[0] ?? error?.fileName;
     dispatch({
       type: "externalChange",
@@ -326,6 +326,7 @@
       message: errorMessage(error),
       line: errorLine(error),
       canNormalize: Boolean(error && typeof error === "object" && error.canNormalize),
+      ...(bundle ? { bundle } : {}),
     });
   }
 
@@ -339,10 +340,12 @@
   async function fileSignature(directory, fileName) {
     try {
       const file = await (await directory.getFileHandle(fileName)).getFile();
-      if (typeof file.lastModified === "number" && typeof file.size === "number") {
-        return `${file.lastModified}:${file.size}`;
+      const text = await file.text();
+      if (window.crypto?.subtle) {
+        const hash = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, "0")).join("");
       }
-      return `text:${await file.text()}`;
+      return `text:${text}`;
     } catch (error) {
       if (error instanceof DOMException && error.name === "NotFoundError") return "missing";
       return null;
@@ -350,9 +353,8 @@
   }
 
   // Browsers expose no file watcher for a granted folder, so the open folder
-  // is polled for cheap metadata changes while the tab is visible. Content is
-  // only read once a signature changes, and the shared monitor decides whether
-  // the settled content is an external edit.
+  // is polled while the tab is visible. Content hashes avoid missing same-size
+  // edits with identical metadata; the shared monitor confirms stable content.
   async function pollFolder(watch) {
     if (watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
     watch.polling = true;
@@ -383,10 +385,10 @@
         try {
           window.LedgerBoardModel.validateBundleSources(next.boardSource, next.configSource, next.historySource);
         } catch (error) {
-          dispatchExternalFailure(error, fileNames);
+          dispatchExternalFailure(error, fileNames, next);
           return;
         }
-        dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames });
+        dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames, bundle: next });
       },
       onError: ({ error, fileNames }) => {
         if (folderWatch === watch) dispatchExternalFailure(error, fileNames);
@@ -860,12 +862,14 @@
     const eventTimestamp = new Date().toISOString();
     let plan;
     try {
-      plan = model.planBundleSave({
-        ...request,
-        recovery: null,
-        current: request.base,
-        at: eventTimestamp,
-      });
+      plan = request.merge
+        ? model.planBundleMergeSave({ request, current: current.bundle, at: eventTimestamp })
+        : model.planBundleSave({
+          ...request,
+          recovery: null,
+          current: request.base,
+          at: eventTimestamp,
+        });
     } catch (error) {
       throw new storage.BundleStorageError(
         error instanceof Error
@@ -885,6 +889,7 @@
       ),
       eventTimestamp,
       adapterId: storageDescriptor().adapterId,
+      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
     };
     throwIfSaveAborted(options.signal);
     stagedSave = stage;
@@ -907,7 +912,7 @@
     if (!stage || stage.operationId !== operationId || stage.adapterId !== storageDescriptor().adapterId) {
       throw new Error("The reviewed save is no longer available. Review it again.");
     }
-    if (stage.current.historySource !== stage.base.historySource) {
+    if (!stage.semantic && stage.current.historySource !== stage.base.historySource) {
       throw new Error("KANBAN-HISTORY.md changed. Reload or compare before saving; history cannot be replaced.");
     }
     if (retry && (
