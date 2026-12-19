@@ -181,28 +181,22 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.notEqual(html, baseHtml);
   assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
   assert.match(html, /serviceWorker\.register/);
-  assert.match(html, /connect-src 'none'/);
-  assert.doesNotMatch(html, /data-ledgerboard-module=["']onedrive-storage["']/);
+  assert.match(html, /connect-src https:\/\/graph\.microsoft\.com/);
+  assert.match(html, /data-board-cloud="false"/);
+  assert.match(html, /data-ledgerboard-module=["']onedrive-storage["']/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
-  assert.doesNotMatch(html, /data-ledgerboard-module=["']diagram-onedrive-(?:versions|panel)["']|id="diagramOneDriveVersions"/);
-  assert.doesNotMatch(html, /data-ledgerboard-module=["'](?:onedrive-storage|google-drive-storage)["']/);
-  assert.doesNotMatch(html, /id="diagramDriveVersions"|diagram-drive-panel|ledgerboard-diagram-version-v1/);
-  assert.doesNotMatch(
-    html,
-    /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/,
-  );
-  assert.doesNotMatch(
-    html,
-    /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/,
-    'Pages must not retain the Google Drive broker or API origin.',
-  );
+  assert.match(html, /data-ledgerboard-module=["']diagram-onedrive-panel["']/);
+  assert.match(html, /id="diagramOneDriveVersions"/);
+  assert.match(html, /id="diagramDriveVersions"/);
+  assert.match(html, /data-ledgerboard-module="diagram-drive-panel"/);
+  assert.match(html, /ledgerboard-diagram-version-v1/);
   assert.deepEqual(validatePagesHtml(html), []);
-  const withDrivePanel = html.replace('</body>', '<script data-ledgerboard-module="diagram-drive-panel"></script></body>');
-  assert.deepEqual(validatePagesHtml(withDrivePanel), [
-    'Pages artifact contains the unapproved Google Drive diagram versions implementation.',
+  const missingDrivePanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">[\s\S]*?<\/script>/, '');
+  assert.deepEqual(validatePagesHtml(missingDrivePanel), [
+    'Pages artifact is missing the opt-in diagram cloud controls.',
   ]);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
-  assert.doesNotMatch(diagramHtml, /id="diagramOneDriveVersions"/);
+  assert.match(diagramHtml, /id="diagramOneDriveVersions"/);
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
   assert.match(diagramHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
@@ -278,17 +272,17 @@ test('Pages build defaults to the exact current commit when no rollback is suppl
   assert.match(parsed.outputDirectory, /[/\\]\.pages-site$/);
 });
 
-test('Pages validator rejects remote app assets and network-capable policy', () => {
+test('Pages validator rejects remote app assets and unreviewed network origins', () => {
   const valid = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(valid), []);
 
   const findings = validatePagesHtml(
     valid
-      .replace("connect-src 'none'", "connect-src https://example.com")
+      .replace('connect-src https://graph.microsoft.com', 'connect-src https://example.com')
       .replace('</head>', '<script src="https://example.com/app.js"></script></head>'),
   );
 
-  assert.ok(findings.some((finding) => /connect-src 'none'/.test(finding)));
+  assert.ok(findings.some((finding) => /reviewed diagram cloud origins/.test(finding)));
   assert.ok(findings.some((finding) => /remote script/.test(finding)));
 });
 

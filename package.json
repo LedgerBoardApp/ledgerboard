@@ -130,6 +130,21 @@
           "group": "navigation@81"
         }
       ]
+    },
+    "configuration": {
+      "title": "LedgerBoard",
+      "properties": {
+        "ledgerBoard.oneDriveClientId": {
+          "type": "string",
+          "default": "",
+          "description": "Optional public Microsoft application ID for diagram storage. VS Code Microsoft authentication is used when empty."
+        },
+        "ledgerBoard.googleDriveBrokerUrl": {
+          "type": "string",
+          "default": "https://api.ledgerboard.app/google-drive",
+          "description": "Reviewed HTTPS Google Drive diagram token broker. Only configure a service you trust."
+        }
+      }
     }
   },
   "scripts": {
@@ -168,6 +183,7 @@
     "preflight": "npm-run-all2 -s static test:all",
     "validate:board": "node scripts/validate-board.js",
     "diagram": "node scripts/diagram.js",
+    "broker:google-drive": "node scripts/diagram-drive-broker.js",
     "vsix": "vsce package --no-dependencies",
     "publish:marketplace": "vsce publish --no-dependencies"
   },

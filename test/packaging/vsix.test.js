@@ -128,17 +128,18 @@ test('ships no retired Draw editor, note store, sample or review script', () => 
   assert.equal(manifest.scripts['review:draw'], undefined);
 });
 
-test('packages the dormant OneDrive diagram bridge without the live Graph transport', () => {
+test('packages the OneDrive diagram bridge and live Graph transport without runtime dependencies', () => {
   const html = readEntry('extension/media/index.html');
   assert.match(html, /id="diagramOneDriveVersions" hidden/);
-  for (const module of ['diagram-onedrive-versions', 'diagram-onedrive-panel']) {
+  for (const module of ['diagram-onedrive-versions', 'diagram-onedrive-transport', 'diagram-onedrive-panel']) {
     assert.ok(html.includes(`data-ledgerboard-module="${module}"`));
   }
   const bundle = readEntry('extension/dist/extension.js');
   assert.ok(bundle.includes('diagramOneDriveStatus'));
-  assert.doesNotMatch(bundle, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
-  assert.doesNotMatch(html, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
+  assert.match(bundle, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
+  assert.match(html, /OneDrive did not start the upload|OneDrive returned an unexpected endpoint/);
   assert.ok(![...names].some((name) => name.includes('diagram-onedrive-transport')));
+  assert.equal(manifest.contributes.configuration.properties['ledgerBoard.oneDriveClientId'].type, 'string');
 });
 
 test('ships the diagram editor inside the one webview file and contributes Open Diagrams', () => {
@@ -173,11 +174,14 @@ test('packages the VS Code model bridge only in the extension host, with no exte
   assert.deepEqual(JSON.parse(readEntry('extension/package.json')).dependencies ?? {}, {});
 });
 
-test('does not ship the unapproved Google Drive version panel or a per-file transport', () => {
+test('ships Google Drive diagram controls and the per-file broker without a runtime dependency', () => {
   const html = readEntry('extension/media/index.html');
   const extension = readEntry('extension/dist/extension.js');
-  assert.doesNotMatch(html, /id="diagramDriveVersions"|diagram-drive-panel|ledgerboard-diagram-version-v1/);
-  assert.doesNotMatch(extension, /ledgerboard-diagram-version-v1|https:\/\/www\.googleapis\.com\/auth\/drive\.file/);
+  assert.match(html, /id="diagramDriveVersions"/);
+  assert.match(html, /diagram-drive-panel/);
+  assert.match(html, /ledgerboard-diagram-version-v1/);
+  assert.match(extension, /ledgerboard-diagram-version-v1|https:\/\/www\.googleapis\.com\/auth\/drive\.file/);
+  assert.equal(manifest.contributes.configuration.properties['ledgerBoard.googleDriveBrokerUrl'].default, 'https://api.ledgerboard.app/google-drive');
 });
 
 test('every shipped diagram symbol has original geometry and a matching provenance record', () => {

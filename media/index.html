@@ -3663,6 +3663,23 @@
         font-size: 13px;
       }
 
+      .diagram-cloud-config,
+      .diagram-cloud-folder {
+        display: grid;
+        gap: 8px;
+        margin: 10px 0;
+      }
+
+      .diagram-cloud-config .field,
+      .diagram-cloud-folder .field {
+        max-width: 440px;
+      }
+
+      .diagram-cloud-folder input,
+      .diagram-cloud-config input[type="text"] {
+        width: 100%;
+      }
+
       .diagram-panel-note {
         margin: 0 0 8px;
         color: var(--ink-soft);
@@ -3786,7 +3803,7 @@
       }
     </style>
   </head>
-  <body>
+  <body data-board-cloud="true">
     <div class="app-shell" id="appShell" data-density="comfortable">
       <header class="topbar">
         <div class="brand-block">
@@ -4453,7 +4470,29 @@
             <button class="secondary-button" id="diagramBackToTicket" type="button" hidden>Back to ticket</button>
             <ul id="diagramTicketLinks" aria-label="Diagram ticket backlinks"></ul>
           </section>
-
+          <details class="diagram-panel" id="diagramDriveVersions" hidden>
+            <summary>Google Drive diagram versions</summary>
+            <p>Separate per-file access. Choose a My Drive folder or save at the root. New versions are visible files; ticket links are removed. Opening a file creates a local copy and never replaces a Drive file.</p>
+            <p id="diagramDriveStatus" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramDriveConnect" type="button">Review consent &amp; connect</button>
+              <button class="secondary-button" id="diagramDriveDisconnect" type="button" hidden>Disconnect Google Drive</button>
+              <button class="secondary-button" id="diagramDriveFolder" type="button" hidden>Choose Drive folder…</button>
+              <button class="secondary-button" id="diagramDriveOpenPicked" type="button" hidden>Open existing Drive file…</button>
+              <button class="secondary-button" id="diagramDriveCreate" type="button" hidden>Create version</button>
+              <button class="secondary-button" id="diagramDriveRefresh" type="button" hidden>Refresh Drive versions</button>
+              <button class="secondary-button" id="diagramDriveReconcile" type="button" hidden>Check pending version</button>
+              <button class="secondary-button" id="diagramDriveRetry" type="button" hidden>Retry same version</button>
+            </div>
+            <p id="diagramDriveFolderStatus" class="diagram-panel-note" aria-live="polite" hidden></p>
+            <div id="diagramDriveSelection" class="diagram-file-actions" hidden>
+              <div class="field"><label for="diagramDrivePrimary">Drive version</label><select id="diagramDrivePrimary"></select></div>
+              <button class="secondary-button" id="diagramDriveOpen" type="button">Open as local copy</button>
+              <div class="field"><label for="diagramDriveSecondary">Sibling version</label><select id="diagramDriveSecondary"></select></div>
+              <button class="secondary-button" id="diagramDriveCompare" type="button">Compare versions</button>
+            </div>
+            <pre id="diagramDriveComparison" hidden tabindex="0" aria-label="Google Drive version comparison"></pre>
+          </details>
           <details class="diagram-panel" id="diagramGallery">
             <summary>Folder diagram gallery</summary>
             <p id="diagramGalleryStatus" role="status"></p>
@@ -4468,14 +4507,29 @@
           </details>
           <details class="diagram-panel" id="diagramOneDriveVersions" hidden>
             <summary>OneDrive diagram versions</summary>
-            <p>Save only the open diagram to the OneDrive app folder. This is separate from board storage and never replaces an existing version.</p>
+            <p>Save only the open diagram. The default is your OneDrive app folder; you can choose a folder there or explicitly grant access to your own OneDrive folders. Existing versions are never replaced.</p>
             <p id="diagramOneDriveStatus" role="status"></p>
+            <div class="diagram-cloud-config" id="diagramOneDriveConfig">
+              <div class="field" id="diagramOneDriveClientField" hidden>
+                <label for="diagramOneDriveClient">Public Microsoft app client ID</label>
+                <input id="diagramOneDriveClient" type="text" autocomplete="off" spellcheck="false" placeholder="Registered application ID">
+              </div>
+              <label class="diagram-check"><input id="diagramOneDriveMyDrive" type="checkbox"> Access folders anywhere in my OneDrive (separate Files.ReadWrite consent)</label>
+            </div>
             <div class="diagram-file-actions">
               <button class="secondary-button" id="diagramOneDriveConnect" type="button">Connect for diagram versions</button>
               <button class="secondary-button" id="diagramOneDriveSave" type="button" hidden>Save OneDrive version…</button>
               <button class="secondary-button" id="diagramOneDriveList" type="button" hidden>Refresh versions</button>
               <button class="secondary-button" id="diagramOneDriveReconcile" type="button" hidden>Check interrupted save</button>
               <button class="secondary-button" id="diagramOneDriveDisconnect" type="button" hidden>Disconnect diagram versions</button>
+            </div>
+            <div class="diagram-cloud-folder" id="diagramOneDriveFolderControls" hidden>
+              <label class="field"><span>Folder path (empty for root)</span><input id="diagramOneDrivePath" type="text" maxlength="512" placeholder="Projects/Design"></label>
+              <div class="diagram-file-actions">
+                <button class="secondary-button" id="diagramOneDriveFolder" type="button">Use folder</button>
+                <button class="secondary-button" id="diagramOneDriveCreateFolder" type="button">Create folder if missing</button>
+              </div>
+              <p id="diagramOneDriveFolderStatus" class="diagram-panel-note" aria-live="polite"></p>
             </div>
             <ul class="diagram-outline" id="diagramOneDriveListItems" aria-label="OneDrive diagram versions"></ul>
           </details>
@@ -8818,9 +8872,13 @@
           fetchImpl = typeof fetch === "function" ? fetch : null,
           storage = null,
           now = () => Date.now(),
+          scope = REQUEST_SCOPES,
         } = {}) {
           if (!windowObject || typeof fetchImpl !== "function") {
             throw new TypeError("OneDrive browser authentication requires window and fetch.");
+          }
+          if (!["Files.ReadWrite.AppFolder", "Files.ReadWrite"].includes(scope)) {
+            throw new TypeError("OneDrive authentication accepts only an explicitly reviewed diagram scope.");
           }
           let publicConfig = null;
           let accessToken = "";
@@ -8833,7 +8891,7 @@
               code,
               redirect_uri: windowObject.location.origin + windowObject.location.pathname,
               code_verifier: codeVerifier,
-              scope: REQUEST_SCOPES,
+              scope,
             });
             return exchangeToken(publicState, body);
           }
@@ -8923,7 +8981,7 @@
               response_type: "code",
               redirect_uri: redirectUri,
               response_mode: "query",
-              scope: REQUEST_SCOPES,
+              scope,
               state,
               code_challenge: challenge,
               code_challenge_method: "S256",
@@ -10863,6 +10921,267 @@
         });
       });
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-drive-auth">
+      (function defineDiagramDriveAuth(root, factory) {
+        "use strict";
+        const api = factory();
+        if (typeof module === "object" && module.exports) module.exports = api;
+        else root.LedgerBoardDiagramDriveAuth = api;
+      })(globalThis, function createDiagramDriveAuth() {
+        "use strict";
+
+        const scope = "https://www.googleapis.com/auth/drive.file";
+        const brokerOrigin = "https://api.ledgerboard.app";
+        const defaultBroker = `${brokerOrigin}/google-drive`;
+        const driveOrigin = "https://www.googleapis.com";
+        const messages = {
+          offline: "Google Drive is unavailable. Your local diagram is unchanged. Try again when online.",
+          origin: "Open the hosted LedgerBoard web app over HTTPS to connect Google Drive.",
+          reconnect: "Reconnect Google Drive for diagrams to continue. Your local diagram is unchanged.",
+          scope: "Google Drive did not grant separate per-file diagram access. Your local diagram is unchanged.",
+          cancelled: "The Google Drive selection was cancelled. Your local diagram is unchanged.",
+          "wrong-account": "Reconnect the original Google Drive account to recover this version.",
+          unavailable: "Google Drive diagram versions are unavailable in this build.",
+          unverified: "The Google Drive file could not be verified. Your local diagram is unchanged.",
+          missing: "The reserved version was not found or is inaccessible. You can retry the same file ID, not create a new version.",
+          conflict: "That Google Drive version already exists. No version was replaced.",
+          revoke: "Disconnected locally. Retry broker revocation when online.",
+          error: "The Google Drive diagram operation failed. Your local diagram is unchanged.",
+        };
+
+        class DiagramDriveAuthError extends Error {
+          constructor(code) {
+            super(messages[code] ?? messages.error);
+            this.code = Object.hasOwn(messages, code) ? code : "error";
+          }
+        }
+
+        function assertBrokerUrl(value, allowCustom) {
+          const url = URL.parse(value ?? defaultBroker);
+          if (!url || url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash
+            || (!allowCustom && url.origin !== brokerOrigin) || url.pathname.replace(/\/+$/, "") !== "/google-drive") {
+            throw new DiagramDriveAuthError("unavailable");
+          }
+          return `${url.origin}/google-drive`;
+        }
+
+        function secret() {
+          const bytes = new Uint8Array(32);
+          globalThis.crypto.getRandomValues(bytes);
+          return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+        }
+
+        function browserPopup() {
+          const popup = window.open("about:blank", "ledgerboard-diagram-drive", "popup,width=620,height=760");
+          if (!popup) throw new DiagramDriveAuthError("reconnect");
+          return {
+            navigate: (url) => { popup.location.href = url; },
+            closed: () => popup.closed,
+            close: () => popup.close(),
+          };
+        }
+
+        function createDiagramDriveBroker({
+          fetchImpl = globalThis.fetch, open = typeof window !== "undefined" ? browserPopup : undefined,
+          brokerUrl = defaultBroker, origin = typeof window !== "undefined" ? window.location.origin : "vscode",
+          now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          random = secret, allowCustom = false,
+        } = {}) {
+          if (typeof fetchImpl !== "function" || typeof open !== "function") throw new DiagramDriveAuthError("unavailable");
+          brokerUrl = assertBrokerUrl(brokerUrl, allowCustom);
+          const sessions = new Map();
+          const deadline = 180_000;
+
+          async function send(path, key, body) {
+            let response;
+            try {
+              response = await fetchImpl(`${brokerUrl}${path}`, {
+                method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "LedgerBoard",
+                  "X-LedgerBoard-Session-Key": key }, credentials: "omit", body: JSON.stringify(body),
+              });
+            } catch {
+              throw new DiagramDriveAuthError("offline");
+            }
+            if (response.status === 401) throw new DiagramDriveAuthError("reconnect");
+            if (response.status === 403) throw new DiagramDriveAuthError("scope");
+            if (response.status === 429 || response.status >= 500) throw new DiagramDriveAuthError("offline");
+            if (response.status !== 200 && response.status !== 202) throw new DiagramDriveAuthError("error");
+            try { return { status: response.status, body: await response.json() }; }
+            catch { throw new DiagramDriveAuthError("unverified"); }
+          }
+
+          async function authorize(picker) {
+            if (origin !== "vscode" && origin !== "https://ledgerboard.app") throw new DiagramDriveAuthError("origin");
+            const popup = open();
+            const key = random();
+            if (typeof key !== "string" || key.length < 32 || key.length > 128) throw new DiagramDriveAuthError("unavailable");
+            let id;
+            try {
+              const start = await send("/sessions", key, { scope, redirectOrigin: origin, ...(picker ? { picker } : {}) });
+              const { authorizationUrl, sessionId, state } = start.body;
+              if (typeof sessionId !== "string" || !sessionId || typeof state !== "string" || !state) throw new DiagramDriveAuthError("unverified");
+              id = sessionId;
+              const url = URL.parse(authorizationUrl);
+              if (!url || url.protocol !== "https:" || url.origin !== "https://accounts.google.com"
+                || url.searchParams.get("scope") !== scope || url.searchParams.get("state") !== state) {
+                throw new DiagramDriveAuthError("scope");
+              }
+              await popup.navigate?.(url.href);
+              const end = now() + deadline;
+              while (now() < end) {
+                if (popup.closed?.()) throw new DiagramDriveAuthError("cancelled");
+                const token = await send(`/sessions/${encodeURIComponent(id)}/token`, key, {});
+                if (token.status === 200) {
+                  const data = token.body;
+                  if (data?.cancelled) return { cancelled: true, id, key };
+                  if (data?.scope !== scope || typeof data.accessToken !== "string" || !data.accessToken
+                    || !Number.isFinite(data.expiresIn) || data.expiresIn <= 0 || typeof data.account !== "string" || !data.account) {
+                    throw new DiagramDriveAuthError("scope");
+                  }
+                  return { ...data, id, key };
+                }
+                await sleep(500);
+              }
+              throw new DiagramDriveAuthError("reconnect");
+            } catch (error) {
+              if (id) {
+                try { await send(`/sessions/${encodeURIComponent(id)}/revoke`, key, {}); }
+                catch { /* The caller may retry revocation when it has a grant. */ }
+              }
+              throw error;
+            } finally {
+              popup.close?.();
+            }
+          }
+
+          function filesFor(grant) {
+            return {
+              request: async (request) => {
+                if (grant.expiresAt <= now() + 30_000) throw new DiagramDriveAuthError("reconnect");
+                return driveRequest(request, () => grant.token, fetchImpl);
+              },
+            };
+          }
+
+          function grantFrom(data) {
+            const grant = { access: "per-file", account: data.account, revokeId: data.id, token: data.accessToken,
+              expiresAt: now() + data.expiresIn * 1000 };
+            const entries = new Map([[data.id, data.key]]);
+            sessions.set(data.id, entries);
+            grant.files = filesFor(grant);
+            return grant;
+          }
+
+          async function connect() {
+            const data = await authorize();
+            if (data.cancelled) throw new DiagramDriveAuthError("cancelled");
+            return grantFrom(data);
+          }
+
+          async function pick(grant, kind) {
+            if (!["folder", "file"].includes(kind)) throw new DiagramDriveAuthError("error");
+            const entries = sessions.get(grant.revokeId);
+            if (!entries) throw new DiagramDriveAuthError("reconnect");
+            const data = await authorize(kind);
+            if (data.cancelled) {
+              entries.set(data.id, data.key);
+              return { cancelled: true };
+            }
+            if (data.account !== grant.account) {
+              try { await send(`/sessions/${encodeURIComponent(data.id)}/revoke`, data.key, {}); }
+              catch { entries.set(data.id, data.key); }
+              throw new DiagramDriveAuthError("wrong-account");
+            }
+            const picked = data.pickedIds;
+            if (!Array.isArray(picked) || picked.length !== 1 || typeof picked[0] !== "string") {
+              entries.set(data.id, data.key);
+              return { cancelled: true };
+            }
+            entries.set(data.id, data.key);
+            grant.token = data.accessToken;
+            grant.expiresAt = now() + data.expiresIn * 1000;
+            return { id: picked[0], account: data.account };
+          }
+
+          async function revoke(id) {
+            const entries = sessions.get(id);
+            if (!entries) return;
+            for (const [sessionId, key] of entries) {
+              try {
+                await send(`/sessions/${encodeURIComponent(sessionId)}/revoke`, key, {});
+                entries.delete(sessionId);
+              } catch {
+                throw new DiagramDriveAuthError("revoke");
+              }
+            }
+            sessions.delete(id);
+          }
+
+          return Object.freeze({ connect, pick, revoke });
+        }
+
+        async function bytesOf(response, maximum) {
+          const declared = response.headers?.get?.("Content-Length");
+          if (declared && /^\d+$/.test(declared) && Number(declared) > maximum) throw new DiagramDriveAuthError("unverified");
+          if (!response.body?.getReader) throw new DiagramDriveAuthError("unverified");
+          const reader = response.body.getReader();
+          const chunks = [];
+          let size = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              size += value.byteLength;
+              if (size > maximum) {
+                await reader.cancel();
+                throw new DiagramDriveAuthError("unverified");
+              }
+              chunks.push(value);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          const bytes = new Uint8Array(size);
+          let offset = 0;
+          for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+          return bytes;
+        }
+
+        async function driveRequest(request, token, fetchImpl = globalThis.fetch) {
+          if (typeof request?.path !== "string" || !/^\/(?:upload\/)?drive\/v3\/files(?:\/[A-Za-z0-9_-]+|\/generateIds)?$/.test(request.path)) {
+            throw new DiagramDriveAuthError("error");
+          }
+          const url = new URL(`${driveOrigin}${request.path}`);
+          for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
+          const headers = { Authorization: `Bearer ${await token()}` };
+          const options = { method: request.method, headers, credentials: "omit", redirect: "error", cache: "no-store",
+            referrerPolicy: "no-referrer" };
+          if (request.multipart) {
+            const boundary = `ledgerboard-${secret()}`;
+            headers["Content-Type"] = `multipart/related; boundary=${boundary}`;
+            options.body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(request.multipart.metadata)}\r\n`
+              + `--${boundary}\r\nContent-Type: application/json\r\n\r\n${request.multipart.source}\r\n--${boundary}--\r\n`;
+          }
+          let response;
+          try { response = await fetchImpl(url.href, options); }
+          catch { throw new DiagramDriveAuthError("offline"); }
+          if (response.status === 404) throw new DiagramDriveAuthError("missing");
+          if (response.status === 401) throw new DiagramDriveAuthError("reconnect");
+          if (response.status === 403) throw new DiagramDriveAuthError("scope");
+          if (response.status === 409 || response.status === 412) throw new DiagramDriveAuthError("conflict");
+          if (response.status === 429 || response.status >= 500) throw new DiagramDriveAuthError("offline");
+          if (!response.ok) throw new DiagramDriveAuthError("unverified");
+          if (request.maxBytes) {
+            try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await bytesOf(response, request.maxBytes)); }
+            catch { throw new DiagramDriveAuthError("unverified"); }
+          }
+          try { return await response.json(); }
+          catch { throw new DiagramDriveAuthError("unverified"); }
+        }
+
+        return Object.freeze({ scope, defaultBroker, createDiagramDriveBroker, driveRequest, DiagramDriveAuthError });
+      });
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ">
       (function initializeStandaloneHost() {
         "use strict";
@@ -12008,13 +12327,40 @@
         }
 
         let diagramOneDriveSession;
+        let diagramDriveSession;
+
+        function diagramDriveHost() {
+          if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
+          if (!diagramDriveSession && window.LedgerBoardDiagram?.createDiagramDriveHost && window.LedgerBoardDiagramDriveAuth) {
+            diagramDriveSession = window.LedgerBoardDiagram.createDiagramDriveHost(window.LedgerBoardDiagramDriveAuth.createDiagramDriveBroker());
+          }
+          return diagramDriveSession;
+        }
+
+        async function connectDiagramOneDrive({ signal, mode = "app-folder", config }) {
+          if (typeof window.__ledgerboardDiagramOneDriveConnect === "function") {
+            return window.__ledgerboardDiagramOneDriveConnect({ signal, mode, config });
+          }
+          if (!window.LedgerBoardOneDrive || !window.LedgerBoardDiagramOneDriveTransport) {
+            throw new Error("OneDrive diagram storage is unavailable in this build.");
+          }
+          if (window.location.protocol !== "https:") {
+            throw new Error("Open the hosted LedgerBoard web app over HTTPS to connect OneDrive.");
+          }
+          const scope = mode === "my-drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder";
+          const auth = window.LedgerBoardOneDrive.createPublicClientAuth({ scope });
+          await auth.connect(config);
+          return window.LedgerBoardDiagramOneDriveTransport.createOneDriveDiagramTransport({
+            getAccessToken: () => auth.accessToken(), disconnect: () => auth.disconnect(), signal, mode,
+          });
+        }
 
         async function handleDiagramMessage(message) {
           if (message.type.startsWith("diagramOneDrive")) {
             if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
               diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
                 readDiagram: window.LedgerBoardDiagram.readDiagram,
-                connect: window.__ledgerboardDiagramOneDriveConnect,
+                connect: connectDiagramOneDrive,
               });
             }
             const state = diagramOneDriveSession
@@ -12037,7 +12383,7 @@
         async function handleMessage(message) {
           if (typeof message.type === "string" && message.type.startsWith("diagramDrive")) {
             const { type, requestId, source, id, otherId } = message;
-            const host = window.LedgerBoardDiagramDriveHost;
+            const host = diagramDriveHost();
             const result = host
               ? await host.handle({ type, source, id, otherId })
               : { ok: false, available: false, code: "unavailable", message: "Google Drive diagram versions are unavailable in this build." };
@@ -12139,6 +12485,7 @@
         }
 
         async function connectOneDrive(config) {
+          if (document.body.dataset.boardCloud === "false") throw new Error("Board cloud storage is unavailable in this build.");
           if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
           if (providerAdapter
               && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
@@ -14702,6 +15049,373 @@
       }
       return Object.freeze({ diagramGalleryLimit, diagramDirectoryLimit, diagramMetadataBatch, isDiagramGalleryName, collectDiagramEntries, diagramRouteId, diagramMetadata, resolveDiagramRoute });
       })();
+      modules["diagram-drive-versions.mjs"] = (() => {
+      const { idPattern, limits, readDiagram, writeDiagram } = modules["diagram-document.mjs"];
+      const { diffDiagrams } = modules["diagram-diff.mjs"];
+      const { diagramFileName } = modules["diagram-editor-model.mjs"];
+
+      const diagramDriveKind = 'ledgerboard-diagram-version-v1';
+      const listLimit = 100;
+      const driveId = /^[A-Za-z0-9_-]{1,128}$/;
+      const digestPattern = /^[a-f0-9]{64}$/;
+      const folderMime = 'application/vnd.google-apps.folder';
+      const driveFileFields = 'id,name,mimeType,appProperties,spaces,ownedByMe,driveId,trashed,version,parents';
+      const messages = Object.freeze({
+        ambiguous: 'Google Drive has not verified the new file. Check for the same version before retrying.',
+        busy: 'Wait for the current Google Drive operation.',
+        cancelled: 'The Google Drive selection was cancelled. Your local diagram is unchanged.',
+        disconnected: 'Connect Google Drive for diagrams first. Local diagram editing is still available.',
+        invalid: 'Choose a valid, editable LedgerBoard diagram.',
+        folder: 'Choose an existing My Drive folder or create one in Google Drive first.',
+        missing: 'The reserved version was not found or is inaccessible. You can retry the same file ID, not create a new version.',
+        'not-siblings': 'Choose two different versions of the same diagram.',
+        offline: 'Google Drive is unavailable. Your local diagram is unchanged. Try again when online.',
+        origin: 'Open the hosted LedgerBoard web app over HTTPS to connect Google Drive.',
+        pending: 'Check or retry the pending version before creating another.',
+        revoke: 'Disconnected locally. Retry broker revocation when online.',
+        scope: 'Google Drive did not grant separate per-file diagram access. Your local diagram is unchanged.',
+        unavailable: 'Google Drive diagram versions are unavailable in this build.',
+        unverified: 'The Google Drive file could not be verified. Your local diagram is unchanged.',
+        'wrong-account': 'Reconnect the original Google Drive account to recover this version.',
+        reconnect: 'Reconnect Google Drive for diagrams to continue. Your local diagram is unchanged.',
+        error: 'The Google Drive diagram operation failed. Your local diagram is unchanged.',
+      });
+
+      class DiagramDriveError extends Error {
+        constructor(code) {
+          super(Object.hasOwn(messages, code) ? messages[code] : messages.error);
+          this.code = Object.hasOwn(messages, code) ? code : 'error';
+        }
+      }
+
+      function expect(condition, code = 'unverified') {
+        if (!condition) throw new DiagramDriveError(code);
+      }
+
+      function parseDiagram(source, code) {
+        try {
+          const result = readDiagram(source);
+          if (result.kind === 'editable') return result.document;
+        } catch {
+          // Schema diagnostics can include user data; do not retain them in provider errors.
+        }
+        throw new DiagramDriveError(code);
+      }
+
+      async function digest(source) {
+        const hash = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+        return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      }
+
+      function validId(id) {
+        return typeof id === 'string' && driveId.test(id);
+      }
+
+      function driveMetadata(file) {
+        const properties = file?.appProperties;
+        return {
+          id: file?.id,
+          name: file?.name,
+          mimeType: file?.mimeType,
+          visibility: file?.ownedByMe === true && !file.driveId && file.trashed === false
+            && Array.isArray(file.spaces) && file.spaces.includes('drive') ? 'my-drive'
+            : file?.ownedByMe === false && !file.driveId && file.trashed === false
+              && Array.isArray(file.spaces) && file.spaces.includes('drive') ? 'shared' : null,
+          kind: properties?.ledgerboardKind,
+          documentId: properties?.diagramId,
+          digest: properties?.sha256,
+          revision: file?.version,
+          parents: file?.parents,
+        };
+      }
+
+      // Inject a request executor that owns authentication, timeouts, multipart
+      // encoding, size-capped UTF-8 reads and typed provider errors.
+      function createDiagramDriveTransport(request) {
+        function filePath(id) {
+          expect(validId(id));
+          return `/drive/v3/files/${id}`;
+        }
+        return Object.freeze({
+          async reserveId() {
+            const body = await request({ method: 'GET', path: '/drive/v3/files/generateIds',
+              query: { count: 1, space: 'drive', type: 'files' } });
+            expect(Array.isArray(body?.ids) && body.ids.length === 1 && validId(body.ids[0]));
+            return body.ids[0];
+          },
+          async create({ id, name, mimeType, kind, documentId, digest, source, parents }) {
+            expect(validId(id) && kind === diagramDriveKind);
+            if (parents) expect(Array.isArray(parents) && parents.length === 1 && validId(parents[0]));
+            await request({
+              method: 'POST', path: '/upload/drive/v3/files', query: { uploadType: 'multipart', fields: 'id' },
+              multipart: {
+                metadata: { id, name, mimeType, ...(parents ? { parents } : {}),
+                  appProperties: { ledgerboardKind: kind, diagramId: documentId, sha256: digest } },
+                source,
+              },
+            });
+          },
+          async inspect(id) {
+            return driveMetadata(await request({ method: 'GET', path: filePath(id), query: { fields: driveFileFields } }));
+          },
+          async download(id, maxBytes) {
+            return request({ method: 'GET', path: filePath(id), query: { alt: 'media' }, maxBytes });
+          },
+          async list({ limit, folder }) {
+            if (folder) expect(validId(folder));
+            const body = await request({
+              method: 'GET', path: '/drive/v3/files',
+              query: {
+                spaces: 'drive', corpora: 'user', pageSize: limit, orderBy: 'createdTime desc',
+                q: `trashed = false and 'me' in owners${folder ? ` and '${folder}' in parents` : ''} and appProperties has { key='ledgerboardKind' and value='${diagramDriveKind}' }`,
+                fields: `files(${driveFileFields}),nextPageToken,incompleteSearch`,
+              },
+            });
+            expect(Array.isArray(body?.files) && body.files.length <= limit);
+            return { files: body.files.map(driveMetadata), truncated: Boolean(body.nextPageToken || body.incompleteSearch) };
+          },
+        });
+      }
+
+      function metadata(record, id) {
+        expect(record && validId(id) && record.id === id && record.kind === diagramDriveKind
+          && record.visibility === 'my-drive' && record.mimeType === 'application/json'
+          && typeof record.documentId === 'string' && idPattern.test(record.documentId)
+          && typeof record.name === 'string' && record.name.length <= 120
+          && /^[a-zA-Z0-9_-]+\.ledger\.json$/.test(record.name)
+          && typeof record.digest === 'string' && digestPattern.test(record.digest)
+          && typeof record.revision === 'string' && record.revision.length > 0 && record.revision.length <= 128);
+        const { name, documentId, digest, revision } = record;
+        return { id, name, documentId, digest, revision };
+      }
+
+      function summary({ id, name, documentId }) {
+        return { id, name, documentId };
+      }
+
+      function folderMetadata(record, id) {
+        expect(validId(id) && record?.id === id && ['my-drive', 'shared'].includes(record.visibility)
+          && record.mimeType === folderMime && typeof record.name === 'string' && record.name.length > 0 && record.name.length <= 120);
+        return { id, name: record.name };
+      }
+
+      async function verifiedFile(files, id, expected, ordinary = false) {
+        expect(validId(id));
+        const record = await files.inspect(id);
+        if (ordinary && record?.kind == null) {
+          expect(record?.id === id && ['my-drive', 'shared'].includes(record.visibility)
+            && ['application/json', 'application/octet-stream'].includes(record.mimeType)
+            && typeof record.name === 'string' && /^[^/\\\u0000-\u001f]{1,120}\.ledger\.json$/i.test(record.name)
+            && typeof record.revision === 'string' && record.revision.length > 0 && record.revision.length <= 128);
+          const source = await files.download(id, limits.bytes);
+          const document = parseDiagram(source, 'unverified');
+          const after = await files.inspect(id);
+          expect(after?.id === id && after.revision === record.revision && after.name === record.name
+            && after.visibility === record.visibility && after.mimeType === record.mimeType);
+          return { file: { name: record.name, source }, document };
+        }
+        const before = metadata(record, id);
+        if (expected) {
+          expect(before.name === expected.name && before.documentId === expected.documentId && before.digest === expected.digest);
+          if (expected.parents) expect(Array.isArray(record.parents) && record.parents.length === 1 && record.parents[0] === expected.parents[0]);
+        }
+        // The transport must bound the UTF-8 read as well as strictly decode it.
+        const source = await files.download(id, limits.bytes);
+        const document = parseDiagram(source, 'unverified');
+        expect(document.id === before.documentId && document.tickets.length === 0
+          && source === writeDiagram(document) && await digest(source) === before.digest);
+        const after = metadata(await files.inspect(id), id);
+        expect(Object.keys(before).every((key) => before[key] === after[key]));
+        return { version: summary(after), file: { name: after.name, source }, document };
+      }
+
+      // The broker and its scoped file transport are injected together, never shared
+      // with board storage.
+      function createDiagramDriveHost(broker) {
+        let grant;
+        let folder;
+        let pending;
+        let revokeId;
+        let operation;
+        let disposal;
+        let closed = false;
+
+        function status() {
+          return {
+            available: Boolean(broker) && !closed,
+            connected: Boolean(grant),
+            folder: folder ?? null,
+            pending: Boolean(pending),
+            revokePending: Boolean(revokeId),
+          };
+        }
+
+        function result(payload = {}) {
+          return { ok: true, ...status(), ...payload };
+        }
+
+        function failure(code) {
+          const error = new DiagramDriveError(code);
+          return { ok: false, ...status(), code: error.code, message: error.message };
+        }
+
+        async function revoke() {
+          if (grant) revokeId = grant.revokeId;
+          grant = undefined;
+          folder = undefined;
+          if (!revokeId) return;
+          try {
+            await broker.revoke(revokeId);
+            revokeId = undefined;
+          } catch {
+            throw new DiagramDriveError('revoke');
+          }
+        }
+
+        async function verifyPending() {
+          const { version } = await verifiedFile(grant.files, pending.file.id, pending.file);
+          pending = undefined;
+          return result({ version });
+        }
+
+        async function createReserved() {
+          try {
+            await grant.files.create({ ...pending.file });
+            return await verifyPending();
+          } catch {
+            // The write may have reached Drive even if no response or readback did.
+            throw new DiagramDriveError('ambiguous');
+          }
+        }
+
+        async function execute({ type, source, id, otherId }) {
+          if (!broker || closed) return failure('unavailable');
+          if (type === 'diagramDriveConnect') {
+            if (!grant) {
+              expect(!revokeId, 'revoke');
+              const authorized = await broker.connect();
+              if (typeof authorized?.revokeId === 'string' && authorized.revokeId) revokeId = authorized.revokeId;
+              if (authorized?.access !== 'per-file' || typeof authorized.account !== 'string'
+                || !authorized.account || !authorized.files || !revokeId) {
+                await revoke();
+                return failure('scope');
+              }
+              if (typeof authorized.files.request === 'function' && !authorized.files.reserveId) {
+                authorized.files = createDiagramDriveTransport(authorized.files.request);
+              }
+              grant = authorized;
+              revokeId = undefined;
+            }
+            return result();
+          }
+          if (type === 'diagramDriveDisconnect') {
+            await revoke();
+            return result();
+          }
+          expect(grant, 'disconnected');
+          switch (type) {
+            case 'diagramDrivePickFolder': {
+              expect(typeof broker.pick === 'function', 'unavailable');
+              const picked = await broker.pick(grant, 'folder');
+              if (picked?.cancelled) return failure('cancelled');
+              if (picked?.account && picked.account !== grant.account) throw new DiagramDriveError('wrong-account');
+              expect(picked && validId(picked.id), 'folder');
+              folder = folderMetadata(await grant.files.inspect(picked.id), picked.id);
+              return result({ folder });
+            }
+            case 'diagramDriveOpenPicked': {
+              expect(typeof broker.pick === 'function', 'unavailable');
+              const picked = await broker.pick(grant, 'file');
+              if (picked?.cancelled) return failure('cancelled');
+              if (picked?.account && picked.account !== grant.account) throw new DiagramDriveError('wrong-account');
+              expect(picked && validId(picked.id), 'invalid');
+              const { file } = await verifiedFile(grant.files, picked.id, undefined, true);
+              return result({ file });
+            }
+            case 'diagramDriveCreate': {
+              expect(!pending, 'pending');
+              const document = parseDiagram(source, 'invalid');
+              const canonical = writeDiagram({ ...document, tickets: [] });
+              const id = await grant.files.reserveId();
+              expect(validId(id));
+              const file = {
+                id, kind: diagramDriveKind, visibility: 'my-drive', mimeType: 'application/json',
+                name: diagramFileName(document.title, `-${id.slice(-12)}.ledger.json`),
+                documentId: document.id, digest: await digest(canonical), source: canonical,
+                ...(folder ? { parents: [folder.id] } : {}),
+              };
+              pending = { account: grant.account, file };
+              return createReserved();
+            }
+            case 'diagramDriveReconcile':
+            case 'diagramDriveRetry':
+              expect(pending, 'missing');
+              expect(grant.account === pending.account, 'wrong-account');
+              try {
+                return await verifyPending();
+              } catch (error) {
+                if (type !== 'diagramDriveRetry' || !(error instanceof DiagramDriveError) || error.code !== 'missing') throw error;
+                return createReserved();
+              }
+            case 'diagramDriveList': {
+              const listing = await grant.files.list({ kind: diagramDriveKind, limit: listLimit, ...(folder ? { folder: folder.id } : {}) });
+              expect(Array.isArray(listing?.files) && listing.files.length <= listLimit && typeof listing.truncated === 'boolean');
+              const versions = listing.files.filter((record) => !folder || (Array.isArray(record?.parents) && record.parents.includes(folder.id)))
+                .map((record) => summary(metadata(record, record?.id)));
+              expect(new Set(versions.map((version) => version.id)).size === versions.length);
+              return result({ versions, truncated: listing.truncated });
+            }
+            case 'diagramDriveOpen': {
+              const { file } = await verifiedFile(grant.files, id);
+              return result({ file });
+            }
+            case 'diagramDriveCompare': {
+              expect(id !== otherId, 'not-siblings');
+              const first = await verifiedFile(grant.files, id);
+              const second = await verifiedFile(grant.files, otherId);
+              expect(first.version.documentId === second.version.documentId, 'not-siblings');
+              return result({ diff: diffDiagrams(first.document, second.document) });
+            }
+            default:
+              return failure('error');
+          }
+        }
+
+        async function handle(message) {
+          if (message.type === 'diagramDriveStatus') return result();
+          if (operation) return failure('busy');
+          operation = execute(message);
+          try {
+            return await operation;
+          } catch (error) {
+            return failure(error instanceof DiagramDriveError || Object.hasOwn(messages, error?.code) ? error.code : 'error');
+          } finally {
+            operation = undefined;
+          }
+        }
+
+        async function close() {
+          closed = true;
+          if (operation) {
+            try {
+              await operation;
+            } catch {
+              // The outstanding request reports its own failure.
+            }
+          }
+          pending = undefined;
+          try {
+            await revoke();
+            return result();
+          } catch {
+            return failure('revoke');
+          }
+        }
+
+        return Object.freeze({ handle, dispose: () => (disposal ??= close()) });
+      }
+      return Object.freeze({ diagramDriveKind, DiagramDriveError, createDiagramDriveTransport, createDiagramDriveHost });
+      })();
       root.LedgerBoardDiagram = Object.freeze(Object.assign(Object.create(null), ...Object.values(modules)));
       })(window);
     </script>
@@ -17122,7 +17836,179 @@
         root.LedgerBoardDiagramGallery = Object.freeze({ create });
       })(window);
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-drive-panel">
+      (function defineDiagramDrivePanel(root) {
+        "use strict";
 
+        function create(editor) {
+          const get = (name) => document.getElementById(`diagramDrive${name}`);
+          const panel = get("Versions");
+          const status = get("Status");
+          const connect = get("Connect");
+          const disconnect = get("Disconnect");
+          const chooseFolder = get("Folder");
+          const openPicked = get("OpenPicked");
+          const folderStatus = get("FolderStatus");
+          const createVersion = get("Create");
+          const refresh = get("Refresh");
+          const reconcile = get("Reconcile");
+          const retry = get("Retry");
+          const open = get("Open");
+          const compare = get("Compare");
+          const choices = get("Selection");
+          const primary = get("Primary");
+          const secondary = get("Secondary");
+          const comparison = get("Comparison");
+          let connected = false;
+          let pending = false;
+          let revokePending = false;
+          let busy = false;
+          let versions = [];
+          let folder = null;
+
+          function render() {
+            connect.hidden = connected || revokePending;
+            disconnect.hidden = !connected && !revokePending;
+            disconnect.textContent = revokePending ? "Retry broker revocation" : "Disconnect Google Drive";
+            createVersion.hidden = refresh.hidden = !connected;
+            chooseFolder.hidden = openPicked.hidden = folderStatus.hidden = !connected;
+            folderStatus.textContent = folder ? `Selected folder: ${folder.name}` : "New versions will be saved in My Drive at the root.";
+            reconcile.hidden = retry.hidden = !(connected && pending);
+            choices.hidden = !connected || !versions.length;
+            createVersion.disabled = busy || pending;
+            for (const control of [connect, disconnect, refresh, reconcile, retry, primary, secondary, chooseFolder, openPicked]) control.disabled = busy;
+            open.disabled = busy || !primary.value;
+            compare.disabled = busy || !secondary.value;
+          }
+
+          function fill(select, options, placeholder, preferred = select.value) {
+            select.replaceChildren(new Option(placeholder, ""), ...options.map(({ id, name }) => new Option(name, id)));
+            if (options.some(({ id }) => id === preferred)) select.value = preferred;
+          }
+
+          function selectSiblings() {
+            const selected = versions.find(({ id }) => id === primary.value);
+            fill(secondary, versions.filter(({ id, documentId }) => selected && id !== selected.id
+              && documentId === selected.documentId), "Choose a sibling…");
+            render();
+          }
+
+          function setVersions(next, preferred) {
+            versions = next;
+            fill(primary, versions, "Choose a version…", preferred);
+            selectSiblings();
+          }
+
+          function clearComparison() {
+            comparison.textContent = "";
+            comparison.hidden = true;
+          }
+
+          async function run(action, payload, onSuccess) {
+            if (busy) return;
+            const focused = document.activeElement;
+            busy = true;
+            render();
+            status.textContent = "Working with Google Drive…";
+            const result = await editor.request(`diagramDrive${action}`, payload);
+            busy = false;
+            if (typeof result.connected === "boolean") {
+              connected = result.connected;
+              pending = result.pending;
+              revokePending = result.revokePending;
+              if ("folder" in result) folder = result.folder;
+              if (!connected) {
+                folder = null;
+                setVersions([]);
+                clearComparison();
+              }
+            }
+            render();
+            status.textContent = result.ok ? onSuccess(result) : result.message;
+            if (focused && panel.contains(focused) && (document.activeElement === document.body || document.activeElement === focused)
+              && (focused.hidden || focused.disabled || document.activeElement === document.body)) {
+              const fallback = revokePending ? disconnect : pending && connected ? reconcile : connected ? refresh : connect;
+              (!focused.hidden && !focused.disabled ? focused : fallback).focus();
+            }
+            return result;
+          }
+
+          function keepVersion({ version }) {
+            setVersions([version, ...versions.filter(({ id }) => id !== version.id)], version.id);
+            return `Verified ${version.name} in Google Drive. Your local diagram is unchanged.`;
+          }
+
+          connect.addEventListener("click", () => void run("Connect", {}, () => "Connected for diagram versions only."));
+          disconnect.addEventListener("click", () => void run("Disconnect", {}, () => "Disconnected and revoked broker access. Drive files were kept."));
+          chooseFolder.addEventListener("click", () => {
+            void run("PickFolder", {}, () => {
+              setVersions([]);
+              void run("List", {}, (result) => result.truncated ? "Selected folder; showing the first 100 versions."
+                : `Selected ${folder.name}. ${versions.length} Drive diagram versions.`);
+              return `Selected ${folder.name}.`;
+            });
+          });
+          openPicked.addEventListener("click", () => {
+            const { sequence } = editor.current();
+            void run("OpenPicked", {}, ({ file }) => editor.openVersion(file, sequence)
+              ? `Opened ${file.name} as a local copy.`
+              : "Did not open the version. Your current diagram is unchanged.");
+          });
+          refresh.addEventListener("click", () => void run("List", {}, (result) => {
+            setVersions(result.versions);
+            clearComparison();
+            return result.truncated ? "Showing the first 100 Drive diagram versions." : `${versions.length} Drive diagram versions.`;
+          }));
+          createVersion.addEventListener("click", () => {
+            const source = editor.versionSnapshot();
+            if (source === null) {
+              status.textContent = "Open a diagram and finish the current edit before creating a version.";
+              return;
+            }
+            void run("Create", { source }, keepVersion);
+          });
+          reconcile.addEventListener("click", () => void run("Reconcile", {}, keepVersion));
+          retry.addEventListener("click", () => void run("Retry", {}, keepVersion));
+          primary.addEventListener("change", () => {
+            clearComparison();
+            selectSiblings();
+          });
+          secondary.addEventListener("change", () => {
+            clearComparison();
+            render();
+          });
+          open.addEventListener("click", () => {
+            const { sequence } = editor.current();
+            void run("Open", { id: primary.value }, ({ file }) => editor.openVersion(file, sequence)
+              ? `Opened ${file.name} as a local copy.`
+              : "Did not open the version. Your current diagram is unchanged.");
+          });
+          compare.addEventListener("click", () => {
+            clearComparison();
+            void run("Compare", { id: primary.value, otherId: secondary.value }, ({ diff }) => {
+              const lines = [];
+              for (const [section, entries] of Object.entries(diff)) {
+                if (!entries.length) continue;
+                lines.push(`${section}: ${entries.length}`);
+                for (const entry of entries.slice(0, 10)) {
+                  const label = [entry.page, entry.id, entry.field].filter(Boolean).join(" / ");
+                  const value = (part) => JSON.stringify(part).slice(0, 140);
+                  lines.push(`${label}: ${entry.action || `${value(entry.before)} → ${value(entry.after)}`}`);
+                }
+              }
+              comparison.textContent = lines.join("\n") || "The verified versions have the same content.";
+              comparison.hidden = false;
+              comparison.focus();
+              return "Compared two verified Drive versions. Your local diagram is unchanged.";
+            });
+          });
+
+          void editor.request("diagramDriveStatus").then(({ available }) => { panel.hidden = !available; });
+        }
+
+        root.LedgerBoardDiagramDrivePanel = Object.freeze({ create });
+      })(window);
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-versions">
       (function defineOneDriveDiagramVersions(root, factory) {
         "use strict";
@@ -17135,6 +18021,28 @@
         const byteLimit = 4 * 1024 * 1024;
         const namePattern = /^lb-diagram-v1-([0-9a-f]{64})-([0-9a-f]{32})-(0|[0-9a-f]{32})-([0-9a-f]{64})\.ledger\.json$/;
         const encoder = new TextEncoder();
+        const safeErrors = {
+          "configuration-error": "Enter a valid public Microsoft app client ID before connecting.",
+          "consent-denied": "Microsoft consent was not granted. OneDrive remains disconnected.",
+          "reconnect-required": "Reconnect OneDrive diagram versions to continue.",
+          "offline-pending": "OneDrive is unavailable. Your local diagram is unchanged. Try again when online.",
+        };
+
+        function folderPath(value) {
+          if (value == null || value === "") return "";
+          if (typeof value !== "string" || value.length > 512 || value.startsWith("/") || value.endsWith("/")
+            || value.split("/").some((part) => !part.trim() || part !== part.trim() || part === "." || part === ".."
+              || part.length > 120 || /[\\<>:"|?*#%\u0000-\u001f]/.test(part)) || value.split("/").length > 16) {
+            throw new VersionError("Enter a folder path such as Projects/Design without leading or trailing slashes.", "invalid-folder");
+          }
+          return value;
+        }
+
+        function ordinaryName(name) {
+          if (typeof name !== "string" || name.length > 120 || !/^[^/\\\u0000-\u001f]+\.ledger\.json$/i.test(name)
+            || /[<>:"|?*#%]/.test(name)) throw new VersionError("Choose a .ledger.json file from the selected folder.", "invalid");
+          return name;
+        }
 
         function parseVersionName(name) {
           const match = typeof name === "string" && namePattern.exec(name);
@@ -17155,6 +18063,7 @@
           let busy = false;
           let disposed = false;
           let pending = null;
+          let folder = "";
 
           async function hash(bytes) {
             const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -17176,16 +18085,16 @@
             return transport;
           }
 
-          async function verifiedSource(version) {
-            const first = await activeTransport().find(version.name);
+          async function verifiedSource(version, ordinary = false) {
+            const first = await activeTransport().find(version.name, folder);
             if (!first) return null;
             if (first.name !== version.name || !first.id || typeof first.eTag !== "string" || !first.eTag) {
               throw new VersionError("The OneDrive version has no verifiable revision.", "verification");
             }
             const bytes = await activeTransport().read(first);
-            const last = await activeTransport().find(version.name);
+            const last = await activeTransport().find(version.name, folder);
             if (!last || first.name !== last.name || first.eTag !== last.eTag || first.id !== last.id
-              || !(bytes instanceof Uint8Array) || bytes.byteLength > byteLimit || await hash(bytes) !== version.digest) {
+              || !(bytes instanceof Uint8Array) || bytes.byteLength > byteLimit || (!ordinary && await hash(bytes) !== version.digest)) {
               throw new VersionError("The OneDrive version changed or failed verification.", "verification");
             }
             let source;
@@ -17194,26 +18103,33 @@
             } catch {
               throw new VersionError("The OneDrive version is not valid UTF-8.", "verification");
             }
-            if (await hash(encoder.encode(documentFor(source).id)) !== version.key) {
+            const document = documentFor(source);
+            if (!ordinary && await hash(encoder.encode(document.id)) !== version.key) {
               throw new VersionError("The OneDrive version does not match its diagram.", "verification");
             }
             return source;
           }
 
           async function list() {
-            const versions = (await activeTransport().list()).flatMap((item) => {
+            const versions = (await activeTransport().list(folder)).flatMap((item) => {
               const version = parseVersionName(item.name);
-              return version ? [{ ...version, created: item.createdDateTime ?? null }] : [];
+              if (version) return [{ ...version, created: item.createdDateTime ?? null }];
+              if (typeof item.name === "string" && /\.ledger\.json$/i.test(item.name)) {
+                return [{ name: ordinaryName(item.name), ordinary: true, created: item.createdDateTime ?? null }];
+              }
+              return [];
             });
-            const parents = new Set(versions.map(({ key, parent }) => `${key}/${parent}`));
+            const parents = new Set(versions.filter(({ ordinary }) => !ordinary).map(({ key, parent }) => `${key}/${parent}`));
             const heads = new Map();
             for (const version of versions) {
+              if (version.ordinary) continue;
               version.head = !parents.has(`${version.key}/${version.id}`);
               if (version.head) heads.set(version.key, (heads.get(version.key) ?? 0) + 1);
             }
             return {
               versions: versions.sort((a, b) => String(b.created).localeCompare(String(a.created)) || a.name.localeCompare(b.name))
-                .map(({ name, key, id, created, head }) => ({ name, key, id, created, head, sibling: head && heads.get(key) > 1 })),
+                .map(({ name, key, id, created, head, ordinary }) => ordinary ? { name, ordinary }
+                  : { name, key, id, created, head, sibling: head && heads.get(key) > 1 }),
             };
           }
 
@@ -17241,7 +18157,7 @@
             if (bytes.length > byteLimit) throw new VersionError("Choose a diagram within the 4 MiB limit.", "invalid");
             const key = await hash(encoder.encode(documentFor(source).id));
             const parent = parseVersionName(parentName);
-            if (parentName != null && (!parent || parent.key !== key || (await activeTransport().find(parent.name))?.name !== parent.name)) {
+            if (parentName != null && (!parent || parent.key !== key || (await activeTransport().find(parent.name, folder))?.name !== parent.name)) {
               throw new VersionError("The chosen OneDrive parent is not a version of this diagram.", "invalid-parent");
             }
             const id = crypto.randomUUID().replaceAll("-", "");
@@ -17249,7 +18165,7 @@
             const name = `lb-diagram-v1-${key}-${id}-${parent?.id ?? "0"}-${digest}.ledger.json`;
             pending = parseVersionName(name);
             try {
-              await activeTransport().upload(name, bytes);
+              await activeTransport().upload(name, bytes, folder);
             } catch (error) {
               if (error instanceof VersionError && (error.code === "not-started" || error.code === "conflict")) {
                 pending = null;
@@ -17266,11 +18182,12 @@
             const provider = transport;
             transport = undefined;
             pending = null;
+            folder = "";
             await provider?.disconnect();
           }
 
           function state() {
-            return { available, connected: Boolean(transport), pending: Boolean(pending) };
+            return { available, connected: Boolean(transport), pending: Boolean(pending), folder };
           }
 
           async function request(message) {
@@ -17284,7 +18201,8 @@
                 case "diagramOneDriveConnect": {
                   if (transport) throw new VersionError("OneDrive diagram versions are already connected.");
                   controller = new AbortController();
-                  const provider = await connect({ signal: controller.signal });
+                  const provider = await connect({ signal: controller.signal, mode: message.mode === "my-drive" ? "my-drive" : "app-folder",
+                    config: message.config });
                   if (disposed) {
                     await provider.disconnect();
                     throw new VersionError("The diagram session closed before connecting.");
@@ -17293,6 +18211,17 @@
                   break;
                 }
                 case "diagramOneDriveDisconnect": await disconnect(); break;
+                case "diagramOneDriveFolder": {
+                  activeTransport();
+                  const path = folderPath(message.path);
+                  if (path && (!transport.folder || !(await transport.folder(path, message.create === true)))) {
+                    throw new VersionError("The OneDrive folder does not exist. Choose Create folder to create it.", "folder");
+                  }
+                  if (pending) throw new VersionError("Check the interrupted OneDrive save before switching folders.", "pending");
+                  folder = path;
+                  result = await list();
+                  break;
+                }
                 case "diagramOneDriveList": result = await list(); break;
                 case "diagramOneDriveSave": result = await save(message.source, message.parent); break;
                 case "diagramOneDriveReconcile":
@@ -17307,12 +18236,20 @@
                   result = { source, title: documentFor(source).title };
                   break;
                 }
+                case "diagramOneDriveOpenFile": {
+                  const name = ordinaryName(message.name);
+                  const source = await verifiedSource({ name }, true);
+                  if (source === null) throw new VersionError("That OneDrive file is no longer available.");
+                  result = { source, title: documentFor(source).title };
+                  break;
+                }
                 default: throw new VersionError("Unknown OneDrive diagram request.");
               }
               return { ok: true, ...state(), ...result };
             } catch (error) {
               const message = error instanceof VersionError ? error.message
-                : "The OneDrive diagram operation failed. Your local diagram is unchanged.";
+                : Object.hasOwn(safeErrors, error?.code) ? safeErrors[error.code]
+                  : "The OneDrive diagram operation failed. Your local diagram is unchanged.";
               return { ok: false, ...state(), message };
             } finally {
               busy = false;
@@ -17327,14 +18264,231 @@
           return Object.freeze({ request, dispose });
         }
 
-        return Object.freeze({ createOneDriveDiagramSession, parseVersionName, VersionError, byteLimit });
+        return Object.freeze({ createOneDriveDiagramSession, parseVersionName, VersionError, byteLimit, folderPath });
+      });
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-transport">
+      (function defineDiagramOneDriveTransport(root, factory) {
+        'use strict';
+        const api = factory(typeof module === 'object' && module.exports
+          ? require('./diagram-onedrive-versions') : root.LedgerBoardDiagramOneDrive);
+        if (typeof module === 'object' && module.exports) module.exports = api;
+        else root.LedgerBoardDiagramOneDriveTransport = api;
+      })(globalThis, function createDiagramOneDriveTransportModule({ byteLimit, parseVersionName, VersionError, folderPath }) {
+      const graph = 'https://graph.microsoft.com';
+      const appRoot = `${graph}/v1.0/me/drive/special/approot`;
+      const driveItems = `${graph}/v1.0/me/drive/items`;
+      const driveRoot = `${graph}/v1.0/me/drive/root`;
+      const fields = 'id,name,eTag,createdDateTime,size,file,@microsoft.graph.downloadUrl';
+      const maxPages = 20;
+      const maxItems = 2000;
+
+      function urlFor(value, predicate) {
+        const url = URL.parse(value ?? '');
+        if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || !predicate(url)) {
+          throw new VersionError('OneDrive returned an unexpected endpoint.');
+        }
+        return url.href;
+      }
+
+      function directUrl(value) {
+        return urlFor(value, ({ hostname }) => /\.(?:1drv\.com|sharepoint\.com)$/.test(hostname));
+      }
+
+      function versionName(value) {
+        if (!parseVersionName(value)) throw new VersionError('Invalid OneDrive diagram version name.');
+        return value;
+      }
+
+      function itemName(value) {
+        if (parseVersionName(value)) return value;
+        if (typeof value !== 'string' || value.length > 120 || !/^[^/\\\u0000-\u001f]+\.ledger\.json$/i.test(value)
+          || /[<>:"|?*#%]/.test(value)) throw new VersionError('Choose a .ledger.json file in this folder.');
+        return value;
+      }
+
+      function checkItem(item) {
+        if (!item?.file || typeof item.id !== 'string' || !item.id || typeof item.eTag !== 'string'
+          || !item.eTag || !Number.isSafeInteger(item.size) || item.size < 1 || item.size > byteLimit) {
+          throw new VersionError('OneDrive returned an invalid diagram version.');
+        }
+        return item;
+      }
+
+      function createOneDriveDiagramTransport({ fetchImpl = globalThis.fetch, getAccessToken, disconnect, signal, mode = 'app-folder' }) {
+        let folderId;
+        const folderIds = new Map();
+
+        async function send(url, options = {}, graphRequest = false) {
+          signal?.throwIfAborted();
+          const headers = { ...options.headers };
+          if (graphRequest) {
+            const token = await getAccessToken();
+            if (!token) throw new VersionError('Reconnect OneDrive diagram versions to continue.');
+            headers.Authorization = `Bearer ${token}`;
+          }
+          return fetchImpl(url, {
+            ...options, headers, signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+          });
+        }
+
+        async function requireFolder() {
+          if (folderId) return folderId;
+          const response = await send(mode === 'my-drive' ? driveRoot : appRoot, {}, true);
+          if (!response.ok) throw new VersionError('The OneDrive app folder is unavailable. Reconnect and try again.');
+          const folder = await response.json();
+          if (!folder.folder || typeof folder.id !== 'string' || !/^[\w!-]+$/.test(folder.id)) {
+            throw new VersionError('OneDrive did not return a valid app folder.');
+          }
+          folderId = encodeURIComponent(folder.id);
+          return folderId;
+        }
+
+        async function folder(path, create = false) {
+          path = folderPath(path);
+          if (!path) return null;
+          if (folderIds.has(path) && !create) return folderIds.get(path);
+          let parent = await requireFolder();
+          let prefix = '';
+          for (const part of path.split('/')) {
+            prefix = prefix ? `${prefix}/${part}` : part;
+            const known = folderIds.get(prefix);
+            if (known) {
+              parent = known.id;
+              continue;
+            }
+            const address = `${driveItems}/${parent}:/${encodeURIComponent(part)}?$select=id,name,folder`;
+            let response = await send(address, {}, true);
+            if (response.status === 404 && create) {
+              const creation = await send(`${driveItems}/${parent}/children`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: part, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }),
+              }, true);
+              if (creation.status === 409) response = await send(address, {}, true);
+              else if (creation.ok) response = creation;
+              else throw new VersionError('The OneDrive folder could not be created.');
+            } else if (response.status === 404) return null;
+            if (!response.ok) throw new VersionError('The OneDrive folder could not be checked.');
+            const item = await response.json();
+            if (!item.folder || typeof item.id !== 'string' || !/^[\w!-]+$/.test(item.id) || item.name !== part) {
+              throw new VersionError('The selected OneDrive path is not a folder.');
+            }
+            parent = encodeURIComponent(item.id);
+            folderIds.set(prefix, { id: parent, name: item.name });
+          }
+          return folderIds.get(path);
+        }
+
+        async function target(path) {
+          if (!path) return requireFolder();
+          const selected = await folder(path);
+          if (!selected) throw new VersionError('The selected OneDrive folder is no longer available.', 'folder');
+          return selected.id;
+        }
+
+        async function list(path = '') {
+          const children = `${driveItems}/${await target(path)}/children`;
+          const pathname = new URL(children).pathname;
+          const items = [];
+          let url = `${children}?$select=${fields}`;
+          let scanned = 0;
+          for (let page = 0; url && page < maxPages; page++) {
+            const response = await send(url, {}, true);
+            if (!response.ok) throw new VersionError('The OneDrive diagram versions could not be listed.');
+            const result = await response.json();
+            if (!Array.isArray(result.value)) throw new VersionError('OneDrive returned an invalid version listing.');
+            scanned += result.value.length;
+            if (scanned > maxItems) throw new VersionError('The OneDrive app folder is too large to list safely.');
+            for (const item of result.value) {
+              if (item?.file && (parseVersionName(item.name) || /\.ledger\.json$/i.test(item.name ?? ''))) items.push(checkItem(item));
+            }
+            const next = result['@odata.nextLink'];
+            url = next == null ? null : urlFor(next, (value) => value.origin === graph && value.pathname === pathname);
+          }
+          if (url) throw new VersionError('The OneDrive app folder is too large to list safely.');
+          return items;
+        }
+
+        async function find(name, path = '') {
+          const item = itemName(name);
+          const url = `${driveItems}/${await target(path)}:/${encodeURIComponent(item)}?$select=${fields}`;
+          const response = await send(url, {}, true);
+          if (response.status === 404) return null;
+          if (!response.ok) throw new VersionError('The OneDrive version could not be checked.');
+          return checkItem(await response.json());
+        }
+
+        async function read(item) {
+          checkItem(item);
+          const response = await send(directUrl(item['@microsoft.graph.downloadUrl']));
+          if (!response.ok || !response.body) throw new VersionError('The OneDrive version could not be downloaded.');
+          const reader = response.body.getReader();
+          const bytes = new Uint8Array(item.size);
+          let offset = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (offset + value.length > bytes.length) {
+                await reader.cancel();
+                throw new VersionError('The downloaded OneDrive version exceeded its reported size.');
+              }
+              bytes.set(value, offset);
+              offset += value.length;
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          if (offset !== bytes.length) throw new VersionError('The downloaded OneDrive version did not match its reported size.');
+          return bytes;
+        }
+
+        async function upload(name, bytes, path = '') {
+          const version = versionName(name);
+          if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > byteLimit) {
+            throw new VersionError('Choose a diagram within the 4 MiB limit.', 'not-started');
+          }
+          let url;
+          try {
+            const session = await send(`${driveItems}/${await target(path)}:/${version}:/createUploadSession`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'fail', name: version } }),
+            }, true);
+            if (session.status === 409 || session.status === 412) {
+              throw new VersionError('That OneDrive version name is already in use. No version was replaced.', 'conflict');
+            }
+            if (!session.ok) throw new VersionError('The OneDrive upload session was not created.');
+            url = directUrl((await session.json()).uploadUrl);
+          } catch (error) {
+            if (error instanceof VersionError && error.code === 'conflict') throw error;
+            throw new VersionError('OneDrive did not start the upload. No diagram bytes were sent.', 'not-started');
+          }
+          // The entire diagram fits in one final fragment; an interrupted PUT is never replayed.
+          const response = await send(url, {
+            method: 'PUT',
+            headers: { 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}`, 'Content-Type': 'application/octet-stream' },
+            body: bytes,
+          });
+          if (response.status === 409 || response.status === 412) {
+            throw new VersionError('That OneDrive version name is already in use. No version was replaced.', 'conflict');
+          }
+          if (response.status !== 201 && response.status !== 200) {
+            throw new VersionError('OneDrive did not confirm the upload.', 'pending');
+          }
+        }
+
+        return Object.freeze({ list, find, read, upload, folder, disconnect });
+      }
+
+      return Object.freeze({ createOneDriveDiagramTransport });
       });
     </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-panel">
       (function defineOneDriveDiagramPanel(root) {
         "use strict";
 
-        function create(editor) {
+        function create(editor, { standalone = false } = {}) {
           const byId = (suffix) => document.getElementById(`diagramOneDrive${suffix}`);
           const panel = byId("Versions");
           const status = byId("Status");
@@ -17344,20 +18498,38 @@
           const disconnect = byId("Disconnect");
           const reconcile = byId("Reconcile");
           const items = byId("ListItems");
+          const config = byId("Config");
+          const clientField = byId("ClientField");
+          const client = byId("Client");
+          const myDrive = byId("MyDrive");
+          const folderControls = byId("FolderControls");
+          const path = byId("Path");
+          const useFolder = byId("Folder");
+          const createFolder = byId("CreateFolder");
+          const folderStatus = byId("FolderStatus");
           let connected = false;
           let pending = false;
           let busy = false;
           let parent = null;
           let attemptedId;
+          let folder = "";
+          clientField.hidden = !standalone;
 
           function update() {
             connect.hidden = connected;
             connect.disabled = busy;
+            config.hidden = connected;
+            client.disabled = myDrive.disabled = busy;
             list.hidden = disconnect.hidden = save.hidden = !connected;
             list.disabled = disconnect.disabled = busy;
             save.disabled = busy || pending || !editor.isOpen();
             reconcile.hidden = !connected || !pending;
             reconcile.disabled = busy;
+            folderControls.hidden = !connected;
+            useFolder.disabled = busy || pending;
+            createFolder.disabled = busy || pending || !path.value.trim();
+            path.disabled = busy || pending;
+            folderStatus.textContent = folder ? `Selected folder: ${folder}` : "Selected folder: root.";
             items.inert = busy;
           }
 
@@ -17366,6 +18538,7 @@
             if (typeof result.connected === "boolean") {
               connected = result.connected;
               pending = result.pending;
+              if (typeof result.folder === "string") folder = result.folder;
             }
             if (!result.ok) status.textContent = result.message || "The OneDrive version operation did not complete.";
             return result;
@@ -17385,26 +18558,21 @@
             }
           }
 
-          async function refresh(message) {
-            const result = await request("List");
-            if (!result.ok) {
-              if (message) status.textContent = `${message} ${status.textContent}`;
-              return;
-            }
-            items.replaceChildren(...result.versions.map((version) => {
+          function showVersions(versions) {
+            items.replaceChildren(...versions.map((version) => {
               const row = document.createElement("li");
               const button = document.createElement("button");
               button.type = "button";
               button.className = "diagram-outline-item";
               const date = typeof version.created === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(version.created)
                 ? ` (${version.created.slice(0, 10)} ${version.created.slice(11, 19)} UTC)` : "";
-              button.textContent = `Open version ${version.id.slice(0, 8)}${date}`;
+              button.textContent = version.ordinary ? `Open file ${version.name}` : `Open version ${version.id.slice(0, 8)}${date}`;
               button.addEventListener("click", () => void run(async () => {
                 const { sequence } = editor.current();
-                const opened = await request("Open", { version: version.name });
+                const opened = await request(version.ordinary ? "OpenFile" : "Open", version.ordinary ? { name: version.name } : { version: version.name });
                 if (!opened.ok) return;
-                if (editor.openVersion({ name: opened.title, source: opened.source }, sequence)) {
-                  parent = { id: editor.current().id, version: version.name };
+                if (editor.openVersion({ name: version.ordinary ? version.name : opened.title, source: opened.source }, sequence)) {
+                  parent = version.ordinary ? null : { id: editor.current().id, version: version.name };
                   status.textContent = "Verified and opened as an unsaved local copy.";
                 } else {
                   status.textContent = "The current diagram stayed open. Choose the OneDrive version again to retry.";
@@ -17418,6 +18586,15 @@
               }
               return row;
             }));
+          }
+
+          async function refresh(message) {
+            const result = await request("List");
+            if (!result.ok) {
+              if (message) status.textContent = `${message} ${status.textContent}`;
+              return;
+            }
+            showVersions(result.versions);
             status.textContent = message || (result.versions.length
               ? `${result.versions.length} OneDrive diagram versions.` : "No OneDrive diagram versions yet.");
           }
@@ -17431,9 +18608,22 @@
           }
 
           connect.addEventListener("click", () => void run(async () => {
-            const result = await request("Connect");
+            const result = await request("Connect", { mode: myDrive.checked ? "my-drive" : "app-folder",
+              ...(standalone ? { config: { clientId: client.value.trim(), tenant: "common" } } : {}) });
             if (result.ok) await refresh();
           }, list));
+          async function chooseFolder(create) {
+            await run(async () => {
+              const result = await request("Folder", { path: path.value.trim(), create });
+              if (!result.ok) return;
+              parent = null;
+              showVersions(result.versions);
+              status.textContent = `Selected ${folder || "root"}. ${result.versions.length} OneDrive diagram versions.`;
+            }, useFolder);
+          }
+          useFolder.addEventListener("click", () => void chooseFolder(false));
+          createFolder.addEventListener("click", () => void chooseFolder(true));
+          path.addEventListener("input", update);
           save.addEventListener("click", () => {
             const source = editor.versionSnapshot();
             if (!source) {
@@ -17482,8 +18672,8 @@
         const menuPosition = window.LedgerBoardMenuPosition;
         const vscode = acquireVsCodeApi();
         const standalone = vscode.mode === "standalone";
-        const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive);
-        const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
+        const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive) && document.body.dataset.boardCloud !== "false";
+        const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive) && document.body.dataset.boardCloud !== "false";
         const BOARD_FILE = "BOARD.md";
         const AUTOSAVE_DELAY_MS = 1000;
         const SAVE_CHECK_TIMEOUT_MS = 15_000;
@@ -17580,7 +18770,7 @@
           showView: (view) => setView(view, { fromLocation: true }),
           showToast,
         });
-        diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor);
+        diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
 
         initialize();
         window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
