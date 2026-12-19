@@ -87,10 +87,14 @@ function validateSourceRef(sourceRef) {
   }
 }
 
+// The generated application document is several megabytes, well past the 1 MiB default buffer.
+const GIT_OUTPUT_LIMIT = 64 * 1024 * 1024;
+
 function git(args, root = REPOSITORY_ROOT) {
   return childProcess.execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: GIT_OUTPUT_LIMIT,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
@@ -143,7 +147,7 @@ function readSourceFile(relativePath, sourceRef) {
   return childProcess.execFileSync(
     'git',
     ['show', `${sourceRef}:${relativePath.replaceAll(path.sep, '/')}`],
-    { cwd: REPOSITORY_ROOT },
+    { cwd: REPOSITORY_ROOT, maxBuffer: GIT_OUTPUT_LIMIT },
   );
 }
 

@@ -218,6 +218,20 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(serviceWorker, /responseToCache/);
 });
 
+test('Pages builds from a committed source ref even when the application document is larger than 1 MiB', () => {
+  const committed = childProcess.execFileSync('git', ['cat-file', '-s', `${HEAD}:media/index.html`], {
+    cwd: REPOSITORY_ROOT,
+    encoding: 'utf8',
+  });
+  assert.ok(Number(committed) > 1024 * 1024, 'The generated application document must exceed the default 1 MiB subprocess buffer.');
+  const files = artifactFiles({
+    sourceRef: HEAD,
+    buildInfo: buildInfo.createPreviewBuildInfo({ revision: HEAD }),
+  });
+  assert.ok(files.get('index.html').length > 1024 * 1024);
+  assert.match(files.get('index.html'), /id="diagramDriveVersions"/);
+});
+
 test('the service worker caches no Draw page and serves the board shell to an old Draw URL', async () => {
   const handlers = {};
   const cached = [];
