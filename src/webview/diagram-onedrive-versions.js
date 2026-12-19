@@ -9,6 +9,28 @@
   const byteLimit = 4 * 1024 * 1024;
   const namePattern = /^lb-diagram-v1-([0-9a-f]{64})-([0-9a-f]{32})-(0|[0-9a-f]{32})-([0-9a-f]{64})\.ledger\.json$/;
   const encoder = new TextEncoder();
+  const safeErrors = {
+    "configuration-error": "Enter a valid public Microsoft app client ID before connecting.",
+    "consent-denied": "Microsoft consent was not granted. OneDrive remains disconnected.",
+    "reconnect-required": "Reconnect OneDrive diagram versions to continue.",
+    "offline-pending": "OneDrive is unavailable. Your local diagram is unchanged. Try again when online.",
+  };
+
+  function folderPath(value) {
+    if (value == null || value === "") return "";
+    if (typeof value !== "string" || value.length > 512 || value.startsWith("/") || value.endsWith("/")
+      || value.split("/").some((part) => !part.trim() || part !== part.trim() || part === "." || part === ".."
+        || part.length > 120 || /[\\<>:"|?*#%\u0000-\u001f]/.test(part)) || value.split("/").length > 16) {
+      throw new VersionError("Enter a folder path such as Projects/Design without leading or trailing slashes.", "invalid-folder");
+    }
+    return value;
+  }
+
+  function ordinaryName(name) {
+    if (typeof name !== "string" || name.length > 120 || !/^[^/\\\u0000-\u001f]+\.ledger\.json$/i.test(name)
+      || /[<>:"|?*#%]/.test(name)) throw new VersionError("Choose a .ledger.json file from the selected folder.", "invalid");
+    return name;
+  }
 
   function parseVersionName(name) {
     const match = typeof name === "string" && namePattern.exec(name);
@@ -29,6 +51,7 @@
     let busy = false;
     let disposed = false;
     let pending = null;
+    let folder = "";
 
     async function hash(bytes) {
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -50,16 +73,16 @@
       return transport;
     }
 
-    async function verifiedSource(version) {
-      const first = await activeTransport().find(version.name);
+    async function verifiedSource(version, ordinary = false) {
+      const first = await activeTransport().find(version.name, folder);
       if (!first) return null;
       if (first.name !== version.name || !first.id || typeof first.eTag !== "string" || !first.eTag) {
         throw new VersionError("The OneDrive version has no verifiable revision.", "verification");
       }
       const bytes = await activeTransport().read(first);
-      const last = await activeTransport().find(version.name);
+      const last = await activeTransport().find(version.name, folder);
       if (!last || first.name !== last.name || first.eTag !== last.eTag || first.id !== last.id
-        || !(bytes instanceof Uint8Array) || bytes.byteLength > byteLimit || await hash(bytes) !== version.digest) {
+        || !(bytes instanceof Uint8Array) || bytes.byteLength > byteLimit || (!ordinary && await hash(bytes) !== version.digest)) {
         throw new VersionError("The OneDrive version changed or failed verification.", "verification");
       }
       let source;
@@ -68,26 +91,33 @@
       } catch {
         throw new VersionError("The OneDrive version is not valid UTF-8.", "verification");
       }
-      if (await hash(encoder.encode(documentFor(source).id)) !== version.key) {
+      const document = documentFor(source);
+      if (!ordinary && await hash(encoder.encode(document.id)) !== version.key) {
         throw new VersionError("The OneDrive version does not match its diagram.", "verification");
       }
       return source;
     }
 
     async function list() {
-      const versions = (await activeTransport().list()).flatMap((item) => {
+      const versions = (await activeTransport().list(folder)).flatMap((item) => {
         const version = parseVersionName(item.name);
-        return version ? [{ ...version, created: item.createdDateTime ?? null }] : [];
+        if (version) return [{ ...version, created: item.createdDateTime ?? null }];
+        if (typeof item.name === "string" && /\.ledger\.json$/i.test(item.name)) {
+          return [{ name: ordinaryName(item.name), ordinary: true, created: item.createdDateTime ?? null }];
+        }
+        return [];
       });
-      const parents = new Set(versions.map(({ key, parent }) => `${key}/${parent}`));
+      const parents = new Set(versions.filter(({ ordinary }) => !ordinary).map(({ key, parent }) => `${key}/${parent}`));
       const heads = new Map();
       for (const version of versions) {
+        if (version.ordinary) continue;
         version.head = !parents.has(`${version.key}/${version.id}`);
         if (version.head) heads.set(version.key, (heads.get(version.key) ?? 0) + 1);
       }
       return {
         versions: versions.sort((a, b) => String(b.created).localeCompare(String(a.created)) || a.name.localeCompare(b.name))
-          .map(({ name, key, id, created, head }) => ({ name, key, id, created, head, sibling: head && heads.get(key) > 1 })),
+          .map(({ name, key, id, created, head, ordinary }) => ordinary ? { name, ordinary }
+            : { name, key, id, created, head, sibling: head && heads.get(key) > 1 }),
       };
     }
 
@@ -115,7 +145,7 @@
       if (bytes.length > byteLimit) throw new VersionError("Choose a diagram within the 4 MiB limit.", "invalid");
       const key = await hash(encoder.encode(documentFor(source).id));
       const parent = parseVersionName(parentName);
-      if (parentName != null && (!parent || parent.key !== key || (await activeTransport().find(parent.name))?.name !== parent.name)) {
+      if (parentName != null && (!parent || parent.key !== key || (await activeTransport().find(parent.name, folder))?.name !== parent.name)) {
         throw new VersionError("The chosen OneDrive parent is not a version of this diagram.", "invalid-parent");
       }
       const id = crypto.randomUUID().replaceAll("-", "");
@@ -123,7 +153,7 @@
       const name = `lb-diagram-v1-${key}-${id}-${parent?.id ?? "0"}-${digest}.ledger.json`;
       pending = parseVersionName(name);
       try {
-        await activeTransport().upload(name, bytes);
+        await activeTransport().upload(name, bytes, folder);
       } catch (error) {
         if (error instanceof VersionError && (error.code === "not-started" || error.code === "conflict")) {
           pending = null;
@@ -140,11 +170,12 @@
       const provider = transport;
       transport = undefined;
       pending = null;
+      folder = "";
       await provider?.disconnect();
     }
 
     function state() {
-      return { available, connected: Boolean(transport), pending: Boolean(pending) };
+      return { available, connected: Boolean(transport), pending: Boolean(pending), folder };
     }
 
     async function request(message) {
@@ -158,7 +189,8 @@
           case "diagramOneDriveConnect": {
             if (transport) throw new VersionError("OneDrive diagram versions are already connected.");
             controller = new AbortController();
-            const provider = await connect({ signal: controller.signal });
+            const provider = await connect({ signal: controller.signal, mode: message.mode === "my-drive" ? "my-drive" : "app-folder",
+              config: message.config });
             if (disposed) {
               await provider.disconnect();
               throw new VersionError("The diagram session closed before connecting.");
@@ -167,6 +199,17 @@
             break;
           }
           case "diagramOneDriveDisconnect": await disconnect(); break;
+          case "diagramOneDriveFolder": {
+            activeTransport();
+            const path = folderPath(message.path);
+            if (path && (!transport.folder || !(await transport.folder(path, message.create === true)))) {
+              throw new VersionError("The OneDrive folder does not exist. Choose Create folder to create it.", "folder");
+            }
+            if (pending) throw new VersionError("Check the interrupted OneDrive save before switching folders.", "pending");
+            folder = path;
+            result = await list();
+            break;
+          }
           case "diagramOneDriveList": result = await list(); break;
           case "diagramOneDriveSave": result = await save(message.source, message.parent); break;
           case "diagramOneDriveReconcile":
@@ -181,12 +224,20 @@
             result = { source, title: documentFor(source).title };
             break;
           }
+          case "diagramOneDriveOpenFile": {
+            const name = ordinaryName(message.name);
+            const source = await verifiedSource({ name }, true);
+            if (source === null) throw new VersionError("That OneDrive file is no longer available.");
+            result = { source, title: documentFor(source).title };
+            break;
+          }
           default: throw new VersionError("Unknown OneDrive diagram request.");
         }
         return { ok: true, ...state(), ...result };
       } catch (error) {
         const message = error instanceof VersionError ? error.message
-          : "The OneDrive diagram operation failed. Your local diagram is unchanged.";
+          : Object.hasOwn(safeErrors, error?.code) ? safeErrors[error.code]
+            : "The OneDrive diagram operation failed. Your local diagram is unchanged.";
         return { ok: false, ...state(), message };
       } finally {
         busy = false;
@@ -201,5 +252,5 @@
     return Object.freeze({ request, dispose });
   }
 
-  return Object.freeze({ createOneDriveDiagramSession, parseVersionName, VersionError, byteLimit });
+  return Object.freeze({ createOneDriveDiagramSession, parseVersionName, VersionError, byteLimit, folderPath });
 });

@@ -2028,6 +2028,88 @@ async function editFirstCard(page, title) {
   await expect(page.locator('#unsavedIndicator')).toBeVisible();
 }
 
+for (const width of [900, 360, 320]) {
+  test(`the updated confirmation keeps the version and actions separate at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const id = await openSwapScope(page, 'release-9.8.7');
+    await deployReplacement(page, id, 'release-9.9.0');
+    await page.locator('#ledgerboardUpdateButton').click();
+
+    const notice = page.locator('#ledgerboardUpdatedNotice');
+    await expect(notice).toContainText('now running LedgerBoard 9.9.0');
+    const copy = notice.locator('p');
+    const link = notice.getByRole('link', { name: "What's new in 9.9.0" });
+    const dismiss = notice.getByRole('button', { name: 'Dismiss' });
+    await expect(copy).toHaveText('This tab is now running LedgerBoard 9.9.0.');
+    await expect(link).toHaveAttribute('href', releaseNotes('9.9.0'));
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(dismiss).toBeVisible();
+
+    const geometry = await notice.evaluate((root) => {
+      const rect = (element) => element.getBoundingClientRect();
+      const copy = rect(root.querySelector('p'));
+      const link = rect(root.querySelector('a'));
+      const dismiss = rect(root.querySelector('button'));
+      const notice = rect(root);
+      return {
+        copyBottom: copy.bottom,
+        linkTop: link.top,
+        linkBottom: link.bottom,
+        linkLeft: link.left,
+        linkRight: link.right,
+        dismissTop: dismiss.top,
+        dismissLeft: dismiss.left,
+        dismissRight: dismiss.right,
+        dismissBottom: dismiss.bottom,
+        noticeLeft: notice.left,
+        noticeRight: notice.right,
+        noticeTop: notice.top,
+        noticeBottom: notice.bottom,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    expect(geometry.noticeLeft).toBeGreaterThanOrEqual(8);
+    expect(geometry.noticeRight).toBeLessThanOrEqual(geometry.viewportWidth - 8);
+    expect(geometry.noticeTop).toBeGreaterThanOrEqual(8);
+    expect(geometry.noticeBottom).toBeLessThanOrEqual(geometry.viewportHeight - 8);
+    expect(geometry.linkTop - geometry.copyBottom).toBeGreaterThanOrEqual(8);
+    expect(geometry.linkLeft).toBeGreaterThanOrEqual(geometry.noticeLeft + 8);
+    expect(geometry.dismissRight).toBeLessThanOrEqual(geometry.noticeRight - 8);
+    expect(geometry.dismissBottom).toBeLessThanOrEqual(geometry.noticeBottom - 8);
+    if (width <= 420) {
+      expect(geometry.dismissTop - geometry.linkBottom).toBeGreaterThanOrEqual(8);
+    } else {
+      expect(geometry.dismissLeft - geometry.linkRight).toBeGreaterThanOrEqual(8);
+    }
+
+    await expect(page.getByRole('region', { name: 'LedgerBoard updated' })).toBeVisible();
+    await expect(notice.getByRole('heading', { name: 'LedgerBoard updated' })).toBeVisible();
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(notice).toBeHidden();
+    await expect(page.locator('#aboutButton')).toBeFocused();
+  });
+}
+
+test('the updated confirmation omits unavailable release notes and keeps dismissal reachable', async ({ page }) => {
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await deployReplacement(page, id, 'preview');
+  await page.locator('#ledgerboardUpdateButton').click();
+
+  const notice = page.getByRole('region', { name: 'LedgerBoard updated' });
+  await expect(notice.locator('p')).toHaveText(/^This tab is now running LedgerBoard preview [0-9a-f]{7}\.$/);
+  await expect(notice.getByRole('link')).toHaveCount(0);
+  await expect(notice.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toBeHidden();
+  await expect(page.locator('#aboutButton')).toBeFocused();
+});
+
 test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
   await page.goto('/pwa-release/');
   await page.locator('#aboutButton').click();

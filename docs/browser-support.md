@@ -55,10 +55,10 @@ behavior. Firefox and WebKit runs exercise the capability-free fallback using th
 validation, edit, and ZIP export path. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
 
-The optional OneDrive proof of concept is tested only when served from a separately registered
-connector origin. The public Pages artifact removes that module and remains local-only.
+The optional OneDrive board proof of concept is tested only when served from a separately
+registered connector origin. Public Pages disables board cloud storage but offers opt-in
+OneDrive diagram versions with a public application ID and an exact SPA redirect URI.
 
-The optional Google Drive proof of concept additionally requires the reviewed token-broker origin
-and a browser popup. The broker owns OAuth secrets and returns a short-lived token; Drive itself
-is accessed through app-data scope. The public Pages artifact removes the Google module and broker
-connection just as it removes OneDrive.
+The optional Google Drive board proof of concept additionally requires the reviewed token-broker
+origin and a browser popup. Public Pages removes that board module. Diagram versions use the
+separate `drive.file` broker and native Google picker; no picker script is loaded.

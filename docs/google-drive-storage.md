@@ -1,5 +1,9 @@
 # Google Drive storage proof of concept
 
+Diagram versions use a separate `drive.file` connector and Google's native picker. They are
+available in the web app and VS Code and do not share the hidden board app-data grant. See
+[diagram cloud storage](diagram-cloud-storage.md) for folder choice, broker setup, and recovery.
+
 The Google Drive connector is an opt-in browser proof of concept for one LedgerBoard
 `BOARD.md` / `KANBAN-CONFIG.md` / `KANBAN-HISTORY.md` bundle. Existing local-folder, ZIP, VS
 Code, and OneDrive workflows remain available and unchanged. The connector stays unavailable

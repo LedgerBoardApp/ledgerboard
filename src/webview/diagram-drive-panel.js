@@ -7,6 +7,9 @@
     const status = get("Status");
     const connect = get("Connect");
     const disconnect = get("Disconnect");
+    const chooseFolder = get("Folder");
+    const openPicked = get("OpenPicked");
+    const folderStatus = get("FolderStatus");
     const createVersion = get("Create");
     const refresh = get("Refresh");
     const reconcile = get("Reconcile");
@@ -22,16 +25,19 @@
     let revokePending = false;
     let busy = false;
     let versions = [];
+    let folder = null;
 
     function render() {
       connect.hidden = connected || revokePending;
       disconnect.hidden = !connected && !revokePending;
       disconnect.textContent = revokePending ? "Retry broker revocation" : "Disconnect Google Drive";
       createVersion.hidden = refresh.hidden = !connected;
+      chooseFolder.hidden = openPicked.hidden = folderStatus.hidden = !connected;
+      folderStatus.textContent = folder ? `Selected folder: ${folder.name}` : "New versions will be saved in My Drive at the root.";
       reconcile.hidden = retry.hidden = !(connected && pending);
       choices.hidden = !connected || !versions.length;
       createVersion.disabled = busy || pending;
-      for (const control of [connect, disconnect, refresh, reconcile, retry, primary, secondary]) control.disabled = busy;
+      for (const control of [connect, disconnect, refresh, reconcile, retry, primary, secondary, chooseFolder, openPicked]) control.disabled = busy;
       open.disabled = busy || !primary.value;
       compare.disabled = busy || !secondary.value;
     }
@@ -71,7 +77,9 @@
         connected = result.connected;
         pending = result.pending;
         revokePending = result.revokePending;
+        if ("folder" in result) folder = result.folder;
         if (!connected) {
+          folder = null;
           setVersions([]);
           clearComparison();
         }
@@ -83,6 +91,7 @@
         const fallback = revokePending ? disconnect : pending && connected ? reconcile : connected ? refresh : connect;
         (!focused.hidden && !focused.disabled ? focused : fallback).focus();
       }
+      return result;
     }
 
     function keepVersion({ version }) {
@@ -92,6 +101,20 @@
 
     connect.addEventListener("click", () => void run("Connect", {}, () => "Connected for diagram versions only."));
     disconnect.addEventListener("click", () => void run("Disconnect", {}, () => "Disconnected and revoked broker access. Drive files were kept."));
+    chooseFolder.addEventListener("click", () => {
+      void run("PickFolder", {}, () => {
+        setVersions([]);
+        void run("List", {}, (result) => result.truncated ? "Selected folder; showing the first 100 versions."
+          : `Selected ${folder.name}. ${versions.length} Drive diagram versions.`);
+        return `Selected ${folder.name}.`;
+      });
+    });
+    openPicked.addEventListener("click", () => {
+      const { sequence } = editor.current();
+      void run("OpenPicked", {}, ({ file }) => editor.openVersion(file, sequence)
+        ? `Opened ${file.name} as a local copy.`
+        : "Did not open the version. Your current diagram is unchanged.");
+    });
     refresh.addEventListener("click", () => void run("List", {}, (result) => {
       setVersions(result.versions);
       clearComparison();

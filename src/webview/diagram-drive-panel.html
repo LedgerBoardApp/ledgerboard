@@ -1,15 +1,18 @@
           <details class="diagram-panel" id="diagramDriveVersions" hidden>
             <summary>Google Drive diagram versions</summary>
-            <p>Separate per-file access. Create version sends only the current diagram, without ticket links, to a new visible file in My Drive. It never replaces a Drive file or saves your local draft.</p>
+            <p>Separate per-file access. Choose a My Drive folder or save at the root. New versions are visible files; ticket links are removed. Opening a file creates a local copy and never replaces a Drive file.</p>
             <p id="diagramDriveStatus" role="status"></p>
             <div class="diagram-file-actions">
               <button class="secondary-button" id="diagramDriveConnect" type="button">Review consent &amp; connect</button>
               <button class="secondary-button" id="diagramDriveDisconnect" type="button" hidden>Disconnect Google Drive</button>
+              <button class="secondary-button" id="diagramDriveFolder" type="button" hidden>Choose Drive folder…</button>
+              <button class="secondary-button" id="diagramDriveOpenPicked" type="button" hidden>Open existing Drive file…</button>
               <button class="secondary-button" id="diagramDriveCreate" type="button" hidden>Create version</button>
               <button class="secondary-button" id="diagramDriveRefresh" type="button" hidden>Refresh Drive versions</button>
               <button class="secondary-button" id="diagramDriveReconcile" type="button" hidden>Check pending version</button>
               <button class="secondary-button" id="diagramDriveRetry" type="button" hidden>Retry same version</button>
             </div>
+            <p id="diagramDriveFolderStatus" class="diagram-panel-note" aria-live="polite" hidden></p>
             <div id="diagramDriveSelection" class="diagram-file-actions" hidden>
               <div class="field"><label for="diagramDrivePrimary">Drive version</label><select id="diagramDrivePrimary"></select></div>
               <button class="secondary-button" id="diagramDriveOpen" type="button">Open as local copy</button>

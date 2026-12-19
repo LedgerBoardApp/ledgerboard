@@ -6,6 +6,7 @@ import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { diagramDriveReply } from '../diagramDriveBridge';
+import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from '../diagramCloudHosts';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
@@ -764,6 +765,16 @@ suite('Extension Test Suite', function () {
 		assert.deepEqual(reply, {
 			type: 'diagramResult', requestId: request.requestId, ok: true, file: { name: 'version.ledger.json', source: '{}' },
 		});
+	});
+
+	test('the production diagram cloud hosts are available without a board or startup network request', async () => {
+		const drive = createVsCodeDiagramDriveHost();
+		const status = await drive.handle({ type: 'diagramDriveStatus' });
+		assert.equal(status.available, true);
+		assert.equal(status.connected, false);
+		assert.equal(status.folder, null);
+		assert.equal(typeof createVsCodeDiagramOneDriveConnect(), 'function');
+		assert.equal((await drive.dispose()).ok, true);
 	});
 
 	test('diagram saves re-read the file and refuse to overwrite a changed or missing file', async () => {

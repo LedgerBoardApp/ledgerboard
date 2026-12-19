@@ -147,9 +147,13 @@
     fetchImpl = typeof fetch === "function" ? fetch : null,
     storage = null,
     now = () => Date.now(),
+    scope = REQUEST_SCOPES,
   } = {}) {
     if (!windowObject || typeof fetchImpl !== "function") {
       throw new TypeError("OneDrive browser authentication requires window and fetch.");
+    }
+    if (!["Files.ReadWrite.AppFolder", "Files.ReadWrite"].includes(scope)) {
+      throw new TypeError("OneDrive authentication accepts only an explicitly reviewed diagram scope.");
     }
     let publicConfig = null;
     let accessToken = "";
@@ -162,7 +166,7 @@
         code,
         redirect_uri: windowObject.location.origin + windowObject.location.pathname,
         code_verifier: codeVerifier,
-        scope: REQUEST_SCOPES,
+        scope,
       });
       return exchangeToken(publicState, body);
     }
@@ -252,7 +256,7 @@
         response_type: "code",
         redirect_uri: redirectUri,
         response_mode: "query",
-        scope: REQUEST_SCOPES,
+        scope,
         state,
         code_challenge: challenge,
         code_challenge_method: "S256",

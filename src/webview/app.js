@@ -7,8 +7,8 @@
   const menuPosition = window.LedgerBoardMenuPosition;
   const vscode = acquireVsCodeApi();
   const standalone = vscode.mode === "standalone";
-  const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive);
-  const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive);
+  const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive) && document.body.dataset.boardCloud !== "false";
+  const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive) && document.body.dataset.boardCloud !== "false";
   const BOARD_FILE = "BOARD.md";
   const AUTOSAVE_DELAY_MS = 1000;
   const ORDINARY_AUTOSAVE_DELAY_MS = 1500;
@@ -116,7 +116,7 @@
     showView: (view) => setView(view, { fromLocation: true }),
     showToast,
   });
-  diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor);
+  diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
 
   initialize();
   window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);

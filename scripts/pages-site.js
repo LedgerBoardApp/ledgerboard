@@ -29,8 +29,9 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
     findings.push(`Pages document must declare ${canonicalUrl} as its canonical URL.`);
   }
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1] ?? '';
-  if (!csp.includes("connect-src 'none'")) {
-    findings.push("Pages CSP must keep connect-src 'none'.");
+  const cloud = !csp.includes("connect-src 'none'");
+  if (cloud && !csp.includes("connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app;")) {
+    findings.push('Pages CSP must allow only the reviewed diagram cloud origins or keep connect-src none.');
   }
   if (!csp.includes('form-action') || !csp.includes('object-src')) {
     findings.push('Pages CSP must retain form-action and object-src restrictions.');
@@ -51,19 +52,19 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   if (/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/.test(html)) {
     findings.push('Pages artifact contains an application network client.');
   }
-  if (/data-ledgerboard-module=["']diagram-onedrive-(?:versions|panel)["']|id="diagramOneDriveVersions"/.test(html)) {
-    findings.push('Pages artifact contains the OneDrive diagram version feature.');
+  if (/data-ledgerboard-module=["']google-drive-storage["']/.test(html)) {
+    findings.push('Pages artifact contains the board Google Drive connector.');
   }
-  if (/data-ledgerboard-module=["']onedrive-storage["']/.test(html)
-      || /https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|\*\.1drv\.com|\*\.sharepoint\.com)/.test(html)) {
-    findings.push('Pages artifact contains the opt-in OneDrive connector.');
-  }
-  if (/data-ledgerboard-module=["']google-drive-storage["']/.test(html)
-      || /https:\/\/(?:api\.ledgerboard\.app|www\.googleapis\.com)/.test(html)) {
-    findings.push('Pages artifact contains the opt-in Google Drive connector.');
-  }
-  if (/data-ledgerboard-module=["']diagram-drive-panel["']|\bledgerboard-diagram-version-v1\b/.test(html)) {
-    findings.push('Pages artifact contains the unapproved Google Drive diagram versions implementation.');
+  if (cloud) {
+    if (!/data-board-cloud=["']false["']/.test(html)) {
+      findings.push('Pages must disable the board cloud connector while retaining diagram opt-in.');
+    }
+    if (!/data-ledgerboard-module=["']diagram-drive-panel["']/.test(html)
+      || !/data-ledgerboard-module=["']diagram-onedrive-panel["']/.test(html)) {
+      findings.push('Pages artifact is missing the opt-in diagram cloud controls.');
+    }
+  } else if (/data-ledgerboard-module=["'](?:onedrive-storage|diagram-drive-panel|diagram-onedrive-panel)["']/.test(html)) {
+    findings.push('Legacy local-only Pages artifact contains a cloud connector.');
   }
   if (/\bcoming soon\b/i.test(html)) {
     findings.push('Pages artifact is still the placeholder shell.');
@@ -178,25 +179,26 @@ function resolveBuildInfo(sourceRef, buildInfo) {
 
 function buildPagesHtml(sourceRef, buildInfo) {
   const build = resolveBuildInfo(sourceRef, buildInfo);
-  const baseHtml = readPagesHtml(sourceRef)
-    .replace(
-      /\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/,
-      '',
-    )
+  const source = readPagesHtml(sourceRef);
+  const cloudDiagrams = source.includes('id="diagramDriveVersions"') && source.includes('data-ledgerboard-module="diagram-drive-auth"');
+  let baseHtml = source
     .replace(
       /\s*<script nonce="[^"]+" data-ledgerboard-module="google-drive-storage">[\s\S]*?<\/script>/,
       '',
     )
-    .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-(?:versions|panel)">[\s\S]*?<\/script>/g, '')
-    .replace(/\s*<details class="diagram-panel" id="diagramOneDriveVersions" hidden>[\s\S]*?<\/details>/, '')
     .replace(
       /value="https:\/\/api\.ledgerboard\.app\/google-drive"/,
       'value=""',
-    )
-    .replace(
-      /connect-src [^;"]*;/,
-      "connect-src 'none';",
     );
+  if (cloudDiagrams) {
+    baseHtml = baseHtml.replace('data-board-cloud="true"', 'data-board-cloud="false"');
+  } else {
+    baseHtml = baseHtml
+      .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/, '')
+      .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-(?:versions|panel)">[\s\S]*?<\/script>/g, '')
+      .replace(/\s*<details class="diagram-panel" id="diagramOneDriveVersions" hidden>[\s\S]*?<\/details>/, '')
+      .replace(/connect-src [^;"]*;/, "connect-src 'none';");
+  }
   const pwaCss = readPagesAsset('pwa.css', sourceRef).toString('utf8');
   const pwaScript = readPagesAsset('pwa.js', sourceRef).toString('utf8');
   const tags = [

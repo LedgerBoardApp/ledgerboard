@@ -180,6 +180,7 @@
   let diagramFileNumber = 0;
   let holdDiagramSaves = false;
   const heldDiagramSaves = [];
+  let diagramOneDriveSession;
 
   function diagramFileId(name) {
     for (const [fileId, file] of diagramFiles) {
@@ -192,7 +193,16 @@
 
   function handleDiagramMessage(message) {
     const reply = (result) => dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
-    if (message.type === "diagramList") {
+    if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
+      if (!diagramOneDriveSession) {
+        diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
+          readDiagram: window.LedgerBoardDiagram.readDiagram, connect: window.__ledgerboardDiagramOneDriveConnect,
+        });
+      }
+      void diagramOneDriveSession.request(message).then(reply);
+    } else if (message.type.startsWith("diagramOneDrive")) {
+      reply({ ok: message.type === "diagramOneDriveStatus", available: false });
+    } else if (message.type === "diagramList") {
       const entries = [...diagramFiles].filter(([, file]) => file.gallery)
         .map(([fileId, file]) => ({ fileId, name: file.name }));
       reply({ ok: true, entries, truncated: false });
@@ -246,6 +256,10 @@
         const { type, source, id, otherId, requestId } = message;
         void window.LedgerBoardDiagramDriveHost.handle({ type, source, id, otherId })
           .then((result) => dispatch({ ...result, type: "diagramResult", requestId }));
+        return;
+      }
+      if (message.type.startsWith("diagramDrive")) {
+        dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, available: false });
         return;
       }
       if (message.type.startsWith("diagram")) {

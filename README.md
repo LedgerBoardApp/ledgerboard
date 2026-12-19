@@ -22,7 +22,8 @@ or proprietary export.
 ## Why LedgerBoard
 
 - **Markdown stays authoritative.** Review every change in Git and edit the files with any text editor.
-- **Local-first by design.** No telemetry, cloud sync, login, or hosted service.
+- **Local-first by design.** No telemetry or automatic cloud sync. Optional diagram cloud storage
+  is separate from the board and requires explicit consent.
 - **Useful beyond software teams.** Labels can represent projects, clients, products, teams, or workstreams.
 - **History without a database.** Semantic create, move, update, and delete events append to a readable ledger.
 - **Quiet, field-level conflict recovery.** Ordinary edits autosave. Disjoint external changes merge
@@ -125,8 +126,8 @@ fallback import/export and PWA installation support.
 
 An optional OneDrive proof-of-concept artifact uses a separate reviewed browser origin, delegated
 `Files.ReadWrite.AppFolder`, explicit consent, per-file revision review and readback, and the same
-conflict/recovery workflow. Tokens stay in current-tab memory. The connector is disabled until
-the user connects and is removed from the local-only public Pages build. See the
+conflict/recovery workflow. Tokens stay in current-tab memory. The board connector is disabled
+until the user connects and its UI is disabled in public Pages; diagram cloud opt-in is separate. See the
 [OneDrive storage proof of concept](docs/onedrive-storage.md) for authentication, hosting, privacy,
 revision, Files On-Demand, and disconnect details.
 
@@ -137,6 +138,13 @@ tokens; this static app keeps only a short-lived current-tab access token. See t
 revision/review behavior, privacy, and disconnect details. The public Pages build strips this mode
 along with its network code.
 
+Diagrams also offer separate, opt-in **OneDrive** and **Google Drive** controls in the public web
+app and VS Code. Choose a folder, save a new verified version, or open an existing `.ledger.json`
+file as a local copy. The default OneDrive scope is limited to its app folder; access to other
+OneDrive folders requires separate consent. Google uses per-file access and its native picker.
+Diagram cloud operations never upload the three board Markdown files. See
+[diagram cloud storage](docs/diagram-cloud-storage.md) for setup and recovery.
+
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and
 service worker from an exact, validated `main` commit and provides the same path for rollback.
@@ -145,7 +153,8 @@ permission never enter the application-shell cache. **About LedgerBoard**, on th
 and in the toolbar, shows the exact build that is running and links a release to its **What's
 new** notes on GitHub. When a new web build is ready, LedgerBoard offers **Later** or a reload that
 first saves pending edits, or asks for an export of an imported bundle, so an update never
-discards local work. The [product-origin runbook](docs/product-origin.md)
+discards local work. After a reload, a confirmation names the running build and links to release
+notes when available; **Dismiss** closes it. The [product-origin runbook](docs/product-origin.md)
 records the ownership, DNS, HTTPS, and release checks behind the public origin. This origin is
 not a hosted-launch announcement for folder permissions. The offline file and VS Code extension
 remain available independently, including before a hosted deployment.

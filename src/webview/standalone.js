@@ -1147,13 +1147,40 @@
   }
 
   let diagramOneDriveSession;
+  let diagramDriveSession;
+
+  function diagramDriveHost() {
+    if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
+    if (!diagramDriveSession && window.LedgerBoardDiagram?.createDiagramDriveHost && window.LedgerBoardDiagramDriveAuth) {
+      diagramDriveSession = window.LedgerBoardDiagram.createDiagramDriveHost(window.LedgerBoardDiagramDriveAuth.createDiagramDriveBroker());
+    }
+    return diagramDriveSession;
+  }
+
+  async function connectDiagramOneDrive({ signal, mode = "app-folder", config }) {
+    if (typeof window.__ledgerboardDiagramOneDriveConnect === "function") {
+      return window.__ledgerboardDiagramOneDriveConnect({ signal, mode, config });
+    }
+    if (!window.LedgerBoardOneDrive || !window.LedgerBoardDiagramOneDriveTransport) {
+      throw new Error("OneDrive diagram storage is unavailable in this build.");
+    }
+    if (window.location.protocol !== "https:") {
+      throw new Error("Open the hosted LedgerBoard web app over HTTPS to connect OneDrive.");
+    }
+    const scope = mode === "my-drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder";
+    const auth = window.LedgerBoardOneDrive.createPublicClientAuth({ scope });
+    await auth.connect(config);
+    return window.LedgerBoardDiagramOneDriveTransport.createOneDriveDiagramTransport({
+      getAccessToken: () => auth.accessToken(), disconnect: () => auth.disconnect(), signal, mode,
+    });
+  }
 
   async function handleDiagramMessage(message) {
     if (message.type.startsWith("diagramOneDrive")) {
       if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
         diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
           readDiagram: window.LedgerBoardDiagram.readDiagram,
-          connect: window.__ledgerboardDiagramOneDriveConnect,
+          connect: connectDiagramOneDrive,
         });
       }
       const state = diagramOneDriveSession
@@ -1176,7 +1203,7 @@
   async function handleMessage(message) {
     if (typeof message.type === "string" && message.type.startsWith("diagramDrive")) {
       const { type, requestId, source, id, otherId } = message;
-      const host = window.LedgerBoardDiagramDriveHost;
+      const host = diagramDriveHost();
       const result = host
         ? await host.handle({ type, source, id, otherId })
         : { ok: false, available: false, code: "unavailable", message: "Google Drive diagram versions are unavailable in this build." };
@@ -1278,6 +1305,7 @@
   }
 
   async function connectOneDrive(config) {
+    if (document.body.dataset.boardCloud === "false") throw new Error("Board cloud storage is unavailable in this build.");
     if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
     if (providerAdapter
         && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {

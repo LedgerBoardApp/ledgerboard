@@ -1,11 +1,12 @@
 # OneDrive storage proof of concept
 
-## Diagram versions (disabled pending provider review)
+## Diagram versions
 
-Diagram versions are separate from the board connector below. The browser and VS Code host can
-exercise the version workflow with an injected provider in tests. No production connection
-factory, credential configuration, extra scope, or Graph transport is shipped for diagram
-versions. The GitHub Pages build strips the feature; local diagrams remain available there.
+Diagram versions are separate from the board connector below and are available in the browser
+and VS Code. The default scope is the dedicated app folder; an optional separate consent allows
+the user's own OneDrive folders. The public Pages build offers diagram opt-in but disables board
+cloud storage. See [diagram cloud storage](diagram-cloud-storage.md) for folder selection,
+authentication setup, and recovery.
 
 After separate opt-in, an explicit save uploads only the open diagram, including its own ticket
 references but no ticket records, board files, history, or filesystem path. The default local
@@ -26,7 +27,7 @@ provider files. Closing the VS Code panel also aborts its in-flight provider ses
 and list again to rediscover committed versions.
 
 A controlled smoke test with a separately approved app registration, the app-folder scope,
-and synthetic data is still required before enabling a real connection. In particular, verify
+and synthetic data is available as an opt-in. In particular, verify
 that a second last-fragment upload racing for the same name is rejected without changing the
 first version, and that a lost response can be reconciled via independent readback.
 
@@ -45,10 +46,9 @@ separate reviewed origin before use as a connector, and that exact HTTPS origin 
 as a Single-page application redirect URI. Opening the module does not request a token or contact
 OneDrive until the explicit connect action.
 
-The public GitHub Pages build remains local-only. `scripts/pages-site.js` removes the tagged
-OneDrive module from the deployed artifact and restores `connect-src 'none'`. The Pages UI therefore
-does not expose the connector, even though the same local folder and import/export application
-code is shared. VS Code webviews also remain in local workspace mode.
+The public GitHub Pages build disables the board connector UI. It retains the shared public
+authentication helper for the separate diagram opt-in and allows only reviewed provider origins;
+local mode makes no request. VS Code webviews also keep board storage in local workspace mode.
 
 ## App registration and public configuration
 

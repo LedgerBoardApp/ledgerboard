@@ -13,7 +13,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <!-- LEDGERBOARD_STYLES -->
   </head>
-  <body>
+  <body data-board-cloud="true">
     <div class="app-shell" id="appShell" data-density="comfortable">
       <header class="topbar">
         <div class="brand-block">
@@ -723,14 +723,29 @@
           </details>
           <details class="diagram-panel" id="diagramOneDriveVersions" hidden>
             <summary>OneDrive diagram versions</summary>
-            <p>Save only the open diagram to the OneDrive app folder. This is separate from board storage and never replaces an existing version.</p>
+            <p>Save only the open diagram. The default is your OneDrive app folder; you can choose a folder there or explicitly grant access to your own OneDrive folders. Existing versions are never replaced.</p>
             <p id="diagramOneDriveStatus" role="status"></p>
+            <div class="diagram-cloud-config" id="diagramOneDriveConfig">
+              <div class="field" id="diagramOneDriveClientField" hidden>
+                <label for="diagramOneDriveClient">Public Microsoft app client ID</label>
+                <input id="diagramOneDriveClient" type="text" autocomplete="off" spellcheck="false" placeholder="Registered application ID">
+              </div>
+              <label class="diagram-check"><input id="diagramOneDriveMyDrive" type="checkbox"> Access folders anywhere in my OneDrive (separate Files.ReadWrite consent)</label>
+            </div>
             <div class="diagram-file-actions">
               <button class="secondary-button" id="diagramOneDriveConnect" type="button">Connect for diagram versions</button>
               <button class="secondary-button" id="diagramOneDriveSave" type="button" hidden>Save OneDrive version…</button>
               <button class="secondary-button" id="diagramOneDriveList" type="button" hidden>Refresh versions</button>
               <button class="secondary-button" id="diagramOneDriveReconcile" type="button" hidden>Check interrupted save</button>
               <button class="secondary-button" id="diagramOneDriveDisconnect" type="button" hidden>Disconnect diagram versions</button>
+            </div>
+            <div class="diagram-cloud-folder" id="diagramOneDriveFolderControls" hidden>
+              <label class="field"><span>Folder path (empty for root)</span><input id="diagramOneDrivePath" type="text" maxlength="512" placeholder="Projects/Design"></label>
+              <div class="diagram-file-actions">
+                <button class="secondary-button" id="diagramOneDriveFolder" type="button">Use folder</button>
+                <button class="secondary-button" id="diagramOneDriveCreateFolder" type="button">Create folder if missing</button>
+              </div>
+              <p id="diagramOneDriveFolderStatus" class="diagram-panel-note" aria-live="polite"></p>
             </div>
             <ul class="diagram-outline" id="diagramOneDriveListItems" aria-label="OneDrive diagram versions"></ul>
           </details>
@@ -1213,6 +1228,7 @@
     <!-- LEDGERBOARD_MODEL -->
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
+    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->
     <!-- LEDGERBOARD_STANDALONE -->
     <!-- LEDGERBOARD_MENU_POSITION -->
     <!-- LEDGERBOARD_DIAGRAM_MODULES -->
@@ -1220,6 +1236,7 @@
     <!-- LEDGERBOARD_DIAGRAM_GALLERY -->
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->
+    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->
     <!-- LEDGERBOARD_APP -->
   </body>

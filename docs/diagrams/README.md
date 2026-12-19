@@ -179,18 +179,17 @@ Explorer opens that file directly.
   and an installed update waits until the diagram is saved.
 
 Ordinary diagram editing and interchange stay local. The editor makes no network requests and
-collects no telemetry. Only the optional VS Code model request below can share diagram content,
-and only after explicit approval.
+collects no telemetry unless an explicit cloud action is chosen. The optional VS Code model
+request below also shares content only after explicit approval.
 
-### Google Drive versions (mock-only)
+### Google Drive versions
 
-The public web app and VSIX do not enable Google Drive diagram versions. The web and VS Code
-test hosts use a separate, injected broker and create-only transport, independent of the existing
-Drive app-data and OneDrive board connectors. Do not enable a live transport or change OAuth scopes
-or content security policy until the per-file authorization and broker operations are reviewed.
-The transport emits relative Drive request descriptors, not HTTP calls. A future executor must
-bound requests and UTF-8 reads, confirm the granted access with the broker, and never retry a write
-with a new ID. The browser request executor would remain separate from any VS Code credentials.
+The public web app and VS Code expose **Google Drive diagram versions** in the Diagrams view.
+The connector is separate from the hidden board app-data connector and uses only the
+`drive.file` scope. **Review consent & connect** opens Google's native authorization and
+**Choose Drive folder…** opens its native picker. Choose an existing My Drive folder, or leave
+the selection at the My Drive root. **Open existing Drive file…** opens a user-selected
+`.ledger.json` as a verified local copy.
 
 The panel first requires explicit per-file consent. **Create version** writes the current committed
 diagram to a new visible `.ledger.json` file in My Drive; it strips ticket links and never reads or
@@ -207,11 +206,22 @@ current host's memory and requires the original account. After closing the host,
 refresh the list before trying another create. Disconnect clears local access and tries to revoke
 the broker grant without deleting files. If offline, retry broker revocation before reconnecting.
 
-Before enabling the connector in production, run a controlled smoke test in each host with a test
-account and synthetic diagram. Verify per-file consent and denial, visibility in My Drive,
-digest-verified reopening and sibling comparison, same-ID reconciliation after a lost response,
-local editing while offline, and broker revocation. This does not block shipping local-only Pages
-or VSIX artifacts that exclude the connector; verify that exclusion separately.
+### OneDrive versions
+
+**OneDrive diagram versions** uses the dedicated app folder by default. Enter a relative path
+such as `Projects/Design`, then choose **Use folder** to reopen it or **Create folder if missing**
+to create only missing segments. The root is the app folder when the path is empty. The browser
+asks for a public Microsoft application ID; VS Code uses its Microsoft authentication provider
+and can use a public application ID from settings. **Access folders anywhere in my OneDrive**
+is a separate opt-in for delegated `Files.ReadWrite`, not `Files.ReadWrite.All`. It lets you
+choose folders in your own OneDrive; the default `Files.ReadWrite.AppFolder` remains narrower.
+
+**Save OneDrive version…** creates a new immutable version. **Refresh versions** lists versions
+and ordinary `.ledger.json` files in the chosen folder. Opening either produces an unsaved local
+copy, never a remote editing target. If an upload acknowledgement is lost, **Check interrupted
+save** verifies the original name and digest without replaying the upload. Disconnect clears
+local access and never deletes OneDrive files. See [diagram cloud storage](../diagram-cloud-storage.md)
+for setup, privacy and provider smoke checks.
 
 ### Mermaid interchange
 

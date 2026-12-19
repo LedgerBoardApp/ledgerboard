@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
+import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from './diagramCloudHosts';
 import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
 import { diagramExportTypes, DiagramFileError, DiagramFileStore, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
 import { DiagramModelRequests } from './diagramModel';
@@ -39,10 +40,10 @@ export class BoardPanel implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     repository: BoardRepository | undefined,
     connectDiagramOneDrive?: ConnectDiagramOneDrive,
-    private readonly diagramDriveHost?: DiagramDriveHost,
+    private readonly diagramDriveHost: DiagramDriveHost = createVsCodeDiagramDriveHost(),
   ) {
     this.repository = repository;
-    this.diagramOneDrive = new DiagramOneDriveHost(connectDiagramOneDrive && createDiagramOneDriveSession(connectDiagramOneDrive));
+    this.diagramOneDrive = new DiagramOneDriveHost(createDiagramOneDriveSession(connectDiagramOneDrive ?? createVsCodeDiagramOneDriveConnect()));
     this.panel = vscode.window.createWebviewPanel(
       'ledgerBoard.board',
       panelTitle(repository),
@@ -185,6 +186,11 @@ export class BoardPanel implements vscode.Disposable {
     otherId?: string;
     parent?: string;
     version?: string;
+    path?: string;
+    name?: string;
+    create?: boolean;
+    mode?: 'app-folder' | 'my-drive';
+    config?: { clientId?: string; tenant?: string };
     payload?: unknown;
   }): Promise<void> {
     if (message.type?.startsWith('diagramDrive')) {

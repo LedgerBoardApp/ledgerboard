@@ -183,6 +183,14 @@ test('advertises truthful OneDrive capabilities and scope', () => {
   assert.doesNotMatch(JSON.stringify(adapter.descriptor), /token|account|clientId/i);
 });
 
+test('diagram authentication allows only the separate app-folder or own-drive scope', () => {
+  const windowObject = {};
+  const fetchImpl = async () => assert.fail('Configuring authentication must not contact Microsoft.');
+  assert.doesNotThrow(() => oneDrive.createPublicClientAuth({ windowObject, fetchImpl, scope: 'Files.ReadWrite' }));
+  assert.throws(() => oneDrive.createPublicClientAuth({ windowObject, fetchImpl, scope: 'Files.ReadWrite.All' }),
+    /explicitly reviewed diagram scope/);
+});
+
 test('does not stage a cancelled OneDrive review', async () => {
   let reads = 0;
   const fixture = fakeAdapter({
