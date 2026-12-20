@@ -5692,6 +5692,22 @@
         overflow-wrap: anywhere;
       }
 
+      .studio-pack-guide {
+        margin: 12px 0 0;
+        color: var(--ink-soft);
+        font-size: 13px;
+      }
+
+      .studio-pack-guide a {
+        color: var(--focus);
+        text-decoration: underline;
+      }
+
+      .studio-pack-guide a:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+
       .studio-pack-controls {
         grid-column: 2;
         display: flex;
@@ -18022,7 +18038,7 @@
         const PACK_COUNT_LIMIT = 32;
         const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
         const PACK_SCAN_LIMIT = 5000;
-        const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation"]);
+        const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups"]);
         /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
         const TREE_DEPTH_LIMIT = 6;
         const TREE_ENTRY_LIMIT = 5000;
@@ -22332,7 +22348,8 @@
         'textBox', 'outline', 'style', 'legacyKind', 'container']);
       const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
       const boxKeys = ['x', 'y', 'width', 'height'];
-      const styleKeys = new Set(['fill', 'stroke', 'textColor']);
+      const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash']);
+      const dashes = new Set(['solid', 'dashed', 'dotted']);
       const functions = new Map([
         ['min', { least: 2, most: 8, apply: values => Math.min(...values) }],
         ['max', { least: 2, most: 8, apply: values => Math.max(...values) }],
@@ -22649,7 +22666,11 @@
         if (!isRecord(style)) return fail(at, 'must be an object');
         unknownKeys(style, styleKeys, at, fail);
         for (const [key, value] of Object.entries(style)) {
-          if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) fail(`${at}.${key}`, 'must be a #RRGGBB colour');
+          if (key === 'dash') {
+            if (!dashes.has(value)) fail(`${at}.${key}`, 'must be solid, dashed or dotted');
+          } else if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) {
+            fail(`${at}.${key}`, 'must be a #RRGGBB colour');
+          }
         }
         return undefined;
       }
@@ -23586,6 +23607,28 @@
         ];
       }
 
+      function azureBoundaryShapes() {
+        const header = 'min(32,h/2)';
+        const inset = 'min(12,w/4)';
+        const band = 'min(4,h/8)';
+        const top = 'min(8,h/4)';
+        return [
+          ['subscription', 'Subscription', [420, 320], '#2878BD', ['subscription', 'billing', 'scope', 'account']],
+          ['resource-group', 'Resource group', [380, 280], '#2F8052', ['resource group', 'rg', 'resources', 'lifecycle']],
+          ['virtual-network', 'Virtual network', [340, 240], '#8056AF', ['virtual network', 'vnet', 'network', 'address space']],
+          ['subnet', 'Subnet', [280, 180], '#087F86', ['subnet', 'network', 'address range', 'segmentation']],
+          ['region', 'Region', [360, 260], '#B85B1C', ['region', 'location', 'geography', 'datacenter']],
+          ['availability-zone', 'Availability zone', [220, 160], '#667A8D', ['availability zone', 'az', 'zone', 'resilience']],
+        ].map(([id, name, size, stroke, keywords]) => shape(id, name, 'boundaries', size, [
+          { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']], fill: 'none' },
+          detail([['M', 0, header], ['H', 'w']]),
+          { d: [['M', 0, 0], ['H', 'w'], ['V', band], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+        ], ['azure', 'boundary', 'container', ...keywords], {
+          container: true, style: { fill: 'none', stroke, dash: 'dashed' },
+          textBox: textBox(inset, top, `w-2*${inset}`, `${header}-${top}`),
+        }));
+      }
+
       function deepFreeze(value) {
         if (value && typeof value === 'object') {
           Object.values(value).forEach(deepFreeze);
@@ -23616,6 +23659,12 @@
           format: 1, id: 'annotation', name: 'Annotation', ...provenance,
           categories: [{ id: 'notes', name: 'Notes' }, { id: 'markup', name: 'Markup' }],
           shapes: annotationShapes(),
+        },
+        {
+          format: 1, id: 'azure-groups', name: 'Azure groups', ...provenance,
+          description: 'Original Azure architecture boundary frames; contains no service icons or vendor artwork.',
+          categories: [{ id: 'boundaries', name: 'Boundaries' }],
+          shapes: azureBoundaryShapes(),
         },
       ]);
 
@@ -28346,7 +28395,7 @@
           fill = colours.fill;
           const geometry = shapeGeometry(object.kind === 'shape' ? object.shape : object.kind, width, height, shapeParams(object));
           body = { tag: 'g', attrs: { transform: `translate(${x} ${y})` },
-            children: packPaths(geometry.paths, colours, style, level, fnv1a(`${id}|${object.kind}|${width},${height}`)) };
+            children: packPaths(geometry.paths, colours, { dash: definition?.style?.dash, ...style }, level, fnv1a(`${id}|${object.kind}|${width},${height}`)) };
         } else if (object.kind !== 'text' || ctx.interactive || (!ctx.legacy && (has(style, 'fill') || has(style, 'stroke')))) {
           body = nativeShape(object);
           Object.assign(body.attrs, styleAttributes(object, theme, object.kind === 'text' ? 'text' : 'shape', ctx.legacy));
@@ -32824,10 +32873,10 @@
           return colourKeys.has(key) && typeof value === 'string' ? value.toLowerCase() : value;
         };
         const values = {};
-        const line = width => {
+        const line = (width, dash = 'solid') => {
           values.strokeWidth = pick('strokeWidth', width);
           values.opacity = pick('opacity', 1);
-          values.dash = pick('dash', 'solid');
+          values.dash = pick('dash', dash);
         };
         const text = () => {
           values.fontSize = pick('fontSize', defaultFontSize);
@@ -32840,7 +32889,7 @@
           const free = object.kind === 'text';
           values.fill = pick('fill', definition.fill ?? (free ? 'none' : null));
           values.stroke = pick('stroke', definition.stroke ?? (free ? 'none' : null));
-          line(1);
+          line(1, definition.dash);
           values.roughness = pick('roughness', 0);
           values.shadow = style.shadow === true;
           if (inspectorHasCorners(object)) values.cornerRadius = cornerRadiusOf(object);
@@ -40612,6 +40661,12 @@
         const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
         const active = new WeakMap();
         const dom = () => studio.dom;
+        const azureGuide = "https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/azure.md";
+
+        function hasAzureIconPack(entries) {
+          return entries.some((entry) => entry.status === "Installed" && typeof entry.id === "string"
+            && entry.id !== "azure-groups" && (entry.id === "azure" || entry.id.startsWith("azure-")));
+        }
 
         function field(label, value) {
           const { el } = dom();
@@ -40660,6 +40715,8 @@
           const intro = el("p", { class: "studio-dialog-text" }, "Built-in and local packs. Files are shared in diagrams/packs/; palette choices stay on this device.");
           const status = el("p", { class: "studio-pack-status", role: "status" });
           const list = el("div", { class: "studio-pack-list" });
+          const guideLink = el("a", { href: azureGuide, target: "_blank", rel: "noopener noreferrer" }, "Azure icon import guide");
+          const guide = el("p", { class: "studio-pack-guide" }, "No Azure icon pack is installed. The built-in Azure groups are boundaries, not service icons. ", guideLink);
           const add = el("button", { type: "button", class: "studio-btn studio-btn--primary", "data-testid": "studio-pack-add" }, "Add pack…");
           const close = el("button", { type: "button", class: "studio-btn", "data-testid": "studio-pack-close" }, "Close");
           const actions = el("div", { class: "studio-dialog-actions" }, add, close);
@@ -40716,8 +40773,12 @@
             const builtins = manager.builtIns().map((pack) => ({
               id: pack.id, title: pack.name, version: pack.version, license: pack.license, origin: pack.origin, shapes: pack.shapes.length,
             }));
-            clear(list).append(...builtins.map((entry) => row(entry, true)), ...manager.entries().map((entry) => row(entry, false)));
-            if (!manager.entries().length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
+            const entries = manager.entries();
+            clear(list).append(...builtins.map((entry) => row(entry, true)), ...entries.map((entry) => row(entry, false)));
+            if (!entries.length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
+            const guideFocused = document.activeElement === guideLink;
+            guide.hidden = hasAzureIconPack(entries);
+            if (guide.hidden && guideFocused) add.focus();
             if (key) dialog.querySelector(`[data-${key[0] === "packHide" ? "pack-hide" : "pack-remove"}="${CSS.escape(key[1])}"]`)?.focus();
           }
 
@@ -40790,7 +40851,7 @@
             if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
           }, { once: true });
           if (missing.length) intro.append(el("span", { class: "studio-pack-missing" }, ` Missing: ${missing.join(", ")}.`));
-          dialog.append(title, intro, status, list, actions);
+          dialog.append(title, intro, status, list, guide, actions);
           document.body.append(dialog);
           dialog.showModal();
           add.focus();

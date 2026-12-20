@@ -57,6 +57,26 @@ test('a pack container inserts an empty, auto-fitted group and a frame behind it
   assert.equal(api.containerName(pageOf(after), id), 'Container');
 });
 
+test('every Azure boundary inserts as an empty, named, auto-fitted container', async () => {
+  const api = await load();
+  for (const name of ['subscription', 'resource-group', 'virtual-network', 'subnet', 'region', 'availability-zone']) {
+    const document = containerDiagram();
+    pageOf(document).objects = {};
+    pageOf(document).order = [];
+    const ref = `azure-groups.${name}`;
+    const edit = api.insertShapeEdit(document, 'p1', { ref, at: [200, 100], text: name, random: fixed() });
+    const after = apply(api, document, edit);
+    const [id] = edit.select;
+    const group = pageOf(after).objects[id];
+    assert.equal(group.kind, 'group');
+    assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: true, pad: 24 });
+    assert.deepEqual(group.members.length, 1);
+    assert.equal(pageOf(after).objects[group.members[0]].shape, ref);
+    assert.equal(pageOf(after).objects[group.members[0]].style.fill, 'none');
+    assert.equal(api.containerName(pageOf(after), id), name);
+  }
+});
+
 test('located library and direct node insertion joins a container and refits it in one transaction', async () => {
   const api = await load();
   const document = containerDiagram();

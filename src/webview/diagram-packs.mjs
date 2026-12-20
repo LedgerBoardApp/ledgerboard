@@ -32,7 +32,8 @@ const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize
   'textBox', 'outline', 'style', 'legacyKind', 'container']);
 const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
-const styleKeys = new Set(['fill', 'stroke', 'textColor']);
+const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash']);
+const dashes = new Set(['solid', 'dashed', 'dotted']);
 const functions = new Map([
   ['min', { least: 2, most: 8, apply: values => Math.min(...values) }],
   ['max', { least: 2, most: 8, apply: values => Math.max(...values) }],
@@ -349,7 +350,11 @@ function inspectStyle(style, at, fail) {
   if (!isRecord(style)) return fail(at, 'must be an object');
   unknownKeys(style, styleKeys, at, fail);
   for (const [key, value] of Object.entries(style)) {
-    if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) fail(`${at}.${key}`, 'must be a #RRGGBB colour');
+    if (key === 'dash') {
+      if (!dashes.has(value)) fail(`${at}.${key}`, 'must be solid, dashed or dotted');
+    } else if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) {
+      fail(`${at}.${key}`, 'must be a #RRGGBB colour');
+    }
   }
   return undefined;
 }

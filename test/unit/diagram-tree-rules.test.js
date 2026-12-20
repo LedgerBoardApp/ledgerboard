@@ -347,6 +347,7 @@ test('pack writes validate before creation, reject collisions and caps, and chec
   await assert.rejects(rules.writePackFile({}, 'bad.json', source, adapter, parsePackSource), /filename/);
   await assert.rejects(rules.writePackFile({}, 'bad.ledgerpack.json', '{', adapter, parsePackSource), /valid JSON/);
   await assert.rejects(rules.writePackFile({}, 'basic.ledgerpack.json', JSON.stringify(shapePackFixture('basic')), adapter, parsePackSource), /built.in/);
+  await assert.rejects(rules.writePackFile({}, 'azure-groups.ledgerpack.json', JSON.stringify(shapePackFixture('azure-groups')), adapter, parsePackSource), /built.in/);
   assert.deepEqual(adapter.writes, []);
   assert.deepEqual(await rules.writePackFile({}, 'sample.ledgerpack.json', source, adapter, parsePackSource), { name: 'sample.ledgerpack.json' });
   await assert.rejects(rules.writePackFile({}, 'SAMPLE.LEDGERPACK.JSON', source, adapter, parsePackSource), /already exists/);

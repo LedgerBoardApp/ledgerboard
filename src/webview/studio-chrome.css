@@ -113,6 +113,22 @@ body {
   overflow-wrap: anywhere;
 }
 
+.studio-pack-guide {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.studio-pack-guide a {
+  color: var(--focus);
+  text-decoration: underline;
+}
+
+.studio-pack-guide a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .studio-pack-controls {
   grid-column: 2;
   display: flex;

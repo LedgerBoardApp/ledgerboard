@@ -112,10 +112,10 @@ export function inspectorObjectStyle(object) {
     return colourKeys.has(key) && typeof value === 'string' ? value.toLowerCase() : value;
   };
   const values = {};
-  const line = width => {
+  const line = (width, dash = 'solid') => {
     values.strokeWidth = pick('strokeWidth', width);
     values.opacity = pick('opacity', 1);
-    values.dash = pick('dash', 'solid');
+    values.dash = pick('dash', dash);
   };
   const text = () => {
     values.fontSize = pick('fontSize', defaultFontSize);
@@ -128,7 +128,7 @@ export function inspectorObjectStyle(object) {
     const free = object.kind === 'text';
     values.fill = pick('fill', definition.fill ?? (free ? 'none' : null));
     values.stroke = pick('stroke', definition.stroke ?? (free ? 'none' : null));
-    line(1);
+    line(1, definition.dash);
     values.roughness = pick('roughness', 0);
     values.shadow = style.shadow === true;
     if (inspectorHasCorners(object)) values.cornerRadius = cornerRadiusOf(object);
