@@ -444,6 +444,7 @@ function cleanPathElement(path, fill, stroke, style) {
   attrs['stroke-linejoin'] = 'round';
   if (path.round) attrs['stroke-linecap'] = 'round';
   if (path.opacity !== undefined) attrs.opacity = String(path.opacity);
+  if (path.fillRule !== undefined) attrs['fill-rule'] = path.fillRule;
   return { tag: 'path', attrs };
 }
 
@@ -460,11 +461,12 @@ function packPaths(paths, colours, style, level, seed) {
     const subpaths = path.d.split(/(?=M)/).flatMap(piece => flattenPathData(piece).map(points => [points, piece.includes('Z')]));
     const pathSeed = seed + index * 7919;
     const opacity = path.opacity === undefined ? {} : { opacity: String(path.opacity) };
+    const fillRule = path.fillRule === undefined ? {} : { 'fill-rule': path.fillRule };
     const elements = [];
     if (fill !== 'none') {
       elements.push({ tag: 'path', attrs: {
         d: subpaths.map(([points], part) => roughPath(points, pathSeed + part * 31, level, { fill: true })).join(' '),
-        fill, stroke: 'none', ...opacity,
+        fill, stroke: 'none', ...opacity, ...fillRule,
       } });
     }
     if (stroke !== 'none') {

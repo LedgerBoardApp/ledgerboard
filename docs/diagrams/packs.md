@@ -152,6 +152,7 @@ Both kinds accept paint options:
 | `strokeWidth` | 0 to 100. The object's own `strokeWidth` overrides it on command paths. |
 | `opacity` | 0 to 1. |
 | `round` | `true` for round line caps. Joins are always round. |
+| `fillRule` | Optional `nonzero` (default) or `evenodd`; `evenodd` alternates filled and empty regions when a path crosses itself or contains nested subpaths. |
 
 Use the `fill` role for the body and `fill: "none"` for interior details such as the lid of a
 cylinder or the fold of a note, so recolouring an object recolours the whole shape consistently.
@@ -166,6 +167,74 @@ the outline colour: the object's stroke while it keeps a 4.5:1 contrast with a `
 otherwise near-black or white, whichever contrasts more. A pale gear on a light blue service shape
 therefore draws dark. In forced colours a glyph on an authored fill takes near-black or white the same
 way, and one on an unfilled body takes the system text colour.
+
+## Building a pack from SVG files
+
+From a repository checkout with Node 22, convert a folder of SVG icons you have permission to use:
+
+```shell
+npm run diagram -- pack-from-svg INPUT_DIR OUT_DIR --id PREFIX --name TEXT --license TEXT --origin TEXT
+    [--map MAPPING.json] [--size 64] [--split category|count] [--strict]
+```
+
+`--id` is the lowercase pack prefix (for example `cloud`). `--name`, `--license` and `--origin`
+are required, nonempty text, up to 80 characters each. State the licence and origin yourself: the
+tool does not infer them or verify redistribution rights. The input is scanned recursively for
+regular `.svg` files; symlinks are ignored. The output directory must not exist and cannot be inside
+the input directory. The command never changes the input or overwrites anything, and never contacts
+a service. It reads at most 4,096 SVG files, 20,000 directory entries and 32 directory levels; each
+SVG or mapping file is at most 256 KiB, with at most 8,192 XML elements, 128 attributes per element
+and 32 levels of nesting.
+
+An optional mapping is a JSON object keyed by filename pattern, or an array of objects with a
+`pattern` field:
+
+```json
+{
+  "compute/*.svg": { "category": "compute", "keywords": ["cloud"] },
+  "compute/server.svg": { "id": "server", "name": "Cloud Server", "category": "compute" }
+}
+```
+
+Patterns match relative paths; patterns without `/` also match basenames. `*`, `?`, `**/` and
+simple character classes such as `[ab]` are supported. The most specific match wins; ties keep
+mapping order. IDs must match `[a-z][a-z0-9-]{0,31}` and mapped IDs must be unique. Without a
+mapping, names come from filenames (`network-router.svg` becomes `Network Router`), IDs use a
+lowercase slug with a numeric suffix for collisions, and the category is `Icons`. Categories are
+grouped by their lowercase slug; a mapped category label is shown as supplied or title-cased from
+its slug. Keywords are optional, up to 24 words of at most 40 characters each.
+
+`--size` is the nominal artwork side (default `64`, from `1` to `4096`). Each shape keeps its
+aspect ratio in a square artwork frame above a 24-unit label box; at the default size the shape is
+`64 × 88`. The artwork is centred in the frame, keeps the SVG aspect ratio, and has four side
+ports. Recolouring an object never changes the fixed artwork colours.
+
+The output is canonical sorted JSON with LF endings: `<id>.ledgerpack.json` and `report.json`.
+The report has `summary` counts and an `icons` list with each relative `file`, `id`, `status`,
+`reasons` and (when converted) `pack`; `packs` lists output IDs, filenames and shape counts.
+Each icon is one of:
+
+| Status | Meaning |
+| --- | --- |
+| `exact` | The supported artwork was expressed without a known loss. |
+| `approximated` | The icon is included, and the report gives each loss: gradients use the first solid stop by offset; non-uniform arcs become cubic curves; non-uniform stroke widths and unsupported stroke treatments are approximated. |
+| `skipped` | The whole icon is excluded, and the report gives each reason: images, text, filters, masks, clipping, external uses, unknown paint references, no drawable geometry, more than 16 merged paths or a merged path longer than 16,384 characters. |
+
+The parser supports `svg` view boxes and dimensions, groups, paths, rectangles, circles, ellipses,
+lines, polylines and polygons; translate, scale, rotate and matrix transforms; fixed colours (hex,
+named or RGB), `fill`, `stroke`, `fill-rule`, simple class selectors and inline style. Internal
+`use` references are supported; external references are never fetched. Adjacent paths with identical
+paint merge into one `d` without changing paint order. With `--strict`, any approximated or skipped
+icon fails the command and nothing is written. Without it, skipped icons are reported and omitted;
+if none can be converted, only `report.json` is written.
+
+By default, or with `--split count`, a pack is split only when it would exceed 512 shapes, 1 MiB
+of icon data or 32 categories. Count packs keep filename order and use IDs such as `cloud-1`,
+`cloud-2`. With `--split category`, each mapped category gets its own pack when there is more than
+one category (for example `cloud-compute`); a category that exceeds a cap is split further
+(`cloud-compute-1`, `cloud-compute-2`). The pack's own `validatePack` runs on every output before
+anything is written. Install the generated files through [Packs…](#installing-a-pack); the Studio
+still limits its folder to 32 packs.
 
 ## Expression language
 

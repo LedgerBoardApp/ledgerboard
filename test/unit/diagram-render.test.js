@@ -328,6 +328,26 @@ test('registered packs render, icons default to a 1.5 stroke and unregistering l
   assert.equal(renderObject(nodes, 'b').attrs['data-unknown-shape'], 'render-test.badge');
 });
 
+test('pack fill rules reach clean icon and sketched fills without changing fixed artwork paints', async t => {
+  const { renderObject, registerPack, unregisterPack } = await load();
+  const id = 'render-fill-rule';
+  registerPack({
+    format: 1, id, name: 'Fill rule', version: '1.0.0', license: 'MIT', origin: 'Test geometry',
+    categories: [{ id: 'things', name: 'Things' }],
+    shapes: [{ id: 'hole', name: 'Hole', category: 'things', size: [64, 64], geometry: [
+      { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']], fill: '#123456', fillRule: 'evenodd' },
+      { icon: { viewBox: [0, 0, 24, 24], d: 'M0 0h24v24H0z M4 4h16v16H4z' }, fill: '#123456', stroke: '#abcdef', fillRule: 'evenodd' },
+    ] }],
+  });
+  t.after(() => unregisterPack(id));
+  const nodes = page({ a: { kind: 'shape', shape: `${id}.hole`, box: [0, 0, 64, 64], style: { fill: '#ff0000', stroke: '#00ff00', roughness: 2 } } });
+  const paths = renderObject(nodes, 'a').children[0].children;
+  assert.equal(paths[0].attrs['fill-rule'], 'evenodd');
+  assert.equal(paths.at(-1).attrs['fill-rule'], 'evenodd');
+  assert.equal(paths.at(-1).attrs.fill, '#123456');
+  assert.equal(paths.at(-1).attrs.stroke, '#abcdef');
+});
+
 test('version 2 symbols and templates use pack shapes and keep their icons', async () => {
   const { renderPage, renderObject, symbolOptions, diagramTemplatePage, diagramSymbols } = await load();
   const options = symbolOptions('router', { version: 2 });

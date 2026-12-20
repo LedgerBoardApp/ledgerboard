@@ -17,6 +17,7 @@
     "scripts/check-product-origin.js",
     "scripts/check-release-notes.js",
     "scripts/diagram.js",
+    "scripts/diagram-svg-pack.mjs",
     "scripts/pr-batch.js",
     "scripts/privacy-scan.js"
   ],
@@ -27,8 +28,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 99.55,
-    "branches": 98.66,
-    "functions": 99.77
+    "lines": 99.57,
+    "branches": 98.74,
+    "functions": 99.78
   }
 }

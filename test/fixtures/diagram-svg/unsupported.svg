@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M1 1h8v8H1z"/>
+  <image href="https://example.invalid/image.png"/>
+  <text x="2" y="12">Not artwork</text>
+  <filter id="blur"><feGaussianBlur stdDeviation="1"/></filter>
+  <mask id="mask"><rect width="10" height="10"/></mask>
+  <clipPath id="clip"><rect width="10" height="10"/></clipPath>
+  <use href="https://example.invalid/icon.svg#shape"/>
+</svg>
