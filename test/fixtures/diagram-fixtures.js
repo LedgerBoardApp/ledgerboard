@@ -28,6 +28,24 @@ function queueOperations() {
   ];
 }
 
+function crossingDiagram(ids = ['across', 'down'], order = ids) {
+  const [across, down] = ids;
+  const connectors = {
+    [across]: { kind: 'arrow', from: ['west', 'east'], to: ['east', 'west'], text: 'Process order' },
+    [down]: { kind: 'arrow', from: ['north', 'south'], to: ['south', 'north'], text: 'Check stock' },
+  };
+  const objects = {
+    west: { kind: 'rect', box: [0, 170, 80, 60] },
+    east: { kind: 'rect', box: [500, 170, 80, 60] },
+    north: { kind: 'rect', box: [250, 0, 80, 60] },
+    south: { kind: 'rect', box: [250, 340, 80, 60] },
+    ...Object.fromEntries(order.map(id => [id, connectors[id]])),
+  };
+  const document = drawingDiagram();
+  document.pages.main = { name: 'Crossing', objects, order: ['west', 'east', 'north', 'south', ...order] };
+  return document;
+}
+
 function chainDiagram(length) {
   const document = checkoutDiagram();
   const page = document.pages.p1;
@@ -138,4 +156,4 @@ function largeDrawing(count, { inkStrokes = 0, inkPoints = 0 } = {}) {
   };
 }
 
-module.exports = { checkoutDiagram, queueOperations, chainDiagram, drawingDiagram, largeDrawing };
+module.exports = { checkoutDiagram, queueOperations, crossingDiagram, chainDiagram, drawingDiagram, largeDrawing };

@@ -1,8 +1,12 @@
+import { createRequire } from 'node:module';
+
 import { test, expect } from '@playwright/test';
 
 import {
   HOME_VIEW, VIEWPORT, canUndo, clickWorld, focusCanvas, openCanvas, pageOrder, selection, studioObject, toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
+
+const { crossingDiagram } = createRequire(import.meta.url)('../../fixtures/diagram-fixtures.js');
 
 test.use({ viewport: VIEWPORT });
 
@@ -26,6 +30,63 @@ test.describe('Studio canvas keyboard', () => {
     const added = await waitForAdded(page, before, 2);
     const second = added.find((object) => object.id !== first.id);
     expect(second.box).toEqual([480, 310, 120, 60]);
+    expect(errors).toEqual([]);
+  });
+
+  test('copying crossing connectors to another page keeps each label on its own drawn line', async ({ page }) => {
+    const errors = await openCanvas(page, { doc: crossingDiagram(), view: HOME_VIEW });
+    const labels = () => page.evaluate(() => {
+      const state = window.__studio.getState();
+      const scene = state.document.pages[state.pageId];
+      return Object.fromEntries(['Process order', 'Check stock'].map((text) => {
+        const id = scene.order.find((key) => scene.objects[key].text === text);
+        if (!id) return [text, null];
+        const anchor = window.LedgerBoardDiagram.connectorGeometry(scene, id).label;
+        const box = window.LedgerBoardDiagram.connectorLabelBox(scene, id);
+        const halo = document.querySelector(`#studioScene [data-object-id="${id}"] [data-label-halo]`);
+        const rounded = (value) => Math.round(value * 100) / 100;
+        return [text, {
+          id, anchor: [anchor.x, anchor.y], placement: box.placement,
+          centre: [box.x + box.width / 2, box.y + box.height / 2].map(rounded),
+          halo: halo && ['x', 'y', 'width', 'height'].map((key) => Number(halo.getAttribute(key))),
+        }];
+      }));
+    });
+    const near = (actual, expected) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(0.02);
+    const original = await labels();
+    original['Process order'].centre.forEach((value, axis) => near(value, original['Process order'].anchor[axis]));
+    near(original['Check stock'].centre[0], original['Check stock'].anchor[0]);
+    expect(original['Check stock'].centre[1]).toBeGreaterThan(original['Check stock'].anchor[1]);
+
+    await focusCanvas(page);
+    await page.keyboard.press('Control+a');
+    await expect.poll(async () => (await selection(page)).length).toBe(6);
+    await page.keyboard.press('Control+c');
+    await page.locator('#studioPages').getByRole('tab', { name: 'Second' }).click();
+    await expect.poll(() => pageOrder(page)).toEqual([]);
+    await clickWorld(page, [600, 450]);
+    await page.evaluate(() => {
+      let call = 0;
+      const letters = [1, 2, 3, 4, 25, 0];
+      window.crypto.getRandomValues = (array) => {
+        array[0] = letters[Math.floor(call++ / 8) % letters.length];
+        return array;
+      };
+    });
+    await page.keyboard.press('Control+v');
+    await expect.poll(async () => (await selection(page)).length).toBe(6);
+    await expect(page.locator('#studioScene [data-label-halo]')).toHaveCount(2);
+    const pasted = await labels();
+    expect(pasted['Process order'].id < pasted['Check stock'].id).toBe(false);
+    for (const text of ['Process order', 'Check stock']) {
+      const { anchor, centre, halo, placement } = pasted[text];
+      expect(placement).toBe('center');
+      centre.forEach((value, axis) => near(value - anchor[axis], original[text].centre[axis] - original[text].anchor[axis]));
+      expect(halo).not.toBeNull();
+      for (const [index, value] of [halo[0] + halo[2] / 2, halo[1] + halo[3] / 2].entries()) {
+        near(value, centre[index]);
+      }
+    }
     expect(errors).toEqual([]);
   });
 

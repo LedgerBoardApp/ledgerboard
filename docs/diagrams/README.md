@@ -197,9 +197,11 @@ add the shape and start typing its text.
 - An arrow can connect a shape to itself, and two shapes can be joined by arrows in both directions.
   Parallel connectors without bends are drawn apart so none hides another, further apart when they
   are labelled.
-- Long connector labels wrap to fit between the shapes and arrowheads at each end. Wherever there
-  is room, a label moves off its line, clear of the end shapes, of other labels and of other
-  connectors' lines. A label you position in **Format** > **Connector** stays where you put it.
+- Long connector labels wrap to fit between the shapes and arrowheads at each end. When automatic
+  labels overlap at a crossing, the first connector in paint order keeps the crossing and the others
+  prefer a clear spot on their own line. Wherever there is room, a label moves off its line, clear of
+  the end shapes, of other labels and of other connectors' lines. A label you position in
+  **Format** > **Connector** stays where you put it. Copying and pasting preserves the layout.
 - With one shape selected, press <kbd>Alt</kbd>+<kbd>Shift</kbd> and an arrow key to add a connected
   copy on that side, or choose **Add connected shape…** in its menu to pick the new shape.
 
@@ -901,10 +903,11 @@ The pure editor model is shared by the webview and tests, and every export is al
   arrowheads, label halos and text layout (`layoutText`, `setTextMeasurer`, `fontStack`).
   `forcedTheme` draws with CSS system colours for `(forced-colors: active)`; exports never use it.
   A connector label wraps to stay between its end shapes and moves off the path when it cannot.
-  Labels then settle across the page in connector ID order, sliding along or stepping off their own
-  path so that, wherever there is room, none covers another label, an end shape or another
-  connector's line; `connectorLabelBox(page, id)` returns where each one landed. A label with an
-  authored `style.labelPosition` is placed first and never moved, and the other labels make room.
+  Labels then settle across the page in paint order, sliding along or stepping off their own path
+  so that, wherever there is room, none covers another label, an end shape or another connector's
+  line. At crossings they prefer their own line before moving off it; `connectorLabelBox(page, id)`
+  returns where each one landed. A label with an authored `style.labelPosition` is placed first and
+  never moved, and the other labels make room.
   `sceneSvg(document, pageId)`, `allPagesSvg` and `scenePngPlan` serialize standalone SVG with no
   scripts or external references. `diagram-packs.mjs` provides the shape pack registry and geometry
   described in [Shape packs](packs.md).

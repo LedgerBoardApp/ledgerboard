@@ -1,17 +1,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { checkoutDiagram, drawingDiagram } = require('../fixtures/diagram-fixtures.js');
+const { checkoutDiagram, crossingDiagram, drawingDiagram } = require('../fixtures/diagram-fixtures.js');
 
 const modules = Promise.all([
   import('../../src/webview/diagram-render.mjs'),
   import('../../src/webview/diagram-routing.mjs'),
   import('../../src/webview/diagram-packs.mjs'),
   import('../../src/webview/diagram-catalog.mjs'),
+  import('../../src/webview/diagram-edits.mjs'),
+  import('../../src/webview/diagram-transaction.mjs'),
 ]);
 
 async function load() {
-  const [render, routing, packs, catalog] = await modules;
-  return { ...render, ...packs, ...catalog, connectorGeometry: routing.connectorGeometry };
+  const [render, routing, packs, catalog, edits, transaction] = await modules;
+  return { ...render, ...packs, ...catalog, ...edits, ...transaction, connectorGeometry: routing.connectorGeometry };
 }
 
 // Seven units per character: a measurer whose layout is easy to check by hand.
@@ -757,6 +759,59 @@ test('connector labels never cover one another, whatever the gap between their p
   assert.deepEqual(found, []);
 });
 
+test('crossing connector labels stay on their own lines in paint order regardless of ID or insertion order', async () => {
+  const { connectorGeometry, connectorLabelBox } = await load();
+  const centre = box => [box.x + box.width / 2, box.y + box.height / 2];
+  const label = (scene, id) => connectorLabelBox(scene, id, { measure: fixedWidth });
+  for (const [ids, order] of [
+    [['across', 'down'], ['across', 'down']],
+    [['zeta', 'alpha'], ['zeta', 'alpha']],
+    [['alpha', 'zeta'], ['alpha', 'zeta']],
+    [['across', 'down'], ['down', 'across']],
+    [['zeta', 'alpha'], ['alpha', 'zeta']],
+  ]) {
+    const scene = crossingDiagram(ids, order).pages.main;
+    const [across, down] = ids;
+    const [horizontal, vertical] = [label(scene, across), label(scene, down)];
+    assert.deepEqual([horizontal.placement, vertical.placement], ['center', 'center'], `${ids}: both labels stay on their own line`);
+    assert.equal(centre(horizontal)[1], 200, `${ids}: Process order stays on the horizontal line`);
+    assert.equal(centre(vertical)[0], 290, `${ids}: Check stock stays on the vertical line`);
+    assert.ok(!overlapping([horizontal.x, horizontal.y, horizontal.x + horizontal.width, horizontal.y + horizontal.height],
+      [vertical.x, vertical.y, vertical.x + vertical.width, vertical.y + vertical.height]), `${ids}: the halos are separate`);
+    const first = order[0];
+    assert.deepEqual(centre(label(scene, first)), [290, 200], `${ids}: the first in paint order keeps the crossing`);
+    for (const id of ids) {
+      const anchor = connectorGeometry(scene, id).label;
+      assert.deepEqual([anchor.x, anchor.y], [290, 200], `${ids}: both paths cross at the same point`);
+    }
+    const reversed = { ...scene, objects: Object.fromEntries(Object.entries(scene.objects).reverse()) };
+    for (const id of ids) assert.deepEqual(label(reversed, id), label(scene, id), `${id}: object insertion order does not replace paint order`);
+  }
+});
+
+test('pasting crossing connectors preserves label-to-line assignment under fresh ID orders', async () => {
+  const { applyTransaction, connectorLabelBox, copyPayload, pasteEdit } = await load();
+  const document = crossingDiagram();
+  const source = document.pages.main;
+  const payload = copyPayload(document, 'main', source.order);
+  const box = (scene, text) => {
+    const id = scene.order.find(id => scene.objects[id].text === text);
+    return connectorLabelBox(scene, id, { measure: fixedWidth });
+  };
+  const original = ['Process order', 'Check stock'].map(text => box(source, text));
+  for (const letters of ['bcdeza', 'bcdeaz']) {
+    let call = 0;
+    const random = () => (letters.charCodeAt(Math.floor(call++ / 8) % letters.length) - 97 + 0.1) / 26;
+    const edit = pasteEdit(document, 'second', payload, { random });
+    const target = applyTransaction(document, edit.operations).document.pages.second;
+    const ids = ['Process order', 'Check stock'].map(text => target.order.find(id => target.objects[id].text === text));
+    assert.ok(ids[0] !== 'across' && ids[1] !== 'down', 'the clipboard allocates fresh IDs');
+    assert.deepEqual(target.order.slice(-2), ids, 'the clipboard preserves connector paint order');
+    assert.deepEqual(ids.map(id => target.objects[id].from[1]), ['east', 'south'], 'endpoints still belong to the original connectors');
+    assert.deepEqual(['Process order', 'Check stock'].map(text => box(target, text)), original, `${ids}: the copied labels keep their lines`);
+  }
+});
+
 test('a label at an authored position stays put and the other labels make room', async () => {
   const { connectorLabelBox } = await load();
   const bounds = (scene, id) => {
@@ -773,7 +828,7 @@ test('a label at an authored position stays put and the other labels make room',
       down: { kind: 'arrow', from: ['c', 'south'], to: ['d', 'north'], text: 'reads the ledger', ...(style ? { style } : {}) },
     }).filter(([id]) => ids.includes(id))),
   });
-  // By default the first label in ID order keeps its place and the later one moves.
+  // By default the first label in paint order keeps its place and the later one moves.
   assert.deepEqual(bounds(crossing(), 'across'), bounds(crossing(undefined, ['across']), 'across'));
   assert.notDeepEqual(bounds(crossing(), 'down'), bounds(crossing(undefined, ['down']), 'down'));
   const pinned = crossing({ labelPosition: 0.5 });
@@ -798,7 +853,7 @@ test('a label at an authored position stays put and the other labels make room',
     'the authored label stays and n takes the spot nearest to clear');
   for (const scene of [stuck(), stuck({ labelPosition: 0.5 })]) {
     for (const [first, second] of [['f', 'n'], ['f', 'g1'], ['f', 'g2'], ['n', 'g1'], ['n', 'g2']]) assert.ok(!overlapping(bounds(scene, first), bounds(scene, second)), `${first} and ${second}`);
-    const reversed = page(Object.fromEntries(Object.entries(scene.objects).reverse()));
+    const reversed = { ...scene, objects: Object.fromEntries(Object.entries(scene.objects).reverse()) };
     for (const id of ['f', 'g1', 'g2', 'n']) assert.deepEqual(bounds(reversed, id), bounds(scene, id), `${id} does not depend on the order objects were added`);
   }
 
