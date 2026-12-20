@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { checkoutDiagram, crossingDiagram, drawingDiagram } = require('../fixtures/diagram-fixtures.js');
+const { checkoutDiagram, crossingDiagram, drawingDiagram, mailDragDiagram } = require('../fixtures/diagram-fixtures.js');
 
 const modules = Promise.all([
   import('../../src/webview/diagram-render.mjs'),
@@ -810,6 +810,62 @@ test('pasting crossing connectors preserves label-to-line assignment under fresh
     assert.deepEqual(ids.map(id => target.objects[id].from[1]), ['east', 'south'], 'endpoints still belong to the original connectors');
     assert.deepEqual(['Process order', 'Check stock'].map(text => box(target, text)), original, `${ids}: the copied labels keep their lines`);
   }
+});
+
+test('crossing and long connector labels stay clear and do not jump between drag steps', async () => {
+  const { connectorLabelBox } = await load();
+  const centre = box => [box.x + box.width / 2, box.y + box.height / 2];
+  const check = (scene, ids, previous, bound) => {
+    const boxes = new Map(ids.map(id => [id, connectorLabelBox(scene, id, { measure: fixedWidth, previous })]));
+    const [first, second] = ids.map(id => boxes.get(id));
+    assert.ok(!overlapping([first.x, first.y, first.x + first.width, first.y + first.height],
+      [second.x, second.y, second.x + second.width, second.y + second.height]), 'the labels stay separate');
+    for (const id of ids) {
+      const before = previous.get(id);
+      if (!before) continue;
+      const [x, y] = centre(before);
+      const [nextX, nextY] = centre(boxes.get(id));
+      const distance = Math.hypot(nextX - x, nextY - y);
+      assert.ok(distance <= bound, `${id} moved ${distance} units in one drag step (bound ${bound})`);
+    }
+    return boxes;
+  };
+  let previous = new Map();
+  for (const step of [...Array.from({ length: 21 }, (_, index) => index), ...Array.from({ length: 20 }, (_, index) => 19 - index)]) {
+    const scene = crossingDiagram().pages.main;
+    scene.objects.west = { ...scene.objects.west, box: [0, 170 + step * 7.5, 80, 60] };
+    previous = check(scene, ['across', 'down'], previous, 60);
+  }
+  previous = new Map();
+  for (const step of [...Array.from({ length: 23 }, (_, index) => index), ...Array.from({ length: 22 }, (_, index) => 21 - index)]) {
+    const point = [260 + 12 * step / 22, 182 * step / 22].map(value => Math.round(value * 100) / 100);
+    const scene = mailDragDiagram(point).pages.main;
+    previous = check(scene, ['e', 'r'], previous, 60);
+  }
+});
+
+test('label hints retain a clear side without overriding authored positions or a blocked side', async () => {
+  const { connectorLabelBox } = await load();
+  const measure = fixedWidth;
+  const scene = connected({ text: longLabel }, [0, 0, 100, 60], [220, 0, 100, 60]);
+  const base = connectorLabelBox(scene, 'e', { measure });
+  const below = { ...base, y: 100, placement: 'offset' };
+  const hinted = connectorLabelBox(scene, 'e', { measure, previous: { e: below } });
+  assert.ok(base.y < 0 && hinted.y > 0, 'the previous clear side wins over the default side');
+  assert.deepEqual(connectorLabelBox(scene, 'e', { measure }), base, 'hints do not change a separate layout of the same page');
+
+  const authored = connected({ text: longLabel, style: { labelPosition: 0.5 } }, [0, 0, 100, 60], [220, 0, 100, 60]);
+  assert.deepEqual(connectorLabelBox(authored, 'e', { measure, previous: { e: below } }),
+    connectorLabelBox(authored, 'e', { measure }), 'an authored position ignores a previous side');
+
+  const tall = page({
+    a: { kind: 'rect', box: [0, 0, 100, 400] },
+    b: { kind: 'rect', box: [220, 0, 100, 400] },
+    e: { kind: 'arrow', from: ['a', [1, 0.1]], to: ['b', [0, 0.1]], text: longLabel },
+  });
+  const top = connectorLabelBox(tall, 'e', { measure });
+  assert.deepEqual(connectorLabelBox(tall, 'e', { measure, previous: { e: below } }), top,
+    'a previous side beyond the reach is not retained');
 });
 
 test('a label at an authored position stays put and the other labels make room', async () => {
