@@ -21,6 +21,13 @@ async function read(path, max, tooLarge = 'expected a regular file within the by
 }
 
 async function main([command, ...args]) {
+  if (command === 'pack-from-svg') {
+    const { packFromSvg } = await import('./diagram-svg-pack.mjs');
+    const result = await packFromSvg(args);
+    if (result.lines.length) console.log(result.lines.join('\n'));
+    if (result.strict) throw new Error('--strict: non-exact icons were reported; nothing was written');
+    return;
+  }
   const { limits, readDiagramJson } = await import('../src/webview/diagram-document.mjs');
   const { encodeDiagram, peekHeader, readDiagram, upgradeDocument } = await import('../src/webview/diagram-codec.mjs');
   async function load(path) {
@@ -76,7 +83,7 @@ async function main([command, ...args]) {
       }
     }
   } else {
-    throw new Error('Usage: diagram validate FILE | info FILE | upgrade FILE [OUT.ledgerdraw] | diff BEFORE AFTER | propose BASE PAGE OPS.json | render FILE [PAGE] | check-preview FILE SVG [PAGE]');
+    throw new Error('Usage: diagram validate FILE | info FILE | upgrade FILE [OUT.ledgerdraw] | diff BEFORE AFTER | propose BASE PAGE OPS.json | render FILE [PAGE] | check-preview FILE SVG [PAGE] | pack-from-svg INPUT_DIR OUT_DIR --id PREFIX --name TEXT --license TEXT --origin TEXT [--map MAPPING.json] [--size 64] [--split category|count] [--strict]');
   }
 }
 

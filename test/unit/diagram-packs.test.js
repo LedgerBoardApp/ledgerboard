@@ -292,6 +292,7 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ geometry: [{ d: [['M', 0, 0]], stroke: 'url(#x)' }] }), 'shapes[0].geometry[0].stroke: must be'],
     [withShape({ geometry: [{ d: [['M', 0, 0]], strokeWidth: 101 }] }), 'shapes[0].geometry[0].strokeWidth: must be a number from 0 to 100'],
     [withShape({ geometry: [{ d: [['M', 0, 0]], opacity: 2 }] }), 'shapes[0].geometry[0].opacity: must be a number from 0 to 1'],
+    [withShape({ geometry: [{ d: [['M', 0, 0]], fillRule: 'inherit' }] }), 'shapes[0].geometry[0].fillRule: must be nonzero or evenodd'],
     [withShape({ geometry: [{ d: [['M', 0, 0]], round: 'yes' }] }), 'shapes[0].geometry[0].round: must be a boolean'],
     [withShape({ geometry: [{ icon: 'M0 0' }] }), 'shapes[0].geometry[0].icon: must declare a viewBox'],
     [withShape({ geometry: [{ icon: { viewBox: [0, 0, 0, 1], d: 'M0 0' } }] }), 'shapes[0].geometry[0].icon: must declare a viewBox'],
@@ -319,6 +320,7 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
   for (const [input, message] of cases) assert.ok(errorsOf(api, input).includes(message), `${message}\n${errorsOf(api, input)}`);
   assert.deepEqual(api.validatePack(withShape({ container: true })), { ok: true, errors: [] });
   assert.deepEqual(api.validatePack(withShape({ container: false })), { ok: true, errors: [] });
+  assert.deepEqual(api.validatePack(withShape({ geometry: [{ d: [['M', 0, 0]], fillRule: 'evenodd' }] })), { ok: true, errors: [] });
   const icon = { viewBox: [0, 0, 1, 1], d: `M${'0'.repeat(16000)}` };
   const heavy = samplePack({
     shapes: Array.from({ length: 66 }, (_, index) => ({ ...box, id: `i${index}`, geometry: [{ icon }] })),

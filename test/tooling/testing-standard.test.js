@@ -56,9 +56,9 @@ test('preflight runs every layer so one command matches CI', () => {
 
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
-  assert.equal(policy.thresholds.lines, 99.55, 'Line coverage must retain the measured baseline.');
-  assert.equal(policy.thresholds.branches, 98.66);
-  assert.equal(policy.thresholds.functions, 99.77);
+  assert.equal(policy.thresholds.lines, 99.57, 'Line coverage must retain the measured baseline.');
+  assert.equal(policy.thresholds.branches, 98.72);
+  assert.equal(policy.thresholds.functions, 99.78);
   assert.ok(policy.thresholds.lines > 0);
   assert.ok(policy.thresholds.branches > 0);
   assert.ok(policy.thresholds.functions > 0);
@@ -71,6 +71,10 @@ test('the coverage ratchet is configured and enforced', () => {
   assert.ok(
     policy.include.includes('src/webview/diagram-*.mjs') && policy.include.includes('scripts/diagram.js'),
     'Coverage must include the shared diagram model and offline CLI.',
+  );
+  assert.ok(
+    policy.include.includes('scripts/diagram-svg-pack.mjs'),
+    'Coverage must include the bounded offline SVG converter.',
   );
   assert.ok(
     policy.include.includes('src/webview/build-info.js'),

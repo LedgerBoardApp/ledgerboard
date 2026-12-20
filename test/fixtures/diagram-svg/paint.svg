@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="shade"><stop offset="0" stop-color="#123abc"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+    <radialGradient id="radial"><stop offset="0" stop-color="red"/></radialGradient>
+  </defs>
+  <style>.accent { fill: #abc; stroke: #112233; stroke-width: 2 } #special { fill: blue } path { stroke-linecap: round }</style>
+  <path class="accent" d="M1 1h8v8H1z M3 3h4v4H3z" fill-rule="evenodd"/>
+  <path id="special" class="accent" d="M12 1h8v8h-8z" style="fill: rgb(10, 20, 30); stroke: none"/>
+  <path d="M1 12h8v8H1z" fill="url(#shade)"/>
+  <path d="M12 12h8v8h-8z" fill="url(#radial)"/>
+</svg>

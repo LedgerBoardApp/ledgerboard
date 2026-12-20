@@ -825,9 +825,10 @@ npm run --silent diagram -- render docs/diagrams/checkout.ledger.json > docs/dia
 npm run diagram -- check-preview docs/diagrams/checkout.ledger.json docs/diagrams/checkout.svg
 npm run --silent diagram -- info docs/diagrams/checkout.ledgerdraw
 npm run diagram -- upgrade docs/diagrams/checkout.ledger.json checkout.ledgerdraw
+npm run diagram -- pack-from-svg INPUT_DIR OUT_DIR --id PREFIX --name TEXT --license TEXT --origin TEXT [--map MAPPING.json] [--size 64] [--split category|count] [--strict]
 ```
 
-Every command accepts version 1 and `.ledgerdraw` files, and `diff` can compare one with the other.
+The diagram-file commands accept version 1 and `.ledgerdraw` files, and `diff` can compare one with the other.
 `diff` prints a JSON comparison, `propose` prints a validated proposal and `render` prints an
 inert SVG with deterministic UTF-8 bytes. Previews draw version 1 files through the same version 2
 model the editor uses, so a file and its upgrade produce identical SVG. `check-preview` compares a
@@ -837,6 +838,11 @@ redirecting npm output to a **different** file. `info` prints a drawing's ID, ti
 version from its first line. `upgrade` prints the `.ledgerdraw` text of a version 1 file, or writes
 it to a named output file that must not already exist. The CLI never overwrites or changes an input
 file and never contacts a service. Invalid input produces a diagnostic on stderr and a nonzero exit.
+
+`pack-from-svg` builds local shape packs from a folder of SVG icons. It validates the packs before
+writing, reports exact, approximated and skipped icons in `report.json`, and refuses to overwrite
+or modify inputs. See [Building a pack from SVG files](packs.md#building-a-pack-from-svg-files) for
+mapping, splitting, limits and provenance requirements.
 
 The [checkout SVG](checkout.svg) is a generated preview, not the editable source. To show a
 preview in a note, explicitly add a relative Markdown image link to the SVG.

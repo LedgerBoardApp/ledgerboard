@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { authorizeDiagramFolder, installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
+import { convertSvg } from '../../../scripts/diagram-svg-pack.mjs';
 import { emptyDiagram } from './studio-panels-fixture.mjs';
 import { openDiagrams, treeItem } from './studio-chrome-fixture.mjs';
 
@@ -134,6 +135,27 @@ test.describe('Studio shape pack manager', () => {
     await expect(palette(page).locator('[data-section="results"]')).toContainText('No shapes match');
     await openManager(page);
     await expect(checkbox).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  test('a generated icon keeps fixed colours and evenodd holes when its object is recoloured', async ({ page }) => {
+    const artwork = convertSvg('<svg viewBox="0 0 24 24"><path fill="#123456" stroke="#abcdef" fill-rule="evenodd" d="M0 0h24v24H0z M4 4h16v16H4z"/></svg>',
+      { id: 'hole', name: 'Hole', category: 'items' });
+    const pack = shapePackFixture('svg-render', { shapes: [artwork.shape] });
+    const document = emptyDiagram();
+    document.pages.p1.objects.a = { kind: 'shape', shape: 'svg-render.hole', box: [0, 0, 64, 88], text: 'Hole',
+      style: { fill: '#ff0000', stroke: '#00ff00' } };
+    document.pages.p1.order = ['a'];
+    const errors = await openDiagrams(page, {
+      seed: [{ path: 'Artwork.ledgerdraw', source: writeDiagram(document) }],
+      prepare: async () => page.evaluate((text) => window.ledgerboardHarness.seedDiagramPacks([{ name: 'svg-render.ledgerpack.json', source: text }]), JSON.stringify(pack)),
+    });
+    await treeItem(page, 'Artwork').click();
+    const path = page.locator('#studioScene path[fill-rule="evenodd"]');
+    await expect(path).toHaveCount(1);
+    await expect(path).toHaveAttribute('fill', '#123456');
+    await expect(path).toHaveAttribute('stroke', '#abcdef');
+    await expect(path).toHaveAttribute('d', /M4 4/);
     expect(errors).toEqual([]);
   });
 

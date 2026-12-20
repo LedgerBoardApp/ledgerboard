@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -3 28 30" width="56" height="60">
+  <g fill="#123456" stroke="#abcdef" stroke-width="2" transform="translate(1 2) scale(2)">
+    <path d="M1 1h4v4H1z" />
+    <rect x="2" y="3" width="4" height="5" rx="1" />
+    <circle cx="8" cy="8" r="3" />
+    <ellipse cx="10" cy="12" rx="4" ry="2" />
+    <line x1="1" y1="2" x2="3" y2="4" />
+    <polyline points="1,2 3,4 5,6" />
+    <polygon points="1,2 3,4 5,6" />
+  </g>
+</svg>

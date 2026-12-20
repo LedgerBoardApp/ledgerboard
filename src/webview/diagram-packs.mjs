@@ -30,7 +30,7 @@ const resizePolicies = new Set(['free', 'square', 'aspect']);
 const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes']);
 const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
   'textBox', 'outline', 'style', 'legacyKind', 'container']);
-const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round']);
+const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
 const styleKeys = new Set(['fill', 'stroke', 'textColor']);
 const functions = new Map([
@@ -284,6 +284,10 @@ function inspectPaint(path, at, fail) {
   if (path.opacity !== undefined) {
     if (inRange(path.opacity, 0, 1)) paint.opacity = path.opacity;
     else fail(`${at}.opacity`, 'must be a number from 0 to 1');
+  }
+  if (path.fillRule !== undefined) {
+    if (path.fillRule === 'nonzero' || path.fillRule === 'evenodd') paint.fillRule = path.fillRule;
+    else fail(`${at}.fillRule`, 'must be nonzero or evenodd');
   }
   if (path.round !== undefined) {
     if (path.round === true) paint.round = true;
