@@ -153,6 +153,62 @@
   stroke-linejoin: round;
 }
 
+.studio-print {
+  display: none;
+}
+
+@media print {
+  @page studio {
+    margin: 8mm;
+  }
+
+  body[data-studio-print] {
+    overflow: visible !important;
+    color: #17202a;
+    background: #fff !important;
+  }
+
+  body[data-studio-print] > :not(#studioPrint) {
+    display: none !important;
+  }
+
+  body[data-studio-print] #studioPrint {
+    display: block !important;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .studio-print-page {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: calc(100vh - 1px);
+    page: studio;
+    break-inside: avoid;
+  }
+
+  .studio-print-page:not(:last-child) {
+    break-after: page;
+  }
+
+  .studio-print-page-title {
+    flex: none;
+    margin: 0 0 4mm;
+    color: #17202a;
+    font: 600 12pt "Segoe UI", Arial, sans-serif;
+  }
+
+  .studio-print-page svg {
+    display: block;
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    height: 100%;
+  }
+}
+
 @media (max-width: 960px) {
   .studio {
     --studio-sidebar-width: 232px;

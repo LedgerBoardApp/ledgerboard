@@ -1510,6 +1510,12 @@ export function sceneSvg(document, pageId, { theme = lightTheme, padding = 20 } 
   return svgSource(svgPageRecord(page, document.title, page.description ?? document.description, exportTheme(theme), svgFrame(page, padding, document.version), document.version));
 }
 
+/** The same standalone SVG scenes used for export, in print order, with current page as the default. */
+export function printScenes(document, pageId, { scope = 'current' } = {}) {
+  const ids = scope === 'all' ? document.pageOrder : [pageId];
+  return Object.freeze(ids.map(id => Object.freeze({ id, name: pageOf(document, id).name, svg: sceneSvg(document, id) })));
+}
+
 export function scenePngPlan(document, pageId, { scale = 1, background = 'white' } = {}) {
   requireDiagram([0.5, 1, 2, 3].includes(scale), 'Choose a supported PNG scale.');
   requireDiagram(background === 'white' || background === 'transparent', 'Choose a supported PNG background.');

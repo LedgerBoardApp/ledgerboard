@@ -364,8 +364,9 @@ draft's chip says **Downloaded**, and the Studio stops warning before you leave 
 change it again. If the browser cannot write files, **Save a copy as…**
 downloads the diagram instead.
 
-Printing from the browser prints the visible window, not the drawing. To print a diagram, export it
-as SVG or PNG and print that file.
+Choose **Share** > **Print — this page** or use the browser's print command to print the whole current
+page, not just the visible canvas. **Print — all pages** prints each page separately in diagram order.
+Printing hides the Studio chrome, scales each page to fit the paper and always uses the light theme.
 
 ### Import Mermaid
 
