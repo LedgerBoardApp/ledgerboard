@@ -358,6 +358,140 @@ test.describe('Studio interchange in VS Code', () => {
     await expect(dialog.getByLabel('Describe the edit')).toHaveValue('');
   });
 
+  test('tidy reviews the exact optional instruction, applies named local containers and undoes after autosave', async ({ page }) => {
+    await openSeeded(page, PATH, checkoutSource());
+    const share = await fromShare(page, 'Tidy with Copilot…');
+    const dialog = transferDialog(page, 'Tidy with Copilot');
+    const instruction = dialog.getByLabel('Describe the layout instruction (optional)');
+    const review = dialog.getByRole('button', { name: 'Review payload' });
+    const outgoing = dialog.getByLabel('Exact payload to send');
+    const send = dialog.getByRole('button', { name: 'Approve and send' });
+    await expect(instruction).toBeFocused();
+    await expect(dialog.getByRole('status')).toContainText('editable shapes');
+    await review.press('Enter');
+    await expect(outgoing).toBeFocused();
+    expect(await modelRequests(page)).toEqual([]);
+    const empty = await outgoing.inputValue();
+    expect(JSON.parse(empty.slice(empty.indexOf('{"request":'))).request).toBe('');
+    await instruction.fill('Group the frontend and put Mail below Checkout');
+    await expect(send).toBeHidden();
+    await review.press('Enter');
+    const approved = await outgoing.inputValue();
+    expect(approved).toContain('Group the frontend and put Mail below Checkout');
+    expect(approved).not.toContain('AO-002');
+    await send.press('Enter');
+    const [request] = await modelRequests(page);
+    expect(request.payload).toBe(approved);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    const plan = { direction: 'TB', groups: [{ name: 'Frontend', members: ['a', 'b'] }], rank: { a: 0, b: 1 }, labels: [{ id: 'e', text: 'Orders API' }] };
+    const expected = await page.evaluate(({ input }) => {
+      const model = window.LedgerBoardDiagram;
+      const { document } = window.LedgerBoardStudio.store.getState();
+      const edit = model.modelLayoutEdit(document, 'p1', ['e', 'a', 'b'], input);
+      return model.applyTransaction(document, edit.operations).document.pages.p1.objects;
+    }, { input: plan });
+    await modelReply(page, request.requestId, { ok: true, source: JSON.stringify(plan) });
+    const diff = dialog.getByRole('region', { name: 'Review' });
+    await expect(diff).toBeFocused();
+    await expect(diff.getByRole('listitem').filter({ hasText: 'Change e' })).toContainText('Orders API');
+    await expect(diff.getByRole('listitem').filter({ hasText: 'Frontend' })).toHaveCount(2);
+    await expect(dialog.getByRole('img', { name: 'Proposed diagram' })).toBeVisible();
+    expect(await treeSource(page, PATH)).toBe(checkoutSource());
+    await dialog.getByRole('button', { name: 'Apply' }).press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(share).toBeFocused();
+    await expect.poll(() => saveStatus(page)).toBe('saved');
+    const after = parse(await treeSource(page, PATH));
+    expect(after.pages.p1.objects.a.box).toEqual(expected.a.box);
+    expect(after.pages.p1.objects.b.box).toEqual(expected.b.box);
+    expect(after.pages.p1.objects.e.text).toBe('Orders API');
+    await undo(page);
+    await expect.poll(() => treeSource(page, PATH)).toBe(checkoutSource());
+    await expect.poll(() => saveStatus(page)).toBe('saved');
+    await fromShare(page, 'Tidy with Copilot…');
+    await expect(instruction).toHaveValue('');
+    await expect(outgoing).toBeHidden();
+  });
+
+  test('tidy cancels late replies and discards a reply when the page changes and changes back', async ({ page }) => {
+    const source = checkoutSource((document) => {
+      document.pages.p2 = { name: 'Other', objects: {}, order: [] };
+      document.pageOrder.push('p2');
+      return document;
+    });
+    await openSeeded(page, PATH, source);
+    const share = await fromShare(page, 'Tidy with Copilot…');
+    const dialog = transferDialog(page, 'Tidy with Copilot');
+    const review = dialog.getByRole('button', { name: 'Review payload' });
+    const send = dialog.getByRole('button', { name: 'Approve and send' });
+    const reply = { ok: true, source: JSON.stringify({ labels: [{ id: 'a', text: 'Late label' }] }) };
+    async function request() {
+      await review.press('Enter');
+      await send.press('Enter');
+      return (await modelRequests(page)).at(-1).requestId;
+    }
+    const cancelled = await request();
+    await page.keyboard.press('Escape');
+    await expect(share).toBeFocused();
+    await expect.poll(async () => (await posted(page, 'diagramModelCancel')).map(({ requestId }) => requestId)).toEqual([cancelled]);
+    await fromShare(page, 'Tidy with Copilot…');
+    const stale = await request();
+    await modelReply(page, cancelled, reply);
+    await expect(dialog.getByRole('status')).toContainText('Waiting for');
+    await page.evaluate(() => { window.LedgerBoardStudio.store.switchPage('p2'); window.LedgerBoardStudio.store.switchPage('p1'); });
+    await expect(dialog.getByRole('status')).toContainText('page changed');
+    await modelReply(page, stale, reply);
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeHidden();
+    await page.keyboard.press('Escape');
+    expect(await treeSource(page, PATH)).toBe(source);
+    expect((await studioState(page)).objects.a.text).toBe('Checkout');
+
+    await fromShare(page, 'Tidy with Copilot…');
+    const externalRequest = await request();
+    const changed = checkoutSource((document) => {
+      document.pages.p2 = { name: 'Other', objects: {}, order: [] };
+      document.pageOrder.push('p2');
+      document.tickets = ['AO-003'];
+      return document;
+    });
+    await writeExternally(page, PATH, changed);
+    await expect(dialog.getByRole('status')).toContainText('diagram changed');
+    await modelReply(page, externalRequest, reply);
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeHidden();
+    await page.keyboard.press('Escape');
+    expect(await treeSource(page, PATH)).toBe(changed);
+  });
+
+  test('tidy reports unavailable models and invalid plans without applying any edits', async ({ page }) => {
+    await openSeeded(page, PATH, checkoutSource());
+    await fromShare(page, 'Tidy with Copilot…');
+    const dialog = transferDialog(page, 'Tidy with Copilot');
+    const review = dialog.getByRole('button', { name: 'Review payload' });
+    const send = dialog.getByRole('button', { name: 'Approve and send' });
+    async function request() {
+      await review.press('Enter');
+      await send.press('Enter');
+      return (await modelRequests(page)).at(-1).requestId;
+    }
+    for (const [code, message] of [
+      ['unavailable', 'No VS Code Copilot model is available.'],
+      ['quota', 'VS Code blocked this model request.'],
+    ]) {
+      const unavailable = await request();
+      await modelReply(page, unavailable, { ok: false, code, message });
+      await expect(dialog.getByRole('status')).toHaveText(message);
+      await expect(review).toBeFocused();
+    }
+    const invalid = await request();
+    await modelReply(page, invalid, { ok: true, source: JSON.stringify({ direction: 'LR', labels: [{ id: 'missing', text: 'No' }] }) });
+    await expect(dialog.getByRole('status')).toContainText('scope');
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeHidden();
+    await expect(review).toBeFocused();
+    expect(await treeSource(page, PATH)).toBe(checkoutSource());
+    expect((await studioState(page)).objects.a.text).toBe('Checkout');
+    await page.keyboard.press('Escape');
+  });
+
   test('requires confirmation of Mermaid losses and exports a scaled transparent PNG through the host', async ({ page }) => {
     await openSeeded(page, PATH, checkoutSource());
     await fromShare(page, 'Mermaid text');
@@ -407,12 +541,13 @@ test.describe('Studio interchange in VS Code', () => {
     await openSeeded(page, 'Legacy.ledger.json', legacySource());
     expect((await studioState(page)).file.readOnly).toBe(true);
     const available = await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available }));
-    expect(available).toMatchObject({ proposal: false, pasteProposal: false, model: false, import: false, mermaid: true, png: true, svg: true });
+    expect(available).toMatchObject({ proposal: false, pasteProposal: false, model: false, tidy: false, import: false, mermaid: true, png: true, svg: true });
     await page.getByTestId('topbar-share').click();
     const menu = page.locator('.studio-menu').last();
     await expect(menu.getByRole('menuitem', { name: 'Import Mermaid…' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Propose with VS Code…' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);
     await expect(menu.getByRole('menuitem', { name: 'PNG image' })).toBeEnabled();
     await page.keyboard.press('Escape');
 

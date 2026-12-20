@@ -220,13 +220,16 @@ test.describe('Studio in the web app', () => {
     await openStudio(page, { standalone: true });
     await tryDraft(page);
     expect(await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available })))
-      .toMatchObject({ model: false, proposal: true, pasteProposal: true });
+      .toMatchObject({ model: false, tidy: false, proposal: true, pasteProposal: true });
     await page.getByTestId('topbar-share').click();
     await expect(page.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeEnabled();
     await expect(page.getByRole('menuitem', { name: /Propose with VS Code/ })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     expect(await editor(page, 'proposeWithModel')).toBe(false);
+    expect(await editor(page, 'tidyWithCopilot')).toBe(false);
     await expect(page.getByRole('dialog', { name: 'Propose with VS Code' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Tidy with Copilot' })).toHaveCount(0);
   });
 
   test('saves a chosen OneDrive version only after opting in, and opens a version as a local copy', async ({ page }) => {

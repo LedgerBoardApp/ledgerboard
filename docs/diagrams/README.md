@@ -25,7 +25,7 @@ easy to review, diff and merge in Git.
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
   you choose an explicit cloud action: [Google Drive or OneDrive versions](#google-drive-and-onedrive-versions).
-  The optional [VS Code model request](#propose-changes-with-the-vs-code-model) can also share
+  The optional [VS Code model requests](#propose-changes-with-the-vs-code-model) can also share
   diagram content, and only after you approve the exact text.
 
 Related references:
@@ -67,6 +67,7 @@ Related references:
   - [Import Mermaid](#import-mermaid)
   - [Review a proposal](#review-a-proposal)
   - [Propose changes with the VS Code model](#propose-changes-with-the-vs-code-model)
+  - [Tidy with Copilot](#tidy-with-copilot)
   - [Link diagrams to tickets](#link-diagrams-to-tickets)
   - [Older `.ledger.json` diagrams](#older-ledgerjson-diagrams)
   - [Google Drive and OneDrive versions](#google-drive-and-onedrive-versions)
@@ -609,6 +610,58 @@ restyle existing objects. Read the text diff and proposed diagram before choosin
 Diagrams autosave after **Apply**, just like any other edit. **Undo** reverses the whole
 proposal, including after an autosave.
 
+### Tidy with Copilot
+
+In the VS Code panel, choose **Share** > **Tidy with Copilot…**. Optionally describe the layout,
+for example `group by tier` or `databases at the bottom`, then choose **Review payload**.
+Select shapes first to share only those editable shapes and connectors between them; with no
+selection it shares the editable shapes and their connectors on the current page. Selecting a
+group or container includes its editable shapes, not its group record or frame. The exact payload
+contains the instruction (empty when omitted) and, for each scoped object, only `id`, `kind`,
+optional `shape`, `text`, `box` or connector `from`/`to`, as applicable. It excludes hidden and
+locked objects and their descendants, ink, other pages, groups and container frames, file and
+board content, ticket links and other metadata. To narrow it, cancel and change the selection.
+
+Read **Exact payload to send**, including the model instructions, before choosing **Approve and
+send**. Only that text goes to the VS Code Copilot model; it may be processed outside the device.
+LedgerBoard adds no workspace context, model tools or fallback, and does not save prompts.
+There is no model option in the web app or CLI.
+
+The model returns a JSON layout plan, never coordinates or executable operations. The exact
+shape is:
+
+```json
+{
+  "direction": "LR",
+  "groups": [{"name": "Frontend", "members": ["a", "b"]}],
+  "rank": {"a": 0, "b": 1},
+  "labels": [{"id": "c", "text": "Orders API"}]
+}
+```
+
+At least one of `direction`, `groups`, `rank` and `labels` must be present; the sections
+are otherwise optional. `direction` is `TB` (top to bottom), `LR` (left to right), `BT`
+(bottom to top) or `RL` (right to left). A group has a nonblank `name` and at least one
+editable shape ID in `members`; names cannot repeat, even with different case or surrounding
+whitespace. A shape cannot occur twice in a group or in two groups. `rank` maps editable shape
+IDs to integer layer hints from 0 to 99; equal ranks share a layer and empty tiers are compacted.
+`labels` has unique editable node or connector IDs and string text; an empty string clears a
+label. IDs must come from the exact payload, and unknown fields and duplicate JSON keys are
+refused. The caps are 20 groups, 100 members per group, 100 rank hints, 100 labels and 200
+combined member/rank/label entries. Names and labels follow the 4,096-character diagram text
+limit; the instruction is capped at 1,000 characters and the exact payload and model response
+at 32 KiB each. The model cannot create or delete shapes or connectors, or move them directly.
+
+LedgerBoard converts groups to named local containers; it reuses a unique visible, unlocked
+container with that name, or creates a frame and group locally. Ranks are hints to the existing
+layered layout engine, not positions. The local engine computes positions and connector routing;
+an existing shape's kind and size are preserved. New containers use the active writable layer.
+**Review** shows the text diff and proposed drawing before **Apply** commits the complete result
+as one undo step, including after autosave. **Cancel** or <kbd>Esc</kbd> discards the review and
+stops waiting; it cannot retract text already sent and discards late replies. A change to the
+open diagram or page while waiting also discards the reply, even if you return to that page.
+If the model is unavailable, blocked or replies invalidly, nothing changes.
+
 ### Link diagrams to tickets
 
 Choose **Linked diagrams** in a ticket's action menu to see the diagrams linked to that ticket.
@@ -755,6 +808,11 @@ appears as <kbd>⇧⌘Z</kbd>.
 
 While Auto layout is open, <kbd>Tab</kbd> moves through its options and buttons, <kbd>Enter</kbd>
 activates a button, and <kbd>Esc</kbd> cancels without changing the diagram.
+
+In **Share** > **Tidy with Copilot…**, <kbd>Tab</kbd> moves between the instruction, **Review
+payload**, **Approve and send**, **Apply** and **Cancel**; <kbd>Enter</kbd> activates a button
+and <kbd>Esc</kbd> cancels without applying anything. The exact payload and review receive focus
+when ready.
 
 **Canvas** (canvas focused)
 

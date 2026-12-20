@@ -451,3 +451,29 @@ test('the edit validates options and keeps locked and hidden data byte-for-byte 
   assert.throws(() => api.layoutEdit(document, 'main', [], { direction: 'diagonal' }), /direction/i);
   assert.throws(() => api.layoutEdit(document, 'main', [], { spacing: 'wide' }), /spacing/i);
 });
+
+test('rank hints position unhinted neighbours, compact empty tiers and validate local options', async () => {
+  const api = await load();
+  const document = scene(nodes(['a', 'b', 'c', 'd']), [['ab', 'a', 'b'], ['bc', 'b', 'c'], ['cd', 'c', 'd']]);
+  const edit = api.layoutEdit(document, 'p1', [], { direction: 'right', rank: { a: 0, c: 2, d: 99 } });
+  const objects = applied(api, document, edit).pages.p1.objects;
+  assert.ok(objects.a.box[0] < objects.b.box[0] && objects.b.box[0] < objects.c.box[0] && objects.c.box[0] < objects.d.box[0]);
+  assert.ok(objects.d.box[0] < 1000, 'empty tiers are compacted instead of reserving 99 layers');
+  const tied = applied(api, document, api.layoutEdit(document, 'p1', [], { direction: 'right', rank: { a: 0, b: 0 } })).pages.p1.objects;
+  assert.equal(tied.a.box[0], tied.b.box[0], 'equal hints share a layer');
+  const reverse = applied(api, document, api.layoutEdit(document, 'p1', [], { direction: 'right', rank: { c: 0 } })).pages.p1.objects;
+  assert.ok(reverse.b.box[0] < reverse.c.box[0], 'an unhinted parent can precede an explicitly early successor');
+  const conflict = applied(api, document, api.layoutEdit(document, 'p1', [], { direction: 'right', rank: { a: 2, c: 0 } })).pages.p1.objects;
+  assert.ok(conflict.c.box[0] < conflict.a.box[0] && conflict.a.box[0] < conflict.b.box[0],
+    'an unhinted node follows its hinted predecessor when the explicit ranks conflict');
+  assert.deepEqual(api.normalizeDiagramLayoutOptions({ rank: Object.assign(Object.create(null), { a: 1 }) }).rank, new Map([['a', 1]]));
+  for (const rank of [[], { bad: -1 }, { a: 1.5 }, { a: 100 }, Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`n${index}`, 0]))]) {
+    assert.throws(() => api.layoutEdit(document, 'p1', [], { rank }), /rank/i);
+  }
+  const edge = scene(nodes(['a', 'b']), [['ab', 'a', 'b']]);
+  edge.pages.p1.objects.a.box = [99900, 0, 100, 60];
+  edge.pages.p1.objects.b.box = [99900, 80, 100, 60];
+  const out = api.layoutEdit(edge, 'p1', [], { direction: 'right' });
+  assert.equal(out.reason, 'bounds');
+  assert.deepEqual(out.operations, []);
+});

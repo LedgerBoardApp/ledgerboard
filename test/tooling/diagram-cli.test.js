@@ -74,6 +74,8 @@ test('CLI fails loudly and emits no partial output or file changes on refusal', 
     [['validate', path.dirname(base)], /regular file|EISDIR/],
     [['validate', `${base}.missing`], /ENOENT/],
     [['apply', base, ops], /Usage:/],
+    [['tidy', base], /Usage:/],
+    [['model', base], /Usage:/],
     [['validate', base, ops], /Usage:/],
   ]) {
     const result = run(...command);

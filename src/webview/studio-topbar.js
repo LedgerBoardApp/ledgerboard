@@ -564,6 +564,9 @@
       if (!ctx.standalone && available("model", "proposeWithModel")) {
         items.push({ label: "Propose with VS Code…", icon: "bar-sparkle", onSelect: run("proposeWithModel") });
       }
+      if (!ctx.standalone && available("tidy", "tidyWithCopilot")) {
+        items.push({ label: "Tidy with Copilot…", icon: "bar-sparkle", onSelect: run("tidyWithCopilot") });
+      }
       return items;
     }
 

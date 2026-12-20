@@ -28,8 +28,9 @@
   const FILE_POLL_MS = 3000;
   const REQUEST_TIMEOUT_MS = 15_000;
   const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect", "diagramPackOpen"]);
-  const TRANSFER_MODES = new Set(["import", "proposal", "model", "mermaid", "png"]);
-  const PENDING_INPUT_MODES = new Set(["import", "proposal", "model"]);
+  const TRANSFER_MODES = new Set(["import", "proposal", "model", "tidy", "mermaid", "png"]);
+  const PENDING_INPUT_MODES = new Set(["import", "proposal", "model", "tidy"]);
+  const MODEL_MODES = new Set(["model", "tidy"]);
   const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download", "missing-packs"];
   const TRANSFER_IDS = [
     "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
@@ -105,6 +106,7 @@
           proposal,
           pasteProposal: proposal,
           model: proposal && !standalone,
+          tidy: proposal && !standalone,
           mermaid,
           mermaidExport: mermaid,
           png: mermaid,
@@ -152,6 +154,7 @@
       importMermaid: () => openTransfer("import"),
       pasteProposal: () => openTransfer("proposal"),
       proposeWithModel: () => openTransfer("model"),
+      tidyWithCopilot: () => openTransfer("tidy"),
       openTransfer,
       openFromDevice,
     });
@@ -185,6 +188,9 @@
         refreshStatus();
         onStateChange();
       });
+      store.subscribe((state, changed) => {
+        if (changed.has("pageId") && transfer?.pageId !== state.pageId) discardStaleModelReview("page");
+      }, ["pageId"]);
       store.on("gesture", () => {
         scheduleAutosave();
         refreshStatus();
@@ -226,7 +232,7 @@
 
     function bindTransfer() {
       elements.diagramTransferCheck.addEventListener("click", () => {
-        if (transfer?.mode === "model") prepareModelPayload();
+        if (MODEL_MODES.has(transfer?.mode)) prepareModelPayload();
         else void previewTransfer();
       });
       elements.diagramModelSend.addEventListener("click", sendModelPayload);
@@ -1421,7 +1427,7 @@
     function openTransfer(mode) {
       const state = store.getState();
       if (!elements || !TRANSFER_MODES.has(mode) || busy || store.hasOpenGesture() || elements.diagramTransfer.open
-        || (mode !== "import" && !state.document) || (mode === "model" && standalone)) return false;
+        || (mode !== "import" && !state.document) || (MODEL_MODES.has(mode) && standalone)) return false;
       if (PENDING_INPUT_MODES.has(mode) && state.file?.readOnly) {
         announce(state.file.legacy
           ? "This diagram uses the earlier format and is read-only. Upgrade it to edit."
@@ -1430,7 +1436,7 @@
       }
       closeTransfer();
       const importing = mode === "import";
-      const requesting = mode === "model";
+      const requesting = MODEL_MODES.has(mode);
       const editing = PENDING_INPUT_MODES.has(mode);
       transfer = {
         mode, invoker: document.activeElement, revision: 0, review: null,
@@ -1439,14 +1445,16 @@
       };
       invalidateTransfer();
       elements.diagramTransferTitle.textContent = { import: "Import Mermaid", proposal: "Paste a proposal",
-        model: "Propose with VS Code", mermaid: "Export Mermaid", png: "Export PNG" }[mode];
-      elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : requesting ? "Describe the edit" : "Proposal JSON";
+        model: "Propose with VS Code", tidy: "Tidy with Copilot", mermaid: "Export Mermaid", png: "Export PNG" }[mode];
+      elements.diagramTransferLabel.textContent = importing ? "Mermaid flowchart" : mode === "tidy"
+        ? "Describe the layout instruction (optional)" : requesting ? "Describe the edit" : "Proposal JSON";
       elements.diagramTransferInput.hidden = !editing;
       elements.diagramTransferSource.value = "";
       elements.diagramTransferSource.disabled = false;
       if (requesting) elements.diagramTransferSource.maxLength = 1000;
       else elements.diagramTransferSource.removeAttribute("maxlength");
-      elements.diagramTransferSource.placeholder = importing ? 'flowchart LR\nA["Start"] --> B["Finish"]' : "";
+      elements.diagramTransferSource.placeholder = importing ? 'flowchart LR\nA["Start"] --> B["Finish"]'
+        : mode === "tidy" ? "For example: group by tier or put databases at the bottom" : "";
       elements.diagramTransferMapping.hidden = !importing || !state.document;
       elements.diagramTransferMapping.open = false;
       elements.diagramMappingSource.value = "";
@@ -1509,7 +1517,7 @@
       elements.diagramTransferImage.removeAttribute("src");
       elements.diagramTransferChanges.replaceChildren();
       elements.diagramTransferApply.disabled = true;
-      if (transfer.mode === "model") {
+      if (MODEL_MODES.has(transfer.mode)) {
         if (transfer.modelRequestId) {
           const requestId = transfer.modelRequestId;
           transfer.modelRequestId = null;
@@ -1528,12 +1536,12 @@
       elements.diagramModelSend.disabled = true;
     }
 
-    function discardStaleModelReview() {
-      if (transfer?.mode !== "model" || !elements?.diagramTransfer.open) return;
+    function discardStaleModelReview(kind = "diagram") {
+      if (!MODEL_MODES.has(transfer?.mode) || !elements?.diagramTransfer.open) return;
       invalidateTransfer();
       elements.diagramTransferSource.value = "";
       elements.diagramTransferCheck.disabled = true;
-      elements.diagramTransferStatus.textContent = "The open diagram changed. Close this review and open it again.";
+      elements.diagramTransferStatus.textContent = `The open ${kind} changed. Close this review and open it again.`;
       elements.diagramTransferCancel.focus();
     }
 
@@ -1567,8 +1575,8 @@
       invalidateTransfer();
       try {
         checkTransferBase(pendingReview);
-        pendingReview.payload = model.buildModelPayload(pendingReview.base, pendingReview.pageId,
-          pendingReview.selection, elements.diagramTransferSource.value);
+        const builder = pendingReview.mode === "tidy" ? model.buildModelLayoutPayload : model.buildModelPayload;
+        pendingReview.payload = builder(pendingReview.base, pendingReview.pageId, pendingReview.selection, elements.diagramTransferSource.value);
         elements.diagramModelPayload.value = pendingReview.payload.text;
         elements.diagramModelDisclosure.hidden = false;
         elements.diagramModelSend.hidden = false;
@@ -1582,7 +1590,7 @@
 
     function sendModelPayload() {
       const pendingReview = transfer;
-      if (pendingReview?.mode !== "model" || !pendingReview.payload || pendingReview.modelRequestId
+      if (!MODEL_MODES.has(pendingReview?.mode) || !pendingReview.payload || pendingReview.modelRequestId
         || !elements.diagramTransfer.open) return;
       try {
         checkTransferBase(pendingReview);
@@ -1604,12 +1612,14 @@
     async function receiveModelProposal(pendingReview, message) {
       pendingReview.modelRequestId = null;
       const revision = pendingReview.revision;
-      const { ids } = pendingReview.payload;
+      const scope = pendingReview.payload;
       clearModelPayload(pendingReview);
       try {
         checkTransferBase(pendingReview);
         if (!message.ok) throw new Error(message.message || "The VS Code model request failed.");
-        const review = await model.reviewModelProposal(pendingReview.base, pendingReview.pageId, ids, message.source);
+        const review = pendingReview.mode === "tidy"
+          ? await model.reviewModelLayoutPlan(pendingReview.base, pendingReview.pageId, scope, message.source, { layerId: pendingReview.layerId })
+          : await model.reviewModelProposal(pendingReview.base, pendingReview.pageId, scope.ids, message.source);
         if (!stillCurrent(pendingReview, revision)) return;
         checkTransferBase(pendingReview);
         checkProposalLayers(pendingReview.base, review);
@@ -1768,7 +1778,8 @@
             return;
           }
           const edit = { operations: pendingReview.review.operations, select: [] };
-          const message = pendingReview.mode === "import" ? "Imported Mermaid flowchart." : "Applied the reviewed proposal.";
+          const message = pendingReview.mode === "import" ? "Imported Mermaid flowchart."
+            : pendingReview.mode === "tidy" ? "Applied the reviewed layout plan." : "Applied the reviewed proposal.";
           const outcome = store.commit(edit, message, { reviewed: true });
           if (!outcome.ok) return;
           elements.diagramTransfer.close();

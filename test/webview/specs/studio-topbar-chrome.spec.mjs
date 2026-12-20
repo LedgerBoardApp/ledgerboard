@@ -354,7 +354,7 @@ test.describe('Studio top bar', () => {
     const names = await page.locator('.studio-menu').last().getByRole('menuitem').evaluateAll((items) => items.map((item) => item.querySelector('.studio-menu-label').textContent));
     expect(names).toEqual([
       'Print — this page', 'Print — all pages', 'SVG — this page', 'SVG — all pages', 'PNG image', 'Mermaid text', 'Download .ledgerdraw copy',
-      'Import Mermaid…', 'Paste a proposal…', 'Propose with VS Code…',
+      'Import Mermaid…', 'Paste a proposal…', 'Propose with VS Code…', 'Tidy with Copilot…',
     ]);
     await menuItem(page, 'SVG — this page').click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.map((entry) => entry.format)))
