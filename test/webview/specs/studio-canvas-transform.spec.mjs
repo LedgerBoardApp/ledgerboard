@@ -1,12 +1,59 @@
+import { createRequire } from 'node:module';
+
 import { test, expect } from '@playwright/test';
 
 import {
-  HOME_VIEW, VIEWPORT, canUndo, diagramOf, dragHandle, dragWorld, handleCentre, openCanvas, simpleDiagram, studioObject,
+  HOME_VIEW, VIEWPORT, canUndo, diagramOf, dragHandle, dragWorld, handleCentre, nextFrames, openCanvas, simpleDiagram, studioObject, toClient,
 } from './studio-canvas-fixture.mjs';
+
+const { crossingDiagram, mailDragDiagram } = createRequire(import.meta.url)('../../fixtures/diagram-fixtures.js');
 
 test.use({ viewport: VIEWPORT });
 
 const boxOf = async (page, id) => (await studioObject(page, id)).box;
+
+const halos = (page, ids) => page.evaluate((keys) => Object.fromEntries(keys.map((id) => {
+  const node = document.querySelector(`#studioScene [data-object-id="${id}"] [data-label-halo]`);
+  return [id, node && ['x', 'y', 'width', 'height'].map((key) => Number(node.getAttribute(key)))];
+})), ids);
+
+const overlapping = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+const centre = (box) => [box[0] + box[2] / 2, box[1] + box[3] / 2];
+
+async function sampleDrag(page, from, to, ids, steps) {
+  const start = await toClient(page, ...from);
+  const end = await toClient(page, ...to);
+  await page.keyboard.down('Control');
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  const initial = await halos(page, ids);
+  for (const id of ids) expect(initial[id], `${id} is drawn before the drag`).not.toBeNull();
+  const samples = [initial];
+  for (let step = 1; step <= steps; step++) {
+    await page.mouse.move(start.x + (end.x - start.x) * step / steps, start.y + (end.y - start.y) * step / steps);
+    await nextFrames(page);
+    const boxes = await halos(page, ids);
+    for (const id of ids) expect(boxes[id], `${id} is drawn at step ${step}`).not.toBeNull();
+    expect(overlapping(...ids.map((id) => boxes[id])), `labels overlap at step ${step}`).toBe(false);
+    if (samples.length) {
+      for (const id of ids) {
+        const [x, y] = centre(samples.at(-1)[id]);
+        const [nextX, nextY] = centre(boxes[id]);
+        expect(Math.hypot(nextX - x, nextY - y), `${id} jumps at step ${step}`).toBeLessThanOrEqual(80);
+      }
+    }
+    samples.push(boxes);
+  }
+  await page.mouse.up();
+  await page.keyboard.up('Control');
+  await expect.poll(() => page.evaluate(() => window.__studio.getState().preview === null)).toBe(true);
+  await nextFrames(page);
+  const released = await halos(page, ids);
+  for (const id of ids) {
+    for (const [index, value] of samples.at(-1)[id].entries()) expect(Math.abs(value - released[id][index]), `${id} differs on release`).toBeLessThanOrEqual(0.02);
+  }
+  return samples;
+}
 
 /** Polls until `id`'s box is within one unit of `expected` (the press lands on a handle's pixel centre). */
 async function expectBoxNear(page, id, expected) {
@@ -114,5 +161,19 @@ test.describe('Studio canvas resizing and rotating', () => {
     await page.mouse.up();
     await expect.poll(async () => (await studioObject(page, 'b')).box).toEqual([240, 200, 120, 60]);
     expect((await studioObject(page, 'ab')).to).toEqual(['b', 'west']);
+  });
+
+  test('crossing connector labels redraw in the preview and match their released positions', async ({ page }) => {
+    const errors = await openCanvas(page, { doc: crossingDiagram(), view: HOME_VIEW });
+    await sampleDrag(page, [40, 200], [40, 350], ['across', 'down'], 20);
+    expect((await studioObject(page, 'west')).box).toEqual([0, 320, 80, 60]);
+    expect(errors).toEqual([]);
+  });
+
+  test('long connector labels keep their sides through a diagonal drag preview', async ({ page }) => {
+    const errors = await openCanvas(page, { doc: mailDragDiagram(), view: HOME_VIEW });
+    await sampleDrag(page, [330, 30], [342, 212], ['e', 'r'], 22);
+    expect((await studioObject(page, 'b')).box).toEqual([272, 182, 140, 60]);
+    expect(errors).toEqual([]);
   });
 });

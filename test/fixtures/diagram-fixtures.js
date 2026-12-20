@@ -46,6 +46,24 @@ function crossingDiagram(ids = ['across', 'down'], order = ids) {
   return document;
 }
 
+function mailDragDiagram([x, y] = [260, 0]) {
+  const document = drawingDiagram();
+  document.pages = {
+    main: {
+      name: 'Mail',
+      objects: {
+        a: { kind: 'rect', box: [0, 0, 140, 60], text: 'Checkout' },
+        b: { kind: 'rect', box: [x, y, 140, 60], text: 'Mail' },
+        e: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'Send the final order details and tracking number to the recipient' },
+        r: { kind: 'arrow', from: ['b', 'auto'], to: ['a', 'auto'], text: 'Send the response and retry after a temporary failure' },
+      },
+      order: ['a', 'b', 'e', 'r'],
+    },
+  };
+  document.pageOrder = ['main'];
+  return document;
+}
+
 function chainDiagram(length) {
   const document = checkoutDiagram();
   const page = document.pages.p1;
@@ -156,4 +174,4 @@ function largeDrawing(count, { inkStrokes = 0, inkPoints = 0 } = {}) {
   };
 }
 
-module.exports = { checkoutDiagram, queueOperations, crossingDiagram, chainDiagram, drawingDiagram, largeDrawing };
+module.exports = { checkoutDiagram, queueOperations, crossingDiagram, mailDragDiagram, chainDiagram, drawingDiagram, largeDrawing };

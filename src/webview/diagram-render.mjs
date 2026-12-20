@@ -60,6 +60,7 @@ const labelGap = 3;
 const labelShift = 160;
 const labelSlideStep = 4;
 const labelGridCell = 256;
+const labelSideTolerance = 4;
 const fallbackTitle = 'Obstacle route unavailable; showing the authored path';
 
 // Per-character advance widths in ems for the default estimator: close to common sans-serif
@@ -903,10 +904,22 @@ function pathNormal(angle) {
   return normal[1] > 1e-9 || (Math.abs(normal[1]) <= 1e-9 && normal[0] < 0) ? [-normal[0], -normal[1]] : normal;
 }
 
+function previousLabel(previous, id) {
+  if (!previous || typeof previous !== 'object') return null;
+  return previous instanceof Map ? previous.get(id) : has(previous, id) ? previous[id] : null;
+}
+
+function previousSide(previous, anchor, direction) {
+  const dx = previous.x + previous.width / 2 - anchor.x;
+  const dy = previous.y + previous.height / 2 - anchor.y;
+  const side = dx * direction[0] + dy * direction[1];
+  return Math.abs(side) <= labelClearance ? 0 : Math.sign(side);
+}
+
 // Moves the label off its path along the path normal: away from the centre of a bundle, so reciprocal
-// arrows label opposite sides, otherwise to the side that needs the shorter move, above (or right of a
-// vertical path) on a tie.
-function offsetLabel(page, id, layout, anchor, nearby, prefer, segments) {
+// arrows label opposite sides, otherwise to its previous side while it fits, then the shorter move,
+// above (or right of a vertical path) on a near tie.
+function offsetLabel(page, id, layout, anchor, nearby, prefer, segments, previous) {
   const [halfWidth, halfHeight] = [layout.width / 2 + haloPadding, layout.height / 2 + haloPadding];
   const normal = pathNormal(anchor.angle);
   const reverse = [-normal[0], -normal[1]];
@@ -917,7 +930,10 @@ function offsetLabel(page, id, layout, anchor, nearby, prefer, segments) {
   const behind = clearDistance(anchor, reverse, halfWidth, halfHeight, obstacles, segments);
   const along = offsets.get(id);
   const side = Math.abs(along) < 0.5 ? 0 : Math.sign(along);
-  const sideways = (side ? side < 0 : behind < ahead - 0.01) ? [reverse, behind] : [normal, ahead];
+  const prior = previous?.placement === 'offset' ? previousSide(previous, anchor, normal) : 0;
+  const retained = prior < 0 && behind <= labelShift ? [reverse, behind] : prior > 0 && ahead <= labelShift ? [normal, ahead] : null;
+  const sideways = side ? (side < 0 ? [reverse, behind] : [normal, ahead])
+    : retained ?? (behind < ahead - labelSideTolerance ? [reverse, behind] : [normal, ahead]);
   // Off a short run between close shapes (an elbow's jog) the normal can lead past a whole shape, out
   // of `labelShift`; going along the run past the shapes' ends then wins if it leaves a smaller gap
   // between the label and its path.
@@ -957,7 +973,8 @@ function labelPlacement(page, id, prefer, ctx) {
   const centred = centredWrap(object.text, options, single, anchor, obstacles, room < Infinity, ctx.measure);
   if (centred && fits(centred)) return placed({ layout: centred, x: anchor.x, y: anchor.y, placement: 'center' });
   const layout = single.width <= labelCap ? single : layoutText(object.text, { ...options, width: labelCap }, ctx.measure);
-  return placed(offsetLabel(page, id, layout, anchor, obstacles, prefer, segments));
+  const previous = typeof object.style?.labelPosition === 'number' ? null : previousLabel(ctx.previous, id);
+  return placed(offsetLabel(page, id, layout, anchor, obstacles, prefer, segments, previous));
 }
 
 // How far the nearest other path of connector `id`'s bundle runs from its own along the path normal,
@@ -1111,19 +1128,26 @@ function moveTo(placement, { x, y, placement: kind }) {
   return { ...placement, x, y, placement: kind };
 }
 
-function spotCost(placement, spot, crossings) {
+function spotCost(placement, spot, crossings, previous) {
   const distance = Math.hypot(spot.x - placement.geometry.label.x, spot.y - placement.geometry.label.y);
-  return crossings.length && spot.placement !== 'center' ? 2 * labelShift + distance : distance;
+  const anchor = placement.geometry.label;
+  const direction = spot.placement === 'center' ? [Math.cos(anchor.angle), Math.sin(anchor.angle)] : pathNormal(anchor.angle);
+  const prior = previous?.placement === spot.placement ? previousSide(previous, anchor, direction) : 0;
+  const side = (spot.x - anchor.x) * direction[0] + (spot.y - anchor.y) * direction[1];
+  const opposite = prior && Math.abs(side) > labelClearance && Math.sign(side) !== prior;
+  // A crossing's own line outranks side continuity, which in turn outranks distance.
+  return distance + (crossings.length && spot.placement !== 'center' ? 4 * labelShift : 0) + (opposite ? 2 * labelShift : 0);
 }
 
 // Where a label goes among the placed halos `placed`: where it is when that is clear (cost 0), else the
 // clear spot nearest its anchor. At a crossing it prefers its own line to stepping off it, even when
-// that is farther; in either case it stays within `labelShift`. Null when no spot in reach is clear.
-function clearSpot(placement, placed, crossings = []) {
+// that is farther; it also keeps a previous side while it is clear. In either case it stays within
+// `labelShift`. Null when no spot in reach is clear.
+function clearSpot(placement, placed, crossings = [], previous = null) {
   if (overlapArea(placementBounds(placement), placed) === 0) return { placement, cost: 0 };
   let best = null;
   for (const spot of movedSpots(placement, placed, crossings)) {
-    const cost = spotCost(placement, spot, crossings);
+    const cost = spotCost(placement, spot, crossings, previous);
     if (spot.overlap === 0 && !(best && best.cost <= cost)) best = { placement: moveTo(placement, spot), cost };
   }
   return best;
@@ -1133,21 +1157,20 @@ function clearSpot(placement, placed, crossings = []) {
 // takes the clear spots with the smallest combined move, such as both sliding apart along coincident
 // paths or each moving to its own side. A label at an authored position never moves. Null when no
 // pair of spots in reach is clear.
-function settlePair(id, placement, nearby, grid) {
+function settlePair(id, placement, nearby, grid, previous) {
   const own = placementBounds(placement);
   const movable = nearby.filter(entry => !entry.fixed && overlapArea(own, [entry.rect]) > 0);
   if (!movable.length) return null;
   const blocker = movable.reduce((chosen, entry) => (overlapArea(own, [entry.rect]) > overlapArea(own, [chosen.rect]) ? entry : chosen));
   const others = gridNear(grid, labelReach(blocker.placement)).filter(entry => entry !== blocker).map(entry => entry.rect);
   const mine = nearby.filter(entry => entry !== blocker).map(entry => entry.rect);
-  const anchor = blocker.placement.geometry.label;
   const moves = movedSpots(blocker.placement, others).filter(spot => spot.overlap === 0)
-    .map(spot => ({ moved: moveTo(blocker.placement, spot), cost: Math.hypot(spot.x - anchor.x, spot.y - anchor.y) }))
+    .map(spot => ({ moved: moveTo(blocker.placement, spot), cost: spotCost(blocker.placement, spot, [], previousLabel(previous, blocker.id)) }))
     .sort((first, second) => first.cost - second.cost);
   let best = null;
   for (const { moved, cost } of moves) {
     if (best && cost >= best.cost) break;
-    const spot = clearSpot(placement, [...mine, widen(placementBounds(moved))]);
+    const spot = clearSpot(placement, [...mine, widen(placementBounds(moved))], [], previousLabel(previous, id));
     if (spot && !(best && best.cost <= cost + spot.cost)) best = { cost: cost + spot.cost, moved: [[blocker.id, moved], [id, spot.placement]] };
   }
   return best?.moved ?? null;
@@ -1184,8 +1207,9 @@ function settleLabels(page, ctx) {
     const nearby = gridNear(grid, labelReach(placement));
     const placed = nearby.map(entry => entry.rect);
     const crossings = overlapArea(placementBounds(placement), placed) ? crossingSegments(placement, nearby) : [];
-    const alone = clearSpot(placement, placed, crossings);
-    const moves = alone ? [[id, alone.placement]] : settlePair(id, placement, nearby, grid) ?? [[id, leastOverlap(placement, placed)]];
+    const previous = previousLabel(ctx.previous, id);
+    const alone = clearSpot(placement, placed, crossings, previous);
+    const moves = alone ? [[id, alone.placement]] : settlePair(id, placement, nearby, grid, ctx.previous) ?? [[id, leastOverlap(placement, placed)]];
     for (const [moved, settled] of moves) gridPlace(grid, moved, settled);
   }
   return new Map([...grid.entries].map(([id, entry]) => [id, entry.placement]));
@@ -1197,8 +1221,10 @@ const settledLabels = new WeakMap();
 function pageLabels(page, ctx) {
   if (!settledLabels.has(page)) settledLabels.set(page, new Map());
   const byMeasure = settledLabels.get(page);
-  if (!byMeasure.has(ctx.measure)) byMeasure.set(ctx.measure, settleLabels(page, ctx));
-  return byMeasure.get(ctx.measure);
+  if (!byMeasure.has(ctx.measure)) byMeasure.set(ctx.measure, new Map());
+  const byPrevious = byMeasure.get(ctx.measure);
+  if (!byPrevious.has(ctx.previous)) byPrevious.set(ctx.previous, settleLabels(page, ctx));
+  return byPrevious.get(ctx.previous);
 }
 
 function haloRect({ layout, x, y }) {
@@ -1297,7 +1323,8 @@ function connectorChildren(page, id, object, ctx, attrs) {
  * (moved off the path to stay clear of its ends or of another label). Labels settle page-wide, so the
  * box of one connector can change when another connector's label moves. Null for legacy documents,
  * connectors without text or route, hidden connectors, and anything that is not a connector. `ctx`
- * takes the same `measure` as `renderPage`.
+ * takes the same `measure` as `renderPage`; `previous` may map IDs to their last boxes, keeping a
+ * clear side through successive previews without storing anything in the drawing.
  */
 export function connectorLabelBox(page, id, ctx = {}) {
   const context = contextOf(ctx);
@@ -1323,6 +1350,7 @@ function contextOf(ctx) {
     selection: new Set(ctx.selection ?? []),
     hover: ctx.hover,
     measure: typeof ctx.measure === 'function' ? ctx.measure : textMeasurer,
+    previous: ctx.previous ?? null,
     roughness: ctx.roughness,
     legacy: ctx.version === 1,
     forced: ctx.theme?.forced === true,
@@ -1359,6 +1387,7 @@ function objectRecord(page, scope, id, ctx) {
  * hover, measure, roughness, version}`: `interactive` adds transparent hit targets and `data-locked`,
  * `selection` (ids) and `hover` (an id) add `data-selected` and `data-hovered`, `measure` overrides the
  * text measurer, `roughness` overrides every object's sketch level and `version: 1` selects legacy mode.
+ * `previous` optionally maps connector IDs to their last label boxes for successive previews.
  */
 export function renderObject(page, id, ctx = {}) {
   const scope = visibleDiagramPage(page);

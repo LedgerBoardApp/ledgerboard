@@ -202,6 +202,8 @@ add the shape and start typing its text.
   prefer a clear spot on their own line. Wherever there is room, a label moves off its line, clear of
   the end shapes, of other labels and of other connectors' lines. A label you position in
   **Format** > **Connector** stays where you put it. Copying and pasting preserves the layout.
+  During a drag, labels stay readable and keep their previous side while it still fits; the preview
+  matches where they land when you release.
 - With one shape selected, press <kbd>Alt</kbd>+<kbd>Shift</kbd> and an arrow key to add a connected
   copy on that side, or choose **Add connected shape…** in its menu to pick the new shape.
 
@@ -907,7 +909,8 @@ The pure editor model is shared by the webview and tests, and every export is al
   so that, wherever there is room, none covers another label, an end shape or another connector's
   line. At crossings they prefer their own line before moving off it; `connectorLabelBox(page, id)`
   returns where each one landed. A label with an authored `style.labelPosition` is placed first and
-  never moved, and the other labels make room.
+  never moved, and the other labels make room. The canvas passes previous label boxes while a page
+  is edited so a clear side survives successive previews; the drawing itself stores no layout hints.
   `sceneSvg(document, pageId)`, `allPagesSvg` and `scenePngPlan` serialize standalone SVG with no
   scripts or external references. `diagram-packs.mjs` provides the shape pack registry and geometry
   described in [Shape packs](packs.md).

@@ -240,7 +240,7 @@
         const geometry = m.connectorGeometry(page, id);
         if (!geometry) return "";
         const label = geometry.label ? `${round(geometry.label.x)},${round(geometry.label.y)}` : "";
-        // A label also moves when a reciprocal connector's label changes, so its drawn box is part of the key.
+        // A label also moves when another connector's label changes, so its drawn box is part of the key.
         const box = page.objects[id]?.text ? labelBox(page, id) : null;
         const drawn = box ? `${box.x},${box.y},${box.width},${box.height}` : "";
         return `${geometry.path}|${label}|${drawn}|${geometry.fallback ? 1 : 0}`;
@@ -251,6 +251,8 @@
     // Drawn connector label rectangles per page value. The render module wraps long labels and moves
     // crowded ones off the path, so hit tests, the label editor and fitting use these boxes.
     const labelBoxes = new WeakMap();
+    // A snapshot for successive frames, retained through commit but never written to the drawing.
+    let labelHints = new Map();
     function labelBox(page, id) {
       if (!page || typeof m.connectorLabelBox !== "function") return null;
       let boxes = labelBoxes.get(page);
@@ -261,7 +263,7 @@
       if (!boxes.has(id)) {
         let box = null;
         try {
-          box = m.connectorLabelBox(page, id, { version: state.document?.version ?? 2 });
+          box = m.connectorLabelBox(page, id, { version: state.document?.version ?? 2, previous: labelHints });
         } catch {
           box = null;
         }
@@ -393,9 +395,10 @@
         setCulling(!cull.on);
         updateCull();
       }
-      const renderContext = { theme: paint, interactive: true, version };
+      const renderContext = { theme: paint, interactive: true, version, previous: labelHints };
       const seen = new Set();
       const order = [];
+      const nextHints = new Map();
       const fallen = preview ? null : new Set();
       let cursor = scene.firstChild;
       for (const id of scope.order) {
@@ -410,10 +413,15 @@
           deps = [endObject(scope, object.from), endObject(scope, object.to)];
           if (preview) {
             fresh ||= deps[0] !== entry.deps[0] || deps[1] !== entry.deps[1];
+            if (object.text) key = connectorKey(page, id);
           } else {
             key = connectorKey(page, id);
-            fresh ||= key !== entry.key;
             if (key.endsWith("|1")) fallen.add(id);
+          }
+          if (key !== null) fresh ||= key !== entry.key;
+          if (object.text) {
+            const box = labelBox(page, id);
+            if (box) nextHints.set(id, box);
           }
         }
         if (fresh) {
@@ -457,6 +465,7 @@
       if (cache.size !== seen.size) {
         for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id);
       }
+      labelHints = nextHints;
       if (fallen) noteFallbacks(fallen);
     }
 
@@ -3975,6 +3984,7 @@
       const next = state;
       if (destroyed) return;
       if (!next.document || !next.open) {
+        labelHints = new Map();
         if (gesture) cancelGesture();
         if (editing) cancelEditor();
         quick?.pop.close({ restore: false });
@@ -3982,6 +3992,7 @@
         closeDockPop();
         hover = null;
       } else if (next.pageId !== lastPageId) {
+        labelHints = new Map();
         if (gesture) cancelGesture();
         if (editing) cancelEditor();
         quick?.pop.close({ restore: false });
@@ -3989,6 +4000,7 @@
       } else if (editing?.id && !next.page?.objects[editing.id]) {
         cancelEditor();
       }
+      if (next.document?.id !== previous.document?.id) labelHints = new Map();
       lastPageId = next.pageId;
       if (hover && !next.page?.objects[hover]) hover = null;
       // A view set elsewhere (another panel, a remembered view) wins over any running animation.
@@ -4034,6 +4046,7 @@
 
     function onLoaded(payload) {
       state = store.getState();
+      labelHints = new Map();
       if (gesture) cancelGesture();
       if (editing) cancelEditor();
       hover = null;
