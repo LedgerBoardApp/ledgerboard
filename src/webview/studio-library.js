@@ -111,6 +111,7 @@
     const { el, icon, clear } = dom();
     const m = model();
     const store = ctx.store;
+    const manager = ctx.editor?.packs ?? studio.packs;
     const announce = (text) => (ctx.announce ?? studio.ui?.announce)?.(text);
     const id = `studioLib${++counter}`;
     // Shortcut names follow the platform: ⌘ and ⌥ on macOS, Ctrl and Alt elsewhere.
@@ -142,7 +143,9 @@
     }, icon("close", { size: 14 }));
     const head = el("div", { class: "studio-lib-head" },
       el("div", { class: "studio-lib-search" }, icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
-        el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton));
+        el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton),
+      el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
+        "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…"));
     const recentSection = el("section", { class: "studio-lib-section", dataset: { section: "recent" }, hidden: true });
     const resultsSection = el("section", { class: "studio-lib-section studio-lib-results", dataset: { section: "results" }, hidden: true, "aria-live": "off" });
     const packsHost = el("div", { class: "studio-lib-packs" });
@@ -261,13 +264,14 @@
 
     function readSections() {
       try {
-        return m.librarySections();
+        return m.librarySections(manager?.palette?.() ?? m.listPacks());
       } catch (error) {
         return [{ id: "packs", name: "Shape packs", count: 0, groups: [], error: `Packs could not be read: ${error.message}` }];
       }
     }
 
     function buildPacks() {
+      previews.clear();
       let packs = [];
       try {
         packs = m.listPacks();
@@ -300,7 +304,7 @@
       const state = store?.getState?.();
       let list = [];
       try {
-        list = m.libraryRecents(state?.recentShapes ?? [], { limit: 8 });
+        list = m.libraryRecents(state?.recentShapes ?? [], { limit: 8, packs: manager?.palette?.() ?? m.listPacks() });
       } catch {
         list = [];
       }
@@ -316,7 +320,7 @@
     function renderResults() {
       let list = [];
       try {
-        list = m.libraryResults(query, { limit: 200 });
+        list = m.libraryResults(query, { limit: 200, packs: manager?.palette?.() ?? m.listPacks() });
       } catch {
         list = [];
       }

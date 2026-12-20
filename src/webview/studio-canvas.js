@@ -253,7 +253,7 @@
     }
     // Drawn connector label rectangles per page value. The render module wraps long labels and moves
     // crowded ones off the path, so hit tests, the label editor and fitting use these boxes.
-    const labelBoxes = new WeakMap();
+    let labelBoxes = new WeakMap();
     // A snapshot for successive frames, retained through commit but never written to the drawing.
     let labelHints = new Map();
     function labelBox(page, id) {
@@ -2750,7 +2750,7 @@
         list, empty,
         dom.el("p", { class: "studio-quick-hint", "aria-hidden": "true" },
           dom.el("kbd", {}, "↑"), dom.el("kbd", {}, "↓"), " choose ", dom.el("kbd", {}, "Enter"), source ? " add and connect " : " add ", dom.el("kbd", {}, "Esc"), " close"));
-      const session = { items: [], active: 0, world, source, port: source ? port : undefined, input, list, pop: null, auto: Boolean(auto && source) };
+      const session = { items: [], active: 0, world, source, port: source ? port : undefined, input, list, pop: null, auto: Boolean(auto && source), refresh: null };
 
       function setActive(index) {
         if (!session.items.length) return;
@@ -2768,7 +2768,8 @@
       function refresh() {
         let items = [];
         try {
-          items = m.canvasQuickCreateItems(input.value, { recents: state.recentShapes ?? [], version: state.document?.version ?? 2, limit: 8 });
+          items = m.canvasQuickCreateItems(input.value, { recents: state.recentShapes ?? [], version: state.document?.version ?? 2,
+            limit: 8, hidden: studio.packs?.hiddenIds?.() ?? [] });
         } catch {
           items = [];
         }
@@ -2807,6 +2808,7 @@
           setActive(session.active + (event.shiftKey ? -1 : 1));
         }
       });
+      session.refresh = refresh;
       refresh();
       quick = session;
       live.quick = session.auto ? null : { point: world, source, port: session.port };
@@ -3991,7 +3993,8 @@
       const recents = new Set(state.recentShapes ?? []);
       let items = [];
       try {
-        items = m.canvasQuickCreateItems("", { recents: state.recentShapes ?? [], version, limit: 12 }).filter((item) => item.ref !== "text");
+        items = m.canvasQuickCreateItems("", { recents: state.recentShapes ?? [], version, limit: 12,
+          hidden: studio.packs?.hiddenIds?.() ?? [] }).filter((item) => item.ref !== "text");
       } catch {
         items = [];
       }
@@ -4431,6 +4434,18 @@
     buildDock();
     cleanups.push(store.subscribe(onState));
     cleanups.push(store.on("loaded", onLoaded));
+    cleanups.push(store.on("packs", () => {
+      previews.clear();
+      cache.clear();
+      scene.replaceChildren();
+      scenePage = null;
+      labelBoxes = new WeakMap();
+      labelHints = new Map();
+      schedule("scene");
+      schedule("overlay");
+      quick?.refresh?.();
+      updateDock();
+    }));
     cleanups.push(store.on("focus-canvas", () => focusCanvas()));
     cleanups.push(store.on("edit-text", (payload) => beginTextEdit(typeof payload === "string" ? payload : payload?.id)));
     cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));

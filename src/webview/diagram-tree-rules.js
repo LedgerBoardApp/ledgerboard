@@ -15,6 +15,13 @@
   const DIAGRAM_EXTENSION = ".ledgerdraw";
   const LEGACY_DIAGRAM_EXTENSION = ".ledger.json";
   const DIAGRAM_EXTENSIONS = Object.freeze([DIAGRAM_EXTENSION, LEGACY_DIAGRAM_EXTENSION]);
+  const PACK_FOLDER = "packs";
+  const PACK_EXTENSION = ".ledgerpack.json";
+  const PACK_BYTE_LIMIT = 4 * 1024 * 1024;
+  const PACK_COUNT_LIMIT = 32;
+  const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
+  const PACK_SCAN_LIMIT = 5000;
+  const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation"]);
   /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
   const TREE_DEPTH_LIMIT = 6;
   const TREE_ENTRY_LIMIT = 5000;
@@ -65,6 +72,196 @@
 
   function isValidDiagramName(name) {
     return diagramNameProblem(name) === null;
+  }
+
+  function isPackFolderName(name) {
+    return typeof name === "string" && nameKey(name) === PACK_FOLDER;
+  }
+
+  function isPackFileName(name) {
+    return typeof name === "string" && name.toLowerCase().endsWith(PACK_EXTENSION);
+  }
+
+  function packFileNameProblem(name) {
+    const problem = nameProblem(name);
+    if (problem) return problem;
+    return isPackFileName(name) && name.length > PACK_EXTENSION.length
+      ? null : `A shape pack filename must end in ${PACK_EXTENSION}.`;
+  }
+
+  /** An existing root packs/ with ordinary contents remains a diagram folder; pack files are hidden. */
+  function packFolderVisible(name, children) {
+    return !isPackFolderName(name) || children.some((child) => !isPackFileName(child.name));
+  }
+
+  function packSizeProblem(size) {
+    return Number.isFinite(size) && size > PACK_BYTE_LIMIT ? "A shape pack exceeds the 4 MiB limit." : null;
+  }
+
+  function packByteLength(text) {
+    let bytes = 0;
+    for (let index = 0; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code <= 0x7f) bytes += 1;
+      else if (code <= 0x7ff) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
+        && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else bytes += 3;
+      if (bytes > PACK_BYTE_LIMIT) return bytes;
+    }
+    return bytes;
+  }
+
+  function packLimitProblem(count, total) {
+    if (count > PACK_COUNT_LIMIT) return `The packs folder can hold at most ${PACK_COUNT_LIMIT} shape packs.`;
+    if (total > PACK_TOTAL_BYTE_LIMIT) return "The packs folder can hold at most 16 MiB of shape packs in total.";
+    return null;
+  }
+
+  function packError(message, code = "invalid") {
+    const error = new Error(message);
+    error.code = code;
+    return error;
+  }
+
+  function packInput(name, source, parse) {
+    const nameProblem = packFileNameProblem(name);
+    if (nameProblem) throw packError(nameProblem);
+    const parsed = parse(source);
+    if (!parsed.ok) throw packError(parsed.errors.join("\n"));
+    if (BUILT_IN_PACK_IDS.includes(parsed.id)) {
+      throw packError(`Shape pack "${parsed.id}" is built in; built-in packs always win.`, "exists");
+    }
+    return parsed;
+  }
+
+  function packEntryProblem(entry) {
+    const problem = packFileNameProblem(entry.name);
+    if (problem) return problem;
+    if (entry.kind === "link") return `${entry.name} is a link. LedgerBoard does not follow links in the packs folder.`;
+    if (entry.kind !== "file") return `${entry.name} is not a regular shape pack file.`;
+    return null;
+  }
+
+  function packEntryOrder(left, right) {
+    return compareNames(left.name, right.name);
+  }
+
+  async function findPackFile(folder, name, adapter) {
+    const problem = packFileNameProblem(name);
+    if (problem) throw packError(problem);
+    let found = null;
+    let visited = 0;
+    for await (const entry of adapter.entries(folder)) {
+      if (++visited > PACK_SCAN_LIMIT) throw packError(`The packs folder has more than ${PACK_SCAN_LIMIT.toLocaleString("en-US")} entries to inspect. Nothing was changed.`);
+      if (nameKey(entry.name) !== nameKey(name)) continue;
+      if (found && found.name !== entry.name) {
+        throw packError(`More than one file has the name "${name}". Nothing was changed.`, "exists");
+      }
+      if (!found || entry.name === name) found = entry;
+    }
+    if (!found) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+    return found;
+  }
+
+  async function packFileStat(entry, adapter) {
+    const problem = packEntryProblem(entry);
+    if (problem) throw packError(problem);
+    const stat = await adapter.stat(entry.ref);
+    if (stat.kind === "link") throw packError(`${entry.name} is a link. LedgerBoard does not follow links in the packs folder.`);
+    if (stat.kind !== "file") throw packError(`${entry.name} is not a regular shape pack file.`);
+    return stat;
+  }
+
+  /** Lists at most one entry beyond the cap, including failures without following links. */
+  async function listPackFiles(folder, adapter) {
+    const entries = [];
+    let count = 0;
+    let total = 0;
+    let visited = 0;
+    let scanTruncated = false;
+    const names = new Map();
+    if (!folder) return { entries, count, total, truncated: false };
+    for await (const entry of adapter.entries(folder)) {
+      if (++visited > PACK_SCAN_LIMIT) { scanTruncated = true; break; }
+      if (!isPackFileName(entry.name)) continue;
+      count += 1;
+      if (count > PACK_COUNT_LIMIT) break;
+      const problem = packEntryProblem(entry);
+      const item = { name: entry.name, ref: entry.ref };
+      if (problem) item.error = problem;
+      else {
+        try {
+          const stat = await packFileStat(entry, adapter);
+          item.size = stat.size;
+          total += stat.size;
+          const sizeProblem = packSizeProblem(stat.size);
+          if (sizeProblem) item.error = `${entry.name} exceeds the 4 MiB pack limit.`;
+        } catch (error) {
+          item.error = error.message ?? String(error);
+        }
+      }
+      entries.push(item);
+    }
+    for (const entry of entries) {
+      const id = nameKey(entry.name);
+      if (!names.has(id)) names.set(id, []);
+      names.get(id).push(entry);
+    }
+    for (const group of names.values()) {
+      if (group.length < 2) continue;
+      for (const entry of group) entry.error = `More than one file has the name "${entry.name}". Nothing was changed.`;
+    }
+    const limit = packLimitProblem(count, total)
+      || (scanTruncated ? `The packs folder has more than ${PACK_SCAN_LIMIT.toLocaleString("en-US")} entries to inspect.` : null);
+    return { entries: entries.sort(packEntryOrder), count, total, truncated: count > PACK_COUNT_LIMIT || scanTruncated, ...(limit ? { error: limit } : {}) };
+  }
+
+  async function readPackFile(folder, name, adapter) {
+    const problem = packFileNameProblem(name);
+    if (problem) throw packError(problem);
+    if (!folder) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+    const entry = await findPackFile(folder, name, adapter);
+    const stat = await packFileStat(entry, adapter);
+    const sizeProblem = packSizeProblem(stat.size);
+    if (sizeProblem) throw packError(`${entry.name} exceeds the 4 MiB pack limit.`);
+    const source = await adapter.read(entry.ref);
+    if (typeof source !== "string" || source.charCodeAt(0) === 0xfeff) throw packError(`${entry.name} is not valid UTF-8 text without a byte-order mark.`);
+    if (packSizeProblem(packByteLength(source))) throw packError(`${entry.name} exceeds the 4 MiB pack limit.`);
+    return { name: entry.name, source };
+  }
+
+  async function writePackFile(folder, name, source, adapter, parse) {
+    const parsed = packInput(name, source, parse);
+    const listing = await listPackFiles(folder, adapter);
+    const existing = listing.entries.some((entry) => nameKey(entry.name) === nameKey(name));
+    if (existing) throw packError(`${name} already exists. Nothing was overwritten.`, "exists");
+    if (listing.error && listing.truncated) throw packError(listing.error);
+    const limit = packLimitProblem(listing.count + 1, listing.total + packByteLength(source));
+    if (limit) throw packError(limit);
+    for (const entry of listing.entries) {
+      if (entry.error || packSizeProblem(entry.size)) continue;
+      const other = parse(await adapter.read(entry.ref));
+      if (other.ok && other.id === parsed.id) {
+        throw packError(`Shape pack "${parsed.id}" is already registered by ${entry.name}. Nothing was written.`, "exists");
+      }
+    }
+    await adapter.write(folder, name, source);
+    const written = await readPackFile(folder, name, adapter);
+    if (written.source !== source) throw packError(`${name} did not read back as written. Check the file before continuing.`, "error");
+    return { name: written.name };
+  }
+
+  async function deletePackFile(folder, name, adapter) {
+    const problem = packFileNameProblem(name);
+    if (problem) throw packError(problem);
+    if (!folder) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+    const entry = await findPackFile(folder, name, adapter);
+    await packFileStat(entry, adapter);
+    await adapter.remove(folder, entry);
+    return {};
   }
 
   /** Two names that differ only by case or Unicode composition collide on common file systems. */
@@ -256,6 +453,13 @@
     DIAGRAM_EXTENSION,
     DIAGRAM_EXTENSIONS,
     LEGACY_DIAGRAM_EXTENSION,
+    PACK_FOLDER,
+    PACK_EXTENSION,
+    PACK_BYTE_LIMIT,
+    PACK_COUNT_LIMIT,
+    PACK_TOTAL_BYTE_LIMIT,
+    PACK_SCAN_LIMIT,
+    BUILT_IN_PACK_IDS,
     NAME_LENGTH_LIMIT,
     TREE_DEPTH_LIMIT,
     TREE_ENTRY_LIMIT,
@@ -267,10 +471,23 @@
     folderDeleteProblem,
     isValidDiagramName,
     isValidFolderName,
+    isPackFolderName,
+    isPackFileName,
     isWithinTreePath,
     joinTreePath,
     nameKey,
     nameProblem,
+    packFileNameProblem,
+    packFolderVisible,
+    packSizeProblem,
+    packByteLength,
+    packLimitProblem,
+    packError,
+    packInput,
+    listPackFiles,
+    readPackFile,
+    writePackFile,
+    deletePackFile,
     parentTreePath,
     parseTreePath,
     renamedEntryName,

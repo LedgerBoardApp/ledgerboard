@@ -79,6 +79,7 @@ test('search results and recents resolve to library entries', async () => {
   const recents = libraryRecents(['ellipse', 'missing.shape', 'ellipse', 42, 'basic.ellipse', 'flowchart.document', 'rect'], { limit: 2 });
   assert.deepEqual(recents.map(entry => entry.ref), ['ellipse', 'flowchart.document']);
   assert.deepEqual(libraryRecents(null), []);
+  assert.deepEqual(libraryRecents(['rect'], { packs: [] }), []);
   assert.equal(libraryEntryLabel(recents[1]), 'Document, Flowchart pack');
 });
 

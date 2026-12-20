@@ -5607,6 +5607,123 @@
         border-bottom: 1px solid var(--line);
       }
 
+      .studio-lib-packs-button {
+        margin-top: 6px;
+      }
+
+      .studio-pack-dialog {
+        max-height: min(720px, calc(100vh - 32px));
+        padding: 18px;
+        overflow: auto;
+      }
+
+      .studio-pack-dialog > .studio-dialog-text {
+        margin: 8px 0 12px;
+      }
+
+      .studio-pack-status {
+        margin: 8px 0;
+        color: var(--ink-soft);
+        font-size: 13px;
+      }
+
+      .studio-pack-status[hidden] {
+        display: none;
+      }
+
+      .studio-pack-status.is-error,
+      .studio-pack-errors {
+        color: var(--danger);
+      }
+
+      .studio-pack-list {
+        display: grid;
+        gap: 8px;
+      }
+
+      .studio-pack-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 4px 10px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+
+      .studio-pack-badge {
+        align-self: start;
+        color: var(--ink-soft);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .studio-pack-name {
+        margin: 0 0 4px;
+        font-size: 13px;
+      }
+
+      .studio-pack-meta {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 10px;
+        margin: 0;
+        font-size: 12px;
+      }
+
+      .studio-pack-field {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .studio-pack-field dt {
+        color: var(--ink-soft);
+        font-size: 11px;
+      }
+
+      .studio-pack-field dd {
+        margin: 0;
+      }
+
+      .studio-pack-filename,
+      .studio-pack-empty {
+        margin: 4px 0 0;
+        color: var(--ink-soft);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .studio-pack-controls {
+        grid-column: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .studio-pack-hide {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+      }
+
+      .studio-pack-errors {
+        margin: 4px 0;
+        padding-left: 18px;
+        font-size: 12px;
+      }
+
+      .studio-pack-preview {
+        display: grid;
+        gap: 8px;
+        font-size: 13px;
+      }
+
+      .studio-pack-missing {
+        display: block;
+        margin-top: 4px;
+      }
+
       .studio-lib-search {
         position: relative;
         display: flex;
@@ -17899,6 +18016,13 @@
         const DIAGRAM_EXTENSION = ".ledgerdraw";
         const LEGACY_DIAGRAM_EXTENSION = ".ledger.json";
         const DIAGRAM_EXTENSIONS = Object.freeze([DIAGRAM_EXTENSION, LEGACY_DIAGRAM_EXTENSION]);
+        const PACK_FOLDER = "packs";
+        const PACK_EXTENSION = ".ledgerpack.json";
+        const PACK_BYTE_LIMIT = 4 * 1024 * 1024;
+        const PACK_COUNT_LIMIT = 32;
+        const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
+        const PACK_SCAN_LIMIT = 5000;
+        const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation"]);
         /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
         const TREE_DEPTH_LIMIT = 6;
         const TREE_ENTRY_LIMIT = 5000;
@@ -17949,6 +18073,196 @@
 
         function isValidDiagramName(name) {
           return diagramNameProblem(name) === null;
+        }
+
+        function isPackFolderName(name) {
+          return typeof name === "string" && nameKey(name) === PACK_FOLDER;
+        }
+
+        function isPackFileName(name) {
+          return typeof name === "string" && name.toLowerCase().endsWith(PACK_EXTENSION);
+        }
+
+        function packFileNameProblem(name) {
+          const problem = nameProblem(name);
+          if (problem) return problem;
+          return isPackFileName(name) && name.length > PACK_EXTENSION.length
+            ? null : `A shape pack filename must end in ${PACK_EXTENSION}.`;
+        }
+
+        /** An existing root packs/ with ordinary contents remains a diagram folder; pack files are hidden. */
+        function packFolderVisible(name, children) {
+          return !isPackFolderName(name) || children.some((child) => !isPackFileName(child.name));
+        }
+
+        function packSizeProblem(size) {
+          return Number.isFinite(size) && size > PACK_BYTE_LIMIT ? "A shape pack exceeds the 4 MiB limit." : null;
+        }
+
+        function packByteLength(text) {
+          let bytes = 0;
+          for (let index = 0; index < text.length; index += 1) {
+            const code = text.charCodeAt(index);
+            if (code <= 0x7f) bytes += 1;
+            else if (code <= 0x7ff) bytes += 2;
+            else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
+              && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+              bytes += 4;
+              index += 1;
+            } else bytes += 3;
+            if (bytes > PACK_BYTE_LIMIT) return bytes;
+          }
+          return bytes;
+        }
+
+        function packLimitProblem(count, total) {
+          if (count > PACK_COUNT_LIMIT) return `The packs folder can hold at most ${PACK_COUNT_LIMIT} shape packs.`;
+          if (total > PACK_TOTAL_BYTE_LIMIT) return "The packs folder can hold at most 16 MiB of shape packs in total.";
+          return null;
+        }
+
+        function packError(message, code = "invalid") {
+          const error = new Error(message);
+          error.code = code;
+          return error;
+        }
+
+        function packInput(name, source, parse) {
+          const nameProblem = packFileNameProblem(name);
+          if (nameProblem) throw packError(nameProblem);
+          const parsed = parse(source);
+          if (!parsed.ok) throw packError(parsed.errors.join("\n"));
+          if (BUILT_IN_PACK_IDS.includes(parsed.id)) {
+            throw packError(`Shape pack "${parsed.id}" is built in; built-in packs always win.`, "exists");
+          }
+          return parsed;
+        }
+
+        function packEntryProblem(entry) {
+          const problem = packFileNameProblem(entry.name);
+          if (problem) return problem;
+          if (entry.kind === "link") return `${entry.name} is a link. LedgerBoard does not follow links in the packs folder.`;
+          if (entry.kind !== "file") return `${entry.name} is not a regular shape pack file.`;
+          return null;
+        }
+
+        function packEntryOrder(left, right) {
+          return compareNames(left.name, right.name);
+        }
+
+        async function findPackFile(folder, name, adapter) {
+          const problem = packFileNameProblem(name);
+          if (problem) throw packError(problem);
+          let found = null;
+          let visited = 0;
+          for await (const entry of adapter.entries(folder)) {
+            if (++visited > PACK_SCAN_LIMIT) throw packError(`The packs folder has more than ${PACK_SCAN_LIMIT.toLocaleString("en-US")} entries to inspect. Nothing was changed.`);
+            if (nameKey(entry.name) !== nameKey(name)) continue;
+            if (found && found.name !== entry.name) {
+              throw packError(`More than one file has the name "${name}". Nothing was changed.`, "exists");
+            }
+            if (!found || entry.name === name) found = entry;
+          }
+          if (!found) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+          return found;
+        }
+
+        async function packFileStat(entry, adapter) {
+          const problem = packEntryProblem(entry);
+          if (problem) throw packError(problem);
+          const stat = await adapter.stat(entry.ref);
+          if (stat.kind === "link") throw packError(`${entry.name} is a link. LedgerBoard does not follow links in the packs folder.`);
+          if (stat.kind !== "file") throw packError(`${entry.name} is not a regular shape pack file.`);
+          return stat;
+        }
+
+        /** Lists at most one entry beyond the cap, including failures without following links. */
+        async function listPackFiles(folder, adapter) {
+          const entries = [];
+          let count = 0;
+          let total = 0;
+          let visited = 0;
+          let scanTruncated = false;
+          const names = new Map();
+          if (!folder) return { entries, count, total, truncated: false };
+          for await (const entry of adapter.entries(folder)) {
+            if (++visited > PACK_SCAN_LIMIT) { scanTruncated = true; break; }
+            if (!isPackFileName(entry.name)) continue;
+            count += 1;
+            if (count > PACK_COUNT_LIMIT) break;
+            const problem = packEntryProblem(entry);
+            const item = { name: entry.name, ref: entry.ref };
+            if (problem) item.error = problem;
+            else {
+              try {
+                const stat = await packFileStat(entry, adapter);
+                item.size = stat.size;
+                total += stat.size;
+                const sizeProblem = packSizeProblem(stat.size);
+                if (sizeProblem) item.error = `${entry.name} exceeds the 4 MiB pack limit.`;
+              } catch (error) {
+                item.error = error.message ?? String(error);
+              }
+            }
+            entries.push(item);
+          }
+          for (const entry of entries) {
+            const id = nameKey(entry.name);
+            if (!names.has(id)) names.set(id, []);
+            names.get(id).push(entry);
+          }
+          for (const group of names.values()) {
+            if (group.length < 2) continue;
+            for (const entry of group) entry.error = `More than one file has the name "${entry.name}". Nothing was changed.`;
+          }
+          const limit = packLimitProblem(count, total)
+            || (scanTruncated ? `The packs folder has more than ${PACK_SCAN_LIMIT.toLocaleString("en-US")} entries to inspect.` : null);
+          return { entries: entries.sort(packEntryOrder), count, total, truncated: count > PACK_COUNT_LIMIT || scanTruncated, ...(limit ? { error: limit } : {}) };
+        }
+
+        async function readPackFile(folder, name, adapter) {
+          const problem = packFileNameProblem(name);
+          if (problem) throw packError(problem);
+          if (!folder) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+          const entry = await findPackFile(folder, name, adapter);
+          const stat = await packFileStat(entry, adapter);
+          const sizeProblem = packSizeProblem(stat.size);
+          if (sizeProblem) throw packError(`${entry.name} exceeds the 4 MiB pack limit.`);
+          const source = await adapter.read(entry.ref);
+          if (typeof source !== "string" || source.charCodeAt(0) === 0xfeff) throw packError(`${entry.name} is not valid UTF-8 text without a byte-order mark.`);
+          if (packSizeProblem(packByteLength(source))) throw packError(`${entry.name} exceeds the 4 MiB pack limit.`);
+          return { name: entry.name, source };
+        }
+
+        async function writePackFile(folder, name, source, adapter, parse) {
+          const parsed = packInput(name, source, parse);
+          const listing = await listPackFiles(folder, adapter);
+          const existing = listing.entries.some((entry) => nameKey(entry.name) === nameKey(name));
+          if (existing) throw packError(`${name} already exists. Nothing was overwritten.`, "exists");
+          if (listing.error && listing.truncated) throw packError(listing.error);
+          const limit = packLimitProblem(listing.count + 1, listing.total + packByteLength(source));
+          if (limit) throw packError(limit);
+          for (const entry of listing.entries) {
+            if (entry.error || packSizeProblem(entry.size)) continue;
+            const other = parse(await adapter.read(entry.ref));
+            if (other.ok && other.id === parsed.id) {
+              throw packError(`Shape pack "${parsed.id}" is already registered by ${entry.name}. Nothing was written.`, "exists");
+            }
+          }
+          await adapter.write(folder, name, source);
+          const written = await readPackFile(folder, name, adapter);
+          if (written.source !== source) throw packError(`${name} did not read back as written. Check the file before continuing.`, "error");
+          return { name: written.name };
+        }
+
+        async function deletePackFile(folder, name, adapter) {
+          const problem = packFileNameProblem(name);
+          if (problem) throw packError(problem);
+          if (!folder) throw packError(`${name} was moved or deleted. Refresh the pack list.`, "stale");
+          const entry = await findPackFile(folder, name, adapter);
+          await packFileStat(entry, adapter);
+          await adapter.remove(folder, entry);
+          return {};
         }
 
         /** Two names that differ only by case or Unicode composition collide on common file systems. */
@@ -18140,6 +18454,13 @@
           DIAGRAM_EXTENSION,
           DIAGRAM_EXTENSIONS,
           LEGACY_DIAGRAM_EXTENSION,
+          PACK_FOLDER,
+          PACK_EXTENSION,
+          PACK_BYTE_LIMIT,
+          PACK_COUNT_LIMIT,
+          PACK_TOTAL_BYTE_LIMIT,
+          PACK_SCAN_LIMIT,
+          BUILT_IN_PACK_IDS,
           NAME_LENGTH_LIMIT,
           TREE_DEPTH_LIMIT,
           TREE_ENTRY_LIMIT,
@@ -18151,10 +18472,23 @@
           folderDeleteProblem,
           isValidDiagramName,
           isValidFolderName,
+          isPackFolderName,
+          isPackFileName,
           isWithinTreePath,
           joinTreePath,
           nameKey,
           nameProblem,
+          packFileNameProblem,
+          packFolderVisible,
+          packSizeProblem,
+          packByteLength,
+          packLimitProblem,
+          packError,
+          packInput,
+          listPackFiles,
+          readPackFile,
+          writePackFile,
+          deletePackFile,
           parentTreePath,
           parseTreePath,
           renamedEntryName,
@@ -19189,6 +19523,7 @@
         const DIAGRAM_COPY_BYTE_LIMIT = 64 * 1024 * 1024;
         const DIAGRAM_STAT_BATCH = 32;
         const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".ledgerdraw", ".json"] } }];
+        const PACK_TYPES = [{ description: "LedgerBoard shape pack", accept: { "application/json": [".ledgerpack.json"] } }];
 
         class DiagramFileError extends Error {
           constructor(message, code) {
@@ -19205,6 +19540,7 @@
 
         function diagramFailureCode(error) {
           if (error instanceof DiagramFileError) return error.code;
+          if (["invalid", "exists", "stale", "permission", "unmanaged", "unsupported", "error"].includes(error?.code)) return error.code;
           if (error?.name === "NotAllowedError" || error?.name === "SecurityError") return "permission";
           return error?.name === "NotFoundError" ? "stale" : "error";
         }
@@ -19351,6 +19687,119 @@
             : { entries: [], truncated: false };
         }
 
+        async function packFolder(boardOnly, create = false) {
+          const directory = await diagramFolder(boardOnly, create);
+          if (!directory) return null;
+          const rules = diagramTreeRules();
+          const found = await findDiagramChild(directory, rules.PACK_FOLDER);
+          if (!found) return create ? directory.getDirectoryHandle(rules.PACK_FOLDER, { create: true }) : null;
+          if (packHandleKind(found) === "link") throw new DiagramFileError("The packs folder is a link. LedgerBoard does not follow links.", "invalid");
+          if (packHandleKind(found) !== "directory") throw new DiagramFileError("packs is not a regular folder. LedgerBoard cannot use it for shape packs.", "invalid");
+          return found;
+        }
+
+        function packHandleKind(handle) {
+          if (handle?.isSymbolicLink === true || handle?.kind === "link" || handle?.kind === "symlink") return "link";
+          return handle?.kind === "file" || handle?.kind === "directory" ? handle.kind : "other";
+        }
+
+        function packAdapter() {
+          return {
+            async *entries(folder) {
+              for await (const handle of folder.values()) yield { name: handle.name, kind: packHandleKind(handle), ref: handle };
+            },
+            async stat(handle) {
+              const kind = packHandleKind(handle);
+              return { kind, size: kind === "file" ? (await handle.getFile()).size : 0 };
+            },
+            read: readDiagramHandle,
+            async write(folder, name, source) {
+              const existing = await findDiagramChild(folder, name);
+              if (existing) throw new DiagramFileError(`${name} already exists. Nothing was overwritten.`, "exists");
+              const handle = await folder.getFileHandle(name, { create: true });
+              try {
+                await writeText(handle, source, { writableOptions: { mode: "exclusive" }, beforeWrite: async () => {
+                  if ((await handle.getFile()).size !== 0) throw new DiagramFileError(`${name} already exists. Nothing was overwritten.`, "exists");
+                } });
+                if (await readDiagramHandle(handle) !== source) {
+                  throw new DiagramFileError(`${name} did not read back as written. Check the file before continuing.`, "error");
+                }
+              } catch (error) {
+                try {
+                  const current = await readDiagramHandle(handle);
+                  if (!current || (current.length < source.length && source.startsWith(current))) await folder.removeEntry(name);
+                } catch {
+                  // Preserve the original failure and never remove data that could not be checked.
+                }
+                throw error;
+              }
+            },
+            remove: (folder, entry) => folder.removeEntry(entry.name),
+          };
+        }
+
+        function packParser() {
+          const parse = window.LedgerBoardDiagram?.parsePackSource;
+          if (typeof parse !== "function") throw new DiagramFileError("The shape pack validator did not load. Reload LedgerBoard.", "error");
+          return parse;
+        }
+
+        function publicPackListing(listing) {
+          return { ...listing, entries: listing.entries.map(({ ref, ...entry }) => entry) };
+        }
+
+        async function listPacks(boardOnly) {
+          await diagramTreeIdle();
+          let folder;
+          try {
+            folder = await packFolder(boardOnly);
+          } catch (error) {
+            if (diagramFailureCode(error) !== "permission") throw error;
+            return { entries: [], count: 0, total: 0, truncated: false, rootAvailable: false };
+          }
+          return { ...publicPackListing(await diagramTreeRules().listPackFiles(folder, packAdapter())), rootAvailable: true };
+        }
+
+        async function readPack(boardOnly, name) {
+          await diagramTreeIdle();
+          return diagramTreeRules().readPackFile(await packFolder(boardOnly), name, packAdapter());
+        }
+
+        function writePack(message) {
+          const rules = diagramTreeRules();
+          rules.packInput(message.name, message.source, packParser());
+          return mutateDiagramTree(async () => rules.writePackFile(await packFolder(message.boardOnly, true), message.name, message.source,
+            packAdapter(), packParser()));
+        }
+
+        function deletePack(message) {
+          return mutateDiagramTree(async () => diagramTreeRules().deletePackFile(await packFolder(message.boardOnly), message.name, packAdapter()));
+        }
+
+        async function openPack() {
+          if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
+          const [handle] = await window.showOpenFilePicker({ multiple: false, types: PACK_TYPES });
+          if (!handle) return { ok: false, cancelled: true };
+          const problem = diagramTreeRules().packFileNameProblem(handle.name);
+          if (problem) throw new DiagramFileError(problem, "invalid");
+          if (packHandleKind(handle) === "link") throw new DiagramFileError(`${handle.name} is a link. LedgerBoard does not follow links.`, "invalid");
+          if (packHandleKind(handle) !== "file") throw new DiagramFileError(`${handle.name} is not a regular shape pack file.`, "invalid");
+          const file = await handle.getFile();
+          if (file.size > DIAGRAM_BYTE_LIMIT) throw new DiagramFileError(`${handle.name} exceeds the 4 MiB pack limit.`, "invalid");
+          const source = await readDiagramHandle(handle);
+          if (source.charCodeAt(0) === 0xfeff) throw new DiagramFileError(`${handle.name} has a byte-order mark. Use UTF-8 without a byte-order mark.`, "invalid");
+          return { ok: true, file: { name: handle.name, source } };
+        }
+
+        async function protectPackFolder(entry) {
+          if (entry.type !== "folder" || entry.path.includes("/") || !diagramTreeRules().isPackFolderName(entry.name)) return;
+          for await (const child of entry.handle.values()) {
+            if (diagramTreeRules().isPackFileName(child.name)) {
+              throw new DiagramFileError("packs holds shape packs. Use Packs… to remove them before changing this folder.", "unmanaged");
+            }
+          }
+        }
+
         // Tree changes run one at a time, after every save in progress, and reads wait for them.
         function mutateDiagramTree(operation) {
           pendingDiagramMutations += 1;
@@ -19460,6 +19909,14 @@
             for await (const handle of folder.handle.values()) {
               const isFolder = handle.kind === "directory" && rules.isValidFolderName(handle.name);
               if (!isFolder && !(handle.kind === "file" && rules.isValidDiagramName(handle.name))) continue;
+              if (folder.path === "" && isFolder && rules.isPackFolderName(handle.name)) {
+                const children = [];
+                for await (const child of handle.values()) {
+                  children.push({ name: child.name });
+                  if (!rules.isPackFileName(child.name)) break;
+                }
+                if (!rules.packFolderVisible(handle.name, children)) continue;
+              }
               if (folder.depth >= rules.TREE_DEPTH_LIMIT || tree.entries.length >= rules.TREE_ENTRY_LIMIT) {
                 tree.truncated = true;
                 break;
@@ -19781,6 +20238,7 @@
           return mutateDiagramTree(async () => {
             const directory = await existingDiagramFolder(message.boardOnly);
             const entry = await locateDiagramEntry(directory, segments);
+            await protectPackFolder(entry);
             const { name, problem } = rules.renamedEntryName(entry.name, message.name, entry.type);
             if (problem) throw new DiagramFileError(problem, "invalid");
             if (name === entry.name) return relocatedTreeEntry(directory, entry.type, entry.path);
@@ -19796,6 +20254,7 @@
           return mutateDiagramTree(async () => {
             const directory = await existingDiagramFolder(message.boardOnly);
             const entry = await locateDiagramEntry(directory, segments);
+            await protectPackFolder(entry);
             const target = folderSegments.length > 0
               ? await locateDiagramEntry(directory, folderSegments)
               : { handle: directory, path: "", type: "folder" };
@@ -19846,6 +20305,7 @@
           const segments = diagramTreeSegments(message.path);
           return mutateDiagramTree(async () => {
             const entry = await locateDiagramEntry(await existingDiagramFolder(message.boardOnly), segments);
+            await protectPackFolder(entry);
             const items = [entry];
             if (entry.type === "folder") {
               const checked = await surveyDiagramFolder(entry);
@@ -19886,6 +20346,16 @@
               return { ok: true, ...await listDiagramFolder(message.boardOnly) };
             case "diagramTree":
               return { ok: true, ...await readDiagramTree(message.boardOnly) };
+            case "diagramPackList":
+              return { ok: true, ...await listPacks(message.boardOnly) };
+            case "diagramPackRead":
+              return { ok: true, file: await readPack(message.boardOnly, message.name) };
+            case "diagramPackWrite":
+              return { ok: true, file: await writePack(message) };
+            case "diagramPackDelete":
+              return { ok: true, ...await deletePack(message) };
+            case "diagramPackOpen":
+              return openPack();
             case "diagramRead": {
               await diagramTreeIdle();
               const handle = requireDiagramHandle(message.fileId, "This diagram file was not opened in this tab.");
@@ -21837,6 +22307,7 @@
         bytes: 4 * 1024 * 1024, shapes: 512, categories: 32, keywords: 24, label: 80, keyword: 40,
         paths: 16, commands: 160, expression: 160, depth: 12, tokens: 80, params: 8, ports: 32,
         size: 4096, icon: 16384, iconTotal: 1024 * 1024, outline: 64, cache: 1024, query: 200,
+        files: 32, total: 16 * 1024 * 1024,
       });
 
       const classicShapeRefs = Object.freeze({
@@ -21872,6 +22343,7 @@
       const packs = new Map();
       const shapes = new Map();
       const geometryCache = new Map();
+      let registryVersion = 0;
 
       function isRecord(value) {
         return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -21900,6 +22372,23 @@
           Object.freeze(value);
         }
         return value;
+      }
+
+      /** UTF-8 bytes, including surrogate pairs, without requiring a host encoder. */
+      function packByteLength(text) {
+        let bytes = 0;
+        for (let index = 0; index < text.length; index += 1) {
+          const code = text.charCodeAt(index);
+          if (code <= 0x7f) bytes += 1;
+          else if (code <= 0x7ff) bytes += 2;
+          else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
+            && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+            bytes += 4;
+            index += 1;
+          } else bytes += 3;
+          if (bytes > packLimits.bytes) return bytes;
+        }
+        return bytes;
       }
 
       function tokenize(source) {
@@ -22013,7 +22502,7 @@
           return { error: 'pack: must be JSON-serialisable data' };
         }
         if (typeof text !== 'string') return { error: 'pack: must be an object' };
-        if (text.length > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
+        if (packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
         return { data: JSON.parse(text) };
       }
 
@@ -22249,6 +22738,25 @@
         return { ok: errors.length === 0, errors };
       }
 
+      /** Reads an untrusted file as strict JSON data, limiting validator feedback to the first five errors. */
+      function parsePackSource(source) {
+        if (typeof source !== 'string') return { ok: false, errors: ['pack: must be text'], totalErrors: 1 };
+        if (source.charCodeAt(0) === 0xfeff) return { ok: false, errors: ['pack: must not have a byte-order mark'], totalErrors: 1 };
+        if (packByteLength(source) > packLimits.bytes) {
+          return { ok: false, errors: [`pack: must be at most ${packLimits.bytes} bytes (4 MiB)`], totalErrors: 1 };
+        }
+        let data;
+        try {
+          data = JSON.parse(source);
+        } catch {
+          return { ok: false, errors: ['pack: must be valid JSON'], totalErrors: 1 };
+        }
+        const result = validatePack(data);
+        const id = typeof data?.id === 'string' && data.id.length <= 32 && namePattern.test(data.id) ? data.id : undefined;
+        return { ok: result.ok, errors: result.errors.slice(0, 5), totalErrors: result.errors.length, ...(id ? { id } : {}),
+          ...(result.ok ? { pack: data } : {}) };
+      }
+
       function canonicalRef(packId, shapeId) {
         const ref = `${packId}.${shapeId}`;
         return Object.keys(classicShapeRefs).find(kind => classicShapeRefs[kind] === ref) ?? ref;
@@ -22272,6 +22780,7 @@
         const record = deepFreeze({ ...data, shapes: entries });
         packs.set(data.id, record);
         geometryCache.clear();
+        registryVersion += 1;
         return record;
       }
 
@@ -22282,7 +22791,13 @@
         packs.delete(id);
         for (const shape of record.shapes) shapes.delete(`${id}.${shape.id}`);
         geometryCache.clear();
+        registryVersion += 1;
         return true;
+      }
+
+      /** Changes when a pack is registered or removed, so geometry caches can invalidate without copying a drawing. */
+      function packRegistryVersion() {
+        return registryVersion;
       }
 
       /** Registered packs in registration order; each shape carries its canonical `ref`. */
@@ -22611,10 +23126,10 @@
        * Shape refs matching every word of `query`, best match first (exact names, then prefixes, then
        * keywords, then substrings); ties keep registration order. An empty query lists every shape.
        */
-      function searchShapes(query, { limit = Infinity } = {}) {
+      function searchShapes(query, { limit = Infinity, packs: allowed = listPacks() } = {}) {
         const tokens = String(query ?? '').toLowerCase().slice(0, packLimits.query).split(/\s+/).filter(Boolean).slice(0, 8);
         const ranked = [];
-        for (const pack of packs.values()) {
+        for (const pack of allowed) {
           const categories = new Map(pack.categories.map(category => [category.id, category.name.toLowerCase()]));
           for (const shape of pack.shapes) {
             const scores = tokens.map(token => searchScore(shape, pack.name.toLowerCase(), categories.get(shape.category), token));
@@ -22624,7 +23139,7 @@
         ranked.sort((a, b) => b.score - a.score || a.order - b.order);
         return ranked.slice(0, Math.max(0, limit)).map(entry => entry.ref);
       }
-      return Object.freeze({ packLimits, classicShapeRefs, evaluateShapeExpression, validatePack, registerPack, unregisterPack, listPacks, resolveShape, shapeRef, shapeParams, flattenPathData, shapeGeometry, shapeGeometryOf, searchShapes });
+      return Object.freeze({ packLimits, classicShapeRefs, packByteLength, evaluateShapeExpression, validatePack, parsePackSource, registerPack, unregisterPack, packRegistryVersion, listPacks, resolveShape, shapeRef, shapeParams, flattenPathData, shapeGeometry, shapeGeometryOf, searchShapes });
       })();
       modules["diagram-pack-basic.mjs"] = (() => {
       // The built-in shape packs. Every shape is original LedgerBoard geometry released under the MIT
@@ -23103,6 +23618,320 @@
       for (const pack of builtInShapePacks) registerPack(pack);
       return Object.freeze({ builtInShapePacks });
       })();
+      modules["diagram-pack-store.mjs"] = (() => {
+      const { listPacks, packByteLength, packLimits, parsePackSource, registerPack, unregisterPack, validatePack } = modules["diagram-packs.mjs"];
+
+      const preferenceKey = 'ledgerboard.studio.hiddenPacks';
+      const packExtension = '.ledgerpack.json';
+      const namePattern = /^[a-z][a-z0-9-]{0,31}$/;
+      const refPattern = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+
+      function key(name) {
+        return typeof name === 'string' ? name.normalize('NFC').toLowerCase() : '';
+      }
+
+      function fileProblem(name) {
+        if (typeof name !== 'string' || !name) return 'Enter a shape pack filename.';
+        const shared = globalThis.LedgerBoardDiagramTreeRules?.packFileNameProblem;
+        if (shared) return shared(name);
+        if (name.length > 120 || /[/\\:*?"<>|\u0000-\u001f\u007f]/.test(name) || /^[. ]|[. ]$/.test(name)
+          || /^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i.test(name.split('.')[0].trimEnd())) {
+          return 'Choose a portable shape pack filename, not a path.';
+        }
+        return name.toLowerCase().endsWith(packExtension) && name.length > packExtension.length
+          ? null : `A shape pack filename must end in ${packExtension}.`;
+      }
+
+      function readHidden(storage) {
+        try {
+          const saved = JSON.parse(storage?.getItem(preferenceKey) ?? '[]');
+          return new Set(Array.isArray(saved) ? saved.filter(id => typeof id === 'string' && namePattern.test(id)) : []);
+        } catch {
+          return new Set();
+        }
+      }
+
+      function safeLabel(value) {
+        return typeof value === 'string' && value.trim() && value.length <= 80 ? value : '';
+      }
+
+      function metadata(name, parsed) {
+        const pack = parsed?.pack;
+        return {
+          name,
+          id: parsed?.id ?? '',
+          title: safeLabel(pack?.name) || '',
+          version: safeLabel(pack?.version),
+          license: safeLabel(pack?.license),
+          origin: safeLabel(pack?.origin),
+          shapes: Array.isArray(pack?.shapes) ? pack.shapes.length : 0,
+        };
+      }
+
+      function capError(listing) {
+        if (listing.error) return listing.error;
+        if (listing.truncated || listing.count > packLimits.files) return `The packs folder can hold at most ${packLimits.files} shape packs.`;
+        if (listing.total > packLimits.total) return 'The packs folder can hold at most 16 MiB of shape packs in total.';
+        return '';
+      }
+
+      /** IDs of packs that are actually absent; a registered but hidden pack still renders. */
+      function missingShapePacks(document, registry = { listPacks }) {
+        const registered = new Set(registry.listPacks().map(pack => pack.id));
+        const missing = new Set();
+        for (const page of Object.values(document?.pages ?? {})) {
+          for (const object of Object.values(page?.objects ?? {})) {
+            if (object?.kind !== 'shape' || typeof object.shape !== 'string' || !refPattern.test(object.shape)) continue;
+            const id = object.shape.split('.')[0];
+            if (!registered.has(id)) missing.add(id);
+          }
+        }
+        return [...missing].sort();
+      }
+
+      /**
+       * Loads local pack files without writing, owns only its registrations and keeps device-only palette
+       * preferences separate from the registry. A collision never replaces a built-in or another owner.
+       */
+      function createDiagramPackManager({
+        registry = { validatePack, registerPack, unregisterPack, listPacks },
+        builtIns = [], request, storage, notify = () => undefined,
+      } = {}) {
+        const builtinIds = new Set(builtIns.map(pack => pack.id));
+        const hidden = readHidden(storage);
+        const owned = new Map();
+        const sources = new Map();
+        const subscribers = new Set();
+        let entries = [];
+        let rootAvailable = true;
+        let error = '';
+        let ready = false;
+        let inFlight = null;
+        let again = false;
+
+        function signal() {
+          const state = { entries: entries.slice(), hidden: [...hidden], rootAvailable, error, ready };
+          notify(state);
+          for (const listener of subscribers) listener(state);
+        }
+
+        function release(name) {
+          const id = [...owned].find(([, owner]) => key(owner) === key(name))?.[0];
+          if (!id) return;
+          owned.delete(id);
+          sources.delete(key(name));
+          registry.unregisterPack(id);
+        }
+
+        function clear() {
+          for (const name of [...owned.values()]) release(name);
+        }
+
+        function preview(name, source) {
+          const problem = fileProblem(name);
+          if (problem) return { ok: false, code: 'invalid', errors: [problem], totalErrors: 1 };
+          const parsed = parsePackSource(source);
+          if (!parsed.ok) return { ...parsed, code: 'invalid' };
+          if (builtinIds.has(parsed.id)) {
+            return { ...parsed, ok: false, code: 'exists', errors: [`Shape pack "${parsed.id}" is built in; built-in packs always win.`], totalErrors: 1 };
+          }
+          if (entries.some(entry => key(entry.name) === key(name))) {
+            return { ...parsed, ok: false, code: 'exists', errors: [`${name} already exists. Nothing was overwritten.`], totalErrors: 1 };
+          }
+          const collision = entries.find(entry => entry.id === parsed.id && entry.status === 'Installed');
+          if (collision) {
+            return { ...parsed, ok: false, code: 'exists', errors: [`Shape pack "${parsed.id}" is already registered by ${collision.name}.`], totalErrors: 1 };
+          }
+          if (registry.listPacks().some(pack => pack.id === parsed.id) && !owned.has(parsed.id)) {
+            return { ...parsed, ok: false, code: 'exists', errors: [`Shape pack "${parsed.id}" is already registered.`], totalErrors: 1 };
+          }
+          return { ...parsed, ...metadata(name, parsed) };
+        }
+
+        async function reconcile(listing) {
+          if (listing.rootAvailable === false) {
+            clear();
+            entries = [];
+            rootAvailable = false;
+            error = '';
+            return;
+          }
+          rootAvailable = true;
+          error = capError(listing);
+          const raw = Array.isArray(listing.entries) ? listing.entries.filter(entry => typeof entry?.name === 'string') : [];
+          const present = new Set(raw.map(entry => key(entry.name)));
+          for (const name of [...owned.values()]) if (!present.has(key(name))) release(name);
+          const candidates = [];
+          let budget = packLimits.total;
+          for (const entry of raw) {
+            const problem = entry.error || fileProblem(entry.name);
+            if (problem) {
+              candidates.push({ ...metadata(entry.name), status: 'Invalid', errors: [problem], size: entry.size ?? 0 });
+              continue;
+            }
+            const size = Number(entry.size);
+            if (Number.isFinite(size) && size > packLimits.bytes) {
+              candidates.push({ ...metadata(entry.name), status: 'Invalid', errors: [`${entry.name} exceeds the 4 MiB pack limit.`], size });
+              continue;
+            }
+            const known = [...owned.values()].some(name => key(name) === key(entry.name));
+            if (error && (!known || (Number.isFinite(size) && size > budget))) {
+              candidates.push({ ...metadata(entry.name), status: 'Not loaded', errors: [error], size: size || 0 });
+              continue;
+            }
+            if (Number.isFinite(size)) budget -= size;
+            const reply = await request('diagramPackRead', { name: entry.name });
+            if (!reply?.ok || typeof reply.file?.source !== 'string') {
+              candidates.push({ ...metadata(entry.name), status: 'Invalid', errors: [reply?.message || `${entry.name} could not be read.`], size: size || 0 });
+              continue;
+            }
+            const source = reply.file.source;
+            if (!Number.isFinite(size)) budget -= packByteLength(source);
+            const parsed = parsePackSource(source);
+            candidates.push({ ...metadata(entry.name, parsed), status: parsed.ok ? 'Installed' : 'Invalid',
+              errors: parsed.errors, totalErrors: parsed.totalErrors, source, parsed, size: size || packByteLength(source) });
+          }
+          candidates.sort((left, right) => key(left.name).localeCompare(key(right.name), 'en') || (left.name < right.name ? -1 : Number(left.name > right.name)));
+          for (const entry of candidates) {
+            const previous = [...owned].find(([, owner]) => key(owner) === key(entry.name));
+            if (previous && (!entry.parsed?.ok || previous[0] !== entry.id)) release(entry.name);
+          }
+          const names = new Set();
+          const groups = new Map();
+          for (const entry of candidates) {
+            if (names.has(key(entry.name))) {
+              entry.status = 'Conflict';
+              entry.errors = [`More than one file has the name "${entry.name}". Nothing was changed.`];
+              continue;
+            }
+            names.add(key(entry.name));
+            if (entry.status !== 'Installed') continue;
+            if (builtinIds.has(entry.id)) {
+              entry.status = 'Conflict';
+              entry.errors = [`Shape pack "${entry.id}" is built in; built-in packs always win.`];
+              continue;
+            }
+            if (!groups.has(entry.id)) groups.set(entry.id, []);
+            groups.get(entry.id).push(entry);
+          }
+          for (const [id, group] of groups) {
+            const current = owned.get(id);
+            const winner = group.find(entry => key(entry.name) === key(current)) ?? group[0];
+            const external = registry.listPacks().some(pack => pack.id === id) && !owned.has(id);
+            for (const entry of group) {
+              if (entry !== winner || external) {
+                entry.status = 'Conflict';
+                entry.errors = [`Shape pack "${id}" is already registered${entry !== winner ? ` by ${winner.name}` : ''}.`];
+                continue;
+              }
+              if (error && !owned.has(id)) {
+                entry.status = 'Not loaded';
+                entry.errors = [error];
+                continue;
+              }
+              if (sources.get(key(entry.name)) !== entry.source || !registry.listPacks().some(pack => pack.id === id)) {
+                if (owned.has(id)) release(entry.name);
+                try {
+                  registry.registerPack(entry.parsed.pack);
+                  owned.set(id, entry.name);
+                  sources.set(key(entry.name), entry.source);
+                } catch (failure) {
+                  entry.status = 'Invalid';
+                  entry.errors = [failure.message ?? String(failure)];
+                }
+              }
+            }
+          }
+          entries = candidates.map(({ source: _source, parsed: _parsed, ...entry }) => entry);
+        }
+
+        function refresh() {
+          if (inFlight) {
+            again = true;
+            return inFlight;
+          }
+          inFlight = (async () => {
+            do {
+              again = false;
+              try {
+                const listing = await request('diagramPackList', {});
+                if (listing?.ok) await reconcile(listing);
+                else if (listing?.rootAvailable === false) await reconcile(listing);
+                else error = listing?.message || 'The shape packs could not be listed.';
+              } catch (failure) {
+                error = failure.message ?? String(failure);
+              }
+              ready = true;
+              signal();
+            } while (again);
+          })().finally(() => { inFlight = null; });
+          return inFlight;
+        }
+
+        async function add(name, source) {
+          const candidate = preview(name, source);
+          if (!candidate.ok) return candidate;
+          const reply = await request('diagramPackWrite', { name, source });
+          if (reply?.ok) {
+            await refresh();
+            const entry = entries.find(item => key(item.name) === key(name));
+            if (entry?.status === 'Installed') return { ok: true, file: reply.file, entry };
+            if (entry?.status && entry.status !== 'Installed') return { ok: false, code: 'invalid', message: entry.errors.join('\n') };
+            return { ok: false, code: 'error', message: 'The pack was written but could not be listed. Refresh Packs… to retry.' };
+          }
+          return reply ?? { ok: false, code: 'error', message: 'The pack could not be added.' };
+        }
+
+        async function remove(name) {
+          const problem = fileProblem(name);
+          if (problem) return { ok: false, code: 'invalid', message: problem };
+          const reply = await request('diagramPackDelete', { name });
+          if (reply?.ok) {
+            release(name);
+            entries = entries.filter(entry => key(entry.name) !== key(name));
+            signal();
+            await refresh();
+          }
+          return reply ?? { ok: false, code: 'error', message: 'The pack could not be removed.' };
+        }
+
+        function hide(id, value) {
+          if (typeof id !== 'string' || !namePattern.test(id) || typeof value !== 'boolean') return false;
+          if (value) hidden.add(id);
+          else hidden.delete(id);
+          let persistent = true;
+          try {
+            storage?.setItem(preferenceKey, JSON.stringify([...hidden].sort()));
+          } catch {
+            persistent = false;
+          }
+          signal();
+          return persistent;
+        }
+
+        return Object.freeze({
+          refresh, preview, add, remove, hide,
+          pick: () => request('diagramPackOpen', {}),
+          chooseFolder: async () => {
+            const reply = await request('diagramChooseFolder', {});
+            if (reply?.ok) await refresh();
+            return reply;
+          },
+          subscribe(listener) {
+            subscribers.add(listener);
+            return () => subscribers.delete(listener);
+          },
+          registry: () => registry,
+          entries: () => entries.slice(),
+          builtIns: () => builtIns.slice(),
+          hidden: id => hidden.has(id),
+          hiddenIds: () => [...hidden],
+          palette: () => registry.listPacks().filter(pack => !hidden.has(pack.id)),
+          state: () => ({ ready, rootAvailable, error }),
+        });
+      }
+      return Object.freeze({ missingShapePacks, createDiagramPackManager });
+      })();
       modules["diagram-catalog.mjs"] = (() => {
       const { builtInShapePacks } = modules["diagram-pack-basic.mjs"];
 
@@ -23202,7 +24031,7 @@
       })();
       modules["diagram-geometry.mjs"] = (() => {
       const { limits, requireDiagram, shapes } = modules["diagram-document.mjs"];
-      const { resolveShape, shapeGeometryOf } = modules["diagram-packs.mjs"];
+      const { packRegistryVersion, resolveShape, shapeGeometryOf } = modules["diagram-packs.mjs"];
 
       // Pure, connector-agnostic geometry for diagram objects: outlines, ports, bounds, hit primitives,
       // transform math and snapping. Boxes are `[x, y, width, height]` (unrotated); bounds are
@@ -23335,7 +24164,7 @@
       /** The node's perimeter as a page-space polygon (rotation applied), for hit testing and `auto` ends. */
       function nodeOutline(object) {
         const registered = object.kind === 'shape' && resolveShape(object.shape) !== undefined;
-        const key = `${object.kind}|${object.shape}|${registered}|${object.box}|${object.rotation}|${object.style?.cornerRadius}`;
+        const key = `${object.kind}|${object.shape}|${registered}|${object.box}|${object.rotation}|${object.style?.cornerRadius}|${packRegistryVersion()}`;
         const cached = outlineCache.get(object);
         if (cached?.key === key) return cached.outline;
         const outline = localOutline(object).map(point => localToWorld(object, point));
@@ -24231,6 +25060,7 @@
       modules["diagram-routing.mjs"] = (() => {
       const { has, limits, requireDiagram } = modules["diagram-document.mjs"];
       const { lockedObject, parentGroups, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { packRegistryVersion } = modules["diagram-packs.mjs"];
       const { boundsBox, boxCenter, containsBounds, defaultNodeSize, distanceToPolyline, facingSide, hitNode, isConnector, isNode, kindName, localToWorld, nodeBounds, nodeEndpoint, nodeOutline, normalizeBox, objectLabel, objectRotation, pointsBounds, polygonIntersectsBounds, polylineIntersectsBounds, readingOrder, rotatePoint, roundUnits, snapBounds, snapResizeBox, unionBounds, worldToLocal } = modules["diagram-geometry.mjs"];
       const { containerFrame, containerName, containerOf, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } = modules["diagram-containers.mjs"];
 
@@ -24753,8 +25583,19 @@
         return `${object.from[0]}|${ports.sort().join('|')}`;
       }
 
-      const layoutCache = new WeakMap();
-      const bundleCache = new WeakMap();
+      let layoutCache = new WeakMap();
+      let bundleCache = new WeakMap();
+      let routingPackVersion = -1;
+
+      function refreshRoutingPacks() {
+        const version = packRegistryVersion();
+        if (version === routingPackVersion) return;
+        routingPackVersion = version;
+        layoutCache = new WeakMap();
+        bundleCache = new WeakMap();
+        elbowCache = new WeakMap();
+        geometryCache = new WeakMap();
+      }
 
       function nodePair(object) {
         const [from, to] = [object.from[0], object.to[0]];
@@ -24776,6 +25617,7 @@
        * IDs set the order, so paint order does not move them.
        */
       function connectorLayouts(objects, key = objects) {
+        refreshRoutingPacks();
         if (!layoutCache.has(key)) {
           const page = { objects };
           const layouts = new Map();
@@ -24883,9 +25725,10 @@
         return compact(result);
       }
 
-      const elbowCache = new WeakMap();
+      let elbowCache = new WeakMap();
 
       function elbowRoutes(scope) {
+        refreshRoutingPacks();
         if (!elbowCache.has(scope)) {
           const routes = new Map();
           const layouts = connectorLayouts(scope.objects, scope);
@@ -24994,7 +25837,7 @@
         return positionAlong(points, position ?? 0.5);
       }
 
-      const geometryCache = new WeakMap();
+      let geometryCache = new WeakMap();
       const pointArrays = new WeakMap();
 
       function freezePoint(x, y, angle) {
@@ -25049,6 +25892,7 @@
        * computed against the whole page.
        */
       function connectorGeometry(page, id) {
+        refreshRoutingPacks();
         const visible = visibleDiagramPage(page);
         const scope = has(visible.objects, id) ? visible : page;
         const object = has(scope.objects, id) ? scope.objects[id] : undefined;
@@ -32492,7 +33336,7 @@
       function libraryResults(query, { limit = 200, packs = listPacks() } = {}) {
         if (!String(query ?? '').trim()) return [];
         const names = packNames(packs);
-        return searchShapes(query, { limit }).map(ref => entryFor(ref, names)).filter(Boolean);
+        return searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean);
       }
 
       /** Recently used refs that still resolve, as library entries, without duplicates, at most `limit`. */
@@ -32502,7 +33346,7 @@
         const entries = [];
         for (const ref of Array.isArray(refs) ? refs : []) {
           const entry = typeof ref === 'string' ? entryFor(ref, names) : null;
-          if (!entry || seen.has(entry.ref)) continue;
+          if (!entry || !names.has(entry.pack) || seen.has(entry.ref)) continue;
           seen.add(entry.ref);
           entries.push(entry);
           if (entries.length >= limit) break;
@@ -33086,7 +33930,7 @@
       const { lockedObject, visibleDiagramPage } = modules["diagram-layers.mjs"];
       const { boundsOf, connectorGeometry } = modules["diagram-routing.mjs"];
       const { connectorLabelBox } = modules["diagram-render.mjs"];
-      const { classicShapeRefs, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } = modules["diagram-packs.mjs"];
+      const { classicShapeRefs, listPacks, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } = modules["diagram-packs.mjs"];
       const { containerFrame, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } = modules["diagram-containers.mjs"];
 
       /** Screen pixels the pointer must travel before a press becomes a drag. */
@@ -33472,13 +34316,15 @@
        * the best shape matches (and `Text` when the query asks for it). Version 1 diagrams only offer the
        * classic shapes and text. `[{ref, name, category}]`, at most `limit`.
        */
-      function canvasQuickCreateItems(query, { recents = [], version = 2, limit = 8 } = {}) {
+      function canvasQuickCreateItems(query, { recents = [], version = 2, limit = 8, hidden = [] } = {}) {
         const allowed = ref => version >= 2 || ref === 'text' || Object.hasOwn(classicShapeRefs, ref);
+        const hiddenIds = new Set(hidden);
+        const visible = listPacks().filter(pack => !hiddenIds.has(pack.id));
         const words = String(query ?? '').trim().toLowerCase();
         let refs;
         if (!words) refs = [...recents, ...quickDefaults];
         else {
-          const found = searchShapes(words);
+          const found = searchShapes(words, { packs: visible });
           const wantsText = textWords.some(word => word.startsWith(words) || words.startsWith(word));
           refs = wantsText && 'text'.startsWith(words) ? ['text', ...found] : wantsText ? [...found, 'text'] : found;
         }
@@ -33486,7 +34332,7 @@
         const items = [];
         for (const ref of refs) {
           const item = allowed(ref) ? quickItem(ref) : null;
-          if (!item || seen.has(item.ref)) continue;
+          if (!item || seen.has(item.ref) || (ref !== 'text' && hiddenIds.has(resolveShape(ref)?.pack))) continue;
           seen.add(item.ref);
           items.push(item);
           if (items.length >= limit) break;
@@ -35468,7 +36314,7 @@
           }
           // Drawn connector label rectangles per page value. The render module wraps long labels and moves
           // crowded ones off the path, so hit tests, the label editor and fitting use these boxes.
-          const labelBoxes = new WeakMap();
+          let labelBoxes = new WeakMap();
           // A snapshot for successive frames, retained through commit but never written to the drawing.
           let labelHints = new Map();
           function labelBox(page, id) {
@@ -37965,7 +38811,7 @@
               list, empty,
               dom.el("p", { class: "studio-quick-hint", "aria-hidden": "true" },
                 dom.el("kbd", {}, "↑"), dom.el("kbd", {}, "↓"), " choose ", dom.el("kbd", {}, "Enter"), source ? " add and connect " : " add ", dom.el("kbd", {}, "Esc"), " close"));
-            const session = { items: [], active: 0, world, source, port: source ? port : undefined, input, list, pop: null, auto: Boolean(auto && source) };
+            const session = { items: [], active: 0, world, source, port: source ? port : undefined, input, list, pop: null, auto: Boolean(auto && source), refresh: null };
 
             function setActive(index) {
               if (!session.items.length) return;
@@ -37983,7 +38829,8 @@
             function refresh() {
               let items = [];
               try {
-                items = m.canvasQuickCreateItems(input.value, { recents: state.recentShapes ?? [], version: state.document?.version ?? 2, limit: 8 });
+                items = m.canvasQuickCreateItems(input.value, { recents: state.recentShapes ?? [], version: state.document?.version ?? 2,
+                  limit: 8, hidden: studio.packs?.hiddenIds?.() ?? [] });
               } catch {
                 items = [];
               }
@@ -38022,6 +38869,7 @@
                 setActive(session.active + (event.shiftKey ? -1 : 1));
               }
             });
+            session.refresh = refresh;
             refresh();
             quick = session;
             live.quick = session.auto ? null : { point: world, source, port: session.port };
@@ -39206,7 +40054,8 @@
             const recents = new Set(state.recentShapes ?? []);
             let items = [];
             try {
-              items = m.canvasQuickCreateItems("", { recents: state.recentShapes ?? [], version, limit: 12 }).filter((item) => item.ref !== "text");
+              items = m.canvasQuickCreateItems("", { recents: state.recentShapes ?? [], version, limit: 12,
+                hidden: studio.packs?.hiddenIds?.() ?? [] }).filter((item) => item.ref !== "text");
             } catch {
               items = [];
             }
@@ -39646,6 +40495,18 @@
           buildDock();
           cleanups.push(store.subscribe(onState));
           cleanups.push(store.on("loaded", onLoaded));
+          cleanups.push(store.on("packs", () => {
+            previews.clear();
+            cache.clear();
+            scene.replaceChildren();
+            scenePage = null;
+            labelBoxes = new WeakMap();
+            labelHints = new Map();
+            schedule("scene");
+            schedule("overlay");
+            quick?.refresh?.();
+            updateDock();
+          }));
           cleanups.push(store.on("focus-canvas", () => focusCanvas()));
           cleanups.push(store.on("edit-text", (payload) => beginTextEdit(typeof payload === "string" ? payload : payload?.id)));
           cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));
@@ -39732,6 +40593,207 @@
         }
 
         studio.canvas = Object.freeze({ mount, MIME });
+      })(window);
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="studio-packs">
+      /**
+       * Shape pack manager: local provenance, confirmation and palette preferences.
+       * The manager never executes pack data or writes until an explicit confirmation.
+       */
+      (function defineStudioPacks(root) {
+        "use strict";
+
+        const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
+        const active = new WeakMap();
+        const dom = () => studio.dom;
+
+        function field(label, value) {
+          const { el } = dom();
+          return el("div", { class: "studio-pack-field" }, el("dt", {}, label), el("dd", {}, value || "Not supplied"));
+        }
+
+        function messageList(messages) {
+          const { el } = dom();
+          return el("ul", { class: "studio-pack-errors" }, messages.slice(0, 5).map((message) => el("li", {}, message)));
+        }
+
+        function filePicker() {
+          const { el } = dom();
+          const input = el("input", { type: "file", accept: ".ledgerpack.json", hidden: true, "aria-hidden": "true", tabindex: "-1" });
+          document.body.append(input);
+          return new Promise((resolve) => {
+            input.addEventListener("change", async () => {
+              const file = input.files?.[0];
+              input.remove();
+              if (!file) { resolve({ ok: false, cancelled: true }); return; }
+              try {
+                if (file.size > 4 * 1024 * 1024) throw new Error(`${file.name} exceeds the 4 MiB pack limit.`);
+                const source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+                resolve({ ok: true, file: { name: file.name, source } });
+              } catch (error) {
+                resolve({ ok: false, code: "invalid", message: error.message ?? String(error) });
+              }
+            }, { once: true });
+            input.addEventListener("cancel", () => { input.remove(); resolve({ ok: false, cancelled: true }); }, { once: true });
+            input.click();
+          });
+        }
+
+        function open({ manager, announce = studio.ui?.announce, standalone = false, missing = [] } = {}) {
+          if (!manager) return null;
+          if (active.has(manager)) {
+            const dialog = active.get(manager);
+            if (dialog.open) { dialog.focus(); return dialog; }
+            active.delete(manager);
+          }
+          const { el, clear } = dom();
+          const returnFocus = document.activeElement;
+          const dialog = el("dialog", { class: "studio-dialog studio-pack-dialog", "aria-labelledby": "studioPackTitle", "data-testid": "studio-pack-manager" });
+          active.set(manager, dialog);
+          const title = el("h2", { id: "studioPackTitle", class: "studio-dialog-title" }, "Shape packs");
+          const intro = el("p", { class: "studio-dialog-text" }, "Built-in and local packs. Files are shared in diagrams/packs/; palette choices stay on this device.");
+          const status = el("p", { class: "studio-pack-status", role: "status" });
+          const list = el("div", { class: "studio-pack-list" });
+          const add = el("button", { type: "button", class: "studio-btn studio-btn--primary", "data-testid": "studio-pack-add" }, "Add pack…");
+          const close = el("button", { type: "button", class: "studio-btn", "data-testid": "studio-pack-close" }, "Close");
+          const actions = el("div", { class: "studio-dialog-actions" }, add, close);
+          let actionError = "";
+          let unsub = () => undefined;
+
+          function say(message) {
+            if (message) announce?.(message);
+          }
+
+          function showError(message) {
+            actionError = message;
+            render();
+            say(message);
+          }
+
+          function row(entry, builtin) {
+            const name = entry.title || entry.name || entry.id;
+            const heading = el("h3", { class: "studio-pack-name" }, name);
+            const meta = el("dl", { class: "studio-pack-meta" },
+              field("Version", entry.version), field("Shapes", entry.shapes || 0),
+              field("Licence", entry.license), field("Origin", entry.origin));
+            const details = el("div", { class: "studio-pack-details" }, heading, meta);
+            if (!builtin) details.append(el("p", { class: "studio-pack-filename" }, `packs/${entry.name}`));
+            const badge = el("span", { class: "studio-pack-badge" }, builtin ? "Built-in" : entry.status);
+            if (entry.errors?.length) details.append(messageList(entry.errors));
+            const controls = el("div", { class: "studio-pack-controls" });
+            if (builtin || entry.status === "Installed") {
+              const checkbox = el("input", { type: "checkbox", checked: manager.hidden(entry.id), "data-pack-hide": entry.id });
+              checkbox.addEventListener("change", () => {
+                const persistent = manager.hide(entry.id, checkbox.checked);
+                say(`${name} ${checkbox.checked ? "hidden from" : "shown in"} the palette${persistent ? "" : " for this session"}. Drawings still render.`);
+              });
+              controls.append(el("label", { class: "studio-pack-hide" }, checkbox, "Hide from palette"));
+            }
+            if (!builtin) {
+              const remove = el("button", { type: "button", class: "studio-btn studio-btn--small studio-btn--danger",
+                "aria-label": `Remove ${name}`, "data-pack-remove": entry.name }, "Remove");
+              remove.addEventListener("click", () => void removePack(entry, name));
+              controls.append(remove);
+            }
+            return el("section", { class: "studio-pack-row", "data-pack": entry.id || entry.name }, badge, details, controls);
+          }
+
+          function render() {
+            const focused = dialog.contains(document.activeElement) ? document.activeElement : null;
+            const key = focused?.dataset?.packHide ? ["packHide", focused.dataset.packHide]
+              : focused?.dataset?.packRemove ? ["packRemove", focused.dataset.packRemove] : null;
+            const state = manager.state();
+            const error = actionError || state.error;
+            status.textContent = error || (!state.rootAvailable ? "Choose a local folder before adding a pack." : "");
+            status.hidden = !status.textContent;
+            status.classList.toggle("is-error", Boolean(error));
+            const builtins = manager.builtIns().map((pack) => ({
+              id: pack.id, title: pack.name, version: pack.version, license: pack.license, origin: pack.origin, shapes: pack.shapes.length,
+            }));
+            clear(list).append(...builtins.map((entry) => row(entry, true)), ...manager.entries().map((entry) => row(entry, false)));
+            if (!manager.entries().length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
+            if (key) dialog.querySelector(`[data-${key[0] === "packHide" ? "pack-hide" : "pack-remove"}="${CSS.escape(key[1])}"]`)?.focus();
+          }
+
+          async function removePack(entry, name) {
+            const confirmed = await studio.ui.dialog.confirm({
+              title: "Remove shape pack?", message: `Remove ${name}? Drawings that use it will keep their placeholders.`,
+              confirmLabel: "Remove", cancelLabel: "Cancel", danger: true,
+            });
+            if (!confirmed) return;
+            const result = await manager.remove(entry.name);
+            if (result?.ok) {
+              actionError = "";
+              render();
+              say(`${name} removed. Drawings that use it keep their placeholders.`);
+              if (dialog.contains(document.activeElement) === false) close.focus();
+            } else showError(result?.message || "The pack could not be removed.");
+          }
+
+          async function addPack() {
+            const reply = await manager.pick();
+            if (reply?.cancelled) return;
+            if (reply?.code === "unsupported") {
+              const chosen = await filePicker();
+              if (chosen.cancelled) return;
+              if (!chosen.ok) { showError(chosen.message); return; }
+              await preview(chosen.file);
+              return;
+            }
+            if (!reply?.ok) { showError(reply?.message || "The pack could not be opened."); return; }
+            await preview(reply.file);
+          }
+
+          async function preview(file) {
+            const candidate = manager.preview(file.name, file.source);
+            const body = el("div", { class: "studio-pack-preview" },
+              el("dl", { class: "studio-pack-meta" }, field("File", file.name), field("Destination", `diagrams/packs/${file.name}`)));
+            if (candidate.ok) {
+              body.append(el("dl", { class: "studio-pack-meta" },
+                field("Name", candidate.title), field("ID", candidate.id), field("Version", candidate.version),
+                field("Shapes", candidate.shapes), field("Licence", candidate.license), field("Origin", candidate.origin)));
+              body.append(el("p", { class: "studio-dialog-text" }, "Review this provenance before installing. A pack is data only; nothing in it is executed."));
+            } else {
+              body.append(el("p", { class: "studio-pack-status is-error", role: "alert" }, "This pack cannot be added."));
+              body.append(messageList(candidate.errors));
+            }
+            const outcome = await studio.ui.dialog.modal({
+              title: "Add shape pack", body, actions: candidate.ok
+                ? [{ label: "Cancel", value: "cancel" }, { label: "Install pack", value: "install", primary: true, submit: true }]
+                : [{ label: "Close", value: "close", primary: true, submit: true }],
+            });
+            if (outcome !== "install") return;
+            if (standalone && !manager.state().rootAvailable) {
+              const chosen = await manager.chooseFolder();
+              if (!chosen?.ok) { if (!chosen?.cancelled) showError(chosen?.message || "Choose a local folder before adding a pack."); return; }
+            }
+            const result = await manager.add(file.name, file.source);
+            if (result?.ok) {
+              actionError = "";
+              render();
+              say(`${candidate.title || file.name} installed.`);
+            } else showError(result?.message || result?.errors?.join("\n") || "The pack could not be added.");
+          }
+
+          add.addEventListener("click", () => void addPack());
+          close.addEventListener("click", () => dialog.close());
+          dialog.addEventListener("close", () => {
+            unsub();
+            if (active.get(manager) === dialog) active.delete(manager);
+            dialog.remove();
+            if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
+          }, { once: true });
+          if (missing.length) intro.append(el("span", { class: "studio-pack-missing" }, ` Missing: ${missing.join(", ")}.`));
+          dialog.append(title, intro, status, list, actions);
+          document.body.append(dialog);
+          dialog.showModal();
+          add.focus();
+          unsub = manager.subscribe(render);
+          render();
+          return dialog;
+        }
+
+        studio.packsUi = Object.freeze({ open });
       })(window);
     </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="studio-library">
@@ -39848,6 +40910,7 @@
           const { el, icon, clear } = dom();
           const m = model();
           const store = ctx.store;
+          const manager = ctx.editor?.packs ?? studio.packs;
           const announce = (text) => (ctx.announce ?? studio.ui?.announce)?.(text);
           const id = `studioLib${++counter}`;
           // Shortcut names follow the platform: ⌘ and ⌥ on macOS, Ctrl and Alt elsewhere.
@@ -39879,7 +40942,9 @@
           }, icon("close", { size: 14 }));
           const head = el("div", { class: "studio-lib-head" },
             el("div", { class: "studio-lib-search" }, icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
-              el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton));
+              el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton),
+            el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
+              "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…"));
           const recentSection = el("section", { class: "studio-lib-section", dataset: { section: "recent" }, hidden: true });
           const resultsSection = el("section", { class: "studio-lib-section studio-lib-results", dataset: { section: "results" }, hidden: true, "aria-live": "off" });
           const packsHost = el("div", { class: "studio-lib-packs" });
@@ -39998,13 +41063,14 @@
 
           function readSections() {
             try {
-              return m.librarySections();
+              return m.librarySections(manager?.palette?.() ?? m.listPacks());
             } catch (error) {
               return [{ id: "packs", name: "Shape packs", count: 0, groups: [], error: `Packs could not be read: ${error.message}` }];
             }
           }
 
           function buildPacks() {
+            previews.clear();
             let packs = [];
             try {
               packs = m.listPacks();
@@ -40037,7 +41103,7 @@
             const state = store?.getState?.();
             let list = [];
             try {
-              list = m.libraryRecents(state?.recentShapes ?? [], { limit: 8 });
+              list = m.libraryRecents(state?.recentShapes ?? [], { limit: 8, packs: manager?.palette?.() ?? m.listPacks() });
             } catch {
               list = [];
             }
@@ -40053,7 +41119,7 @@
           function renderResults() {
             let list = [];
             try {
-              list = m.libraryResults(query, { limit: 200 });
+              list = m.libraryResults(query, { limit: 200, packs: manager?.palette?.() ?? m.listPacks() });
             } catch {
               list = [];
             }
@@ -40503,10 +41569,10 @@
 
         const FILE_POLL_MS = 3000;
         const REQUEST_TIMEOUT_MS = 15_000;
-        const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"]);
+        const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect", "diagramPackOpen"]);
         const TRANSFER_MODES = new Set(["import", "proposal", "model", "mermaid", "png"]);
         const PENDING_INPUT_MODES = new Set(["import", "proposal", "model"]);
-        const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download"];
+        const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download", "missing-packs"];
         const TRANSFER_IDS = [
           "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
           "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
@@ -40526,6 +41592,19 @@
           const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
           const store = studio.createStore({ model });
           studio.store = store;
+          const packs = model.createDiagramPackManager({
+            registry: model, builtIns: model.builtInShapePacks,
+            request,
+            storage: {
+              getItem: (key) => root.localStorage?.getItem(key),
+              setItem: (key, value) => {
+                if (!root.localStorage) throw new Error("Local storage is unavailable.");
+                root.localStorage.setItem(key, value);
+              },
+            },
+            notify: () => store.emit("packs"),
+          });
+          studio.packs = packs;
           const elements = collectTransferElements();
           const canonicalCache = new WeakMap();
           const pending = new Map();
@@ -40548,6 +41627,7 @@
           let canvasApi = null;
           let measurerInstalled = false;
           let fileInput = null;
+          let missingPackSignature = "";
           let printScope = "current";
           let printed = null;
           const printHost = document.getElementById("studioPrint");
@@ -40581,6 +41661,7 @@
 
           const editor = Object.freeze({
             store,
+            packs,
             transfers,
             show,
             save,
@@ -40635,6 +41716,9 @@
               if (message) showToast(message, payload?.tone ?? "info");
             });
             store.on("announce", announce);
+            store.on("packs", updateMissingPacks);
+            store.subscribe(updateMissingPacks, ["document", "open"]);
+            store.on("folder-changed", () => void packs.refresh());
             store.on("document-change", () => {
               changeSequence++;
               discardStaleModelReview();
@@ -40671,7 +41755,10 @@
             });
             if (standalone) {
               const poll = () => {
-                if (document.visibilityState === "visible") void checkExternal();
+                if (document.visibilityState === "visible") {
+                  void checkExternal();
+                  if (!document.getElementById("diagramsView")?.hidden) void packs.refresh();
+                }
               };
               root.setInterval(poll, FILE_POLL_MS);
               root.addEventListener("focus", poll);
@@ -40719,6 +41806,7 @@
 
           function show() {
             mountCanvas();
+            void packs.refresh();
           }
 
           // ---- Messages -------------------------------------------------------
@@ -40743,6 +41831,21 @@
 
           function focusCanvas() {
             store.emit("focus-canvas");
+          }
+
+          function updateMissingPacks() {
+            const banner = ui()?.banner;
+            if (!banner) return;
+            const document = store.getState().document;
+            const missing = packs.state().ready ? model.missingShapePacks(document, model) : [];
+            const signature = missing.join("\n");
+            if (signature === missingPackSignature && (!signature || banner.has("missing-packs"))) return;
+            missingPackSignature = signature;
+            if (!missing.length) { banner.hide("missing-packs"); return; }
+            banner.show("missing-packs", {
+              tone: "warning", message: `Missing shape packs: ${missing.join(", ")}. Drawings keep their placeholders.`,
+              actions: [{ label: "Manage packs…", primary: true, onSelect: () => studio.packsUi?.open({ manager: packs, announce, standalone, missing }) }],
+            });
           }
 
           // ---- Document state -------------------------------------------------
@@ -40839,6 +41942,10 @@
           }
 
           function handleHostMessage(message) {
+            if (message?.type === "diagramTreeChanged") {
+              void packs.refresh();
+              return true;
+            }
             if (message?.type === "diagramChanged") {
               if (message.fileId && message.fileId === file?.fileId) void checkExternal();
               return true;
@@ -42664,6 +43771,7 @@
             if (reply?.ok) {
               state.expansionLoaded = false;
               await refresh();
+              store?.emit?.("folder-changed");
               if (reply.message) toast(reply.message, "success");
               return true;
             }
@@ -48701,7 +49809,10 @@
             directory?.setFilter?.({});
             mounted.topbar?.render?.();
             mounted.home?.render?.();
-            if (started) void directory?.refresh?.();
+            if (started) {
+              void directory?.refresh?.();
+              void editor?.packs?.refresh?.();
+            }
           }
 
           // ---- Host-driven reveal (VS Code "Show in Diagrams", file links) ----
@@ -50816,6 +51927,7 @@
             diagramEditor.handleHostMessage(message);
           } else if (message.type === "diagramTreeChanged") {
             diagramGallery.handleHostMessage(message);
+            diagramEditor.handleHostMessage(message);
           } else if (message.type === "showDiagrams") {
             setView("diagrams");
             void diagramGallery.reveal(message.file);

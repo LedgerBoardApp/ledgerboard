@@ -228,6 +228,7 @@ test('the validator rejects malformed packs with one located message per problem
   assert.match(errorsOf(api, undefined), /^pack: must be an object$/);
   assert.match(errorsOf(api, []), /^pack: must be an object$/);
   assert.match(errorsOf(api, samplePack({ description: 'x'.repeat(api.packLimits.bytes) })), /pack: must be at most 4194304 bytes/);
+  assert.match(errorsOf(api, samplePack({ description: 'é'.repeat(api.packLimits.bytes / 2) })), /pack: must be at most 4194304 bytes/);
   const pack = errorsOf(api, samplePack({
     format: 2, id: 'Bad', name: ' ', version: 1, license: 'x'.repeat(81), origin: undefined, description: 'x'.repeat(401), script: 'x',
   }));

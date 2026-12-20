@@ -40,6 +40,7 @@ const DIAGRAM_MODULES = [
   'diagram-model-proposal.mjs',
   'diagram-packs.mjs',
   'diagram-pack-basic.mjs',
+  'diagram-pack-store.mjs',
   'diagram-catalog.mjs',
   'diagram-geometry.mjs',
   'diagram-containers.mjs',
@@ -63,7 +64,7 @@ const DIAGRAM_MODULES = [
 // Studio UI scripts are classic scripts that share the `LedgerBoardStudio`
 // namespace; each file is its own nonce-bearing inline script, in this order.
 const STUDIO_BASE_SCRIPTS = ['studio-dom.js', 'studio-icons-canvas.js', 'studio-icons-chrome.js', 'studio-ui.js'];
-const STUDIO_CANVAS_SCRIPTS = ['studio-store.js', 'studio-canvas.js', 'studio-library.js'];
+const STUDIO_CANVAS_SCRIPTS = ['studio-store.js', 'studio-canvas.js', 'studio-packs.js', 'studio-library.js'];
 const STUDIO_CHROME_SCRIPTS = ['studio-tree.js', 'studio-inspector.js', 'studio-topbar.js', 'studio-pages.js', 'studio-home.js'];
 const STUDIO_STYLES = ['studio.css', 'studio-canvas.css', 'studio-chrome.css'];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;

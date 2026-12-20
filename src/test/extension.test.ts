@@ -18,6 +18,9 @@ import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../template
 const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
 	LEGACY_CONFIG: string;
 };
+const { shapePackFixture } = require('../../test/fixtures/diagram-fixtures.js') as {
+	shapePackFixture(id?: string, overrides?: Record<string, unknown>): Record<string, unknown>;
+};
 
 async function removeFixture(uri: vscode.Uri): Promise<void> {
 	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -1302,6 +1305,115 @@ suite('Extension Test Suite', function () {
 				events = 0;
 				await vscode.workspace.fs.delete(diagramUri(root, 'Nested'), { recursive: true, useTrash: false });
 				await waitForDiagramEvent(() => events > 0, 'Deleting a folder outside LedgerBoard should refresh the tree.');
+			} finally {
+				watcher.dispose();
+			}
+		});
+	});
+
+	test('pack files are listed, read, written and removed without colliding or disturbing a user packs folder', async () => {
+		await withWorkspace('diagram-packs', async (root) => {
+			const store = new DiagramFileStore();
+			assert.deepEqual(await store.listPacks(root), { entries: [], count: 0, total: 0, truncated: false });
+			assert.deepEqual(await vscode.workspace.fs.readDirectory(root), [], 'Listing packs must not create anything.');
+			await writeDiagramFiles(root, { 'packs/Existing.ledgerdraw': 'old', 'Team/packs/Nested.ledgerdraw': 'nested' });
+			const source = JSON.stringify(shapePackFixture('sample'));
+			const first = await store.writePack(root, 'sample.ledgerpack.json', source);
+			assert.deepEqual(first, { name: 'sample.ledgerpack.json' });
+			assert.deepEqual(await store.readPack(root, 'SAMPLE.LEDGERPACK.JSON'), { name: 'sample.ledgerpack.json', source });
+			const listing = await store.listPacks(root);
+			assert.equal(listing.entries.length, 1);
+			assert.deepEqual(listing.entries[0], { name: 'sample.ledgerpack.json', size: Buffer.byteLength(source) });
+			assert.deepEqual((await store.tree(root)).entries.map(({ path: treePath }) => treePath),
+				['packs', 'packs/Existing.ledgerdraw', 'Team', 'Team/packs', 'Team/packs/Nested.ledgerdraw']);
+			await rejectsDiagram(store.writePack(root, 'sample.ledgerpack.json', source), 'exists');
+			await rejectsDiagram(store.writePack(root, 'alias.ledgerpack.json', source), 'exists', /already registered/);
+			await rejectsDiagram(store.writePack(root, 'basic.ledgerpack.json', JSON.stringify(shapePackFixture('basic'))), 'exists', /built.in/);
+			await rejectsDiagram(store.writePack(root, 'bad.ledgerpack.json', '{'), 'invalid', /valid JSON/);
+			for (const name of ['../escape.ledgerpack.json', 'packs/sample.ledgerpack.json', 'sample\\evil.ledgerpack.json', 'sample.json']) {
+				await rejectsDiagram(store.readPack(root, name), 'invalid');
+				await rejectsDiagram(store.deletePack(root, name), 'invalid');
+			}
+			await rejectsDiagram(store.rename(root, 'packs', 'Renamed'), 'unmanaged', /shape packs/);
+			await rejectsDiagram(store.move(root, 'packs', 'Team'), 'unmanaged', /shape packs/);
+			await rejectsDiagram(store.delete(root, 'packs'), 'unmanaged', /shape packs/);
+			await store.deletePack(root, 'sample.ledgerpack.json');
+			assert.deepEqual((await store.listPacks(root)).entries, []);
+			await rejectsDiagram(store.readPack(root, 'sample.ledgerpack.json'), 'stale');
+			assert.equal(await fs.readFile(diagramUri(root, 'packs/Existing.ledgerdraw').fsPath, 'utf8'), 'old');
+		});
+	});
+
+	test('pack files enforce byte, count and total caps and never overwrite an invalid or oversized file', async () => {
+		await withWorkspace('diagram-pack-count', async (root) => {
+			const store = new DiagramFileStore();
+			for (let index = 0; index < 32; index++) {
+				const id = `pack${index}`;
+				await store.writePack(root, `${id}.ledgerpack.json`, JSON.stringify(shapePackFixture(id)));
+			}
+			const listing = await store.listPacks(root);
+			assert.equal(listing.count, 32);
+			await rejectsDiagram(store.writePack(root, 'overflow.ledgerpack.json', JSON.stringify(shapePackFixture('overflow'))), 'invalid', /at most 32/);
+			await rejectsDiagram(store.writePack(root, 'large.ledgerpack.json', 'x'.repeat(4 * 1024 * 1024 + 1)), 'invalid', /4 MiB/);
+			assert.equal((await store.listPacks(root)).entries.length, 32);
+		});
+		await withWorkspace('diagram-pack-total', async (root) => {
+			const store = new DiagramFileStore();
+			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
+			for (let index = 0; index < 4; index++) {
+				await fs.writeFile(diagramUri(root, `packs/p${index}.ledgerpack.json`).fsPath, Buffer.alloc(4 * 1024 * 1024));
+			}
+			await rejectsDiagram(store.writePack(root, 'extra.ledgerpack.json', JSON.stringify(shapePackFixture('extra'))), 'invalid', /16 MiB/);
+			assert.equal((await store.listPacks(root)).total, 16 * 1024 * 1024);
+			assert.equal((await store.listPacks(root)).entries.length, 4);
+			await fs.writeFile(diagramUri(root, 'packs/oversized.ledgerpack.json').fsPath, Buffer.alloc(4 * 1024 * 1024 + 1));
+			await rejectsDiagram(store.readPack(root, 'oversized.ledgerpack.json'), 'invalid', /4 MiB/);
+			assert.match((await store.listPacks(root)).entries.find(({ name }) => name === 'oversized.ledgerpack.json')?.error ?? '', /4 MiB/);
+			await store.deletePack(root, 'oversized.ledgerpack.json');
+		});
+	});
+
+	test('pack folders and files never follow links and a content watcher reports external pack edits', async () => {
+		await withWorkspace('diagram-pack-links', async (root) => {
+			const store = new DiagramFileStore();
+			const outside = vscode.Uri.joinPath(root, 'outside');
+			await vscode.workspace.fs.createDirectory(outside);
+			await fs.writeFile(vscode.Uri.joinPath(outside, 'secret.ledgerpack.json').fsPath, 'secret');
+			await vscode.workspace.fs.createDirectory(diagramUri(root));
+			try {
+				await fs.symlink(outside.fsPath, diagramUri(root, 'packs').fsPath, 'junction');
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EPERM') {throw error;}
+				console.warn('  This host does not allow creating links, so the pack link checks were not exercised.');
+				return;
+			}
+			await rejectsDiagram(store.listPacks(root), 'invalid', /link/);
+			await rejectsDiagram(store.writePack(root, 'new.ledgerpack.json', JSON.stringify(shapePackFixture())), 'invalid', /link/);
+			assert.deepEqual(await fs.readdir(outside.fsPath), ['secret.ledgerpack.json']);
+			await vscode.workspace.fs.delete(diagramUri(root, 'packs'), { recursive: false, useTrash: false });
+			await vscode.workspace.fs.createDirectory(diagramUri(root, 'packs'));
+			try {
+				await fs.symlink(vscode.Uri.joinPath(outside, 'secret.ledgerpack.json').fsPath,
+					diagramUri(root, 'packs/linked.ledgerpack.json').fsPath, 'file');
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EPERM') {throw error;}
+				return;
+			}
+			assert.match((await store.listPacks(root)).entries[0].error ?? '', /link/);
+			await rejectsDiagram(store.readPack(root, 'linked.ledgerpack.json'), 'invalid', /link/);
+			await rejectsDiagram(store.deletePack(root, 'linked.ledgerpack.json'), 'invalid', /link/);
+			assert.equal(await fs.readFile(vscode.Uri.joinPath(outside, 'secret.ledgerpack.json').fsPath, 'utf8'), 'secret');
+		});
+		await withWorkspace('diagram-pack-watch', async (root) => {
+			const store = new DiagramFileStore();
+			const source = JSON.stringify(shapePackFixture());
+			await store.writePack(root, 'watch.ledgerpack.json', source);
+			let events = 0;
+			const watcher = store.watchTree(root, () => { events += 1; }, 20);
+			try {
+				let attempt = 0;
+				await waitForDiagramEvent(() => events > 0, 'Editing a pack outside LedgerBoard should refresh packs.',
+					async () => { await fs.writeFile(diagramUri(root, 'packs/watch.ledgerpack.json').fsPath, `${source}${'\n'.repeat(++attempt % 2 + 1)}`); });
 			} finally {
 				watcher.dispose();
 			}

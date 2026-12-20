@@ -184,6 +184,8 @@
   const retiredDiagramFiles = new Map();
   const queuedDiagramTreeFailures = new Map();
   const diagramOpenQueue = [];
+  const diagramPacks = new Map();
+  const diagramPackOpenQueue = [];
   const diagramExports = [];
   let diagramFileNumber = 0;
   let holdDiagramSaves = false;
@@ -337,7 +339,11 @@
     const rules = treeRules();
     if (!diagramTreeState.available) return { entries: [], truncated: false, rootAvailable: false, rootLabel: "" };
     const entries = [
-      ...[...diagramFolders.values()].map((path) => ({ path, type: "folder", name: rules.treeLeafName(path) })),
+      ...[...diagramFolders.values()].filter((path) => {
+        if (path.includes("/") || !rules.isPackFolderName(path)) return true;
+        const children = treeChildren(path).map((child) => ({ name: rules.treeLeafName(child) }));
+        return rules.packFolderVisible(path, [...children, ...[...diagramPacks.keys()].map((name) => ({ name }))]);
+      }).map((path) => ({ path, type: "folder", name: rules.treeLeafName(path) })),
       ...[...diagramFiles].filter(([, file]) => file.path !== undefined).map(([fileId, file]) => ({
         path: file.path,
         type: "file",
@@ -449,6 +455,67 @@
     dispatch({ type: "diagramTreeChanged" });
   }
 
+  function packAdapter() {
+    return {
+      async *entries() {
+        for (const [name, entry] of diagramPacks) yield { name, kind: entry.linked ? "link" : "file", ref: name };
+      },
+      async stat(name) {
+        const entry = diagramPacks.get(name);
+        if (!entry) throw new DiagramTreeFailure(`${name} was moved or deleted.`, "stale");
+        return { kind: entry.linked ? "link" : "file", size: entry.size ?? new TextEncoder().encode(entry.source).length };
+      },
+      async read(name) {
+        const entry = diagramPacks.get(name);
+        if (!entry) throw new DiagramTreeFailure(`${name} was moved or deleted.`, "stale");
+        return entry.source;
+      },
+      async write(_folder, name, source) { diagramPacks.set(name, { source }); },
+      async remove(_folder, entry) { diagramPacks.delete(entry.name); },
+    };
+  }
+
+  function packParser() {
+    const parse = window.LedgerBoardDiagram?.parsePackSource;
+    if (!parse) throw new Error("The harness needs the shape pack validator.");
+    return parse;
+  }
+
+  function publicPackListing(listing) {
+    return { ...listing, entries: listing.entries.map(({ ref: _ref, ...entry }) => entry) };
+  }
+
+  async function diagramPackRequest(message) {
+    const rules = treeRules();
+    if (message.type === "diagramPackOpen") {
+      const next = diagramPackOpenQueue.shift();
+      if (!next) return { ok: false, cancelled: true };
+      if (next.linked) return { ok: false, code: "invalid", message: `${next.name} is a link. LedgerBoard does not follow links.` };
+      return { ok: true, file: { name: next.name, source: next.source } };
+    }
+    if (!diagramTreeState.available) {
+      return message.type === "diagramPackList"
+        ? { ok: true, entries: [], count: 0, total: 0, truncated: false, rootAvailable: false }
+        : { ok: false, code: "permission", message: "Choose a local folder before using shape packs." };
+    }
+    const folder = {};
+    if (message.type === "diagramPackList") {
+      return { ok: true, ...publicPackListing(await rules.listPackFiles(folder, packAdapter())), rootAvailable: true };
+    }
+    if (message.type === "diagramPackRead") return { ok: true, file: await rules.readPackFile(folder, message.name, packAdapter()) };
+    if (message.type === "diagramPackWrite") {
+      const file = await rules.writePackFile(folder, message.name, message.source, packAdapter(), packParser());
+      if (diagramTreeState.events) signalDiagramTreeChange();
+      return { ok: true, file };
+    }
+    if (message.type === "diagramPackDelete") {
+      const result = await rules.deletePackFile(folder, message.name, packAdapter());
+      if (diagramTreeState.events) signalDiagramTreeChange();
+      return { ok: true, ...result };
+    }
+    return { ok: false, code: "error", message: "Unknown shape pack request." };
+  }
+
   function handleDiagramMessage(message) {
     const reply = (result) => dispatch({ type: "diagramResult", requestId: message.requestId, ...result });
     const failure = queuedDiagramTreeFailures.get(message.type)?.shift();
@@ -456,7 +523,9 @@
       reply({ ok: false, code: "error", ...failure });
       return;
     }
-    if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
+    if (message.type.startsWith("diagramPack")) {
+      void diagramPackRequest(message).then(reply, (error) => reply({ ok: false, code: error.code || "error", message: error.message }));
+    } else if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
       if (!diagramOneDriveSession) {
         diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
           readDiagram: window.LedgerBoardDiagram.readDiagram, connect: window.__ledgerboardDiagramOneDriveConnect,
@@ -601,6 +670,14 @@
     if (!entry) throw new Error(`Cannot remove ${path}: it does not exist.`);
     retireTreeFiles(entry.path);
     if (diagramTreeState.events) signalDiagramTreeChange();
+  }
+
+  function seedDiagramPacks(entries) {
+    for (const { name, source, linked, size } of entries) {
+      if (typeof name !== "string" || typeof source !== "string") throw new Error(`Cannot seed shape pack ${name}: source must be text.`);
+      if (diagramPacks.has(name)) throw new Error(`Cannot seed ${name}: it already exists.`);
+      diagramPacks.set(name, { source, linked: Boolean(linked), size });
+    }
   }
 
   const vscode = {
@@ -750,6 +827,17 @@
     corruptDisk: (boardSource) => { state.boardSource = boardSource; },
     replaceSources: (sources) => { Object.assign(state, sources); },
     queueDiagramOpen: (name, source) => { diagramOpenQueue.push({ name, source }); },
+    queueDiagramPackOpen: (name, source, linked = false) => { diagramPackOpenQueue.push({ name, source, linked }); },
+    seedDiagramPacks,
+    diagramPacks: () => [...diagramPacks].map(([name, entry]) => ({ name, source: entry.source, linked: entry.linked })),
+    writeDiagramPackExternally: (name, source) => {
+      diagramPacks.set(name, { source });
+      if (diagramTreeState.events) signalDiagramTreeChange();
+    },
+    removeDiagramPackExternally: (name) => {
+      if (!diagramPacks.delete(name)) throw new Error(`Cannot remove ${name}: it does not exist.`);
+      if (diagramTreeState.events) signalDiagramTreeChange();
+    },
     addGalleryDiagram: (name, source) => diagramFiles.set(diagramFileId(name), { name, source, gallery: true }),
     diagramSource: (name) => [...diagramFiles.values()].find((file) => file.name === name)?.source ?? null,
     writeDiagramExternally: (name, source) => { diagramFiles.get(diagramFileId(name)).source = source; },

@@ -27,10 +27,10 @@
 
   const FILE_POLL_MS = 3000;
   const REQUEST_TIMEOUT_MS = 15_000;
-  const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect"]);
+  const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect", "diagramPackOpen"]);
   const TRANSFER_MODES = new Set(["import", "proposal", "model", "mermaid", "png"]);
   const PENDING_INPUT_MODES = new Set(["import", "proposal", "model"]);
-  const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download"];
+  const OWN_BANNERS = ["recovery", "legacy", "unsupported", "download", "missing-packs"];
   const TRANSFER_IDS = [
     "diagramTransfer", "diagramTransferTitle", "diagramTransferInput", "diagramTransferLabel", "diagramTransferSource",
     "diagramTransferMapping", "diagramMappingSource", "diagramMappingTargets", "diagramTransferStatus",
@@ -50,6 +50,19 @@
     const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
     const store = studio.createStore({ model });
     studio.store = store;
+    const packs = model.createDiagramPackManager({
+      registry: model, builtIns: model.builtInShapePacks,
+      request,
+      storage: {
+        getItem: (key) => root.localStorage?.getItem(key),
+        setItem: (key, value) => {
+          if (!root.localStorage) throw new Error("Local storage is unavailable.");
+          root.localStorage.setItem(key, value);
+        },
+      },
+      notify: () => store.emit("packs"),
+    });
+    studio.packs = packs;
     const elements = collectTransferElements();
     const canonicalCache = new WeakMap();
     const pending = new Map();
@@ -72,6 +85,7 @@
     let canvasApi = null;
     let measurerInstalled = false;
     let fileInput = null;
+    let missingPackSignature = "";
     let printScope = "current";
     let printed = null;
     const printHost = document.getElementById("studioPrint");
@@ -105,6 +119,7 @@
 
     const editor = Object.freeze({
       store,
+      packs,
       transfers,
       show,
       save,
@@ -159,6 +174,9 @@
         if (message) showToast(message, payload?.tone ?? "info");
       });
       store.on("announce", announce);
+      store.on("packs", updateMissingPacks);
+      store.subscribe(updateMissingPacks, ["document", "open"]);
+      store.on("folder-changed", () => void packs.refresh());
       store.on("document-change", () => {
         changeSequence++;
         discardStaleModelReview();
@@ -195,7 +213,10 @@
       });
       if (standalone) {
         const poll = () => {
-          if (document.visibilityState === "visible") void checkExternal();
+          if (document.visibilityState === "visible") {
+            void checkExternal();
+            if (!document.getElementById("diagramsView")?.hidden) void packs.refresh();
+          }
         };
         root.setInterval(poll, FILE_POLL_MS);
         root.addEventListener("focus", poll);
@@ -243,6 +264,7 @@
 
     function show() {
       mountCanvas();
+      void packs.refresh();
     }
 
     // ---- Messages -------------------------------------------------------
@@ -267,6 +289,21 @@
 
     function focusCanvas() {
       store.emit("focus-canvas");
+    }
+
+    function updateMissingPacks() {
+      const banner = ui()?.banner;
+      if (!banner) return;
+      const document = store.getState().document;
+      const missing = packs.state().ready ? model.missingShapePacks(document, model) : [];
+      const signature = missing.join("\n");
+      if (signature === missingPackSignature && (!signature || banner.has("missing-packs"))) return;
+      missingPackSignature = signature;
+      if (!missing.length) { banner.hide("missing-packs"); return; }
+      banner.show("missing-packs", {
+        tone: "warning", message: `Missing shape packs: ${missing.join(", ")}. Drawings keep their placeholders.`,
+        actions: [{ label: "Manage packs…", primary: true, onSelect: () => studio.packsUi?.open({ manager: packs, announce, standalone, missing }) }],
+      });
     }
 
     // ---- Document state -------------------------------------------------
@@ -363,6 +400,10 @@
     }
 
     function handleHostMessage(message) {
+      if (message?.type === "diagramTreeChanged") {
+        void packs.refresh();
+        return true;
+      }
       if (message?.type === "diagramChanged") {
         if (message.fileId && message.fileId === file?.fileId) void checkExternal();
         return true;

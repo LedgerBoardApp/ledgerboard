@@ -7,6 +7,7 @@ export const packLimits = Object.freeze({
   bytes: 4 * 1024 * 1024, shapes: 512, categories: 32, keywords: 24, label: 80, keyword: 40,
   paths: 16, commands: 160, expression: 160, depth: 12, tokens: 80, params: 8, ports: 32,
   size: 4096, icon: 16384, iconTotal: 1024 * 1024, outline: 64, cache: 1024, query: 200,
+  files: 32, total: 16 * 1024 * 1024,
 });
 
 export const classicShapeRefs = Object.freeze({
@@ -42,6 +43,7 @@ const defaultTextBox = { x: 'min(8,w/4)', y: 'min(4,h/4)', width: 'w-2*min(8,w/4
 const packs = new Map();
 const shapes = new Map();
 const geometryCache = new Map();
+let registryVersion = 0;
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -70,6 +72,23 @@ function deepFreeze(value) {
     Object.freeze(value);
   }
   return value;
+}
+
+/** UTF-8 bytes, including surrogate pairs, without requiring a host encoder. */
+export function packByteLength(text) {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
+      && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+    if (bytes > packLimits.bytes) return bytes;
+  }
+  return bytes;
 }
 
 function tokenize(source) {
@@ -183,7 +202,7 @@ function cloneData(value) {
     return { error: 'pack: must be JSON-serialisable data' };
   }
   if (typeof text !== 'string') return { error: 'pack: must be an object' };
-  if (text.length > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
+  if (packByteLength(text) > packLimits.bytes) return { error: `pack: must be at most ${packLimits.bytes} bytes` };
   return { data: JSON.parse(text) };
 }
 
@@ -419,6 +438,25 @@ export function validatePack(pack) {
   return { ok: errors.length === 0, errors };
 }
 
+/** Reads an untrusted file as strict JSON data, limiting validator feedback to the first five errors. */
+export function parsePackSource(source) {
+  if (typeof source !== 'string') return { ok: false, errors: ['pack: must be text'], totalErrors: 1 };
+  if (source.charCodeAt(0) === 0xfeff) return { ok: false, errors: ['pack: must not have a byte-order mark'], totalErrors: 1 };
+  if (packByteLength(source) > packLimits.bytes) {
+    return { ok: false, errors: [`pack: must be at most ${packLimits.bytes} bytes (4 MiB)`], totalErrors: 1 };
+  }
+  let data;
+  try {
+    data = JSON.parse(source);
+  } catch {
+    return { ok: false, errors: ['pack: must be valid JSON'], totalErrors: 1 };
+  }
+  const result = validatePack(data);
+  const id = typeof data?.id === 'string' && data.id.length <= 32 && namePattern.test(data.id) ? data.id : undefined;
+  return { ok: result.ok, errors: result.errors.slice(0, 5), totalErrors: result.errors.length, ...(id ? { id } : {}),
+    ...(result.ok ? { pack: data } : {}) };
+}
+
 function canonicalRef(packId, shapeId) {
   const ref = `${packId}.${shapeId}`;
   return Object.keys(classicShapeRefs).find(kind => classicShapeRefs[kind] === ref) ?? ref;
@@ -442,6 +480,7 @@ export function registerPack(pack) {
   const record = deepFreeze({ ...data, shapes: entries });
   packs.set(data.id, record);
   geometryCache.clear();
+  registryVersion += 1;
   return record;
 }
 
@@ -452,7 +491,13 @@ export function unregisterPack(id) {
   packs.delete(id);
   for (const shape of record.shapes) shapes.delete(`${id}.${shape.id}`);
   geometryCache.clear();
+  registryVersion += 1;
   return true;
+}
+
+/** Changes when a pack is registered or removed, so geometry caches can invalidate without copying a drawing. */
+export function packRegistryVersion() {
+  return registryVersion;
 }
 
 /** Registered packs in registration order; each shape carries its canonical `ref`. */
@@ -781,10 +826,10 @@ function searchScore(shape, packName, categoryName, token) {
  * Shape refs matching every word of `query`, best match first (exact names, then prefixes, then
  * keywords, then substrings); ties keep registration order. An empty query lists every shape.
  */
-export function searchShapes(query, { limit = Infinity } = {}) {
+export function searchShapes(query, { limit = Infinity, packs: allowed = listPacks() } = {}) {
   const tokens = String(query ?? '').toLowerCase().slice(0, packLimits.query).split(/\s+/).filter(Boolean).slice(0, 8);
   const ranked = [];
-  for (const pack of packs.values()) {
+  for (const pack of allowed) {
     const categories = new Map(pack.categories.map(category => [category.id, category.name.toLowerCase()]));
     for (const shape of pack.shapes) {
       const scores = tokens.map(token => searchScore(shape, pack.name.toLowerCase(), categories.get(shape.category), token));

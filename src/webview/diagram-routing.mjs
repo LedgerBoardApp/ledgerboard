@@ -1,5 +1,6 @@
 import { has, limits, requireDiagram } from './diagram-document.mjs';
 import { lockedObject, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
+import { packRegistryVersion } from './diagram-packs.mjs';
 import { boundsBox, boxCenter, containsBounds, defaultNodeSize, distanceToPolyline, facingSide, hitNode, isConnector, isNode, kindName, localToWorld, nodeBounds, nodeEndpoint, nodeOutline, normalizeBox, objectLabel, objectRotation, pointsBounds, polygonIntersectsBounds, polylineIntersectsBounds, readingOrder, rotatePoint, roundUnits, snapBounds, snapResizeBox, unionBounds, worldToLocal } from './diagram-geometry.mjs';
 import { containerFrame, containerName, containerOf, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } from './diagram-containers.mjs';
 
@@ -522,8 +523,19 @@ function loopKey(object) {
   return `${object.from[0]}|${ports.sort().join('|')}`;
 }
 
-const layoutCache = new WeakMap();
-const bundleCache = new WeakMap();
+let layoutCache = new WeakMap();
+let bundleCache = new WeakMap();
+let routingPackVersion = -1;
+
+function refreshRoutingPacks() {
+  const version = packRegistryVersion();
+  if (version === routingPackVersion) return;
+  routingPackVersion = version;
+  layoutCache = new WeakMap();
+  bundleCache = new WeakMap();
+  elbowCache = new WeakMap();
+  geometryCache = new WeakMap();
+}
 
 function nodePair(object) {
   const [from, to] = [object.from[0], object.to[0]];
@@ -545,6 +557,7 @@ function nearPins(first, second) {
  * IDs set the order, so paint order does not move them.
  */
 function connectorLayouts(objects, key = objects) {
+  refreshRoutingPacks();
   if (!layoutCache.has(key)) {
     const page = { objects };
     const layouts = new Map();
@@ -652,9 +665,10 @@ function orthogonalPath(pins, sides) {
   return compact(result);
 }
 
-const elbowCache = new WeakMap();
+let elbowCache = new WeakMap();
 
 function elbowRoutes(scope) {
+  refreshRoutingPacks();
   if (!elbowCache.has(scope)) {
     const routes = new Map();
     const layouts = connectorLayouts(scope.objects, scope);
@@ -763,7 +777,7 @@ function labelAnchor(points, object, routing) {
   return positionAlong(points, position ?? 0.5);
 }
 
-const geometryCache = new WeakMap();
+let geometryCache = new WeakMap();
 const pointArrays = new WeakMap();
 
 function freezePoint(x, y, angle) {
@@ -818,6 +832,7 @@ function buildGeometry(scope, id, object) {
  * computed against the whole page.
  */
 export function connectorGeometry(page, id) {
+  refreshRoutingPacks();
   const visible = visibleDiagramPage(page);
   const scope = has(visible.objects, id) ? visible : page;
   const object = has(scope.objects, id) ? scope.objects[id] : undefined;

@@ -314,6 +314,15 @@ test('selection frames wrap one node, one connector or a whole selection', async
   assert.equal(canvasSelectionFrame(page({ e: { kind: 'arrow', from: ['x', 'east'], to: [0, 0] } }), ['e']), null);
 });
 
+test('a built-in frame pack supplies the selection frame and a missing frame is still safe', async () => {
+  const { canvasSelectionFrame } = await modules;
+  const group = { kind: 'group', members: ['f', 'a'], extensions: { 'app.ledgerboard.container': { frame: 'f' } } };
+  const a = { kind: 'rect', box: [0, 0, 20, 20] };
+  const framed = page({ g: group, f: { kind: 'shape', shape: 'basic.frame', box: [10, 20, 100, 60], rotation: 15 }, a });
+  assert.deepEqual(canvasSelectionFrame(framed, ['g']), { box: [10, 20, 100, 60], rotation: 15, single: false, connector: false });
+  assert.deepEqual(canvasSelectionFrame(page({ g: group, a }), ['g']), { box: [0, 0, 20, 20], rotation: 0, single: false, connector: false });
+});
+
 test('attached connectors include those on group members', async () => {
   const { canvasAttachedConnectors } = await modules;
   const shapes = page({

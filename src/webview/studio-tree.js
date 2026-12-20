@@ -434,6 +434,7 @@
       if (reply?.ok) {
         state.expansionLoaded = false;
         await refresh();
+        store?.emit?.("folder-changed");
         if (reply.message) toast(reply.message, "success");
         return true;
       }

@@ -17,7 +17,8 @@ easy to review, diff and merge in Git.
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
 - **Shape packs.** The Shapes library has four built-in packs: Basic shapes, Flowchart, Symbols and
-  Annotation.
+  Annotation. **Packs…** installs and manages local `.ledgerpack.json` files shared in
+  `diagrams/packs/`; drawings with missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
   you choose an explicit cloud action: [Google Drive or OneDrive versions](#google-drive-and-onedrive-versions).
   The optional [VS Code model request](#propose-changes-with-the-vs-code-model) can also share
@@ -38,6 +39,7 @@ Related references:
   - [Manage diagrams and folders](#manage-diagrams-and-folders)
   - [Draw](#draw)
   - [Add shapes from the library](#add-shapes-from-the-library)
+  - [Install and manage shape packs](#install-and-manage-shape-packs)
   - [Connect shapes](#connect-shapes)
   - [Edit text and labels](#edit-text-and-labels)
   - [Select and arrange](#select-and-arrange)
@@ -179,6 +181,22 @@ at the top. Type in **Search shapes** to filter them.
 <kbd>Ctrl</kbd>+<kbd>K</kbd>, double-click empty canvas, or choose **Add shape here…** in the canvas
 menu. Type to search, use <kbd>↑</kbd> and <kbd>↓</kbd> to choose, and press <kbd>Enter</kbd> to
 add the shape and start typing its text.
+
+### Install and manage shape packs
+
+In **Shapes**, choose **Packs…** to see built-in and installed packs, with their name, version,
+shape count, licence, origin and status. Choose **Add pack…**, select a local `.ledgerpack.json`
+file, review its provenance and choose **Install pack** to copy it unchanged into `diagrams/packs/`.
+Nothing is copied or registered before confirmation; invalid files show their first five errors.
+Commit that file to share it with the team. It is available in the next session in both hosts.
+
+**Hide from palette** is a preference on this device: it hides a pack from categories, library search
+and quick create without changing drawings. **Remove** asks first, then removes the local file;
+drawings that use it keep their placeholders. A non-blocking notice names missing packs used by the
+open drawing and offers **Manage packs…**. The root `packs/` is hidden from the diagram tree when
+empty or holding only pack files; an existing root `packs/` containing ordinary diagrams or folders
+still works. Nested folders such as `Team/packs/` are always ordinary diagram folders. See
+[Installing a pack](packs.md#installing-a-pack) for limits, collisions and provenance.
 
 ### Connect shapes
 
@@ -688,6 +706,11 @@ activates a button, and <kbd>Esc</kbd> cancels without changing the diagram.
 | <kbd>Shift</kbd>+<kbd>F10</kbd>, <kbd>ContextMenu</kbd> | Open the menu for the selection or the canvas |
 | <kbd>?</kbd> | Keyboard shortcuts |
 
+In the **Shapes** library, <kbd>Tab</kbd> reaches **Packs…**; <kbd>Enter</kbd> opens it.
+In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through **Add pack…**,
+**Hide from palette**, **Remove** and **Close**; <kbd>Space</kbd> toggles a checkbox,
+<kbd>Enter</kbd> activates a button, and <kbd>Esc</kbd> closes the dialog.
+
 **Text editing**
 
 | Keys | Action |
@@ -1061,6 +1084,11 @@ reply is a `diagramResult` with the same `requestId`:
 | `diagramMove` | `path`, destination `folder` (`""` is the diagrams folder) | `{path}`, plus `fileId` for a diagram, which stays valid |
 | `diagramDelete` | `path` | `{}`; VS Code moves the entry to the trash, the web app removes it permanently; a folder holding anything other than diagrams and folders is refused with `unmanaged` |
 | `diagramTreeChanged` (VS Code, host to webview) | None | No reply; a diagram or folder appeared or disappeared under `diagrams/` |
+| `diagramPackList` | Optional `boardOnly` (web app) | `entries: [{name,size?,error?}]`, `count`, `total`, `truncated`, `rootAvailable`; an optional `error` reports a folder cap |
+| `diagramPackRead` | Leaf `name` ending in `.ledgerpack.json` | `file: {name,source}`; links, traversal and oversized files are refused |
+| `diagramPackWrite` | Leaf `name`, `source` | `file: {name}`; validates before creating, never overwrites, and checks ID, file, count and total collisions |
+| `diagramPackDelete` | Leaf `name` | `{}`; links are refused; VS Code moves to trash, the web app removes permanently |
+| `diagramPackOpen` | None | `file: {name,source}`, or `cancelled`; the chooser explicitly authorizes a local file outside `diagrams/`; web fallback is a local file chooser |
 | `diagramChooseFolder` (web app) | None | Authorizes the parent folder, or `cancelled` |
 | `diagramModelPropose` (VS Code only) | `payload`, the exact approved user-message text | `source`, or a recoverable error; suppressed if cancelled |
 | `diagramModelCancel` (VS Code only) | Same `requestId` as the model request | No reply |

@@ -28,6 +28,123 @@ body {
   border-bottom: 1px solid var(--line);
 }
 
+.studio-lib-packs-button {
+  margin-top: 6px;
+}
+
+.studio-pack-dialog {
+  max-height: min(720px, calc(100vh - 32px));
+  padding: 18px;
+  overflow: auto;
+}
+
+.studio-pack-dialog > .studio-dialog-text {
+  margin: 8px 0 12px;
+}
+
+.studio-pack-status {
+  margin: 8px 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.studio-pack-status[hidden] {
+  display: none;
+}
+
+.studio-pack-status.is-error,
+.studio-pack-errors {
+  color: var(--danger);
+}
+
+.studio-pack-list {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-pack-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.studio-pack-badge {
+  align-self: start;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.studio-pack-name {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.studio-pack-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.studio-pack-field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-pack-field dt {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.studio-pack-field dd {
+  margin: 0;
+}
+
+.studio-pack-filename,
+.studio-pack-empty {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.studio-pack-controls {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.studio-pack-hide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.studio-pack-errors {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.studio-pack-preview {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.studio-pack-missing {
+  display: block;
+  margin-top: 4px;
+}
+
 .studio-lib-search {
   position: relative;
   display: flex;

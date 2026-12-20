@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 
+const { parsePackSource } = require('../src/webview/diagram-packs.mjs') as {
+  parsePackSource(source: unknown): { ok: boolean; errors: string[]; totalErrors: number; id?: string; pack?: unknown };
+};
+
 type DiagramTreeEntryType = 'file' | 'folder';
 
 interface DiagramTreeRules {
@@ -9,7 +13,17 @@ interface DiagramTreeRules {
   readonly LEGACY_DIAGRAM_EXTENSION: string;
   readonly TREE_DEPTH_LIMIT: number;
   readonly TREE_ENTRY_LIMIT: number;
+  readonly PACK_SCAN_LIMIT: number;
   nameProblem(name: unknown): string | null;
+  packFileNameProblem(name: unknown): string | null;
+  isPackFolderName(name: unknown): boolean;
+  isPackFileName(name: unknown): boolean;
+  packFolderVisible(name: string, children: { name: string }[]): boolean;
+  packInput(name: unknown, source: unknown, parse: typeof parsePackSource): ReturnType<typeof parsePackSource>;
+  listPackFiles(folder: vscode.Uri | null, adapter: DiagramPackAdapter): Promise<DiagramPackListing>;
+  readPackFile(folder: vscode.Uri | null, name: unknown, adapter: DiagramPackAdapter): Promise<{ name: string; source: string }>;
+  writePackFile(folder: vscode.Uri, name: unknown, source: unknown, adapter: DiagramPackAdapter, parse: typeof parsePackSource): Promise<{ name: string }>;
+  deletePackFile(folder: vscode.Uri | null, name: unknown, adapter: DiagramPackAdapter): Promise<Record<string, never>>;
   diagramNameProblem(name: unknown): string | null;
   isValidDiagramName(name: unknown): boolean;
   isValidFolderName(name: unknown): boolean;
@@ -37,6 +51,28 @@ interface DiagramFolderSurvey<R> {
   incomplete: boolean;
   /** Lists every diagram and folder found, so two surveys can be compared. */
   signature: string;
+}
+
+interface DiagramPackEntry {
+  name: string;
+  kind: 'file' | 'directory' | 'link' | 'other';
+  ref: vscode.Uri;
+}
+
+interface DiagramPackListing {
+  entries: { name: string; size?: number; error?: string; ref: vscode.Uri }[];
+  count: number;
+  total: number;
+  truncated: boolean;
+  error?: string;
+}
+
+interface DiagramPackAdapter {
+  entries(folder: vscode.Uri): AsyncIterable<DiagramPackEntry>;
+  stat(ref: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number }>;
+  read(ref: vscode.Uri): Promise<string>;
+  write(folder: vscode.Uri, name: string, source: string): Promise<void>;
+  remove(folder: vscode.Uri, entry: DiagramPackEntry): Promise<void>;
 }
 
 /** The diagram folder naming and path rules, shared with the webview and the web app host. */
@@ -231,7 +267,7 @@ export class DiagramFileStore {
   public watchTree(root: vscode.Uri, onChange: () => void, delay = DIAGRAM_TREE_DEBOUNCE_MS): vscode.Disposable {
     const folder = diagramTreeRules.DIAGRAMS_FOLDER;
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(root, `{${folder},${folder}/**}`), false, true, false,
+      new vscode.RelativePattern(root, `{${folder},${folder}/**}`), false, false, false,
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = () => {
@@ -241,7 +277,13 @@ export class DiagramFileStore {
         onChange();
       }, delay);
     };
+    const contentChanged = (uri: vscode.Uri) => {
+      const segments = uri.path.split('/');
+      if (segments.length >= 3 && segments.at(-3)?.toLowerCase() === folder && diagramTreeRules.isPackFolderName(segments.at(-2))
+        && diagramTreeRules.isPackFileName(segments.at(-1))) {changed();}
+    };
     return vscode.Disposable.from(watcher, watcher.onDidCreate(changed), watcher.onDidDelete(changed),
+      watcher.onDidChange(contentChanged),
       new vscode.Disposable(() => clearTimeout(timer)));
   }
 
@@ -302,6 +344,10 @@ export class DiagramFileStore {
       for (const [name, type] of children) {
         const isFolder = type === vscode.FileType.Directory && diagramTreeRules.isValidFolderName(name);
         if (!isFolder && !(type === vscode.FileType.File && diagramTreeRules.isValidDiagramName(name))) {continue;}
+        if (folder.path === '' && isFolder && diagramTreeRules.isPackFolderName(name)) {
+          const children = (await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(folder.uri, name))).map(([child]) => ({ name: child }));
+          if (!diagramTreeRules.packFolderVisible(name, children)) {continue;}
+        }
         if (folder.depth >= diagramTreeRules.TREE_DEPTH_LIMIT || entries.length >= diagramTreeRules.TREE_ENTRY_LIMIT) {
           truncated = true;
           break;
@@ -331,6 +377,129 @@ export class DiagramFileStore {
       }));
     }
     return { entries: diagramTreeRules.sortTreeEntries(entries), truncated, rootAvailable: true, rootLabel };
+  }
+
+  public async listPacks(root: vscode.Uri): Promise<Omit<DiagramPackListing, 'entries'> & { entries: Omit<DiagramPackListing['entries'][number], 'ref'>[] }> {
+    await this.idle();
+    return this.packOperation(async () => {
+      const folder = await this.packFolder(root, false);
+      const listing = await diagramTreeRules.listPackFiles(folder, this.packAdapter());
+      return { ...listing, entries: listing.entries.map(({ ref: _ref, ...entry }) => entry) };
+    });
+  }
+
+  public async readPack(root: vscode.Uri, name: unknown): Promise<{ name: string; source: string }> {
+    await this.idle();
+    return this.packOperation(async () => diagramTreeRules.readPackFile(await this.packFolder(root, false), name, this.packAdapter()));
+  }
+
+  public async writePack(root: vscode.Uri, name: unknown, source: unknown): Promise<{ name: string }> {
+    return this.packOperation(async () => {
+      diagramTreeRules.packInput(name, source, parsePackSource);
+      return this.mutate(() => this.packOperation(async () => {
+        const folder = await this.packFolder(root, true);
+        if (!folder) {throw new DiagramFileError('The packs folder could not be created.', 'error');}
+        return diagramTreeRules.writePackFile(folder, name, source, this.packAdapter(), parsePackSource);
+      }));
+    });
+  }
+
+  public async deletePack(root: vscode.Uri, name: unknown): Promise<Record<string, never>> {
+    return this.mutate(() => this.packOperation(async () =>
+      diagramTreeRules.deletePackFile(await this.packFolder(root, false), name, this.packAdapter())));
+  }
+
+  /** The picker explicitly authorizes a file outside diagrams; it is read but never registered or copied here. */
+  public async openPack(uri: vscode.Uri): Promise<{ name: string; source: string }> {
+    const name = baseName(uri);
+    const problem = diagramTreeRules.packFileNameProblem(name);
+    if (problem) {throw new DiagramFileError(problem, 'invalid');}
+    const stat = await this.packStat(uri);
+    if (stat.kind === 'link') {throw new DiagramFileError(`${name} is a link. LedgerBoard does not follow links.`, 'invalid');}
+    if (stat.kind !== 'file') {throw new DiagramFileError(`${name} is not a regular shape pack file.`, 'invalid');}
+    if (stat.size > DIAGRAM_BYTE_LIMIT) {throw new DiagramFileError(`${name} exceeds the 4 MiB pack limit.`, 'invalid');}
+    const source = await readDiagramSource(uri);
+    if (source.charCodeAt(0) === 0xfeff) {throw new DiagramFileError(`${name} has a byte-order mark. Use UTF-8 without a byte-order mark.`, 'invalid');}
+    return { name, source };
+  }
+
+  private async packFolder(root: vscode.Uri, create: boolean): Promise<vscode.Uri | null> {
+    const directory = await this.diagramsFolder(root, create);
+    if (!directory) {return null;}
+    const existing = await this.findChild(directory, 'packs');
+    if (!existing) {
+      if (!create) {return null;}
+      const uri = vscode.Uri.joinPath(directory, 'packs');
+      await vscode.workspace.fs.createDirectory(uri);
+      return uri;
+    }
+    if (existing[1] & vscode.FileType.SymbolicLink) {
+      throw new DiagramFileError('The packs folder is a link. LedgerBoard does not follow links.', 'invalid');
+    }
+    if (existing[1] !== vscode.FileType.Directory) {
+      throw new DiagramFileError('packs is not a regular folder. LedgerBoard cannot use it for shape packs.', 'invalid');
+    }
+    return vscode.Uri.joinPath(directory, existing[0]);
+  }
+
+  private packKind(type: vscode.FileType): DiagramPackEntry['kind'] {
+    if (type & vscode.FileType.SymbolicLink) {return 'link';}
+    return type === vscode.FileType.File ? 'file' : type === vscode.FileType.Directory ? 'directory' : 'other';
+  }
+
+  private async packStat(uri: vscode.Uri): Promise<{ kind: DiagramPackEntry['kind']; size: number }> {
+    const stat = await vscode.workspace.fs.stat(uri);
+    return { kind: this.packKind(stat.type), size: stat.size };
+  }
+
+  private packAdapter(): DiagramPackAdapter {
+    const store = this;
+    return {
+      async *entries(folder) {
+        for (const [name, type] of await vscode.workspace.fs.readDirectory(folder)) {
+          yield { name, kind: store.packKind(type), ref: vscode.Uri.joinPath(folder, name) };
+        }
+      },
+      stat: (uri) => this.packStat(uri),
+      read: (uri) => readDiagramSource(uri),
+      async write(folder, name, source) {
+        const uri = vscode.Uri.joinPath(folder, name);
+        const edit = new vscode.WorkspaceEdit();
+        edit.createFile(uri, { overwrite: false, contents: Buffer.from(source, 'utf8') });
+        if (!await vscode.workspace.applyEdit(edit)) {
+          throw new DiagramFileError(`${name} could not be created. Nothing was overwritten.`, 'error');
+        }
+      },
+      async remove(_folder, entry) {await vscode.workspace.fs.delete(entry.ref, { recursive: false, useTrash: true });},
+    };
+  }
+
+  private async packOperation<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof vscode.FileSystemError) {
+        if (error.code === 'FileExists') {throw new DiagramFileError('The pack already exists. Nothing was overwritten.', 'exists');}
+        if (error.code === 'FileNotFound') {throw new DiagramFileError('The pack was moved or deleted. Refresh the pack list.', 'stale');}
+        if (error.code === 'NoPermissions') {throw new DiagramFileError(error.message, 'permission');}
+      }
+      if (error instanceof DiagramFileError && error.code === 'error' && /does not follow links/.test(error.message)) {
+        throw new DiagramFileError(error.message, 'invalid');
+      }
+      if (error instanceof Error && 'code' in error && typeof error.code === 'string'
+        && ['invalid', 'exists', 'stale', 'permission', 'unmanaged', 'error', 'unsupported'].includes(error.code)) {
+        throw new DiagramFileError(error.message, error.code as DiagramFailureCode);
+      }
+      throw error;
+    }
+  }
+
+  private async protectPackFolder(directory: vscode.Uri, entry: LocatedEntry): Promise<void> {
+    if (entry.type !== 'folder' || !diagramTreeRules.isPackFolderName(entry.name) || entry.parent.toString() !== directory.toString()) {return;}
+    const children = await vscode.workspace.fs.readDirectory(entry.uri);
+    if (children.some(([name]) => diagramTreeRules.isPackFileName(name))) {
+      throw new DiagramFileError('packs holds shape packs. Use Packs… to remove them before changing this folder.', 'unmanaged');
+    }
   }
 
   public async read(fileId: string): Promise<DiagramFile> {
@@ -496,6 +665,7 @@ export class DiagramFileStore {
     return this.mutate(async () => {
       const directory = await this.existingDiagramsFolder(root);
       const entry = await this.locate(directory, segments);
+      await this.protectPackFolder(directory, entry);
       const { name, problem } = diagramTreeRules.renamedEntryName(entry.name, requestedName, entry.type);
       if (problem) {throw new DiagramFileError(problem, 'invalid');}
       const target = vscode.Uri.joinPath(entry.parent, name);
@@ -516,6 +686,7 @@ export class DiagramFileStore {
     return this.mutate(async () => {
       const directory = await this.existingDiagramsFolder(root);
       const entry = await this.locate(directory, segments);
+      await this.protectPackFolder(directory, entry);
       const target = folderSegments.length > 0
         ? await this.locate(directory, folderSegments)
         : { uri: directory, path: '', type: 'folder' as const };
@@ -547,7 +718,9 @@ export class DiagramFileStore {
   public async delete(root: vscode.Uri, path: unknown): Promise<Record<string, never>> {
     const segments = treeSegments(path);
     return this.mutate(async () => {
-      const entry = await this.locate(await this.existingDiagramsFolder(root), segments);
+      const directory = await this.existingDiagramsFolder(root);
+      const entry = await this.locate(directory, segments);
+      await this.protectPackFolder(directory, entry);
       let recursive = false;
       if (entry.type === 'folder') {
         const checked = await this.surveyForDelete(entry);

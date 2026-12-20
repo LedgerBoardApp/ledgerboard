@@ -7,7 +7,7 @@ import { boundsBox, distanceToPolyline, hitNode, isConnector, isNode, nearestPor
 import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { boundsOf, connectorGeometry } from './diagram-routing.mjs';
 import { connectorLabelBox } from './diagram-render.mjs';
-import { classicShapeRefs, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
+import { classicShapeRefs, listPacks, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
 import { containerFrame, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } from './diagram-containers.mjs';
 
 /** Screen pixels the pointer must travel before a press becomes a drag. */
@@ -393,13 +393,15 @@ function quickItem(ref) {
  * the best shape matches (and `Text` when the query asks for it). Version 1 diagrams only offer the
  * classic shapes and text. `[{ref, name, category}]`, at most `limit`.
  */
-export function canvasQuickCreateItems(query, { recents = [], version = 2, limit = 8 } = {}) {
+export function canvasQuickCreateItems(query, { recents = [], version = 2, limit = 8, hidden = [] } = {}) {
   const allowed = ref => version >= 2 || ref === 'text' || Object.hasOwn(classicShapeRefs, ref);
+  const hiddenIds = new Set(hidden);
+  const visible = listPacks().filter(pack => !hiddenIds.has(pack.id));
   const words = String(query ?? '').trim().toLowerCase();
   let refs;
   if (!words) refs = [...recents, ...quickDefaults];
   else {
-    const found = searchShapes(words);
+    const found = searchShapes(words, { packs: visible });
     const wantsText = textWords.some(word => word.startsWith(words) || words.startsWith(word));
     refs = wantsText && 'text'.startsWith(words) ? ['text', ...found] : wantsText ? [...found, 'text'] : found;
   }
@@ -407,7 +409,7 @@ export function canvasQuickCreateItems(query, { recents = [], version = 2, limit
   const items = [];
   for (const ref of refs) {
     const item = allowed(ref) ? quickItem(ref) : null;
-    if (!item || seen.has(item.ref)) continue;
+    if (!item || seen.has(item.ref) || (ref !== 'text' && hiddenIds.has(resolveShape(ref)?.pack))) continue;
     seen.add(item.ref);
     items.push(item);
     if (items.length >= limit) break;

@@ -22,6 +22,12 @@ lists the messages for opening, saving and exporting a single diagram.
   Other files, and names the rules below reject, are not listed.
 - Links (symbolic links and Windows junctions) are never listed or followed, so a request cannot
   reach outside `diagrams/`.
+- The root `packs/` is reserved for `.ledgerpack.json` pack files. It is hidden when empty or when
+  it holds only pack filenames (including invalid or linked pack entries); when it also holds
+  ordinary files or subfolders, it remains visible as a normal diagram folder and those contents
+  keep working. Nested `Team/packs/` is always a normal folder. A root `packs/` with pack files
+  cannot be renamed, moved or deleted through the diagram commands: remove its packs in the
+  manager first. Names are compared without case, so an existing `Packs/` is reused as stored.
 - A listing reaches at most 6 levels and 5,000 entries. It reads breadth first, so a capped
   listing keeps the shallow entries, and reports `truncated: true`.
 
@@ -62,6 +68,11 @@ messages in the [README message table](README.md#editor-and-host-api), with the 
 | `diagramMove` | `path`, `folder` | `{path}`, plus `fileId` for a diagram |
 | `diagramDelete` | `path` | `{}` |
 | `diagramTreeChanged` (host to webview, VS Code) | None | No reply; list the tree again |
+| `diagramPackList` | Optional `boardOnly` (web app) | `entries: [{name,size?,error?}]`, `count`, `total`, `truncated`, `rootAvailable`; optional `error` for a folder cap |
+| `diagramPackRead` | Leaf `name` ending in `.ledgerpack.json` | `file: {name,source}` |
+| `diagramPackWrite` | Leaf `name`, `source` | `file: {name}` |
+| `diagramPackDelete` | Leaf `name` | `{}` |
+| `diagramPackOpen` | None | `file: {name,source}`, or `cancelled`; `unsupported` in the web app when it needs the local file-input fallback |
 
 - **`diagramTree`** returns entries as `{path, type: "file" | "folder", name, fileId?, size?,
   modified?}`. A diagram carries a `fileId` for `diagramRead`, `diagramSave` and `diagramWatch`,
@@ -102,8 +113,38 @@ messages in the [README message table](README.md#editor-and-host-api), with the 
 - **`diagramTreeChanged`** is posted by VS Code after a `diagramTree` request, while the panel is
   open, whenever a diagram or folder appears or disappears anywhere under `diagrams/`, including
   changes made outside LedgerBoard. Events are debounced by 200 ms, and saving a diagram's content
-  does not send one. The web app cannot watch a folder, so the view lists the tree again when it
-  gains focus or becomes visible.
+  does not send one. Pack file content changes also send it, so installed packs can be revalidated;
+  the webview refreshes packs without writing. `diagramPackList` starts the same watcher when it is
+  the first request. The web app cannot watch a folder, so the view lists the tree and packs again
+  when it gains focus or becomes visible, and after choosing another folder.
+
+### Shape pack files
+
+Pack file names use the distinct `.ledgerpack.json` extension, not `.ledger.json` or `.ledgerdraw`.
+The host accepts only a single filename (not a path): names follow the portable rules above, and
+absolute paths, `/`, `\`, `.` and `..` are refused. The webview sees `name`, never a host path or
+handle. The explicitly authorized **Add pack…** picker may read a file outside `diagrams/`; all
+subsequent list, read, write and delete requests operate only inside the root `diagrams/packs/`.
+The host never follows links, including a linked `packs/` folder or linked pack file.
+
+`diagramPackList` never creates anything. It lists recognized filenames and reports an `error` for
+a linked, non-file, invalidly named or oversized entry without reading it. It stats at most 32
+recognized entries, reports `truncated` when more exist, and reports `count` (33 when capped) and
+`total` bytes across the checked files. The cap is 32 files and 16 MiB total; each file is at most
+4 MiB. A global cap is reported as `error`; the webview does not read or register a new batch while
+it is exceeded, but can still refresh previously installed files within the 16 MiB read budget.
+The host also stops after 5,000 directory entries to bound work in an ordinary folder named `packs`;
+it reports that limit rather than guessing about entries it did not inspect.
+
+`diagramPackRead` checks the file name, each folder and file, and the size again before reading
+strict UTF-8 without a byte-order mark. It returns raw source so the webview can show the first five
+validator messages for an invalid file without registering it. `diagramPackWrite` validates before
+creating anything, rejects a built-in ID, an ID in another valid file, a case-insensitive filename
+collision, and a count or total cap; no existing file is overwritten. It writes a new file and reads
+it back. VS Code uses a non-overwriting workspace edit; the web app uses an exclusive writable and
+removes an empty or partial file it created when a write fails. `diagramPackDelete` refuses links
+and removes only the named file: VS Code moves it to trash, and the web app removes it permanently
+after confirmation.
 
 No request ever overwrites an existing diagram or folder. A renamed or moved diagram keeps its
 `fileId`, including one that is open and watched, so autosave and change detection follow it.

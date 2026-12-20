@@ -1050,6 +1050,7 @@
       diagramEditor.handleHostMessage(message);
     } else if (message.type === "diagramTreeChanged") {
       diagramGallery.handleHostMessage(message);
+      diagramEditor.handleHostMessage(message);
     } else if (message.type === "showDiagrams") {
       setView("diagrams");
       void diagramGallery.reveal(message.file);

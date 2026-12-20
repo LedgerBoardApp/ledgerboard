@@ -1021,6 +1021,7 @@
   const DIAGRAM_COPY_BYTE_LIMIT = 64 * 1024 * 1024;
   const DIAGRAM_STAT_BATCH = 32;
   const DIAGRAM_TYPES = [{ description: "LedgerBoard diagram", accept: { "application/json": [".ledgerdraw", ".json"] } }];
+  const PACK_TYPES = [{ description: "LedgerBoard shape pack", accept: { "application/json": [".ledgerpack.json"] } }];
 
   class DiagramFileError extends Error {
     constructor(message, code) {
@@ -1037,6 +1038,7 @@
 
   function diagramFailureCode(error) {
     if (error instanceof DiagramFileError) return error.code;
+    if (["invalid", "exists", "stale", "permission", "unmanaged", "unsupported", "error"].includes(error?.code)) return error.code;
     if (error?.name === "NotAllowedError" || error?.name === "SecurityError") return "permission";
     return error?.name === "NotFoundError" ? "stale" : "error";
   }
@@ -1183,6 +1185,119 @@
       : { entries: [], truncated: false };
   }
 
+  async function packFolder(boardOnly, create = false) {
+    const directory = await diagramFolder(boardOnly, create);
+    if (!directory) return null;
+    const rules = diagramTreeRules();
+    const found = await findDiagramChild(directory, rules.PACK_FOLDER);
+    if (!found) return create ? directory.getDirectoryHandle(rules.PACK_FOLDER, { create: true }) : null;
+    if (packHandleKind(found) === "link") throw new DiagramFileError("The packs folder is a link. LedgerBoard does not follow links.", "invalid");
+    if (packHandleKind(found) !== "directory") throw new DiagramFileError("packs is not a regular folder. LedgerBoard cannot use it for shape packs.", "invalid");
+    return found;
+  }
+
+  function packHandleKind(handle) {
+    if (handle?.isSymbolicLink === true || handle?.kind === "link" || handle?.kind === "symlink") return "link";
+    return handle?.kind === "file" || handle?.kind === "directory" ? handle.kind : "other";
+  }
+
+  function packAdapter() {
+    return {
+      async *entries(folder) {
+        for await (const handle of folder.values()) yield { name: handle.name, kind: packHandleKind(handle), ref: handle };
+      },
+      async stat(handle) {
+        const kind = packHandleKind(handle);
+        return { kind, size: kind === "file" ? (await handle.getFile()).size : 0 };
+      },
+      read: readDiagramHandle,
+      async write(folder, name, source) {
+        const existing = await findDiagramChild(folder, name);
+        if (existing) throw new DiagramFileError(`${name} already exists. Nothing was overwritten.`, "exists");
+        const handle = await folder.getFileHandle(name, { create: true });
+        try {
+          await writeText(handle, source, { writableOptions: { mode: "exclusive" }, beforeWrite: async () => {
+            if ((await handle.getFile()).size !== 0) throw new DiagramFileError(`${name} already exists. Nothing was overwritten.`, "exists");
+          } });
+          if (await readDiagramHandle(handle) !== source) {
+            throw new DiagramFileError(`${name} did not read back as written. Check the file before continuing.`, "error");
+          }
+        } catch (error) {
+          try {
+            const current = await readDiagramHandle(handle);
+            if (!current || (current.length < source.length && source.startsWith(current))) await folder.removeEntry(name);
+          } catch {
+            // Preserve the original failure and never remove data that could not be checked.
+          }
+          throw error;
+        }
+      },
+      remove: (folder, entry) => folder.removeEntry(entry.name),
+    };
+  }
+
+  function packParser() {
+    const parse = window.LedgerBoardDiagram?.parsePackSource;
+    if (typeof parse !== "function") throw new DiagramFileError("The shape pack validator did not load. Reload LedgerBoard.", "error");
+    return parse;
+  }
+
+  function publicPackListing(listing) {
+    return { ...listing, entries: listing.entries.map(({ ref, ...entry }) => entry) };
+  }
+
+  async function listPacks(boardOnly) {
+    await diagramTreeIdle();
+    let folder;
+    try {
+      folder = await packFolder(boardOnly);
+    } catch (error) {
+      if (diagramFailureCode(error) !== "permission") throw error;
+      return { entries: [], count: 0, total: 0, truncated: false, rootAvailable: false };
+    }
+    return { ...publicPackListing(await diagramTreeRules().listPackFiles(folder, packAdapter())), rootAvailable: true };
+  }
+
+  async function readPack(boardOnly, name) {
+    await diagramTreeIdle();
+    return diagramTreeRules().readPackFile(await packFolder(boardOnly), name, packAdapter());
+  }
+
+  function writePack(message) {
+    const rules = diagramTreeRules();
+    rules.packInput(message.name, message.source, packParser());
+    return mutateDiagramTree(async () => rules.writePackFile(await packFolder(message.boardOnly, true), message.name, message.source,
+      packAdapter(), packParser()));
+  }
+
+  function deletePack(message) {
+    return mutateDiagramTree(async () => diagramTreeRules().deletePackFile(await packFolder(message.boardOnly), message.name, packAdapter()));
+  }
+
+  async function openPack() {
+    if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
+    const [handle] = await window.showOpenFilePicker({ multiple: false, types: PACK_TYPES });
+    if (!handle) return { ok: false, cancelled: true };
+    const problem = diagramTreeRules().packFileNameProblem(handle.name);
+    if (problem) throw new DiagramFileError(problem, "invalid");
+    if (packHandleKind(handle) === "link") throw new DiagramFileError(`${handle.name} is a link. LedgerBoard does not follow links.`, "invalid");
+    if (packHandleKind(handle) !== "file") throw new DiagramFileError(`${handle.name} is not a regular shape pack file.`, "invalid");
+    const file = await handle.getFile();
+    if (file.size > DIAGRAM_BYTE_LIMIT) throw new DiagramFileError(`${handle.name} exceeds the 4 MiB pack limit.`, "invalid");
+    const source = await readDiagramHandle(handle);
+    if (source.charCodeAt(0) === 0xfeff) throw new DiagramFileError(`${handle.name} has a byte-order mark. Use UTF-8 without a byte-order mark.`, "invalid");
+    return { ok: true, file: { name: handle.name, source } };
+  }
+
+  async function protectPackFolder(entry) {
+    if (entry.type !== "folder" || entry.path.includes("/") || !diagramTreeRules().isPackFolderName(entry.name)) return;
+    for await (const child of entry.handle.values()) {
+      if (diagramTreeRules().isPackFileName(child.name)) {
+        throw new DiagramFileError("packs holds shape packs. Use Packs… to remove them before changing this folder.", "unmanaged");
+      }
+    }
+  }
+
   // Tree changes run one at a time, after every save in progress, and reads wait for them.
   function mutateDiagramTree(operation) {
     pendingDiagramMutations += 1;
@@ -1292,6 +1407,14 @@
       for await (const handle of folder.handle.values()) {
         const isFolder = handle.kind === "directory" && rules.isValidFolderName(handle.name);
         if (!isFolder && !(handle.kind === "file" && rules.isValidDiagramName(handle.name))) continue;
+        if (folder.path === "" && isFolder && rules.isPackFolderName(handle.name)) {
+          const children = [];
+          for await (const child of handle.values()) {
+            children.push({ name: child.name });
+            if (!rules.isPackFileName(child.name)) break;
+          }
+          if (!rules.packFolderVisible(handle.name, children)) continue;
+        }
         if (folder.depth >= rules.TREE_DEPTH_LIMIT || tree.entries.length >= rules.TREE_ENTRY_LIMIT) {
           tree.truncated = true;
           break;
@@ -1613,6 +1736,7 @@
     return mutateDiagramTree(async () => {
       const directory = await existingDiagramFolder(message.boardOnly);
       const entry = await locateDiagramEntry(directory, segments);
+      await protectPackFolder(entry);
       const { name, problem } = rules.renamedEntryName(entry.name, message.name, entry.type);
       if (problem) throw new DiagramFileError(problem, "invalid");
       if (name === entry.name) return relocatedTreeEntry(directory, entry.type, entry.path);
@@ -1628,6 +1752,7 @@
     return mutateDiagramTree(async () => {
       const directory = await existingDiagramFolder(message.boardOnly);
       const entry = await locateDiagramEntry(directory, segments);
+      await protectPackFolder(entry);
       const target = folderSegments.length > 0
         ? await locateDiagramEntry(directory, folderSegments)
         : { handle: directory, path: "", type: "folder" };
@@ -1678,6 +1803,7 @@
     const segments = diagramTreeSegments(message.path);
     return mutateDiagramTree(async () => {
       const entry = await locateDiagramEntry(await existingDiagramFolder(message.boardOnly), segments);
+      await protectPackFolder(entry);
       const items = [entry];
       if (entry.type === "folder") {
         const checked = await surveyDiagramFolder(entry);
@@ -1718,6 +1844,16 @@
         return { ok: true, ...await listDiagramFolder(message.boardOnly) };
       case "diagramTree":
         return { ok: true, ...await readDiagramTree(message.boardOnly) };
+      case "diagramPackList":
+        return { ok: true, ...await listPacks(message.boardOnly) };
+      case "diagramPackRead":
+        return { ok: true, file: await readPack(message.boardOnly, message.name) };
+      case "diagramPackWrite":
+        return { ok: true, file: await writePack(message) };
+      case "diagramPackDelete":
+        return { ok: true, ...await deletePack(message) };
+      case "diagramPackOpen":
+        return openPack();
       case "diagramRead": {
         await diagramTreeIdle();
         const handle = requireDiagramHandle(message.fileId, "This diagram file was not opened in this tab.");
