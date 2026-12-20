@@ -460,6 +460,31 @@ function azureBoundaryShapes() {
   }));
 }
 
+function awsGroupShapes() {
+  const header = 'min(32,h/2)';
+  const inset = 'min(12,w/4)';
+  const band = 'min(4,h/8)';
+  const top = 'min(8,h/4)';
+  const rule = 'min(1,h/8)';
+  return [
+    ['aws-cloud', 'AWS Cloud', [500, 380], '#232F3E', 'solid', ['cloud', 'account', 'outer boundary']],
+    ['region', 'Region', [440, 320], '#00A4A6', 'dashed', ['region', 'location', 'geography']],
+    ['availability-zone', 'Availability Zone', [260, 200], '#147EBA', 'dashed', ['availability zone', 'az', 'zone', 'resilience']],
+    ['vpc', 'VPC', [400, 280], '#8C4FFF', 'solid', ['vpc', 'virtual private cloud', 'network', 'isolation']],
+    ['public-subnet', 'Public subnet', [320, 220], '#7AA116', 'solid', ['public subnet', 'network', 'internet', 'routing']],
+    ['private-subnet', 'Private subnet', [320, 220], '#00A4A6', 'solid', ['private subnet', 'network', 'internal', 'routing']],
+    ['security-group', 'Security group', [260, 160], '#DD3522', 'dashed', ['security group', 'sg', 'firewall', 'access rules']],
+    ['auto-scaling-group', 'Auto Scaling group', [280, 180], '#D86613', 'dashed', ['auto scaling', 'autoscaling', 'asg', 'capacity', 'scaling']],
+  ].map(([id, name, size, stroke, dash, keywords]) => shape(id, name, 'groups', size, [
+    { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']], fill: 'none' },
+    { d: [['M', 0, header], ['H', 'w'], ['V', `${header}+${rule}`], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+    { d: [['M', 0, 0], ['H', 'w'], ['V', band], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+  ], ['aws', 'boundary', 'container', 'group', ...keywords], {
+    container: true, style: { fill: 'none', stroke, dash },
+    textBox: textBox(inset, top, `w-2*${inset}`, `${header}-${top}`),
+  }));
+}
+
 function deepFreeze(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(deepFreeze);
@@ -496,6 +521,12 @@ export const builtInShapePacks = deepFreeze([
     description: 'Original Azure architecture boundary frames; contains no service icons or vendor artwork.',
     categories: [{ id: 'boundaries', name: 'Boundaries' }],
     shapes: azureBoundaryShapes(),
+  },
+  {
+    format: 1, id: 'aws-groups', name: 'AWS groups', ...provenance,
+    description: 'Original AWS architecture group frames; contains no service icons, logos or vendor artwork.',
+    categories: [{ id: 'groups', name: 'Groups' }],
+    shapes: awsGroupShapes(),
   },
 ]);
 

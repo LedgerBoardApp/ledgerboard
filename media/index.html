@@ -18038,7 +18038,7 @@
         const PACK_COUNT_LIMIT = 32;
         const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
         const PACK_SCAN_LIMIT = 5000;
-        const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups"]);
+        const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups", "aws-groups"]);
         /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
         const TREE_DEPTH_LIMIT = 6;
         const TREE_ENTRY_LIMIT = 5000;
@@ -23629,6 +23629,31 @@
         }));
       }
 
+      function awsGroupShapes() {
+        const header = 'min(32,h/2)';
+        const inset = 'min(12,w/4)';
+        const band = 'min(4,h/8)';
+        const top = 'min(8,h/4)';
+        const rule = 'min(1,h/8)';
+        return [
+          ['aws-cloud', 'AWS Cloud', [500, 380], '#232F3E', 'solid', ['cloud', 'account', 'outer boundary']],
+          ['region', 'Region', [440, 320], '#00A4A6', 'dashed', ['region', 'location', 'geography']],
+          ['availability-zone', 'Availability Zone', [260, 200], '#147EBA', 'dashed', ['availability zone', 'az', 'zone', 'resilience']],
+          ['vpc', 'VPC', [400, 280], '#8C4FFF', 'solid', ['vpc', 'virtual private cloud', 'network', 'isolation']],
+          ['public-subnet', 'Public subnet', [320, 220], '#7AA116', 'solid', ['public subnet', 'network', 'internet', 'routing']],
+          ['private-subnet', 'Private subnet', [320, 220], '#00A4A6', 'solid', ['private subnet', 'network', 'internal', 'routing']],
+          ['security-group', 'Security group', [260, 160], '#DD3522', 'dashed', ['security group', 'sg', 'firewall', 'access rules']],
+          ['auto-scaling-group', 'Auto Scaling group', [280, 180], '#D86613', 'dashed', ['auto scaling', 'autoscaling', 'asg', 'capacity', 'scaling']],
+        ].map(([id, name, size, stroke, dash, keywords]) => shape(id, name, 'groups', size, [
+          { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']], fill: 'none' },
+          { d: [['M', 0, header], ['H', 'w'], ['V', `${header}+${rule}`], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+          { d: [['M', 0, 0], ['H', 'w'], ['V', band], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+        ], ['aws', 'boundary', 'container', 'group', ...keywords], {
+          container: true, style: { fill: 'none', stroke, dash },
+          textBox: textBox(inset, top, `w-2*${inset}`, `${header}-${top}`),
+        }));
+      }
+
       function deepFreeze(value) {
         if (value && typeof value === 'object') {
           Object.values(value).forEach(deepFreeze);
@@ -23665,6 +23690,12 @@
           description: 'Original Azure architecture boundary frames; contains no service icons or vendor artwork.',
           categories: [{ id: 'boundaries', name: 'Boundaries' }],
           shapes: azureBoundaryShapes(),
+        },
+        {
+          format: 1, id: 'aws-groups', name: 'AWS groups', ...provenance,
+          description: 'Original AWS architecture group frames; contains no service icons, logos or vendor artwork.',
+          categories: [{ id: 'groups', name: 'Groups' }],
+          shapes: awsGroupShapes(),
         },
       ]);
 
@@ -40661,11 +40692,14 @@
         const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
         const active = new WeakMap();
         const dom = () => studio.dom;
-        const azureGuide = "https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/azure.md";
+        const guides = [
+          { id: "azure", title: "Azure", message: "No Azure icon pack is installed. The built-in Azure groups are boundaries, not service icons. " },
+          { id: "aws", title: "AWS", message: "No AWS icon pack is installed. The built-in AWS groups are boundaries, not service icons. " },
+        ];
 
-        function hasAzureIconPack(entries) {
+        function hasIconPack(entries, provider) {
           return entries.some((entry) => entry.status === "Installed" && typeof entry.id === "string"
-            && entry.id !== "azure-groups" && (entry.id === "azure" || entry.id.startsWith("azure-")));
+            && entry.id !== `${provider}-groups` && (entry.id === provider || entry.id.startsWith(`${provider}-`)));
         }
 
         function field(label, value) {
@@ -40715,8 +40749,11 @@
           const intro = el("p", { class: "studio-dialog-text" }, "Built-in and local packs. Files are shared in diagrams/packs/; palette choices stay on this device.");
           const status = el("p", { class: "studio-pack-status", role: "status" });
           const list = el("div", { class: "studio-pack-list" });
-          const guideLink = el("a", { href: azureGuide, target: "_blank", rel: "noopener noreferrer" }, "Azure icon import guide");
-          const guide = el("p", { class: "studio-pack-guide" }, "No Azure icon pack is installed. The built-in Azure groups are boundaries, not service icons. ", guideLink);
+          const guideItems = guides.map(({ id, title, message }) => {
+            const link = el("a", { href: `https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/${id}.md`,
+              target: "_blank", rel: "noopener noreferrer" }, `${title} icon import guide`);
+            return { id, link, paragraph: el("p", { class: "studio-pack-guide" }, message, link) };
+          });
           const add = el("button", { type: "button", class: "studio-btn studio-btn--primary", "data-testid": "studio-pack-add" }, "Add pack…");
           const close = el("button", { type: "button", class: "studio-btn", "data-testid": "studio-pack-close" }, "Close");
           const actions = el("div", { class: "studio-dialog-actions" }, add, close);
@@ -40776,9 +40813,9 @@
             const entries = manager.entries();
             clear(list).append(...builtins.map((entry) => row(entry, true)), ...entries.map((entry) => row(entry, false)));
             if (!entries.length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
-            const guideFocused = document.activeElement === guideLink;
-            guide.hidden = hasAzureIconPack(entries);
-            if (guide.hidden && guideFocused) add.focus();
+            const focusedGuide = guideItems.find(({ link }) => document.activeElement === link);
+            for (const guide of guideItems) guide.paragraph.hidden = hasIconPack(entries, guide.id);
+            if (focusedGuide?.paragraph.hidden) add.focus();
             if (key) dialog.querySelector(`[data-${key[0] === "packHide" ? "pack-hide" : "pack-remove"}="${CSS.escape(key[1])}"]`)?.focus();
           }
 
@@ -40851,7 +40888,7 @@
             if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
           }, { once: true });
           if (missing.length) intro.append(el("span", { class: "studio-pack-missing" }, ` Missing: ${missing.join(", ")}.`));
-          dialog.append(title, intro, status, list, guide, actions);
+          dialog.append(title, intro, status, list, ...guideItems.map(guide => guide.paragraph), actions);
           document.body.append(dialog);
           dialog.showModal();
           add.focus();

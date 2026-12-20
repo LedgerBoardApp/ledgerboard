@@ -284,6 +284,29 @@ test('Azure frame defaults draw dashed, coloured boundaries and a solid header; 
   assert.equal(forced[0].attrs['stroke-dasharray'], '8 5');
 });
 
+test('AWS groups draw their conventional border, solid header and accessible forced colours', async () => {
+  const { renderObject, forcedTheme } = await load();
+  const base = { kind: 'shape', shape: 'aws-groups.region', text: 'Region', box: [0, 0, 320, 180] };
+  const nodes = page({
+    a: base,
+    b: { ...base, style: { dash: 'solid', stroke: '#123456' } },
+    c: { ...base, shape: 'aws-groups.vpc', text: 'VPC' },
+  });
+  const frame = renderObject(nodes, 'a');
+  const [outline, header, accent] = frame.children[0].children;
+  assert.deepEqual([outline.attrs.fill, outline.attrs.stroke, outline.attrs['stroke-dasharray']], ['none', '#00A4A6', '8 5']);
+  assert.deepEqual([header.attrs.fill, header.attrs.stroke, header.attrs['stroke-dasharray']], ['#00A4A6', 'none', '8 5']);
+  assert.deepEqual([accent.attrs.fill, accent.attrs.stroke], ['#00A4A6', 'none']);
+  assert.equal(frame.children[1].children[0].text, 'Region');
+  assert.equal(renderObject(nodes, 'b').children[0].children[0].attrs.stroke, '#123456');
+  assert.equal(renderObject(nodes, 'b').children[0].children[0].attrs['stroke-dasharray'], undefined);
+  assert.equal(renderObject(nodes, 'c').children[0].children[0].attrs['stroke-dasharray'], undefined);
+  const forced = renderObject(nodes, 'a', { theme: forcedTheme, forced: true }).children[0].children;
+  assert.equal(forced[0].attrs.stroke, 'CanvasText');
+  assert.equal(forced[0].attrs['stroke-dasharray'], '8 5');
+  assert.equal(forced[1].attrs.fill, 'CanvasText');
+});
+
 test('legacy symbols keep their icon and the label moves aside for it', async () => {
   const { renderObject, diagramSymbols, lightTheme } = await load();
   const extensions = { 'app.ledgerboard.symbol': 'check' };

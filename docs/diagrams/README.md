@@ -16,10 +16,10 @@ easy to review, diff and merge in Git.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
-- **Shape packs.** The Shapes library has five built-in packs: Basic shapes, Flowchart, Symbols,
-  Annotation and Azure groups (original boundary frames, not service icons). **Packs…** installs and
-  manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with missing packs keep
-  their placeholders.
+- **Shape packs.** The Shapes library has six built-in packs: Basic shapes, Flowchart, Symbols,
+  Annotation, Azure groups and AWS groups (original boundary frames, not service icons). **Packs…**
+  installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
+  missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
   you choose an explicit cloud action: [Google Drive or OneDrive versions](#google-drive-and-onedrive-versions).
   The optional [VS Code model request](#propose-changes-with-the-vs-code-model) can also share
@@ -32,6 +32,8 @@ Related references:
 - [Shape packs](packs.md): the shape pack format and the provenance of every built-in shape.
 - [Azure architecture packs](packs/azure.md): original boundaries, a sample drawing and a local
   import guide for the official Azure service icons.
+- [AWS architecture packs](packs/aws.md): original group frames, a sample drawing and a local
+  import guide for the official AWS service and resource icons.
 - [Diagram folder host protocol](host-protocol.md): how each host lists, reads and writes the
   diagrams folder.
 
@@ -206,6 +208,12 @@ Region and Availability zone boundaries without vendor artwork. The
 [Azure import guide](packs/azure.md) explains how to build service icon packs locally; the manager
 links to it while no Azure icon pack is installed. The [sample drawing](packs/azure-sample.ledgerdraw)
 uses only boundaries and basic shapes and opens without downloaded icons.
+
+The built-in **AWS groups** pack provides AWS Cloud, Region, Availability Zone, VPC, public subnet,
+private subnet, security group and Auto Scaling group frames without vendor artwork. The
+[AWS import guide](packs/aws.md) explains how to build service and resource icon packs locally; the
+manager links to it while no AWS icon pack is installed. The [sample drawing](packs/aws-sample.ledgerdraw)
+uses only group frames and basic shapes and opens without downloaded icons.
 
 ### Connect shapes
 
