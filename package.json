@@ -170,6 +170,8 @@
     "check:origin": "node scripts/check-product-origin.js",
     "check:release-notes": "node scripts/check-release-notes.js",
     "check:pages-production": "node scripts/check-pages-production.js",
+    "generate:diagram-schemas": "node scripts/generate-diagram-schemas.mjs",
+    "hash:diagram-conformance": "node scripts/hash-diagram-conformance.mjs",
     "pr-batch": "node scripts/pr-batch.js",
     "audit:dependencies": "node scripts/audit-dependencies.js",
     "static": "npm-run-all2 -s privacy:scan check:origin check:release-notes check-types lint audit:dependencies",

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shape.schema.json",
+  "title": "Shape record",
+  "description": "A classic shape or an opaque pack.shape reference.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "s"
+    },
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "type": "string",
+      "pattern": "^(?:rect|roundedRect|ellipse|diamond|[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*)$"
+    },
+    {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000,
+      "multipleOf": 0.01
+    },
+    {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000,
+      "multipleOf": 0.01
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "multipleOf": 0.01,
+      "exclusiveMinimum": 0
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "multipleOf": 0.01,
+      "exclusiveMinimum": 0
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/shape"
+  },
+  "minItems": 7,
+  "maxItems": 8
+}

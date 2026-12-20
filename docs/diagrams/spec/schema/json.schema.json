@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "json.schema.json",
+  "title": "JSON value",
+  "description": "The recursive extension data type; line depth is a semantic rule.",
+  "anyOf": [
+    {
+      "type": "null"
+    },
+    {
+      "type": "boolean"
+    },
+    {
+      "type": "number"
+    },
+    {
+      "type": "string"
+    },
+    {
+      "type": "array",
+      "items": {
+        "$ref": "json.schema.json"
+      },
+      "minItems": 0
+    },
+    {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "json.schema.json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+["ledgerdraw",2,{"id":"d","title":"T"}]
+["page","p","P"]
+["t","a",0,0,1,1]
+["t","b",20,0,1,1]
+["l","e1","a:north","b:east"]
+["l","e2","a:south","b:west"]
+["l","e3","a:center","b:auto"]

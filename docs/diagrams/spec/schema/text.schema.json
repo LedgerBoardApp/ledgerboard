@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "text.schema.json",
+  "title": "Text record",
+  "description": "A free-text box.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "t"
+    },
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000,
+      "multipleOf": 0.01
+    },
+    {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000,
+      "multipleOf": 0.01
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "multipleOf": 0.01,
+      "exclusiveMinimum": 0
+    },
+    {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000,
+      "multipleOf": 0.01,
+      "exclusiveMinimum": 0
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/shape"
+  },
+  "minItems": 6,
+  "maxItems": 7
+}

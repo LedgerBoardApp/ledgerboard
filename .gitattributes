@@ -6,6 +6,9 @@
 # passing in CI.
 * text=auto eol=lf
 
+# Conformance inputs include intentional CRLF, missing final newlines and blank final lines.
+docs/diagrams/spec/conformance/** -text whitespace=blank-at-eol,space-before-tab,cr-at-eol,-blank-at-eof
+
 # Images must never be treated as text. text=auto already detects this, and
 # declaring it keeps the intent explicit.
 *.png binary

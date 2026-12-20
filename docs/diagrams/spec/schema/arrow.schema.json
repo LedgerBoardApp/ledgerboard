@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "arrow.schema.json",
+  "title": "Arrow record",
+  "description": "A directed connector.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "a"
+    },
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "$ref": "endpoint.schema.json"
+    },
+    {
+      "$ref": "endpoint.schema.json"
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/connector"
+  },
+  "minItems": 4,
+  "maxItems": 5
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schema.schema.json",
+  "title": "LedgerBoard drawing format, version 2",
+  "description": "Entry point for validation of one record.",
+  "$ref": "record.schema.json"
+}

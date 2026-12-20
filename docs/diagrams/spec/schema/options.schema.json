@@ -1,0 +1,844 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "options.schema.json",
+  "title": "Options",
+  "description": "The root is the union of object options; records select their own subset.",
+  "type": "object",
+  "properties": {
+    "t": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "n": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "d": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "f": {
+      "type": "string",
+      "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+    },
+    "s": {
+      "type": "string",
+      "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+    },
+    "w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "multipleOf": 0.01
+    },
+    "o": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.01
+    },
+    "da": {
+      "enum": [
+        "solid",
+        "dashed",
+        "dotted"
+      ]
+    },
+    "fs": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 200,
+      "multipleOf": 0.01
+    },
+    "ff": {
+      "enum": [
+        "sans",
+        "serif",
+        "mono",
+        "hand"
+      ]
+    },
+    "fw": {
+      "enum": [
+        "normal",
+        "bold"
+      ]
+    },
+    "fi": {
+      "enum": [
+        "normal",
+        "italic"
+      ]
+    },
+    "ta": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ]
+    },
+    "va": {
+      "enum": [
+        "top",
+        "middle",
+        "bottom"
+      ]
+    },
+    "tc": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "cr": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 500,
+      "multipleOf": 0.01
+    },
+    "sh": {
+      "enum": [
+        true,
+        false
+      ]
+    },
+    "ro": {
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "ah": {
+      "enum": [
+        "none",
+        "end"
+      ]
+    },
+    "as": {
+      "enum": [
+        "none",
+        "arrow",
+        "triangle",
+        "triangleOpen",
+        "diamond",
+        "diamondOpen",
+        "circle",
+        "circleOpen",
+        "bar",
+        "crowFoot"
+      ]
+    },
+    "ae": {
+      "enum": [
+        "none",
+        "arrow",
+        "triangle",
+        "triangleOpen",
+        "diamond",
+        "diamondOpen",
+        "circle",
+        "circleOpen",
+        "bar",
+        "crowFoot"
+      ]
+    },
+    "rt": {
+      "enum": [
+        "straight",
+        "elbow",
+        "curve"
+      ]
+    },
+    "lp": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "multipleOf": 0.01
+    },
+    "lk": {
+      "const": true
+    },
+    "g": {
+      "$ref": "id.schema.json"
+    },
+    "L": {
+      "$ref": "json.schema.json"
+    },
+    "x": {
+      "allOf": [
+        {
+          "$ref": "extensions.schema.json"
+        },
+        {
+          "not": {
+            "required": [
+              "app.ledgerboard.layers"
+            ]
+          }
+        }
+      ]
+    },
+    "r": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 360,
+      "multipleOf": 0.01,
+      "exclusiveMaximum": 360
+    },
+    "b": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "number",
+            "minimum": -100000,
+            "maximum": 100000,
+            "multipleOf": 0.01
+          },
+          {
+            "type": "number",
+            "minimum": -100000,
+            "maximum": 100000,
+            "multipleOf": 0.01
+          }
+        ],
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 0,
+      "maxItems": 256
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "header": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "id.schema.json"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^AO-[0-9]{3,}$",
+            "maxLength": 4096
+          },
+          "minItems": 0,
+          "maxItems": 500,
+          "uniqueItems": true
+        },
+        "d": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "x": {
+          "$ref": "extensions.schema.json"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "d": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "L": {
+          "$ref": "json.schema.json"
+        },
+        "x": {
+          "allOf": [
+            {
+              "$ref": "extensions.schema.json"
+            },
+            {
+              "not": {
+                "required": [
+                  "app.ledgerboard.layers"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "object": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "n": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "d": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "f": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "s": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "multipleOf": 0.01
+        },
+        "o": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "da": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "fs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200,
+          "multipleOf": 0.01
+        },
+        "ff": {
+          "enum": [
+            "sans",
+            "serif",
+            "mono",
+            "hand"
+          ]
+        },
+        "fw": {
+          "enum": [
+            "normal",
+            "bold"
+          ]
+        },
+        "fi": {
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "ta": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "va": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "tc": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "cr": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "multipleOf": 0.01
+        },
+        "sh": {
+          "enum": [
+            true,
+            false
+          ]
+        },
+        "ro": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "ah": {
+          "enum": [
+            "none",
+            "end"
+          ]
+        },
+        "as": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "ae": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "rt": {
+          "enum": [
+            "straight",
+            "elbow",
+            "curve"
+          ]
+        },
+        "lp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "lk": {
+          "const": true
+        },
+        "g": {
+          "$ref": "id.schema.json"
+        },
+        "L": {
+          "$ref": "json.schema.json"
+        },
+        "x": {
+          "allOf": [
+            {
+              "$ref": "extensions.schema.json"
+            },
+            {
+              "not": {
+                "required": [
+                  "app.ledgerboard.layers"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "shape": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "n": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "d": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "f": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "s": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "multipleOf": 0.01
+        },
+        "o": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "da": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "fs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200,
+          "multipleOf": 0.01
+        },
+        "ff": {
+          "enum": [
+            "sans",
+            "serif",
+            "mono",
+            "hand"
+          ]
+        },
+        "fw": {
+          "enum": [
+            "normal",
+            "bold"
+          ]
+        },
+        "fi": {
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "ta": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "va": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "tc": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "cr": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "multipleOf": 0.01
+        },
+        "sh": {
+          "enum": [
+            true,
+            false
+          ]
+        },
+        "ro": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "ah": {
+          "enum": [
+            "none",
+            "end"
+          ]
+        },
+        "as": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "ae": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "rt": {
+          "enum": [
+            "straight",
+            "elbow",
+            "curve"
+          ]
+        },
+        "lp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "lk": {
+          "const": true
+        },
+        "g": {
+          "$ref": "id.schema.json"
+        },
+        "L": {
+          "$ref": "json.schema.json"
+        },
+        "x": {
+          "allOf": [
+            {
+              "$ref": "extensions.schema.json"
+            },
+            {
+              "not": {
+                "required": [
+                  "app.ledgerboard.layers"
+                ]
+              }
+            }
+          ]
+        },
+        "r": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "multipleOf": 0.01,
+          "exclusiveMaximum": 360
+        }
+      },
+      "additionalProperties": false
+    },
+    "connector": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "n": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "d": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "f": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "s": {
+          "type": "string",
+          "pattern": "^(?:none|#[0-9a-fA-F]{6})$"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "multipleOf": 0.01
+        },
+        "o": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "da": {
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "fs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200,
+          "multipleOf": 0.01
+        },
+        "ff": {
+          "enum": [
+            "sans",
+            "serif",
+            "mono",
+            "hand"
+          ]
+        },
+        "fw": {
+          "enum": [
+            "normal",
+            "bold"
+          ]
+        },
+        "fi": {
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "ta": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "va": {
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ]
+        },
+        "tc": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "cr": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500,
+          "multipleOf": 0.01
+        },
+        "sh": {
+          "enum": [
+            true,
+            false
+          ]
+        },
+        "ro": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "ah": {
+          "enum": [
+            "none",
+            "end"
+          ]
+        },
+        "as": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "ae": {
+          "enum": [
+            "none",
+            "arrow",
+            "triangle",
+            "triangleOpen",
+            "diamond",
+            "diamondOpen",
+            "circle",
+            "circleOpen",
+            "bar",
+            "crowFoot"
+          ]
+        },
+        "rt": {
+          "enum": [
+            "straight",
+            "elbow",
+            "curve"
+          ]
+        },
+        "lp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "multipleOf": 0.01
+        },
+        "lk": {
+          "const": true
+        },
+        "g": {
+          "$ref": "id.schema.json"
+        },
+        "L": {
+          "$ref": "json.schema.json"
+        },
+        "x": {
+          "allOf": [
+            {
+              "$ref": "extensions.schema.json"
+            },
+            {
+              "not": {
+                "required": [
+                  "app.ledgerboard.layers"
+                ]
+              }
+            }
+          ]
+        },
+        "b": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000,
+                "multipleOf": 0.01
+              },
+              {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000,
+                "multipleOf": 0.01
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 0,
+          "maxItems": 256
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
