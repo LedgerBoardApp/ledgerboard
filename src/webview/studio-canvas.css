@@ -859,6 +859,73 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
   border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
 }
 
+/* ---- Auto layout review ---- */
+
+.studio-layout {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  display: grid;
+  gap: 10px;
+  width: min(330px, calc(100% - 32px));
+  padding: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(15 23 42 / 18%);
+}
+
+.studio-layout-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.studio-layout-options {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 6px;
+}
+
+.studio-layout-options label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.studio-layout-options select {
+  min-width: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.studio-layout-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.studio-layout-check input {
+  margin: 0;
+  accent-color: var(--focus);
+}
+
+.studio-layout-status {
+  min-height: 18px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.studio-layout-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---- Quick create ---- */
 
 .studio-popover.studio-quick-pop {

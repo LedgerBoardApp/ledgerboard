@@ -5153,6 +5153,73 @@
         border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
       }
 
+      /* ---- Auto layout review ---- */
+
+      .studio-layout {
+        position: absolute;
+        top: 64px;
+        right: 16px;
+        display: grid;
+        gap: 10px;
+        width: min(330px, calc(100% - 32px));
+        padding: 14px;
+        color: var(--ink);
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: 12px;
+        box-shadow: 0 8px 28px rgb(15 23 42 / 18%);
+      }
+
+      .studio-layout-title {
+        margin: 0;
+        font-size: 15px;
+      }
+
+      .studio-layout-options {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr 1fr;
+        gap: 6px;
+      }
+
+      .studio-layout-options label {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+        color: var(--ink-soft);
+        font-size: 11px;
+      }
+
+      .studio-layout-options select {
+        min-width: 0;
+        padding: 4px;
+        font-size: 12px;
+      }
+
+      .studio-layout-check {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+      }
+
+      .studio-layout-check input {
+        margin: 0;
+        accent-color: var(--focus);
+      }
+
+      .studio-layout-status {
+        min-height: 18px;
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: 12px;
+      }
+
+      .studio-layout-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
       /* ---- Quick create ---- */
 
       .studio-popover.studio-quick-pop {
@@ -25418,6 +25485,733 @@
       }
       return Object.freeze({ routesAroundObstacles, connectorRouting, withConnectorRoute, createObstacleRouter, connectorEnds, connectorBundle, connectorRoutes, connectorGeometry, pathPosition, nearestPathPosition, objectBounds, boundsOf, pageBounds, hitTest, objectsInRect, marqueeSelect, expandGroups, snapMove, snapResize, placeNode, findFreeSpot, outlineEntries, describeEntry });
       })();
+      modules["diagram-layout.mjs"] = (() => {
+      const { has, limits, requireDiagram } = modules["diagram-document.mjs"];
+      const { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, roundUnits, unionBounds } = modules["diagram-geometry.mjs"];
+      const { lockedObject, parentGroups, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { containerDefaults, containerFitBox, containerFits, containerFrame, containerId, containerOf } = modules["diagram-containers.mjs"];
+      const { withConnectorRoute, routesAroundObstacles } = modules["diagram-routing.mjs"];
+
+      // Deterministic graph layout. This module knows no DOM, history, clocks or random sources; its only
+      // output is a proposed edit. Virtual nodes and component packing never enter the drawing.
+      const diagramLayoutOptions = Object.freeze({
+        layout: 'layered', direction: 'down', spacing: 'normal', rerouteConnectors: true, leaveUnconnected: false,
+      });
+      const diagramLayoutDirections = Object.freeze(['down', 'right', 'up', 'left']);
+      const diagramLayoutSpacings = Object.freeze({ compact: 24, normal: 40, spacious: 72 });
+
+      const directionNames = Object.freeze({
+        down: 'down', tb: 'down', 'top-bottom': 'down', 'top-to-bottom': 'down', 'top to bottom': 'down',
+        right: 'right', lr: 'right', 'left-right': 'right', 'left-to-right': 'right', 'left to right': 'right',
+        up: 'up', bt: 'up', 'bottom-top': 'up', 'bottom-to-top': 'up', 'bottom to top': 'up',
+        left: 'left', rl: 'left', 'right-left': 'left', 'right-to-left': 'left', 'right to left': 'left',
+      });
+      const sweeps = 4;
+      const maxVirtual = 12000;
+
+      function normalizeDiagramLayoutOptions(value = {}) {
+        requireDiagram(value && typeof value === 'object' && !Array.isArray(value), 'Layout options must be an object');
+        const layout = value.layout ?? value.algorithm ?? value.type ?? diagramLayoutOptions.layout;
+        requireDiagram(['layered', 'tree', 'grid'].includes(layout), `Unknown layout ${layout}`);
+        const rawDirection = value.direction ?? diagramLayoutOptions.direction;
+        const direction = typeof rawDirection === 'string' ? directionNames[rawDirection.toLowerCase()] : undefined;
+        requireDiagram(diagramLayoutDirections.includes(direction), `Unknown direction ${rawDirection}`);
+        const spacing = value.spacing ?? diagramLayoutOptions.spacing;
+        requireDiagram(has(diagramLayoutSpacings, spacing), `Unknown spacing ${spacing}`);
+        const reroute = value.rerouteConnectors ?? value.reroute ?? value.reRouteConnectors ?? value.reRoute ?? diagramLayoutOptions.rerouteConnectors;
+        const leave = value.leaveUnconnected ?? value.leaveUnconnectedShapes ?? value.leaveUnconnectedWhereTheyAre
+          ?? value.keepUnconnected ?? value.leaveIsolated ?? diagramLayoutOptions.leaveUnconnected;
+        requireDiagram(typeof reroute === 'boolean' && typeof leave === 'boolean', 'Layout connector and unconnected options must be booleans');
+        return { layout, direction, spacing, rerouteConnectors: reroute, leaveUnconnected: leave, root: value.root ?? value.rootId };
+      }
+
+      function size(bounds) { return [bounds[2] - bounds[0], bounds[3] - bounds[1]]; }
+      function overlap(a, b, gap = 0) {
+        return a[0] < b[2] + gap && a[2] + gap > b[0] && a[1] < b[3] + gap && a[3] + gap > b[1];
+      }
+      function equal(a, b) { return a === b || Boolean(a && b && a.every((value, index) => value === b[index])); }
+      function axisOf(direction) { return direction === 'right' || direction === 'left' ? 0 : 1; }
+      function reverse(direction) { return direction === 'up' || direction === 'left'; }
+      function rounded(value) { return roundUnits(value); }
+
+      function labelRoom(object, axis) {
+        if (!object.text?.trim()) return 0;
+        const font = object.style?.fontSize ?? 14;
+        const chars = Math.max(1, Math.floor(240 / (font * 0.6)));
+        let longest = 0;
+        let lines = 0;
+        for (const line of object.text.split(/\r\n|\r|\n/)) {
+          const words = line.split(' ');
+          let length = 0;
+          for (let word of words) {
+            if (length && length + 1 + word.length > chars) { longest = Math.max(longest, length); lines++; length = 0; }
+            while (word.length > chars) {
+              longest = Math.max(longest, chars); lines++;
+              word = word.slice(chars);
+            }
+            length += (length ? 1 : 0) + word.length;
+          }
+          longest = Math.max(longest, length);
+          lines++;
+        }
+        return (axis ? lines * font * 1.2 : Math.min(240, longest * font * 0.6)) + 20;
+      }
+
+      function graphOf(units, edges) {
+        const byId = new Map(units.map(unit => [unit.id, unit]));
+        const outgoing = new Map(units.map(unit => [unit.id, []]));
+        const incoming = new Map(units.map(unit => [unit.id, []]));
+        const linked = new Map(units.map(unit => [unit.id, []]));
+        const relevant = edges.filter(edge => byId.has(edge.from) && byId.has(edge.to));
+        for (const edge of relevant) {
+          if (edge.from === edge.to) continue;
+          linked.get(edge.from).push(edge);
+          linked.get(edge.to).push(edge);
+        }
+        const colour = new Map();
+        const feedback = new Set();
+        for (const first of units) {
+          if (colour.has(first.id)) continue;
+          const stack = [{ id: first.id, at: 0 }];
+          colour.set(first.id, 1);
+          while (stack.length) {
+            const top = stack.at(-1);
+            const list = linked.get(top.id);
+            if (top.at === list.length) { colour.set(top.id, 2); stack.pop(); continue; }
+            const edge = list[top.at++];
+            if (edge.from !== top.id) continue;
+            const state = colour.get(edge.to);
+            if (state === 1) feedback.add(edge.id);
+            else if (!state) { colour.set(edge.to, 1); stack.push({ id: edge.to, at: 0 }); }
+          }
+        }
+        for (const edge of relevant) {
+          if (edge.from === edge.to || feedback.has(edge.id)) continue;
+          outgoing.get(edge.from).push(edge);
+          incoming.get(edge.to).push(edge);
+        }
+        const components = [];
+        const seen = new Set();
+        for (const first of units) {
+          if (seen.has(first.id)) continue;
+          const queue = [first.id];
+          seen.add(first.id);
+          for (let cursor = 0; cursor < queue.length; cursor++) {
+            for (const edge of linked.get(queue[cursor])) {
+              const other = edge.from === queue[cursor] ? edge.to : edge.from;
+              if (!seen.has(other)) { seen.add(other); queue.push(other); }
+            }
+          }
+          const set = new Set(queue);
+          components.push(units.filter(unit => set.has(unit.id)));
+        }
+        return { byId, outgoing, incoming, linked, feedback, components, relevant };
+      }
+
+      function ranked(component, graph) {
+        const included = new Set(component.map(unit => unit.id));
+        const indegrees = new Map(component.map(unit => [unit.id, graph.incoming.get(unit.id).filter(edge => included.has(edge.from)).length]));
+        const queue = component.filter(unit => indegrees.get(unit.id) === 0).map(unit => unit.id);
+        const ranks = new Map(component.map(unit => [unit.id, 0]));
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const id = queue[cursor];
+          for (const edge of graph.outgoing.get(id)) {
+            ranks.set(edge.to, Math.max(ranks.get(edge.to), ranks.get(id) + 1));
+            const remaining = indegrees.get(edge.to) - 1;
+            indegrees.set(edge.to, remaining);
+            if (!remaining) queue.push(edge.to);
+          }
+        }
+        return ranks;
+      }
+
+      function crossingOrder(component, graph, ranks) {
+        const layers = [];
+        for (const unit of component) {
+          const rank = ranks.get(unit.id);
+          (layers[rank] ??= []).push({ id: unit.id, rank: unit.rank, real: true });
+        }
+        const connections = new Map(component.map(unit => [unit.id, []]));
+        const ids = new Set(component.map(unit => unit.id));
+        let virtual = 0;
+        for (const edge of graph.relevant) {
+          if (!ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to || graph.feedback.has(edge.id)) continue;
+          const from = ranks.get(edge.from);
+          const to = ranks.get(edge.to);
+          let previous = edge.from;
+          for (let rank = from + 1; rank < to; rank++) {
+            if (virtual >= maxVirtual) break;
+            const id = `v:${edge.id}:${rank}`;
+            const entry = { id, rank: edge.rank, real: false };
+            (layers[rank] ??= []).push(entry);
+            connections.set(id, []);
+            connections.get(previous).push(id);
+            connections.get(id).push(previous);
+            previous = id;
+            virtual++;
+          }
+          connections.get(previous).push(edge.to);
+          connections.get(edge.to).push(previous);
+        }
+        const neighbour = (entry, indexes) => {
+          const positions = connections.get(entry.id).filter(id => indexes.has(id)).map(id => indexes.get(id));
+          return positions.length ? positions.reduce((sum, index) => sum + index, 0) / positions.length : Infinity;
+        };
+        for (let sweep = 0; sweep < sweeps; sweep++) {
+          const down = sweep % 2 === 0;
+          for (let rank = down ? 1 : layers.length - 2; down ? rank < layers.length : rank >= 0; rank += down ? 1 : -1) {
+            const previous = layers[rank + (down ? -1 : 1)];
+            const indexes = new Map(previous.map((entry, index) => [entry.id, index]));
+            const list = layers[rank];
+            const values = new Map(list.map(entry => [entry.id, neighbour(entry, indexes)]));
+            list.sort((a, b) => {
+              const av = values.get(a.id), bv = values.get(b.id);
+              return av !== bv ? (av < bv ? -1 : 1) : a.rank - b.rank;
+            });
+          }
+        }
+        return layers;
+      }
+
+      function labelGaps(component, graph, ranks, base, axis) {
+        const gaps = new Map();
+        const ids = new Set(component.map(unit => unit.id));
+        const parallel = new Map();
+        for (const edge of graph.relevant) {
+          if (!ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to) continue;
+          const from = ranks.get(edge.from), to = ranks.get(edge.to);
+          const rank = Math.max(0, Math.floor((Math.min(from, to) + Math.max(from, to) - 1) / 2));
+          const room = labelRoom(edge.object, axis);
+          if (!room) continue;
+          const key = `${edge.from}\u0000${edge.to}`;
+          const count = (parallel.get(key) ?? 0) + 1;
+          parallel.set(key, count);
+          gaps.set(rank, Math.max(gaps.get(rank) ?? base, room + (count - 1) * 12));
+        }
+        return gaps;
+      }
+
+      function coordinates(component, graph, options, kind) {
+        const axis = axisOf(options.direction);
+        const cross = axis ? 0 : 1;
+        const base = diagramLayoutSpacings[options.spacing];
+        const ranks = kind === 'tree' ? treeRanks(component, graph, options.root) : ranked(component, graph);
+        const layers = kind === 'tree' ? [] : crossingOrder(component, graph, ranks);
+        if (kind === 'tree') {
+          for (const unit of component) {
+            const rank = ranks.get(unit.id);
+            (layers[rank] ??= []).push({ id: unit.id, rank: unit.rank, real: true });
+          }
+        }
+        const byId = new Map(component.map(unit => [unit.id, unit]));
+        const gaps = labelGaps(component, graph, ranks, base, axis);
+        const offsets = [];
+        let main = 0;
+        const maximums = [];
+        for (let rank = 0; rank < layers.length; rank++) {
+          const layer = layers[rank];
+          const max = Math.max(0, ...layer.filter(entry => entry.real).map(entry => byId.get(entry.id).size[axis]));
+          maximums[rank] = max;
+          offsets[rank] = main;
+          main += max;
+          if (rank < layers.length - 1) main += gaps.get(rank) ?? base;
+        }
+        if (main > options.available) {
+          const room = options.available - maximums.reduce((sum, value) => sum + value, 0);
+          const total = main - maximums.reduce((sum, value) => sum + value, 0);
+          const minimum = Math.max(0, layers.length - 1);
+          if (room >= minimum) {
+            const factor = room / total;
+            main = 0;
+            for (let rank = 0; rank < layers.length; rank++) {
+              offsets[rank] = main;
+              main += maximums[rank];
+              if (rank < layers.length - 1) main += (gaps.get(rank) ?? base) * factor;
+            }
+          }
+        }
+        const local = new Map();
+        let widest = 0;
+        for (const layer of layers) {
+          let width = 0;
+          for (const entry of layer) if (entry.real) width += byId.get(entry.id).size[cross];
+          width += Math.max(0, layer.filter(entry => entry.real).length - 1) * base;
+          widest = Math.max(widest, width);
+        }
+        for (let rank = 0; rank < layers.length; rank++) {
+          const layer = layers[rank].filter(entry => entry.real);
+          let crossPosition = 0;
+          const width = layer.reduce((sum, entry) => sum + byId.get(entry.id).size[cross], 0) + Math.max(0, layer.length - 1) * base;
+          crossPosition = (widest - width) / 2;
+          const max = Math.max(0, ...layer.map(entry => byId.get(entry.id).size[axis]));
+          for (const entry of layer) {
+            const unit = byId.get(entry.id);
+            const mainPosition = offsets[rank] + (max - unit.size[axis]) / 2;
+            local.set(unit.id, axis ? [crossPosition, mainPosition] : [mainPosition, crossPosition]);
+            crossPosition += unit.size[cross] + base;
+          }
+        }
+        if (kind === 'tree') widest = Math.max(widest, treeCross(component, graph, ranks, local, cross, base));
+        const [width, height] = axis ? [widest, main] : [main, widest];
+        if (reverse(options.direction)) {
+          for (const [id, position] of local) {
+            position[axis] = main - position[axis] - byId.get(id).size[axis];
+          }
+        }
+        return { positions: local, bounds: [0, 0, width, height], ranks };
+      }
+
+      function treeRanks(component, graph, preferred) {
+        const ids = new Set(component.map(unit => unit.id));
+        const roots = component.filter(unit => !graph.incoming.get(unit.id).some(edge => ids.has(edge.from)));
+        const root = preferred && ids.has(preferred) ? preferred : roots[0].id;
+        const ranks = new Map([[root, 0]]);
+        const queue = [root];
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const id = queue[cursor];
+          for (const edge of graph.linked.get(id)) {
+            const other = edge.from === id ? edge.to : edge.from;
+            if (!ids.has(other) || ranks.has(other)) continue;
+            ranks.set(other, ranks.get(id) + 1);
+            queue.push(other);
+          }
+        }
+        return ranks;
+      }
+
+      function treeCross(component, graph, ranks, positions, cross, gap) {
+        const byId = new Map(component.map(unit => [unit.id, unit]));
+        const children = new Map(component.map(unit => [unit.id, []]));
+        const roots = component.filter(unit => ranks.get(unit.id) === 0);
+        const seen = new Set(roots.map(unit => unit.id));
+        const queue = roots.map(unit => unit.id);
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const id = queue[cursor];
+          for (const edge of graph.linked.get(id)) {
+            const other = edge.from === id ? edge.to : edge.from;
+            if (!byId.has(other) || seen.has(other) || ranks.get(other) !== ranks.get(id) + 1) continue;
+            seen.add(other);
+            children.get(id).push(other);
+            queue.push(other);
+          }
+        }
+        const span = new Map();
+        for (let cursor = queue.length - 1; cursor >= 0; cursor--) {
+          const id = queue[cursor];
+          const list = children.get(id);
+          const width = list.reduce((sum, child) => sum + span.get(child), 0) + Math.max(0, list.length - 1) * gap;
+          span.set(id, Math.max(byId.get(id).size[cross], width));
+        }
+        let widest = 0;
+        for (const root of roots) {
+          const width = span.get(root.id);
+          widest = Math.max(widest, width);
+          const center = new Map([[root.id, width / 2]]);
+          const todo = [root.id];
+          for (let cursor = 0; cursor < todo.length; cursor++) {
+            const id = todo[cursor];
+            const list = children.get(id);
+            const own = byId.get(id);
+            positions.get(id)[cross] = center.get(id) - own.size[cross] / 2;
+            const width = list.reduce((sum, child) => sum + span.get(child), 0) + Math.max(0, list.length - 1) * gap;
+            let start = center.get(id) - width / 2;
+            for (const child of list) {
+              center.set(child, start + span.get(child) / 2);
+              start += span.get(child) + gap;
+              todo.push(child);
+            }
+          }
+        }
+        return widest;
+      }
+
+      function grid(units, options, anchor) {
+        const gap = diagramLayoutSpacings[options.spacing];
+        const ratio = Math.max(0.25, Math.min(4, (anchor[2] - anchor[0]) / Math.max(1, anchor[3] - anchor[1])));
+        const columns = Math.max(1, Math.min(units.length, Math.round(Math.sqrt(units.length * ratio))));
+        const widths = Array(columns).fill(0);
+        const heights = [];
+        for (let index = 0; index < units.length; index++) {
+          const unit = units[index];
+          widths[index % columns] = Math.max(widths[index % columns], unit.size[0]);
+          const row = Math.floor(index / columns);
+          heights[row] = Math.max(heights[row] ?? 0, unit.size[1]);
+        }
+        const positions = new Map();
+        let y = 0;
+        for (let row = 0; row < heights.length; row++) {
+          let x = 0;
+          for (let column = 0; column < columns; column++) {
+            const index = row * columns + column;
+            if (index < units.length) positions.set(units[index].id, [x, y]);
+            x += widths[column] + gap;
+          }
+          y += heights[row] + gap;
+        }
+        return { positions, bounds: [0, 0, widths.reduce((sum, width) => sum + width, 0) + (columns - 1) * gap, y - gap] };
+      }
+
+      function placeComponents(components, options, anchor, obstacles) {
+        const axis = axisOf(options.direction);
+        const cross = axis ? 0 : 1;
+        const gap = diagramLayoutSpacings[options.spacing] * 2;
+        const total = components.reduce((sum, component) => sum + component.bounds[2] * component.bounds[3], 0);
+        const ratio = Math.max(0.4, Math.min(3, (anchor[2] - anchor[0]) / Math.max(1, anchor[3] - anchor[1])));
+        const max = Math.max(...components.map(component => component.bounds[2 + cross] - component.bounds[cross]));
+        const shelf = Math.max(max * (components.length > 1 ? 2 : 1) + (components.length > 1 ? gap : 0),
+          Math.sqrt(total * (cross ? 1 / ratio : ratio)));
+        const result = new Map();
+        let x = 0, y = 0, row = 0;
+        for (const component of components) {
+          const width = component.bounds[2] - component.bounds[0], height = component.bounds[3] - component.bounds[1];
+          const [w, h] = [width, height];
+          if ((cross ? y : x) && (cross ? y : x) + (cross ? h : w) > shelf) {
+            if (cross) { y = 0; x += row + gap; } else { x = 0; y += row + gap; }
+            row = 0;
+          }
+          const preferred = [anchor[0] + x, anchor[1] + y];
+          const spot = obstacleSpot([preferred[0], preferred[1], preferred[0] + w, preferred[1] + h], preferred, obstacles, gap);
+          if (!spot) return null;
+          for (const [id, position] of component.positions) result.set(id, [rounded(position[0] + spot[0]), rounded(position[1] + spot[1])]);
+          if (cross) { y = spot[1] - anchor[1] + h + gap; row = Math.max(row, spot[0] - anchor[0] + w - x); }
+          else { x = spot[0] - anchor[0] + w + gap; row = Math.max(row, spot[1] - anchor[1] + h - y); }
+        }
+        return result;
+      }
+
+      function obstacleSpot(box, preferred, obstacles, gap) {
+        if (!obstacles.length) return preferred;
+        const queue = [preferred];
+        const seen = new Set([preferred.join(',')]);
+        const stop = Math.max(64, obstacles.length * 8);
+        for (let cursor = 0; cursor < queue.length && cursor < stop; cursor++) {
+          const spot = queue[cursor];
+          const [x, y] = spot;
+          const target = [x, y, x + box[2] - box[0], y + box[3] - box[1]];
+          const collisions = obstacles.filter(obstacle => overlap(target, obstacle, gap));
+          if (!collisions.length) return spot;
+          for (const obstacle of collisions) {
+            for (const next of [[rounded(obstacle[2] + gap), y], [x, rounded(obstacle[3] + gap)]]) {
+              const key = next.join(',');
+              if (seen.has(key) || next[0] > limits.coordinate || next[1] > limits.coordinate) continue;
+              seen.add(key);
+              queue.push(next);
+            }
+          }
+          const tail = queue.splice(cursor + 1);
+          tail.sort((a, b) => (Math.abs(a[0] - preferred[0]) + Math.abs(a[1] - preferred[1]))
+            - (Math.abs(b[0] - preferred[0]) + Math.abs(b[1] - preferred[1])) || a[1] - b[1]);
+          queue.push(...tail);
+        }
+        return null;
+      }
+
+      function leafIds(page, id, found = new Set()) {
+        if (found.has(id)) return found;
+        found.add(id);
+        const object = page.objects[id];
+        if (object?.kind === 'group') for (const member of object.members) leafIds(page, member, found);
+        return found;
+      }
+
+      function groupBounds(page, id, seen = new Set()) {
+        if (seen.has(id)) return null;
+        seen.add(id);
+        const object = page.objects[id];
+        if (isNode(object)) return nodeBounds(object);
+        if (object.kind === 'ink') return pointsBounds(object.chunks.flat());
+        if (object.kind === 'group') return unionBounds(object.members.map(member => groupBounds(page, member, seen)));
+        const points = [...(object.bends ?? []), ...[object.from, object.to].filter(end => typeof end[0] !== 'string')];
+        return pointsBounds(points);
+      }
+
+      function unitBounds(page, id) {
+        const object = page.objects[id];
+        if (containerOf(object)) return groupBounds(page, containerFrame(page, id));
+        return groupBounds(page, id);
+      }
+
+      function movingGeometry(object, dx, dy) {
+        const point = ([x, y]) => [rounded(x + dx), rounded(y + dy)];
+        if (isNode(object)) return { ...object, box: [...point(object.box), object.box[2], object.box[3]] };
+        if (object.kind === 'ink') return { ...object, chunks: object.chunks.map(chunk => chunk.map(point)) };
+        const next = { ...object };
+        for (const key of ['from', 'to']) if (typeof object[key][0] !== 'string') next[key] = point(object[key]);
+        if (object.bends) next.bends = object.bends.map(point);
+        return next;
+      }
+
+      function result(select, operations, moved, rerouted, reason) {
+        return { operations, select, moved: moved.size, movedIds: [...moved], rerouted, ...(reason ? { reason } : {}) };
+      }
+
+      /** A proposed edit for a selection, or the current page when `ids` is empty. No document is mutated. */
+      function diagramLayout(document, pageId, ids = [], value = {}) {
+        requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}`);
+        if (ids && typeof ids === 'object' && !Array.isArray(ids)) { value = ids; ids = []; }
+        const options = normalizeDiagramLayoutOptions(value);
+        const page = document.pages[pageId];
+        const selected = typeof ids === 'string' ? [ids] : [...new Set(ids)];
+        const visible = visibleDiagramPage(page);
+        const parents = parentGroups(page);
+        const groups = page.order.filter(id => page.objects[id].kind === 'group');
+        const containers = groups.filter(id => containerOf(page.objects[id]));
+        const all = new Map(page.order.map((id, rank) => [id, rank]));
+        const working = { ...page, objects: { ...page.objects } };
+        const changes = new Map();
+        const moved = new Set();
+        const laid = new Set();
+        const connected = new Set();
+        const fixedCache = new Map();
+        const fixedDescendant = new Map();
+        const rank = id => all.get(id);
+        const hidden = id => !has(visible.objects, id);
+        const data = id => containerOf(page.objects[id]);
+        const frame = id => containerFrame(page, id);
+        const original = id => unitBounds(page, id);
+        const current = id => unitBounds(working, id);
+        const scopeOf = id => {
+          let parent = parents.get(id);
+          while (parent !== undefined && !data(parent)) parent = parents.get(parent);
+          return parent ?? null;
+        };
+        function unitAt(id, scope = null) {
+          if (!has(page.objects, id)) return undefined;
+          if (frame(id) && frame(id) !== id) id = containerId(page, id);
+          let current = id;
+          const seen = new Set([id]);
+          while (parents.has(current) && parents.get(current) !== scope) {
+            const parent = parents.get(current);
+            if (seen.has(parent)) break;
+            seen.add(parent);
+            current = parent;
+          }
+          return current;
+        }
+        function baseFixed(id) {
+          if (!fixedCache.has(id)) fixedCache.set(id, hidden(id) || lockedObject(page, id));
+          return fixedCache.get(id);
+        }
+        function descendantFixed(id, seen = new Set()) {
+          if (seen.has(id)) return false;
+          seen.add(id);
+          if (fixedDescendant.has(id)) return fixedDescendant.get(id);
+          const object = page.objects[id];
+          const fixed = baseFixed(id) || (object?.kind === 'group' && object.members.some(member => descendantFixed(member, seen)));
+          fixedDescendant.set(id, fixed);
+          return fixed;
+        }
+        function fixedUnit(id) {
+          const object = page.objects[id];
+          if (baseFixed(id)) return true;
+          if (object?.kind === 'ink') return true;
+          if (object?.kind !== 'group') return false;
+          if (data(id) && baseFixed(frame(id))) return true;
+          return descendantFixed(id);
+        }
+        function hasNode(id) {
+          const object = page.objects[id];
+          if (isNode(object)) return true;
+          return object?.kind === 'group' && object.members.some(hasNode);
+        }
+        function direct(scope) {
+          return page.order.filter(id => {
+            const object = page.objects[id];
+            if (scope === null ? parents.has(id) : parents.get(id) !== scope) return false;
+            if (scope !== null && frame(scope) === id) return false;
+            return isNode(object) || object?.kind === 'ink' || (object?.kind === 'group' && (data(id) || hasNode(id)));
+          });
+        }
+        for (const id of page.order) {
+          const object = page.objects[id];
+          if (!isConnector(object)) continue;
+          for (const end of [object.from, object.to]) {
+            if (typeof end[0] !== 'string' || !isNode(page.objects[end[0]])) continue;
+            let current = end[0];
+            const seen = new Set();
+            while (current !== undefined && !seen.has(current)) {
+              seen.add(current);
+              connected.add(current);
+              current = parents.get(current);
+            }
+          }
+        }
+        function update(id, next) {
+          if (JSON.stringify(next) === JSON.stringify(working.objects[id])) return false;
+          changes.set(id, next);
+          working.objects[id] = next;
+          if (isNode(next) && !equal(page.objects[id].box, next.box)) moved.add(id);
+          return true;
+        }
+        function translate(id, dx, dy) {
+          if (!dx && !dy) return;
+          for (const leaf of leafIds(page, id)) {
+            const object = working.objects[leaf];
+            if (object?.kind === 'group' || !object) continue;
+            if (isNode(object) || object.kind === 'ink' || isConnector(object)) update(leaf, movingGeometry(object, dx, dy));
+          }
+        }
+        function fit(id) {
+          if (!data(id) || !containerFits(page.objects[id]) || baseFixed(id) || baseFixed(frame(id))) return;
+          const box = containerFitBox(working, id);
+          const object = working.objects[frame(id)];
+          if (equal(box, object.box)) return;
+          update(frame(id), { ...object, box });
+        }
+        function ancestors(id) {
+          const list = [];
+          const seen = new Set();
+          for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+            seen.add(parent);
+            if (data(parent)) list.push(parent);
+          }
+          return list;
+        }
+        function scopeUnits(scope, chosen) {
+          const units = [];
+          for (const id of direct(scope)) {
+            const object = page.objects[id];
+            const bounds = current(id);
+            const selected = !chosen || chosen.has(id);
+            const obstacle = !selected || fixedUnit(id) || (options.leaveUnconnected && !connected.has(id));
+            const unit = { id, rank: rank(id), bounds, size: size(bounds), fixed: obstacle, selected, object };
+            units.push(unit);
+          }
+          return units;
+        }
+        function edges(scope, units) {
+          const byId = new Set(units.map(unit => unit.id));
+          const result = [];
+          for (const id of page.order) {
+            const object = page.objects[id];
+            if (!isConnector(object) || hidden(id) || baseFixed(id)) continue;
+            const endpoints = [object.from, object.to];
+            if (endpoints.some(end => typeof end[0] !== 'string' || !isNode(page.objects[end[0]]))) continue;
+            const from = unitAt(endpoints[0][0], scope), to = unitAt(endpoints[1][0], scope);
+            if (!byId.has(from) || !byId.has(to)) continue;
+            result.push({ id, from, to, rank: rank(id), object });
+          }
+          return result;
+        }
+        function process(scope, chosen, { preserveFrame = false } = {}) {
+          const units = scopeUnits(scope, chosen);
+          const relevant = units.filter(unit => chosen ? chosen.has(unit.id) : true);
+          const moving = relevant.filter(unit => !unit.fixed && unit.object.kind !== 'ink');
+          if (moving.length < 1) {
+            if (relevant.some(unit => hidden(unit.id))) return 'hidden';
+            if (relevant.some(unit => baseFixed(unit.id))) return 'locked';
+            if (relevant.length && options.leaveUnconnected && relevant.every(unit => !connected.has(unit.id))) return 'unconnected';
+            return relevant.length ? 'single' : 'empty';
+          }
+          if (relevant.length < 2 && chosen) return 'single';
+          const preferred = options.root ? unitAt(options.root, scope) : chosen ? [...chosen][0] : undefined;
+          const graph = graphOf(moving, edges(scope, moving));
+          const anchorUnits = relevant.filter(unit => unit.bounds);
+          let anchor = unionBounds(anchorUnits.map(unit => original(unit.id)));
+          if (preserveFrame && scope && frame(scope)) {
+            const box = original(frame(scope));
+            if (box) {
+              const pad = data(scope).pad ?? containerDefaults.pad;
+              anchor = [box[0] + pad, box[1] + pad + containerDefaults.header, ...anchor.slice(2)];
+            }
+          }
+          const obstacles = units.filter(unit => unit.fixed && unit.bounds && unit.id !== scope).map(unit => unit.bounds);
+          const valid = (unit, target) => target && target[0] >= -limits.coordinate && target[1] >= -limits.coordinate
+            && rounded(target[0] + unit.size[0]) <= limits.coordinate && rounded(target[1] + unit.size[1]) <= limits.coordinate;
+          const mark = () => {
+            for (const unit of moving) for (const leaf of leafIds(page, unit.id)) if (isNode(page.objects[leaf])) laid.add(leaf);
+          };
+          if (options.layout === 'grid') {
+            const planned = grid(moving, options, anchor);
+            const positions = placeComponents([{ ...planned }], options, anchor, obstacles);
+            if (!positions || moving.some(unit => !valid(unit, positions.get(unit.id)))) return 'bounds';
+            mark();
+            for (const unit of moving) {
+              const target = positions.get(unit.id);
+              if (target) translate(unit.id, target[0] - unit.bounds[0], target[1] - unit.bounds[1]);
+            }
+          } else {
+            const available = limits.coordinate - anchor[axisOf(options.direction)];
+            const components = graph.components.map(component => coordinates(component, graph, { ...options, root: preferred, available }, options.layout));
+            const positions = placeComponents(components, options, anchor, obstacles);
+            if (!positions || moving.some(unit => !valid(unit, positions.get(unit.id)))) return 'bounds';
+            mark();
+            for (const unit of moving) {
+              const target = positions.get(unit.id);
+              if (target) translate(unit.id, target[0] - unit.bounds[0], target[1] - unit.bounds[1]);
+            }
+          }
+          if (scope) fit(scope);
+          return undefined;
+        }
+        const processed = new Set();
+        function processContainer(id) {
+          if (processed.has(id)) return;
+          processed.add(id);
+          for (const child of containers) if (scopeOf(child) === id) processContainer(child);
+          if (baseFixed(id) || baseFixed(frame(id))) return;
+          process(id, null, { preserveFrame: true });
+          fit(id);
+        }
+        const chosen = new Set();
+        const explicitContainers = new Set();
+        for (const id of selected) {
+          if (!has(page.objects, id)) continue;
+          const alias = frame(id) === id ? containerId(page, id) : id;
+          const scope = scopeOf(alias);
+          chosen.add(unitAt(alias, scope));
+          if (data(alias)) explicitContainers.add(alias);
+        }
+        let scope = null;
+        const explicit = selected.length > 0;
+        let reason;
+        if (explicit && chosen.size === 1 && data([...chosen][0])) {
+          const id = [...chosen][0];
+          processContainer(id);
+          for (const parent of ancestors(id)) fit(parent);
+        } else if (explicit) {
+          const scopes = [...chosen].map(id => scopeOf(id));
+          scope = scopes[0] ?? null;
+          for (const candidate of scopes.slice(1)) {
+            if (scope === candidate) continue;
+            const chain = new Set();
+            for (let current = candidate; current !== null; current = scopeOf(current)) chain.add(current);
+            while (scope !== null && !chain.has(scope)) scope = scopeOf(scope);
+          }
+          const units = new Set([...chosen].map(id => unitAt(id, scope)));
+          for (const id of units) if (explicitContainers.has(id)) processContainer(id);
+          reason = process(scope, units);
+          for (const id of units) for (const parent of ancestors(id)) fit(parent);
+        } else {
+          const depths = id => ancestors(id).length;
+          for (const id of [...containers].sort((a, b) => depths(b) - depths(a) || rank(a) - rank(b))) {
+            processContainer(id);
+          }
+          reason = process(null, null);
+        }
+        let rerouted = 0;
+        if (options.rerouteConnectors) {
+          for (const id of page.order) {
+            const object = working.objects[id];
+            if (!isConnector(object) || hidden(id) || baseFixed(id)) continue;
+            if (typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string') continue;
+            if (!laid.has(object.from[0]) || !laid.has(object.to[0])) continue;
+            const from = working.objects[object.from[0]], to = working.objects[object.to[0]];
+            const port = (node, other) => document.version >= 2 ? 'auto' : facingPort(node.box, boxCenter(other.box));
+            let next = { ...object, from: [object.from[0], port(from, to)], to: [object.to[0], port(to, from)] };
+            if (object.bends?.length) next = withConnectorRoute(next, routesAroundObstacles(object), []);
+            if (update(id, next)) rerouted++;
+          }
+        }
+        const operations = page.order.filter(id => changes.has(id) && JSON.stringify(changes.get(id)) !== JSON.stringify(page.objects[id]))
+          .map(id => ({ op: 'putObject', page: pageId, id, object: changes.get(id) }));
+        const movedIds = page.order.filter(id => moved.has(id) && !equal(page.objects[id].box, changes.get(id).box));
+        return result(selected, operations, new Set(movedIds), rerouted, operations.length ? undefined : reason ?? 'unchanged');
+      }
+
+      const layoutDiagram = diagramLayout;
+      return Object.freeze({ diagramLayoutOptions, diagramLayoutDirections, diagramLayoutSpacings, normalizeDiagramLayoutOptions, diagramLayout, layoutDiagram });
+      })();
       modules["diagram-render.mjs"] = (() => {
       const { has, requireDiagram } = modules["diagram-document.mjs"];
       const { lockedObject, visibleDiagramPage } = modules["diagram-layers.mjs"];
@@ -26986,6 +27780,7 @@
       const { boundsOf, expandGroups, findFreeSpot, placeNode, withConnectorRoute } = modules["diagram-routing.mjs"];
       const { layoutText } = modules["diagram-render.mjs"];
       const { containerBounds, containerDefaults, containerFits, containerFrame, containerId, containerMembershipTarget, containerNamespace, containerOf, containerOperations, selectionRoot } = modules["diagram-containers.mjs"];
+      const { diagramLayout } = modules["diagram-layout.mjs"];
 
       // Pure edit builders for the diagram editor. Each returns `{operations, select}` for `commitEdit`;
       // an edit of locked or hidden objects returns no operations and a `reason` (`locked` or `hidden`),
@@ -27606,6 +28401,11 @@
           return at ? [id, 0, delta] : [id, delta, 0];
         });
         return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
+      }
+
+      /** Lays out a selection, or the page when empty; the complete proposal is one undoable transaction. */
+      function layoutEdit(document, pageId, ids = [], options = {}) {
+        return diagramLayout(document, pageId, ids, options);
       }
 
       /**
@@ -28458,7 +29258,7 @@
       function redoEdit(history, document) {
         return replay(history.redo, history.undo, document);
       }
-      return Object.freeze({ historyLimit, editBlocker, newObjectId, nextObjectId, textLimit, styleEdit, moveEdit, resizeEdit, rotateEdit, alignEdit, distributeEdit, groupEdit, wrapContainerEdit, moveIntoContainerEdit, removeFromContainerEdit, setContainerFitEdit, ungroupEdit, arrangeEdit, lockEdit, copyPayload, pasteEdit, duplicateEdit, addNodeEdit, connectEdit, reconnectEdit, connectorRouteEdit, insertShapeEdit, quickConnectEdit, setLabelEdit, setTextEdit, fitTextEdit, removeEdit, inkEdit, setTitleEdit, addPageEdit, renamePageEdit, reorderPageEdit, removePageEdit, createHistory, commitEdit, undoEdit, redoEdit });
+      return Object.freeze({ historyLimit, editBlocker, newObjectId, nextObjectId, textLimit, styleEdit, moveEdit, resizeEdit, rotateEdit, alignEdit, distributeEdit, layoutEdit, groupEdit, wrapContainerEdit, moveIntoContainerEdit, removeFromContainerEdit, setContainerFitEdit, ungroupEdit, arrangeEdit, lockEdit, copyPayload, pasteEdit, duplicateEdit, addNodeEdit, connectEdit, reconnectEdit, connectorRouteEdit, insertShapeEdit, quickConnectEdit, setLabelEdit, setTextEdit, fitTextEdit, removeEdit, inkEdit, setTitleEdit, addPageEdit, renamePageEdit, reorderPageEdit, removePageEdit, createHistory, commitEdit, undoEdit, redoEdit });
       })();
       modules["diagram-editor-model.mjs"] = (() => {
       const { applyTransaction } = modules["diagram-transaction.mjs"];
@@ -31375,6 +32175,7 @@
         if (letter === 'g' && altKey) return { type: 'wrap-container' };
         if (letter === 'm' && altKey) return { type: 'move-into-container' };
         if (letter === 'u' && altKey) return { type: 'remove-from-container' };
+        if (letter === 'l' && altKey) return { type: 'auto-layout' };
         if (altKey) return null;
         const plain = { c: 'copy', x: 'cut', v: 'paste', d: 'duplicate', a: 'select-all', k: 'quick-create' };
         if (!shiftKey && Object.hasOwn(plain, letter)) return { type: plain[letter] };
@@ -31419,7 +32220,7 @@
        * the zoom actions (`zoom-in`, `zoom-out`, `zoom-fit`, `zoom-reset`, `zoom-selection`) or a command
        * (`undo`, `redo`, `save`, `copy`, `cut`, `paste`, `duplicate`, `select-all`, `group`, `ungroup`,
        * `lock`, `arrange` with `action`, `copy-style`, `paste-style`, `wrap-container`,
-       * `move-into-container`, `remove-from-container`). ⌘ is the command modifier on macOS
+       * `move-into-container`, `remove-from-container`, `auto-layout`). ⌘ is the command modifier on macOS
        * and Ctrl elsewhere.
        */
       function canvasKeyAction(event, { mac = false } = {}) {
@@ -31493,6 +32294,7 @@
             { label: 'Group / ungroup', combos: ['mod+g', 'mod+shift+g'] },
             { label: 'Wrap in container', combos: ['mod+alt+g'] },
             { label: 'Move into / remove from container', combos: ['mod+alt+m', 'mod+alt+u'] },
+            { label: 'Auto layout', combos: ['mod+alt+l'] },
             { label: 'Lock or unlock', combos: ['mod+shift+l'] },
             { label: 'Bring forward / to front', combos: ['mod+]', 'mod+shift+]'] },
             { label: 'Send backward / to back', combos: ['mod+[', 'mod+shift+['] },
@@ -32192,6 +32994,7 @@
           "canvas-lock": "M6 9V6.5a4 4 0 018 0V9M5 9h10v8H5zM10 12.25v2",
           "canvas-unlock": "M6 9V6.5a4 4 0 017.7-1.5M5 9h10v8H5zM10 12.25v2",
           "canvas-align": "M3.5 3v14M6.5 5.5h9v3.5h-9zM6.5 11h5.5v3.5H6.5z",
+          "canvas-layout": "M8 3.5h4v4H8zM3 12.5h4v4H3zM13 12.5h4v4h-4zM10 7.5v2.5M5 12.5V10h10v2.5",
           "canvas-label": "M3.5 14.5L16.5 5.5M8 8.5h5.5v4H8z",
           "canvas-text": "M4.5 5V3.75h11V5M10 3.75v12.5M7.5 16.25h5",
           "canvas-fit-text": "M3.5 6.5v-3h13v3M3.5 13.5v3h13v-3M6.5 8.75h7M7.5 11.25h5",
@@ -33971,6 +34774,24 @@
               return null;
             }
           }
+          function layoutExtent(scope, id, object) {
+            if (m.isNode(object)) {
+              const bounds = m.nodeBounds(object);
+              return [bounds[0] - CULL_PAD, bounds[1] - CULL_PAD, bounds[2] + CULL_PAD, bounds[3] + CULL_PAD];
+            }
+            if (m.isConnector(object)) {
+              const points = [...(object.bends ?? []), ...[object.from, object.to].flatMap((end) => {
+                if (typeof end[0] !== "string") return [end];
+                const target = scope.objects[end[0]];
+                if (!m.isNode(target)) return [];
+                const [left, top, right, bottom] = m.nodeBounds(target);
+                return [[left, top], [right, bottom]];
+              })];
+              const bounds = points.length ? m.pointsBounds(points) : null;
+              return bounds && [bounds[0] - CULL_PAD, bounds[1] - CULL_PAD, bounds[2] + CULL_PAD, bounds[3] + CULL_PAD];
+            }
+            return extentOf(scope, scope, id, object);
+          }
           function paintEntry(entry) {
             entry.culled = Boolean(cull.window && entry.extent) && !m.canvasOverlaps(entry.extent, cull.window.bounds);
           }
@@ -34003,6 +34824,10 @@
               const was = entry.culled;
               paintEntry(entry);
               changed ||= was !== entry.culled;
+              if (entry.deferred && !entry.culled) {
+                scenePage = null;
+                schedule("scene");
+              }
             }
             if (!changed) return;
             let cursor = scene.firstChild;
@@ -34039,6 +34864,7 @@
               setCulling(!cull.on);
               updateCull();
             }
+            if (cull.on) updateCull();
             const renderContext = { theme: paint, interactive: true, version, previous: labelHints };
             const seen = new Set();
             const order = [];
@@ -34050,9 +34876,24 @@
               if (!object || object.kind === "group") continue;
               let entry = cache.get(id);
               const locked = m.lockedObject(page, id);
-              let fresh = !entry || entry.locked !== locked || (entry.object !== object && (preview || !sameContent(entry, object)));
+              let fresh = !entry || entry.deferred || entry.locked !== locked || (entry.object !== object && (preview || !sameContent(entry, object)));
               let deps = null;
               let key = null;
+              const lightweight = cull.on && cull.window && (layoutSession || entry?.deferred);
+              const extent = lightweight ? layoutExtent(scope, id, object) : null;
+              const outside = lightweight && extent && !m.canvasOverlaps(extent, cull.window.bounds);
+              if (outside && fresh) {
+                if (!entry) {
+                  entry = { el: svgNode("g"), culled: true };
+                  cache.set(id, entry);
+                }
+                Object.assign(entry, { object, locked, extent, culled: true, deferred: true, key: null, deps: null });
+                if (cursor === entry.el) cursor = cursor.nextSibling;
+                if (entry.el.parentNode === scene) entry.el.remove();
+                seen.add(id);
+                order.push(id);
+                continue;
+              }
               if (m.isConnector(object)) {
                 deps = [endObject(scope, object.from), endObject(scope, object.to)];
                 if (preview) {
@@ -34089,12 +34930,13 @@
                   if (cursor === entry.el) cursor = cursor.nextSibling;
                   entry.el.remove();
                 }
-                entry = { object, locked, deps, key, el: node, extent: extentOf(page, scope, id, object), culled: false };
+                entry = { object, locked, deps, key, el: node, extent: extent ?? extentOf(page, scope, id, object), culled: false, deferred: false };
                 cache.set(id, entry);
                 paintEntry(entry);
               } else if (deps) {
                 entry.deps = deps;
                 if (key !== null) entry.key = key;
+                entry.deferred = false;
               }
               seen.add(id);
               order.push(id);
@@ -34724,6 +35566,7 @@
           let pendingMove = null;
           let pen = null;
           let editing = null;
+          let layoutSession = null;
           let spaceHeld = false;
           let lastPointer = null;
           const touches = new Map();
@@ -36617,6 +37460,10 @@
           }
 
           function escapeKey() {
+            if (layoutSession) {
+              cancelLayout();
+              return true;
+            }
             if (gesture) {
               cancelGesture();
               announce("Cancelled.");
@@ -36718,6 +37565,10 @@
           }
 
           function undo() {
+            if (layoutSession) {
+              cancelLayout();
+              return;
+            }
             if (gesture) {
               cancelGesture();
               return;
@@ -37017,6 +37868,151 @@
             }));
           }
 
+          // ---- Auto layout preview ----------------------------------------------------------
+
+          const layoutReasons = Object.freeze({
+            empty: "No shapes can be laid out. Add shapes or select them first.",
+            single: "Select at least two shapes to lay out, or select a container with multiple shapes.",
+            locked: "No shapes can move: unlock them or their layer first.",
+            hidden: "No shapes can move: show their hidden layer first.",
+            unconnected: "No shapes can move: turn off Leave unconnected shapes where they are.",
+            bounds: "No layout fits inside the drawing limits without moving a fixed object.",
+            unchanged: "No objects move. The layout is already up to date.",
+          });
+
+          function layoutStatus(edit) {
+            if (!edit.operations.length && edit.reason) return layoutReasons[edit.reason] ?? "No shapes can be laid out.";
+            const count = edit.moved;
+            const moved = `${count} ${count === 1 ? "object moves" : "objects move"}.`;
+            return edit.rerouted ? `${moved} ${edit.rerouted} ${edit.rerouted === 1 ? "connector re-routed" : "connectors re-routed"}.` : moved;
+          }
+
+          function layoutOptions(session) {
+            return {
+              layout: session.type.value, direction: session.direction.value, spacing: session.spacing.value,
+              rerouteConnectors: session.reroute.checked, leaveUnconnected: session.leave.checked,
+            };
+          }
+
+          function layoutTimer(session, revision) {
+            if (session !== layoutSession || session.revision !== revision) return;
+            session.timer = 0;
+            try {
+              const edit = m.layoutEdit(state.document, state.pageId, session.ids, layoutOptions(session));
+              if (session !== layoutSession || session.revision !== revision) return;
+              session.edit = edit;
+              session.sg.preview(edit.operations.length ? m.canvasApplyOps(state.page, state.pageId, edit.operations) : null);
+              session.status.textContent = layoutStatus(edit);
+              session.apply.disabled = !edit.operations.length;
+            } catch (error) {
+              if (session !== layoutSession || session.revision !== revision) return;
+              session.status.textContent = m.studioErrorMessage?.(error) ?? "The layout could not be calculated.";
+              session.apply.disabled = true;
+              announce(session.status.textContent);
+            }
+          }
+
+          function scheduleLayout(session) {
+            if (session !== layoutSession) return;
+            if (session.timer) root.clearTimeout(session.timer);
+            if (session.frame) root.cancelAnimationFrame(session.frame);
+            session.timer = 0;
+            session.frame = 0;
+            const revision = ++session.revision;
+            session.edit = null;
+            session.apply.disabled = true;
+            session.status.textContent = "Laying out…";
+            session.direction.disabled = session.type.value === "grid";
+            session.sg.preview(null);
+            const work = () => { session.timer = root.setTimeout(() => layoutTimer(session, revision), 0); };
+            if (session.large) {
+              session.frame = root.requestAnimationFrame(() => {
+                session.frame = root.requestAnimationFrame(() => { session.frame = 0; work(); });
+              });
+            } else work();
+          }
+
+          function closeLayout(session, { restore = true } = {}) {
+            if (session !== layoutSession) return;
+            if (session.timer) root.clearTimeout(session.timer);
+            if (session.frame) root.cancelAnimationFrame(session.frame);
+            layoutSession = null;
+            session.sg.cancel();
+            session.panel.remove();
+            if (restore) {
+              const target = session.returnFocus?.isConnected ? session.returnFocus : svg;
+              target.focus({ preventScroll: true });
+            }
+          }
+
+          function cancelLayout() {
+            if (!layoutSession) return false;
+            closeLayout(layoutSession);
+            announce("Layout cancelled. The diagram is unchanged.");
+            return true;
+          }
+
+          function applyLayout() {
+            const session = layoutSession;
+            if (!session?.edit?.operations.length) return false;
+            const edit = session.edit;
+            const message = `Layout applied. ${layoutStatus(edit)}`;
+            if (session.timer) root.clearTimeout(session.timer);
+            if (session.frame) root.cancelAnimationFrame(session.frame);
+            layoutSession = null;
+            session.panel.remove();
+            const outcome = session.sg.commit(edit, message, { reviewed: true });
+            focusCanvas();
+            if (outcome?.ok === false) announce(outcome.message ?? m.studioBlockedMessage(outcome.reason));
+            return true;
+          }
+
+          function openLayout() {
+            if (destroyed || !state.document || !state.page) return false;
+            if (layoutSession) {
+              layoutSession.type.focus();
+              return true;
+            }
+            const reason = editBlock();
+            if (reason) { blocked(reason); return false; }
+            if (gesture) cancelGesture();
+            if (editing) commitEditor({ focus: false });
+            quick?.pop.close({ restore: false });
+            contextMenu?.close({ restore: false });
+            const sg = store.beginGesture();
+            if (!sg?.open) { blocked("gesture"); return false; }
+            const returnFocus = doc.activeElement;
+            const type = dom.el("select", { "aria-label": "Layout", class: "studio-input", dataset: { testid: "studio-layout-type" } },
+              ["layered", "tree", "grid"].map((value) => dom.el("option", { value }, value[0].toUpperCase() + value.slice(1))));
+            const direction = dom.el("select", { "aria-label": "Direction", class: "studio-input", dataset: { testid: "studio-layout-direction" } },
+              [["down", "Top to bottom"], ["right", "Left to right"], ["up", "Bottom to top"], ["left", "Right to left"]]
+                .map(([value, label]) => dom.el("option", { value }, label)));
+            const spacing = dom.el("select", { "aria-label": "Spacing", class: "studio-input", dataset: { testid: "studio-layout-spacing" } },
+              [["compact", "Compact"], ["normal", "Normal"], ["spacious", "Spacious"]].map(([value, label]) => dom.el("option", { value, selected: value === "normal" ? true : undefined }, label)));
+            const reroute = dom.el("input", { type: "checkbox", checked: true, "aria-label": "Re-route connectors", dataset: { testid: "studio-layout-reroute" } });
+            const leave = dom.el("input", { type: "checkbox", "aria-label": "Leave unconnected shapes where they are", dataset: { testid: "studio-layout-leave" } });
+            const status = dom.el("p", { class: "studio-layout-status", role: "status", "aria-live": "polite", dataset: { testid: "studio-layout-status" } });
+            const apply = dom.el("button", { type: "button", class: "studio-btn studio-btn--primary studio-btn--small", disabled: true, dataset: { testid: "studio-layout-apply" } }, "Apply");
+            const cancel = dom.el("button", { type: "button", class: "studio-btn studio-btn--small", dataset: { testid: "studio-layout-cancel" } }, "Cancel");
+            const panel = dom.el("section", { id: "studioLayoutPanel", class: "studio-layout", role: "region", "aria-label": "Auto layout", dataset: { testid: "studio-layout" } },
+              dom.el("h2", { class: "studio-layout-title" }, "Auto layout"),
+              dom.el("div", { class: "studio-layout-options" },
+                dom.el("label", {}, "Layout", type), dom.el("label", {}, "Direction", direction), dom.el("label", {}, "Spacing", spacing)),
+              dom.el("label", { class: "studio-layout-check" }, reroute, "Re-route connectors"),
+              dom.el("label", { class: "studio-layout-check" }, leave, "Leave unconnected shapes where they are"),
+              status, dom.el("div", { class: "studio-layout-actions" }, cancel, apply));
+            const session = { panel, type, direction, spacing, reroute, leave, status, apply, sg, returnFocus,
+              ids: [...state.selection], large: state.page.order.length >= 300, revision: 0, timer: 0, frame: 0, edit: null };
+            layoutSession = session;
+            for (const control of [type, direction, spacing, reroute, leave]) control.addEventListener("change", () => scheduleLayout(session));
+            apply.addEventListener("click", applyLayout);
+            cancel.addEventListener("click", cancelLayout);
+            (floating ?? host).append(panel);
+            type.focus({ preventScroll: true });
+            scheduleLayout(session);
+            return true;
+          }
+
           function openContainerTargets() {
             const ids = selectedIds();
             if (!ids.length) return blocked("empty");
@@ -37091,6 +38087,7 @@
                 ],
               },
               align,
+              { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
               ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
               hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
               { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
@@ -37129,6 +38126,7 @@
               },
               { label: "Zoom to fit", icon: "canvas-fit", shortcut: "0", onSelect: fitAll },
               { label: "Zoom to 100%", icon: "canvas-zoom-in", shortcut: "1", onSelect: zoomReset },
+              { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
               { separator: true },
               { label: "Keyboard shortcuts", icon: "canvas-keyboard", shortcut: "?", onSelect: showShortcuts },
             ]);
@@ -37257,6 +38255,7 @@
               case "remove-from-container": store.removeFromContainer(); break;
               case "lock": toggleLock(); break;
               case "arrange": store.arrange(action.action); break;
+              case "auto-layout": openLayout(); break;
               case "copy-style": copyStyle(); break;
               case "paste-style": pasteStyle(); break;
               default: return false;
@@ -37325,9 +38324,19 @@
 
           function onDocumentKey(event) {
             if (destroyed || event.defaultPrevented || event.isComposing || event.target === svg) return;
+            if (layoutSession && event.key === "Escape") {
+              event.preventDefault();
+              cancelLayout();
+              return;
+            }
             const action = m.canvasGlobalAction(event, { mac });
             if (!action || action.type === "save") return;
             const target = event.target;
+            if (layoutSession && action.type === "undo" && layoutSession.panel.contains(target)) {
+              event.preventDefault();
+              cancelLayout();
+              return;
+            }
             if (isTextField(target) || target?.closest?.("dialog, [role='dialog'], [role='menu'], [role='alertdialog']")) return;
             if (!canvasShown()) return;
             event.preventDefault();
@@ -37670,6 +38679,7 @@
             const next = state;
             if (destroyed) return;
             if (!next.document || !next.open) {
+              if (layoutSession) closeLayout(layoutSession, { restore: false });
               labelHints = new Map();
               if (gesture) cancelGesture();
               if (editing) cancelEditor();
@@ -37678,6 +38688,7 @@
               closeDockPop();
               hover = null;
             } else if (next.pageId !== lastPageId) {
+              if (layoutSession) closeLayout(layoutSession, { restore: false });
               labelHints = new Map();
               if (gesture) cancelGesture();
               if (editing) cancelEditor();
@@ -37687,6 +38698,7 @@
               cancelEditor();
             }
             if (next.document?.id !== previous.document?.id) labelHints = new Map();
+            if (layoutSession && next.document?.id !== previous.document?.id) closeLayout(layoutSession, { restore: false });
             lastPageId = next.pageId;
             if (hover && !next.page?.objects[hover]) hover = null;
             // A view set elsewhere (another panel, a remembered view) wins over any running animation.
@@ -37731,6 +38743,7 @@
           }
 
           function onLoaded(payload) {
+            if (layoutSession) closeLayout(layoutSession, { restore: false });
             state = store.getState();
             labelHints = new Map();
             if (gesture) cancelGesture();
@@ -37785,6 +38798,7 @@
             dropPoint: (event) => dropPoint(event),
             setDragGhost: (ref) => setDragGhost(ref),
             showShortcuts: () => showShortcuts(),
+            openLayout: () => openLayout(),
             stats: Object.freeze({
               get layouts() { return stats.layouts; },
               get layoutNodes() { return stats.layoutNodes; },
@@ -37805,6 +38819,7 @@
 
           function destroy() {
             if (destroyed) return;
+            if (layoutSession) closeLayout(layoutSession, { restore: false });
             if (gesture) cancelGesture();
             if (editing) cancelEditor();
             cancelPendingPaste();
@@ -37854,6 +38869,7 @@
           cleanups.push(store.on("edit-text", (payload) => beginTextEdit(typeof payload === "string" ? payload : payload?.id)));
           cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));
           cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
+          cleanups.push(store.on("auto-layout", () => openLayout()));
           cleanups.push(store.on("gesture", (payload) => {
             if (payload?.open === false && gesture?.sg && !gesture.sg.open) cancelGesture();
           }));
@@ -43362,7 +44378,9 @@
               ["backward", `Send backward (${keys("mod+[")})`, "fmt-order-backward"],
               ["back", `Send to back (${keys("mod+shift+[")})`, "fmt-order-back"],
             ].map(([action, label, glyph]) => actionButton({ control: `arrange:${action}`, label, glyph, disabled: readOnly || frozen, onClick: () => store.arrange(action) }));
-            const parts = [row("Order", iconRow("Order", orderButtons))];
+            const layout = actionButton({ control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
+              disabled: readOnly, onClick: () => store.emit?.("auto-layout") });
+            const parts = [row("Order", iconRow("Order", orderButtons)), row("Layout", layout)];
             if (arrange.canAlign) {
               const aligns = [
                 ["left", "Align left", "fmt-align-left"], ["center", "Align centre", "fmt-align-center"], ["right", "Align right", "fmt-align-right"],
@@ -43553,6 +44571,10 @@
             if (!ids.length) {
               scope = `page:${state.pageId}`;
               panel.append(pageSection(state, readOnly));
+              panel.append(section("Arrange", row("Layout", actionButton({
+                control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
+                disabled: readOnly, onClick: () => store.emit?.("auto-layout"),
+              }))));
               scope = "defaults";
               if (!readOnly) panel.append(...defaultsSections(state));
               return;
@@ -44736,6 +45758,8 @@
             const inFolder = Boolean(file.path && directory);
             const items = [
               { label: "Rename", icon: "tree-rename", shortcut: "F2", disabled: !canRename(current), onSelect: () => beginRename() },
+              { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: Boolean(file.readOnly),
+                onSelect: () => store?.emit?.("auto-layout") },
             ];
             if (inFolder) {
               items.push(
