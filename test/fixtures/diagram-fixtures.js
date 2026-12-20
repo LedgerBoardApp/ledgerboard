@@ -174,4 +174,45 @@ function largeDrawing(count, { inkStrokes = 0, inkPoints = 0 } = {}) {
   };
 }
 
-module.exports = { checkoutDiagram, queueOperations, crossingDiagram, mailDragDiagram, chainDiagram, drawingDiagram, largeDrawing };
+function containerDiagram() {
+  return {
+    version: 2, id: 'containers', title: 'Containers', tickets: [],
+    pages: {
+      p1: {
+        name: 'Page 1',
+        objects: {
+          outer: { kind: 'group', name: 'Zone', members: ['frame', 'a', 'b'], extensions: {
+            'app.ledgerboard.container': { frame: 'frame', fit: true, pad: 24 },
+          } },
+          frame: { kind: 'shape', shape: 'basic.frame', text: 'Zone', box: [0, 0, 400, 300], style: { fill: 'none' } },
+          a: { kind: 'rect', text: 'Alpha', box: [50, 80, 80, 60] },
+          b: { kind: 'rect', text: 'Beta', box: [220, 160, 80, 60] },
+          c: { kind: 'rect', text: 'Outside', box: [600, 100, 80, 60] },
+          e: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], style: { routing: 'elbow' } },
+        },
+        order: ['frame', 'a', 'b', 'c', 'e', 'outer'],
+      },
+    },
+    pageOrder: ['p1'],
+  };
+}
+
+function containerMemberDiagram(count) {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 9000) throw new Error(`containerMemberDiagram cannot build ${count} members`);
+  const objects = {};
+  const order = ['frame'];
+  const columns = Math.min(count, 50);
+  const rows = Math.ceil(count / 50);
+  objects.frame = { kind: 'shape', shape: 'basic.frame', box: [-24, -56, (columns - 1) * 100 + 108, (rows - 1) * 100 + 120] };
+  for (let index = 0; index < count; index++) {
+    const id = `n${index}`;
+    objects[id] = { kind: 'rect', box: [(index % 50) * 100, Math.floor(index / 50) * 100, 60, 40] };
+    order.push(id);
+  }
+  objects.zone = { kind: 'group', members: [...order], extensions: { 'app.ledgerboard.container': { frame: 'frame', fit: true, pad: 24 } } };
+  order.push('zone');
+  return { version: 2, id: 'container-scale', title: 'Container scale', tickets: [],
+    pages: { p1: { name: 'Page 1', objects, order } }, pageOrder: ['p1'] };
+}
+
+module.exports = { checkoutDiagram, queueOperations, crossingDiagram, mailDragDiagram, chainDiagram, drawingDiagram, largeDrawing, containerDiagram, containerMemberDiagram };

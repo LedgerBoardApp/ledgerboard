@@ -13,6 +13,8 @@ files are `page`, `shape`, `text`, `arrow`, `line`, `ink` and `group`. Shared fi
 endpoints, IDs, extension namespaces and JSON data. `layers.schema.json` is an advisory schema for
 LedgerBoard's layer values; generic record schemas preserve `L` as opaque JSON. Use a draft 2020-12
 validator and resolve relative references from this directory; do not fetch remote schemas.
+`container.schema.json` describes the known `app.ledgerboard.container` group extension; direct
+membership and frame uniqueness are semantic rules covered by the conformance corpus.
 
 The repository regenerates the schemas from the reference constants with
 `npm run generate:diagram-schemas`. The checked-in outputs are the public files; the generator

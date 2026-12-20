@@ -1,0 +1,7 @@
+["ledgerdraw",2,{"id":"d","title":"T"}]
+["page","p","P"]
+["g","outer",{"x":{"app.ledgerboard.container":{"fit":true,"frame":"frame","pad":24}}}]
+["s","frame","basic.frame",0,0,260,180,{"g":"outer"}]
+["g","inner",{"g":"outer","x":{"app.ledgerboard.container":{"frame":"if","future":{"kept":true}}}}]
+["s","if","basic.frame",20,40,100,100,{"g":"inner"}]
+["s","a","rect",40,70,60,40,{"g":"inner"}]

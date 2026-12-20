@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "container.schema.json",
+  "title": "LedgerBoard container",
+  "description": "Container data on a group; frame membership and uniqueness are semantic rules.",
+  "type": "object",
+  "properties": {
+    "frame": {
+      "$ref": "id.schema.json"
+    },
+    "fit": {
+      "type": "boolean"
+    },
+    "pad": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 500,
+      "multipleOf": 0.01
+    }
+  },
+  "required": [
+    "frame"
+  ],
+  "additionalProperties": {
+    "$ref": "json.schema.json"
+  }
+}

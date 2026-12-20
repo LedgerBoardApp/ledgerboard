@@ -220,7 +220,7 @@
      * Applies `edit` ({operations, select, pageId?, layerId?, reason?}) as one undo step. `reviewed`
      * operations were previewed exactly as they are, so they are not moved to the active layer.
      */
-    function apply(edit, message, { select, reviewed = false } = {}) {
+    function apply(edit, message, { select, reviewed = false, membershipNotice = true } = {}) {
       if (!edit) return blocked("unchanged");
       if (!edit.operations?.length) {
         if (edit.reason) return blocked(edit.reason);
@@ -247,9 +247,11 @@
       const selection = m.studioPruneSelection(next.pages[pageId], select ?? edit.select ?? state.selection);
       meta.after = { pageId, selection };
       lastPaste = edit.paste ? lastPaste : null;
+      const membership = selection.length ? m.containerMembershipNotice?.(document.pages[state.pageId], next.pages[pageId], selection) : undefined;
       set({ document: next, pageId, selection, preview: null, history: m.studioHistoryState(history), activeLayer: layerFor(pageId, next) });
       emit("document-change", { kind: "commit" });
-      announce(message);
+      if (membership) emit("container-membership", membership);
+      announce(message && membership && membershipNotice ? `${message} ${membership}` : message ?? membership);
       return result(true, { select: selection });
     }
 
@@ -315,7 +317,7 @@
       const page = state.page;
       if (!page) return [];
       return [...new Set((ids ?? []).filter((id) => typeof id === "string" && Object.hasOwn(page.objects, id))
-        .map((id) => m.rootGroup(page, id)))];
+        .map((id) => m.selectionRoot(page, id)))];
     }
 
     function setSelection(ids, { additive = false, toggle = false } = {}) {
@@ -549,6 +551,26 @@
 
     function ungroup() {
       return selected((document, pageId, list) => m.ungroupEdit(document, pageId, list), "Ungrouped.");
+    }
+
+    function wrapContainer() {
+      return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Wrapped in container.",
+        undefined, { membershipNotice: false });
+    }
+
+    function moveIntoContainer(target) {
+      return selected((document, pageId, list) => m.moveIntoContainerEdit(document, pageId, list, target),
+        () => `Moved into container ${m.containerName(state.page, target)}.`, undefined, { membershipNotice: false });
+    }
+
+    function removeFromContainer() {
+      return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from container.",
+        undefined, { membershipNotice: false });
+    }
+
+    function setContainerFit(id, fit) {
+      return selected((document, pageId, list) => m.setContainerFitEdit(document, pageId, id ?? list[0], fit),
+        fit ? "Fitted to contents." : "Fixed size enabled.", id ? [id] : undefined);
     }
 
     function lock(locked = true) {
@@ -852,7 +874,8 @@
       view, setView, setSettings, setDefaults,
       // editing
       commit, applyStyle, insertShape, addNode, quickConnect, connect, reconnect, setRouting, setText, fitText,
-      move, resize, rotate, remove, duplicate, group, ungroup, lock, arrange, align, distribute,
+      move, resize, rotate, remove, duplicate, group, ungroup, wrapContainer, moveIntoContainer, removeFromContainer, setContainerFit,
+      lock, arrange, align, distribute,
       copy, cut, paste, ink, setTitle,
       // pages and layers
       switchPage, addPage, renamePage, reorderPage, removePage, duplicatePage, layer,

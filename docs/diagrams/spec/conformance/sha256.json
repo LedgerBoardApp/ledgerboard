@@ -1,4 +1,6 @@
 {
+  "inputs/canonical-containers.ledgerdraw":
+    "3920fdf0390aae32e0e9b75fa41ab02197d712bbc6676aac343d6ad33eddb91d",
   "inputs/canonical-crlf.ledgerdraw":
     "d23780b3382d4773a0f1e0a386e9b6aebe033f405a7c6ec696dacc7232a78171",
   "inputs/canonical-full-ports.ledgerdraw":
@@ -23,6 +25,14 @@
     "382863fcb8db2a11b53a5784ec37c6a0e971ba8164206d3176a913eb96f4952a",
   "inputs/invalid-color-text.ledgerdraw":
     "11f90e60df13f6b0a3b36cb1d09c700e26757298bc799db0c49c5b9d10a3bc9f",
+  "inputs/invalid-container-frame.ledgerdraw":
+    "13d6c737d56d8ad31cb6c99499f0e5d2441d5f920e5ef9712e0ffa5beabbd1d3",
+  "inputs/invalid-container-kind.ledgerdraw":
+    "0b813cf8259a2e2dcccf6b269dd10b3df525ea17b1acce791d1eff8033ec1503",
+  "inputs/invalid-container-member.ledgerdraw":
+    "49d8260c0c451c4250e6cc2f6ab2ccccfafe6b8659d502fbe750ae5c4b27c824",
+  "inputs/invalid-container-pad.ledgerdraw":
+    "c6d1cd6b2846990965656db12388b2cb53ac6a644bd7ae1ff6f77c7bf2272ea5",
   "inputs/invalid-dash.ledgerdraw":
     "46d12faa4a4177da1a4408b2617877e8e66fe07a706e884801a6b00305c045a9",
   "inputs/invalid-drawing-id.ledgerdraw":
@@ -241,6 +251,8 @@
     "7bb1afb9549c1403f3ac36f8352c92890fd8a3720305c922f9c282213ef14f75",
   "inputs/valid-checkout.ledgerdraw":
     "111f598da05400d9e28684f53c173976b88189a3b4ab532d58d72d2622b389f9",
+  "inputs/valid-containers.ledgerdraw":
+    "218db39e234a7443aceb043b748d989efd9b3a5c1967010d9407916ec7872c01",
   "inputs/valid-endpoint-names.ledgerdraw":
     "0502fe748a4386fd5a7bf1b5609aafb724c91a785b015ce19c43e0163523a0fe",
   "inputs/valid-extensions.ledgerdraw":
@@ -264,7 +276,9 @@
   "inputs/valid-style-values.ledgerdraw":
     "7f41421857f8d5c572d898b01dac2485cad94e8d6a0e8828fc41084503f8df4f",
   "manifest.json":
-    "5ea404b32f6fc91739d9c719e67963ba887209fe93c958ccb6eae47d56952582",
+    "9b09b7ea9c2dfe7ec0f5bfee2761360e90adbe8f3454af33d1feeb7efb11c79e",
+  "outputs/canonical-containers.ledgerdraw":
+    "67bfb480407f7e221e034c776e2efa71b23c1eb4c0a5c8e8018c01657d90e2ac",
   "outputs/canonical-full-ports.ledgerdraw":
     "4da04ede24dbab764fab6788418979ff6c4dafdec8f0683d84e3c4c3c206937d",
   "outputs/canonical-sorting.ledgerdraw":

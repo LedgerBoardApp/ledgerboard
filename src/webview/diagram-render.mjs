@@ -4,6 +4,7 @@ import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } f
 import { symbolOf } from './diagram-catalog.mjs';
 import { isConnector, isNode, nodeBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
 import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds } from './diagram-routing.mjs';
+import { containerPaintOrder } from './diagram-containers.mjs';
 
 // Pure scene rendering. Objects become plain element records `{tag, attrs, text?, children?}` that
 // the editor turns into DOM nodes and `serializeElement` turns into standalone SVG. Text is always
@@ -1441,7 +1442,7 @@ export function renderObject(page, id, ctx = {}) {
 export function renderPage(page, ctx = {}) {
   const context = contextOf(ctx);
   const scope = visibleDiagramPage(page);
-  return scope.order.map(id => objectRecord(page, scope, id, context)).filter(Boolean);
+  return containerPaintOrder(scope).map(id => objectRecord(page, scope, id, context)).filter(Boolean);
 }
 
 /** `renderPage` with the theme as its own argument, kept for existing callers. */

@@ -5,9 +5,9 @@ import { expect } from '@playwright/test';
 import { checkoutSource, editor, openSeeded, openStudio as openHost, parse, saveStatus, treeSource } from './studio-persistence-helpers.mjs';
 
 const require = createRequire(import.meta.url);
-const { drawingDiagram, largeDrawing } = require('../../fixtures/diagram-fixtures.js');
+const { containerDiagram, drawingDiagram, largeDrawing } = require('../../fixtures/diagram-fixtures.js');
 
-export { checkoutSource, drawingDiagram, largeDrawing };
+export { checkoutSource, containerDiagram, drawingDiagram, largeDrawing };
 
 /** A small writable drawing: three labelled boxes and one arrow on a single page. */
 export function simpleDiagram() {

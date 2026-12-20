@@ -3,6 +3,7 @@ import { baseLayer, objectLayer, pageLayers } from './diagram-layers.mjs';
 import { evaluateShapeExpression, resolveShape, shapeRef } from './diagram-packs.mjs';
 import { isConnector, isNode, kindName, objectLabel, objectRotation, readingOrder, roundUnits } from './diagram-geometry.mjs';
 import { boundsOf, connectorRouting, describeEntry, expandGroups } from './diagram-routing.mjs';
+import { containerFrame, containerName, containerOf } from './diagram-containers.mjs';
 
 // Pure model for the Studio's Format inspector, outline, layers and page tabs: palettes and presets,
 // the effective style of a selection (with mixed values), validated style patches, numeric field
@@ -154,7 +155,12 @@ export function inspectorObjectStyle(object) {
 
 /** The leaf objects (groups expanded) of `ids` on `page`, in paint order. */
 export function inspectorTargets(page, ids) {
-  const leaves = expandGroups(page, ids);
+  const leaves = new Set();
+  for (const id of ids) {
+    const frame = containerFrame(page, id);
+    if (frame && containerOf(page.objects[id])) leaves.add(frame);
+    else for (const leaf of expandGroups(page, [id])) leaves.add(leaf);
+  }
   return page.order.filter(id => leaves.has(id) && page.objects[id].kind !== 'group').map(id => [id, page.objects[id]]);
 }
 
@@ -301,6 +307,11 @@ export function inspectorInsertFits(value, start, end, inserted, limit) {
  */
 export function inspectorGeometry(page, ids) {
   const present = ids.filter(id => has(page.objects, id));
+  const frame = present.length === 1 ? containerFrame(page, present[0]) : undefined;
+  if (frame && isNode(page.objects[frame])) {
+    const [x, y, width, height] = page.objects[frame].box;
+    return { x, y, width, height, rotation: objectRotation(page.objects[frame]), single: true };
+  }
   const nodes = inspectorTargets(page, present).filter(([, object]) => isNode(object)).map(([, object]) => object);
   if (!nodes.length) return null;
   if (present.length === 1 && isNode(page.objects[present[0]])) {
@@ -369,6 +380,7 @@ export function inspectorSummary(page, ids) {
   if (present.length === 1) {
     const [id] = present;
     const object = page.objects[id];
+    if (containerOf(object)) return { title: 'Container', detail: containerName(page, id), count: 1 };
     const label = objectLabel(object, id);
     const fallback = `${kindName(object)} ${id}`;
     const detail = label === fallback ? '' : label.split('\n')[0].slice(0, 80);

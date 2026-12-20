@@ -231,6 +231,7 @@
     let scenePage = null;
     const marks = { editing: null, erasing: new Set() };
     const fallbacks = { scope: null, ids: new Set() };
+    let membershipAnnouncement = false;
 
     function endObject(scope, end) {
       return typeof end?.[0] === "string" ? scope.objects[end[0]] : null;
@@ -401,7 +402,7 @@
       const nextHints = new Map();
       const fallen = preview ? null : new Set();
       let cursor = scene.firstChild;
-      for (const id of scope.order) {
+      for (const id of m.containerPaintOrder(scope)) {
         const object = scope.objects[id];
         if (!object || object.kind === "group") continue;
         let entry = cache.get(id);
@@ -477,7 +478,7 @@
       const fresh = fallbacks.scope === scope && [...fallen].some((id) => !fallbacks.ids.has(id));
       fallbacks.scope = scope;
       fallbacks.ids = fallen;
-      if (fresh) announce("Could not avoid every obstacle. The connector follows its pinned points instead.");
+      if (fresh && !membershipAnnouncement) announce("Could not avoid every obstacle. The connector follows its pinned points instead.");
     }
 
     function hasContent(page) {
@@ -747,6 +748,7 @@
     function objectShape(page, id, className) {
       const object = page.objects[id];
       if (!object) return null;
+      if (m.containerOf(object)) return objectShape(page, m.containerFrame(page, id), className);
       if (m.isNode(object)) return svgNode("polygon", { class: className, points: screenPoints(m.nodeOutline(object)) });
       if (m.isConnector(object)) {
         const geometry = geometryOf(page, id);
@@ -1052,8 +1054,9 @@
         const box = m.canvasDropBox(ghostRef, ghostPoint, { grid: snapGrid() });
         const kind = ghostRef === "text" ? "text" : "shape";
         const built = m.insertShapeEdit(state.document, state.pageId, { ref: ghostRef, box, text: ghostRef === "text" ? "Text" : undefined, style: defaultStyle(kind) });
-        const id = built.select?.[0];
         const page = m.canvasApplyOps(state.page, state.pageId, built.operations);
+        const selected = built.select?.[0];
+        const id = m.containerFrame(page, selected) ?? selected;
         const record = id && m.renderObject(page, id, { theme: renderTheme(), version: state.document.version });
         if (record) ghost.append(svgNode("g", { class: "studio-drop-ghost" }, [recordNode(record)]));
       } catch {
@@ -1157,7 +1160,7 @@
       if (object.kind === "text") type = "Text";
       else if (m.isNode(object)) type = m.resolveShape?.(m.shapeRef(object))?.name ?? "Shape";
       else if (m.isConnector(object)) type = object.kind === "line" ? "Line" : "Arrow";
-      else if (object.kind === "group") type = "Group";
+      else if (object.kind === "group") type = m.containerOf(object) ? "Container" : "Group";
       else if (object.kind === "ink") type = "Drawing";
       const text = typeof object.text === "string" ? object.text.trim().split("\n")[0].slice(0, 40) : "";
       return text ? `${type} “${text}”` : type;
@@ -2458,6 +2461,7 @@
 
     function beginTextEdit(id) {
       if (!id || destroyed || !state.document) return false;
+      if (m.containerOf(state.page?.objects[id])) id = m.containerFrame(state.page, id);
       if (editing?.id === id) {
         editorInput?.focus({ preventScroll: true });
         return true;
@@ -3002,6 +3006,7 @@
       }
       const object = state.page.objects[ids[0]];
       if (object?.kind === "group") {
+        if (m.containerOf(object)) return beginTextEdit(ids[0]);
         store.setSelection(object.members ?? []);
         announce(describeSelection());
         return true;
@@ -3363,6 +3368,33 @@
       return [menu("from", "Start from"), menu("to", "End at")];
     }
 
+    function containerItems(ids) {
+      return m.containerTargets(state.page, ids).map((target) => ({
+        label: target.label, onSelect: () => store.moveIntoContainer(target.id),
+      }));
+    }
+
+    function openContainerTargets() {
+      const ids = selectedIds();
+      if (!ids.length) return blocked("empty");
+      const items = containerItems(ids);
+      if (!items.length) {
+        announce("No available containers.");
+        return true;
+      }
+      const box = clientRect();
+      const bounds = m.boundsOf(state.page, ids);
+      const [x, y] = bounds ? worldToClient((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2)
+        : [box.left + box.width / 2, box.top + box.height / 2];
+      contextMenu?.close({ restore: false });
+      const menu = ui().menu(items, {
+        point: { x, y }, label: "Move into container", returnFocus: svg,
+        onClose: () => { if (contextMenu === menu) contextMenu = null; },
+      });
+      contextMenu = menu;
+      return true;
+    }
+
     function selectionMenu(at) {
       const page = state.page;
       const ids = selectedIds();
@@ -3371,6 +3403,9 @@
       const allLocked = ids.length > 0 && ids.every((id) => m.lockedObject(page, id));
       const single = ids.length === 1 ? page.objects[ids[0]] : null;
       const hasGroup = ids.some((id) => page.objects[id]?.kind === "group");
+      const container = ids.length === 1 && m.containerOf(single) ? ids[0] : null;
+      const inContainer = ids.some((id) => m.containerOf(page.objects[m.parentGroups(page).get(id)]));
+      const targets = containerItems(ids);
       const fixed = readOnly || anyLocked;
       const align = ids.length >= 2 ? {
         label: "Align and distribute", icon: "canvas-align", disabled: fixed,
@@ -3415,6 +3450,11 @@
         align,
         ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
         hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
+        { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
+        { label: "Move into container…", icon: "canvas-group", shortcut: combo("mod+alt+m"), disabled: fixed || !targets.length, items: targets },
+        inContainer ? { label: "Remove from container", icon: "canvas-ungroup", shortcut: combo("mod+alt+u"), disabled: fixed, onSelect: () => store.removeFromContainer() } : null,
+        container ? { label: "Fit to contents", icon: "canvas-fit-text", checked: m.containerFits(single), disabled: fixed,
+          onSelect: () => store.setContainerFit(container, !m.containerFits(single)) } : null,
         {
           label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "canvas-unlock" : "canvas-lock", shortcut: combo("mod+shift+l"),
           disabled: readOnly, onSelect: () => store.lock(!allLocked),
@@ -3569,6 +3609,9 @@
           break;
         case "group": store.group(); break;
         case "ungroup": store.ungroup(); break;
+        case "wrap-container": store.wrapContainer(); break;
+        case "move-into-container": return openContainerTargets();
+        case "remove-from-container": store.removeFromContainer(); break;
         case "lock": toggleLock(); break;
         case "arrange": store.arrange(action.action); break;
         case "copy-style": copyStyle(); break;
@@ -4170,6 +4213,10 @@
     cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
     cleanups.push(store.on("gesture", (payload) => {
       if (payload?.open === false && gesture?.sg && !gesture.sg.open) cancelGesture();
+    }));
+    cleanups.push(store.on("container-membership", () => {
+      membershipAnnouncement = true;
+      root.requestAnimationFrame(() => { membershipAnnouncement = false; });
     }));
     listen(svg, "pointerdown", onPointerDown);
     listen(svg, "pointermove", onPointerMove);

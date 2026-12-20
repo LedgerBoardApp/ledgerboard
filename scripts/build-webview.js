@@ -42,6 +42,7 @@ const DIAGRAM_MODULES = [
   'diagram-pack-basic.mjs',
   'diagram-catalog.mjs',
   'diagram-geometry.mjs',
+  'diagram-containers.mjs',
   'diagram-routing.mjs',
   'diagram-render.mjs',
   'diagram-edits.mjs',

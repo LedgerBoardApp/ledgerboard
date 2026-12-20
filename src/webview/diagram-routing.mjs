@@ -1,6 +1,7 @@
 import { has, limits, requireDiagram } from './diagram-document.mjs';
-import { lockedObject, rootGroup, visibleDiagramPage } from './diagram-layers.mjs';
+import { lockedObject, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
 import { boundsBox, boxCenter, containsBounds, defaultNodeSize, distanceToPolyline, facingSide, hitNode, isConnector, isNode, kindName, localToWorld, nodeBounds, nodeEndpoint, nodeOutline, normalizeBox, objectLabel, objectRotation, pointsBounds, polygonIntersectsBounds, polylineIntersectsBounds, readingOrder, rotatePoint, roundUnits, snapBounds, snapResizeBox, unionBounds, worldToLocal } from './diagram-geometry.mjs';
+import { containerFrame, containerName, containerOf, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } from './diagram-containers.mjs';
 
 // Connector routing and page-level geometry queries: connector paths, bounds, hit testing, rectangle
 // selection and snapping against the other objects of a page. Results are cached per page object, so
@@ -186,13 +187,27 @@ export function createObstacleRouter(page) {
     }
   }
   let remaining = checkLimit;
+  const parents = parentGroups(page);
+  const ancestors = object => {
+    const frames = new Set();
+    for (const end of [object.from, object.to]) {
+      if (typeof end[0] !== 'string') continue;
+      const seen = new Set([end[0]]);
+      for (let parent = parents.get(end[0]); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+        seen.add(parent);
+        const frame = containerFrame(page, parent);
+        if (frame) frames.add(frame);
+      }
+    }
+    return frames;
+  };
   function clear(a, b, boxes) {
     for (const box of boxes) {
       if (--remaining < 0 || intersects(a, b, box)) return false;
     }
     return true;
   }
-  function nearby(a, b, omit) {
+  function nearby(a, b, omit, frames) {
     const left = Math.min(a[0], b[0]) - searchMargin;
     const top = Math.min(a[1], b[1]) - searchMargin;
     const right = Math.max(a[0], b[0]) + searchMargin;
@@ -203,18 +218,18 @@ export function createObstacleRouter(page) {
     for (const list of lists) {
       for (const [id, box] of list) {
         if (--remaining < 0) return null;
-        if (id !== omit && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
+        if (id !== omit && !frames.has(id) && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
       }
     }
     return [...boxes];
   }
-  function stubClear(a, b, own) {
+  function stubClear(a, b, own, frames) {
     if (samePoint(a, b)) return true;
-    const boxes = nearby(a, b, own);
+    const boxes = nearby(a, b, own, frames);
     return boxes && clear(a, b, boxes);
   }
-  function leg(a, b) {
-    const boxes = nearby(a, b);
+  function leg(a, b, frames) {
+    const boxes = nearby(a, b, undefined, frames);
     if (!boxes) return null;
     if ((a[0] === b[0] || a[1] === b[1]) && clear(a, b, boxes)) return [a, b];
     if (samePoint(a, b)) return null;
@@ -227,13 +242,14 @@ export function createObstacleRouter(page) {
     if (remaining <= 0) return null;
     const first = points[0];
     const last = points.at(-1);
+    const frames = ancestors(object);
     const from = lead(first, object.from, points[1], obstacles.get(object.from[0]), sides[0]);
     const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]), sides[1]);
-    if (!stubClear(first, from, object.from[0]) || !stubClear(to, last, object.to[0])) return null;
+    if (!stubClear(first, from, object.from[0], frames) || !stubClear(to, last, object.to[0], frames)) return null;
     const anchors = [from, ...points.slice(1, -1), to];
     const result = samePoint(first, from) ? [first] : [first, from];
     for (let index = 1; index < anchors.length; index++) {
-      const path = leg(anchors[index - 1], anchors[index]);
+      const path = leg(anchors[index - 1], anchors[index], frames);
       if (!path) return null;
       result.push(...path.slice(1));
     }
@@ -937,13 +953,19 @@ function hitsObject(page, id, object, point, tolerance) {
  */
 export function hitTest(page, point, { tolerance = 4, includeLocked = false, groups = false } = {}) {
   const visible = visibleDiagramPage(page);
-  for (let index = visible.order.length - 1; index >= 0; index--) {
-    const id = visible.order[index];
+  const order = containerPaintOrder(visible);
+  let frame = null;
+  for (let index = order.length - 1; index >= 0; index--) {
+    const id = order[index];
+    if (hitsContainerFrame(page, id, point, tolerance)) {
+      if (includeLocked || !lockedObject(page, id)) frame = preferContainerFrame(page, frame, id);
+      continue;
+    }
     if (!hitsObject(page, id, visible.objects[id], point, tolerance)) continue;
     if (!includeLocked && lockedObject(page, id)) continue;
-    return groups ? rootGroup(page, id) : id;
+    return groups ? selectionRoot(page, id) : id;
   }
-  return null;
+  return frame && groups ? selectionRoot(page, frame) : frame;
 }
 
 function rectBounds([x, y, width, height]) {
@@ -1004,7 +1026,7 @@ export function marqueeSelect(page, rect, mode = 'contain', { includeLocked = fa
   const result = [];
   for (const id of visible.order) {
     if (!hits.has(id)) continue;
-    const root = rootGroup(page, id);
+    const root = selectionRoot(page, id);
     if (chosen.has(root)) continue;
     chosen.add(root);
     if (root !== id && mode === 'contain'
@@ -1182,7 +1204,79 @@ export function outlineEntries(page) {
     }
     return entry;
   });
-  return [...shapesInOrder, ...others];
+  const entries = [...shapesInOrder, ...others];
+  const containers = new Set(page.order.filter(id => containerOf(objects[id])));
+  if (!containers.size) return entries;
+  const parents = parentGroups(page);
+  const frameIds = new Set([...containers].map(id => containerFrame(page, id)));
+  const parentOf = id => {
+    const object = objects[id];
+    if (isConnector(object) && !parents.has(id)) {
+      const ends = [object.from[0], object.to[0]];
+      if (!ends.every(end => typeof end === 'string')) return undefined;
+      const chain = new Set();
+      const seen = new Set();
+      for (let parent = parents.get(ends[0]); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+        seen.add(parent);
+        if (containers.has(parent)) chain.add(parent);
+      }
+      const other = new Set();
+      for (let parent = parents.get(ends[1]); parent !== undefined && !other.has(parent); parent = parents.get(parent)) {
+        other.add(parent);
+        if (chain.has(parent)) return parent;
+      }
+      return undefined;
+    }
+    return parents.get(id);
+  };
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  for (const id of containers) {
+    const entry = byId.get(id);
+    if (entry) { entry.label = containerName(page, id); entry.kindName = 'Container'; }
+  }
+  const children = new Map();
+  for (const entry of entries) {
+    if (frameIds.has(entry.id)) continue;
+    const parent = parentOf(entry.id);
+    if (parent && containers.has(parent)) {
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(entry.id);
+    } else if (parent && page.objects[parent]?.kind === 'group') {
+      let ancestor = parent;
+      const seen = new Set();
+      while (ancestor !== undefined && !seen.has(ancestor) && !containers.has(ancestor)) {
+        seen.add(ancestor);
+        ancestor = parents.get(ancestor);
+      }
+      if (ancestor && containers.has(ancestor)) {
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push(entry.id);
+      }
+    }
+  }
+  const nested = new Set([...children.values()].flat());
+  const roots = entries.filter(entry => !frameIds.has(entry.id) && !nested.has(entry.id));
+  const rankOf = new Map(entries.map((entry, index) => [entry.id, index]));
+  const entryPosition = id => {
+    const own = rankOf.get(id) ?? Infinity;
+    const frame = containerFrame(page, id);
+    const members = objects[id]?.kind === 'group' ? objects[id].members : [];
+    return Math.min(own, frame ? rankOf.get(frame) ?? Infinity : Infinity, ...members.map(entryPosition));
+  };
+  roots.sort((a, b) => entryPosition(a.id) - entryPosition(b.id));
+  for (const list of children.values()) list.sort((a, b) => entryPosition(a) - entryPosition(b));
+  const result = [];
+  const seen = new Set();
+  const append = (id, depth, parent) => {
+    if (seen.has(id) || frameIds.has(id) || !byId.has(id)) return;
+    seen.add(id);
+    const entry = byId.get(id);
+    result.push({ ...entry, depth, ...(parent ? { parent } : {}) });
+    for (const member of children.get(id) ?? []) append(member, depth + 1, id);
+  };
+  for (const entry of roots) append(entry.id, 0);
+  for (const entry of entries) if (!seen.has(entry.id)) append(entry.id, 0);
+  return result;
 }
 
 export function describeEntry(entry) {

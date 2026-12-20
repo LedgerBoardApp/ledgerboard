@@ -41,6 +41,7 @@ Related references:
   - [Connect shapes](#connect-shapes)
   - [Edit text and labels](#edit-text-and-labels)
   - [Select and arrange](#select-and-arrange)
+  - [Containers](#containers)
   - [Format](#format)
   - [Outline](#outline)
   - [Layers](#layers)
@@ -226,7 +227,7 @@ text at any time, select them and choose **Fit to text** in the canvas menu or *
 ### Select and arrange
 
 - Click an object to select it, and <kbd>Shift</kbd>+click to add or remove one. Clicking any
-  member of a group selects the whole group.
+  member of an ordinary group selects the whole group; a container's members select individually.
 - Drag across empty canvas to select the objects inside the rectangle. Hold <kbd>Alt</kbd> to select
   everything it touches, and <kbd>Shift</kbd> to add to the selection.
 - Drag a selection to move it. Hold <kbd>Shift</kbd> to keep to one axis, <kbd>Alt</kbd> to move a
@@ -242,6 +243,38 @@ distribute**, **Group**, **Ungroup**, **Lock** and **Unlock**. Aligning needs tw
 and distributing needs three. The same commands are in **Format** > **Arrange**. Locked objects
 cannot be moved, resized, edited or erased, but connectors attached to them still follow the
 shapes at their ends.
+
+### Containers
+
+A container is a group with a visible frame. Choose **Frame** in **Shapes** > **Basic shapes** >
+**Containers** to insert an empty container, or select one or more objects and choose **Wrap in
+container** in **Format** > **Arrange** or the canvas menu (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>).
+The new frame is transparent and paints behind its members. Click its empty body to select the
+container; click a member to select that member. Double-click the frame, or select the container and
+press <kbd>Enter</kbd>, to name it in its header.
+
+Drag a shape into a container to join it, or drag it out to leave. A shape joins the innermost
+visible, unlocked container containing **more than half** of its axis-aligned box area; exactly half
+stays outside. Moving a member that is still inside keeps it there. The same rule applies to a
+selection of shapes, and a container can nest in another container. Dropping a library shape onto
+the body joins it too; dropping a **Frame** there nests a new, empty container. For a keyboard equivalent,
+select the objects and choose **Move into container…**
+(<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>), then choose a container by name, or choose
+**Remove from container** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>). Joining and leaving are
+announced and belong to the same undo step as the move.
+
+Moving a container moves all its descendants; bound connectors stay attached. By default its frame
+fits the union of its members, plus 24 units on every side and a 32-unit header. Nested containers
+fit from the inside out. Hidden and locked members still count, but hidden or locked frames cannot
+be join targets. An empty container keeps its current size. Turn **Fit to contents** off in
+**Arrange** or the canvas menu for a fixed size; resizing a frame by hand also turns it off and
+never scales its members. Turn it back on to fit immediately.
+
+The **Outline** shows containers and their nesting. Copying, pasting or duplicating a container
+keeps its frame, members and nested structure with fresh IDs. **Ungroup** leaves the frame as an
+ordinary shape and keeps every member; deleting a selected container deletes its frame and members,
+as with other groups. SVG, PNG and print show the frame behind its contents. Mermaid still exports
+the frame as a rectangle and reports the group as an omission; it does not encode nesting.
 
 ### Format
 
@@ -261,6 +294,7 @@ limit stays in the field, with a count of how far over it is, and is applied onc
   selected shapes to their text.
 - **Connector**: routing, start and end arrowheads, swap, and label position.
 - **Arrange**: order, align, distribute, group and lock.
+- **Containers**: wrap, move into or remove from a container, and switch **Fit to contents**.
 - **Position and size**: X, Y, width, height and rotation.
 - **Connect to…** connects the selection to another shape without a pointer.
 
@@ -573,6 +607,9 @@ appears as <kbd>⇧⌘Z</kbd>.
 | <kbd>Delete</kbd>, <kbd>Backspace</kbd> | Delete |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Ctrl</kbd>+<kbd>G</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Group, ungroup |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> | Wrap the selection in a container |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> | Move into a container chosen by name |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> | Remove the selection from its container |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Lock or unlock |
 | <kbd>Ctrl</kbd>+<kbd>]</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> | Bring forward, bring to front |
 | <kbd>Ctrl</kbd>+<kbd>[</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> | Send backward, send to back |

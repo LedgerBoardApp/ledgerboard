@@ -85,6 +85,11 @@ test('record schemas reject invalid line structure without confusing semantic fa
   assert.notDeepEqual(validateRecord(['g', 'g', { b: [] }], 'group'), []);
   assert.notDeepEqual(validateRecord(['s', 'a', 'rect', 0, 0, 1, 1, { b: [] }], 'shape'), []);
   assert.notDeepEqual(validateRecord(['a', 'e', [0, 0], [1, 1], { r: 1 }], 'arrow'), []);
+  const key = 'app.ledgerboard.container';
+  assert.deepEqual(validateRecord(['g', 'g', { x: { [key]: { frame: 'f', fit: false, pad: 12.5, future: [] } } }], 'group'), []);
+  for (const value of [{}, { frame: 'bad.id' }, { frame: 'f', fit: 'yes' }, { frame: 'f', pad: 501 }, { frame: 'f', pad: 0.001 }]) {
+    assert.notDeepEqual(validateRecord(['g', 'g', { x: { [key]: value } }], 'group'), [], JSON.stringify(value));
+  }
   for (const endpoint of ['a:n', 'a:north', 'a:e', 'a:east', 'a:s', 'a:south', 'a:w', 'a:west',
     'a:c', 'a:center', 'a:a', 'a:auto', 'a:@00.50,1.000', 'a:yes', 'a:x']) {
     assert.deepEqual(validateRecord(endpoint, 'endpoint'), [], endpoint);

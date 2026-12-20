@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  anchorPrecision, classicShapes, colorPattern, idPattern, limits, limitsV2, namespacePattern, optionalColorPattern,
+  anchorPrecision, classicShapes, colorPattern, containerExtension, containerPaddingLimit, idPattern, limits, limitsV2, namespacePattern, optionalColorPattern,
   packPortPattern, packShapePattern, portAliases, reservedPorts, rotationLimit, standardPortsV2, styleChoices,
   styleOptionKeys, styleRanges, ticketLimit, ticketPattern, unitPrecision,
 } from '../src/webview/diagram-document.mjs';
@@ -144,7 +144,13 @@ export function generateDiagramSchemas() {
     },
     'extensions': {
       ...meta('extensions', 'Extension namespaces', 'Namespaced, opaque JSON data. The reserved layer key is checked by record options.'),
-      type: 'object', patternProperties: { [namespacePattern.source]: ref('json') }, additionalProperties: false,
+      type: 'object', properties: { [containerExtension]: ref('container') },
+      patternProperties: { [namespacePattern.source]: ref('json') }, additionalProperties: false,
+    },
+    'container': {
+      ...meta('container', 'LedgerBoard container', 'Container data on a group; frame membership and uniqueness are semantic rules.'),
+      type: 'object', properties: { frame: ref('id'), fit: { type: 'boolean' }, pad: units(0, containerPaddingLimit) },
+      required: ['frame'], additionalProperties: ref('json'),
     },
     'json': {
       ...meta('json', 'JSON value', 'The recursive extension data type; line depth is a semantic rule.'),

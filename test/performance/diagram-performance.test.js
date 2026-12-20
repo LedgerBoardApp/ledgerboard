@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
 const test = require('node:test');
-const { chainDiagram } = require('../fixtures/diagram-fixtures.js');
+const { chainDiagram, containerMemberDiagram } = require('../fixtures/diagram-fixtures.js');
 
 test('folder enumeration stays bounded without opening files or traversing directories', async () => {
   const { collectDiagramEntries } = await import('../../src/webview/diagram-gallery-model.mjs');
@@ -112,4 +112,24 @@ test('routing an opted-in near-limit page stays bounded and renders every connec
   assert.deepEqual(page.objects.e2499.bends, [[80, 20]]);
   t.diagnostic(`4,999-object opted-in route and render: ${elapsed.toFixed(1)} ms`);
   assert.ok(elapsed < 500, 'Near-limit routing and render exceeded the 500 ms budget');
+});
+
+test('moving a member of a 2,000-member container stays within 750 ms including commit and undo', async t => {
+  const [{ moveEdit }, { applyTransaction }, { writeDiagram }] = await Promise.all([
+    import('../../src/webview/diagram-edits.mjs'),
+    import('../../src/webview/diagram-transaction.mjs'),
+    import('../../src/webview/diagram-codec.mjs'),
+  ]);
+  const scene = containerMemberDiagram(2000);
+  assert.equal(scene.pages.p1.objects.zone.members.length, 2001, '2,000 shapes plus the frame');
+  const before = writeDiagram(scene);
+  const start = performance.now();
+  const edit = moveEdit(scene, 'p1', ['n1000'], 10, 5);
+  const { document, inverse } = applyTransaction(scene, edit.operations);
+  const restored = applyTransaction(document, inverse).document;
+  const elapsed = performance.now() - start;
+  assert.deepEqual(document.pages.p1.objects.n1000.box, [10, 2005, 60, 40]);
+  assert.equal(writeDiagram(restored), before);
+  t.diagnostic(`2,000-member move, transaction and undo: ${elapsed.toFixed(1)} ms (750 ms budget)`);
+  assert.ok(elapsed < 750, 'Moving a member of a 2,000-member container exceeded the 750 ms budget');
 });

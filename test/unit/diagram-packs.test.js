@@ -260,6 +260,7 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ size: [0, 10] }), 'shapes[0].size: must be [width, height] from 1 to 4096'],
     [withShape({ size: [10] }), 'shapes[0].size'],
     [withShape({ resize: 'stretch' }), 'shapes[0].resize: must be free, square or aspect'],
+    [withShape({ container: 'yes' }), 'shapes[0].container: must be a boolean'],
     [withShape({ outline: 'circle' }), 'shapes[0].outline: must be path or box'],
     [withShape({ legacyKind: 'line' }), 'shapes[0].legacyKind: must be a classic shape kind'],
     [withShape({ onload: 'x' }), 'shapes[0]: has unknown field "onload"'],
@@ -315,6 +316,8 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ textBox: { x: 0, y: 0, width: 'w', height: 'h/0)' } }), 'shapes[0].textBox.height: has an unexpected ")"'],
   ];
   for (const [input, message] of cases) assert.ok(errorsOf(api, input).includes(message), `${message}\n${errorsOf(api, input)}`);
+  assert.deepEqual(api.validatePack(withShape({ container: true })), { ok: true, errors: [] });
+  assert.deepEqual(api.validatePack(withShape({ container: false })), { ok: true, errors: [] });
   const icon = { viewBox: [0, 0, 1, 1], d: `M${'0'.repeat(16000)}` };
   const heavy = samplePack({
     shapes: Array.from({ length: 66 }, (_, index) => ({ ...box, id: `i${index}`, geometry: [{ icon }] })),

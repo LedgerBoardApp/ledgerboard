@@ -341,6 +341,23 @@ rebuild each group's members in paint order.
 Storing the parent on the member means that grouping or ungrouping an object changes that object's
 line only, so concurrent changes to the same group's membership merge.
 
+**LD-GRP-4 (LedgerBoard-specific):** A container is a group with
+`x: {"app.ledgerboard.container": {"frame":"<id>","fit":true,"pad":24}}`. `frame` MUST be a node
+ID on the same page and a direct member of that group; no node MAY be the frame of two containers.
+The group record MAY be anywhere on the page. A generic reader MAY preserve the extension as opaque
+data; the reference reader MUST reject it on a non-group object.
+
+**LD-GRP-5 (LedgerBoard-specific):** The extension MUST be an object with `frame`. `fit`, when
+present, MUST be a boolean and defaults to `true`. `pad`, when present, MUST be from 0 to 500 in
+steps of 0.01 and defaults to 24. Unknown fields MUST be preserved as JSON; a reader MUST NOT execute
+them. The frame remains an ordinary shape when the group is ungrouped.
+
+**LD-GRP-6 (LedgerBoard-specific):** An auto-fitted frame is the union of its members, excluding
+its own frame, plus `pad` on all sides and an additional 32 units for a header at the top. Nested
+containers fit bottom-up; fixed-size inner frames still contribute their frame and descendants.
+Hidden and locked members count. An empty auto-fitted container keeps its current frame size.
+The frame paints behind its descendants; that display rule does not change file paint order.
+
 ## Layers and extensions
 
 **LD-EXT-1:** `x` MAY hold extension data on the header, a page or an object. It MUST be a JSON
@@ -472,6 +489,9 @@ apply these rules, in addition to the record schemas:
     record is written.
 14. **LD-SEM-14:** On pages and objects, `x` MUST NOT contain `app.ledgerboard.layers`; `L` is
     the reserved spelling. The header exception is in `LD-LAY-3`.
+15. **LD-SEM-15:** A container frame MUST name an existing node on the same page, be a direct
+    member of its group and be unique across containers; `app.ledgerboard.container` MUST occur
+    only on groups. The reference reader MUST apply `LD-GRP-4` through `LD-GRP-6`.
 
 ## Reading and errors
 

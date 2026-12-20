@@ -1057,7 +1057,9 @@
             },
           }, icon("fmt-trash", { size: 16 }))));
       const parts = [head];
-      if (single && (m.isNode(single) || m.isConnector(single))) parts.push(labelField(ids[0], single, readOnly || frozen));
+      const frame = single && m.containerFrame(state.page, ids[0]);
+      if (frame) parts.push(labelField(ids[0], state.page.objects[frame], readOnly || frozen, frame));
+      else if (single && (m.isNode(single) || m.isConnector(single))) parts.push(labelField(ids[0], single, readOnly || frozen));
       return el("section", { class: "studio-insp-section studio-insp-section--summary", "aria-label": "Selection" }, ...parts);
     }
 
@@ -1066,7 +1068,7 @@
      * one undo step, Shift+Enter starts a new line and Escape cancels it. Text over the store's limit is
      * never cut short: the counter shows how far over it is and the draft stays until it is shortened.
      */
-    function labelField(objectId, object, disabled) {
+    function labelField(objectId, object, disabled, frame) {
       const original = object.text ?? "";
       const pageId = store.getState().pageId;
       const limit = store.limits?.text ?? m.studioLimits?.text ?? 4096;
@@ -1102,7 +1104,7 @@
         control: `label:${objectId}`, label: m.isConnector(object) ? "Connector label" : "Text", applied: original, host: box,
         commit: (value) => {
           const current = store.getState();
-          const live = current.document?.pages?.[pageId]?.objects?.[objectId];
+          const live = current.document?.pages?.[pageId]?.objects?.[frame ?? objectId];
           if (!live) {
             announce("The text was not applied because its object no longer exists.");
             return { ok: true, reason: "gone" };
@@ -1173,6 +1175,23 @@
         }),
       ];
       parts.push(row("Group", iconRow("Group and lock", groupButtons)));
+      const state = store.getState();
+      const ids = state.selection ?? [];
+      const single = ids.length === 1 ? state.page.objects[ids[0]] : null;
+      const inContainer = ids.some((id) => m.containerOf(state.page.objects[m.parentGroups(state.page).get(id)]));
+      const targets = m.containerTargets(state.page, ids);
+      const wrap = actionButton({ control: "arrange:wrap", label: `Wrap in container (${keys("mod+alt+g")})`, glyph: "fmt-group",
+        disabled: readOnly || frozen, onClick: () => store.wrapContainer() });
+      const move = actionButton({ control: "arrange:move-container", label: `Move into container (${keys("mod+alt+m")})`, glyph: "fmt-group",
+        disabled: readOnly || frozen || !targets.length, onClick: () => studio.ui.menu(targets.map((target) => ({
+          label: target.label, onSelect: () => store.moveIntoContainer(target.id),
+        })), { anchor: move, label: "Move into container", returnFocus: move }) });
+      move.setAttribute("aria-haspopup", "menu");
+      const remove = actionButton({ control: "arrange:remove-container", label: `Remove from container (${keys("mod+alt+u")})`, glyph: "fmt-ungroup",
+        disabled: readOnly || frozen || !inContainer, onClick: () => store.removeFromContainer() });
+      const fit = m.containerOf(single) ? actionButton({ control: "arrange:fit-container", label: "Fit to contents", glyph: "fmt-fit-text",
+        disabled: readOnly || frozen, pressed: m.containerFits(single), onClick: () => store.setContainerFit(ids[0], !m.containerFits(single)) }) : null;
+      parts.push(row("Containers", iconRow("Containers", [wrap, move, remove, fit].filter(Boolean))));
       return section("Arrange", ...parts);
     }
 
@@ -1415,8 +1434,9 @@
         const option = el("div", {
           class: `studio-insp-outline-item${object?.locked ? " is-locked" : ""}${entry.id === outline.active ? " is-active" : ""}`,
           role: "option", id: optionId(entry.id), "aria-selected": String(selected(entry.id)), "aria-label": m.describeEntry(entry),
+          "aria-description": entry.parent ? `Inside ${m.containerName(page, entry.parent)}` : undefined,
           "aria-setsize": String(entries.length), "aria-posinset": String(index + 1), dataset: { id: entry.id, control: `outline:${entry.id}` },
-          style: { top: `${index * OUTLINE_ROW}px` },
+          style: { top: `${index * OUTLINE_ROW}px`, "padding-left": `${8 + (entry.depth ?? 0) * 16}px` },
         },
         el("span", { class: "studio-insp-outline-icon", "aria-hidden": "true" }, icon(kindGlyph(object), { size: 16 })),
         el("span", { class: "studio-insp-outline-text", "aria-hidden": "true" },
