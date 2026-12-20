@@ -49,6 +49,7 @@ export function containerName(page, id) {
 /** The screen-reader notice for a selection whose direct container changed in a committed edit. */
 export function containerMembershipNotice(before, after, ids = []) {
   if (!before || !after || !ids.length) return undefined;
+  if (!indexOf(before).groups.size && !indexOf(after).groups.size) return undefined;
   const old = parentGroups(before);
   const next = parentGroups(after);
   for (const id of ids) {

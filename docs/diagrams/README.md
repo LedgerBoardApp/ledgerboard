@@ -256,7 +256,8 @@ press <kbd>Enter</kbd>, to name it in its header.
 Drag a shape into a container to join it, or drag it out to leave. A shape joins the innermost
 visible, unlocked container containing **more than half** of its axis-aligned box area; exactly half
 stays outside. Moving a member that is still inside keeps it there. The same rule applies to a
-selection of shapes, and a container can nest in another container. For a keyboard equivalent,
+selection of shapes, and a container can nest in another container. Dropping a library shape onto
+the body joins it too; dropping a **Frame** there nests a new, empty container. For a keyboard equivalent,
 select the objects and choose **Move into container…**
 (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>), then choose a container by name, or choose
 **Remove from container** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>). Joining and leaving are

@@ -57,6 +57,64 @@ test('a pack container inserts an empty, auto-fitted group and a frame behind it
   assert.equal(api.containerName(pageOf(after), id), 'Container');
 });
 
+test('located library and direct node insertion joins a container and refits it in one transaction', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  const edit = api.insertShapeEdit(document, 'p1', { ref: 'basic.rect', box: [100, 100, 40, 30], random: fixed() });
+  const [id] = edit.select;
+  assert.ok(changes(edit).outer, 'the explicit library box must update the enclosing group');
+  assert.ok(changes(edit).outer.members.includes(id), 'the explicit library box must update the enclosing group');
+  assert.deepEqual(changes(edit).frame.box, [26, 24, 298, 220]);
+  const after = apply(api, document, edit);
+  assert.deepEqual(pageOf(after).objects.outer.members, ['frame', 'a', 'b', id]);
+
+  const centred = api.insertShapeEdit(document, 'p1', { ref: 'rect', at: [150, 120], random: fixed() });
+  assert.ok(changes(centred).outer.members.includes(centred.select[0]), 'an explicit centre must also join');
+  const direct = api.addNodeEdit(document, 'p1', { kind: 'rect', box: [110, 110, 30, 20], random: fixed() });
+  assert.ok(changes(direct).outer.members.includes(direct.select[0]), 'direct node insertion must share the rule');
+
+  const outside = api.insertShapeEdit(document, 'p1', { ref: 'rect', box: [600, 100, 80, 60], random: fixed() });
+  assert.equal(changes(outside).outer, undefined, 'an ordinary insertion outside a container stays top-level');
+  assert.equal(changes(outside).frame, undefined);
+});
+
+test('connected insertion joins only when its located box is inside, and a new container nests empty', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  const connected = api.insertShapeEdit(document, 'p1', {
+    ref: 'rect', connectFrom: 'a', box: [110, 110, 30, 20], random: fixed(),
+  });
+  const [id] = connected.select;
+  assert.ok(changes(connected).outer, 'a located connected shape must update the enclosing group');
+  assert.ok(changes(connected).outer.members.includes(id));
+  const edge = connected.operations.find(operation => operation.op === 'putObject' && operation.object.kind === 'arrow');
+  assert.deepEqual(edge.object.from, ['a', 'auto']);
+  assert.deepEqual(edge.object.to, [id, 'auto']);
+  apply(api, document, connected);
+
+  const automatic = api.insertShapeEdit(document, 'p1', { ref: 'rect', connectFrom: 'a', random: fixed() });
+  assert.equal(changes(automatic).outer, undefined, 'automatic connected placement outside the frame stays outside');
+
+  const nested = api.insertShapeEdit(document, 'p1', {
+    ref: 'basic.frame', box: [80, 80, 120, 100], random: fixed(),
+  });
+  const [group] = nested.select;
+  const frame = changes(nested)[group].extensions[key].frame;
+  assert.deepEqual(changes(nested)[group].members, [frame], 'a new container remains empty');
+  assert.ok(changes(nested).outer.members.includes(group), 'the new container joins the enclosing container');
+  const after = apply(api, document, nested);
+  assert.deepEqual(pageOf(after).objects.outer.members, ['frame', 'a', 'b', group]);
+  assert.deepEqual(pageOf(after).objects[group].members, [frame]);
+
+  const directNested = api.addNodeEdit(document, 'p1', {
+    kind: 'shape', shape: 'basic.frame', box: [80, 80, 120, 100], random: fixed(),
+  });
+  const [directGroup] = directNested.select;
+  const directFrame = changes(directNested)[directGroup].extensions[key].frame;
+  assert.deepEqual(changes(directNested)[directGroup].members, [directFrame]);
+  assert.ok(changes(directNested).outer.members.includes(directGroup));
+});
+
 test('wrapping and ungrouping keep the frame, selected members and enclosing container', async () => {
   const api = await load();
   const document = containerDiagram();
@@ -186,6 +244,8 @@ test('membership notices distinguish joins, departures, moves between containers
   ordinary.pages.p1.objects.g = { kind: 'group', members: ['c'] };
   ordinary.pages.p1.order.push('g');
   assert.equal(api.containerMembershipNotice(before, pageOf(ordinary), ['c']), undefined);
+  const plain = { name: 'Plain', objects: { a: { kind: 'rect', box: [0, 0, 20, 20] } }, order: ['a'] };
+  assert.equal(api.containerMembershipNotice(plain, plain, ['a']), undefined);
 });
 
 test('nested frames paint and pick inside out, and sibling containers choose the smallest equal-depth body', async () => {

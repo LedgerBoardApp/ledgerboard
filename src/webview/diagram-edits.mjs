@@ -1005,8 +1005,10 @@ export function addNodeEdit(document, pageId, { kind = 'rect', shape, box, text,
   const take = idAllocator(document, page, random);
   const id = take(prefixFor(object));
   const groups = containerCreation(pageId, take, id, object);
-  return { operations: [put(pageId, id, object), ...groups, setOrder(pageId, [...page.order, id, ...groups.map(item => item.id)])],
-    select: [groups[0]?.id ?? id] };
+  const select = [groups[0]?.id ?? id];
+  let operations = [put(pageId, id, object), ...groups, setOrder(pageId, [...page.order, id, ...groups.map(item => item.id)])];
+  operations = autoMembership(document, pageId, page, select, operations);
+  return withFit(document, pageId, { operations, select });
 }
 
 /** `{id}`, `{id, port}` or `{point}` for a connector end given as an ID, `[id, port]` or `[x, y]`. */
@@ -1202,7 +1204,9 @@ function insertNode(document, pageId, fields, { box, connectFrom, connector = {}
     order = connectorOrder(page, edgeId, [connectFrom]);
   }
   operations.push(setOrder(pageId, [...order, id, ...groups.map(item => item.id)]));
-  return { operations, select: [groups[0]?.id ?? id] };
+  const select = [groups[0]?.id ?? id];
+  const joined = autoMembership(document, pageId, page, select, operations);
+  return withFit(document, pageId, { operations: joined, select });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { HOME_VIEW, VIEWPORT, clickWorld, dragHandle, dragWorld, focusCanvas, openCanvas, selection, studioObject } from './studio-canvas-fixture.mjs';
+import { HOME_VIEW, VIEWPORT, clickWorld, dragHandle, dragWorld, focusCanvas, openCanvas, selection, studioObject, toClient } from './studio-canvas-fixture.mjs';
 import { containerDiagram, inspectorTab } from './studio-panels-fixture.mjs';
 import { chooseFromMenu, exports, openSeeded, openStudio as openHost } from './studio-persistence-helpers.mjs';
 
@@ -10,7 +10,42 @@ test.use({ viewport: VIEWPORT });
 const members = async (page, id = 'outer') => (await studioObject(page, id)).members;
 const frame = async (page, id = 'frame') => (await studioObject(page, id)).box;
 const fit = async (page, id = 'outer') => (await studioObject(page, id)).extensions['app.ledgerboard.container'].fit;
+
+async function dragLibrary(page, ref, name, at) {
+  await page.locator('#studioLibrarySearch').fill(name);
+  const item = page.locator(`.studio-lib-item[data-ref="${ref}"]:visible`).first();
+  await expect(item).toBeVisible();
+  const target = await toClient(page, ...at);
+  await item.hover();
+  await page.mouse.down();
+  await page.mouse.move(target.x - 40, target.y - 40, { steps: 4 });
+  await page.mouse.move(target.x, target.y, { steps: 4 });
+  await expect(page.locator('#studioCanvasHost')).toHaveAttribute('data-dropping', 'shape');
+  await page.mouse.up();
+}
+
 test.describe('Studio canvas containers', () => {
+  test('dropping library shapes and frames inside a container joins and nests them', async ({ page }) => {
+    const errors = await openCanvas(page, { doc: containerDiagram(), view: HOME_VIEW });
+    await dragLibrary(page, 'rect', 'Rectangle', [320, 240]);
+    await expect.poll(async () => (await members(page)).length).toBe(4);
+    const [shape] = await selection(page);
+    expect((await members(page)).includes(shape)).toBe(true);
+    expect((await studioObject(page, shape)).kind).toBe('rect');
+    await expect(page.locator('#studioAnnouncer')).toContainText('Joined container Zone.');
+
+    await dragLibrary(page, 'basic.frame', 'Frame', [160, 120]);
+    await expect.poll(async () => (await members(page)).length).toBe(5);
+    const [nested] = await selection(page);
+    expect((await studioObject(page, nested)).kind).toBe('group');
+    const frameId = (await studioObject(page, nested)).extensions['app.ledgerboard.container'].frame;
+    expect(await members(page, nested)).toEqual([frameId]);
+    expect((await members(page)).includes(nested)).toBe(true);
+    expect((await members(page)).includes('a')).toBe(true);
+    expect((await members(page)).includes('b')).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test('dragging in and out announces membership and is one undo step', async ({ page }) => {
     const errors = await openCanvas(page, { doc: containerDiagram(), view: HOME_VIEW });
     await clickWorld(page, [10, 10]);

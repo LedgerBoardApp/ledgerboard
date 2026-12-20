@@ -220,7 +220,7 @@
      * Applies `edit` ({operations, select, pageId?, layerId?, reason?}) as one undo step. `reviewed`
      * operations were previewed exactly as they are, so they are not moved to the active layer.
      */
-    function apply(edit, message, { select, reviewed = false } = {}) {
+    function apply(edit, message, { select, reviewed = false, membershipNotice = true } = {}) {
       if (!edit) return blocked("unchanged");
       if (!edit.operations?.length) {
         if (edit.reason) return blocked(edit.reason);
@@ -251,7 +251,7 @@
       set({ document: next, pageId, selection, preview: null, history: m.studioHistoryState(history), activeLayer: layerFor(pageId, next) });
       emit("document-change", { kind: "commit" });
       if (membership) emit("container-membership", membership);
-      announce(message ?? membership);
+      announce(message && membership && membershipNotice ? `${message} ${membership}` : message ?? membership);
       return result(true, { select: selection });
     }
 
@@ -554,16 +554,18 @@
     }
 
     function wrapContainer() {
-      return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Wrapped in container.");
+      return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Wrapped in container.",
+        undefined, { membershipNotice: false });
     }
 
     function moveIntoContainer(target) {
       return selected((document, pageId, list) => m.moveIntoContainerEdit(document, pageId, list, target),
-        () => `Moved into container ${m.containerName(state.page, target)}.`);
+        () => `Moved into container ${m.containerName(state.page, target)}.`, undefined, { membershipNotice: false });
     }
 
     function removeFromContainer() {
-      return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from container.");
+      return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from container.",
+        undefined, { membershipNotice: false });
     }
 
     function setContainerFit(id, fit) {
