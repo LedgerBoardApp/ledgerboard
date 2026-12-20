@@ -33,7 +33,7 @@ test('the working tree is pinned to LF on every platform', () => {
   );
 });
 
-test('no tracked text file is committed with CRLF', () => {
+test('no tracked text file is committed with CRLF outside the byte-exact corpus', () => {
   const listed = childProcess.spawnSync('git', ['ls-files', '--eol'], {
     cwd: REPOSITORY_ROOT,
     encoding: 'utf8',
@@ -52,8 +52,19 @@ test('no tracked text file is committed with CRLF', () => {
     .filter((line) => /^i\/(?:crlf|mixed)\b/.test(line))
     .map((line) => line.split('\t').pop().trim());
 
+  const corpus = 'docs/diagrams/spec/conformance/';
+  const intentional = [
+    `${corpus}inputs/canonical-crlf.ledgerdraw`,
+    `${corpus}inputs/canonical-whitespace.ledgerdraw`,
+    `${corpus}inputs/peek-truncated-tail.ledgerdraw`,
+  ];
   assert.deepEqual(
-    committedWithCarriageReturns,
+    committedWithCarriageReturns.filter(file => file.startsWith(corpus)),
+    intentional,
+    'Only the pinned conformance fixtures may carry CRLF; their -text attribute preserves those exact bytes.',
+  );
+  assert.deepEqual(
+    committedWithCarriageReturns.filter(file => !file.startsWith(corpus)),
     [],
     'These files are committed with CRLF, which .gitattributes is meant to prevent. '
       + 'Run "git add --renormalize ." and commit the result.',

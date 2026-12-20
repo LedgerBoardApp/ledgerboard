@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "group.schema.json",
+  "title": "Group record",
+  "description": "A group without geometry; members store the parent ID.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "g"
+    },
+    {
+      "$ref": "id.schema.json"
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/object"
+  },
+  "minItems": 2,
+  "maxItems": 3
+}

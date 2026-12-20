@@ -22,6 +22,19 @@ because it is painted first, behind the shapes.
 - Media type (documentation only): `application/vnd.ledgerboard.drawing`
 - Character encoding: UTF-8 without a byte order mark
 
+## Scope
+
+This specification defines the version 2 file format: record structure, options, IDs, limits,
+canonical bytes, versioning, extensions and security. It does not define shape geometry from packs,
+connector routing, label placement, theming or rendering. The `routing` and `labelPosition` values
+are stored by the format; how a renderer draws them is outside it. The LedgerBoard Studio, editor
+behaviour and the version 1 `.ledger.json` upgrade path are explicitly LedgerBoard-specific below.
+
+The capitalised words MUST, SHOULD and MAY have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+Each normative rule has a stable `LD-…` identifier. The [semantic rules](#semantic-rules) cover
+checks that span records or are not expressed by the per-record schemas. The rationale and examples
+are informative; the rule identifiers and their normative words are not.
+
 ## Why `.ledgerdraw`
 
 - **Small.** A drawing of 500 labelled shapes joined by 499 arrows takes 47,033 bytes. The same
@@ -42,6 +55,7 @@ measured.
 
 ## Contents
 
+- [Scope](#scope)
 - [Why `.ledgerdraw`](#why-ledgerdraw)
 - [Structure](#structure)
 - [Header](#header)
@@ -54,9 +68,12 @@ measured.
 - [Layers and extensions](#layers-and-extensions)
 - [Limits](#limits)
 - [Canonical form](#canonical-form)
+- [Semantic rules](#semantic-rules)
 - [Reading and errors](#reading-and-errors)
 - [Compatibility and versioning](#compatibility-and-versioning)
+- [Names decision record](#names-decision-record)
 - [Security considerations](#security-considerations)
+- [Machine-readable files](#machine-readable-files)
 - [Tools](#tools)
 - [Why this format](#why-this-format)
 
@@ -73,11 +90,17 @@ page    = '["page",' page-id ',' page-name [ ',' page-options ] ']'
 object  = shape / text / arrow / line / ink / group
 ```
 
-1. Line 1 is the header.
-2. Each page follows in page order as a page record, and the page's objects come immediately after it.
-3. Objects are listed back to front. **File order is paint order**: the first object on a page is
-   painted first and the last is on top. There is no separate order list and no sort key, so moving
-   an object forward or backward is moving its line.
+1. **LD-STR-1:** A file MUST be UTF-8 without a byte order mark. LF MUST separate records; a
+   writer MUST end the file with LF. A reader MUST accept CRLF and a missing final LF, and MUST
+   reject empty lines (apart from the final line terminator).
+2. **LD-STR-2:** Every line MUST be a JSON array whose first entry is a string record tag. A record
+   MUST have its fixed positional entries and MAY have one options object, at the position shown
+   below. Readers MUST reject unknown record types and option keys.
+3. **LD-STR-3:** Line 1 MUST be the header. Each page MUST occur in page order, and its objects MUST
+   immediately follow it; an object before the first page MUST be rejected. Objects MUST be listed
+   back to front: **file order is paint order**. The first object on a page is painted first and
+   the last is on top. There is no separate order list or sort key, so moving an object forward or
+   backward is moving its line.
 
 A record has fixed positional entries followed by one optional *options* object. Positional entries
 hold the data that every record of that type has, such as an ID and a box. The options object holds
@@ -105,9 +128,20 @@ viewport. It changes only when the drawing's own metadata changes, so it does no
 or merge conflicts. A gallery reads only this line to list a drawing; see `peekHeader` under
 [Tools](#tools).
 
-IDs are case-sensitive opaque strings that match `[A-Za-z][A-Za-z0-9_-]{0,63}`. Generate an ID once,
-not from a label or position. Page IDs are unique within a drawing; object IDs are unique within
-their page, so two pages can each have an object `a`.
+**LD-HDR-1:** The header MUST be `["ledgerdraw",2,options]`. The magic MUST be exactly `ledgerdraw`
+and the major version MUST be the integer `2`; a reader MUST reject other versions for version 2
+decoding. The higher-version read-only convention is separate under [Compatibility and versioning](#compatibility-and-versioning).
+
+**LD-HDR-2:** The options MUST be an object containing `id` and `title`; `title` MUST be plain text
+and MAY be empty. `tickets` MAY be omitted; when present it MUST be a list of distinct ticket IDs
+matching `AO-[0-9]{3,}`, each at most 4,096 UTF-16 code units, with at most 500 entries. `d` and
+`x` MAY be present, and no other header option is allowed. `d` MUST be plain text; `x` MUST be an
+extension object.
+
+**LD-HDR-3:** IDs MUST be case-sensitive opaque strings matching `[A-Za-z][A-Za-z0-9_-]{0,63}`.
+Implementers SHOULD generate an ID once, not from a label or position. Page IDs MUST be unique
+within a drawing; object IDs MUST be unique within their page, so two pages can each have an object
+`a`.
 
 ## Pages
 
@@ -123,7 +157,11 @@ their page, so two pages can each have an object `a`.
 | `L` | The page's layer list; see [Layers and extensions](#layers-and-extensions) |
 | `x` | Page extensions |
 
-A drawing has at least one page. A page may have no objects.
+**LD-PAGE-1:** A drawing MUST have 1–32 pages. The page ID and name MUST be present; the name MUST
+be plain text and MAY be empty. A page MAY have no objects.
+
+**LD-PAGE-2:** Page options MAY contain `d` (plain text), `L` (LedgerBoard layer data) and `x`
+(extensions); a reader MUST reject other keys.
 
 ## Objects
 
@@ -136,23 +174,32 @@ A drawing has at least one page. A page may have no objects.
 | `i` | ink | `["i", id, chunks, options?]` |
 | `g` | group | `["g", id, options?]` |
 
-A shape's `ref` is one of the four classic shapes `rect`, `roundedRect`, `ellipse` and `diamond`, or
-a shape-pack reference `pack.shape` that matches `[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*`, for example
-`flowchart.decision`. The classic shapes are always written by their bare names and never as
-`basic.rect`. A pack reference is only a name: the file never embeds a shape's geometry, so a
-reader that does not know a pack draws a labelled placeholder at the saved box and keeps the
-reference when it saves.
+**LD-OBJ-1:** `s`, `t`, `a`, `l`, `i` and `g` MUST use the fixed records shown above. The ID
+MUST follow `LD-HDR-3`; the remaining positions MUST have the types shown.
 
-`x`, `y`, `width` and `height` describe the unrotated box in world units. Width and height are
-positive. A rotation, when present, turns the box around its centre.
+**LD-OBJ-2:** A shape's `ref` MUST be one of the four classic shapes `rect`, `roundedRect`,
+`ellipse` and `diamond`, or a shape-pack reference `pack.shape` matching
+`[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*`, for example `flowchart.decision`. The writer MUST use the
+bare names for classic shape kinds; an explicit pack reference such as `basic.rect` is opaque
+and is not rewritten as a classic kind. A pack reference is only a name: the file MUST NOT embed
+shape geometry. A reader that does not know a pack SHOULD draw a labelled placeholder at the saved
+box and MUST preserve the reference when saving.
 
-`text` records are free text. Arrows and lines are connectors; an arrow has a direction, a line does
-not. `from` and `to` are [endpoints](#endpoints). Ink stores pen strokes as [chunks](#ink). A group
-record has no geometry: its members point at it; see [Groups](#groups).
+**LD-OBJ-3:** `x`, `y`, `width` and `height` MUST describe the unrotated box in world units.
+Width and height MUST be positive; the right and bottom edges MUST also be in the coordinate
+limit. A rotation, when present, MUST turn the box around its centre.
+
+**LD-OBJ-4:** `text` records are free text. Arrows and lines are connectors; an arrow MUST have a
+direction and a line MUST NOT. `from` and `to` MUST be [endpoints](#endpoints). Ink MUST store pen
+strokes as [chunks](#ink). A group record MUST NOT have geometry: its members point at it; see
+[Groups](#groups).
 
 ## Options
 
-Every option is optional. A key that is not listed for a record type is an error.
+**LD-OPT-1:** Every option MUST be optional. A reader MUST reject a key that is not listed for
+that record type. `t`, `n` and `d` MUST be plain text; style options MUST be accepted on every
+object kind so that copying a style between objects never fails. A renderer MAY ignore options
+that do not apply to the kind.
 
 | Key | Field | Applies to | Value |
 |---|---|---|---|
@@ -189,11 +236,21 @@ Every option is optional. A key that is not listed for a record type is an error
 Arrowhead names are `none`, `arrow` (open V), `triangle` (filled), `triangleOpen`, `diamond`,
 `diamondOpen`, `circle`, `circleOpen`, `bar` and `crowFoot`.
 
-Numbers, including box values, rotation and style ranges, are finite and lie on a grid of 0.01.
-Every style option is accepted on every object kind so that copying a style between objects never
-fails; a renderer ignores options that do not apply to the kind. A missing option means the default
-below. The file never spells a default out on its own: the writer stores exactly the fields that the
-document has, and editors leave out fields that equal their default.
+**LD-OPT-2:** `f` and `s` MUST be `none` or a six-digit `#rrggbb` colour; `tc` MUST be a
+six-digit colour and MUST NOT be `none`. Hex digits MAY be uppercase or lowercase on input.
+
+**LD-OPT-3:** A reader MUST reject style values outside the listed enums or ranges.
+
+**LD-OPT-4:** A missing option means the default below. The writer MUST store exactly the fields
+the document has, including an explicitly present default; editors SHOULD omit fields that equal
+their defaults rather than spelling them out.
+
+**LD-OPT-5:** `r` MUST be a number at least 0 and below 360, and is allowed only on `s` and `t`.
+`b` MUST be an array of up to 256 `[x,y]` waypoints and is allowed only on `a` and `l`. `lk`,
+when present, MUST be `true`. `g` MUST name a group on the same page; see [Groups](#groups).
+
+**LD-OPT-6:** Numbers, including box values, rotation and style ranges, MUST be finite and lie
+on a grid of 0.01. Negative zero MAY be read as zero; canonical writing MUST use `0`.
 
 | Field | Default |
 |---|---|
@@ -210,12 +267,13 @@ document has, and editors leave out fields that equal their default.
 | rotation | 0 |
 
 `ah` is kept for drawings upgraded from version 1: `end` means `ae: "triangle"` and `none` means no
-arrowheads. When `as` or `ae` is present it takes precedence.
+arrowheads. When `as` or `ae` is present it takes precedence. This is LedgerBoard's version 1
+compatibility mapping, not an additional rendering rule.
 
 ## Endpoints
 
-An endpoint is either a free point `[x,y]` or a string that binds the connector end to a node (a
-shape or text) on the same page.
+**LD-END-1:** An endpoint MUST be a free point `[x,y]` of finite grid numbers or a string binding
+the end to a node (a shape or text) on the same page.
 
 | Form | Example | Meaning |
 |---|---|---|
@@ -226,16 +284,22 @@ shape or text) on the same page.
 | `"id:@fx,fy"` | `"a:@0.5,1"` | An anchor at fractions of the unrotated box, 0–1 in steps of 0.001 |
 | `"id:port"` | `"b:yes"` | A named port that the shape's pack declares |
 
-A pack port name matches `[a-z][a-z0-9]{0,15}` and cannot be one of the single letters `n`, `e`, `s`,
-`w`, `c` or `a`. A reader also accepts the full port names `north`, `east`, `south`, `west`, `center`
-and `auto`; the canonical form uses the letters.
+**LD-END-2:** The compact side and centre spellings MUST be `n`, `e`, `s`, `w` and `c`;
+`a` MUST mean automatic attachment.
 
-An endpoint cannot bind to a connector, ink or group. Arrows whose two ends are both bound form a
-directed graph, which may contain cycles and self-loops: a retry path back to an earlier step, two
-arrows in opposite directions between the same shapes, or an arrow from a shape to itself. Version 1
-drawings forbid both, so their rule is unchanged. Lines and free ends are not part of that graph. `b`
-holds the waypoints that the user placed, never a generated route; a connector without `b` is drawn
-by its `rt` routing.
+**LD-END-3:** A reader MUST also accept the full port names `north`, `east`, `south`, `west`,
+`center` and `auto`; the canonical form MUST use the corresponding letters.
+
+**LD-END-4:** An anchor MUST use `@x,y`, with each fraction in 0–1 in steps of 0.001. The
+spelling MUST use digits, MAY include leading zeros and trailing decimal zeros, and MUST NOT use
+signs or exponents. The fractions refer to the unrotated box.
+
+**LD-END-5:** A named pack port MUST match `[a-z][a-z0-9]{0,15}` and MUST NOT be one of the
+single letters `n`, `e`, `s`, `w`, `c` or `a`; the full standard names are reserved for their
+standard meanings. A reader MUST reject an endpoint that binds to a connector, ink or group.
+Version 2 arrows whose two ends are bound MAY form cycles and self-loops; lines and free ends are
+not part of that graph. Version 1 drawings still forbid arrow cycles. `b` MUST hold only placed
+waypoints, never a generated route.
 
 ## Ink
 
@@ -243,15 +307,18 @@ by its `rt` routing.
 ["i","pen",[[1200,3400,12,-4,3.5,5.25],[-10,-10]],{"s":"#e03131","w":3}]
 ```
 
-A stroke is a list of chunks, and each chunk is a flat list of numbers `[x0,y0,dx1,dy1,dx2,dy2,…]`.
-The first pair is measured from `(0,0)`, which makes it the absolute first point; each later pair is
-the offset from the previous point. A chunk holds 1 to 256 points, and a stroke repeats chunks to
-continue. Chunks are independent: each starts again from `(0,0)`.
+**LD-INK-1:** A stroke MUST be a nonempty list of chunks. Each chunk MUST be a flat list of numbers
+`[x0,y0,dx1,dy1,dx2,dy2,…]`. The first pair MUST be measured from `(0,0)`, which makes it the
+absolute first point; each later pair MUST be the offset from the previous point.
 
-Points lie on the 0.01 grid. The writer computes offsets in whole hundredths, so decoding repeats the
-original coordinates exactly with no floating-point drift. Offsets are written in world units, the
-same unit as every other number in the file; see [Why this format](#why-this-format) for the
-measurements behind that choice.
+**LD-INK-2:** Each chunk MUST hold 1–256 points; its flat list MUST have an even length from 2 to
+512. Chunks MUST be independent: each starts again from `(0,0)`.
+
+**LD-INK-3:** Offsets MUST be finite, in world units on the 0.01 grid, and in ±200,000.
+
+**LD-INK-4:** Decoded points MUST be in ±100,000; a writer MUST compute offsets in whole hundredths
+so decoding repeats the original coordinates exactly with no floating-point drift. See
+[Why this format](#why-this-format) for the measurements behind that choice.
 
 ## Groups
 
@@ -261,28 +328,49 @@ measurements behind that choice.
 ["s","a","rect",0,0,140,60,{"g":"inner"}]
 ```
 
-Group membership is stored on the members: each member names its direct parent with `g`, and a group
-record has no member list. The reader rebuilds each group's members in paint order. A group record
-can sit anywhere on its page because a group does not change paint order. Groups nest, an object has
-at most one parent, the parent must be a group on the same page, and a chain of parents must not form
-a cycle.
+**LD-GRP-1:** Group membership MUST be stored on members: each member MAY name its direct parent
+with `g`; a group record MUST NOT have a member list. A group record MAY sit anywhere on its page
+because a group does not change paint order.
+
+**LD-GRP-2:** An object MUST have at most one parent. A named parent MUST exist and MUST be a
+group on the same page.
+
+**LD-GRP-3:** Groups MAY nest, but a chain of parents MUST NOT form a cycle. The reader MUST
+rebuild each group's members in paint order.
 
 Storing the parent on the member means that grouping or ungrouping an object changes that object's
 line only, so concurrent changes to the same group's membership merge.
 
 ## Layers and extensions
 
-`x` holds extension data on the header, a page or an object. It is a JSON object whose keys are
-lowercase dotted namespaces such as `org.example.tool`. Extension values are opaque JSON: readers
-keep them unchanged when saving, and must not execute them, render them as markup or fetch anything
-they name.
+**LD-EXT-1:** `x` MAY hold extension data on the header, a page or an object. It MUST be a JSON
+object. Extension values are opaque JSON: readers MUST keep them unchanged when saving, and MUST
+NOT execute them, render them as markup or fetch anything they name.
 
-LedgerBoard's own layer metadata is common enough to have a key of its own. `L` on a page holds up to
-32 `{id,name,hidden,locked}` layer records, back to front; `L` on an object holds the ID of its layer.
-In the document model the same data is the `app.ledgerboard.layers` extension, so a version 1
-drawing's layers carry over unchanged. Because `L` is the only spelling, `x` must not contain the
-`app.ledgerboard.layers` key. Like any extension, `L` is kept as written. A page without usable layer
-data has one visible, unlocked `base` layer, and an object without a known layer belongs to it.
+**LD-EXT-2:** Extension keys MUST match `[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+`, for example
+`org.example.tool`. The dotted namespace is required.
+
+**LD-EXT-3:** An explicitly empty `x` object MUST be preserved when no layer is present. When a
+page or object has layer data, an otherwise empty `x` MUST be omitted; a header has no `L` option
+and MUST preserve `x` as supplied.
+
+**LD-EXT-4:** Extension data MUST fit the file limit and MUST NOT exceed 32 nesting levels. The
+reference reader's extension budget counts 1 per primitive or container, the UTF-16 length plus 2
+per string, and the UTF-16 key length plus 3 per object key, across all extensions. Depth is
+explained under [Semantic rules](#semantic-rules).
+
+**LD-LAY-1 (LedgerBoard-specific):** `L` on a page holds up to 32 `{id,name,hidden,locked}`
+layer records, back to front. LedgerBoard uses this shape and limit; a generic reader MUST preserve
+`L` as opaque JSON, not reject it for application-specific shape or values.
+
+**LD-LAY-2 (LedgerBoard-specific):** `L` on an object holds the ID of its layer. LedgerBoard
+uses a visible, unlocked `base` layer when a page has no usable layer data; an object without a
+known layer belongs to it. The generic format preserves the value without interpreting it.
+
+**LD-LAY-3 (LedgerBoard-specific):** The document model represents layers as `app.ledgerboard.layers`.
+On a page or object, a reader MUST reject that key inside `x`; `L` is the only spelling there.
+The header has no `L` option, so a reader MUST preserve `app.ledgerboard.layers` if supplied in
+header `x`. Other `app.ledgerboard.*` namespaces MAY occur inside `x`.
 
 Other `app.ledgerboard.*` extensions from version 1 remain valid inside `x`. `app.ledgerboard.routing`
 set to `true` means `elbow` routing, and `app.ledgerboard.symbol` names a version 1 built-in symbol.
@@ -290,50 +378,126 @@ Version 2 editors create pack shapes instead of symbols.
 
 ## Limits
 
-A reader rejects a drawing that exceeds any limit.
+A reader MUST reject a drawing that exceeds any version 2 limit below. The rule in each row is
+normative; the separate version 1 and editing limits are LedgerBoard compatibility data.
 
-| Item | Limit |
+| Item | Limit | Rule |
+|---|---|---|
+| File size | 4 MiB of UTF-8, before and after canonical writing | LD-LIM-1 |
+| Pages | 1–32 | LD-LIM-2 |
+| Objects | 10,000 across the whole drawing | LD-LIM-3 |
+| Points | 250,000 across all ink chunks and connector waypoints | LD-LIM-4 |
+| Points per ink chunk, waypoints per connector | 256 | LD-LIM-5 |
+| Text fields (`title`, names, labels, descriptions, tickets) | 4,096 UTF-16 code units | LD-LIM-6 |
+| Tickets | 500 | LD-LIM-7 |
+| Coordinates | ±100,000 in steps of 0.01, including a box's right and bottom edges | LD-LIM-8 |
+| Ink offsets | ±200,000 in steps of 0.01 | LD-LIM-9 |
+| JSON nesting | 32 levels on each line | LD-LIM-10 |
+
+**LD-LIM-11 (LedgerBoard-specific):** A version 1 reader MUST retain these separate limits.
+
+| Version 1 item | Limit |
 |---|---|
-| File size | 4 MiB of UTF-8, before and after canonical writing |
-| Pages | 1–32 |
-| Objects | 10,000 across the whole drawing |
-| Points | 250,000 across all ink chunks and connector waypoints |
+| File size | 4 MiB |
+| Pages | 1–16 |
+| Objects | 5,000 |
+| Points | 100,000 |
 | Points per ink chunk, waypoints per connector | 256 |
-| Text fields (`title`, names, labels, descriptions, tickets) | 4,096 UTF-16 code units |
+| Text fields | 4,096 UTF-16 code units |
 | Tickets | 500 |
-| Coordinates | ±100,000 in steps of 0.01, including a box's right and bottom edges |
-| Ink offsets | ±200,000 in steps of 0.01 |
-| JSON nesting | 32 levels on each line |
+| Coordinates | ±100,000 |
+| Ink offsets | n/a (version 1 stores absolute points) |
+| JSON nesting | 32 |
 
-Editing is limited separately from reading. One transaction applies at most 20,000 operations to a
-version 2 drawing, so a single undo step can move, paste or delete a large selection. Version 1
-drawings and proposals keep their limit of 500 operations.
+**LD-LIM-12 (LedgerBoard-specific):** Editing MUST retain these separate transaction limits; they
+are not file-reading limits.
+
+| Editing operations | Limit |
+|---|---|
+| Version 2 | 20,000 |
+| Version 1 and proposals | 500 |
+
+One transaction can move, paste or delete a large selection as a single undo step.
 
 ## Canonical form
 
 The writer produces exactly one byte sequence for a given drawing, so equal drawings have equal bytes
 and stable digests, and saving an unchanged drawing never changes the file.
 
-- UTF-8 without a byte order mark, LF line endings and a final LF.
-- Compact JSON with no insignificant whitespace.
-- The keys of every JSON object, including options and extensions at any depth, sorted by UTF-16
-  code unit. Uppercase sorts first, so `L` precedes `d`.
-- Numbers in the shortest form that reads back to the same value, as JavaScript's `JSON.stringify`
-  writes them: `20.5`, not `20.50` or `2.05e1`. Negative zero is written as `0`.
-- Pages in page order and objects in paint order.
-- Port letters instead of port names and lowercase colours.
-- Optional entries written only when the document has them; `tickets` omitted when empty.
-- A page's or object's `L` and `x` split from its extensions; `x` omitted when it would hold only the layer.
+- **LD-CAN-1:** A writer MUST use UTF-8 without a byte order mark, LF line endings and a final LF.
+- **LD-CAN-2:** A writer MUST use compact JSON with no insignificant whitespace.
+- **LD-CAN-3:** A writer MUST sort the keys of every JSON object, including options and extensions
+  at any depth, by UTF-16 code unit. Uppercase sorts first, so `L` precedes `d`.
+- **LD-CAN-4:** A writer MUST preserve page order and object paint order.
+- **LD-CAN-5:** A writer MUST use the shortest number spelling that reads back to the same value,
+  as JavaScript's `JSON.stringify` writes it: `20.5`, not `20.50` or `2.05e1`. Negative zero MUST
+  be written as `0`.
+- **LD-CAN-6:** A writer MUST use port letters instead of full port names and lowercase colours.
+- **LD-CAN-7:** Optional entries MUST be written only when the document has them; `tickets` MUST
+  be omitted when empty. A page's or object's `L` and `x` MUST split from its extensions; `x`
+  MUST be omitted when it would hold only the layer.
+- **LD-CAN-8:** A reader MUST accept valid non-canonical input: CRLF, a missing final newline,
+  whitespace inside a line, keys in any order, other number spellings, full port names, uppercase
+  colours and an empty `tickets` list. Writing that drawing again MUST produce canonical form;
+  decoding canonical form and encoding the result MUST return identical bytes.
 
-A reader also accepts valid input that is not canonical: CRLF line endings, a missing final newline,
-whitespace inside a line, keys in any order, other number spellings, full port names, uppercase
-colours and an empty `tickets` list. Writing that drawing again produces the canonical form.
-Decoding the canonical form and encoding the result returns identical bytes.
+## Semantic rules
+
+The schemas validate one record, not a complete drawing. A conformance implementation MUST also
+apply these rules, in addition to the record schemas:
+
+1. **LD-SEM-1:** An object record MUST follow a page record; it belongs to the most recent page.
+2. **LD-SEM-2:** Page IDs MUST be unique across the drawing.
+3. **LD-SEM-3:** Object IDs MUST be unique within a page; they MAY repeat on different pages.
+4. **LD-SEM-4:** A bound endpoint MUST name an existing shape or text object on the same page;
+   it MUST NOT name a connector, ink or group. A pack port need not be known to a generic reader.
+5. **LD-SEM-5:** A group parent MUST name an existing group on the same page, not another object
+   or an ID on another page.
+6. **LD-SEM-6:** Group parent chains MUST NOT cycle, including self-parenting.
+7. **LD-SEM-7:** The whole drawing MUST satisfy the page, object and point limits. Objects are
+   counted across all pages; points are counted across all ink chunks and connector waypoints.
+8. **LD-SEM-8:** A box's right (`x + width`) and bottom (`y + height`) edges MUST be within the
+   coordinate limit; decoded ink points MUST be within it after accumulating each chunk's deltas.
+9. **LD-SEM-9:** JSON nesting MUST NOT exceed 32 levels on one line, including the record array.
+   The extension validator also counts the root extension object: at a header it starts at depth 3,
+   at a page 4, and at an object 6. An empty nested container still counts; a primitive does not
+   add a model-depth level. Thus `a.b` can hold 29 nested empty arrays at a header, 28 at a page
+   and 26 at an object; the next level is rejected.
+10. **LD-SEM-10:** The UTF-8 input and canonical output MUST each fit 4 MiB. The extension budget
+    in `LD-EXT-4` is separate from the raw line parser and applies across the drawing.
+11. **LD-SEM-11:** Canonical encoding MUST preserve page and paint order, sort keys recursively
+    and round-trip byte-for-byte; a file with a different byte sequence MAY still be valid input.
+12. **LD-SEM-12:** Ink chunks MUST have an even, nonempty flat length and at most 256 points.
+13. **LD-SEM-13:** Group members MUST be rebuilt in paint order, independent of where their group
+    record is written.
+14. **LD-SEM-14:** On pages and objects, `x` MUST NOT contain `app.ledgerboard.layers`; `L` is
+    the reserved spelling. The header exception is in `LD-LAY-3`.
 
 ## Reading and errors
 
-A reader decodes the file strictly and reports the first problem with a 1-based line number, for
-example `line 14: unknown option "zz"`. Problems with the whole file have no line number.
+**LD-ERR-1:** A reader MUST reject the listed problems and MUST report the first problem with a
+1-based line number, for example `line 14: unknown option "zz"`. Whole-file problems have no line
+number. Acceptance and the line number are normative; message text is informative and another
+implementation need not copy it.
+
+**LD-ERR-2:** A reader MUST perform whole-file checks first: non-string or oversized input and
+malformed Unicode are whole-file errors; a leading byte order mark is line 1.
+
+**LD-ERR-3:** A reader MUST process records in source order. The first immediate parsing, arity,
+option, ID, count or group/endpoint spelling error MUST win over later errors, including model
+validation of earlier records.
+
+**LD-ERR-4:** After reading all records, a reader MUST resolve group parents in page order and
+parent occurrence order, then validate the header and pages. Model validation MUST visit page IDs
+and object IDs in UTF-16 lexicographic order, not paint order; when a cycle is reached, it MUST
+report the line of the repeated parent. The line for a dangling endpoint or invalid style is the
+record holding it. Within a page, missing-parent checks precede cycle checks, even when a cycle
+occurs earlier in paint order.
+
+**LD-ERR-5:** `peekHeader` MUST parse only the first line, ignore a truncated tail and return
+`null` for an incomplete or invalid header. It MUST accept a complete header even without a final
+LF; higher versions MAY have unknown header keys. The complete header contract is under
+[Tools](#tools).
 
 | Problem | Message |
 |---|---|
@@ -353,53 +517,80 @@ example `line 14: unknown option "zz"`. Problems with the whole file have no lin
 | Extensions | `line N: option "x" must be a JSON object`, `line N: option "x" must not contain app.ledgerboard.layers; use option "L"` |
 | Any value outside the model | `line N: pages.p1.objects.a.box: width and height must be positive` and similar, at the record's line |
 
-Model validation runs after every line has been read, so a dangling endpoint or an unknown style
-value is reported at the line of the record that holds it.
-
 ## Compatibility and versioning
 
-**Version 1.** A version 1 drawing is a `.ledger.json` file whose first non-space character is `{`.
+**LD-VER-1 (LedgerBoard-specific):** A version 1 drawing is a `.ledger.json` file whose first
+non-space character is `{`. LedgerBoard MUST preserve its existing reader and writer.
 Readers keep reading and writing it with unchanged bytes. Every valid version 1 document becomes a
 valid version 2 document by changing only its version number, so upgrading loses nothing. An upgrade
 is always explicit: `npm run diagram -- upgrade` and the editor's upgrade command write a new
 `.ledgerdraw` beside the original and never change or delete the `.ledger.json`. A file list shows
 only the `.ledgerdraw` when both exist in the same folder.
 
-**Detection.** A reader treats a source whose first non-space character is `[` as `.ledgerdraw` and
-any other source as version 1 JSON. The detection never depends on the file name.
+**LD-VER-2 (LedgerBoard-specific):** Detection MUST treat a source whose first non-space
+character is `[` as `.ledgerdraw` and any other source as version 1 JSON. It MUST NOT depend on
+the file name.
 
-**Additions within version 2.** Version 2 readers reject unknown record types and option keys, so
-nothing can be silently dropped. New optional data that older readers may safely keep without
-understanding goes in a namespaced `x` extension. Anything else needs a new major version.
+**LD-VER-3:** Version 2 readers MUST reject unknown record types and option keys, so nothing can be
+silently dropped. New optional data that older readers MAY safely keep without understanding MUST
+go in a namespaced `x` extension. Anything else MUST use a new major version.
 
-**Newer versions.** A reader that meets a higher version number returns the file as unsupported
-and read-only, with its original text, and never writes it. Every future version keeps line 1 in the
-form `["ledgerdraw",N,{…}]` with `id`, `title` and `tickets` meaning what they mean here, so older
-galleries can still list newer drawings. `peekHeader` accepts unknown header keys for versions above
-2 for that reason. A change to the rules for any version needs updated canonical fixtures for both
-versions, an explicit migration that validates its input and output, and a backup or the original
-file kept before saving.
+**LD-VER-4:** A reader that meets a higher integer version number MUST return the file as
+unsupported and read-only, with its original text, and MUST NOT write it. Every future version
+MUST keep line 1 in the form `["ledgerdraw",N,{…}]` with `id`, `title` and `tickets` meaning what
+they mean here, so older galleries can still list newer drawings. `peekHeader` MUST accept unknown
+header keys for versions above 2. A change to the rules for any version SHOULD update canonical
+fixtures for both versions, provide an explicit migration that validates its input and output, and
+keep a backup or the original file before saving.
+
+## Names decision record
+
+These names are fixed for version 2; version 2 files already exist in the wild. The record is
+separate from the application-specific layer and upgrade behaviour:
+
+- **LD-NAME-1:** The magic string MUST remain `ledgerdraw`; it is on line 1 for detection and
+  for older galleries to recognise a drawing.
+- **LD-NAME-2:** The file extension MUST remain `.ledgerdraw`; it identifies the line format in
+  repositories and editor integrations.
+- **LD-NAME-3:** The `app.ledgerboard.*` extension namespace MUST remain available and reserved
+  for LedgerBoard-owned extensions. `app.ledgerboard.layers` is reserved as described above;
+  other names in the namespace remain valid extension data.
+- **LD-NAME-4:** The unregistered media type MUST remain `application/vnd.ledgerboard.drawing`.
+  It is documentation only; registration with IANA is **undecided** and is not being pursued by
+  this specification. No registration or standards status is claimed.
 
 ## Security considerations
 
 Drawings arrive from repositories and workspaces that may not be trusted, so the reader assumes the
 input is hostile.
 
-- The 4 MiB limit is checked on both string length and UTF-8 length before any parsing, and
-  malformed Unicode is rejected.
-- Each line is parsed by the platform's `JSON.parse` with no reviver. Nothing is evaluated.
-- A second pass over each line rejects duplicate keys, which `JSON.parse` would otherwise resolve
-  silently, and nesting deeper than 32 levels.
-- Record types, positional entries, option keys, style values and extension namespaces are checked
-  against allow-lists. Pages and objects are counted while reading, and the size limit bounds the
-  rest of the work before validation counts points.
-- Keys such as `__proto__` cannot reach an object's prototype. Options are copied by own-property
-  checks, an option named `__proto__` is unknown, and an extension key must be a dotted namespace.
-- Text is plain data. Renderers set it with text APIs and never interpret it as HTML, Markdown,
-  links or scripts.
-- Pack references and extensions are names and inert data. A drawing cannot embed scripts, images,
-  fonts, URLs or shape geometry.
-- Reading a drawing never writes it. Writing validates the whole drawing first.
+- **LD-SEC-1:** A reader MUST check the 4 MiB limit on both string length and UTF-8 length before
+  parsing, and MUST reject malformed Unicode.
+- **LD-SEC-2:** A reader MUST parse each line as JSON without evaluating data. A second pass MUST
+  reject duplicate keys, which a normal JSON parser would resolve silently, and nesting deeper than
+  32 levels. The reference implementation uses `JSON.parse` with no reviver.
+- **LD-SEC-3:** A reader MUST check record types, positional entries, option keys, style values and
+  extension namespaces against allow-lists. It MUST count pages and objects while reading; the
+  size limit bounds the rest of the work before validation counts points.
+- **LD-SEC-4:** Keys such as `__proto__` MUST NOT reach an object's prototype. Options MUST be
+  copied by own-property checks; an option named `__proto__` is unknown, and an extension key MUST
+  be a dotted namespace.
+- **LD-SEC-5:** Text MUST be plain data. Renderers MUST use text APIs and MUST NOT interpret it
+  as HTML, Markdown, links or scripts. Pack references and extensions MUST be inert names and
+  data; the format MUST NOT define embedded scripts, images, fonts, URL fields or shape geometry.
+  An extension MAY contain an opaque string that happens to look like a URL, but it MUST NOT be
+  fetched.
+- **LD-SEC-6:** Reading a drawing MUST NOT write it. Writing MUST validate the whole drawing first.
+
+## Machine-readable files
+
+The [JSON Schema entry point](spec/schema/schema.schema.json) is draft 2020-12. The
+[record schemas](spec/schema/record.schema.json) validate one line each; the shared schemas cover
+IDs, options, endpoints, extension namespaces and JSON data. Relative references stay inside that
+directory so it can be copied without other repository files or a network request. The
+[conformance manifest](spec/conformance/manifest.json) contains language-neutral cases and
+deterministic recipes for large inputs; its [byte checksums](spec/conformance/sha256.json) protect
+checked-in files. The [specification directory guide](spec/README.md) explains how to run it.
 
 ## Tools
 

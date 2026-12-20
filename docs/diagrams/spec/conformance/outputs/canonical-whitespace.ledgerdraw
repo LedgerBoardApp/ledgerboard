@@ -1,0 +1,7 @@
+["ledgerdraw",2,{"id":"d","title":"T"}]
+["page","p","P"]
+["s","a","rect",0,0,10,10,{"f":"#abcdef","g":"grp"}]
+["s","b","ellipse",20,0,10,10,{"L":"top","g":"grp"}]
+["g","grp"]
+["a","e","a:e","b:@0.5,1"]
+["l","l","a:c",[1,20],{"t":"free"}]

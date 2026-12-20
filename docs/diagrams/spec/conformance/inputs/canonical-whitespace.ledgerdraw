@@ -1,0 +1,7 @@
+["ledgerdraw",2,{"title":"T","tickets":[],"id":"d"}]
+[ "page" , "p" , "P" , {} ]
+["s","a","rect",0,0,10,10,{"g":"grp","f":"#ABCDEF"}]
+["s","b","ellipse",2e1,0,10.0,10,{"g":"grp","x":{},"L":"top"}]
+["g","grp"]
+["a","e","a:east","b:@00.50,1.0"]
+["l","l","a:center",[1.0,2E1],{"t":"free"}]

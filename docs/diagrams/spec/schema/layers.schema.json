@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layers.schema.json",
+  "title": "LedgerBoard layers (advisory)",
+  "description": "LedgerBoard-specific layer data; generic record schemas preserve L as opaque JSON.",
+  "oneOf": [
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "id.schema.json"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 32
+    }
+  ]
+}

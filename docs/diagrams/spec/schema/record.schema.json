@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "record.schema.json",
+  "title": "Drawing record",
+  "description": "One JSON line. Whole-file checks are specified separately.",
+  "oneOf": [
+    {
+      "$ref": "header.schema.json"
+    },
+    {
+      "$ref": "page.schema.json"
+    },
+    {
+      "$ref": "shape.schema.json"
+    },
+    {
+      "$ref": "text.schema.json"
+    },
+    {
+      "$ref": "arrow.schema.json"
+    },
+    {
+      "$ref": "line.schema.json"
+    },
+    {
+      "$ref": "ink.schema.json"
+    },
+    {
+      "$ref": "group.schema.json"
+    }
+  ]
+}

@@ -1,0 +1,1067 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ink.schema.json",
+  "title": "Ink record",
+  "description": "Independent chunks of flat, relative coordinates.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "i"
+    },
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "type": "array",
+      "items": {
+        "$ref": "ink.schema.json#/$defs/chunk"
+      },
+      "minItems": 1,
+      "maxItems": 250000
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/object"
+  },
+  "minItems": 3,
+  "maxItems": 4,
+  "$defs": {
+    "chunk": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -200000,
+        "maximum": 200000,
+        "multipleOf": 0.01
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "anyOf": [
+        {
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "minItems": 4,
+          "maxItems": 4
+        },
+        {
+          "minItems": 6,
+          "maxItems": 6
+        },
+        {
+          "minItems": 8,
+          "maxItems": 8
+        },
+        {
+          "minItems": 10,
+          "maxItems": 10
+        },
+        {
+          "minItems": 12,
+          "maxItems": 12
+        },
+        {
+          "minItems": 14,
+          "maxItems": 14
+        },
+        {
+          "minItems": 16,
+          "maxItems": 16
+        },
+        {
+          "minItems": 18,
+          "maxItems": 18
+        },
+        {
+          "minItems": 20,
+          "maxItems": 20
+        },
+        {
+          "minItems": 22,
+          "maxItems": 22
+        },
+        {
+          "minItems": 24,
+          "maxItems": 24
+        },
+        {
+          "minItems": 26,
+          "maxItems": 26
+        },
+        {
+          "minItems": 28,
+          "maxItems": 28
+        },
+        {
+          "minItems": 30,
+          "maxItems": 30
+        },
+        {
+          "minItems": 32,
+          "maxItems": 32
+        },
+        {
+          "minItems": 34,
+          "maxItems": 34
+        },
+        {
+          "minItems": 36,
+          "maxItems": 36
+        },
+        {
+          "minItems": 38,
+          "maxItems": 38
+        },
+        {
+          "minItems": 40,
+          "maxItems": 40
+        },
+        {
+          "minItems": 42,
+          "maxItems": 42
+        },
+        {
+          "minItems": 44,
+          "maxItems": 44
+        },
+        {
+          "minItems": 46,
+          "maxItems": 46
+        },
+        {
+          "minItems": 48,
+          "maxItems": 48
+        },
+        {
+          "minItems": 50,
+          "maxItems": 50
+        },
+        {
+          "minItems": 52,
+          "maxItems": 52
+        },
+        {
+          "minItems": 54,
+          "maxItems": 54
+        },
+        {
+          "minItems": 56,
+          "maxItems": 56
+        },
+        {
+          "minItems": 58,
+          "maxItems": 58
+        },
+        {
+          "minItems": 60,
+          "maxItems": 60
+        },
+        {
+          "minItems": 62,
+          "maxItems": 62
+        },
+        {
+          "minItems": 64,
+          "maxItems": 64
+        },
+        {
+          "minItems": 66,
+          "maxItems": 66
+        },
+        {
+          "minItems": 68,
+          "maxItems": 68
+        },
+        {
+          "minItems": 70,
+          "maxItems": 70
+        },
+        {
+          "minItems": 72,
+          "maxItems": 72
+        },
+        {
+          "minItems": 74,
+          "maxItems": 74
+        },
+        {
+          "minItems": 76,
+          "maxItems": 76
+        },
+        {
+          "minItems": 78,
+          "maxItems": 78
+        },
+        {
+          "minItems": 80,
+          "maxItems": 80
+        },
+        {
+          "minItems": 82,
+          "maxItems": 82
+        },
+        {
+          "minItems": 84,
+          "maxItems": 84
+        },
+        {
+          "minItems": 86,
+          "maxItems": 86
+        },
+        {
+          "minItems": 88,
+          "maxItems": 88
+        },
+        {
+          "minItems": 90,
+          "maxItems": 90
+        },
+        {
+          "minItems": 92,
+          "maxItems": 92
+        },
+        {
+          "minItems": 94,
+          "maxItems": 94
+        },
+        {
+          "minItems": 96,
+          "maxItems": 96
+        },
+        {
+          "minItems": 98,
+          "maxItems": 98
+        },
+        {
+          "minItems": 100,
+          "maxItems": 100
+        },
+        {
+          "minItems": 102,
+          "maxItems": 102
+        },
+        {
+          "minItems": 104,
+          "maxItems": 104
+        },
+        {
+          "minItems": 106,
+          "maxItems": 106
+        },
+        {
+          "minItems": 108,
+          "maxItems": 108
+        },
+        {
+          "minItems": 110,
+          "maxItems": 110
+        },
+        {
+          "minItems": 112,
+          "maxItems": 112
+        },
+        {
+          "minItems": 114,
+          "maxItems": 114
+        },
+        {
+          "minItems": 116,
+          "maxItems": 116
+        },
+        {
+          "minItems": 118,
+          "maxItems": 118
+        },
+        {
+          "minItems": 120,
+          "maxItems": 120
+        },
+        {
+          "minItems": 122,
+          "maxItems": 122
+        },
+        {
+          "minItems": 124,
+          "maxItems": 124
+        },
+        {
+          "minItems": 126,
+          "maxItems": 126
+        },
+        {
+          "minItems": 128,
+          "maxItems": 128
+        },
+        {
+          "minItems": 130,
+          "maxItems": 130
+        },
+        {
+          "minItems": 132,
+          "maxItems": 132
+        },
+        {
+          "minItems": 134,
+          "maxItems": 134
+        },
+        {
+          "minItems": 136,
+          "maxItems": 136
+        },
+        {
+          "minItems": 138,
+          "maxItems": 138
+        },
+        {
+          "minItems": 140,
+          "maxItems": 140
+        },
+        {
+          "minItems": 142,
+          "maxItems": 142
+        },
+        {
+          "minItems": 144,
+          "maxItems": 144
+        },
+        {
+          "minItems": 146,
+          "maxItems": 146
+        },
+        {
+          "minItems": 148,
+          "maxItems": 148
+        },
+        {
+          "minItems": 150,
+          "maxItems": 150
+        },
+        {
+          "minItems": 152,
+          "maxItems": 152
+        },
+        {
+          "minItems": 154,
+          "maxItems": 154
+        },
+        {
+          "minItems": 156,
+          "maxItems": 156
+        },
+        {
+          "minItems": 158,
+          "maxItems": 158
+        },
+        {
+          "minItems": 160,
+          "maxItems": 160
+        },
+        {
+          "minItems": 162,
+          "maxItems": 162
+        },
+        {
+          "minItems": 164,
+          "maxItems": 164
+        },
+        {
+          "minItems": 166,
+          "maxItems": 166
+        },
+        {
+          "minItems": 168,
+          "maxItems": 168
+        },
+        {
+          "minItems": 170,
+          "maxItems": 170
+        },
+        {
+          "minItems": 172,
+          "maxItems": 172
+        },
+        {
+          "minItems": 174,
+          "maxItems": 174
+        },
+        {
+          "minItems": 176,
+          "maxItems": 176
+        },
+        {
+          "minItems": 178,
+          "maxItems": 178
+        },
+        {
+          "minItems": 180,
+          "maxItems": 180
+        },
+        {
+          "minItems": 182,
+          "maxItems": 182
+        },
+        {
+          "minItems": 184,
+          "maxItems": 184
+        },
+        {
+          "minItems": 186,
+          "maxItems": 186
+        },
+        {
+          "minItems": 188,
+          "maxItems": 188
+        },
+        {
+          "minItems": 190,
+          "maxItems": 190
+        },
+        {
+          "minItems": 192,
+          "maxItems": 192
+        },
+        {
+          "minItems": 194,
+          "maxItems": 194
+        },
+        {
+          "minItems": 196,
+          "maxItems": 196
+        },
+        {
+          "minItems": 198,
+          "maxItems": 198
+        },
+        {
+          "minItems": 200,
+          "maxItems": 200
+        },
+        {
+          "minItems": 202,
+          "maxItems": 202
+        },
+        {
+          "minItems": 204,
+          "maxItems": 204
+        },
+        {
+          "minItems": 206,
+          "maxItems": 206
+        },
+        {
+          "minItems": 208,
+          "maxItems": 208
+        },
+        {
+          "minItems": 210,
+          "maxItems": 210
+        },
+        {
+          "minItems": 212,
+          "maxItems": 212
+        },
+        {
+          "minItems": 214,
+          "maxItems": 214
+        },
+        {
+          "minItems": 216,
+          "maxItems": 216
+        },
+        {
+          "minItems": 218,
+          "maxItems": 218
+        },
+        {
+          "minItems": 220,
+          "maxItems": 220
+        },
+        {
+          "minItems": 222,
+          "maxItems": 222
+        },
+        {
+          "minItems": 224,
+          "maxItems": 224
+        },
+        {
+          "minItems": 226,
+          "maxItems": 226
+        },
+        {
+          "minItems": 228,
+          "maxItems": 228
+        },
+        {
+          "minItems": 230,
+          "maxItems": 230
+        },
+        {
+          "minItems": 232,
+          "maxItems": 232
+        },
+        {
+          "minItems": 234,
+          "maxItems": 234
+        },
+        {
+          "minItems": 236,
+          "maxItems": 236
+        },
+        {
+          "minItems": 238,
+          "maxItems": 238
+        },
+        {
+          "minItems": 240,
+          "maxItems": 240
+        },
+        {
+          "minItems": 242,
+          "maxItems": 242
+        },
+        {
+          "minItems": 244,
+          "maxItems": 244
+        },
+        {
+          "minItems": 246,
+          "maxItems": 246
+        },
+        {
+          "minItems": 248,
+          "maxItems": 248
+        },
+        {
+          "minItems": 250,
+          "maxItems": 250
+        },
+        {
+          "minItems": 252,
+          "maxItems": 252
+        },
+        {
+          "minItems": 254,
+          "maxItems": 254
+        },
+        {
+          "minItems": 256,
+          "maxItems": 256
+        },
+        {
+          "minItems": 258,
+          "maxItems": 258
+        },
+        {
+          "minItems": 260,
+          "maxItems": 260
+        },
+        {
+          "minItems": 262,
+          "maxItems": 262
+        },
+        {
+          "minItems": 264,
+          "maxItems": 264
+        },
+        {
+          "minItems": 266,
+          "maxItems": 266
+        },
+        {
+          "minItems": 268,
+          "maxItems": 268
+        },
+        {
+          "minItems": 270,
+          "maxItems": 270
+        },
+        {
+          "minItems": 272,
+          "maxItems": 272
+        },
+        {
+          "minItems": 274,
+          "maxItems": 274
+        },
+        {
+          "minItems": 276,
+          "maxItems": 276
+        },
+        {
+          "minItems": 278,
+          "maxItems": 278
+        },
+        {
+          "minItems": 280,
+          "maxItems": 280
+        },
+        {
+          "minItems": 282,
+          "maxItems": 282
+        },
+        {
+          "minItems": 284,
+          "maxItems": 284
+        },
+        {
+          "minItems": 286,
+          "maxItems": 286
+        },
+        {
+          "minItems": 288,
+          "maxItems": 288
+        },
+        {
+          "minItems": 290,
+          "maxItems": 290
+        },
+        {
+          "minItems": 292,
+          "maxItems": 292
+        },
+        {
+          "minItems": 294,
+          "maxItems": 294
+        },
+        {
+          "minItems": 296,
+          "maxItems": 296
+        },
+        {
+          "minItems": 298,
+          "maxItems": 298
+        },
+        {
+          "minItems": 300,
+          "maxItems": 300
+        },
+        {
+          "minItems": 302,
+          "maxItems": 302
+        },
+        {
+          "minItems": 304,
+          "maxItems": 304
+        },
+        {
+          "minItems": 306,
+          "maxItems": 306
+        },
+        {
+          "minItems": 308,
+          "maxItems": 308
+        },
+        {
+          "minItems": 310,
+          "maxItems": 310
+        },
+        {
+          "minItems": 312,
+          "maxItems": 312
+        },
+        {
+          "minItems": 314,
+          "maxItems": 314
+        },
+        {
+          "minItems": 316,
+          "maxItems": 316
+        },
+        {
+          "minItems": 318,
+          "maxItems": 318
+        },
+        {
+          "minItems": 320,
+          "maxItems": 320
+        },
+        {
+          "minItems": 322,
+          "maxItems": 322
+        },
+        {
+          "minItems": 324,
+          "maxItems": 324
+        },
+        {
+          "minItems": 326,
+          "maxItems": 326
+        },
+        {
+          "minItems": 328,
+          "maxItems": 328
+        },
+        {
+          "minItems": 330,
+          "maxItems": 330
+        },
+        {
+          "minItems": 332,
+          "maxItems": 332
+        },
+        {
+          "minItems": 334,
+          "maxItems": 334
+        },
+        {
+          "minItems": 336,
+          "maxItems": 336
+        },
+        {
+          "minItems": 338,
+          "maxItems": 338
+        },
+        {
+          "minItems": 340,
+          "maxItems": 340
+        },
+        {
+          "minItems": 342,
+          "maxItems": 342
+        },
+        {
+          "minItems": 344,
+          "maxItems": 344
+        },
+        {
+          "minItems": 346,
+          "maxItems": 346
+        },
+        {
+          "minItems": 348,
+          "maxItems": 348
+        },
+        {
+          "minItems": 350,
+          "maxItems": 350
+        },
+        {
+          "minItems": 352,
+          "maxItems": 352
+        },
+        {
+          "minItems": 354,
+          "maxItems": 354
+        },
+        {
+          "minItems": 356,
+          "maxItems": 356
+        },
+        {
+          "minItems": 358,
+          "maxItems": 358
+        },
+        {
+          "minItems": 360,
+          "maxItems": 360
+        },
+        {
+          "minItems": 362,
+          "maxItems": 362
+        },
+        {
+          "minItems": 364,
+          "maxItems": 364
+        },
+        {
+          "minItems": 366,
+          "maxItems": 366
+        },
+        {
+          "minItems": 368,
+          "maxItems": 368
+        },
+        {
+          "minItems": 370,
+          "maxItems": 370
+        },
+        {
+          "minItems": 372,
+          "maxItems": 372
+        },
+        {
+          "minItems": 374,
+          "maxItems": 374
+        },
+        {
+          "minItems": 376,
+          "maxItems": 376
+        },
+        {
+          "minItems": 378,
+          "maxItems": 378
+        },
+        {
+          "minItems": 380,
+          "maxItems": 380
+        },
+        {
+          "minItems": 382,
+          "maxItems": 382
+        },
+        {
+          "minItems": 384,
+          "maxItems": 384
+        },
+        {
+          "minItems": 386,
+          "maxItems": 386
+        },
+        {
+          "minItems": 388,
+          "maxItems": 388
+        },
+        {
+          "minItems": 390,
+          "maxItems": 390
+        },
+        {
+          "minItems": 392,
+          "maxItems": 392
+        },
+        {
+          "minItems": 394,
+          "maxItems": 394
+        },
+        {
+          "minItems": 396,
+          "maxItems": 396
+        },
+        {
+          "minItems": 398,
+          "maxItems": 398
+        },
+        {
+          "minItems": 400,
+          "maxItems": 400
+        },
+        {
+          "minItems": 402,
+          "maxItems": 402
+        },
+        {
+          "minItems": 404,
+          "maxItems": 404
+        },
+        {
+          "minItems": 406,
+          "maxItems": 406
+        },
+        {
+          "minItems": 408,
+          "maxItems": 408
+        },
+        {
+          "minItems": 410,
+          "maxItems": 410
+        },
+        {
+          "minItems": 412,
+          "maxItems": 412
+        },
+        {
+          "minItems": 414,
+          "maxItems": 414
+        },
+        {
+          "minItems": 416,
+          "maxItems": 416
+        },
+        {
+          "minItems": 418,
+          "maxItems": 418
+        },
+        {
+          "minItems": 420,
+          "maxItems": 420
+        },
+        {
+          "minItems": 422,
+          "maxItems": 422
+        },
+        {
+          "minItems": 424,
+          "maxItems": 424
+        },
+        {
+          "minItems": 426,
+          "maxItems": 426
+        },
+        {
+          "minItems": 428,
+          "maxItems": 428
+        },
+        {
+          "minItems": 430,
+          "maxItems": 430
+        },
+        {
+          "minItems": 432,
+          "maxItems": 432
+        },
+        {
+          "minItems": 434,
+          "maxItems": 434
+        },
+        {
+          "minItems": 436,
+          "maxItems": 436
+        },
+        {
+          "minItems": 438,
+          "maxItems": 438
+        },
+        {
+          "minItems": 440,
+          "maxItems": 440
+        },
+        {
+          "minItems": 442,
+          "maxItems": 442
+        },
+        {
+          "minItems": 444,
+          "maxItems": 444
+        },
+        {
+          "minItems": 446,
+          "maxItems": 446
+        },
+        {
+          "minItems": 448,
+          "maxItems": 448
+        },
+        {
+          "minItems": 450,
+          "maxItems": 450
+        },
+        {
+          "minItems": 452,
+          "maxItems": 452
+        },
+        {
+          "minItems": 454,
+          "maxItems": 454
+        },
+        {
+          "minItems": 456,
+          "maxItems": 456
+        },
+        {
+          "minItems": 458,
+          "maxItems": 458
+        },
+        {
+          "minItems": 460,
+          "maxItems": 460
+        },
+        {
+          "minItems": 462,
+          "maxItems": 462
+        },
+        {
+          "minItems": 464,
+          "maxItems": 464
+        },
+        {
+          "minItems": 466,
+          "maxItems": 466
+        },
+        {
+          "minItems": 468,
+          "maxItems": 468
+        },
+        {
+          "minItems": 470,
+          "maxItems": 470
+        },
+        {
+          "minItems": 472,
+          "maxItems": 472
+        },
+        {
+          "minItems": 474,
+          "maxItems": 474
+        },
+        {
+          "minItems": 476,
+          "maxItems": 476
+        },
+        {
+          "minItems": 478,
+          "maxItems": 478
+        },
+        {
+          "minItems": 480,
+          "maxItems": 480
+        },
+        {
+          "minItems": 482,
+          "maxItems": 482
+        },
+        {
+          "minItems": 484,
+          "maxItems": 484
+        },
+        {
+          "minItems": 486,
+          "maxItems": 486
+        },
+        {
+          "minItems": 488,
+          "maxItems": 488
+        },
+        {
+          "minItems": 490,
+          "maxItems": 490
+        },
+        {
+          "minItems": 492,
+          "maxItems": 492
+        },
+        {
+          "minItems": 494,
+          "maxItems": 494
+        },
+        {
+          "minItems": 496,
+          "maxItems": 496
+        },
+        {
+          "minItems": 498,
+          "maxItems": 498
+        },
+        {
+          "minItems": 500,
+          "maxItems": 500
+        },
+        {
+          "minItems": 502,
+          "maxItems": 502
+        },
+        {
+          "minItems": 504,
+          "maxItems": 504
+        },
+        {
+          "minItems": 506,
+          "maxItems": 506
+        },
+        {
+          "minItems": 508,
+          "maxItems": 508
+        },
+        {
+          "minItems": 510,
+          "maxItems": 510
+        },
+        {
+          "minItems": 512,
+          "maxItems": 512
+        }
+      ]
+    }
+  }
+}

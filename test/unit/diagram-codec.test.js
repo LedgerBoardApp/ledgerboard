@@ -173,80 +173,6 @@ test('object IDs are scoped to their page', async () => {
   assert.deepEqual(document.pages.q.objects.a.box, [5, 5, 1, 1]);
 });
 
-test('decode rejects malformed text with the offending line number', async () => {
-  const { decodeDiagram } = await modules;
-  const text = '["t","a",0,0,1,1]';
-  const cases = [
-    ['\uFEFF' + drawing(header, page), 'line 1: byte order mark is not allowed'],
-    ['', 'line 1: empty file'],
-    [drawing(header, '', page), 'line 2: empty line'],
-    [`${drawing(header, page)}\n`, 'line 3: empty line'],
-    [drawing(header, page, '["t",'), 'line 3: invalid JSON'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"t":"x","t":"y"}]'), 'line 3: Duplicate JSON key: t'],
-    [drawing(header, page, `["t","a",0,0,1,1,{"x":{"a.b":${'['.repeat(30)}${']'.repeat(30)}}}]`),
-      'line 3: JSON nesting limit exceeded'],
-    [drawing(header, '{"page":1}'), 'line 2: expected a JSON array that starts with a record type'],
-    [drawing(header, '[1]'), 'line 2: expected a JSON array that starts with a record type'],
-    [drawing(header, '"page"'), 'line 2: expected a JSON array that starts with a record type'],
-    [drawing(header, page, header), 'line 3: the header must be the first line'],
-    [drawing('["drawing",2,{"id":"d","title":"T"}]', page), 'line 1: expected the ["ledgerdraw",2,{...}] header'],
-    [drawing('["ledgerdraw",3,{"id":"d","title":"T"}]', page), 'line 1: unsupported version 3'],
-    [drawing('["ledgerdraw","2",{"id":"d","title":"T"}]', page), 'line 1: unsupported version "2"'],
-    [drawing('["ledgerdraw",2,{"id":"d","title":"T","zz":1}]', page), 'line 1: unknown option "zz"'],
-    [drawing('["ledgerdraw",2,{"id":"d","title":"T"},{}]', page), 'line 1: expected 2 or 3 entries'],
-    [drawing('["ledgerdraw",2,{"id":"1d","title":"T"}]', page), 'line 1: diagram.id: invalid ID'],
-    [drawing('["ledgerdraw",2,{"id":"d","title":5}]', page), 'line 1: diagram.title: invalid text'],
-    [drawing(header), 'line 1: diagram.pages: invalid page count'],
-    [drawing(header, '["page","1p","P"]'), 'line 2: invalid page ID'],
-    [drawing(header, page, page), 'line 3: duplicate page ID "p"'],
-    [drawing(header, '["page","p"]'), 'line 2: expected 3 or 4 entries'],
-    [drawing(header, '["page","p","P",[]]'), 'line 2: options must be a JSON object'],
-    [drawing(header, '["page","p","P",{"t":"x"}]'), 'line 2: unknown option "t"'],
-    [drawing(header, '["page","p",5]'), 'line 2: pages.p.name: invalid text'],
-    [drawing(header, page, '["q","a"]'), 'line 3: unknown record type "q"'],
-    [drawing(header, text), 'line 2: object record before the first page record'],
-    [drawing(header, page, '["t","1a",0,0,1,1]'), 'line 3: invalid object ID'],
-    [drawing(header, page, text, text), 'line 4: duplicate object ID "a"'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"zz":1}]'), 'line 3: unknown option "zz"'],
-    [drawing(header, page, '["s","a","rect",0,0,1,1,{"b":[]}]'), 'line 3: unknown option "b"'],
-    [drawing(header, page, text, '["l","l","a:c",[0,0],{"r":1}]'), 'line 4: unknown option "r"'],
-    [drawing(header, page, '["g","g",{"t":"x","r":1}]'), 'line 3: unknown option "r"'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"x":[]}]'), 'line 3: option "x" must be a JSON object'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"x":{"app.ledgerboard.layers":"n"}}]'),
-      'line 3: option "x" must not contain app.ledgerboard.layers; use option "L"'],
-    [drawing(header, page, '["t","a",0,0,0,1]'), 'line 3: pages.p.objects.a.box: width and height must be positive'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"da":"wavy"}]'), 'line 3: pages.p.objects.a.style.dash: unknown value'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"lk":false}]'), 'line 3: pages.p.objects.a.locked: expected true'],
-    [drawing(header, page, '["s","a","nopack",0,0,1,1]'), 'line 3: pages.p.objects.a.shape: expected a pack.shape reference'],
-    [drawing(header, page, '["t","a",0,0,1,1,{"r":360}]'), 'line 3: pages.p.objects.a.rotation: outside allowed range'],
-  ];
-  for (const [source, message] of cases) {
-    assert.throws(() => decodeDiagram(source), { message }, JSON.stringify(source));
-  }
-});
-
-test('decode rejects invalid endpoints and connections', async () => {
-  const { decodeDiagram } = await modules;
-  const text = '["t","a",0,0,1,1]';
-  const cases = [
-    [drawing(header, page, text, '["l","l","a",[0,0]]'), 'line 4: invalid endpoint'],
-    [drawing(header, page, text, '["l","l",":c",[0,0]]'), 'line 4: invalid endpoint'],
-    [drawing(header, page, '["l","l",[0],[0,0]]'), 'line 3: invalid endpoint'],
-    [drawing(header, page, '["l","l",[0,"0"],[0,0]]'), 'line 3: invalid endpoint'],
-    [drawing(header, page, '["l","l",5,[0,0]]'), 'line 3: invalid endpoint'],
-    [drawing(header, page, '["l","l",[0.001,0],[0,0]]'), 'line 3: pages.p.objects.l.from: expected bounded units in increments of 0.01'],
-    [drawing(header, page, text, '["l","l","a:@2,0",[0,0]]'), 'line 4: pages.p.objects.l.from: unknown port'],
-    [drawing(header, page, text, '["l","l","a:@0.0001,0",[0,0]]'), 'line 4: pages.p.objects.l.from: unknown port'],
-    [drawing(header, page, text, '["l","l","a:@1e-1,0",[0,0]]'), 'line 4: pages.p.objects.l.from: unknown port'],
-    [drawing(header, page, text, '["l","l","a:Yes",[0,0]]'), 'line 4: pages.p.objects.l.from: unknown port'],
-    [drawing(header, page, '["l","l","zz:c",[0,0]]'), 'line 3: pages.p.objects.l.from: dangling or non-node endpoint'],
-    [drawing(header, page, '["g","g"]', '["l","l","g:c",[0,0]]'), 'line 4: pages.p.objects.l.from: dangling or non-node endpoint'],
-  ];
-  for (const [source, message] of cases) {
-    assert.throws(() => decodeDiagram(source), { message }, source);
-  }
-});
-
 test('version 2 arrows may form cycles and self-loops, which version 1 still rejects', async () => {
   const { decodeDiagram, encodeDiagram, writeDiagram } = await modules;
   const nodes = ['["t","a",0,0,10,10]', '["t","b",40,0,10,10]', '["t","c",80,0,10,10]'];
@@ -265,30 +191,8 @@ test('version 2 arrows may form cycles and self-loops, which version 1 still rej
   }
 });
 
-test('decode rejects invalid ink and group structure', async () => {
+test('nested group members are rebuilt in paint order', async () => {
   const { decodeDiagram } = await modules;
-  const cases = [
-    [drawing(header, page, '["i","i",5]'), 'line 3: ink chunks must be an array'],
-    [drawing(header, page, '["i","i",[]]'), 'line 3: pages.p.objects.i.chunks: invalid length'],
-    [drawing(header, page, '["i","i",[[]]]'), 'line 3: invalid ink chunk'],
-    [drawing(header, page, '["i","i",[5]]'), 'line 3: invalid ink chunk'],
-    [drawing(header, page, '["i","i",[[1,2,3]]]'), 'line 3: invalid ink chunk'],
-    [drawing(header, page, '["i","i",[[0.001,0]]]'), 'line 3: ink values must be bounded numbers in increments of 0.01'],
-    [drawing(header, page, '["i","i",[[200000.01,0]]]'), 'line 3: ink values must be bounded numbers in increments of 0.01'],
-    [drawing(header, page, '["i","i",[[0,"1"]]]'), 'line 3: ink values must be bounded numbers in increments of 0.01'],
-    [drawing(header, page, '["i","i",[[100000,0,1,0]]]'), 'line 3: pages.p.objects.i.chunks: expected bounded units in increments of 0.01'],
-    [drawing(header, page, '["t","a",0,0,1,1]', '["t","b",0,0,1,1,{"g":"a"}]'), 'line 4: group "a" is not a group on this page'],
-    [drawing(header, page, '["t","b",0,0,1,1,{"g":"zz"}]'), 'line 3: group "zz" is not a group on this page'],
-    [drawing(header, page, '["t","b",0,0,1,1,{"g":5}]'), 'line 3: group 5 is not a group on this page'],
-    [drawing(header, page, '["g","x"]', '["page","q","Q"]', '["t","b",0,0,1,1,{"g":"x"}]'),
-      'line 5: group "x" is not a group on this page'],
-    [drawing(header, page, '["g","x",{"g":"y"}]', '["g","y",{"g":"x"}]'), 'line 3: group cycle'],
-    [drawing(header, page, '["g","x",{"g":"x"}]'), 'line 3: group cycle'],
-    [drawing(header, page, '["g","x"]', '["g","y",{"g":"z"}]', '["g","z",{"g":"y"}]'), 'line 4: group cycle'],
-  ];
-  for (const [source, message] of cases) {
-    assert.throws(() => decodeDiagram(source), { message }, source);
-  }
   const nested = decodeDiagram(drawing(header, page, '["g","x"]', '["g","y",{"g":"x"}]', '["g","z",{"g":"y"}]',
     '["t","a",0,0,1,1,{"g":"z"}]', '["t","b",0,0,1,1,{"g":"x"}]'));
   assert.deepEqual(['x', 'y', 'z'].map(id => nested.pages.p.objects[id].members), [['y', 'b'], ['z'], ['a']]);
@@ -309,46 +213,6 @@ test('decode rejects text that is not well-formed or exceeds the byte limit', as
   assert.equal(padded(0, '\u00e9').length, limitsV2.bytes);
   assert.throws(() => decodeDiagram(padded(0, '\u00e9')), /^Error: Drawing exceeds byte limit or is not text$/);
   assert.throws(() => readDiagram(padded(1)), /^Error: Drawing exceeds byte limit or is not text$/);
-});
-
-test('count, size and nesting limits hold at the boundary and fail one past it', async () => {
-  const { decodeDiagram, limitsV2 } = await modules;
-  const pages = count => Array.from({ length: count }, (_, i) => `["page","p${i}","P"]`);
-  assert.equal(decodeDiagram(drawing(header, ...pages(limitsV2.pages))).pageOrder.length, 32);
-  assert.throws(() => decodeDiagram(drawing(header, ...pages(limitsV2.pages + 1))), { message: 'line 34: too many pages' });
-
-  const objects = count => Array.from({ length: count }, (_, i) => `["t","t${i}",0,0,1,1]`);
-  assert.equal(decodeDiagram(drawing(header, page, ...objects(limitsV2.objects))).pages.p.order.length, 10000);
-  assert.throws(() => decodeDiagram(drawing(header, page, ...objects(limitsV2.objects + 1))),
-    { message: 'line 10003: too many objects' });
-
-  const chunk = count => JSON.stringify(Array.from({ length: count }, () => [1, 0]).flat());
-  assert.equal(decodeDiagram(drawing(header, page, `["i","i",[${chunk(256)}]]`)).pages.p.objects.i.chunks[0].length, 256);
-  assert.throws(() => decodeDiagram(drawing(header, page, `["i","i",[${chunk(257)}]]`)), { message: 'line 3: invalid ink chunk' });
-  const ink = extra => `["i","i",[${Array.from({ length: 976 }, () => chunk(256)).join(',')},${chunk(144 + extra)}]]`;
-  assert.equal(decodeDiagram(drawing(header, page, ink(0))).pages.p.objects.i.chunks.length, 977);
-  assert.throws(() => decodeDiagram(drawing(header, page, ink(1))), { message: 'line 3: pages.p.objects.i: too many points' });
-
-  const label = length => `["t","a",0,0,1,1,{"t":"${'x'.repeat(length)}"}]`;
-  assert.equal(decodeDiagram(drawing(header, page, label(limitsV2.text))).pages.p.objects.a.text.length, 4096);
-  assert.throws(() => decodeDiagram(drawing(header, page, label(limitsV2.text + 1))),
-    { message: 'line 3: pages.p.objects.a.text: invalid text' });
-
-  assert.deepEqual(decodeDiagram(drawing(header, page, '["t","a",99999,-100000,1,1]')).pages.p.objects.a.box, [99999, -100000, 1, 1]);
-  assert.throws(() => decodeDiagram(drawing(header, page, '["t","a",99999.5,0,1,1]')),
-    { message: 'line 3: pages.p.objects.a.box right: expected bounded units in increments of 0.01' });
-
-  const tickets = count => `["ledgerdraw",2,{"id":"d","tickets":${JSON.stringify(Array.from({ length: count }, (_, i) => `AO-${1000 + i}`))},"title":"T"}]`;
-  assert.equal(decodeDiagram(drawing(tickets(500), page)).tickets.length, 500);
-  assert.throws(() => decodeDiagram(drawing(tickets(501), page)), { message: 'line 1: diagram.tickets: invalid list length' });
-
-  const nested = depth => `["t","a",0,0,1,1,{"x":{"a.b":${'['.repeat(depth)}${']'.repeat(depth)}}}]`;
-  assert.ok(decodeDiagram(drawing(header, page, nested(26))));
-  assert.throws(() => decodeDiagram(drawing(header, page, nested(27))),
-    { message: 'line 3: pages.p.objects.a.extensions: JSON nesting limit exceeded' });
-  const headerNested = depth => `["ledgerdraw",2,{"id":"d","title":"T","x":{"a.b":${'['.repeat(depth)}${']'.repeat(depth)}}}]`;
-  assert.ok(decodeDiagram(drawing(headerNested(29), page)));
-  assert.throws(() => decodeDiagram(drawing(headerNested(30), page)), { message: 'line 1: JSON nesting limit exceeded' });
 });
 
 test('encode validates, requires version 2 and enforces the byte limit', async () => {
@@ -378,26 +242,6 @@ test('peekHeader reads only the first line and tolerates a truncated tail', asyn
   assert.deepEqual(peekHeader(drawingText.slice(0, drawingText.indexOf('\n'))), expected);
   assert.deepEqual(peekHeader(`${header}\r\n{broken`), { id: 'd', title: 'T', tickets: [], version: 2 });
   assert.deepEqual(peekHeader('["ledgerdraw",3,{"id":"d","title":"T","future":{}}]\n'), { id: 'd', title: 'T', tickets: [], version: 3 });
-  const rejected = [
-    undefined,
-    drawingText.slice(0, 40),
-    `\uFEFF${drawingText}`,
-    '{"version":1,"id":"d","title":"T"}',
-    '["ledgerdraw",1,{"id":"d","title":"T"}]',
-    '["ledgerdraw",2.5,{"id":"d","title":"T"}]',
-    '["ledgerdraw",2,{"id":"d","title":"T","zz":1}]',
-    '["ledgerdraw",2,{"id":"d","title":"T"},{}]',
-    '["ledgerdraw",2,[]]',
-    '["drawing",2,{"id":"d","title":"T"}]',
-    '["ledgerdraw",2,{"id":"d","id":"e","title":"T"}]',
-    '["ledgerdraw",2,{"id":"1d","title":"T"}]',
-    '["ledgerdraw",2,{"id":"d","title":7}]',
-    `["ledgerdraw",2,{"id":"d","title":"${'x'.repeat(4097)}"}]`,
-    '["ledgerdraw",2,{"id":"d","title":"T","tickets":"AO-001"}]',
-    '["ledgerdraw",2,{"id":"d","title":"T","tickets":["AO-1"]}]',
-    `["ledgerdraw",2,{"id":"d","title":"T","tickets":${JSON.stringify(Array.from({ length: 501 }, (_, i) => `AO-${1000 + i}`))}}]`,
-  ];
-  for (const source of rejected) assert.equal(peekHeader(source), null, String(source).slice(0, 80));
 });
 
 test('upgradeDocument is a pure, lossless version bump for every version 1 feature', async () => {

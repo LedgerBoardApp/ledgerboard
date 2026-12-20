@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "endpoint.schema.json",
+  "title": "Endpoint",
+  "description": "A free point or a binding to a node on the same page.",
+  "oneOf": [
+    {
+      "$ref": "endpoint.schema.json#/$defs/point"
+    },
+    {
+      "$ref": "endpoint.schema.json#/$defs/side"
+    },
+    {
+      "$ref": "endpoint.schema.json#/$defs/center"
+    },
+    {
+      "$ref": "endpoint.schema.json#/$defs/automatic"
+    },
+    {
+      "$ref": "endpoint.schema.json#/$defs/anchor"
+    },
+    {
+      "$ref": "endpoint.schema.json#/$defs/port"
+    }
+  ],
+  "$defs": {
+    "point": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000,
+          "multipleOf": 0.01
+        },
+        {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000,
+          "multipleOf": 0.01
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "side": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}:(?:(?:north|n)|(?:east|e)|(?:south|s)|(?:west|w))$"
+    },
+    "center": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}:(?:(?:center|c))$"
+    },
+    "automatic": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}:(?:(?:auto|a))$"
+    },
+    "anchor": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}:(?:@(?:0+(?:\\.(?:0+|[0-9]{1,3}0*))?|0*1(?:\\.0+)?),(?:0+(?:\\.(?:0+|[0-9]{1,3}0*))?|0*1(?:\\.0+)?))$"
+    },
+    "port": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}:(?:(?![neswca]$|(?:north|east|south|west|center|auto)$)[a-z][a-z0-9]{0,15})$"
+    }
+  }
+}

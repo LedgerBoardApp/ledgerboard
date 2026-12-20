@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "header.schema.json",
+  "title": "Header record",
+  "description": "The first line of a version 2 drawing.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "ledgerdraw"
+    },
+    {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
+      "$ref": "options.schema.json#/$defs/header"
+    }
+  ],
+  "items": false,
+  "minItems": 3,
+  "maxItems": 3
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "extensions.schema.json",
+  "title": "Extension namespaces",
+  "description": "Namespaced, opaque JSON data. The reserved layer key is checked by record options.",
+  "type": "object",
+  "patternProperties": {
+    "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$": {
+      "$ref": "json.schema.json"
+    }
+  },
+  "additionalProperties": false
+}

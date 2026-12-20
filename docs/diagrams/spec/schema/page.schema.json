@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "page.schema.json",
+  "title": "Page record",
+  "description": "A page ID and name, followed by optional metadata.",
+  "type": "array",
+  "prefixItems": [
+    {
+      "const": "page"
+    },
+    {
+      "$ref": "id.schema.json"
+    },
+    {
+      "type": "string",
+      "maxLength": 4096
+    }
+  ],
+  "items": {
+    "$ref": "options.schema.json#/$defs/page"
+  },
+  "minItems": 3,
+  "maxItems": 4
+}

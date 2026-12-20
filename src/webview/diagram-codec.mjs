@@ -1,23 +1,20 @@
-import { compact, has, idPattern, limits, limitsV2, readDiagramJson, requireDiagram, scanJsonKeys, validateDiagram, writeDiagramJson } from './diagram-document.mjs';
+import { anchorPattern, classicShapes, compact, endpointPattern, has, idPattern, limits, limitsV2, portAliases, readDiagramJson, requireDiagram, scanJsonKeys, styleOptionKeys, ticketLimit, ticketPattern, validateDiagram, writeDiagramJson } from './diagram-document.mjs';
 
 // The .ledgerdraw format: one compact JSON array per line. Line 1 is the header, then each page record
 // is followed by its objects in paint order. docs/diagrams/format.md is the full specification.
 const magic = 'ledgerdraw';
 const layerKey = 'app.ledgerboard.layers';
-const classicShapes = new Set(['rect', 'roundedRect', 'ellipse', 'diamond']);
-const portLetters = new Map([['north', 'n'], ['east', 'e'], ['south', 's'], ['west', 'w'], ['center', 'c'], ['auto', 'a']]);
+const classicShapeSet = new Set(classicShapes);
+const portLetters = new Map(Object.entries(portAliases));
 const portNames = new Map([...portLetters].map(([name, letter]) => [letter, name]));
 const metaOptions = [['text', 't'], ['name', 'n'], ['description', 'd']];
-const styleOptions = [['fill', 'f'], ['stroke', 's'], ['strokeWidth', 'w'], ['opacity', 'o'], ['dash', 'da'],
-  ['fontSize', 'fs'], ['fontFamily', 'ff'], ['fontWeight', 'fw'], ['fontStyle', 'fi'], ['textAlign', 'ta'],
-  ['verticalAlign', 'va'], ['textColor', 'tc'], ['cornerRadius', 'cr'], ['shadow', 'sh'], ['roughness', 'ro'],
-  ['arrowhead', 'ah'], ['arrowStart', 'as'], ['arrowEnd', 'ae'], ['routing', 'rt'], ['labelPosition', 'lp']];
+const styleOptions = Object.entries(styleOptionKeys);
 const colorFields = new Set(['fill', 'stroke', 'textColor']);
 const objectOptionKeys = ['t', 'n', 'd', ...styleOptions.map(([, key]) => key), 'lk', 'g', 'L', 'x'];
 const headerKeys = new Set(['id', 'title', 'tickets', 'd', 'x']);
 const pageKeys = new Set(['d', 'L', 'x']);
 const objectRecords = new Map([
-  ['s', { count: 7, keys: new Set([...objectOptionKeys, 'r']), read: record => box(record, 3, classicShapes.has(record[2])
+  ['s', { count: 7, keys: new Set([...objectOptionKeys, 'r']), read: record => box(record, 3, classicShapeSet.has(record[2])
     ? { kind: record[2] } : { kind: 'shape', shape: record[2] }) }],
   ['t', { count: 6, keys: new Set([...objectOptionKeys, 'r']), read: record => box(record, 2, { kind: 'text' }) }],
   ['a', { count: 4, keys: new Set([...objectOptionKeys, 'b']), read: (record, line) => connector('arrow', record, line) }],
@@ -77,10 +74,10 @@ function readEndpoint(value, line) {
     if (value.length !== 2 || typeof value[0] !== 'number' || typeof value[1] !== 'number') fail(line, 'invalid endpoint');
     return value;
   }
-  const match = typeof value === 'string' ? /^([^:]+):(.+)$/.exec(value) : null;
+  const match = typeof value === 'string' ? endpointPattern.exec(value) : null;
   if (!match) fail(line, 'invalid endpoint');
   const [, target, port] = match;
-  const anchor = /^@(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(port);
+  const anchor = anchorPattern.exec(port);
   if (anchor) return [target, [Number(anchor[1]), Number(anchor[2])]];
   return [target, portNames.get(port) ?? port];
 }
@@ -352,8 +349,8 @@ export function peekHeader(sourcePrefix) {
   const { id, title, tickets = [] } = options;
   const valid = typeof id === 'string' && idPattern.test(id)
     && typeof title === 'string' && title.length <= limits.text
-    && Array.isArray(tickets) && tickets.length <= 500
-    && tickets.every(ticket => typeof ticket === 'string' && ticket.length <= limits.text && /^AO-[0-9]{3,}$/.test(ticket));
+    && Array.isArray(tickets) && tickets.length <= ticketLimit
+    && tickets.every(ticket => typeof ticket === 'string' && ticket.length <= limits.text && ticketPattern.test(ticket));
   return valid ? { id, title, tickets: [...tickets], version } : null;
 }
 

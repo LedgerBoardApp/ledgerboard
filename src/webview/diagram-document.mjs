@@ -24,17 +24,27 @@ export const limitsV2 = Object.freeze({
 });
 
 export const idPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const ports = new Set(['north', 'east', 'south', 'west', 'center']);
+export const portAliases = Object.freeze({ north: 'n', east: 'e', south: 's', west: 'w', center: 'c', auto: 'a' });
+const ports = new Set(Object.keys(portAliases).filter(name => name !== 'auto'));
+export const standardPortsV2 = Object.freeze(Object.keys(portAliases));
 export const shapes = Object.freeze(['rect', 'roundedRect', 'ellipse', 'diamond', 'text']);
+export const classicShapes = Object.freeze(shapes.filter(name => name !== 'text'));
 export const nodeKinds = Object.freeze([...shapes, 'shape']);
 const common = ['kind', 'text', 'name', 'description', 'style', 'extensions'];
-const portsV2 = new Set([...ports, 'auto']);
-const packShape = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
-const packPort = /^[a-z][a-z0-9]{0,15}$/;
+const portsV2 = new Set(standardPortsV2);
+export const packShapePattern = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+export const packPortPattern = /^[a-z][a-z0-9]{0,15}$/;
 // Single letters are the compact .ledgerdraw spelling of the standard ports, so pack ports cannot use them.
-const reservedPorts = new Set(['n', 'e', 's', 'w', 'c', 'a']);
+export const reservedPorts = Object.freeze(Object.values(portAliases));
+const reservedPortSet = new Set(reservedPorts);
+export const ticketLimit = 500;
+export const rotationLimit = 360;
+export const unitPrecision = 2;
+export const anchorPrecision = 3;
+export const endpointPattern = /^([^:]+):(.+)$/;
+export const anchorPattern = /^@(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/;
 const heads = ['none', 'arrow', 'triangle', 'triangleOpen', 'diamond', 'diamondOpen', 'circle', 'circleOpen', 'bar', 'crowFoot'];
-const styleChoices = Object.freeze({
+export const styleChoices = Object.freeze({
   dash: ['solid', 'dashed', 'dotted'],
   arrowhead: ['none', 'end'],
   fontFamily: ['sans', 'serif', 'mono', 'hand'],
@@ -48,9 +58,18 @@ const styleChoices = Object.freeze({
   roughness: [0, 1, 2],
   shadow: [true, false],
 });
-const styleRanges = [['strokeWidth', 0, 100], ['opacity', 0, 1], ['fontSize', 1, 200], ['cornerRadius', 0, 500],
-  ['labelPosition', 0, 1]];
+export const styleRanges = Object.freeze([['strokeWidth', 0, 100], ['opacity', 0, 1], ['fontSize', 1, 200],
+  ['cornerRadius', 0, 500], ['labelPosition', 0, 1]].map(Object.freeze));
 const styleKeysV2 = ['fill', 'stroke', 'textColor', ...styleRanges.map(([key]) => key), ...Object.keys(styleChoices)];
+export const styleOptionKeys = Object.freeze({
+  fill: 'f', stroke: 's', strokeWidth: 'w', opacity: 'o', dash: 'da', fontSize: 'fs', fontFamily: 'ff',
+  fontWeight: 'fw', fontStyle: 'fi', textAlign: 'ta', verticalAlign: 'va', textColor: 'tc', cornerRadius: 'cr',
+  shadow: 'sh', roughness: 'ro', arrowhead: 'ah', arrowStart: 'as', arrowEnd: 'ae', routing: 'rt', labelPosition: 'lp',
+});
+export const namespacePattern = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+export const ticketPattern = /^AO-[0-9]{3,}$/;
+export const colorPattern = /^#[0-9a-fA-F]{6}$/;
+export const optionalColorPattern = /^(?:none|#[0-9a-fA-F]{6})$/;
 
 export function requireDiagram(condition, message) {
   if (!condition) throw new Error(message);
@@ -82,7 +101,7 @@ function tuple(value, length, path) {
 
 function units(value, path) {
   requireDiagram(Number.isFinite(value) && Math.abs(value) <= limits.coordinate
-    && Number(value.toFixed(2)) === value, `${path}: expected bounded units in increments of 0.01`);
+    && Number(value.toFixed(unitPrecision)) === value, `${path}: expected bounded units in increments of 0.01`);
 }
 
 function point(value, path) {
@@ -117,9 +136,8 @@ function metadata(value, path, depth, budget) {
   }
   if (!has(value, 'extensions')) return;
   requireDiagram(isRecord(value.extensions), `${path}.extensions: expected an object`);
-  const namespace = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
   for (const key of Object.keys(value.extensions)) {
-    requireDiagram(namespace.test(key), `${path}.extensions: invalid namespace ${key}`);
+    requireDiagram(namespacePattern.test(key), `${path}.extensions: invalid namespace ${key}`);
   }
   extensionValue(value.extensions, `${path}.extensions`, depth, budget);
 }
@@ -128,7 +146,7 @@ function validateStyle(style, path) {
   fields(style, ['fill', 'stroke', 'strokeWidth', 'opacity', 'dash', 'fontSize', 'arrowhead'], path);
   for (const key of ['fill', 'stroke']) {
     if (has(style, key)) {
-      requireDiagram(typeof style[key] === 'string' && /^(?:none|#[0-9a-fA-F]{6})$/.test(style[key]),
+      requireDiagram(typeof style[key] === 'string' && optionalColorPattern.test(style[key]),
         `${path}.${key}: expected a six-digit hex color or none`);
     }
   }
@@ -146,7 +164,7 @@ function validateStyleV2(style, path) {
   fields(style, styleKeysV2, path);
   for (const key of ['fill', 'stroke', 'textColor']) {
     if (has(style, key)) {
-      const color = key === 'textColor' ? /^#[0-9a-fA-F]{6}$/ : /^(?:none|#[0-9a-fA-F]{6})$/;
+      const color = key === 'textColor' ? colorPattern : optionalColorPattern;
       requireDiagram(typeof style[key] === 'string' && color.test(style[key]),
         `${path}.${key}: expected a six-digit hex color${key === 'textColor' ? '' : ' or none'}`);
     }
@@ -202,9 +220,9 @@ function validPort(port, v2) {
   if (!v2) return ports.has(port);
   if (Array.isArray(port)) {
     return port.length === 2 && port.every(value => Number.isFinite(value) && value >= 0 && value <= 1
-      && Number(value.toFixed(3)) === value);
+      && Number(value.toFixed(anchorPrecision)) === value);
   }
-  return portsV2.has(port) || (typeof port === 'string' && packPort.test(port) && !reservedPorts.has(port));
+  return portsV2.has(port) || (typeof port === 'string' && packPortPattern.test(port) && !reservedPortSet.has(port));
 }
 
 function validatePage(page, path, budget) {
@@ -233,12 +251,12 @@ function validatePage(page, path, budget) {
       units(Number((object.box[0] + object.box[2]).toFixed(2)), `${at}.box right`);
       units(Number((object.box[1] + object.box[3]).toFixed(2)), `${at}.box bottom`);
       if (kind === 'shape') {
-        requireDiagram(typeof object.shape === 'string' && packShape.test(object.shape),
+        requireDiagram(typeof object.shape === 'string' && packShapePattern.test(object.shape),
           `${at}.shape: expected a pack.shape reference`);
       }
       if (has(object, 'rotation')) {
         units(object.rotation, `${at}.rotation`);
-        requireDiagram(object.rotation >= 0 && object.rotation < 360, `${at}.rotation: outside allowed range`);
+        requireDiagram(object.rotation >= 0 && object.rotation < rotationLimit, `${at}.rotation: outside allowed range`);
       }
     } else if (kind === 'arrow' || kind === 'line') {
       fields(object, [...common, 'from', 'to', 'bends', ...extra], at);
@@ -307,9 +325,9 @@ export function validateDiagram(document) {
   const budget = { objects: 0, points: 0, extensionUnits: 0, v2, bounds };
   // A .ledgerdraw header nests its extensions one level deeper than version 1 JSON does.
   metadata(document, 'diagram', v2 ? 3 : 2, budget);
-  uniqueList(document.tickets, 500, 'diagram.tickets');
+  uniqueList(document.tickets, ticketLimit, 'diagram.tickets');
   for (const ticket of document.tickets) {
-    requireDiagram(typeof ticket === 'string' && ticket.length <= limits.text && /^AO-[0-9]{3,}$/.test(ticket),
+    requireDiagram(typeof ticket === 'string' && ticket.length <= limits.text && ticketPattern.test(ticket),
       'diagram.tickets: invalid ticket ID');
   }
   const ids = records(document.pages, 'diagram.pages');

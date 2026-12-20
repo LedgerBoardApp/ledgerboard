@@ -246,6 +246,7 @@ test('excludes source, tests, tooling, and CI configuration', () => {
     || name.startsWith('extension/scripts/')
     || name.startsWith('extension/docs/')
     || name.startsWith('extension/.github/')
+    || name === 'extension/.gitleaksignore'
     || name.startsWith('extension/node_modules/')
     || name.endsWith('.ts')
     || name.endsWith('.map')
