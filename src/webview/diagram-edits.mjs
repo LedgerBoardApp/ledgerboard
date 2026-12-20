@@ -8,6 +8,7 @@ import { boundsOf, expandGroups, findFreeSpot, placeNode, withConnectorRoute } f
 import { layoutText } from './diagram-render.mjs';
 import { containerBounds, containerDefaults, containerFits, containerFrame, containerId, containerMembershipTarget, containerNamespace, containerOf, containerOperations, selectionRoot } from './diagram-containers.mjs';
 import { diagramLayout } from './diagram-layout.mjs';
+import { cleanDiagramConnectors, tidyDiagram } from './diagram-tidy.mjs';
 
 // Pure edit builders for the diagram editor. Each returns `{operations, select}` for `commitEdit`;
 // an edit of locked or hidden objects returns no operations and a `reason` (`locked` or `hidden`),
@@ -633,6 +634,16 @@ export function distributeEdit(document, pageId, ids, axis) {
 /** Lays out a selection, or the page when empty; the complete proposal is one undoable transaction. */
 export function layoutEdit(document, pageId, ids = [], options = {}) {
   return diagramLayout(document, pageId, ids, options);
+}
+
+/** Tidy selected nodes, or the page when empty; a single undo step, with no entry for a no-op. */
+export function tidyEdit(document, pageId, ids = [], options = {}) {
+  return tidyDiagram(document, pageId, ids, options);
+}
+
+/** Clean selected connectors or those incident to selected nodes; an empty selection cleans the page. */
+export function cleanConnectorsEdit(document, pageId, ids = [], options = {}) {
+  return cleanDiagramConnectors(document, pageId, ids, options);
 }
 
 /**

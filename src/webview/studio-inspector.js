@@ -1135,12 +1135,26 @@
       return roving(el("div", { class: "studio-insp-icons", role: "group" }, buttons), { label });
     }
 
-    function actionButton({ control, label, glyph, disabled, onClick, pressed }) {
+    function actionButton({ control, label, glyph, disabled, onClick, pressed, title }) {
       return el("button", {
-        type: "button", class: "studio-insp-icon-button", "aria-label": label, title: label, disabled: disabled ? true : undefined,
+        type: "button", class: "studio-insp-icon-button", "aria-label": label, title: title ?? label, disabled: disabled ? true : undefined,
         "aria-pressed": pressed === undefined ? undefined : String(pressed),
         dataset: { control, item: "true" }, onClick,
       }, icon(glyph, { size: 18 }));
+    }
+
+    function tidyControls(readOnly) {
+      const settings = store.getState().settings ?? {};
+      const tidy = actionButton({ control: "arrange:tidy", label: "Tidy up", title: `Tidy up (${keys("mod+alt+t")})`,
+        glyph: "canvas-tidy", disabled: readOnly, onClick: () => store.tidy() });
+      const clean = actionButton({ control: "arrange:clean-connectors", label: "Clean up connectors", title: `Clean up connectors (${keys("mod+alt+e")})`,
+        glyph: "canvas-clean", disabled: readOnly, onClick: () => store.cleanConnectors() });
+      const facing = el("label", { class: "studio-insp-check" },
+        el("input", { type: "checkbox", "aria-label": "Use facing ports", checked: settings.facingPorts === true,
+          disabled: readOnly ? true : undefined, dataset: { control: "arrange:facing-ports" },
+          onChange: (event) => store.setSettings({ facingPorts: event.target.checked }) }),
+        "Use facing ports");
+      return [row("Tidy", iconRow("Tidy and clean", [tidy, clean])), row("Connectors", facing)];
     }
 
     function arrangeSection(arrange, readOnly) {
@@ -1155,6 +1169,7 @@
       const layout = actionButton({ control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
         disabled: readOnly, onClick: () => store.emit?.("auto-layout") });
       const parts = [row("Order", iconRow("Order", orderButtons)), row("Layout", layout)];
+      parts.push(...tidyControls(readOnly));
       if (arrange.canAlign) {
         const aligns = [
           ["left", "Align left", "fmt-align-left"], ["center", "Align centre", "fmt-align-center"], ["right", "Align right", "fmt-align-right"],
@@ -1348,7 +1363,7 @@
         panel.append(section("Arrange", row("Layout", actionButton({
           control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
           disabled: readOnly, onClick: () => store.emit?.("auto-layout"),
-        }))));
+        })), ...tidyControls(readOnly)));
         scope = "defaults";
         if (!readOnly) panel.append(...defaultsSections(state));
         return;

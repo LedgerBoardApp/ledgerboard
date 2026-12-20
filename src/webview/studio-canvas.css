@@ -97,6 +97,26 @@ body.vscode-high-contrast {
   touch-action: none;
 }
 
+.studio-tidy-status {
+  position: absolute;
+  right: 14px;
+  bottom: 52px;
+  z-index: 6;
+  max-width: calc(100% - 28px);
+  margin: 0;
+  padding: 5px 9px;
+  color: var(--studio-chrome-ink);
+  background: var(--studio-chrome-surface);
+  border: 1px solid var(--studio-chrome-line);
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.studio-tidy-status[hidden] {
+  display: none;
+}
+
 /* ---- Cursors ---- */
 
 /* Set on the host, which the canvas inherits from, because the host's edge is canvas too while a

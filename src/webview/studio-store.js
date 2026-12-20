@@ -590,6 +590,34 @@
       return selected((document, pageId, list) => m.distributeEdit(document, pageId, list, axis), "Distributed.");
     }
 
+    function tidyCommand(build, message, ids) {
+      const chosen = selectionFor(ids);
+      let status;
+      const outcome = edit((document, pageId) => {
+        const built = build(document, pageId, chosen);
+        status = built.operations.length ? message(built) : "Nothing to tidy";
+        return built;
+      }, () => status, { select: chosen });
+      if (outcome.ok) {
+        if (outcome.unchanged) announce(status);
+        emit("tidy-status", status);
+      }
+      return outcome;
+    }
+
+    function tidy(ids) {
+      const settings = state.settings;
+      return tidyCommand((document, pageId, list) => m.tidyEdit(document, pageId, list, {
+        snap: settings.snap !== false, gridSize: settings.gridSize ?? 20,
+      }), (built) => `Tidied up ${plural(built.moved, "object")}.`, ids);
+    }
+
+    function cleanConnectors(ids) {
+      return tidyCommand((document, pageId, list) => m.cleanConnectorsEdit(document, pageId, list, {
+        facingPorts: state.settings.facingPorts === true,
+      }), (built) => `Cleaned up ${plural(built.cleaned, "connector")}.`, ids);
+    }
+
     function writeClipboard(text) {
       clipboard = text;
       lastPaste = null;
@@ -875,7 +903,7 @@
       // editing
       commit, applyStyle, insertShape, addNode, quickConnect, connect, reconnect, setRouting, setText, fitText,
       move, resize, rotate, remove, duplicate, group, ungroup, wrapContainer, moveIntoContainer, removeFromContainer, setContainerFit,
-      lock, arrange, align, distribute,
+      lock, arrange, align, distribute, tidy, cleanConnectors,
       copy, cut, paste, ink, setTitle,
       // pages and layers
       switchPage, addPage, renamePage, reorderPage, removePage, duplicatePage, layer,

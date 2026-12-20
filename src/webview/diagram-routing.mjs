@@ -24,7 +24,8 @@ const loopReach = Object.freeze({ min: 12, max: 48 });
 // spread widens to the tallest label plus `labelGap` (the renderer's halo padding and clearance on both
 // labels), so labels at their middles clear each other, as far as the bound ends can stay within the
 // middle `bundleShare` of the sides they slide along, and never beyond `maxBundleSpacing`.
-const bundleSpacing = 12;
+export const connectorLaneSpacing = 12;
+const bundleSpacing = connectorLaneSpacing;
 const maxBundleSpacing = 120;
 const nearBundleTolerance = 20;
 const labelGap = 14;
@@ -613,6 +614,14 @@ export function connectorBundle(page, id) {
   const scope = visibleDiagramPage(page);
   connectorLayouts(scope.objects, scope);
   return bundleCache.get(scope)?.get(id) ?? [id];
+}
+
+/** The renderer's lane gap for `ids` and a unit `normal`, including room for their labels. */
+export function connectorBundleGap(page, ids, normal) {
+  const scope = visibleDiagramPage(page);
+  const layouts = connectorLayouts(scope.objects, scope);
+  const available = ids.filter(id => layouts.get(id));
+  return available.length > 1 ? bundleGap(scope.objects, layouts, available, normal) : bundleSpacing;
 }
 
 function sideOf({ dx, dy }) {

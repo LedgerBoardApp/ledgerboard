@@ -118,9 +118,11 @@
     host.append(emptyHint);
     const textCounter = dom.el("div", { id: "studioTextCounter", class: "studio-text-counter", hidden: true });
     host.append(textCounter);
+    const tidyStatus = dom.el("p", { id: "studioCanvasStatus", class: "studio-tidy-status", "aria-hidden": "true", dataset: { testid: "studio-canvas-status" }, hidden: true });
+    host.append(tidyStatus);
     host.classList.add("studio-canvas-ready");
     svg.classList.add("studio-canvas");
-    const added = [ghost, emptyHint, textCounter];
+    const added = [ghost, emptyHint, textCounter, tidyStatus];
     const cleanups = [];
     function listen(target, type, handler, options) {
       if (!target) return;
@@ -3642,6 +3644,10 @@
         },
         align,
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
+        { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: readOnly, onSelect: () => store.tidy() },
+        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
+        { label: "Use facing ports", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
+          onSelect: () => store.setSettings({ facingPorts: state.settings?.facingPorts !== true }) },
         ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
         hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
         { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
@@ -3681,6 +3687,10 @@
         { label: "Zoom to fit", icon: "canvas-fit", shortcut: "0", onSelect: fitAll },
         { label: "Zoom to 100%", icon: "canvas-zoom-in", shortcut: "1", onSelect: zoomReset },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
+        { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: readOnly, onSelect: () => store.tidy() },
+        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: readOnly, onSelect: () => store.cleanConnectors() },
+        { label: "Use facing ports", icon: "canvas-connect", checked: state.settings?.facingPorts === true, disabled: readOnly,
+          onSelect: () => store.setSettings({ facingPorts: state.settings?.facingPorts !== true }) },
         { separator: true },
         { label: "Keyboard shortcuts", icon: "canvas-keyboard", shortcut: "?", onSelect: showShortcuts },
       ]);
@@ -3810,6 +3820,8 @@
         case "lock": toggleLock(); break;
         case "arrange": store.arrange(action.action); break;
         case "auto-layout": openLayout(); break;
+        case "tidy": store.tidy(); break;
+        case "clean-connectors": store.cleanConnectors(); break;
         case "copy-style": copyStyle(); break;
         case "paste-style": pasteStyle(); break;
         default: return false;
@@ -4424,6 +4436,10 @@
     cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));
     cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
     cleanups.push(store.on("auto-layout", () => openLayout()));
+    cleanups.push(store.on("tidy-status", (message) => {
+      tidyStatus.textContent = message;
+      tidyStatus.hidden = !message;
+    }));
     cleanups.push(store.on("gesture", (payload) => {
       if (payload?.open === false && gesture?.sg && !gesture.sg.open) cancelGesture();
     }));

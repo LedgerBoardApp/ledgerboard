@@ -28,7 +28,7 @@ test('the shared build bundles the diagram ES modules into one script that match
 ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
 })`)(window);
   const bundled = window.LedgerBoardDiagram;
-  const [documentModule, codec, editor, diff, transaction, render, edits, layout] = await Promise.all([
+  const [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy] = await Promise.all([
     import('../../src/webview/diagram-document.mjs'),
     import('../../src/webview/diagram-codec.mjs'),
     import('../../src/webview/diagram-editor-model.mjs'),
@@ -37,8 +37,9 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
     import('../../src/webview/diagram-render.mjs'),
     import('../../src/webview/diagram-edits.mjs'),
     import('../../src/webview/diagram-layout.mjs'),
+    import('../../src/webview/diagram-tidy.mjs'),
   ]);
-  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout]) {
+  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy]) {
     for (const name of Object.keys(module)) assert.equal(typeof bundled[name], typeof module[name], name);
   }
   assert.equal(Object.isFrozen(bundled), true);
@@ -46,6 +47,8 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
   assert.equal(typeof bundled.findFreeSpot, 'function');
   assert.ok(DIAGRAM_MODULES.indexOf('diagram-layout.mjs') > DIAGRAM_MODULES.indexOf('diagram-routing.mjs'));
   assert.ok(DIAGRAM_MODULES.indexOf('diagram-layout.mjs') < DIAGRAM_MODULES.indexOf('diagram-edits.mjs'));
+  assert.ok(DIAGRAM_MODULES.indexOf('diagram-tidy.mjs') > DIAGRAM_MODULES.indexOf('diagram-routing.mjs'));
+  assert.ok(DIAGRAM_MODULES.indexOf('diagram-tidy.mjs') < DIAGRAM_MODULES.indexOf('diagram-edits.mjs'));
   const local = checkoutDiagram();
   const diagram = checkoutDiagram();
   assert.equal(bundled.writeDiagram(diagram), codec.writeDiagram(local));
@@ -55,6 +58,8 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
   assert.equal(bundled.writeDiagram(moved), codec.writeDiagram(expected));
   assert.equal(JSON.stringify(bundled.diffDiagrams(diagram, moved)), JSON.stringify(diff.diffDiagrams(local, expected)));
   assert.deepEqual(bundled.layoutEdit(diagram, 'p1', []), edits.layoutEdit(local, 'p1', []));
+  assert.deepEqual(bundled.tidyEdit(diagram, 'p1', []), edits.tidyEdit(local, 'p1', []));
+  assert.deepEqual(bundled.cleanConnectorsEdit(diagram, 'p1', []), edits.cleanConnectorsEdit(local, 'p1', []));
 });
 
 test('the bundle refuses out-of-order imports and duplicate export names', () => {
