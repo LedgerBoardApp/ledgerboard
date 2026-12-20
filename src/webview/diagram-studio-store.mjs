@@ -1,6 +1,6 @@
 import { compact, has, idPattern, limits, limitsV2, requireDiagram } from './diagram-document.mjs';
 import { applyTransaction, pageMetadata } from './diagram-transaction.mjs';
-import { baseLayer, layerEdit, objectLayer, pageLayers, rootGroup, visibleDiagramPage, withObjectLayer } from './diagram-layers.mjs';
+import { baseLayer, layerEdit, objectLayer, pageLayers, visibleDiagramPage, withObjectLayer } from './diagram-layers.mjs';
 import { objectKinds, readingOrder } from './diagram-geometry.mjs';
 import { commitEdit, createHistory, redoEdit, setTitleEdit, undoEdit } from './diagram-edits.mjs';
 import { diagramStem, isValidFolderName } from './diagram-gallery-model.mjs';
@@ -8,6 +8,7 @@ import { readDiagram, upgradeDocument } from './diagram-codec.mjs';
 import { createDiagram } from './diagram-editor-model.mjs';
 import { diagramTemplatePage } from './diagram-catalog.mjs';
 import { mermaidLimits } from './diagram-mermaid.mjs';
+import { containerFrame, selectionRoot } from './diagram-containers.mjs';
 
 // Pure state logic behind the Diagram Studio store (`studio-store.js`): tools, settings, default
 // styles, selection upkeep, history with selection memory, page duplication, layer commands and the
@@ -43,6 +44,9 @@ const blockedMessages = Object.freeze({
   base: 'The Base layer cannot be deleted.',
   'last-page': 'A diagram keeps at least one page.',
   'too-long': `Text can be up to ${studioLimits.text.toLocaleString('en-US')} characters. The edit was not applied.`,
+  'unknown-container': 'Choose an existing container.',
+  'container-cycle': 'A container cannot contain itself or one of its descendants.',
+  'container-frame': 'Select the container to move its frame.',
 });
 
 /** Merges a settings patch onto `current`, ignoring unknown keys and invalid values. */
@@ -118,7 +122,7 @@ export function studioPruneSelection(page, ids) {
   if (!page || !Array.isArray(ids)) return Object.freeze([]);
   const visible = visibleDiagramPage(page);
   return Object.freeze([...new Set(ids.filter(id => typeof id === 'string' && has(visible.objects, id))
-    .map(id => rootGroup(visible, id)))]);
+    .map(id => selectionRoot(page, id)).filter(id => has(visible.objects, id)))]);
 }
 
 /** Whether two selections hold the same IDs in the same order. */
@@ -132,9 +136,11 @@ export function studioSelectableIds(page) {
   const members = new Set();
   for (const id of visible.order) {
     const object = visible.objects[id];
-    if (object.kind === 'group') for (const member of object.members) members.add(member);
+    if (object.kind === 'group') {
+      for (const member of object.members) if (containerFrame(page, id) !== member) members.add(member);
+    }
   }
-  return visible.order.filter(id => !members.has(id));
+  return visible.order.filter(id => !members.has(id) && containerFrame(page, id) !== id);
 }
 
 /**
@@ -147,9 +153,13 @@ export function studioStepSelection(page, selection, step) {
   const shapes = readingOrder(visible);
   const seen = new Set(shapes);
   const order = [...new Set([...shapes, ...visible.order.filter(id => !seen.has(id) && visible.objects[id].kind !== 'group')]
-    .map(id => rootGroup(visible, id)))];
+    .map(id => selectionRoot(page, id)))];
+  for (const id of visible.order) {
+    const frame = containerFrame(page, id);
+    if (frame && !order.includes(id)) order.push(id);
+  }
   if (!order.length) return Object.freeze([]);
-  const current = selection.length ? order.indexOf(rootGroup(visible, selection.at(-1))) : -1;
+  const current = selection.length ? order.indexOf(selectionRoot(page, selection.at(-1))) : -1;
   const direction = step < 0 ? -1 : 1;
   const index = current < 0 ? (direction > 0 ? 0 : order.length - 1) : (current + direction + order.length) % order.length;
   return Object.freeze([order[index]]);

@@ -233,6 +233,7 @@ function basicShapes() {
       { textBox: textBox('min(8,w/4)', 'min(4,h/4)', `w-${chevron}-min(8,w/4)`, 'h-2*min(4,h/4)') }),
     shape('frame', 'Frame', 'containers', [260, 180], [body(roundedBox(corner)), detail([['M', 0, header], ['H', 'w']])],
       ['container', 'group', 'panel', 'window', 'section', 'swimlane'], {
+        container: true,
         params: { r: { default: 6, min: 0, max: 500 } },
         textBox: textBox('min(10,w/4)', 0, 'w-2*min(10,w/4)', header),
       }),

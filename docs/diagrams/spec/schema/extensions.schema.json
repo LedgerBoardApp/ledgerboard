@@ -4,6 +4,11 @@
   "title": "Extension namespaces",
   "description": "Namespaced, opaque JSON data. The reserved layer key is checked by record options.",
   "type": "object",
+  "properties": {
+    "app.ledgerboard.container": {
+      "$ref": "container.schema.json"
+    }
+  },
   "patternProperties": {
     "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$": {
       "$ref": "json.schema.json"

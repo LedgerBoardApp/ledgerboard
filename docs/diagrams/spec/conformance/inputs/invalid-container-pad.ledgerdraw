@@ -1,0 +1,4 @@
+["ledgerdraw",2,{"id":"d","title":"T"}]
+["page","p","P"]
+["g","c",{"x":{"app.ledgerboard.container":{"frame":"f","pad":0.001}}}]
+["s","f","basic.frame",0,0,100,100,{"g":"c"}]

@@ -20350,6 +20350,8 @@
       const ticketPattern = /^AO-[0-9]{3,}$/;
       const colorPattern = /^#[0-9a-fA-F]{6}$/;
       const optionalColorPattern = /^(?:none|#[0-9a-fA-F]{6})$/;
+      const containerExtension = 'app.ledgerboard.container';
+      const containerPaddingLimit = 500;
 
       function requireDiagram(condition, message) {
         if (!condition) throw new Error(message);
@@ -20496,6 +20498,28 @@
         requireDiagram(ready.length === incoming.size, `${path}: cycle`);
       }
 
+      function validateContainers(objects, ids, path) {
+        const frames = new Set();
+        for (const id of ids) {
+          const object = objects[id];
+          if (!has(object.extensions ?? {}, containerExtension)) continue;
+          const at = `${path}.objects.${id}.extensions.${containerExtension}`;
+          requireDiagram(object.kind === 'group', `${at}: containers must be groups`);
+          const data = object.extensions[containerExtension];
+          requireDiagram(isRecord(data), `${at}: expected an object`);
+          requireDiagram(typeof data.frame === 'string' && idPattern.test(data.frame), `${at}.frame: invalid ID`);
+          requireDiagram(has(objects, data.frame) && (nodeKinds.includes(objects[data.frame]?.kind)), `${at}.frame: expected a node on this page`);
+          requireDiagram(object.members.includes(data.frame), `${at}.frame: must be a direct member`);
+          requireDiagram(!frames.has(data.frame), `${at}.frame: already used by a container`);
+          frames.add(data.frame);
+          if (has(data, 'fit')) requireDiagram(typeof data.fit === 'boolean', `${at}.fit: expected a boolean`);
+          if (has(data, 'pad')) {
+            units(data.pad, `${at}.pad`);
+            requireDiagram(data.pad >= 0 && data.pad <= containerPaddingLimit, `${at}.pad: outside allowed range`);
+          }
+        }
+      }
+
       function validPort(port, v2) {
         if (!v2) return ports.has(port);
         if (Array.isArray(port)) {
@@ -20592,6 +20616,7 @@
         }
         validateAcyclic(groups, `${path} groups`);
         validateAcyclic(arrows, `${path} connections`);
+        validateContainers(page.objects, ids, path);
       }
 
       /** Validates a version 1 or version 2 document and returns its sorted page IDs. */
@@ -20690,7 +20715,7 @@
           }
         }
       }
-      return Object.freeze({ limits, limitsV2, idPattern, portAliases, standardPortsV2, shapes, classicShapes, nodeKinds, packShapePattern, packPortPattern, reservedPorts, ticketLimit, rotationLimit, unitPrecision, anchorPrecision, endpointPattern, anchorPattern, styleChoices, styleRanges, styleOptionKeys, namespacePattern, ticketPattern, colorPattern, optionalColorPattern, requireDiagram, has, fields, validateDiagram, compact, writeDiagramJson, readDiagramJson, scanJsonKeys });
+      return Object.freeze({ limits, limitsV2, idPattern, portAliases, standardPortsV2, shapes, classicShapes, nodeKinds, packShapePattern, packPortPattern, reservedPorts, ticketLimit, rotationLimit, unitPrecision, anchorPrecision, endpointPattern, anchorPattern, styleChoices, styleRanges, styleOptionKeys, namespacePattern, ticketPattern, colorPattern, optionalColorPattern, containerExtension, containerPaddingLimit, requireDiagram, has, fields, validateDiagram, compact, writeDiagramJson, readDiagramJson, scanJsonKeys });
       })();
       modules["diagram-codec.mjs"] = (() => {
       const { anchorPattern, classicShapes, compact, endpointPattern, has, idPattern, limits, limitsV2, portAliases, readDiagramJson, requireDiagram, scanJsonKeys, styleOptionKeys, ticketLimit, ticketPattern, validateDiagram, writeDiagramJson } = modules["diagram-document.mjs"];
@@ -21731,7 +21756,7 @@
       const resizePolicies = new Set(['free', 'square', 'aspect']);
       const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes']);
       const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
-        'textBox', 'outline', 'style', 'legacyKind']);
+        'textBox', 'outline', 'style', 'legacyKind', 'container']);
       const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round']);
       const boxKeys = ['x', 'y', 'width', 'height'];
       const styleKeys = new Set(['fill', 'stroke', 'textColor']);
@@ -22051,6 +22076,7 @@
           fail(`${at}.size`, `must be [width, height] from 1 to ${packLimits.size}`);
         }
         if (shape.resize !== undefined && !resizePolicies.has(shape.resize)) fail(`${at}.resize`, 'must be free, square or aspect');
+        if (shape.container !== undefined && typeof shape.container !== 'boolean') fail(`${at}.container`, 'must be a boolean');
         if (shape.outline !== undefined && shape.outline !== 'path' && shape.outline !== 'box') fail(`${at}.outline`, 'must be path or box');
         if (shape.legacyKind !== undefined && !Object.hasOwn(classicShapeRefs, shape.legacyKind)) fail(`${at}.legacyKind`, 'must be a classic shape kind');
         inspectStyle(shape.style, `${at}.style`, fail);
@@ -22734,6 +22760,7 @@
             { textBox: textBox('min(8,w/4)', 'min(4,h/4)', `w-${chevron}-min(8,w/4)`, 'h-2*min(4,h/4)') }),
           shape('frame', 'Frame', 'containers', [260, 180], [body(roundedBox(corner)), detail([['M', 0, header], ['H', 'w']])],
             ['container', 'group', 'panel', 'window', 'section', 'swimlane'], {
+              container: true,
               params: { r: { default: 6, min: 0, max: 500 } },
               textBox: textBox('min(10,w/4)', 0, 'w-2*min(10,w/4)', header),
             }),
@@ -23772,10 +23799,337 @@
       }
       return Object.freeze({ objectKinds, defaultNodeSize, resizeHandles, roundUnits, isNode, isConnector, normalizeBox, boxCenter, objectRotation, normalizeAngle, rotatePoint, localToWorld, worldToLocal, nodeOutline, nodePorts, facingSide, perimeterPoint, anchorPoint, anchorFor, nearestPort, nodeEndpoint, endpointPosition, endPoint, portPoint, facingPort, pointsBounds, nodeBounds, unionBounds, boundsBox, boxBounds, containsBounds, clampZoom, fitView, pointInPolygon, distanceToSegment, distanceToPolyline, hitNode, polylineIntersectsBounds, polygonIntersectsBounds, resizeBox, rotateAngle, transformPoint, transformBox, groupResize, snapToGrid, snapPoint, snapBounds, snapResizeBox, kindName, objectLabel, readingOrder });
       })();
+      modules["diagram-containers.mjs"] = (() => {
+      const { containerExtension, has, limits } = modules["diagram-document.mjs"];
+      const { lockedObject, objectLayer, parentGroups, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { endPoint, hitNode, isConnector, isNode, localToWorld, nodeBounds, normalizeBox, objectRotation, pointsBounds, roundUnits, unionBounds, worldToLocal } = modules["diagram-geometry.mjs"];
+
+      // Containers are ordinary groups with a visible frame member. The extension is deliberately
+      // independent of the pack registry: an unknown frame ref still has a box and remains editable as data.
+      const containerNamespace = containerExtension;
+      const containerDefaults = Object.freeze({ pad: 24, header: 32 });
+
+      const indexCache = new WeakMap();
+
+      function containerOf(object) {
+        const value = object?.kind === 'group' ? object.extensions?.[containerNamespace] : undefined;
+        return value && typeof value === 'object' && !Array.isArray(value) && typeof value.frame === 'string' ? value : undefined;
+      }
+
+      function indexOf(page) {
+        if (!indexCache.has(page)) {
+          const groups = new Map();
+          const frames = new Map();
+          for (const [id, object] of Object.entries(page.objects)) {
+            const data = containerOf(object);
+            if (!data) continue;
+            groups.set(id, data);
+            if (!frames.has(data.frame)) frames.set(data.frame, id);
+          }
+          indexCache.set(page, { groups, frames });
+        }
+        return indexCache.get(page);
+      }
+
+      /** The container whose frame is `id`, or `id` itself when it is a container group. */
+      function containerId(page, id) {
+        const index = indexOf(page);
+        return index.groups.has(id) ? id : index.frames.get(id);
+      }
+
+      /** The visible frame ID of `id` (a container group or its frame), else undefined. */
+      function containerFrame(page, id) {
+        return indexOf(page).groups.get(containerId(page, id))?.frame;
+      }
+
+      function containerName(page, id) {
+        const group = page.objects[containerId(page, id)];
+        const frame = page.objects[containerOf(group)?.frame];
+        return [frame?.text, group?.name, frame?.name].find(value => typeof value === 'string' && value.trim())?.trim() || 'Container';
+      }
+
+      /** The screen-reader notice for a selection whose direct container changed in a committed edit. */
+      function containerMembershipNotice(before, after, ids = []) {
+        if (!before || !after || !ids.length) return undefined;
+        const old = parentGroups(before);
+        const next = parentGroups(after);
+        for (const id of ids) {
+          const from = old.get(id);
+          const to = next.get(id);
+          if (from === to) continue;
+          const left = containerOf(before.objects[from]);
+          const joined = containerOf(after.objects[to]);
+          if (left && joined) return `Moved from container ${containerName(before, from)} to container ${containerName(after, to)}.`;
+          if (joined) return `Joined container ${containerName(after, to)}.`;
+          if (left) return `Removed from container ${containerName(before, from)}.`;
+        }
+        return undefined;
+      }
+
+      function containerFits(object) {
+        const data = containerOf(object);
+        return Boolean(data && data.fit !== false);
+      }
+
+      /** The nearest selection unit, stopping at a container so its members can be selected individually. */
+      function selectionRoot(page, id) {
+        const visible = visibleDiagramPage(page);
+        const index = indexOf(visible);
+        const parents = parentGroups(visible);
+        if (index.frames.has(id)) return index.frames.get(id);
+        let current = id;
+        const seen = new Set([id]);
+        while (index.groups.has(current) || parents.has(current)) {
+          if (index.groups.has(current)) return current;
+          const parent = parents.get(current);
+          if (parent === undefined || seen.has(parent) || index.groups.has(parent)) return current;
+          current = parent;
+          seen.add(current);
+        }
+        return current;
+      }
+
+      /** IDs and names of visible, unlocked destination containers, omitting self and descendants. */
+      function containerTargets(page, ids = []) {
+        const visible = visibleDiagramPage(page);
+        const excluded = new Set();
+        const visit = id => {
+          if (excluded.has(id)) return;
+          excluded.add(id);
+          if (page.objects[id]?.kind === 'group') page.objects[id].members.forEach(visit);
+        };
+        for (const id of ids) visit(containerId(page, id) ?? id);
+        return [...indexOf(page).groups].filter(([id, data]) => !excluded.has(id) && has(visible.objects, id)
+          && has(visible.objects, data.frame) && !lockedObject(page, id) && !lockedObject(page, data.frame))
+          .map(([id]) => ({ id, label: containerName(page, id) }))
+          .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+      }
+
+      /** The frame and descendants paint before their other members without rewriting an imported file. */
+      function containerPaintOrder(page) {
+        const index = indexOf(page);
+        if (!index.groups.size) return page.order;
+        const order = [...page.order];
+        const rank = new Map(order.map((id, at) => [id, at]));
+        const depth = id => {
+          let level = 0;
+          const parents = parentGroups(page);
+          const seen = new Set([id]);
+          for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+            seen.add(parent);
+            if (index.groups.has(parent)) level++;
+          }
+          return level;
+        };
+        const groups = [...index.groups].sort(([a], [b]) => depth(a) - depth(b) || rank.get(a) - rank.get(b));
+        const visit = (id, found) => {
+          if (found.has(id)) return;
+          found.add(id);
+          const object = page.objects[id];
+          if (object?.kind === 'group') object.members.forEach(member => visit(member, found));
+        };
+        for (const [id, data] of groups) {
+          if (!rank.has(data.frame)) continue;
+          const layer = objectLayer(page, page.objects[data.frame]).id;
+          const descendants = new Set();
+          visit(id, descendants);
+          descendants.delete(id);
+          descendants.delete(data.frame);
+          const first = Math.min(...[...descendants].filter(member => rank.has(member) && page.objects[member]?.kind !== 'group'
+            && objectLayer(page, page.objects[member]).id === layer)
+            .map(member => rank.get(member)));
+          const at = rank.get(data.frame);
+          if (!Number.isFinite(first) || at <= first) continue;
+          order.splice(at, 1);
+          order.splice(first, 0, data.frame);
+          for (let position = first; position <= at; position++) rank.set(order[position], position);
+        }
+        return order;
+      }
+
+      /** A frame's body can be picked even when its fill is explicitly `none`. */
+      function hitsContainerFrame(page, id, point, tolerance) {
+        if (!indexOf(page).frames.has(id)) return false;
+        const frame = page.objects[id];
+        return isNode(frame) && hitNode({ ...frame, style: { ...frame.style, fill: '#ffffff' } }, point, tolerance);
+      }
+
+      /** The topmost frame hit, choosing an inner frame when several bodies overlap. */
+      function preferContainerFrame(page, current, candidate) {
+        if (!current) return candidate;
+        const owner = id => indexOf(page).frames.get(id);
+        const parents = parentGroups(page);
+        const candidateSeen = new Set();
+        for (let parent = parents.get(owner(candidate)); parent !== undefined && !candidateSeen.has(parent); parent = parents.get(parent)) {
+          if (parent === owner(current)) return candidate;
+          candidateSeen.add(parent);
+        }
+        const currentSeen = new Set();
+        for (let parent = parents.get(owner(current)); parent !== undefined && !currentSeen.has(parent); parent = parents.get(parent)) {
+          if (parent === owner(candidate)) return current;
+          currentSeen.add(parent);
+        }
+        return page.order.indexOf(candidate) > page.order.indexOf(current) ? candidate : current;
+      }
+
+      /** Includes all descendants and nested frames, but not a container's own frame when fitting it. */
+      function containerBounds(page, ids, { exclude = new Set() } = {}) {
+        const seen = new Set(exclude);
+        const visit = id => {
+          if (seen.has(id)) return null;
+          seen.add(id);
+          const object = page.objects[id];
+          if (!object) return null;
+          if (isNode(object)) return nodeBounds(object);
+          if (object.kind === 'group') return unionBounds(object.members.map(visit));
+          if (object.kind === 'ink') return pointsBounds(object.chunks.flat());
+          if (isConnector(object)) {
+            const from = endPoint(page.objects, object.from, object.to);
+            const to = endPoint(page.objects, object.to, object.from);
+            return pointsBounds([...(from ? [from] : []), ...(object.bends ?? []), ...(to ? [to] : [])]);
+          }
+          return null;
+        };
+        return unionBounds(ids.map(visit));
+      }
+
+      /** The fitted box, or the existing frame box when empty. Members on hidden and locked layers count. */
+      function containerFitBox(page, id) {
+        const data = containerOf(page.objects[id]);
+        if (!data) return null;
+        const frame = page.objects[data.frame];
+        if (!isNode(frame)) return null;
+        const bounds = containerBounds(page, page.objects[id].members, { exclude: new Set([data.frame]) });
+        if (!bounds) return frame.box.slice();
+        const pad = data.pad ?? containerDefaults.pad;
+        let [left, top, right, bottom] = bounds;
+        if (objectRotation(frame)) {
+          const corners = [[left, top], [right, top], [right, bottom], [left, bottom]].map(point => worldToLocal(frame, point));
+          [left, top, right, bottom] = pointsBounds(corners);
+          const width = Math.max(1, roundUnits(right - left + 2 * pad));
+          const height = Math.max(1, roundUnits(bottom - top + 2 * pad + containerDefaults.header));
+          const center = localToWorld(frame, [left - pad + width / 2, top - pad - containerDefaults.header + height / 2]);
+          return normalizeBox([center[0] - width / 2, center[1] - height / 2, width, height]);
+        }
+        const x = Math.max(-limits.coordinate, roundUnits(left - pad));
+        const y = Math.max(-limits.coordinate, roundUnits(top - pad - containerDefaults.header));
+        const width = Math.max(1, Math.min(limits.coordinate - x, roundUnits(right - x + pad)));
+        const height = Math.max(1, Math.min(limits.coordinate - y, roundUnits(bottom - y + pad)));
+        return normalizeBox([x, y, width, height]);
+      }
+
+      /** The innermost unlocked visible body containing strictly more than half of `id`'s area. */
+      function containerMembershipTarget(page, id) {
+        if (!id || !page.objects[id]) return null;
+        const own = containerId(page, id);
+        const frameOf = containerFrame(page, own);
+        const bounds = own && isNode(page.objects[frameOf]) ? nodeBounds(page.objects[frameOf]) : containerBounds(page, [id]);
+        if (!bounds) return null;
+        const [left, top, right, bottom] = bounds;
+        const area = (right - left) * (bottom - top);
+        if (area <= 0) return null;
+        const parents = parentGroups(page);
+        const candidates = containerTargets(page, [own ?? id]);
+        const depth = value => {
+          let count = 0;
+          const seen = new Set([value]);
+          for (let parent = parents.get(value); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+            seen.add(parent);
+            if (indexOf(page).groups.has(parent)) count++;
+          }
+          return count;
+        };
+        const size = value => {
+          const [fl, ft, fr, fb] = nodeBounds(page.objects[containerFrame(page, value)]);
+          return (fr - fl) * (fb - ft);
+        };
+        let target = null;
+        for (const { id: candidate } of candidates) {
+          const frame = page.objects[containerFrame(page, candidate)];
+          const [fl, ft, fr, fb] = nodeBounds(frame);
+          const width = Math.max(0, Math.min(right, fr) - Math.max(left, fl));
+          const height = Math.max(0, Math.min(bottom, fb) - Math.max(top, ft));
+          if (width * height * 2 <= area) continue;
+          if (!target || depth(candidate) > depth(target) || (depth(candidate) === depth(target)
+            && size(candidate) < size(target))) target = candidate;
+        }
+        return target;
+      }
+
+      function containerOperations(page, operations, { force = [], skip = [] } = {}) {
+        const changed = new Set(force);
+        if (!operations.length && !changed.size) return [];
+        if (!indexOf(page).groups.size && !operations.some(operation => operation.op === 'putObject' && containerOf(operation.object))) return [];
+        let objects;
+        let order = page.order;
+        for (const operation of operations) {
+          if (operation.op === 'setOrder') order = operation.order;
+          if (operation.op !== 'putObject' && operation.op !== 'removeObject') continue;
+          if (operation.op === 'putObject') {
+            objects ??= { ...page.objects };
+            objects[operation.id] = operation.object;
+          } else if (has(page.objects, operation.id) || has(objects ?? {}, operation.id)) {
+            objects ??= { ...page.objects };
+            delete objects[operation.id];
+          }
+          changed.add(operation.id);
+          if (page.objects[operation.id]?.kind === 'group' && operation.object?.kind === 'group') {
+            const before = new Set(page.objects[operation.id].members);
+            const after = new Set(operation.object.members);
+            for (const member of [...before, ...after]) if (before.has(member) !== after.has(member)) changed.add(member);
+          }
+        }
+        let effective = objects || order !== page.order ? { ...page, objects: objects ?? page.objects, order } : page;
+        const index = indexOf(effective);
+        if (!index.groups.size) return [];
+        const affected = new Set();
+        const ancestors = (source, id) => {
+          const parents = parentGroups(source);
+          const seen = new Set();
+          let current = id;
+          while (current !== undefined && !seen.has(current)) {
+            seen.add(current);
+            const owner = containerId(source, current);
+            if (owner && index.groups.has(owner)) affected.add(owner);
+            current = parents.get(current);
+          }
+        };
+        for (const id of changed) {
+          ancestors(page, id);
+          if (effective !== page) ancestors(effective, id);
+        }
+        const depth = id => {
+          let level = 0;
+          const parents = parentGroups(effective);
+          const seen = new Set([id]);
+          for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+            seen.add(parent);
+            if (index.groups.has(parent)) level++;
+          }
+          return level;
+        };
+        const fitted = new Map();
+        const skipped = new Set(skip);
+        for (const id of [...affected].sort((a, b) => depth(b) - depth(a))) {
+          const object = effective.objects[id];
+          if (skipped.has(id) || !containerFits(object)) continue;
+          const frame = containerFrame(effective, id);
+          if (lockedObject(effective, frame)) continue;
+          const box = containerFitBox(effective, id);
+          if (!box || box.every((value, at) => value === effective.objects[frame].box[at])) continue;
+          const next = { ...effective.objects[frame], box };
+          fitted.set(frame, next);
+          effective = { ...effective, objects: { ...effective.objects, [frame]: next } };
+        }
+        return [...fitted].map(([id, object]) => ({ op: 'putObject', id, object }));
+      }
+      return Object.freeze({ containerNamespace, containerDefaults, containerOf, containerId, containerFrame, containerName, containerMembershipNotice, containerFits, selectionRoot, containerTargets, containerPaintOrder, hitsContainerFrame, preferContainerFrame, containerBounds, containerFitBox, containerMembershipTarget, containerOperations });
+      })();
       modules["diagram-routing.mjs"] = (() => {
       const { has, limits, requireDiagram } = modules["diagram-document.mjs"];
-      const { lockedObject, rootGroup, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { lockedObject, parentGroups, visibleDiagramPage } = modules["diagram-layers.mjs"];
       const { boundsBox, boxCenter, containsBounds, defaultNodeSize, distanceToPolyline, facingSide, hitNode, isConnector, isNode, kindName, localToWorld, nodeBounds, nodeEndpoint, nodeOutline, normalizeBox, objectLabel, objectRotation, pointsBounds, polygonIntersectsBounds, polylineIntersectsBounds, readingOrder, rotatePoint, roundUnits, snapBounds, snapResizeBox, unionBounds, worldToLocal } = modules["diagram-geometry.mjs"];
+      const { containerFrame, containerName, containerOf, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } = modules["diagram-containers.mjs"];
 
       // Connector routing and page-level geometry queries: connector paths, bounds, hit testing, rectangle
       // selection and snapping against the other objects of a page. Results are cached per page object, so
@@ -23961,13 +24315,27 @@
           }
         }
         let remaining = checkLimit;
+        const parents = parentGroups(page);
+        const ancestors = object => {
+          const frames = new Set();
+          for (const end of [object.from, object.to]) {
+            if (typeof end[0] !== 'string') continue;
+            const seen = new Set([end[0]]);
+            for (let parent = parents.get(end[0]); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+              seen.add(parent);
+              const frame = containerFrame(page, parent);
+              if (frame) frames.add(frame);
+            }
+          }
+          return frames;
+        };
         function clear(a, b, boxes) {
           for (const box of boxes) {
             if (--remaining < 0 || intersects(a, b, box)) return false;
           }
           return true;
         }
-        function nearby(a, b, omit) {
+        function nearby(a, b, omit, frames) {
           const left = Math.min(a[0], b[0]) - searchMargin;
           const top = Math.min(a[1], b[1]) - searchMargin;
           const right = Math.max(a[0], b[0]) + searchMargin;
@@ -23978,18 +24346,18 @@
           for (const list of lists) {
             for (const [id, box] of list) {
               if (--remaining < 0) return null;
-              if (id !== omit && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
+              if (id !== omit && !frames.has(id) && box[0] <= right && box[1] <= bottom && box[2] >= left && box[3] >= top) boxes.add(box);
             }
           }
           return [...boxes];
         }
-        function stubClear(a, b, own) {
+        function stubClear(a, b, own, frames) {
           if (samePoint(a, b)) return true;
-          const boxes = nearby(a, b, own);
+          const boxes = nearby(a, b, own, frames);
           return boxes && clear(a, b, boxes);
         }
-        function leg(a, b) {
-          const boxes = nearby(a, b);
+        function leg(a, b, frames) {
+          const boxes = nearby(a, b, undefined, frames);
           if (!boxes) return null;
           if ((a[0] === b[0] || a[1] === b[1]) && clear(a, b, boxes)) return [a, b];
           if (samePoint(a, b)) return null;
@@ -24002,13 +24370,14 @@
           if (remaining <= 0) return null;
           const first = points[0];
           const last = points.at(-1);
+          const frames = ancestors(object);
           const from = lead(first, object.from, points[1], obstacles.get(object.from[0]), sides[0]);
           const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]), sides[1]);
-          if (!stubClear(first, from, object.from[0]) || !stubClear(to, last, object.to[0])) return null;
+          if (!stubClear(first, from, object.from[0], frames) || !stubClear(to, last, object.to[0], frames)) return null;
           const anchors = [from, ...points.slice(1, -1), to];
           const result = samePoint(first, from) ? [first] : [first, from];
           for (let index = 1; index < anchors.length; index++) {
-            const path = leg(anchors[index - 1], anchors[index]);
+            const path = leg(anchors[index - 1], anchors[index], frames);
             if (!path) return null;
             result.push(...path.slice(1));
           }
@@ -24712,13 +25081,19 @@
        */
       function hitTest(page, point, { tolerance = 4, includeLocked = false, groups = false } = {}) {
         const visible = visibleDiagramPage(page);
-        for (let index = visible.order.length - 1; index >= 0; index--) {
-          const id = visible.order[index];
+        const order = containerPaintOrder(visible);
+        let frame = null;
+        for (let index = order.length - 1; index >= 0; index--) {
+          const id = order[index];
+          if (hitsContainerFrame(page, id, point, tolerance)) {
+            if (includeLocked || !lockedObject(page, id)) frame = preferContainerFrame(page, frame, id);
+            continue;
+          }
           if (!hitsObject(page, id, visible.objects[id], point, tolerance)) continue;
           if (!includeLocked && lockedObject(page, id)) continue;
-          return groups ? rootGroup(page, id) : id;
+          return groups ? selectionRoot(page, id) : id;
         }
-        return null;
+        return frame && groups ? selectionRoot(page, frame) : frame;
       }
 
       function rectBounds([x, y, width, height]) {
@@ -24779,7 +25154,7 @@
         const result = [];
         for (const id of visible.order) {
           if (!hits.has(id)) continue;
-          const root = rootGroup(page, id);
+          const root = selectionRoot(page, id);
           if (chosen.has(root)) continue;
           chosen.add(root);
           if (root !== id && mode === 'contain'
@@ -24957,7 +25332,79 @@
           }
           return entry;
         });
-        return [...shapesInOrder, ...others];
+        const entries = [...shapesInOrder, ...others];
+        const containers = new Set(page.order.filter(id => containerOf(objects[id])));
+        if (!containers.size) return entries;
+        const parents = parentGroups(page);
+        const frameIds = new Set([...containers].map(id => containerFrame(page, id)));
+        const parentOf = id => {
+          const object = objects[id];
+          if (isConnector(object) && !parents.has(id)) {
+            const ends = [object.from[0], object.to[0]];
+            if (!ends.every(end => typeof end === 'string')) return undefined;
+            const chain = new Set();
+            const seen = new Set();
+            for (let parent = parents.get(ends[0]); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+              seen.add(parent);
+              if (containers.has(parent)) chain.add(parent);
+            }
+            const other = new Set();
+            for (let parent = parents.get(ends[1]); parent !== undefined && !other.has(parent); parent = parents.get(parent)) {
+              other.add(parent);
+              if (chain.has(parent)) return parent;
+            }
+            return undefined;
+          }
+          return parents.get(id);
+        };
+        const byId = new Map(entries.map(entry => [entry.id, entry]));
+        for (const id of containers) {
+          const entry = byId.get(id);
+          if (entry) { entry.label = containerName(page, id); entry.kindName = 'Container'; }
+        }
+        const children = new Map();
+        for (const entry of entries) {
+          if (frameIds.has(entry.id)) continue;
+          const parent = parentOf(entry.id);
+          if (parent && containers.has(parent)) {
+            if (!children.has(parent)) children.set(parent, []);
+            children.get(parent).push(entry.id);
+          } else if (parent && page.objects[parent]?.kind === 'group') {
+            let ancestor = parent;
+            const seen = new Set();
+            while (ancestor !== undefined && !seen.has(ancestor) && !containers.has(ancestor)) {
+              seen.add(ancestor);
+              ancestor = parents.get(ancestor);
+            }
+            if (ancestor && containers.has(ancestor)) {
+              if (!children.has(parent)) children.set(parent, []);
+              children.get(parent).push(entry.id);
+            }
+          }
+        }
+        const nested = new Set([...children.values()].flat());
+        const roots = entries.filter(entry => !frameIds.has(entry.id) && !nested.has(entry.id));
+        const rankOf = new Map(entries.map((entry, index) => [entry.id, index]));
+        const entryPosition = id => {
+          const own = rankOf.get(id) ?? Infinity;
+          const frame = containerFrame(page, id);
+          const members = objects[id]?.kind === 'group' ? objects[id].members : [];
+          return Math.min(own, frame ? rankOf.get(frame) ?? Infinity : Infinity, ...members.map(entryPosition));
+        };
+        roots.sort((a, b) => entryPosition(a.id) - entryPosition(b.id));
+        for (const list of children.values()) list.sort((a, b) => entryPosition(a) - entryPosition(b));
+        const result = [];
+        const seen = new Set();
+        const append = (id, depth, parent) => {
+          if (seen.has(id) || frameIds.has(id) || !byId.has(id)) return;
+          seen.add(id);
+          const entry = byId.get(id);
+          result.push({ ...entry, depth, ...(parent ? { parent } : {}) });
+          for (const member of children.get(id) ?? []) append(member, depth + 1, id);
+        };
+        for (const entry of roots) append(entry.id, 0);
+        for (const entry of entries) if (!seen.has(entry.id)) append(entry.id, 0);
+        return result;
       }
 
       function describeEntry(entry) {
@@ -24977,6 +25424,7 @@
       const { symbolOf } = modules["diagram-catalog.mjs"];
       const { isConnector, isNode, nodeBounds, objectRotation, pointsBounds, roundUnits } = modules["diagram-geometry.mjs"];
       const { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds } = modules["diagram-routing.mjs"];
+      const { containerPaintOrder } = modules["diagram-containers.mjs"];
 
       // Pure scene rendering. Objects become plain element records `{tag, attrs, text?, children?}` that
       // the editor turns into DOM nodes and `serializeElement` turns into standalone SVG. Text is always
@@ -26414,7 +26862,7 @@
       function renderPage(page, ctx = {}) {
         const context = contextOf(ctx);
         const scope = visibleDiagramPage(page);
-        return scope.order.map(id => objectRecord(page, scope, id, context)).filter(Boolean);
+        return containerPaintOrder(scope).map(id => objectRecord(page, scope, id, context)).filter(Boolean);
       }
 
       /** `renderPage` with the theme as its own argument, kept for existing callers. */
@@ -26536,6 +26984,7 @@
       const { boundsBox, boxCenter, defaultNodeSize, endPoint, facingPort, isConnector, isNode, nodeBounds, normalizeAngle, normalizeBox, objectRotation, pointsBounds, rotatePoint, roundUnits, transformPoint, unionBounds } = modules["diagram-geometry.mjs"];
       const { boundsOf, expandGroups, findFreeSpot, placeNode, withConnectorRoute } = modules["diagram-routing.mjs"];
       const { layoutText } = modules["diagram-render.mjs"];
+      const { containerBounds, containerDefaults, containerFits, containerFrame, containerId, containerMembershipTarget, containerNamespace, containerOf, containerOperations, selectionRoot } = modules["diagram-containers.mjs"];
 
       // Pure edit builders for the diagram editor. Each returns `{operations, select}` for `commitEdit`;
       // an edit of locked or hidden objects returns no operations and a `reason` (`locked` or `hidden`),
@@ -26596,6 +27045,131 @@
 
       function changeOperations(pageId, changes) {
         return [...changes].map(([id, object]) => put(pageId, id, object));
+      }
+
+      function withFit(document, pageId, edit, force = [], skip = []) {
+        if (!edit.operations.length && !force.length) return edit;
+        const page = pageOf(document, pageId);
+        const existing = new Map();
+        const operations = [...edit.operations];
+        for (const [index, operation] of operations.entries()) {
+          if (operation.op === 'putObject') existing.set(operation.id, index);
+        }
+        for (const operation of containerOperations(page, operations, { force, skip })) {
+          if (existing.has(operation.id)) operations[existing.get(operation.id)] = { ...operation, page: pageId };
+          else operations.push({ ...operation, page: pageId });
+        }
+        return { ...edit, operations };
+      }
+
+      function orderedMembers(page, ids) {
+        const members = new Set(ids);
+        return [...page.order.filter(id => members.has(id)), ...[...members].filter(id => !page.order.includes(id))];
+      }
+
+      function groupChanges(page, pageId, changes) {
+        const operations = [];
+        for (const [id, members] of changes) {
+          if (same(page.objects[id]?.members, members)) continue;
+          operations.push(put(pageId, id, { ...page.objects[id], members }));
+        }
+        return operations;
+      }
+
+      function selectionUnits(page, ids) {
+        const chosen = new Set(ids.filter(id => has(page.objects, id)).map(id => selectionRoot(page, id)));
+        const parents = parentGroups(page);
+        for (const id of chosen) {
+          const seen = new Set([id]);
+          for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+            seen.add(parent);
+            if (chosen.has(parent)) { chosen.delete(id); break; }
+          }
+        }
+        return [...chosen];
+      }
+
+      function setMembership(page, pageId, ids, target) {
+        const parents = parentGroups(page);
+        const groups = new Map();
+        const selected = new Set(ids);
+        const members = (id, list) => {
+          if (!groups.has(id)) groups.set(id, new Set(page.objects[id].members));
+          const current = groups.get(id);
+          for (const member of list) if (selected.has(member)) current.delete(member);
+          return current;
+        };
+        for (const id of ids) {
+          const parent = parents.get(id);
+          if (parent !== undefined && parent !== target) members(parent, [id]);
+        }
+        if (target !== undefined) {
+          const current = members(target, []);
+          for (const id of ids) current.add(id);
+        }
+        const sorted = new Map();
+        for (const [id, set] of groups) {
+          const memberIds = [...page.order.filter(member => set.has(member)), ...[...set].filter(member => !page.order.includes(member))];
+          sorted.set(id, memberIds);
+        }
+        return groupChanges(page, pageId, sorted);
+      }
+
+      function membershipReason(page, ids, target) {
+        if (target !== undefined && !containerOf(page.objects[target])) return 'unknown-container';
+        if (target !== undefined && (hiddenIds(page, [target, containerFrame(page, target)]).length
+          || lockedObject(page, target) || lockedObject(page, containerFrame(page, target)))) {
+          return hiddenIds(page, [target, containerFrame(page, target)]).length ? 'hidden' : 'locked';
+        }
+        for (const id of ids) {
+          const parent = parentGroups(page).get(id);
+          if (parent !== undefined && (lockedObject(page, parent) || hiddenIds(page, [parent]).length)) {
+            return lockedObject(page, parent) ? 'locked' : 'hidden';
+          }
+          if (id === target || (target !== undefined && expandGroups(page, [id]).has(target))) return 'container-cycle';
+        }
+        return undefined;
+      }
+
+      function containerCreation(pageId, take, id, object) {
+        if (object.kind !== 'shape' || !resolveShape(object.shape)?.container) return [];
+        object.style = { fill: 'none', ...object.style };
+        const group = take('g');
+        return [put(pageId, group, { kind: 'group', members: [id], extensions: {
+          [containerNamespace]: { frame: id, fit: true, pad: containerDefaults.pad },
+        } })];
+      }
+
+      function autoMembership(document, pageId, page, ids, operations) {
+        const effective = { ...page, objects: { ...page.objects } };
+        for (const operation of operations) {
+          if (operation.op === 'putObject') effective.objects[operation.id] = operation.object;
+        }
+        const parents = parentGroups(page);
+        const targets = new Map();
+        for (const id of selectionUnits(effective, ids)) {
+          const current = parents.get(id);
+          const target = containerMembershipTarget(effective, id) ?? undefined;
+          if (target === current) continue;
+          if (current !== undefined && !containerOf(page.objects[current])) continue;
+          if (target === undefined && current !== undefined && membershipReason(page, [id], current)) continue;
+          targets.set(id, target);
+        }
+        const updates = new Map();
+        for (const [id, target] of targets) {
+          const current = parents.get(id);
+          const group = (key) => {
+            if (!updates.has(key)) updates.set(key, new Set(page.objects[key].members));
+            return updates.get(key);
+          };
+          if (current !== undefined) group(current).delete(id);
+          if (target !== undefined) group(target).add(id);
+        }
+        const result = [...operations];
+        for (const [id, members] of updates) {
+          result.push(put(pageId, id, { ...page.objects[id], members: orderedMembers(page, members) }));
+        }
+        return result;
       }
 
       function hiddenIds(page, ids) {
@@ -26780,7 +27354,12 @@
         const select = [...ids];
         const blocker = editBlocker(page, ids);
         if (blocker) return noop(select, blocker);
-        const targets = expandGroups(page, ids);
+        const targets = new Set();
+        for (const id of ids) {
+          const frame = containerFrame(page, id);
+          if (frame && containerOf(page.objects[id])) targets.add(frame);
+          else for (const member of expandGroups(page, [id])) targets.add(member);
+        }
         const operations = [];
         for (const id of page.order) {
           if (!targets.has(id)) continue;
@@ -26848,15 +27427,21 @@
        * Moves nodes, ink and free connector geometry by `dx`, `dy` (or one `[dx, dy]` argument); groups move
        * as a unit and bound connector ends follow their shapes. Unchanged objects produce no operations.
        */
-      function moveEdit(document, pageId, ids, dx, dy) {
+      function moveEdit(document, pageId, ids, dx, dy, options = {}) {
+        if (dy && typeof dy === 'object' && !Array.isArray(dy)) { options = dy; dy = undefined; }
         if (Array.isArray(dx)) [dx, dy] = dx;
+        const membership = options.membership !== false;
         const page = pageOf(document, pageId);
         const select = [...ids];
         const blocker = editBlocker(page, ids);
         if (blocker) return noop(select, blocker);
-        const [x, y] = clampDelta(page, ids, dx, dy);
+        const moving = [...new Set(ids.map(id => containerFrame(page, id) === id ? containerId(page, id) : id))];
+        const [x, y] = clampDelta(page, moving, dx, dy);
         if (!x && !y) return noop(select);
-        return { operations: changeOperations(pageId, translate(page, ids, x, y)), select };
+        let operations = changeOperations(pageId, translate(page, moving, x, y));
+        if (membership) operations = autoMembership(document, pageId, page, moving, operations);
+        const skip = moving.filter(id => containerOf(page.objects[id]));
+        return withFit(document, pageId, { operations, select }, [], skip);
       }
 
       /**
@@ -26874,9 +27459,25 @@
         const blocker = editBlocker(page, list);
         if (blocker) return noop(select, blocker);
         const target = normalizeBox(box);
+        if (list.length === 1) {
+          const id = list[0];
+          const owner = containerId(page, id);
+          if (owner) {
+            const frame = containerFrame(page, owner);
+            const object = page.objects[frame];
+            const operations = same(object.box, target) ? [] : [put(pageId, frame, { ...object, box: target })];
+            const group = page.objects[owner];
+            if (operations.length && containerFits(group)) {
+              operations.push(put(pageId, owner, { ...group, extensions: {
+                ...group.extensions, [containerNamespace]: { ...containerOf(group), fit: false },
+              } }));
+            }
+            return withFit(document, pageId, { operations, select });
+          }
+        }
         if (list.length === 1 && isNode(page.objects[list[0]])) {
           const object = page.objects[list[0]];
-          return { operations: same(object.box, target) ? [] : [put(pageId, list[0], { ...object, box: target })], select };
+          return withFit(document, pageId, { operations: same(object.box, target) ? [] : [put(pageId, list[0], { ...object, box: target })], select });
         }
         const bounds = boundsOf(page, list);
         const source = from ?? (bounds && boundsBox(bounds));
@@ -26893,7 +27494,7 @@
           const [cx, cy] = transformPoint(boxCenter(object.box), source, target);
           return { ...object, box: normalizeBox([cx - width / 2, cy - height / 2, width, height]) };
         };
-        return { operations: changeOperations(pageId, transformSelection(page, list, point => transformPoint(point, source, target), node)), select };
+        return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, list, point => transformPoint(point, source, target), node)), select });
       }
 
       function withRotation(object, degrees) {
@@ -26913,7 +27514,21 @@
         const blocker = editBlocker(page, ids);
         if (blocker) return noop(select, blocker);
         if (!relative) {
-          return { operations: changeOperations(pageId, transformSelection(page, ids, point => point, object => withRotation(object, degrees))), select };
+          const single = ids.length === 1 ? containerFrame(page, ids[0]) : undefined;
+          if (single) {
+            const frame = page.objects[single];
+            const next = withRotation(frame, degrees);
+            const owner = containerId(page, ids[0]);
+            const group = page.objects[owner];
+            const operations = same(next, frame) ? [] : [put(pageId, single, next)];
+            if (operations.length && containerFits(group)) {
+              operations.push(put(pageId, owner, { ...group, extensions: {
+                ...group.extensions, [containerNamespace]: { ...containerOf(group), fit: false },
+              } }));
+            }
+            return withFit(document, pageId, { operations, select });
+          }
+          return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, ids, point => point, object => withRotation(object, degrees))), select });
         }
         const bounds = boundsOf(page, ids);
         if (!bounds || !normalizeAngle(degrees)) return noop(select);
@@ -26925,7 +27540,7 @@
           return withRotation({ ...object, box: normalizeBox([cx - width / 2, cy - height / 2, width, height]) },
             objectRotation(object) + degrees);
         };
-        return { operations: changeOperations(pageId, transformSelection(page, ids, spin, node)), select };
+        return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, ids, spin, node)), select });
       }
 
       /** Selection units that a translation can move, with their page bounds. */
@@ -26964,7 +27579,7 @@
           const delta = reference - edge(bounds);
           return axis ? [id, 0, delta] : [id, delta, 0];
         });
-        return { operations: changeOperations(pageId, translateEach(page, moves)), select };
+        return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
       }
 
       /**
@@ -26991,7 +27606,7 @@
           cursor += size(bounds) + gap;
           return at ? [id, 0, delta] : [id, delta, 0];
         });
-        return { operations: changeOperations(pageId, translateEach(page, moves)), select };
+        return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
       }
 
       /**
@@ -27005,9 +27620,10 @@
         const blocker = editBlocker(page, present, { deep: false });
         if (blocker) return noop(select, blocker);
         const parents = parentGroups(page);
-        const parent = parents.get(present[0]);
-        const shared = present.every(id => parents.get(id) === parent);
-        const members = shared ? present : [...new Set(present.map(id => rootGroup(page, id)))];
+        const units = [...new Set(present.map(id => containerFrame(page, id) === id ? containerId(page, id) : id))];
+        const parent = parents.get(units[0]);
+        const shared = units.every(id => parents.get(id) === parent);
+        const members = shared ? units : [...new Set(present.map(id => rootGroup(page, id) === id || containerId(page, rootGroup(page, id)) ? id : rootGroup(page, id)))];
         if (members.length < 2) return noop(select);
         const rank = new Map(page.order.map((id, index) => [id, index]));
         members.sort((a, b) => rank.get(a) - rank.get(b));
@@ -27022,7 +27638,108 @@
           operations.push(put(pageId, parent, { ...outer, members: kept }));
         }
         operations.push(setOrder(pageId, [...page.order, id]));
-        return { operations, select: [id] };
+        return withFit(document, pageId, { operations, select: [id] });
+      }
+
+      /** Wraps a selection in a real frame and group; a shared parent becomes the enclosing group. */
+      function wrapContainerEdit(document, pageId, ids, { random, pad = containerDefaults.pad } = {}) {
+        requireDiagram(document.version >= 2, 'Containers need a version 2 diagram');
+        requireDiagram(Number.isFinite(pad) && pad >= 0 && pad <= 500 && Number(pad.toFixed(2)) === pad,
+          'Container padding must be from 0 to 500 in increments of 0.01');
+        const page = pageOf(document, pageId);
+        const select = [...ids];
+        const units = selectionUnits(page, ids);
+        if (!units.length) return noop(select);
+        const blocker = editBlocker(page, units);
+        if (blocker) return noop(select, blocker);
+        const bounds = containerBounds(page, units);
+        if (!bounds) return noop(select);
+        const parents = parentGroups(page);
+        const parent = parents.get(units[0]);
+        const shared = units.every(id => parents.get(id) === parent);
+        const take = idAllocator(document, page, random);
+        const frame = take('n');
+        const id = take('g');
+        const box = [bounds[0] - pad, bounds[1] - pad - containerDefaults.header,
+          bounds[2] - bounds[0] + 2 * pad, bounds[3] - bounds[1] + 2 * pad + containerDefaults.header];
+        const node = { kind: 'shape', shape: 'basic.frame', box: normalizeBox(box), style: { fill: 'none' } };
+        const group = { kind: 'group', members: [frame, ...orderedMembers(page, units)], extensions: { [containerNamespace]: { frame, fit: true, pad } } };
+        const operations = [put(pageId, frame, node), put(pageId, id, group)];
+        const changed = new Map();
+        for (const member of units) {
+          const old = parents.get(member);
+          if (old !== undefined && old !== (shared ? parent : undefined)) {
+            if (!changed.has(old)) changed.set(old, new Set(page.objects[old].members));
+            changed.get(old).delete(member);
+          }
+        }
+        if (shared && parent !== undefined) {
+          if (!changed.has(parent)) changed.set(parent, new Set(page.objects[parent].members));
+          const set = changed.get(parent);
+          for (const member of units) set.delete(member);
+          set.add(id);
+        }
+        for (const [old, members] of changed) {
+          const order = orderedMembers(page, members);
+          if (shared && old === parent && !order.includes(id)) {
+            const position = page.objects[old].members.findIndex(member => units.includes(member));
+            order.splice(Math.max(0, position), 0, id);
+          }
+          operations.push(put(pageId, old, { ...page.objects[old], members: order }));
+        }
+        const at = Math.min(...units.map(member => page.order.indexOf(member)).filter(index => index >= 0));
+        const order = [...page.order];
+        order.splice(Math.max(0, at), 0, frame);
+        order.push(id);
+        operations.push(setOrder(pageId, order));
+        return withFit(document, pageId, { operations, select: [id] }, [id]);
+      }
+
+      /** Explicit keyboard/panel equivalent of dropping `ids` into `target`. */
+      function moveIntoContainerEdit(document, pageId, ids, target) {
+        const page = pageOf(document, pageId);
+        const select = [...ids];
+        if (target === undefined) return noop(select, 'unknown-container');
+        const units = selectionUnits(page, ids);
+        if (!units.length) return noop(select);
+        const blocker = editBlocker(page, units);
+        if (blocker) return noop(select, blocker);
+        const reason = membershipReason(page, units, target);
+        if (reason) return noop(select, reason);
+        const operations = setMembership(page, pageId, units, target);
+        return withFit(document, pageId, { operations, select });
+      }
+
+      /** Removes selection units from their direct containers, leaving their contents and frames intact. */
+      function removeFromContainerEdit(document, pageId, ids) {
+        const page = pageOf(document, pageId);
+        const select = [...ids];
+        const units = selectionUnits(page, ids);
+        const parents = parentGroups(page);
+        const targets = units.filter(id => containerOf(page.objects[parents.get(id)]));
+        if (!targets.length) return noop(select);
+        const blocker = editBlocker(page, targets);
+        if (blocker) return noop(select, blocker);
+        const reason = membershipReason(page, targets);
+        if (reason) return noop(select, reason);
+        return withFit(document, pageId, { operations: setMembership(page, pageId, targets), select });
+      }
+
+      /** Enables or disables automatic fitting; enabling it immediately fits in the same undo step. */
+      function setContainerFitEdit(document, pageId, id, fit = true) {
+        requireDiagram(typeof fit === 'boolean', 'Fit to contents must be a boolean');
+        const page = pageOf(document, pageId);
+        const owner = containerId(page, id);
+        if (!owner) return noop([id], 'unknown-container');
+        const group = page.objects[owner];
+        const blocker = editBlocker(page, [owner], { deep: false })
+          ?? (lockedObject(page, containerFrame(page, owner)) ? 'locked' : undefined);
+        if (blocker) return noop([id], blocker);
+        const data = containerOf(group);
+        const operations = data.fit === fit ? [] : [put(pageId, owner, { ...group, extensions: {
+          ...group.extensions, [containerNamespace]: { ...data, fit },
+        } })];
+        return withFit(document, pageId, { operations, select: [id] }, fit ? [owner] : []);
       }
 
       /** Dissolves the groups in `ids`; their members join any enclosing group. Selects the freed members. */
@@ -27055,7 +27772,7 @@
         const operations = [...removed].map(id => ({ op: 'removeObject', page: pageId, id }));
         for (const [id, members] of membersOf) operations.push(put(pageId, id, { ...page.objects[id], members }));
         operations.push(setOrder(pageId, page.order.filter(id => !removed.has(id))));
-        return { operations, select: [...freed].filter(id => !removed.has(id)) };
+        return withFit(document, pageId, { operations, select: [...freed].filter(id => !removed.has(id)) });
       }
 
       /**
@@ -27139,7 +27856,8 @@
       function copyPayload(document, pageId, ids) {
         const page = pageOf(document, pageId);
         const visible = visibleDiagramPage(page);
-        const chosen = expandGroups(page, ids.filter(id => has(visible.objects, id)));
+        const chosen = expandGroups(page, ids.filter(id => has(visible.objects, id))
+          .map(id => containerFrame(page, id) === id ? containerId(page, id) : id));
         for (const id of visible.order) {
           const object = page.objects[id];
           if (isConnector(object) && chosen.has(object.from[0]) && chosen.has(object.to[0])) chosen.add(id);
@@ -27204,6 +27922,8 @@
             if (Array.isArray(object[key]) && typeof object[key][0] === 'string') object[key] = [rename(object[key][0]), object[key][1]];
           }
           if (Array.isArray(object.members)) object.members = object.members.map(rename);
+          const data = containerOf(object);
+          if (data) object.extensions = { ...object.extensions, [containerNamespace]: { ...data, frame: rename(data.frame) } };
           objects[fresh] = object;
         }
         const order = [...ids.values()];
@@ -27219,10 +27939,13 @@
         [dx, dy] = clampDelta(probe, order, dx, dy);
         const moved = dx || dy ? translate(probe, order, dx, dy) : new Map();
         const members = new Set(order.flatMap(id => objects[id].members ?? []));
-        return {
-          operations: [...order.map(id => put(pageId, id, moved.get(id) ?? objects[id])), setOrder(pageId, [...page.order, ...order])],
-          select: order.filter(id => !members.has(id)),
-        };
+        const containers = order.filter(id => containerOf(objects[id]));
+        const select = order.filter(id => !members.has(id));
+        let operations = [...order.map(id => put(pageId, id, moved.get(id) ?? objects[id])), setOrder(pageId, [...page.order, ...order])];
+        if (!containers.length) operations = autoMembership(document, pageId, page, select, operations);
+        return withFit(document, pageId, {
+          operations, select,
+        }, [], containers);
       }
 
       /** Copies the selection and pastes it `offset` away; locked objects can be duplicated, hidden ones not. */
@@ -27258,8 +27981,11 @@
         const page = pageOf(document, pageId);
         const size = kind === 'shape' ? resolveShape(shape)?.size : undefined;
         const object = nodeObject(document, page, { kind, shape, box, size, nearId, text, style, rotation, extensions });
-        const id = idAllocator(document, page, random)(prefixFor(object));
-        return { operations: [put(pageId, id, object), setOrder(pageId, [...page.order, id])], select: [id] };
+        const take = idAllocator(document, page, random);
+        const id = take(prefixFor(object));
+        const groups = containerCreation(pageId, take, id, object);
+        return { operations: [put(pageId, id, object), ...groups, setOrder(pageId, [...page.order, id, ...groups.map(item => item.id)])],
+          select: [groups[0]?.id ?? id] };
       }
 
       /** `{id}`, `{id, port}` or `{point}` for a connector end given as an ID, `[id, port]` or `[x, y]`. */
@@ -27444,6 +28170,8 @@
         const object = nodeObject(document, page, { ...fields, box, nearId: connectFrom, text, style, rotation });
         const id = take(prefixFor(object));
         const operations = [put(pageId, id, object)];
+        const groups = containerCreation(pageId, take, id, object);
+        operations.push(...groups);
         let order = page.order;
         if (connectFrom !== undefined) {
           const view = { ...page, objects: { ...page.objects, [id]: object } };
@@ -27452,8 +28180,8 @@
           operations.push(put(pageId, edgeId, edge.object));
           order = connectorOrder(page, edgeId, [connectFrom]);
         }
-        operations.push(setOrder(pageId, [...order, id]));
-        return { operations, select: [id] };
+        operations.push(setOrder(pageId, [...order, id, ...groups.map(item => item.id)]));
+        return { operations, select: [groups[0]?.id ?? id] };
       }
 
       /**
@@ -27565,9 +28293,14 @@
         const blocker = editBlocker(page, [id], { deep: false });
         if (blocker) return noop([id], blocker);
         if (tooLong(document, text)) return noop([id], 'too-long');
+        const frame = containerFrame(page, id);
+        if (frame && containerOf(object)) {
+          const edit = setLabelEdit(document, pageId, frame, text, { measure });
+          return { ...edit, select: [id] };
+        }
         let next = withText(object, text);
-        if (fit && document.version >= 2 && fitsLabel(next)) next = fittedNode(document, next, next.box[3], measure);
-        return { operations: same(next, object) ? [] : [put(pageId, id, next)], select: [id] };
+        if (fit && document.version >= 2 && fitsLabel(next) && containerFrame(page, id) !== id) next = fittedNode(document, next, next.box[3], measure);
+        return withFit(document, pageId, { operations: same(next, object) ? [] : [put(pageId, id, next)], select: [id] });
       }
 
       const setTextEdit = setLabelEdit;
@@ -27587,18 +28320,19 @@
         for (const id of expandGroups(page, ids)) {
           const object = page.objects[id];
           if (!fitsLabel(object)) continue;
+          if (containerFrame(page, id) === id) continue;
           const height = object.box[3];
           const floor = Math.min(height, resolveShape(shapeRef(object))?.size?.[1] ?? defaultNodeSize.height);
           const next = fittedNode(document, object, floor, measure);
           if (next !== object) operations.push(put(pageId, id, next));
         }
-        return { operations, select };
+        return withFit(document, pageId, { operations, select });
       }
 
       /** Removes objects, every connector bound to a removed shape, and groups left empty. */
       function removeEdit(document, pageId, ids) {
         const page = pageOf(document, pageId);
-        const present = ids.filter(id => has(page.objects, id));
+        const present = ids.filter(id => has(page.objects, id)).map(id => containerFrame(page, id) === id ? containerId(page, id) : id);
         if (hiddenIds(page, present).length) return noop([...ids], 'hidden');
         const removed = expandGroups(page, present);
         let changed = true;
@@ -27624,7 +28358,7 @@
           operations.push(put(pageId, id, { ...object, members: object.members.filter(member => !removed.has(member)) }));
         }
         operations.push(setOrder(pageId, page.order.filter(id => !removed.has(id))));
-        return { operations, select: [] };
+        return withFit(document, pageId, { operations, select: [] });
       }
 
       /** Adds a pen stroke through `points`, dropping repeated points and splitting it into chunks. */
@@ -27720,7 +28454,7 @@
       function redoEdit(history, document) {
         return replay(history.redo, history.undo, document);
       }
-      return Object.freeze({ historyLimit, editBlocker, newObjectId, nextObjectId, textLimit, styleEdit, moveEdit, resizeEdit, rotateEdit, alignEdit, distributeEdit, groupEdit, ungroupEdit, arrangeEdit, lockEdit, copyPayload, pasteEdit, duplicateEdit, addNodeEdit, connectEdit, reconnectEdit, connectorRouteEdit, insertShapeEdit, quickConnectEdit, setLabelEdit, setTextEdit, fitTextEdit, removeEdit, inkEdit, setTitleEdit, addPageEdit, renamePageEdit, reorderPageEdit, removePageEdit, createHistory, commitEdit, undoEdit, redoEdit });
+      return Object.freeze({ historyLimit, editBlocker, newObjectId, nextObjectId, textLimit, styleEdit, moveEdit, resizeEdit, rotateEdit, alignEdit, distributeEdit, groupEdit, wrapContainerEdit, moveIntoContainerEdit, removeFromContainerEdit, setContainerFitEdit, ungroupEdit, arrangeEdit, lockEdit, copyPayload, pasteEdit, duplicateEdit, addNodeEdit, connectEdit, reconnectEdit, connectorRouteEdit, insertShapeEdit, quickConnectEdit, setLabelEdit, setTextEdit, fitTextEdit, removeEdit, inkEdit, setTitleEdit, addPageEdit, renamePageEdit, reorderPageEdit, removePageEdit, createHistory, commitEdit, undoEdit, redoEdit });
       })();
       modules["diagram-editor-model.mjs"] = (() => {
       const { applyTransaction } = modules["diagram-transaction.mjs"];
@@ -28629,7 +29363,7 @@
       modules["diagram-studio-store.mjs"] = (() => {
       const { compact, has, idPattern, limits, limitsV2, requireDiagram } = modules["diagram-document.mjs"];
       const { applyTransaction, pageMetadata } = modules["diagram-transaction.mjs"];
-      const { baseLayer, layerEdit, objectLayer, pageLayers, rootGroup, visibleDiagramPage, withObjectLayer } = modules["diagram-layers.mjs"];
+      const { baseLayer, layerEdit, objectLayer, pageLayers, visibleDiagramPage, withObjectLayer } = modules["diagram-layers.mjs"];
       const { objectKinds, readingOrder } = modules["diagram-geometry.mjs"];
       const { commitEdit, createHistory, redoEdit, setTitleEdit, undoEdit } = modules["diagram-edits.mjs"];
       const { diagramStem, isValidFolderName } = modules["diagram-gallery-model.mjs"];
@@ -28637,6 +29371,7 @@
       const { createDiagram } = modules["diagram-editor-model.mjs"];
       const { diagramTemplatePage } = modules["diagram-catalog.mjs"];
       const { mermaidLimits } = modules["diagram-mermaid.mjs"];
+      const { containerFrame, selectionRoot } = modules["diagram-containers.mjs"];
 
       // Pure state logic behind the Diagram Studio store (`studio-store.js`): tools, settings, default
       // styles, selection upkeep, history with selection memory, page duplication, layer commands and the
@@ -28672,6 +29407,9 @@
         base: 'The Base layer cannot be deleted.',
         'last-page': 'A diagram keeps at least one page.',
         'too-long': `Text can be up to ${studioLimits.text.toLocaleString('en-US')} characters. The edit was not applied.`,
+        'unknown-container': 'Choose an existing container.',
+        'container-cycle': 'A container cannot contain itself or one of its descendants.',
+        'container-frame': 'Select the container to move its frame.',
       });
 
       /** Merges a settings patch onto `current`, ignoring unknown keys and invalid values. */
@@ -28747,7 +29485,7 @@
         if (!page || !Array.isArray(ids)) return Object.freeze([]);
         const visible = visibleDiagramPage(page);
         return Object.freeze([...new Set(ids.filter(id => typeof id === 'string' && has(visible.objects, id))
-          .map(id => rootGroup(visible, id)))]);
+          .map(id => selectionRoot(page, id)).filter(id => has(visible.objects, id)))]);
       }
 
       /** Whether two selections hold the same IDs in the same order. */
@@ -28761,9 +29499,11 @@
         const members = new Set();
         for (const id of visible.order) {
           const object = visible.objects[id];
-          if (object.kind === 'group') for (const member of object.members) members.add(member);
+          if (object.kind === 'group') {
+            for (const member of object.members) if (containerFrame(page, id) !== member) members.add(member);
+          }
         }
-        return visible.order.filter(id => !members.has(id));
+        return visible.order.filter(id => !members.has(id) && containerFrame(page, id) !== id);
       }
 
       /**
@@ -28776,9 +29516,13 @@
         const shapes = readingOrder(visible);
         const seen = new Set(shapes);
         const order = [...new Set([...shapes, ...visible.order.filter(id => !seen.has(id) && visible.objects[id].kind !== 'group')]
-          .map(id => rootGroup(visible, id)))];
+          .map(id => selectionRoot(page, id)))];
+        for (const id of visible.order) {
+          const frame = containerFrame(page, id);
+          if (frame && !order.includes(id)) order.push(id);
+        }
         if (!order.length) return Object.freeze([]);
-        const current = selection.length ? order.indexOf(rootGroup(visible, selection.at(-1))) : -1;
+        const current = selection.length ? order.indexOf(selectionRoot(page, selection.at(-1))) : -1;
         const direction = step < 0 ? -1 : 1;
         const index = current < 0 ? (direction > 0 ? 0 : order.length - 1) : (current + direction + order.length) % order.length;
         return Object.freeze([order[index]]);
@@ -29582,6 +30326,7 @@
       const { evaluateShapeExpression, resolveShape, shapeRef } = modules["diagram-packs.mjs"];
       const { isConnector, isNode, kindName, objectLabel, objectRotation, readingOrder, roundUnits } = modules["diagram-geometry.mjs"];
       const { boundsOf, connectorRouting, describeEntry, expandGroups } = modules["diagram-routing.mjs"];
+      const { containerFrame, containerName, containerOf } = modules["diagram-containers.mjs"];
 
       // Pure model for the Studio's Format inspector, outline, layers and page tabs: palettes and presets,
       // the effective style of a selection (with mixed values), validated style patches, numeric field
@@ -29733,7 +30478,12 @@
 
       /** The leaf objects (groups expanded) of `ids` on `page`, in paint order. */
       function inspectorTargets(page, ids) {
-        const leaves = expandGroups(page, ids);
+        const leaves = new Set();
+        for (const id of ids) {
+          const frame = containerFrame(page, id);
+          if (frame && containerOf(page.objects[id])) leaves.add(frame);
+          else for (const leaf of expandGroups(page, [id])) leaves.add(leaf);
+        }
         return page.order.filter(id => leaves.has(id) && page.objects[id].kind !== 'group').map(id => [id, page.objects[id]]);
       }
 
@@ -29880,6 +30630,11 @@
        */
       function inspectorGeometry(page, ids) {
         const present = ids.filter(id => has(page.objects, id));
+        const frame = present.length === 1 ? containerFrame(page, present[0]) : undefined;
+        if (frame && isNode(page.objects[frame])) {
+          const [x, y, width, height] = page.objects[frame].box;
+          return { x, y, width, height, rotation: objectRotation(page.objects[frame]), single: true };
+        }
         const nodes = inspectorTargets(page, present).filter(([, object]) => isNode(object)).map(([, object]) => object);
         if (!nodes.length) return null;
         if (present.length === 1 && isNode(page.objects[present[0]])) {
@@ -29948,6 +30703,7 @@
         if (present.length === 1) {
           const [id] = present;
           const object = page.objects[id];
+          if (containerOf(object)) return { title: 'Container', detail: containerName(page, id), count: 1 };
           const label = objectLabel(object, id);
           const fallback = `${kindName(object)} ${id}`;
           const detail = label === fallback ? '' : label.split('\n')[0].slice(0, 80);
@@ -30612,6 +31368,9 @@
         if (letter === 's' && !shiftKey) return { type: 'save' };
         if (letter === 'c' && altKey) return { type: 'copy-style' };
         if (letter === 'v' && altKey) return { type: 'paste-style' };
+        if (letter === 'g' && altKey) return { type: 'wrap-container' };
+        if (letter === 'm' && altKey) return { type: 'move-into-container' };
+        if (letter === 'u' && altKey) return { type: 'remove-from-container' };
         if (altKey) return null;
         const plain = { c: 'copy', x: 'cut', v: 'paste', d: 'duplicate', a: 'select-all', k: 'quick-create' };
         if (!shiftKey && Object.hasOwn(plain, letter)) return { type: plain[letter] };
@@ -30655,7 +31414,8 @@
        * `select-step` (`step`), `shortcuts`, `quick-create`, `connect-next` (`direction`, from Alt+Shift+arrow),
        * the zoom actions (`zoom-in`, `zoom-out`, `zoom-fit`, `zoom-reset`, `zoom-selection`) or a command
        * (`undo`, `redo`, `save`, `copy`, `cut`, `paste`, `duplicate`, `select-all`, `group`, `ungroup`,
-       * `lock`, `arrange` with `action`, `copy-style`, `paste-style`). ⌘ is the command modifier on macOS
+       * `lock`, `arrange` with `action`, `copy-style`, `paste-style`, `wrap-container`,
+       * `move-into-container`, `remove-from-container`). ⌘ is the command modifier on macOS
        * and Ctrl elsewhere.
        */
       function canvasKeyAction(event, { mac = false } = {}) {
@@ -30727,6 +31487,8 @@
             { label: 'Delete', combos: ['Delete', 'Backspace'] },
             { label: 'Select all', combos: ['mod+a'] },
             { label: 'Group / ungroup', combos: ['mod+g', 'mod+shift+g'] },
+            { label: 'Wrap in container', combos: ['mod+alt+g'] },
+            { label: 'Move into / remove from container', combos: ['mod+alt+m', 'mod+alt+u'] },
             { label: 'Lock or unlock', combos: ['mod+shift+l'] },
             { label: 'Bring forward / to front', combos: ['mod+]', 'mod+shift+]'] },
             { label: 'Send backward / to back', combos: ['mod+[', 'mod+shift+['] },
@@ -30776,10 +31538,11 @@
       // are page units unless a name says screen.
 
       const { boundsBox, distanceToPolyline, hitNode, isConnector, isNode, nearestPort, nodeBounds, objectRotation, pointsBounds, rotatePoint, roundUnits, snapToGrid } = modules["diagram-geometry.mjs"];
-      const { lockedObject, rootGroup, visibleDiagramPage } = modules["diagram-layers.mjs"];
+      const { lockedObject, visibleDiagramPage } = modules["diagram-layers.mjs"];
       const { boundsOf, connectorGeometry } = modules["diagram-routing.mjs"];
       const { connectorLabelBox } = modules["diagram-render.mjs"];
       const { classicShapeRefs, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } = modules["diagram-packs.mjs"];
+      const { containerFrame, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } = modules["diagram-containers.mjs"];
 
       /** Screen pixels the pointer must travel before a press becomes a drag. */
       const canvasDragThreshold = 3;
@@ -30951,13 +31714,19 @@
        */
       function canvasHitTest(page, point, { tolerance = 4, includeLocked = false, groups = false, labelBox = connectorLabelBox } = {}) {
         const visible = visibleDiagramPage(page);
-        for (let index = visible.order.length - 1; index >= 0; index--) {
-          const id = visible.order[index];
+        const order = containerPaintOrder(visible);
+        let frame = null;
+        for (let index = order.length - 1; index >= 0; index--) {
+          const id = order[index];
+          if (hitsContainerFrame(page, id, point, tolerance)) {
+            if (includeLocked || !lockedObject(page, id)) frame = preferContainerFrame(page, frame, id);
+            continue;
+          }
           if (!hitsDrawn(page, id, visible.objects[id], point, tolerance, labelBox)) continue;
           if (!includeLocked && lockedObject(page, id)) continue;
-          return groups ? rootGroup(page, id) : id;
+          return groups ? selectionRoot(page, id) : id;
         }
-        return null;
+        return frame && groups ? selectionRoot(page, frame) : frame;
       }
 
       /**
@@ -31226,6 +31995,10 @@
         if (!ids.length) return null;
         if (ids.length === 1) {
           const object = page.objects[ids[0]];
+          const frame = containerFrame(page, ids[0]);
+          if (frame && isNode(page.objects[frame])) {
+            return { box: [...page.objects[frame].box], rotation: objectRotation(page.objects[frame]), single: false, connector: false };
+          }
           if (isNode(object)) return { box: [...object.box], rotation: objectRotation(object), single: true, connector: false };
           if (isConnector(object)) {
             const bounds = boundsOf(page, ids);
@@ -32220,9 +32993,11 @@
             const selection = m.studioPruneSelection(next.pages[pageId], select ?? edit.select ?? state.selection);
             meta.after = { pageId, selection };
             lastPaste = edit.paste ? lastPaste : null;
+            const membership = selection.length ? m.containerMembershipNotice?.(document.pages[state.pageId], next.pages[pageId], selection) : undefined;
             set({ document: next, pageId, selection, preview: null, history: m.studioHistoryState(history), activeLayer: layerFor(pageId, next) });
             emit("document-change", { kind: "commit" });
-            announce(message);
+            if (membership) emit("container-membership", membership);
+            announce(message ?? membership);
             return result(true, { select: selection });
           }
 
@@ -32288,7 +33063,7 @@
             const page = state.page;
             if (!page) return [];
             return [...new Set((ids ?? []).filter((id) => typeof id === "string" && Object.hasOwn(page.objects, id))
-              .map((id) => m.rootGroup(page, id)))];
+              .map((id) => m.selectionRoot(page, id)))];
           }
 
           function setSelection(ids, { additive = false, toggle = false } = {}) {
@@ -32522,6 +33297,24 @@
 
           function ungroup() {
             return selected((document, pageId, list) => m.ungroupEdit(document, pageId, list), "Ungrouped.");
+          }
+
+          function wrapContainer() {
+            return selected((document, pageId, list) => m.wrapContainerEdit(document, pageId, list), "Wrapped in container.");
+          }
+
+          function moveIntoContainer(target) {
+            return selected((document, pageId, list) => m.moveIntoContainerEdit(document, pageId, list, target),
+              () => `Moved into container ${m.containerName(state.page, target)}.`);
+          }
+
+          function removeFromContainer() {
+            return selected((document, pageId, list) => m.removeFromContainerEdit(document, pageId, list), "Removed from container.");
+          }
+
+          function setContainerFit(id, fit) {
+            return selected((document, pageId, list) => m.setContainerFitEdit(document, pageId, id ?? list[0], fit),
+              fit ? "Fitted to contents." : "Fixed size enabled.", id ? [id] : undefined);
           }
 
           function lock(locked = true) {
@@ -32825,7 +33618,8 @@
             view, setView, setSettings, setDefaults,
             // editing
             commit, applyStyle, insertShape, addNode, quickConnect, connect, reconnect, setRouting, setText, fitText,
-            move, resize, rotate, remove, duplicate, group, ungroup, lock, arrange, align, distribute,
+            move, resize, rotate, remove, duplicate, group, ungroup, wrapContainer, moveIntoContainer, removeFromContainer, setContainerFit,
+            lock, arrange, align, distribute,
             copy, cut, paste, ink, setTitle,
             // pages and layers
             switchPage, addPage, renamePage, reorderPage, removePage, duplicatePage, layer,
@@ -33074,6 +33868,7 @@
           let scenePage = null;
           const marks = { editing: null, erasing: new Set() };
           const fallbacks = { scope: null, ids: new Set() };
+          let membershipAnnouncement = false;
 
           function endObject(scope, end) {
             return typeof end?.[0] === "string" ? scope.objects[end[0]] : null;
@@ -33244,7 +34039,7 @@
             const nextHints = new Map();
             const fallen = preview ? null : new Set();
             let cursor = scene.firstChild;
-            for (const id of scope.order) {
+            for (const id of m.containerPaintOrder(scope)) {
               const object = scope.objects[id];
               if (!object || object.kind === "group") continue;
               let entry = cache.get(id);
@@ -33320,7 +34115,7 @@
             const fresh = fallbacks.scope === scope && [...fallen].some((id) => !fallbacks.ids.has(id));
             fallbacks.scope = scope;
             fallbacks.ids = fallen;
-            if (fresh) announce("Could not avoid every obstacle. The connector follows its pinned points instead.");
+            if (fresh && !membershipAnnouncement) announce("Could not avoid every obstacle. The connector follows its pinned points instead.");
           }
 
           function hasContent(page) {
@@ -33590,6 +34385,7 @@
           function objectShape(page, id, className) {
             const object = page.objects[id];
             if (!object) return null;
+            if (m.containerOf(object)) return objectShape(page, m.containerFrame(page, id), className);
             if (m.isNode(object)) return svgNode("polygon", { class: className, points: screenPoints(m.nodeOutline(object)) });
             if (m.isConnector(object)) {
               const geometry = geometryOf(page, id);
@@ -33895,8 +34691,9 @@
               const box = m.canvasDropBox(ghostRef, ghostPoint, { grid: snapGrid() });
               const kind = ghostRef === "text" ? "text" : "shape";
               const built = m.insertShapeEdit(state.document, state.pageId, { ref: ghostRef, box, text: ghostRef === "text" ? "Text" : undefined, style: defaultStyle(kind) });
-              const id = built.select?.[0];
               const page = m.canvasApplyOps(state.page, state.pageId, built.operations);
+              const selected = built.select?.[0];
+              const id = m.containerFrame(page, selected) ?? selected;
               const record = id && m.renderObject(page, id, { theme: renderTheme(), version: state.document.version });
               if (record) ghost.append(svgNode("g", { class: "studio-drop-ghost" }, [recordNode(record)]));
             } catch {
@@ -34000,7 +34797,7 @@
             if (object.kind === "text") type = "Text";
             else if (m.isNode(object)) type = m.resolveShape?.(m.shapeRef(object))?.name ?? "Shape";
             else if (m.isConnector(object)) type = object.kind === "line" ? "Line" : "Arrow";
-            else if (object.kind === "group") type = "Group";
+            else if (object.kind === "group") type = m.containerOf(object) ? "Container" : "Group";
             else if (object.kind === "ink") type = "Drawing";
             const text = typeof object.text === "string" ? object.text.trim().split("\n")[0].slice(0, 40) : "";
             return text ? `${type} “${text}”` : type;
@@ -35301,6 +36098,7 @@
 
           function beginTextEdit(id) {
             if (!id || destroyed || !state.document) return false;
+            if (m.containerOf(state.page?.objects[id])) id = m.containerFrame(state.page, id);
             if (editing?.id === id) {
               editorInput?.focus({ preventScroll: true });
               return true;
@@ -35845,6 +36643,7 @@
             }
             const object = state.page.objects[ids[0]];
             if (object?.kind === "group") {
+              if (m.containerOf(object)) return beginTextEdit(ids[0]);
               store.setSelection(object.members ?? []);
               announce(describeSelection());
               return true;
@@ -36206,6 +37005,33 @@
             return [menu("from", "Start from"), menu("to", "End at")];
           }
 
+          function containerItems(ids) {
+            return m.containerTargets(state.page, ids).map((target) => ({
+              label: target.label, onSelect: () => store.moveIntoContainer(target.id),
+            }));
+          }
+
+          function openContainerTargets() {
+            const ids = selectedIds();
+            if (!ids.length) return blocked("empty");
+            const items = containerItems(ids);
+            if (!items.length) {
+              announce("No available containers.");
+              return true;
+            }
+            const box = clientRect();
+            const bounds = m.boundsOf(state.page, ids);
+            const [x, y] = bounds ? worldToClient((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2)
+              : [box.left + box.width / 2, box.top + box.height / 2];
+            contextMenu?.close({ restore: false });
+            const menu = ui().menu(items, {
+              point: { x, y }, label: "Move into container", returnFocus: svg,
+              onClose: () => { if (contextMenu === menu) contextMenu = null; },
+            });
+            contextMenu = menu;
+            return true;
+          }
+
           function selectionMenu(at) {
             const page = state.page;
             const ids = selectedIds();
@@ -36214,6 +37040,9 @@
             const allLocked = ids.length > 0 && ids.every((id) => m.lockedObject(page, id));
             const single = ids.length === 1 ? page.objects[ids[0]] : null;
             const hasGroup = ids.some((id) => page.objects[id]?.kind === "group");
+            const container = ids.length === 1 && m.containerOf(single) ? ids[0] : null;
+            const inContainer = ids.some((id) => m.containerOf(page.objects[m.parentGroups(page).get(id)]));
+            const targets = containerItems(ids);
             const fixed = readOnly || anyLocked;
             const align = ids.length >= 2 ? {
               label: "Align and distribute", icon: "canvas-align", disabled: fixed,
@@ -36258,6 +37087,11 @@
               align,
               ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
               hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
+              { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
+              { label: "Move into container…", icon: "canvas-group", shortcut: combo("mod+alt+m"), disabled: fixed || !targets.length, items: targets },
+              inContainer ? { label: "Remove from container", icon: "canvas-ungroup", shortcut: combo("mod+alt+u"), disabled: fixed, onSelect: () => store.removeFromContainer() } : null,
+              container ? { label: "Fit to contents", icon: "canvas-fit-text", checked: m.containerFits(single), disabled: fixed,
+                onSelect: () => store.setContainerFit(container, !m.containerFits(single)) } : null,
               {
                 label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "canvas-unlock" : "canvas-lock", shortcut: combo("mod+shift+l"),
                 disabled: readOnly, onSelect: () => store.lock(!allLocked),
@@ -36412,6 +37246,9 @@
                 break;
               case "group": store.group(); break;
               case "ungroup": store.ungroup(); break;
+              case "wrap-container": store.wrapContainer(); break;
+              case "move-into-container": return openContainerTargets();
+              case "remove-from-container": store.removeFromContainer(); break;
               case "lock": toggleLock(); break;
               case "arrange": store.arrange(action.action); break;
               case "copy-style": copyStyle(); break;
@@ -37013,6 +37850,10 @@
           cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
           cleanups.push(store.on("gesture", (payload) => {
             if (payload?.open === false && gesture?.sg && !gesture.sg.open) cancelGesture();
+          }));
+          cleanups.push(store.on("container-membership", () => {
+            membershipAnnouncement = true;
+            root.requestAnimationFrame(() => { membershipAnnouncement = false; });
           }));
           listen(svg, "pointerdown", onPointerDown);
           listen(svg, "pointermove", onPointerMove);
@@ -42420,7 +43261,9 @@
                   },
                 }, icon("fmt-trash", { size: 16 }))));
             const parts = [head];
-            if (single && (m.isNode(single) || m.isConnector(single))) parts.push(labelField(ids[0], single, readOnly || frozen));
+            const frame = single && m.containerFrame(state.page, ids[0]);
+            if (frame) parts.push(labelField(ids[0], state.page.objects[frame], readOnly || frozen, frame));
+            else if (single && (m.isNode(single) || m.isConnector(single))) parts.push(labelField(ids[0], single, readOnly || frozen));
             return el("section", { class: "studio-insp-section studio-insp-section--summary", "aria-label": "Selection" }, ...parts);
           }
 
@@ -42429,7 +43272,7 @@
            * one undo step, Shift+Enter starts a new line and Escape cancels it. Text over the store's limit is
            * never cut short: the counter shows how far over it is and the draft stays until it is shortened.
            */
-          function labelField(objectId, object, disabled) {
+          function labelField(objectId, object, disabled, frame) {
             const original = object.text ?? "";
             const pageId = store.getState().pageId;
             const limit = store.limits?.text ?? m.studioLimits?.text ?? 4096;
@@ -42465,7 +43308,7 @@
               control: `label:${objectId}`, label: m.isConnector(object) ? "Connector label" : "Text", applied: original, host: box,
               commit: (value) => {
                 const current = store.getState();
-                const live = current.document?.pages?.[pageId]?.objects?.[objectId];
+                const live = current.document?.pages?.[pageId]?.objects?.[frame ?? objectId];
                 if (!live) {
                   announce("The text was not applied because its object no longer exists.");
                   return { ok: true, reason: "gone" };
@@ -42536,6 +43379,23 @@
               }),
             ];
             parts.push(row("Group", iconRow("Group and lock", groupButtons)));
+            const state = store.getState();
+            const ids = state.selection ?? [];
+            const single = ids.length === 1 ? state.page.objects[ids[0]] : null;
+            const inContainer = ids.some((id) => m.containerOf(state.page.objects[m.parentGroups(state.page).get(id)]));
+            const targets = m.containerTargets(state.page, ids);
+            const wrap = actionButton({ control: "arrange:wrap", label: `Wrap in container (${keys("mod+alt+g")})`, glyph: "fmt-group",
+              disabled: readOnly || frozen, onClick: () => store.wrapContainer() });
+            const move = actionButton({ control: "arrange:move-container", label: `Move into container (${keys("mod+alt+m")})`, glyph: "fmt-group",
+              disabled: readOnly || frozen || !targets.length, onClick: () => studio.ui.menu(targets.map((target) => ({
+                label: target.label, onSelect: () => store.moveIntoContainer(target.id),
+              })), { anchor: move, label: "Move into container", returnFocus: move }) });
+            move.setAttribute("aria-haspopup", "menu");
+            const remove = actionButton({ control: "arrange:remove-container", label: `Remove from container (${keys("mod+alt+u")})`, glyph: "fmt-ungroup",
+              disabled: readOnly || frozen || !inContainer, onClick: () => store.removeFromContainer() });
+            const fit = m.containerOf(single) ? actionButton({ control: "arrange:fit-container", label: "Fit to contents", glyph: "fmt-fit-text",
+              disabled: readOnly || frozen, pressed: m.containerFits(single), onClick: () => store.setContainerFit(ids[0], !m.containerFits(single)) }) : null;
+            parts.push(row("Containers", iconRow("Containers", [wrap, move, remove, fit].filter(Boolean))));
             return section("Arrange", ...parts);
           }
 
@@ -42778,8 +43638,9 @@
               const option = el("div", {
                 class: `studio-insp-outline-item${object?.locked ? " is-locked" : ""}${entry.id === outline.active ? " is-active" : ""}`,
                 role: "option", id: optionId(entry.id), "aria-selected": String(selected(entry.id)), "aria-label": m.describeEntry(entry),
+                "aria-description": entry.parent ? `Inside ${m.containerName(page, entry.parent)}` : undefined,
                 "aria-setsize": String(entries.length), "aria-posinset": String(index + 1), dataset: { id: entry.id, control: `outline:${entry.id}` },
-                style: { top: `${index * OUTLINE_ROW}px` },
+                style: { top: `${index * OUTLINE_ROW}px`, "padding-left": `${8 + (entry.depth ?? 0) * 16}px` },
               },
               el("span", { class: "studio-insp-outline-icon", "aria-hidden": "true" }, icon(kindGlyph(object), { size: 16 })),
               el("span", { class: "studio-insp-outline-text", "aria-hidden": "true" },

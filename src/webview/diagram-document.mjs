@@ -70,6 +70,8 @@ export const namespacePattern = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 export const ticketPattern = /^AO-[0-9]{3,}$/;
 export const colorPattern = /^#[0-9a-fA-F]{6}$/;
 export const optionalColorPattern = /^(?:none|#[0-9a-fA-F]{6})$/;
+export const containerExtension = 'app.ledgerboard.container';
+export const containerPaddingLimit = 500;
 
 export function requireDiagram(condition, message) {
   if (!condition) throw new Error(message);
@@ -216,6 +218,28 @@ function validateAcyclic(edges, path) {
   requireDiagram(ready.length === incoming.size, `${path}: cycle`);
 }
 
+function validateContainers(objects, ids, path) {
+  const frames = new Set();
+  for (const id of ids) {
+    const object = objects[id];
+    if (!has(object.extensions ?? {}, containerExtension)) continue;
+    const at = `${path}.objects.${id}.extensions.${containerExtension}`;
+    requireDiagram(object.kind === 'group', `${at}: containers must be groups`);
+    const data = object.extensions[containerExtension];
+    requireDiagram(isRecord(data), `${at}: expected an object`);
+    requireDiagram(typeof data.frame === 'string' && idPattern.test(data.frame), `${at}.frame: invalid ID`);
+    requireDiagram(has(objects, data.frame) && (nodeKinds.includes(objects[data.frame]?.kind)), `${at}.frame: expected a node on this page`);
+    requireDiagram(object.members.includes(data.frame), `${at}.frame: must be a direct member`);
+    requireDiagram(!frames.has(data.frame), `${at}.frame: already used by a container`);
+    frames.add(data.frame);
+    if (has(data, 'fit')) requireDiagram(typeof data.fit === 'boolean', `${at}.fit: expected a boolean`);
+    if (has(data, 'pad')) {
+      units(data.pad, `${at}.pad`);
+      requireDiagram(data.pad >= 0 && data.pad <= containerPaddingLimit, `${at}.pad: outside allowed range`);
+    }
+  }
+}
+
 function validPort(port, v2) {
   if (!v2) return ports.has(port);
   if (Array.isArray(port)) {
@@ -312,6 +336,7 @@ function validatePage(page, path, budget) {
   }
   validateAcyclic(groups, `${path} groups`);
   validateAcyclic(arrows, `${path} connections`);
+  validateContainers(page.objects, ids, path);
 }
 
 /** Validates a version 1 or version 2 document and returns its sorted page IDs. */

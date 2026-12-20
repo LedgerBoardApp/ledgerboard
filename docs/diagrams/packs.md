@@ -64,6 +64,7 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 | `keywords` | Optional, at most 24 words of at most 40 characters, used by search. |
 | `size` | Default `[width, height]` for a new object, each from 1 to 4096. |
 | `resize` | Optional `free` (default), `square` (keep width equal to height) or `aspect` (keep the default proportions): the constraint an editor applies while resizing. |
+| `container` | Optional boolean, default `false`. `true` inserts an empty, auto-fitted container with this shape as its frame. The built-in `basic.frame` sets it. The flag does not change an existing ungrouped shape. |
 | `params` | Optional, at most 8 named numbers: `{ "r": { "default": 12, "min": 0, "max": 500 } }`. Names follow `[a-z][a-z0-9]{0,15}` and cannot be `w`, `h`, `min`, `max` or `clamp`. |
 | `geometry` | 1 to 16 paths, painted in order. The first path is the shape's body. |
 | `ports` | Optional, at most 32 connection points. |

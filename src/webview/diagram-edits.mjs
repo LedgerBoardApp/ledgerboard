@@ -6,6 +6,7 @@ import { diagramSymbol, diagramTemplatePage, symbolOptions } from './diagram-cat
 import { boundsBox, boxCenter, defaultNodeSize, endPoint, facingPort, isConnector, isNode, nodeBounds, normalizeAngle, normalizeBox, objectRotation, pointsBounds, rotatePoint, roundUnits, transformPoint, unionBounds } from './diagram-geometry.mjs';
 import { boundsOf, expandGroups, findFreeSpot, placeNode, withConnectorRoute } from './diagram-routing.mjs';
 import { layoutText } from './diagram-render.mjs';
+import { containerBounds, containerDefaults, containerFits, containerFrame, containerId, containerMembershipTarget, containerNamespace, containerOf, containerOperations, selectionRoot } from './diagram-containers.mjs';
 
 // Pure edit builders for the diagram editor. Each returns `{operations, select}` for `commitEdit`;
 // an edit of locked or hidden objects returns no operations and a `reason` (`locked` or `hidden`),
@@ -66,6 +67,131 @@ function noop(select, reason) {
 
 function changeOperations(pageId, changes) {
   return [...changes].map(([id, object]) => put(pageId, id, object));
+}
+
+function withFit(document, pageId, edit, force = [], skip = []) {
+  if (!edit.operations.length && !force.length) return edit;
+  const page = pageOf(document, pageId);
+  const existing = new Map();
+  const operations = [...edit.operations];
+  for (const [index, operation] of operations.entries()) {
+    if (operation.op === 'putObject') existing.set(operation.id, index);
+  }
+  for (const operation of containerOperations(page, operations, { force, skip })) {
+    if (existing.has(operation.id)) operations[existing.get(operation.id)] = { ...operation, page: pageId };
+    else operations.push({ ...operation, page: pageId });
+  }
+  return { ...edit, operations };
+}
+
+function orderedMembers(page, ids) {
+  const members = new Set(ids);
+  return [...page.order.filter(id => members.has(id)), ...[...members].filter(id => !page.order.includes(id))];
+}
+
+function groupChanges(page, pageId, changes) {
+  const operations = [];
+  for (const [id, members] of changes) {
+    if (same(page.objects[id]?.members, members)) continue;
+    operations.push(put(pageId, id, { ...page.objects[id], members }));
+  }
+  return operations;
+}
+
+function selectionUnits(page, ids) {
+  const chosen = new Set(ids.filter(id => has(page.objects, id)).map(id => selectionRoot(page, id)));
+  const parents = parentGroups(page);
+  for (const id of chosen) {
+    const seen = new Set([id]);
+    for (let parent = parents.get(id); parent !== undefined && !seen.has(parent); parent = parents.get(parent)) {
+      seen.add(parent);
+      if (chosen.has(parent)) { chosen.delete(id); break; }
+    }
+  }
+  return [...chosen];
+}
+
+function setMembership(page, pageId, ids, target) {
+  const parents = parentGroups(page);
+  const groups = new Map();
+  const selected = new Set(ids);
+  const members = (id, list) => {
+    if (!groups.has(id)) groups.set(id, new Set(page.objects[id].members));
+    const current = groups.get(id);
+    for (const member of list) if (selected.has(member)) current.delete(member);
+    return current;
+  };
+  for (const id of ids) {
+    const parent = parents.get(id);
+    if (parent !== undefined && parent !== target) members(parent, [id]);
+  }
+  if (target !== undefined) {
+    const current = members(target, []);
+    for (const id of ids) current.add(id);
+  }
+  const sorted = new Map();
+  for (const [id, set] of groups) {
+    const memberIds = [...page.order.filter(member => set.has(member)), ...[...set].filter(member => !page.order.includes(member))];
+    sorted.set(id, memberIds);
+  }
+  return groupChanges(page, pageId, sorted);
+}
+
+function membershipReason(page, ids, target) {
+  if (target !== undefined && !containerOf(page.objects[target])) return 'unknown-container';
+  if (target !== undefined && (hiddenIds(page, [target, containerFrame(page, target)]).length
+    || lockedObject(page, target) || lockedObject(page, containerFrame(page, target)))) {
+    return hiddenIds(page, [target, containerFrame(page, target)]).length ? 'hidden' : 'locked';
+  }
+  for (const id of ids) {
+    const parent = parentGroups(page).get(id);
+    if (parent !== undefined && (lockedObject(page, parent) || hiddenIds(page, [parent]).length)) {
+      return lockedObject(page, parent) ? 'locked' : 'hidden';
+    }
+    if (id === target || (target !== undefined && expandGroups(page, [id]).has(target))) return 'container-cycle';
+  }
+  return undefined;
+}
+
+function containerCreation(pageId, take, id, object) {
+  if (object.kind !== 'shape' || !resolveShape(object.shape)?.container) return [];
+  object.style = { fill: 'none', ...object.style };
+  const group = take('g');
+  return [put(pageId, group, { kind: 'group', members: [id], extensions: {
+    [containerNamespace]: { frame: id, fit: true, pad: containerDefaults.pad },
+  } })];
+}
+
+function autoMembership(document, pageId, page, ids, operations) {
+  const effective = { ...page, objects: { ...page.objects } };
+  for (const operation of operations) {
+    if (operation.op === 'putObject') effective.objects[operation.id] = operation.object;
+  }
+  const parents = parentGroups(page);
+  const targets = new Map();
+  for (const id of selectionUnits(effective, ids)) {
+    const current = parents.get(id);
+    const target = containerMembershipTarget(effective, id) ?? undefined;
+    if (target === current) continue;
+    if (current !== undefined && !containerOf(page.objects[current])) continue;
+    if (target === undefined && current !== undefined && membershipReason(page, [id], current)) continue;
+    targets.set(id, target);
+  }
+  const updates = new Map();
+  for (const [id, target] of targets) {
+    const current = parents.get(id);
+    const group = (key) => {
+      if (!updates.has(key)) updates.set(key, new Set(page.objects[key].members));
+      return updates.get(key);
+    };
+    if (current !== undefined) group(current).delete(id);
+    if (target !== undefined) group(target).add(id);
+  }
+  const result = [...operations];
+  for (const [id, members] of updates) {
+    result.push(put(pageId, id, { ...page.objects[id], members: orderedMembers(page, members) }));
+  }
+  return result;
 }
 
 function hiddenIds(page, ids) {
@@ -250,7 +376,12 @@ export function styleEdit(document, pageId, ids, patch) {
   const select = [...ids];
   const blocker = editBlocker(page, ids);
   if (blocker) return noop(select, blocker);
-  const targets = expandGroups(page, ids);
+  const targets = new Set();
+  for (const id of ids) {
+    const frame = containerFrame(page, id);
+    if (frame && containerOf(page.objects[id])) targets.add(frame);
+    else for (const member of expandGroups(page, [id])) targets.add(member);
+  }
   const operations = [];
   for (const id of page.order) {
     if (!targets.has(id)) continue;
@@ -318,15 +449,21 @@ function translate(page, ids, dx, dy) {
  * Moves nodes, ink and free connector geometry by `dx`, `dy` (or one `[dx, dy]` argument); groups move
  * as a unit and bound connector ends follow their shapes. Unchanged objects produce no operations.
  */
-export function moveEdit(document, pageId, ids, dx, dy) {
+export function moveEdit(document, pageId, ids, dx, dy, options = {}) {
+  if (dy && typeof dy === 'object' && !Array.isArray(dy)) { options = dy; dy = undefined; }
   if (Array.isArray(dx)) [dx, dy] = dx;
+  const membership = options.membership !== false;
   const page = pageOf(document, pageId);
   const select = [...ids];
   const blocker = editBlocker(page, ids);
   if (blocker) return noop(select, blocker);
-  const [x, y] = clampDelta(page, ids, dx, dy);
+  const moving = [...new Set(ids.map(id => containerFrame(page, id) === id ? containerId(page, id) : id))];
+  const [x, y] = clampDelta(page, moving, dx, dy);
   if (!x && !y) return noop(select);
-  return { operations: changeOperations(pageId, translate(page, ids, x, y)), select };
+  let operations = changeOperations(pageId, translate(page, moving, x, y));
+  if (membership) operations = autoMembership(document, pageId, page, moving, operations);
+  const skip = moving.filter(id => containerOf(page.objects[id]));
+  return withFit(document, pageId, { operations, select }, [], skip);
 }
 
 /**
@@ -344,9 +481,25 @@ export function resizeEdit(document, pageId, ids, box, { from } = {}) {
   const blocker = editBlocker(page, list);
   if (blocker) return noop(select, blocker);
   const target = normalizeBox(box);
+  if (list.length === 1) {
+    const id = list[0];
+    const owner = containerId(page, id);
+    if (owner) {
+      const frame = containerFrame(page, owner);
+      const object = page.objects[frame];
+      const operations = same(object.box, target) ? [] : [put(pageId, frame, { ...object, box: target })];
+      const group = page.objects[owner];
+      if (operations.length && containerFits(group)) {
+        operations.push(put(pageId, owner, { ...group, extensions: {
+          ...group.extensions, [containerNamespace]: { ...containerOf(group), fit: false },
+        } }));
+      }
+      return withFit(document, pageId, { operations, select });
+    }
+  }
   if (list.length === 1 && isNode(page.objects[list[0]])) {
     const object = page.objects[list[0]];
-    return { operations: same(object.box, target) ? [] : [put(pageId, list[0], { ...object, box: target })], select };
+    return withFit(document, pageId, { operations: same(object.box, target) ? [] : [put(pageId, list[0], { ...object, box: target })], select });
   }
   const bounds = boundsOf(page, list);
   const source = from ?? (bounds && boundsBox(bounds));
@@ -363,7 +516,7 @@ export function resizeEdit(document, pageId, ids, box, { from } = {}) {
     const [cx, cy] = transformPoint(boxCenter(object.box), source, target);
     return { ...object, box: normalizeBox([cx - width / 2, cy - height / 2, width, height]) };
   };
-  return { operations: changeOperations(pageId, transformSelection(page, list, point => transformPoint(point, source, target), node)), select };
+  return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, list, point => transformPoint(point, source, target), node)), select });
 }
 
 function withRotation(object, degrees) {
@@ -383,7 +536,21 @@ export function rotateEdit(document, pageId, ids, degrees, { relative = false } 
   const blocker = editBlocker(page, ids);
   if (blocker) return noop(select, blocker);
   if (!relative) {
-    return { operations: changeOperations(pageId, transformSelection(page, ids, point => point, object => withRotation(object, degrees))), select };
+    const single = ids.length === 1 ? containerFrame(page, ids[0]) : undefined;
+    if (single) {
+      const frame = page.objects[single];
+      const next = withRotation(frame, degrees);
+      const owner = containerId(page, ids[0]);
+      const group = page.objects[owner];
+      const operations = same(next, frame) ? [] : [put(pageId, single, next)];
+      if (operations.length && containerFits(group)) {
+        operations.push(put(pageId, owner, { ...group, extensions: {
+          ...group.extensions, [containerNamespace]: { ...containerOf(group), fit: false },
+        } }));
+      }
+      return withFit(document, pageId, { operations, select });
+    }
+    return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, ids, point => point, object => withRotation(object, degrees))), select });
   }
   const bounds = boundsOf(page, ids);
   if (!bounds || !normalizeAngle(degrees)) return noop(select);
@@ -395,7 +562,7 @@ export function rotateEdit(document, pageId, ids, degrees, { relative = false } 
     return withRotation({ ...object, box: normalizeBox([cx - width / 2, cy - height / 2, width, height]) },
       objectRotation(object) + degrees);
   };
-  return { operations: changeOperations(pageId, transformSelection(page, ids, spin, node)), select };
+  return withFit(document, pageId, { operations: changeOperations(pageId, transformSelection(page, ids, spin, node)), select });
 }
 
 /** Selection units that a translation can move, with their page bounds. */
@@ -434,7 +601,7 @@ export function alignEdit(document, pageId, ids, mode) {
     const delta = reference - edge(bounds);
     return axis ? [id, 0, delta] : [id, delta, 0];
   });
-  return { operations: changeOperations(pageId, translateEach(page, moves)), select };
+  return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
 }
 
 /**
@@ -461,7 +628,7 @@ export function distributeEdit(document, pageId, ids, axis) {
     cursor += size(bounds) + gap;
     return at ? [id, 0, delta] : [id, delta, 0];
   });
-  return { operations: changeOperations(pageId, translateEach(page, moves)), select };
+  return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
 }
 
 /**
@@ -475,9 +642,10 @@ export function groupEdit(document, pageId, ids, { random } = {}) {
   const blocker = editBlocker(page, present, { deep: false });
   if (blocker) return noop(select, blocker);
   const parents = parentGroups(page);
-  const parent = parents.get(present[0]);
-  const shared = present.every(id => parents.get(id) === parent);
-  const members = shared ? present : [...new Set(present.map(id => rootGroup(page, id)))];
+  const units = [...new Set(present.map(id => containerFrame(page, id) === id ? containerId(page, id) : id))];
+  const parent = parents.get(units[0]);
+  const shared = units.every(id => parents.get(id) === parent);
+  const members = shared ? units : [...new Set(present.map(id => rootGroup(page, id) === id || containerId(page, rootGroup(page, id)) ? id : rootGroup(page, id)))];
   if (members.length < 2) return noop(select);
   const rank = new Map(page.order.map((id, index) => [id, index]));
   members.sort((a, b) => rank.get(a) - rank.get(b));
@@ -492,7 +660,108 @@ export function groupEdit(document, pageId, ids, { random } = {}) {
     operations.push(put(pageId, parent, { ...outer, members: kept }));
   }
   operations.push(setOrder(pageId, [...page.order, id]));
-  return { operations, select: [id] };
+  return withFit(document, pageId, { operations, select: [id] });
+}
+
+/** Wraps a selection in a real frame and group; a shared parent becomes the enclosing group. */
+export function wrapContainerEdit(document, pageId, ids, { random, pad = containerDefaults.pad } = {}) {
+  requireDiagram(document.version >= 2, 'Containers need a version 2 diagram');
+  requireDiagram(Number.isFinite(pad) && pad >= 0 && pad <= 500 && Number(pad.toFixed(2)) === pad,
+    'Container padding must be from 0 to 500 in increments of 0.01');
+  const page = pageOf(document, pageId);
+  const select = [...ids];
+  const units = selectionUnits(page, ids);
+  if (!units.length) return noop(select);
+  const blocker = editBlocker(page, units);
+  if (blocker) return noop(select, blocker);
+  const bounds = containerBounds(page, units);
+  if (!bounds) return noop(select);
+  const parents = parentGroups(page);
+  const parent = parents.get(units[0]);
+  const shared = units.every(id => parents.get(id) === parent);
+  const take = idAllocator(document, page, random);
+  const frame = take('n');
+  const id = take('g');
+  const box = [bounds[0] - pad, bounds[1] - pad - containerDefaults.header,
+    bounds[2] - bounds[0] + 2 * pad, bounds[3] - bounds[1] + 2 * pad + containerDefaults.header];
+  const node = { kind: 'shape', shape: 'basic.frame', box: normalizeBox(box), style: { fill: 'none' } };
+  const group = { kind: 'group', members: [frame, ...orderedMembers(page, units)], extensions: { [containerNamespace]: { frame, fit: true, pad } } };
+  const operations = [put(pageId, frame, node), put(pageId, id, group)];
+  const changed = new Map();
+  for (const member of units) {
+    const old = parents.get(member);
+    if (old !== undefined && old !== (shared ? parent : undefined)) {
+      if (!changed.has(old)) changed.set(old, new Set(page.objects[old].members));
+      changed.get(old).delete(member);
+    }
+  }
+  if (shared && parent !== undefined) {
+    if (!changed.has(parent)) changed.set(parent, new Set(page.objects[parent].members));
+    const set = changed.get(parent);
+    for (const member of units) set.delete(member);
+    set.add(id);
+  }
+  for (const [old, members] of changed) {
+    const order = orderedMembers(page, members);
+    if (shared && old === parent && !order.includes(id)) {
+      const position = page.objects[old].members.findIndex(member => units.includes(member));
+      order.splice(Math.max(0, position), 0, id);
+    }
+    operations.push(put(pageId, old, { ...page.objects[old], members: order }));
+  }
+  const at = Math.min(...units.map(member => page.order.indexOf(member)).filter(index => index >= 0));
+  const order = [...page.order];
+  order.splice(Math.max(0, at), 0, frame);
+  order.push(id);
+  operations.push(setOrder(pageId, order));
+  return withFit(document, pageId, { operations, select: [id] }, [id]);
+}
+
+/** Explicit keyboard/panel equivalent of dropping `ids` into `target`. */
+export function moveIntoContainerEdit(document, pageId, ids, target) {
+  const page = pageOf(document, pageId);
+  const select = [...ids];
+  if (target === undefined) return noop(select, 'unknown-container');
+  const units = selectionUnits(page, ids);
+  if (!units.length) return noop(select);
+  const blocker = editBlocker(page, units);
+  if (blocker) return noop(select, blocker);
+  const reason = membershipReason(page, units, target);
+  if (reason) return noop(select, reason);
+  const operations = setMembership(page, pageId, units, target);
+  return withFit(document, pageId, { operations, select });
+}
+
+/** Removes selection units from their direct containers, leaving their contents and frames intact. */
+export function removeFromContainerEdit(document, pageId, ids) {
+  const page = pageOf(document, pageId);
+  const select = [...ids];
+  const units = selectionUnits(page, ids);
+  const parents = parentGroups(page);
+  const targets = units.filter(id => containerOf(page.objects[parents.get(id)]));
+  if (!targets.length) return noop(select);
+  const blocker = editBlocker(page, targets);
+  if (blocker) return noop(select, blocker);
+  const reason = membershipReason(page, targets);
+  if (reason) return noop(select, reason);
+  return withFit(document, pageId, { operations: setMembership(page, pageId, targets), select });
+}
+
+/** Enables or disables automatic fitting; enabling it immediately fits in the same undo step. */
+export function setContainerFitEdit(document, pageId, id, fit = true) {
+  requireDiagram(typeof fit === 'boolean', 'Fit to contents must be a boolean');
+  const page = pageOf(document, pageId);
+  const owner = containerId(page, id);
+  if (!owner) return noop([id], 'unknown-container');
+  const group = page.objects[owner];
+  const blocker = editBlocker(page, [owner], { deep: false })
+    ?? (lockedObject(page, containerFrame(page, owner)) ? 'locked' : undefined);
+  if (blocker) return noop([id], blocker);
+  const data = containerOf(group);
+  const operations = data.fit === fit ? [] : [put(pageId, owner, { ...group, extensions: {
+    ...group.extensions, [containerNamespace]: { ...data, fit },
+  } })];
+  return withFit(document, pageId, { operations, select: [id] }, fit ? [owner] : []);
 }
 
 /** Dissolves the groups in `ids`; their members join any enclosing group. Selects the freed members. */
@@ -525,7 +794,7 @@ export function ungroupEdit(document, pageId, ids) {
   const operations = [...removed].map(id => ({ op: 'removeObject', page: pageId, id }));
   for (const [id, members] of membersOf) operations.push(put(pageId, id, { ...page.objects[id], members }));
   operations.push(setOrder(pageId, page.order.filter(id => !removed.has(id))));
-  return { operations, select: [...freed].filter(id => !removed.has(id)) };
+  return withFit(document, pageId, { operations, select: [...freed].filter(id => !removed.has(id)) });
 }
 
 /**
@@ -609,7 +878,8 @@ export function lockEdit(document, pageId, ids, locked = true) {
 export function copyPayload(document, pageId, ids) {
   const page = pageOf(document, pageId);
   const visible = visibleDiagramPage(page);
-  const chosen = expandGroups(page, ids.filter(id => has(visible.objects, id)));
+  const chosen = expandGroups(page, ids.filter(id => has(visible.objects, id))
+    .map(id => containerFrame(page, id) === id ? containerId(page, id) : id));
   for (const id of visible.order) {
     const object = page.objects[id];
     if (isConnector(object) && chosen.has(object.from[0]) && chosen.has(object.to[0])) chosen.add(id);
@@ -674,6 +944,8 @@ export function pasteEdit(document, pageId, payload, { offset = [0, 0], at, rand
       if (Array.isArray(object[key]) && typeof object[key][0] === 'string') object[key] = [rename(object[key][0]), object[key][1]];
     }
     if (Array.isArray(object.members)) object.members = object.members.map(rename);
+    const data = containerOf(object);
+    if (data) object.extensions = { ...object.extensions, [containerNamespace]: { ...data, frame: rename(data.frame) } };
     objects[fresh] = object;
   }
   const order = [...ids.values()];
@@ -689,10 +961,13 @@ export function pasteEdit(document, pageId, payload, { offset = [0, 0], at, rand
   [dx, dy] = clampDelta(probe, order, dx, dy);
   const moved = dx || dy ? translate(probe, order, dx, dy) : new Map();
   const members = new Set(order.flatMap(id => objects[id].members ?? []));
-  return {
-    operations: [...order.map(id => put(pageId, id, moved.get(id) ?? objects[id])), setOrder(pageId, [...page.order, ...order])],
-    select: order.filter(id => !members.has(id)),
-  };
+  const containers = order.filter(id => containerOf(objects[id]));
+  const select = order.filter(id => !members.has(id));
+  let operations = [...order.map(id => put(pageId, id, moved.get(id) ?? objects[id])), setOrder(pageId, [...page.order, ...order])];
+  if (!containers.length) operations = autoMembership(document, pageId, page, select, operations);
+  return withFit(document, pageId, {
+    operations, select,
+  }, [], containers);
 }
 
 /** Copies the selection and pastes it `offset` away; locked objects can be duplicated, hidden ones not. */
@@ -728,8 +1003,11 @@ export function addNodeEdit(document, pageId, { kind = 'rect', shape, box, text,
   const page = pageOf(document, pageId);
   const size = kind === 'shape' ? resolveShape(shape)?.size : undefined;
   const object = nodeObject(document, page, { kind, shape, box, size, nearId, text, style, rotation, extensions });
-  const id = idAllocator(document, page, random)(prefixFor(object));
-  return { operations: [put(pageId, id, object), setOrder(pageId, [...page.order, id])], select: [id] };
+  const take = idAllocator(document, page, random);
+  const id = take(prefixFor(object));
+  const groups = containerCreation(pageId, take, id, object);
+  return { operations: [put(pageId, id, object), ...groups, setOrder(pageId, [...page.order, id, ...groups.map(item => item.id)])],
+    select: [groups[0]?.id ?? id] };
 }
 
 /** `{id}`, `{id, port}` or `{point}` for a connector end given as an ID, `[id, port]` or `[x, y]`. */
@@ -914,6 +1192,8 @@ function insertNode(document, pageId, fields, { box, connectFrom, connector = {}
   const object = nodeObject(document, page, { ...fields, box, nearId: connectFrom, text, style, rotation });
   const id = take(prefixFor(object));
   const operations = [put(pageId, id, object)];
+  const groups = containerCreation(pageId, take, id, object);
+  operations.push(...groups);
   let order = page.order;
   if (connectFrom !== undefined) {
     const view = { ...page, objects: { ...page.objects, [id]: object } };
@@ -922,8 +1202,8 @@ function insertNode(document, pageId, fields, { box, connectFrom, connector = {}
     operations.push(put(pageId, edgeId, edge.object));
     order = connectorOrder(page, edgeId, [connectFrom]);
   }
-  operations.push(setOrder(pageId, [...order, id]));
-  return { operations, select: [id] };
+  operations.push(setOrder(pageId, [...order, id, ...groups.map(item => item.id)]));
+  return { operations, select: [groups[0]?.id ?? id] };
 }
 
 /**
@@ -1035,9 +1315,14 @@ export function setLabelEdit(document, pageId, id, text, { fit = false, measure 
   const blocker = editBlocker(page, [id], { deep: false });
   if (blocker) return noop([id], blocker);
   if (tooLong(document, text)) return noop([id], 'too-long');
+  const frame = containerFrame(page, id);
+  if (frame && containerOf(object)) {
+    const edit = setLabelEdit(document, pageId, frame, text, { measure });
+    return { ...edit, select: [id] };
+  }
   let next = withText(object, text);
-  if (fit && document.version >= 2 && fitsLabel(next)) next = fittedNode(document, next, next.box[3], measure);
-  return { operations: same(next, object) ? [] : [put(pageId, id, next)], select: [id] };
+  if (fit && document.version >= 2 && fitsLabel(next) && containerFrame(page, id) !== id) next = fittedNode(document, next, next.box[3], measure);
+  return withFit(document, pageId, { operations: same(next, object) ? [] : [put(pageId, id, next)], select: [id] });
 }
 
 export const setTextEdit = setLabelEdit;
@@ -1057,18 +1342,19 @@ export function fitTextEdit(document, pageId, ids, { measure } = {}) {
   for (const id of expandGroups(page, ids)) {
     const object = page.objects[id];
     if (!fitsLabel(object)) continue;
+    if (containerFrame(page, id) === id) continue;
     const height = object.box[3];
     const floor = Math.min(height, resolveShape(shapeRef(object))?.size?.[1] ?? defaultNodeSize.height);
     const next = fittedNode(document, object, floor, measure);
     if (next !== object) operations.push(put(pageId, id, next));
   }
-  return { operations, select };
+  return withFit(document, pageId, { operations, select });
 }
 
 /** Removes objects, every connector bound to a removed shape, and groups left empty. */
 export function removeEdit(document, pageId, ids) {
   const page = pageOf(document, pageId);
-  const present = ids.filter(id => has(page.objects, id));
+  const present = ids.filter(id => has(page.objects, id)).map(id => containerFrame(page, id) === id ? containerId(page, id) : id);
   if (hiddenIds(page, present).length) return noop([...ids], 'hidden');
   const removed = expandGroups(page, present);
   let changed = true;
@@ -1094,7 +1380,7 @@ export function removeEdit(document, pageId, ids) {
     operations.push(put(pageId, id, { ...object, members: object.members.filter(member => !removed.has(member)) }));
   }
   operations.push(setOrder(pageId, page.order.filter(id => !removed.has(id))));
-  return { operations, select: [] };
+  return withFit(document, pageId, { operations, select: [] });
 }
 
 /** Adds a pen stroke through `points`, dropping repeated points and splitting it into chunks. */

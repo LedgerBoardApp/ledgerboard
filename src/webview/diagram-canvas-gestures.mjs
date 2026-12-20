@@ -4,10 +4,11 @@
 // are page units unless a name says screen.
 
 import { boundsBox, distanceToPolyline, hitNode, isConnector, isNode, nearestPort, nodeBounds, objectRotation, pointsBounds, rotatePoint, roundUnits, snapToGrid } from './diagram-geometry.mjs';
-import { lockedObject, rootGroup, visibleDiagramPage } from './diagram-layers.mjs';
+import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { boundsOf, connectorGeometry } from './diagram-routing.mjs';
 import { connectorLabelBox } from './diagram-render.mjs';
 import { classicShapeRefs, resolveShape, searchShapes, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
+import { containerFrame, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } from './diagram-containers.mjs';
 
 /** Screen pixels the pointer must travel before a press becomes a drag. */
 export const canvasDragThreshold = 3;
@@ -179,13 +180,19 @@ function hitsDrawn(page, id, object, point, tolerance, labelBox) {
  */
 export function canvasHitTest(page, point, { tolerance = 4, includeLocked = false, groups = false, labelBox = connectorLabelBox } = {}) {
   const visible = visibleDiagramPage(page);
-  for (let index = visible.order.length - 1; index >= 0; index--) {
-    const id = visible.order[index];
+  const order = containerPaintOrder(visible);
+  let frame = null;
+  for (let index = order.length - 1; index >= 0; index--) {
+    const id = order[index];
+    if (hitsContainerFrame(page, id, point, tolerance)) {
+      if (includeLocked || !lockedObject(page, id)) frame = preferContainerFrame(page, frame, id);
+      continue;
+    }
     if (!hitsDrawn(page, id, visible.objects[id], point, tolerance, labelBox)) continue;
     if (!includeLocked && lockedObject(page, id)) continue;
-    return groups ? rootGroup(page, id) : id;
+    return groups ? selectionRoot(page, id) : id;
   }
-  return null;
+  return frame && groups ? selectionRoot(page, frame) : frame;
 }
 
 /**
@@ -454,6 +461,10 @@ export function canvasSelectionFrame(page, ids) {
   if (!ids.length) return null;
   if (ids.length === 1) {
     const object = page.objects[ids[0]];
+    const frame = containerFrame(page, ids[0]);
+    if (frame && isNode(page.objects[frame])) {
+      return { box: [...page.objects[frame].box], rotation: objectRotation(page.objects[frame]), single: false, connector: false };
+    }
     if (isNode(object)) return { box: [...object.box], rotation: objectRotation(object), single: true, connector: false };
     if (isConnector(object)) {
       const bounds = boundsOf(page, ids);
