@@ -14,6 +14,7 @@ test-results/**
 .release-please-manifest.json
 .nvmrc
 .gitignore
+.gitleaksignore
 .yarnrc
 esbuild.js
 playwright.config.mjs

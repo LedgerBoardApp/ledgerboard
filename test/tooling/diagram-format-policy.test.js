@@ -167,3 +167,11 @@ test('the checksum generator reproduces every corpus pin', async () => {
   assert.equal(text, formatCorpusHashes());
   assert.match(text, /"inputs\/invalid-duplicate-key\.ledgerdraw":\n    "[0-9a-f]{64}"/);
 });
+
+test('only the historical generated-checksum false positive is ignored by Gitleaks', () => {
+  const ignore = fs.readFileSync(repositoryPath('.gitleaksignore'), 'utf8');
+  const fingerprints = ignore.split('\n').filter(line => line && !line.startsWith('#'));
+  assert.deepEqual(fingerprints, [
+    'abecba248fdd6f5a5f56e44a863996e47a7dcd03:docs/diagrams/spec/conformance/sha256.json:generic-api-key:16',
+  ]);
+});

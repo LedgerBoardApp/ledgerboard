@@ -1,0 +1,3 @@
+# The first corpus commit stored a generated SHA-256 next to a fixture named "key".
+# This fingerprint is a checksum, not a credential; future commits are not ignored.
+abecba248fdd6f5a5f56e44a863996e47a7dcd03:docs/diagrams/spec/conformance/sha256.json:generic-api-key:16
