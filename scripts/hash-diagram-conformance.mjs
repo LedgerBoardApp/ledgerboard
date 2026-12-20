@@ -14,6 +14,12 @@ export function corpusHashes() {
     [name, createHash('sha256').update(readFileSync(path.join(directory, name))).digest('hex')]));
 }
 
+export function formatCorpusHashes(hashes = corpusHashes()) {
+  // Keep paths and hashes on separate lines so a fixture named "key" is not mistaken for a credential.
+  return `{\n${Object.entries(hashes).map(([name, hash]) =>
+    `  ${JSON.stringify(name)}:\n    ${JSON.stringify(hash)}`).join(',\n')}\n}\n`;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  writeFileSync(path.join(directory, 'sha256.json'), `${JSON.stringify(corpusHashes(), null, 2)}\n`);
+  writeFileSync(path.join(directory, 'sha256.json'), formatCorpusHashes());
 }

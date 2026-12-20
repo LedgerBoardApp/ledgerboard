@@ -161,6 +161,9 @@ test('the corpus is marked -text and every checked-in byte is pinned', () => {
 });
 
 test('the checksum generator reproduces every corpus pin', async () => {
-  const { corpusHashes } = await import('../../scripts/hash-diagram-conformance.mjs');
+  const { corpusHashes, formatCorpusHashes } = await import('../../scripts/hash-diagram-conformance.mjs');
   assert.deepEqual(corpusHashes(), JSON.parse(fs.readFileSync(path.join(corpus, 'sha256.json'), 'utf8')));
+  const text = fs.readFileSync(path.join(corpus, 'sha256.json'), 'utf8');
+  assert.equal(text, formatCorpusHashes());
+  assert.match(text, /"inputs\/invalid-duplicate-key\.ledgerdraw":\n    "[0-9a-f]{64}"/);
 });
