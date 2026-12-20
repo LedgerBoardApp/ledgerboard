@@ -8,6 +8,12 @@
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
   const active = new WeakMap();
   const dom = () => studio.dom;
+  const azureGuide = "https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/azure.md";
+
+  function hasAzureIconPack(entries) {
+    return entries.some((entry) => entry.status === "Installed" && typeof entry.id === "string"
+      && entry.id !== "azure-groups" && (entry.id === "azure" || entry.id.startsWith("azure-")));
+  }
 
   function field(label, value) {
     const { el } = dom();
@@ -56,6 +62,8 @@
     const intro = el("p", { class: "studio-dialog-text" }, "Built-in and local packs. Files are shared in diagrams/packs/; palette choices stay on this device.");
     const status = el("p", { class: "studio-pack-status", role: "status" });
     const list = el("div", { class: "studio-pack-list" });
+    const guideLink = el("a", { href: azureGuide, target: "_blank", rel: "noopener noreferrer" }, "Azure icon import guide");
+    const guide = el("p", { class: "studio-pack-guide" }, "No Azure icon pack is installed. The built-in Azure groups are boundaries, not service icons. ", guideLink);
     const add = el("button", { type: "button", class: "studio-btn studio-btn--primary", "data-testid": "studio-pack-add" }, "Add pack…");
     const close = el("button", { type: "button", class: "studio-btn", "data-testid": "studio-pack-close" }, "Close");
     const actions = el("div", { class: "studio-dialog-actions" }, add, close);
@@ -112,8 +120,12 @@
       const builtins = manager.builtIns().map((pack) => ({
         id: pack.id, title: pack.name, version: pack.version, license: pack.license, origin: pack.origin, shapes: pack.shapes.length,
       }));
-      clear(list).append(...builtins.map((entry) => row(entry, true)), ...manager.entries().map((entry) => row(entry, false)));
-      if (!manager.entries().length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
+      const entries = manager.entries();
+      clear(list).append(...builtins.map((entry) => row(entry, true)), ...entries.map((entry) => row(entry, false)));
+      if (!entries.length) list.append(el("p", { class: "studio-pack-empty" }, "No installed packs."));
+      const guideFocused = document.activeElement === guideLink;
+      guide.hidden = hasAzureIconPack(entries);
+      if (guide.hidden && guideFocused) add.focus();
       if (key) dialog.querySelector(`[data-${key[0] === "packHide" ? "pack-hide" : "pack-remove"}="${CSS.escape(key[1])}"]`)?.focus();
     }
 
@@ -186,7 +198,7 @@
       if (returnFocus?.isConnected && (document.activeElement === document.body || !document.activeElement)) returnFocus.focus({ preventScroll: true });
     }, { once: true });
     if (missing.length) intro.append(el("span", { class: "studio-pack-missing" }, ` Missing: ${missing.join(", ")}.`));
-    dialog.append(title, intro, status, list, actions);
+    dialog.append(title, intro, status, list, guide, actions);
     document.body.append(dialog);
     dialog.showModal();
     add.focus();

@@ -727,8 +727,12 @@ function friendly(value) {
     .map(word => word === word.toUpperCase() ? word : word[0].toUpperCase() + word.slice(1)).join(' ') || 'Icon';
 }
 
+function iconStem(file) {
+  return file.split('/').at(-1).replace(/\.svg$/i, '').replace(/^\d+-icon-service-(?=.+$)/i, '');
+}
+
 function filenameName(file) {
-  return friendly(file.split('/').at(-1).replace(/\.svg$/i, '')).slice(0, 80).trim();
+  return friendly(iconStem(file)).slice(0, 80).trim();
 }
 
 function category(value) {
@@ -803,7 +807,11 @@ function mapping(source) {
   } else if (isRecord(data)) {
     if (typeof (data.pattern ?? data.file ?? data.match) === 'string') return mapping(JSON.stringify([data]));
     const wrapper = ['files', 'patterns', 'mappings', 'mapping'].find(key => Array.isArray(data[key]) || isRecord(data[key]));
-    if (wrapper && Object.keys(data).length === 1) return mapping(JSON.stringify(data[wrapper]));
+    if (wrapper && Object.keys(data).every(key => key === wrapper || key === 'version' || key === 'packId')) {
+      if (data.version !== undefined) text(data.version, 'mapping version');
+      if (data.packId !== undefined && (typeof data.packId !== 'string' || !idPattern.test(data.packId))) fail(`Invalid mapping pack ID "${data.packId}"`);
+      return mapping(JSON.stringify(data[wrapper]));
+    }
     entries = Object.entries(data);
   } else {
     fail('mapping must be an object or array');
@@ -842,7 +850,7 @@ function metadataFor(files, ruleset) {
   return files.map(file => {
     if (file.fields.id) file.id = file.fields.id;
     else {
-      const base = slug(file.name.split('/').at(-1).replace(/\.svg$/i, ''), 'icon').slice(0, 32).replace(/-+$/, '');
+      const base = slug(iconStem(file.name), 'icon').slice(0, 32).replace(/-+$/, '');
       let candidate = base;
       for (let suffix = 2; used.has(candidate); suffix++) candidate = `${base.slice(0, 32 - String(suffix).length - 1).replace(/-+$/, '')}-${suffix}`;
       used.add(candidate);
@@ -970,7 +978,7 @@ function argumentsOf(args) {
   }
   for (const key of ['--id', '--name', '--license', '--origin']) if (blank(flags[key])) fail(`${key} is required and must not be empty`);
   if (!idPattern.test(flags['--id'])) fail('--id must match [a-z][a-z0-9-]{0,31}');
-  if (['basic', 'flowchart', 'symbols', 'annotation'].includes(flags['--id'])) fail(`--id "${flags['--id']}" is reserved for a built-in pack`);
+  if (['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups'].includes(flags['--id'])) fail(`--id "${flags['--id']}" is reserved for a built-in pack`);
   text(flags['--name'], '--name');
   text(flags['--license'], '--license');
   text(flags['--origin'], '--origin');

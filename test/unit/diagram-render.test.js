@@ -263,6 +263,27 @@ test('pack shapes render their geometry with pack style defaults', async () => {
   assert.equal(styled.children[1].attrs.fill, '#00ff00');
 });
 
+test('Azure frame defaults draw dashed, coloured boundaries and a solid header; explicit style wins', async () => {
+  const { renderObject, forcedTheme } = await load();
+  const base = { kind: 'shape', shape: 'azure-groups.virtual-network', text: 'Network', box: [0, 0, 320, 180] };
+  const nodes = page({ a: base, b: { ...base, style: { dash: 'solid', stroke: '#123456' } } });
+  const frame = renderObject(nodes, 'a');
+  const [outline, header, accent] = frame.children[0].children;
+  assert.equal(outline.attrs['stroke-dasharray'], '8 5');
+  assert.equal(outline.attrs.fill, 'none');
+  assert.match(outline.attrs.stroke, /^#[0-9a-f]{6}$/i);
+  assert.equal(header.attrs.stroke, outline.attrs.stroke);
+  assert.equal(accent.attrs.fill, outline.attrs.stroke);
+  assert.equal(accent.attrs.stroke, 'none');
+  assert.equal(frame.children[1].children[0].text, 'Network');
+  const styled = renderObject(nodes, 'b').children[0].children;
+  assert.equal(styled[0].attrs.stroke, '#123456');
+  assert.equal(styled[0].attrs['stroke-dasharray'], undefined);
+  const forced = renderObject(nodes, 'a', { theme: forcedTheme, forced: true }).children[0].children;
+  assert.equal(forced[0].attrs.stroke, 'CanvasText');
+  assert.equal(forced[0].attrs['stroke-dasharray'], '8 5');
+});
+
 test('legacy symbols keep their icon and the label moves aside for it', async () => {
   const { renderObject, diagramSymbols, lightTheme } = await load();
   const extensions = { 'app.ledgerboard.symbol': 'check' };

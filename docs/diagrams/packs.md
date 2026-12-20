@@ -1,6 +1,6 @@
 # Shape packs
 
-A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships four
+A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships five
 built-in packs, and teams can install further packs (cloud provider icons, network symbols, domain
 notations) from local files without changing the renderer, the file format or the editor. A pack
 never contains code, markup or links: every coordinate is a small arithmetic expression over the
@@ -100,13 +100,13 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 | `keywords` | Optional, at most 24 words of at most 40 characters, used by search. |
 | `size` | Default `[width, height]` for a new object, each from 1 to 4096. |
 | `resize` | Optional `free` (default), `square` (keep width equal to height) or `aspect` (keep the default proportions): the constraint an editor applies while resizing. |
-| `container` | Optional boolean, default `false`. `true` inserts an empty, auto-fitted container with this shape as its frame. The built-in `basic.frame` sets it. The flag does not change an existing ungrouped shape. |
+| `container` | Optional boolean, default `false`. `true` inserts an empty, auto-fitted container with this shape as its frame. The built-in `basic.frame` and `azure-groups` shapes set it. The flag does not change an existing ungrouped shape. |
 | `params` | Optional, at most 8 named numbers: `{ "r": { "default": 12, "min": 0, "max": 500 } }`. Names follow `[a-z][a-z0-9]{0,15}` and cannot be `w`, `h`, `min`, `max` or `clamp`. |
 | `geometry` | 1 to 16 paths, painted in order. The first path is the shape's body. |
 | `ports` | Optional, at most 32 connection points. |
 | `textBox` | Optional `{x, y, width, height}` of expressions: where the label is laid out. |
 | `outline` | Optional `path` (default) or `box`; see [Outline](#outline). |
-| `style` | Optional default `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), used when the object's own style leaves them unset. |
+| `style` | Optional defaults: `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), and `dash` (`solid`, `dashed` or `dotted`). Used when the object's own style leaves them unset. |
 | `legacyKind` | Only for shapes that re-express a v1 symbol: the classic kind the symbol was drawn on. |
 
 ### Paths
@@ -197,13 +197,20 @@ An optional mapping is a JSON object keyed by filename pattern, or an array of o
 }
 ```
 
+The optional `mapping` wrapper may also carry `version` and `packId` metadata, as in the
+[Azure mapping](packs/azure.map.json). Both are optional strings; `packId` must be a valid lowercase
+pack ID. They document the icon-set version and suggested prefix without changing the converter's
+explicit `--id`.
+
 Patterns match relative paths; patterns without `/` also match basenames. `*`, `?`, `**/` and
 simple character classes such as `[ab]` are supported. The most specific match wins; ties keep
 mapping order. IDs must match `[a-z][a-z0-9-]{0,31}` and mapped IDs must be unique. Without a
 mapping, names come from filenames (`network-router.svg` becomes `Network Router`), IDs use a
 lowercase slug with a numeric suffix for collisions, and the category is `Icons`. Categories are
 grouped by their lowercase slug; a mapped category label is shown as supplied or title-cased from
-its slug. Keywords are optional, up to 24 words of at most 40 characters each.
+its slug. The official Azure filename prefix (digits, `-icon-service-`) is removed before deriving
+fallback names and IDs; explicit mappings still win. Keywords are optional, up to 24 words of at
+most 40 characters each.
 
 `--size` is the nominal artwork side (default `64`, from `1` to `4096`). Each shape keeps its
 aspect ratio in a square artwork frame above a 24-unit label box; at the default size the shape is
@@ -349,7 +356,7 @@ Ties keep registration order, and an empty query lists every shape.
 
 ### Bundling a built-in pack (contributors)
 
-The four built-ins are maintained in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
+The five built-ins are maintained in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
 when it is intended to ship with the extension: record `license` and `origin` truthfully, confirm
 redistribution rights, add provenance below, and test every shape's geometry at several sizes.
 Users and teams should install local packs instead; do not bundle a team-specific pack.
@@ -389,6 +396,12 @@ Users and teams should install local packs instead; do not bundle a team-specifi
 | `flowchart` (Flowchart) | 28: the common flowchart symbols, including process, decision, terminator, data, documents, stored data, database, delay, display, off-page and on-page connectors, summing junction and or | Flowchart, Connectors | Original LedgerBoard geometry | MIT |
 | `symbols` (Symbols) | 7: the v1 symbols handoff, check, service, store, router, button and input | Process, Systems, Wireframe | Original LedgerBoard geometry | MIT |
 | `annotation` (Annotation) | 10: note, sticky note, comment, bracket label, divider, badge, tag, highlight, banner and number marker | Notes, Markup | Original LedgerBoard geometry | MIT |
+| `azure-groups` (Azure groups) | 6: subscription, resource group, virtual network, subnet, region and availability zone; container boundaries without service icons | Boundaries | Original LedgerBoard geometry | MIT |
 
 `builtInShapePacks` exports these definitions exactly as registered. The v1 symbols also keep their
 own provenance rows in [the diagram README](README.md#built-in-symbol-provenance).
+
+The [Azure architecture import guide](packs/azure.md) explains how to build local icon packs from
+Microsoft's official download and its current terms. The [mapping](packs/azure.map.json) records
+service names and categories, not artwork; it is not bundled as a pack. The
+[sample drawing](packs/azure-sample.ledgerdraw) uses only original boundaries and basic shapes.

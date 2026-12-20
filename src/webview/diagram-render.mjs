@@ -559,7 +559,7 @@ function nodeChildren(id, object, ctx, attrs) {
     fill = colours.fill;
     const geometry = shapeGeometry(object.kind === 'shape' ? object.shape : object.kind, width, height, shapeParams(object));
     body = { tag: 'g', attrs: { transform: `translate(${x} ${y})` },
-      children: packPaths(geometry.paths, colours, style, level, fnv1a(`${id}|${object.kind}|${width},${height}`)) };
+      children: packPaths(geometry.paths, colours, { dash: definition?.style?.dash, ...style }, level, fnv1a(`${id}|${object.kind}|${width},${height}`)) };
   } else if (object.kind !== 'text' || ctx.interactive || (!ctx.legacy && (has(style, 'fill') || has(style, 'stroke')))) {
     body = nativeShape(object);
     Object.assign(body.attrs, styleAttributes(object, theme, object.kind === 'text' ? 'text' : 'shape', ctx.legacy));

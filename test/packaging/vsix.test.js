@@ -221,6 +221,22 @@ test('every shipped diagram symbol has original geometry and a matching provenan
   }
 });
 
+test('ships Azure boundaries without bundling vendor artwork', () => {
+  const html = readEntry('extension/media/index.html');
+  const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, 'The diagram catalogue must be bundled');
+  const context = { window: {} };
+  vm.runInNewContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
+  const { builtInShapePacks, listPacks, validatePack } = context.window.LedgerBoardDiagram;
+  const pack = listPacks().find(entry => entry.id === 'azure-groups');
+  assert.ok(pack, 'Azure boundaries must ship without an icon download');
+  assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'azure-groups')).ok, true);
+  assert.deepEqual(Array.from(pack.shapes, shape => shape.id), ['subscription', 'resource-group', 'virtual-network', 'subnet', 'region', 'availability-zone']);
+  assert.ok(pack.shapes.every(shape => shape.container && shape.geometry.every(path => !path.icon)));
+  assert.ok([...names].filter(name => /\.svg$/i.test(name)).every(name => !/azure|microsoft|icon-service/i.test(name)));
+  assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net/i);
+});
+
 test('ships a resolvable collaboration link in the installed board standard', () => {
   const standard = readEntry('extension/BOARD-STANDARDS.md');
   assert.match(

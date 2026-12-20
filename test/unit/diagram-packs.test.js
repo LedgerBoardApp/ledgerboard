@@ -71,7 +71,7 @@ function assertInside([x, y], width, height, label) {
 test('the built-in packs register every shape with complete, searchable metadata', async () => {
   const api = await load();
   const registered = api.listPacks();
-  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation']);
+  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups']);
   assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
   const all = registered.flatMap(pack => pack.shapes);
   assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
@@ -93,6 +93,34 @@ test('the built-in packs register every shape with complete, searchable metadata
   assert.equal(api.resolveShape('basic.missing'), undefined);
   assert.equal(api.resolveShape('toString'), undefined);
   assert.equal(api.resolveShape(42), undefined);
+});
+
+test('Azure boundaries validate as original, searchable, dashed containers with distinct header geometry', async () => {
+  const api = await load();
+  const pack = api.builtInShapePacks.find(entry => entry.id === 'azure-groups');
+  assert.ok(pack, 'Azure boundary shapes must ship without an installed icon pack');
+  assert.deepEqual(api.validatePack(pack), { ok: true, errors: [] });
+  assert.equal(pack.license, 'MIT');
+  assert.equal(pack.origin, 'Original LedgerBoard geometry');
+  assert.deepEqual(pack.shapes.map(shape => [shape.id, shape.name]), [
+    ['subscription', 'Subscription'], ['resource-group', 'Resource group'], ['virtual-network', 'Virtual network'],
+    ['subnet', 'Subnet'], ['region', 'Region'], ['availability-zone', 'Availability zone'],
+  ]);
+  assert.equal(new Set(pack.shapes.map(shape => shape.style.stroke)).size, pack.shapes.length);
+  for (const shape of pack.shapes) {
+    const ref = `azure-groups.${shape.id}`;
+    assert.equal(shape.container, true, `${shape.id} inserts a container`);
+    assert.equal(shape.style.dash, 'dashed');
+    assert.equal(shape.style.fill, 'none');
+    assert.ok(pack.categories.some(category => category.id === shape.category));
+    assert.ok(api.searchShapes(`azure ${shape.id}`).includes(ref));
+    assert.ok(shape.keywords.length);
+    assert.ok(shape.geometry.every(path => !path.icon), 'Azure boundaries must not carry any artwork');
+    const geometry = api.shapeGeometry(ref, 320, 180);
+    assert.match(geometry.paths[0].d, /^M0 0 H320 V180 H0 Z$/);
+    assert.ok(geometry.paths.some(path => path.fill === 'stroke' && path.stroke === 'none'), 'the header has a recolourable solid accent');
+    assert.ok(geometry.textBox.y > 0 && geometry.textBox.y + geometry.textBox.height <= 32, 'the label stays in the header');
+  }
 });
 
 test('every built-in shape produces finite paths, a valid outline, side ports and a text box at any size', async () => {
@@ -268,6 +296,7 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ style: 'red' }), 'shapes[0].style: must be an object'],
     [withShape({ style: { fill: 'red' } }), 'shapes[0].style.fill: must be a #RRGGBB colour'],
     [withShape({ style: { textColor: 'none' } }), 'shapes[0].style.textColor: must be a #RRGGBB colour'],
+    [withShape({ style: { dash: 'long' } }), 'shapes[0].style.dash: must be solid, dashed or dotted'],
     [withShape({ style: { font: '#000000' } }), 'shapes[0].style: has unknown field "font"'],
     [withShape({ params: [] }), 'shapes[0].params: must be an object with at most 8 parameters'],
     [withShape({ params: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`p${index}`, { default: 0, min: 0, max: 1 }])) }), 'at most 8 parameters'],

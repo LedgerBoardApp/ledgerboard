@@ -12,6 +12,24 @@ const { repositoryPath } = require('../helpers/repository.js');
 
 const cli = repositoryPath('scripts', 'diagram.js');
 const options = ['--id', 'svg-test', '--name', 'SVG test', '--license', 'MIT', '--origin', 'Original synthetic test artwork'];
+const azureGuide = () => fs.readFileSync(repositoryPath('docs', 'diagrams', 'packs', 'azure.md'), 'utf8');
+const azureMap = () => json(repositoryPath('docs', 'diagrams', 'packs', 'azure.map.json'));
+const azureServices = {
+  'ai + machine learning/03438-icon-service-Azure-OpenAI.svg': ['openai', 'Azure OpenAI', 'AI'],
+  'analytics/00606-icon-service-Azure-Synapse-Analytics.svg': ['synapse', 'Azure Synapse Analytics', 'Analytics'],
+  'compute/10021-icon-service-Virtual-Machine.svg': ['virtual-machine', 'Virtual machine', 'Compute'],
+  'containers/10023-icon-service-Kubernetes-Services.svg': ['kubernetes-service', 'Kubernetes service', 'Containers'],
+  'databases/10121-icon-service-Azure-Cosmos-DB.svg': ['cosmos-db', 'Azure Cosmos DB', 'Databases'],
+  'general/10007-icon-service-Resource-Groups.svg': ['resource-group', 'Resource groups', 'General'],
+  'identity/10227-icon-service-Entra-Managed-Identities.svg': ['managed-identity', 'Microsoft Entra managed identities', 'Identity'],
+  'integration/10836-icon-service-Azure-Service-Bus.svg': ['service-bus', 'Azure Service Bus', 'Integration'],
+  'monitor/00001-icon-service-Monitor.svg': ['monitor', 'Azure Monitor', 'Monitoring'],
+  'networking/10061-icon-service-Virtual-Networks.svg': ['virtual-network', 'Virtual network', 'Networking'],
+  'other/00327-icon-service-Azure-Virtual-Desktop.svg': ['virtual-desktop', 'Azure Virtual Desktop', 'Other'],
+  'security/10245-icon-service-Key-Vaults.svg': ['key-vault', 'Key Vault', 'Security'],
+  'storage/10086-icon-service-Storage-Accounts.svg': ['storage-account', 'Storage account', 'Storage'],
+  'web/10035-icon-service-App-Services.svg': ['app-service', 'App Service', 'Web'],
+};
 
 function workspace(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-svg-pack-'));
@@ -112,6 +130,147 @@ test('a generated pack validates, installs through the pack manager and renders 
   assert.match(rendered, /Router/);
   assert.equal(fs.readFileSync(artwork, 'utf8'), svgFixture('elements'));
   assert.deepEqual(json(path.join(output, 'report.json')).summary, { total: 1, exact: 1, approximated: 0, skipped: 0 });
+});
+
+test('the Azure mapping is valid, versioned and uses only unique service and generated pack IDs', () => {
+  const map = azureMap();
+  assert.equal(map.version, 'V25');
+  assert.equal(map.packId, 'azure');
+  assert.match(map.packId, /^[a-z][a-z0-9-]{0,31}$/);
+  const entries = Object.entries(map.mapping);
+  assert.ok(entries.length >= 30);
+  const ids = new Set();
+  const categories = new Set();
+  for (const [pattern, fields] of entries) {
+    assert.match(pattern, /^\*\*\/(?:[^/]+\/)?[^/]*\.svg$/);
+    assert.ok(fields.category && fields.keywords?.length, `${pattern} needs a category and search keywords`);
+    assert.match(fields.category, /^[A-Za-z][A-Za-z ]{0,79}$/);
+    categories.add(fields.category);
+    const slug = fields.category.toLowerCase().replace(/ /g, '-');
+    assert.match(`${map.packId}-${slug}`, /^[a-z][a-z0-9-]{0,31}$/);
+    if (fields.id) {
+      assert.match(fields.id, /^[a-z][a-z0-9-]{0,31}$/);
+      assert.ok(!ids.has(fields.id), `${fields.id} is repeated`);
+      ids.add(fields.id);
+      assert.ok(fields.name);
+      assert.match(pattern, /\/\d+-icon-service-[^/]+\.svg$/);
+    }
+  }
+  for (const [file, [id, name, category]] of Object.entries(azureServices)) {
+    assert.deepEqual([map.mapping[`**/${file}`].id, map.mapping[`**/${file}`].name, map.mapping[`**/${file}`].category], [id, name, category]);
+  }
+  assert.deepEqual([...categories].sort(), ['AI', 'Analytics', 'Compute', 'Containers', 'Databases', 'General', 'Identity', 'Integration',
+    'Monitoring', 'Networking', 'Other', 'Security', 'Storage', 'Web']);
+});
+
+test('the Azure guide command converts official filename shapes, installs its packs and renders them', async t => {
+  const root = workspace(t);
+  const input = path.join(root, 'input');
+  const output = path.join(root, 'output');
+  fs.mkdirSync(input);
+  const map = azureMap();
+  for (const [pattern, fields] of Object.entries(map.mapping)) {
+    if (!fields.id) continue;
+    const file = pattern.slice(3);
+    put(input, file, svgPath('M1 1L23 1L23 23L1 23Z', 'fill="#123456"'));
+  }
+  put(input, 'compute/10023-icon-service-Kubernetes-Services.svg', svgPath());
+  put(input, 'networking/10063-icon-service-Virtual-Network-Gateways.svg', svgPath());
+  put(input, 'management + governance/00001-icon-service-Monitor.svg', svgPath());
+  const guide = azureGuide();
+  const command = guide.match(/^npm run diagram -- pack-from-svg .+$/m)?.[0];
+  assert.ok(command, 'The guide must contain an exact copyable converter command');
+  const parts = [...command.matchAll(/"([^"]*)"|(\S+)/g)].map(match => match[1] ?? match[2]);
+  assert.deepEqual(parts.slice(0, 4), ['npm', 'run', 'diagram', '--']);
+  const args = parts.slice(4);
+  assert.equal(args[1], '../Azure_Public_Service_Icons/Icons');
+  assert.equal(args[2], '../azure-packs');
+  assert.equal(args[args.indexOf('--id') + 1], map.packId);
+  assert.equal(args[args.indexOf('--map') + 1], 'docs/diagrams/packs/azure.map.json');
+  assert.equal(args[args.indexOf('--split') + 1], 'category');
+  args[1] = input;
+  args[2] = output;
+  const npm = process.env.npm_execpath;
+  const result = npm
+    ? spawnSync(process.execPath, [npm, 'run', 'diagram', '--', ...args], { cwd: repositoryPath(), encoding: 'utf8' })
+    : spawnSync(process.execPath, [cli, ...args], { cwd: repositoryPath(), encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const report = json(path.join(output, 'report.json'));
+  assert.deepEqual(report.summary, { total: Object.values(map.mapping).filter(fields => fields.id).length + 3,
+    exact: Object.values(map.mapping).filter(fields => fields.id).length + 3, approximated: 0, skipped: 0 });
+  const packs = report.packs.map(entry => ({ ...entry, data: json(path.join(output, entry.file)) }));
+  const shapes = packs.flatMap(pack => pack.data.shapes);
+  for (const [file, [id, name, category]] of Object.entries(azureServices)) {
+    const shape = shapes.find(item => item.id === id);
+    assert.ok(shape, `${file} must produce ${id}`);
+    assert.equal(shape.name, name);
+    assert.equal(shape.category, category.toLowerCase());
+    assert.deepEqual(shape.keywords, [...new Set(map.mapping[`**/${file}`].keywords)].sort());
+  }
+  assert.deepEqual(new Set(shapes.map(shape => shape.category)), new Set(Object.values(map.mapping).map(fields => fields.category.toLowerCase())));
+  const fallback = shapes.find(shape => shape.id === 'virtual-network-gateways');
+  assert.equal(fallback.name, 'Virtual Network Gateways');
+  assert.equal(fallback.category, 'networking');
+  const duplicate = shapes.find(shape => shape.id === 'kubernetes-services');
+  assert.equal(duplicate.name, 'Kubernetes Services');
+  assert.equal(duplicate.category, 'compute');
+  const colliding = shapes.find(shape => shape.id === 'monitor-2');
+  assert.equal(colliding.name, 'Monitor');
+  assert.equal(colliding.category, 'other');
+  assert.ok(packs.every(pack => /^[a-z][a-z0-9-]{0,31}$/.test(pack.id)));
+  assert.ok(packs.some(pack => pack.id === 'azure-networking'));
+  assert.ok(packs.some(pack => pack.id === 'azure-containers'));
+  const { validatePack, shapeGeometry } = await import('../../src/webview/diagram-packs.mjs');
+  const registry = await import('../../src/webview/diagram-packs.mjs');
+  const { createDiagramPackManager } = await import('../../src/webview/diagram-pack-store.mjs');
+  const files = new Map();
+  const manager = createDiagramPackManager({ registry, request: async (type, payload) => {
+    if (type === 'diagramPackList') return { ok: true, entries: [...files].map(([name, source]) => ({ name, size: source.length })) };
+    if (type === 'diagramPackRead') return { ok: true, file: { name: payload.name, source: files.get(payload.name) } };
+    if (type === 'diagramPackWrite') { files.set(payload.name, payload.source); return { ok: true, file: { name: payload.name } }; }
+    throw new Error(type);
+  } });
+  t.after(() => { for (const pack of packs) registry.unregisterPack(pack.id); });
+  for (const pack of packs) {
+    assert.deepEqual(validatePack(pack.data), { ok: true, errors: [] });
+    assert.equal((await manager.add(pack.file, fs.readFileSync(path.join(output, pack.file), 'utf8'))).ok, true);
+  }
+  assert.equal(registry.resolveShape('azure-networking.virtual-network').name, 'Virtual network');
+  assert.ok(shapeGeometry('azure-networking.virtual-network', 64, 88).paths[0].transform);
+  const { sceneSvg } = await import('../../src/webview/diagram-render.mjs');
+  const drawing = { version: 2, id: 'azure', title: 'Azure', tickets: [], pageOrder: ['p1'], pages: { p1: { name: 'Page', objects: {
+    a: { kind: 'shape', shape: 'azure-networking.virtual-network', text: 'Virtual network', box: [0, 0, 64, 88] },
+  }, order: ['a'] } } };
+  const rendered = sceneSvg(drawing, 'p1');
+  assert.match(rendered, /fill="#123456"/);
+  assert.match(rendered, /Virtual<\/tspan><tspan[^>]*>network/);
+  assert.doesNotMatch(rendered, /not available/);
+  assert.match(guide, /gradients/i);
+  assert.match(guide, /nothing\s+is\s+uploaded|nothing[^\n]*upload/i);
+  assert.match(guide, /diagrams\/packs\//);
+  assert.match(guide, /Azure_Public_Service_Icons_V25\.zip/);
+});
+
+test('the committed Azure sample uses only original boundaries and basic shapes and renders without missing packs', async () => {
+  const source = fs.readFileSync(repositoryPath('docs', 'diagrams', 'packs', 'azure-sample.ledgerdraw'), 'utf8');
+  const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
+  const { resolveShape } = await import('../../src/webview/diagram-packs.mjs');
+  await import('../../src/webview/diagram-pack-basic.mjs');
+  const { sceneSvg } = await import('../../src/webview/diagram-render.mjs');
+  const sample = readDiagram(source);
+  assert.equal(sample.kind, 'editable');
+  assert.equal(source, writeDiagram(sample.document), 'The committed sample must be canonical');
+  const objects = Object.values(sample.document.pages.p1.objects);
+  const refs = new Set(objects.filter(object => object.kind === 'shape').map(object => object.shape));
+  for (const ref of refs) assert.ok(resolveShape(ref), `${ref} must render without downloaded icons`);
+  assert.deepEqual([...refs].sort(), ['azure-groups.availability-zone', 'azure-groups.region', 'azure-groups.resource-group',
+    'azure-groups.subnet', 'azure-groups.subscription', 'azure-groups.virtual-network']);
+  assert.ok(objects.some(object => object.kind === 'rect'));
+  assert.ok(objects.some(object => object.kind === 'ellipse'));
+  assert.ok(objects.some(object => object.kind === 'arrow'));
+  assert.ok(objects.some(object => object.kind === 'group'));
+  assert.doesNotMatch(sceneSvg(sample.document, 'p1'), /not available/);
 });
 
 test('classification, strict refusal, input preservation and overwrite refusal are deterministic', t => {
@@ -246,8 +405,14 @@ test('mapping forms, collisions, invalid metadata and output paths fail explicit
   const pack = json(path.join(output, 'svg-test.ledgerpack.json'));
   assert.deepEqual(pack.shapes.map(shape => shape.id), ['a', 'a-2']);
   assert.equal(pack.shapes[0].name, 'Friendly');
+  for (const [index, [metadata, diagnostic]] of [
+    [{ version: 42 }, /mapping version/i], [{ packId: 'Bad' }, /mapping pack ID/i],
+  ].entries()) {
+    const file = put(root, `metadata${index}.json`, JSON.stringify({ ...metadata, mapping: { 'a.svg': {} } }));
+    assert.match(run(input, path.join(root, `metadata${index}`), ['--map', file]).stderr, diagnostic);
+  }
   for (const extra of [
-    ['--strict=yes'], ['--id', 'basic'], ['--size', '4097'], ['--name', 'x'.repeat(81)],
+    ['--strict=yes'], ['--id', 'basic'], ['--id', 'azure-groups'], ['--size', '4097'], ['--name', 'x'.repeat(81)],
     ['--license', 'x'.repeat(81)], ['--origin', 'x'.repeat(81)],
   ]) assert.equal(run(input, path.join(root, `invalid-${extra[0]}`), extra).status, 1);
   const map = put(root, 'array.json', JSON.stringify([{ pattern: '**/*.svg', name: 'Array' }]));

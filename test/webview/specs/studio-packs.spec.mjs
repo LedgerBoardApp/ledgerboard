@@ -116,6 +116,68 @@ test.describe('Studio shape pack manager', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the Azure import guide appears only while no Azure icon pack is installed', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
+    await treeItem(page, 'Quick').click();
+    await openManager(page);
+    const guide = manager(page).getByRole('link', { name: 'Azure icon import guide' });
+    await expect(guide).toBeVisible();
+    await expect(guide).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/azure.md');
+    await expect(guide).toHaveAttribute('target', '_blank');
+    await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(manager(page)).toContainText('No Azure icon pack is installed');
+    await guide.focus();
+    await expect(guide).toBeFocused();
+    await expect(manager(page).locator('[data-pack="azure-groups"]')).toContainText('Built-in');
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'other.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('other'));
+    await expect(manager(page).locator('[data-pack="other"]')).toContainText('Installed');
+    await expect(guide).toBeVisible();
+    await expect(guide).toBeFocused();
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'azure-networking.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('azure-networking'));
+    await expect(manager(page).locator('[data-pack="azure-networking"]')).toContainText('Installed');
+    await expect(guide).toHaveCount(0);
+    await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await manager(page).locator('[data-pack="azure-networking"]').getByRole('checkbox').check();
+    await expect(guide).toHaveCount(0);
+    await manager(page).locator('[data-pack="azure-networking"]').getByRole('button', { name: 'Remove Pack azure-networking' }).click();
+    await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
+    await expect(guide).toBeVisible();
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'azure.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('azure'));
+    await expect(manager(page).locator('[data-pack="azure"]')).toContainText('Installed');
+    await expect(guide).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Azure boundaries are searchable and insert a container with a dashed frame', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
+    await treeItem(page, 'Quick').click();
+    await shapes(page);
+    await search(page).fill('Azure virtual network');
+    const item = palette(page).locator('[data-section="results"] [data-ref="azure-groups.virtual-network"]');
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect.poll(() => page.evaluate(() => {
+      const state = window.LedgerBoardStudio.store.getState();
+      const group = state.page.objects[state.selection[0]];
+      return group?.kind === 'group' ? state.page.objects[group.extensions['app.ledgerboard.container'].frame]?.shape : null;
+    })).toBe('azure-groups.virtual-network');
+    const frame = await page.evaluate(() => {
+      const state = window.LedgerBoardStudio.store.getState();
+      return state.page.objects[state.selection[0]].extensions['app.ledgerboard.container'].frame;
+    });
+    await expect(page.locator(`#studioScene [data-object-id="${frame}"] path[stroke-dasharray="8 5"]`).first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test('hiding a pack is a keyboard preference and does not change drawing rendering', async ({ page }) => {
     const errors = await openDiagrams(page, {
       seed: [{ path: 'Drawing.ledgerdraw', source: drawing(['sample.box']) }],

@@ -16,9 +16,10 @@ easy to review, diff and merge in Git.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
-- **Shape packs.** The Shapes library has four built-in packs: Basic shapes, Flowchart, Symbols and
-  Annotation. **Packs…** installs and manages local `.ledgerpack.json` files shared in
-  `diagrams/packs/`; drawings with missing packs keep their placeholders.
+- **Shape packs.** The Shapes library has five built-in packs: Basic shapes, Flowchart, Symbols,
+  Annotation and Azure groups (original boundary frames, not service icons). **Packs…** installs and
+  manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with missing packs keep
+  their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
   you choose an explicit cloud action: [Google Drive or OneDrive versions](#google-drive-and-onedrive-versions).
   The optional [VS Code model request](#propose-changes-with-the-vs-code-model) can also share
@@ -29,6 +30,8 @@ Related references:
 - [The `.ledgerdraw` format](format.md): the file specification, its limits and how it compares with
   other drawing formats.
 - [Shape packs](packs.md): the shape pack format and the provenance of every built-in shape.
+- [Azure architecture packs](packs/azure.md): original boundaries, a sample drawing and a local
+  import guide for the official Azure service icons.
 - [Diagram folder host protocol](host-protocol.md): how each host lists, reads and writes the
   diagrams folder.
 
@@ -197,6 +200,12 @@ open drawing and offers **Manage packs…**. The root `packs/` is hidden from th
 empty or holding only pack files; an existing root `packs/` containing ordinary diagrams or folders
 still works. Nested folders such as `Team/packs/` are always ordinary diagram folders. See
 [Installing a pack](packs.md#installing-a-pack) for limits, collisions and provenance.
+
+The built-in **Azure groups** pack provides Subscription, Resource group, Virtual network, Subnet,
+Region and Availability zone boundaries without vendor artwork. The
+[Azure import guide](packs/azure.md) explains how to build service icon packs locally; the manager
+links to it while no Azure icon pack is installed. The [sample drawing](packs/azure-sample.ledgerdraw)
+uses only boundaries and basic shapes and opens without downloaded icons.
 
 ### Connect shapes
 

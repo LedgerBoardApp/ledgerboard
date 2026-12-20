@@ -438,6 +438,28 @@ function annotationShapes() {
   ];
 }
 
+function azureBoundaryShapes() {
+  const header = 'min(32,h/2)';
+  const inset = 'min(12,w/4)';
+  const band = 'min(4,h/8)';
+  const top = 'min(8,h/4)';
+  return [
+    ['subscription', 'Subscription', [420, 320], '#2878BD', ['subscription', 'billing', 'scope', 'account']],
+    ['resource-group', 'Resource group', [380, 280], '#2F8052', ['resource group', 'rg', 'resources', 'lifecycle']],
+    ['virtual-network', 'Virtual network', [340, 240], '#8056AF', ['virtual network', 'vnet', 'network', 'address space']],
+    ['subnet', 'Subnet', [280, 180], '#087F86', ['subnet', 'network', 'address range', 'segmentation']],
+    ['region', 'Region', [360, 260], '#B85B1C', ['region', 'location', 'geography', 'datacenter']],
+    ['availability-zone', 'Availability zone', [220, 160], '#667A8D', ['availability zone', 'az', 'zone', 'resilience']],
+  ].map(([id, name, size, stroke, keywords]) => shape(id, name, 'boundaries', size, [
+    { d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']], fill: 'none' },
+    detail([['M', 0, header], ['H', 'w']]),
+    { d: [['M', 0, 0], ['H', 'w'], ['V', band], ['H', 0], ['Z']], fill: 'stroke', stroke: 'none' },
+  ], ['azure', 'boundary', 'container', ...keywords], {
+    container: true, style: { fill: 'none', stroke, dash: 'dashed' },
+    textBox: textBox(inset, top, `w-2*${inset}`, `${header}-${top}`),
+  }));
+}
+
 function deepFreeze(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(deepFreeze);
@@ -468,6 +490,12 @@ export const builtInShapePacks = deepFreeze([
     format: 1, id: 'annotation', name: 'Annotation', ...provenance,
     categories: [{ id: 'notes', name: 'Notes' }, { id: 'markup', name: 'Markup' }],
     shapes: annotationShapes(),
+  },
+  {
+    format: 1, id: 'azure-groups', name: 'Azure groups', ...provenance,
+    description: 'Original Azure architecture boundary frames; contains no service icons or vendor artwork.',
+    categories: [{ id: 'boundaries', name: 'Boundaries' }],
+    shapes: azureBoundaryShapes(),
   },
 ]);
 

@@ -71,6 +71,9 @@ test('node styles fill in renderer defaults, corner radius only where the shape 
   assert.equal(sticky.fill, '#fff2a8');
   assert.equal(sticky.stroke, '#d9b828');
   assert.equal(sticky.textColor, '#17202a');
+  const boundary = { kind: 'shape', shape: 'azure-groups.subnet', box: [0, 0, 200, 120] };
+  assert.equal(inspectorObjectStyle(boundary).dash, 'dashed');
+  assert.equal(inspectorObjectStyle({ ...boundary, style: { dash: 'solid' } }).dash, 'solid');
   const unknown = inspectorObjectStyle({ kind: 'shape', shape: 'missing.shape', box: [0, 0, 10, 10], style: { textColor: '#123456' } });
   assert.equal(unknown.fill, null);
   assert.equal(unknown.textColor, '#123456');
