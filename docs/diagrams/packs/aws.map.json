@@ -1,0 +1,146 @@
+{
+  "version": "07312026",
+  "packId": "aws",
+  "mapping": {
+    "**/*.svg": { "category": "Other", "keywords": ["AWS", "icons"] },
+    "**/Arch_*.svg": { "category": "Other", "keywords": ["AWS", "service"] },
+    "**/Res_*.svg": { "category": "Other", "keywords": ["AWS", "resource"] },
+    "**/Arch_Analytics/**/*.svg": { "category": "Analytics", "keywords": ["AWS", "analytics", "data"] },
+    "**/Res_Analytics/**/*.svg": { "category": "Analytics", "keywords": ["AWS", "analytics", "data"] },
+    "**/Arch_Application-Integration/**/*.svg": { "category": "Integration", "keywords": ["AWS", "integration", "messaging"] },
+    "**/Res_Application-Integration/**/*.svg": { "category": "Integration", "keywords": ["AWS", "integration", "messaging"] },
+    "**/Arch_Artificial-Intelligence/**/*.svg": { "category": "AI", "keywords": ["AWS", "AI", "machine learning"] },
+    "**/Res_Artificial-Intelligence/**/*.svg": { "category": "AI", "keywords": ["AWS", "AI", "machine learning"] },
+    "**/Arch_Compute/**/*.svg": { "category": "Compute", "keywords": ["AWS", "compute"] },
+    "**/Res_Compute/**/*.svg": { "category": "Compute", "keywords": ["AWS", "compute"] },
+    "**/Arch_Containers/**/*.svg": { "category": "Containers", "keywords": ["AWS", "containers"] },
+    "**/Res_Containers/**/*.svg": { "category": "Containers", "keywords": ["AWS", "containers"] },
+    "**/Arch_Databases/**/*.svg": { "category": "Databases", "keywords": ["AWS", "database", "data"] },
+    "**/Res_Databases/**/*.svg": { "category": "Databases", "keywords": ["AWS", "database", "data"] },
+    "**/Arch_Management-Tools/**/*.svg": { "category": "Management", "keywords": ["AWS", "management", "monitoring"] },
+    "**/Res_Management-Governance/**/*.svg": { "category": "Management", "keywords": ["AWS", "management", "monitoring"] },
+    "**/Arch_Networking-Content-Delivery/**/*.svg": { "category": "Networking", "keywords": ["AWS", "networking", "delivery"] },
+    "**/Res_Networking-Content-Delivery/**/*.svg": { "category": "Networking", "keywords": ["AWS", "networking", "delivery"] },
+    "**/Arch_Security-Identity/**/*.svg": { "category": "Security", "keywords": ["AWS", "security", "identity"] },
+    "**/Res_Security-Identity/**/*.svg": { "category": "Security", "keywords": ["AWS", "security", "identity"] },
+    "**/Arch_Storage/**/*.svg": { "category": "Storage", "keywords": ["AWS", "storage"] },
+    "**/Res_Storage/**/*.svg": { "category": "Storage", "keywords": ["AWS", "storage"] },
+    "**/Arch_Amazon-EC2_48.svg": {
+      "id": "ec2", "name": "Amazon EC2", "category": "Compute", "keywords": ["AWS", "service", "Amazon", "EC2", "Elastic Compute Cloud", "virtual machine"]
+    },
+    "**/Arch_Amazon-EC2-Auto-Scaling_48.svg": {
+      "id": "ec2-auto-scaling", "name": "Amazon EC2 Auto Scaling", "category": "Compute", "keywords": ["AWS", "service", "Amazon", "EC2", "Auto Scaling", "capacity"]
+    },
+    "**/Arch_AWS-Lambda_48.svg": {
+      "id": "lambda", "name": "AWS Lambda", "category": "Compute", "keywords": ["AWS", "service", "Lambda", "serverless", "function"]
+    },
+    "**/Res_Amazon-EC2_Instance_48.svg": {
+      "id": "ec2-instance", "name": "Amazon EC2 instance", "category": "Compute", "keywords": ["AWS", "resource", "Amazon", "EC2", "instance", "virtual machine"]
+    },
+    "**/Res_AWS-Lambda_Lambda-Function_48.svg": {
+      "id": "lambda-function", "name": "AWS Lambda function", "category": "Compute", "keywords": ["AWS", "resource", "Lambda", "function", "serverless"]
+    },
+    "**/Arch_Amazon-Simple-Storage-Service_48.svg": {
+      "id": "s3", "name": "Amazon S3", "category": "Storage", "keywords": ["AWS", "service", "Amazon", "S3", "Simple Storage Service", "object storage"]
+    },
+    "**/Arch_Amazon-Elastic-Block-Store_48.svg": {
+      "id": "ebs", "name": "Amazon EBS", "category": "Storage", "keywords": ["AWS", "service", "Amazon", "EBS", "Elastic Block Store", "volume"]
+    },
+    "**/Arch_Amazon-EFS_48.svg": {
+      "id": "efs", "name": "Amazon EFS", "category": "Storage", "keywords": ["AWS", "service", "Amazon", "EFS", "Elastic File System", "file storage"]
+    },
+    "**/Res_Amazon-Simple-Storage-Service_Bucket_48.svg": {
+      "id": "s3-bucket", "name": "Amazon S3 bucket", "category": "Storage", "keywords": ["AWS", "resource", "Amazon", "S3", "bucket", "object storage"]
+    },
+    "**/Res_Amazon-Simple-Storage-Service_Object_48.svg": {
+      "id": "s3-object", "name": "Amazon S3 object", "category": "Storage", "keywords": ["AWS", "resource", "Amazon", "S3", "object", "file"]
+    },
+    "**/Arch_Amazon-DynamoDB_48.svg": {
+      "id": "dynamodb", "name": "Amazon DynamoDB", "category": "Databases", "keywords": ["AWS", "service", "Amazon", "DynamoDB", "NoSQL", "database"]
+    },
+    "**/Arch_Amazon-RDS_48.svg": {
+      "id": "rds", "name": "Amazon RDS", "category": "Databases", "keywords": ["AWS", "service", "Amazon", "RDS", "Relational Database Service", "database"]
+    },
+    "**/Arch_Amazon-Aurora_48.svg": {
+      "id": "aurora", "name": "Amazon Aurora", "category": "Databases", "keywords": ["AWS", "service", "Amazon", "Aurora", "relational", "database"]
+    },
+    "**/Res_Amazon-DynamoDB_Table_48.svg": {
+      "id": "dynamodb-table", "name": "Amazon DynamoDB table", "category": "Databases", "keywords": ["AWS", "resource", "Amazon", "DynamoDB", "table", "NoSQL"]
+    },
+    "**/Res_Amazon-DynamoDB_Stream_48.svg": {
+      "id": "dynamodb-stream", "name": "Amazon DynamoDB stream", "category": "Databases", "keywords": ["AWS", "resource", "Amazon", "DynamoDB", "stream", "changes"]
+    },
+    "**/Arch_Amazon-Virtual-Private-Cloud_48.svg": {
+      "id": "vpc", "name": "Amazon VPC", "category": "Networking", "keywords": ["AWS", "service", "Amazon", "VPC", "Virtual Private Cloud", "network"]
+    },
+    "**/Arch_Amazon-API-Gateway_48.svg": {
+      "id": "api-gateway", "name": "Amazon API Gateway", "category": "Networking", "keywords": ["AWS", "service", "Amazon", "API Gateway", "API", "HTTP"]
+    },
+    "**/Arch_Amazon-CloudFront_48.svg": {
+      "id": "cloudfront", "name": "Amazon CloudFront", "category": "Networking", "keywords": ["AWS", "service", "Amazon", "CloudFront", "CDN", "content delivery"]
+    },
+    "**/Arch_Amazon-Route-53_48.svg": {
+      "id": "route-53", "name": "Amazon Route 53", "category": "Networking", "keywords": ["AWS", "service", "Amazon", "Route 53", "DNS", "domain"]
+    },
+    "**/Arch_Elastic-Load-Balancing_48.svg": {
+      "id": "load-balancer", "name": "Elastic Load Balancing", "category": "Networking", "keywords": ["AWS", "service", "Elastic Load Balancing", "ELB", "load balancer", "traffic"]
+    },
+    "**/Res_Amazon-VPC_NAT-Gateway_48.svg": {
+      "id": "vpc-nat-gateway", "name": "Amazon VPC NAT gateway", "category": "Networking", "keywords": ["AWS", "resource", "Amazon", "VPC", "NAT gateway", "egress"]
+    },
+    "**/Res_Amazon-VPC_Internet-Gateway_48.svg": {
+      "id": "vpc-internet-gateway", "name": "Amazon VPC internet gateway", "category": "Networking", "keywords": ["AWS", "resource", "Amazon", "VPC", "internet gateway", "ingress"]
+    },
+    "**/Res_Elastic-Load-Balancing_Application-Load-Balancer_48.svg": {
+      "id": "application-load-balancer", "name": "Application Load Balancer", "category": "Networking", "keywords": ["AWS", "resource", "Elastic Load Balancing", "ALB", "load balancer", "HTTP"]
+    },
+    "**/Arch_Amazon-Elastic-Container-Service_48.svg": {
+      "id": "ecs", "name": "Amazon ECS", "category": "Containers", "keywords": ["AWS", "service", "Amazon", "ECS", "Elastic Container Service", "containers"]
+    },
+    "**/Arch_Amazon-Elastic-Kubernetes-Service_48.svg": {
+      "id": "eks", "name": "Amazon EKS", "category": "Containers", "keywords": ["AWS", "service", "Amazon", "EKS", "Elastic Kubernetes Service", "Kubernetes"]
+    },
+    "**/Arch_AWS-Fargate_48.svg": {
+      "id": "fargate", "name": "AWS Fargate", "category": "Containers", "keywords": ["AWS", "service", "Fargate", "containers", "serverless"]
+    },
+    "**/Arch_AWS-Identity-and-Access-Management_48.svg": {
+      "id": "iam", "name": "AWS IAM", "category": "Security", "keywords": ["AWS", "service", "IAM", "Identity and Access Management", "access", "permissions"]
+    },
+    "**/Arch_AWS-Key-Management-Service_48.svg": {
+      "id": "kms", "name": "AWS KMS", "category": "Security", "keywords": ["AWS", "service", "KMS", "Key Management Service", "encryption", "keys"]
+    },
+    "**/Arch_AWS-Secrets-Manager_48.svg": {
+      "id": "secrets-manager", "name": "AWS Secrets Manager", "category": "Security", "keywords": ["AWS", "service", "Secrets Manager", "credentials", "rotation"]
+    },
+    "**/Res_AWS-Identity-Access-Management_Role_48.svg": {
+      "id": "iam-role", "name": "AWS IAM role", "category": "Security", "keywords": ["AWS", "resource", "IAM", "role", "identity", "permissions"]
+    },
+    "**/Arch_Amazon-Simple-Queue-Service_48.svg": {
+      "id": "sqs", "name": "Amazon SQS", "category": "Integration", "keywords": ["AWS", "service", "Amazon", "SQS", "Simple Queue Service", "queue"]
+    },
+    "**/Arch_Amazon-Simple-Notification-Service_48.svg": {
+      "id": "sns", "name": "Amazon SNS", "category": "Integration", "keywords": ["AWS", "service", "Amazon", "SNS", "Simple Notification Service", "pubsub"]
+    },
+    "**/Arch_Amazon-EventBridge_48.svg": {
+      "id": "eventbridge", "name": "Amazon EventBridge", "category": "Integration", "keywords": ["AWS", "service", "Amazon", "EventBridge", "events", "bus"]
+    },
+    "**/Arch_AWS-Step-Functions_48.svg": {
+      "id": "step-functions", "name": "AWS Step Functions", "category": "Integration", "keywords": ["AWS", "service", "Step Functions", "workflow", "state machine"]
+    },
+    "**/Arch_Amazon-Bedrock_48.svg": {
+      "id": "bedrock", "name": "Amazon Bedrock", "category": "AI", "keywords": ["AWS", "service", "Amazon", "Bedrock", "AI", "foundation models"]
+    },
+    "**/Arch_Amazon-Athena_48.svg": {
+      "id": "athena", "name": "Amazon Athena", "category": "Analytics", "keywords": ["AWS", "service", "Amazon", "Athena", "SQL", "analytics"]
+    },
+    "**/Arch_Amazon-CloudWatch_48.svg": {
+      "id": "cloudwatch", "name": "Amazon CloudWatch", "category": "Management", "keywords": ["AWS", "service", "Amazon", "CloudWatch", "monitoring", "metrics"]
+    },
+    "**/Arch_AWS-CloudFormation_48.svg": {
+      "id": "cloudformation", "name": "AWS CloudFormation", "category": "Management", "keywords": ["AWS", "service", "CloudFormation", "infrastructure as code", "templates"]
+    },
+    "**/Res_AWS-CloudFormation_Stack_48.svg": {
+      "id": "cloudformation-stack", "name": "AWS CloudFormation stack", "category": "Management", "keywords": ["AWS", "resource", "CloudFormation", "stack", "infrastructure as code"]
+    }
+  }
+}

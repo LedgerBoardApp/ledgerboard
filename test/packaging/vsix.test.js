@@ -221,7 +221,7 @@ test('every shipped diagram symbol has original geometry and a matching provenan
   }
 });
 
-test('ships Azure boundaries without bundling vendor artwork', () => {
+test('ships Azure boundaries and AWS groups without bundling vendor artwork', () => {
   const html = readEntry('extension/media/index.html');
   const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'The diagram catalogue must be bundled');
@@ -233,8 +233,13 @@ test('ships Azure boundaries without bundling vendor artwork', () => {
   assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'azure-groups')).ok, true);
   assert.deepEqual(Array.from(pack.shapes, shape => shape.id), ['subscription', 'resource-group', 'virtual-network', 'subnet', 'region', 'availability-zone']);
   assert.ok(pack.shapes.every(shape => shape.container && shape.geometry.every(path => !path.icon)));
-  assert.ok([...names].filter(name => /\.svg$/i.test(name)).every(name => !/azure|microsoft|icon-service/i.test(name)));
-  assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net/i);
+  const aws = listPacks().find(entry => entry.id === 'aws-groups');
+  assert.ok(aws, 'AWS groups must ship without an icon download');
+  assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'aws-groups')).ok, true);
+  assert.deepEqual(Array.from(aws.shapes, shape => shape.id), ['aws-cloud', 'region', 'availability-zone', 'vpc', 'public-subnet', 'private-subnet', 'security-group', 'auto-scaling-group']);
+  assert.ok(aws.shapes.every(shape => shape.container && shape.geometry.every(path => !path.icon)));
+  assert.ok([...names].filter(name => /\.svg$/i.test(name)).every(name => !/azure|microsoft|icon-service|(?:Arch|Res)_.*_(?:16|32|48|64)/i.test(name)));
+  assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net|(?:Arch|Res)_(?:AWS|Amazon)-|Icon-package_07312026/i);
 });
 
 test('ships a resolvable collaboration link in the installed board standard', () => {

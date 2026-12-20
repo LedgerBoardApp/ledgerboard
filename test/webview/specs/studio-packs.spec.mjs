@@ -178,6 +178,79 @@ test.describe('Studio shape pack manager', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the AWS import guide appears only while no AWS icon pack is installed and stays independent of Azure', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
+    await treeItem(page, 'Quick').click();
+    await openManager(page);
+    const guide = manager(page).getByRole('link', { name: 'AWS icon import guide' });
+    const azure = manager(page).getByRole('link', { name: 'Azure icon import guide' });
+    await expect(guide).toBeVisible();
+    await expect(guide).toHaveAttribute('href', 'https://github.com/LedgerBoardApp/ledgerboard/blob/main/docs/diagrams/packs/aws.md');
+    await expect(guide).toHaveAttribute('target', '_blank');
+    await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(manager(page)).toContainText('No AWS icon pack is installed');
+    await expect(manager(page).locator('[data-pack="aws-groups"]')).toContainText('Built-in');
+    await guide.focus();
+    await expect(guide).toBeFocused();
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'azure-networking.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('azure-networking'));
+    await expect(manager(page).locator('[data-pack="azure-networking"]')).toContainText('Installed');
+    await expect(azure).toHaveCount(0);
+    await expect(guide).toBeVisible();
+    await expect(guide).toBeFocused();
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'aws-networking.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('aws-networking'));
+    await expect(manager(page).locator('[data-pack="aws-networking"]')).toContainText('Installed');
+    await expect(guide).toHaveCount(0);
+    await expect(manager(page).getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await manager(page).locator('[data-pack="aws-networking"]').getByRole('checkbox').check();
+    await expect(guide).toHaveCount(0);
+    await manager(page).locator('[data-pack="aws-networking"]').getByRole('button', { name: 'Remove Pack aws-networking' }).click();
+    await page.getByRole('dialog', { name: 'Remove shape pack?' }).getByRole('button', { name: 'Remove' }).click();
+    await expect(guide).toBeVisible();
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'aws.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('aws'));
+    await expect(manager(page).locator('[data-pack="aws"]')).toContainText('Installed');
+    await expect(guide).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('AWS groups are searchable and insert a container with the selected border style', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }] });
+    await treeItem(page, 'Quick').click();
+    await shapes(page);
+    for (const [query, ref, dashed] of [
+      ['AWS VPC', 'aws-groups.vpc', false],
+      ['AWS Availability Zone', 'aws-groups.availability-zone', true],
+    ]) {
+      await search(page).fill(query);
+      const item = palette(page).locator(`[data-section="results"] [data-ref="${ref}"]`);
+      await expect(item).toBeVisible();
+      await item.click();
+      await expect.poll(() => page.evaluate(() => {
+        const state = window.LedgerBoardStudio.store.getState();
+        const group = state.page.objects[state.selection[0]];
+        return group?.kind === 'group' ? state.page.objects[group.extensions['app.ledgerboard.container'].frame]?.shape : null;
+      })).toBe(ref);
+      const frame = await page.evaluate(() => {
+        const state = window.LedgerBoardStudio.store.getState();
+        return state.page.objects[state.selection[0]].extensions['app.ledgerboard.container'].frame;
+      });
+      const outline = page.locator(`#studioScene [data-object-id="${frame}"] path`).first();
+      if (dashed) await expect(outline).toHaveAttribute('stroke-dasharray', '8 5');
+      else await expect(outline).not.toHaveAttribute('stroke-dasharray');
+      await page.locator('#studioCanvas').focus();
+      await page.keyboard.press('Escape');
+    }
+    expect(errors).toEqual([]);
+  });
+
   test('hiding a pack is a keyboard preference and does not change drawing rendering', async ({ page }) => {
     const errors = await openDiagrams(page, {
       seed: [{ path: 'Drawing.ledgerdraw', source: drawing(['sample.box']) }],

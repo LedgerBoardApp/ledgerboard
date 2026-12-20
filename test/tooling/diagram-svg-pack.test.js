@@ -343,6 +343,22 @@ test('mapping patterns assign friendly metadata and split deterministically by c
   assert.deepEqual(fs.readdirSync(defaultOutput).filter(name => name.endsWith('.ledgerpack.json')), ['svg-test-1.ledgerpack.json', 'svg-test-2.ledgerpack.json']);
 });
 
+test('an exact filename outranks a longer folder wildcard and ties retain mapping order', t => {
+  const root = workspace(t);
+  const input = path.join(root, 'input');
+  const output = path.join(root, 'output');
+  put(input, 'very-long-category/folder/service.svg', svgPath());
+  const mapping = put(root, 'map.json', JSON.stringify([
+    { pattern: '**/very-long-category/**/*.svg', name: 'Folder fallback', category: 'folder' },
+    { pattern: '**/service.svg', id: 'service', name: 'Exact service', category: 'service' },
+    { pattern: '**/service.svg', name: 'Later tie' },
+  ]));
+  const result = run(input, output, ['--map', mapping]);
+  assert.equal(result.status, 0, result.stderr);
+  const shape = json(path.join(output, 'svg-test.ledgerpack.json')).shapes[0];
+  assert.deepEqual([shape.id, shape.name, shape.category], ['service', 'Exact service', 'service']);
+});
+
 test('invalid flags, unsafe input, symlinks and file caps refuse without writing', t => {
   const root = workspace(t);
   const input = path.join(root, 'input');
@@ -412,7 +428,7 @@ test('mapping forms, collisions, invalid metadata and output paths fail explicit
     assert.match(run(input, path.join(root, `metadata${index}`), ['--map', file]).stderr, diagnostic);
   }
   for (const extra of [
-    ['--strict=yes'], ['--id', 'basic'], ['--id', 'azure-groups'], ['--size', '4097'], ['--name', 'x'.repeat(81)],
+    ['--strict=yes'], ['--id', 'basic'], ['--id', 'azure-groups'], ['--id', 'aws-groups'], ['--size', '4097'], ['--name', 'x'.repeat(81)],
     ['--license', 'x'.repeat(81)], ['--origin', 'x'.repeat(81)],
   ]) assert.equal(run(input, path.join(root, `invalid-${extra[0]}`), extra).status, 1);
   const map = put(root, 'array.json', JSON.stringify([{ pattern: '**/*.svg', name: 'Array' }]));

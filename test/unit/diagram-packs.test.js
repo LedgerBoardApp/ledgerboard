@@ -71,7 +71,7 @@ function assertInside([x, y], width, height, label) {
 test('the built-in packs register every shape with complete, searchable metadata', async () => {
   const api = await load();
   const registered = api.listPacks();
-  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups']);
+  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups']);
   assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
   const all = registered.flatMap(pack => pack.shapes);
   assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
@@ -120,6 +120,34 @@ test('Azure boundaries validate as original, searchable, dashed containers with 
     assert.match(geometry.paths[0].d, /^M0 0 H320 V180 H0 Z$/);
     assert.ok(geometry.paths.some(path => path.fill === 'stroke' && path.stroke === 'none'), 'the header has a recolourable solid accent');
     assert.ok(geometry.textBox.y > 0 && geometry.textBox.y + geometry.textBox.height <= 32, 'the label stays in the header');
+  }
+});
+
+test('AWS groups validate as original, searchable containers with conventional borders and no artwork', async () => {
+  const api = await load();
+  const pack = api.builtInShapePacks.find(entry => entry.id === 'aws-groups');
+  assert.ok(pack, 'AWS groups must ship without an installed icon pack');
+  assert.deepEqual(api.validatePack(pack), { ok: true, errors: [] });
+  assert.equal(pack.license, 'MIT');
+  assert.equal(pack.origin, 'Original LedgerBoard geometry');
+  assert.deepEqual(pack.categories, [{ id: 'groups', name: 'Groups' }]);
+  assert.deepEqual(pack.shapes.map(shape => [shape.id, shape.name, shape.style.dash]), [
+    ['aws-cloud', 'AWS Cloud', 'solid'], ['region', 'Region', 'dashed'], ['availability-zone', 'Availability Zone', 'dashed'],
+    ['vpc', 'VPC', 'solid'], ['public-subnet', 'Public subnet', 'solid'], ['private-subnet', 'Private subnet', 'solid'],
+    ['security-group', 'Security group', 'dashed'], ['auto-scaling-group', 'Auto Scaling group', 'dashed'],
+  ]);
+  assert.equal(new Set(pack.shapes.map(shape => shape.style.stroke)).size, 7, 'The cloud and VPC use distinct strokes; region and private subnet share a convention');
+  for (const shape of pack.shapes) {
+    const ref = `aws-groups.${shape.id}`;
+    assert.equal(shape.container, true, `${shape.id} inserts a container`);
+    assert.equal(shape.style.fill, 'none');
+    assert.ok(api.searchShapes(`aws ${shape.id}`).includes(ref));
+    assert.ok(shape.keywords.length);
+    assert.ok(shape.geometry.every(path => !path.icon), 'AWS groups must not carry vendor artwork');
+    const geometry = api.shapeGeometry(ref, 320, 180);
+    assert.match(geometry.paths[0].d, /^M0 0 H320 V180 H0 Z$/);
+    assert.ok(geometry.paths.some(path => path.fill === 'stroke' && path.stroke === 'none'), 'the header is a recolourable solid accent');
+    assert.ok(geometry.textBox.y >= 0 && geometry.textBox.y + geometry.textBox.height <= 32, 'the label stays in the header');
   }
 });
 

@@ -728,11 +728,21 @@ function friendly(value) {
 }
 
 function iconStem(file) {
-  return file.split('/').at(-1).replace(/\.svg$/i, '').replace(/^\d+-icon-service-(?=.+$)/i, '');
+  const stem = file.split('/').at(-1).replace(/\.svg$/i, '');
+  if (/^(?:arch|res)_/i.test(stem)) {
+    return stem.replace(/^(?:arch|res)_/i, '').replace(/(?:^|_)(?:16|32|48|64)(?:_(?:dark|light))?$/i, '');
+  }
+  return stem.replace(/^\d+-icon-service-(?=.+$)/i, '');
 }
 
 function filenameName(file) {
-  return friendly(iconStem(file)).slice(0, 80).trim();
+  const stem = iconStem(file);
+  if (/(?:^|\/)(?:arch|res)_/i.test(file)) {
+    const words = stem.replace(/[_\-.]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (words.length) words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+    return (words.join(' ') || 'Icon').slice(0, 80).trim();
+  }
+  return friendly(stem).slice(0, 80).trim();
 }
 
 function category(value) {
@@ -825,7 +835,10 @@ function mapping(source) {
     if (fields.category !== undefined) text(fields.category, 'mapping category');
     if (fields.keywords !== undefined && (!Array.isArray(fields.keywords) || fields.keywords.length > packLimits.keywords
       || fields.keywords.some(word => blank(word) || word.trim().length > packLimits.keyword))) fail('mapping keywords must contain at most 24 words of at most 40 characters');
-    return { pattern, regex: glob(pattern), fields, rank: (pattern.match(/[A-Za-z0-9_-]/g) ?? []).length + (pattern.includes('/') ? 1 : 0) };
+    const filename = pattern.split('/').at(-1);
+    const specific = !/[?*]/.test(filename) && !filename.includes('[');
+    return { pattern, regex: glob(pattern), fields, specific,
+      rank: (pattern.match(/[A-Za-z0-9_-]/g) ?? []).length + (pattern.includes('/') ? 1 : 0) };
   });
 }
 
@@ -834,7 +847,7 @@ function matched(file, ruleset) {
   const stem = basename.replace(/\.svg$/i, '');
   return ruleset.filter(rule => rule.regex.test(file) || (!rule.pattern.includes('/') && (rule.regex.test(basename)
     || (!rule.pattern.includes('.') && rule.regex.test(stem)))))
-    .sort((a, b) => b.rank - a.rank)[0]?.fields ?? {};
+    .sort((a, b) => Number(b.specific) - Number(a.specific) || b.rank - a.rank)[0]?.fields ?? {};
 }
 
 function metadataFor(files, ruleset) {
@@ -978,7 +991,7 @@ function argumentsOf(args) {
   }
   for (const key of ['--id', '--name', '--license', '--origin']) if (blank(flags[key])) fail(`${key} is required and must not be empty`);
   if (!idPattern.test(flags['--id'])) fail('--id must match [a-z][a-z0-9-]{0,31}');
-  if (['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups'].includes(flags['--id'])) fail(`--id "${flags['--id']}" is reserved for a built-in pack`);
+  if (['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups'].includes(flags['--id'])) fail(`--id "${flags['--id']}" is reserved for a built-in pack`);
   text(flags['--name'], '--name');
   text(flags['--license'], '--license');
   text(flags['--origin'], '--origin');

@@ -21,7 +21,7 @@
   const PACK_COUNT_LIMIT = 32;
   const PACK_TOTAL_BYTE_LIMIT = 16 * 1024 * 1024;
   const PACK_SCAN_LIMIT = 5000;
-  const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups"]);
+  const BUILT_IN_PACK_IDS = Object.freeze(["basic", "flowchart", "symbols", "annotation", "azure-groups", "aws-groups"]);
   /** The most segments a tree path may have, so a diagram sits at most five folders deep. */
   const TREE_DEPTH_LIMIT = 6;
   const TREE_ENTRY_LIMIT = 5000;
