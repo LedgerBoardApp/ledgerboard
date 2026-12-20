@@ -794,6 +794,10 @@ function pairKey(objects, object) {
   return joins(from) && joins(to) && from !== to ? [from, to].sort().join('|') : null;
 }
 
+function pathSegments(geometry) {
+  return geometry.points.slice(1).map((point, index) => [geometry.points[index], point]);
+}
+
 // The drawn segments of the other visible connectors that join the same two shapes as connector `id`
 // but are not in its bundle (the router spreads those, and `bundleRoom` keeps their labels apart),
 // such as a retry arrow pinned to one side beside an automatic one. A label avoids them.
@@ -810,10 +814,7 @@ function siblingSegments(page, id) {
   const pair = pairKey(page.objects, page.objects[id]);
   const bundle = bundleOf(page.objects, id);
   const siblings = (pairCache.get(page).get(pair) ?? []).filter(other => !bundle.includes(other));
-  return siblings.flatMap(other => {
-    const { points } = connectorGeometry(page, other);
-    return points.slice(1).map((point, index) => [points[index], point]);
-  });
+  return siblings.flatMap(other => pathSegments(connectorGeometry(page, other)));
 }
 
 // A wrap that keeps the label centred on its path between the obstacles, or null when that would take
@@ -1013,6 +1014,38 @@ function labelReach(placement) {
     Math.max(own[2], anchor.x + halfWidth), Math.max(own[3], anchor.y + halfHeight)];
 }
 
+function inRegion([a, b], [left, top, right, bottom]) {
+  return Math.max(a.x, b.x) >= left && Math.min(a.x, b.x) <= right && Math.max(a.y, b.y) >= top && Math.min(a.y, b.y) <= bottom;
+}
+
+function crossing([a, b], [c, d], first, second) {
+  const [dx, dy, ex, ey] = [b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y];
+  const determinant = dx * ey - dy * ex;
+  if (Math.abs(determinant) < 1e-9) return false;
+  const along = ((c.x - a.x) * ey - (c.y - a.y) * ex) / determinant;
+  const across = ((c.x - a.x) * dy - (c.y - a.y) * dx) / determinant;
+  if (along < 0 || along > 1 || across < 0 || across > 1) return false;
+  const firstEnd = (along === 0 && a === first.points[0]) || (along === 1 && b === first.points.at(-1));
+  const secondEnd = (across === 0 && c === second.points[0]) || (across === 1 && d === second.points.at(-1));
+  return !firstEnd || !secondEnd;
+}
+
+// Only colliding nearby labels are inspected. Their crossing strokes are obstacles for alternative
+// spots, not for the first label at the crossing; a label then prefers a clear spot on its own line.
+function crossingSegments(placement, nearby) {
+  if (!nearby.length) return [];
+  const region = labelReach(placement);
+  const own = pathSegments(placement.geometry).filter(segment => inRegion(segment, region));
+  const strokes = [];
+  for (const entry of nearby) {
+    const other = entry.placement.geometry;
+    if (other.id === placement.geometry.id || !overlapArea(placementBounds(placement), [entry.rect ?? widen(placementBounds(entry.placement))])) continue;
+    const segments = pathSegments(other).filter(segment => inRegion(segment, region));
+    if (own.some(first => segments.some(second => crossing(first, second, placement.geometry, other)))) strokes.push(...segments);
+  }
+  return strokes;
+}
+
 // The distance along the polyline to the point nearest `point`.
 function arcPosition(points, lengths, { x, y }) {
   let best = [Infinity, 0];
@@ -1068,24 +1101,29 @@ function pushSpots(anchor, layout, blockers, segments) {
   });
 }
 
-function movedSpots(placement, placed) {
+function movedSpots(placement, placed, crossings = []) {
   const { layout, geometry, obstacles, segments } = placement;
-  return [...slideSpots(geometry, layout, obstacles, segments, placed), ...pushSpots(geometry.label, layout, [...obstacles, ...placed], segments)];
+  const strokes = [...segments, ...crossings];
+  return [...slideSpots(geometry, layout, obstacles, strokes, placed), ...pushSpots(geometry.label, layout, [...obstacles, ...placed], strokes)];
 }
 
 function moveTo(placement, { x, y, placement: kind }) {
   return { ...placement, x, y, placement: kind };
 }
 
+function spotCost(placement, spot, crossings) {
+  const distance = Math.hypot(spot.x - placement.geometry.label.x, spot.y - placement.geometry.label.y);
+  return crossings.length && spot.placement !== 'center' ? 2 * labelShift + distance : distance;
+}
+
 // Where a label goes among the placed halos `placed`: where it is when that is clear (cost 0), else the
-// clear spot nearest its anchor, sliding along its path or off it (cost: the distance moved). Null
-// when no spot in reach is clear.
-function clearSpot(placement, placed) {
+// clear spot nearest its anchor. At a crossing it prefers its own line to stepping off it, even when
+// that is farther; in either case it stays within `labelShift`. Null when no spot in reach is clear.
+function clearSpot(placement, placed, crossings = []) {
   if (overlapArea(placementBounds(placement), placed) === 0) return { placement, cost: 0 };
-  const anchor = placement.geometry.label;
   let best = null;
-  for (const spot of movedSpots(placement, placed)) {
-    const cost = Math.hypot(spot.x - anchor.x, spot.y - anchor.y);
+  for (const spot of movedSpots(placement, placed, crossings)) {
+    const cost = spotCost(placement, spot, crossings);
     if (spot.overlap === 0 && !(best && best.cost <= cost)) best = { placement: moveTo(placement, spot), cost };
   }
   return best;
@@ -1124,8 +1162,8 @@ function leastOverlap(placement, placed) {
 /**
  * Places every visible connector label of the page. Each label takes its own placement first. Labels at
  * an authored `style.labelPosition` are placed first and stay put: that is the author's escape hatch,
- * and the other labels make room. Then, in connector ID order, a label that would overlap one already
- * placed slides along its path or moves off it, staying within `labelShift` of its anchor
+ * and the other labels make room. Then, in paint order (back to front), a label that would overlap one
+ * already placed slides along its path or moves off it, staying within `labelShift` of its anchor
  * (`clearSpot`); failing that it moves the label in its way too (`settlePair`), and failing both it
  * overlaps as little as it can. A grid of placed labels keeps each look-up local, so the pass grows
  * with the number of labels rather than its square.
@@ -1138,14 +1176,15 @@ function settleLabels(page, ctx) {
     return preferred.get(id);
   };
   const grid = { cells: new Map(), entries: new Map() };
-  const labelled = Object.keys(scope.objects).sort().filter(id => isConnector(scope.objects[id]) && scope.objects[id].text && connectorGeometry(page, id));
+  const labelled = scope.order.filter(id => isConnector(scope.objects[id]) && scope.objects[id].text && connectorGeometry(page, id));
   const authored = id => typeof scope.objects[id].style?.labelPosition === 'number';
   for (const id of labelled.filter(authored)) gridPlace(grid, id, prefer(id), true);
   for (const id of labelled.filter(id => !authored(id))) {
     const placement = prefer(id);
     const nearby = gridNear(grid, labelReach(placement));
     const placed = nearby.map(entry => entry.rect);
-    const alone = clearSpot(placement, placed);
+    const crossings = overlapArea(placementBounds(placement), placed) ? crossingSegments(placement, nearby) : [];
+    const alone = clearSpot(placement, placed, crossings);
     const moves = alone ? [[id, alone.placement]] : settlePair(id, placement, nearby, grid) ?? [[id, leastOverlap(placement, placed)]];
     for (const [moved, settled] of moves) gridPlace(grid, moved, settled);
   }
