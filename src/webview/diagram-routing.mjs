@@ -25,6 +25,7 @@ const loopReach = Object.freeze({ min: 12, max: 48 });
 // middle `bundleShare` of the sides they slide along, and never beyond `maxBundleSpacing`.
 const bundleSpacing = 12;
 const maxBundleSpacing = 120;
+const nearBundleTolerance = 20;
 const labelGap = 14;
 const bundleShare = 0.8;
 // The renderer's connector label metrics: line height and wrap width, and an average glyph advance, in
@@ -505,19 +506,35 @@ function loopKey(object) {
 }
 
 const layoutCache = new WeakMap();
+const bundleCache = new WeakMap();
+
+function nodePair(object) {
+  const [from, to] = [object.from[0], object.to[0]];
+  return typeof from === 'string' && typeof to === 'string' && from !== to ? [from, to].sort().join('|') : null;
+}
+
+function nearPins(first, second) {
+  const a = first.pins;
+  const b = second.pins;
+  const close = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= nearBundleTolerance;
+  return (close(a[0], b[0]) && close(a.at(-1), b.at(-1))) || (close(a[0], b.at(-1)) && close(a.at(-1), b[0]));
+}
 
 /**
  * Layouts of the connectors in `objects` by ID (null where a node is missing), cached against `key` (the
  * page, or the object record itself). Connectors without bends that join the same two points, in either
- * direction, are spread apart (further when labelled) and self-loops on the same ports nest, so none
- * hides another. IDs set the order, so paint order does not move them.
+ * direction, are spread apart (further when labelled); labelled connectors between the same nodes also
+ * share lanes when their endpoints are close. Self-loops on the same ports nest, so none hides another.
+ * IDs set the order, so paint order does not move them.
  */
 function connectorLayouts(objects, key = objects) {
   if (!layoutCache.has(key)) {
     const page = { objects };
     const layouts = new Map();
     const loops = new Map();
-    const bundles = new Map();
+    const groups = [];
+    const exactGroups = new Map();
+    const pairGroups = new Map();
     for (const id of Object.keys(objects).filter(key => isConnector(objects[key])).sort()) {
       const object = objects[id];
       const plain = !object.bends?.length;
@@ -528,14 +545,58 @@ function connectorLayouts(objects, key = objects) {
       const layout = connectorLayout(page, object, connectorRouting(object), nest);
       layouts.set(id, layout);
       if (!layout || !plain || loop) continue;
-      const pair = layout.pins.map(String).sort().join('|');
-      if (!bundles.has(pair)) bundles.set(pair, []);
-      bundles.get(pair).push(id);
+      const exact = layout.pins.map(String).sort().join('|');
+      const pair = nodePair(object);
+      const labelled = Boolean(object.text?.trim());
+      const matching = new Set();
+      const exactGroup = exactGroups.get(exact);
+      if (exactGroup) matching.add(exactGroup);
+      if (pair) {
+        for (const group of pairGroups.get(pair) ?? []) {
+          if (group !== exactGroup && (group.labelled || labelled) && group.ids.some(other => nearPins(layouts.get(other), layout))) matching.add(group);
+        }
+      }
+      const found = [...matching];
+      const group = found[0] ?? { ids: [], exact: new Set(), pairs: new Set(), labelled: false };
+      if (!found.length) groups.push(group);
+      for (const other of found.slice(1)) {
+        group.ids.push(...other.ids);
+        for (const value of other.exact) group.exact.add(value);
+        for (const value of other.pairs) group.pairs.add(value);
+        group.labelled ||= other.labelled;
+        groups.splice(groups.indexOf(other), 1);
+        for (const value of other.pairs) pairGroups.set(value, pairGroups.get(value).filter(item => item !== other));
+      }
+      group.ids.push(id);
+      group.exact.add(exact);
+      if (pair) group.pairs.add(pair);
+      group.labelled ||= labelled;
+      for (const value of group.exact) exactGroups.set(value, group);
+      for (const value of group.pairs) {
+        const list = pairGroups.get(value) ?? [];
+        if (!list.includes(group)) list.push(group);
+        pairGroups.set(value, list);
+      }
     }
-    for (const ids of bundles.values()) if (ids.length > 1) spread(objects, layouts, ids);
+    const members = new Map();
+    for (const group of groups) {
+      if (group.ids.length < 2) continue;
+      const ids = group.ids.sort();
+      spread(objects, layouts, ids);
+      const bundle = Object.freeze([...ids]);
+      for (const id of ids) members.set(id, bundle);
+    }
     layoutCache.set(key, layouts);
+    bundleCache.set(key, members);
   }
   return layoutCache.get(key);
+}
+
+/** The connectors routed in the same lane group as `id`, including itself, in stable ID order. */
+export function connectorBundle(page, id) {
+  const scope = visibleDiagramPage(page);
+  connectorLayouts(scope.objects, scope);
+  return bundleCache.get(scope)?.get(id) ?? [id];
 }
 
 function sideOf({ dx, dy }) {

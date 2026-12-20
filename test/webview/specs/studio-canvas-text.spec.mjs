@@ -386,6 +386,21 @@ test.describe('Studio canvas text editing', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a displaced connector label draws a non-interactive leader to its own shaft', async ({ page }) => {
+    const doc = diagramOf({
+      a: { kind: 'rect', box: [0, 0, 100, 60] },
+      b: { kind: 'rect', box: [220, 0, 100, 60] },
+      e: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: 'Validates the payment token and forwards the approved order' },
+    });
+    const errors = await openCanvas(page, { doc, view: HOME_VIEW });
+    const leader = page.locator('#studioScene [data-object-id="e"] [data-label-leader]');
+    await expect(leader).toHaveCount(1);
+    expect(await leader.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(0);
+    await expect(leader).toHaveAttribute('pointer-events', 'none');
+    await expect(leader).toHaveAttribute('aria-hidden', 'true');
+    expect(errors).toEqual([]);
+  });
+
   test('slash, Ctrl+K and double-clicking empty canvas open quick create', async ({ page }) => {
     const errors = await openCanvas(page, { view: HOME_VIEW });
     const before = await pageOrder(page);
