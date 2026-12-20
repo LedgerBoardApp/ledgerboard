@@ -46,6 +46,13 @@ The host inspects at most 5,000 directory entries if a user folder named `packs`
 files, and reports that limit instead of guessing.
 There is no registry, marketplace, remote fetch or runtime dependency.
 
+## Future proposal: pack-supplied templates
+
+The Studio's [reference templates](README.md#new-from-template) are built in and use only built-in
+packs. A future pack-format change could let an installed pack supply reference diagrams, with
+validation and provenance alongside its shapes. This is a proposal only: the current format does
+not accept templates, and installing a pack does not add gallery entries or fetch anything.
+
 ## How drawings refer to shapes
 
 A v2 drawing stores a pack shape as an object of kind `shape` whose `shape` field is a *shape ref*,

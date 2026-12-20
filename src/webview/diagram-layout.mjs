@@ -3,6 +3,7 @@ import { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, r
 import { lockedObject, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
 import { containerDefaults, containerFitBox, containerFits, containerFrame, containerId, containerOf } from './diagram-containers.mjs';
 import { withConnectorRoute, routesAroundObstacles } from './diagram-routing.mjs';
+import { isDiagramStarterPage } from './diagram-catalog.mjs';
 
 // Deterministic graph layout. This module knows no DOM, history, clocks or random sources; its only
 // output is a proposed edit. Virtual nodes and component packing never enter the drawing.
@@ -464,6 +465,7 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
   const options = normalizeDiagramLayoutOptions(value);
   const page = document.pages[pageId];
   const selected = typeof ids === 'string' ? [ids] : [...new Set(ids)];
+  if (!selected.length && isDiagramStarterPage(page, document.version)) return result(selected, [], new Set(), 0, 'unchanged');
   const visible = visibleDiagramPage(page);
   const parents = parentGroups(page);
   const groups = page.order.filter(id => page.objects[id].kind === 'group');

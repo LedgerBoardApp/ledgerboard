@@ -3,6 +3,7 @@ import { containerFrame, containerId, containerOf, containerOperations } from '.
 import { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, roundUnits, snapToGrid, unionBounds } from './diagram-geometry.mjs';
 import { lockedInSelection, lockedObject, objectLayer, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
 import { connectorBundle, connectorBundleGap, connectorEnds, expandGroups, routesAroundObstacles, withConnectorRoute } from './diagram-routing.mjs';
+import { isDiagramStarterPage } from './diagram-catalog.mjs';
 
 // Local, non-destructive diagram tidying. No layout, clocks, DOM or mutation are involved.
 export const diagramTidyTolerance = Object.freeze({ max: 12, fraction: 0.15 });
@@ -367,6 +368,7 @@ export function tidyDiagram(document, pageId, ids = [], options = {}) {
   requireDiagram(options && typeof options === 'object' && !Array.isArray(options), 'Tidy options must be an object');
   const page = document.pages[pageId];
   const select = idsOf(ids);
+  if (!select.length && isDiagramStarterPage(page, document.version)) return { operations: [], select, moved: 0, movedIds: [] };
   const visible = visibleDiagramPage(page);
   const units = unitsOf(page, visible, select);
   if (select.length && units.size < 2) return { operations: [], select, moved: 0, movedIds: [] };

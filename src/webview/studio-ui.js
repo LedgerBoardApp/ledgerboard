@@ -254,7 +254,7 @@
     return handle;
   }
 
-  function modal({ title, description, body, actions, className = "" }) {
+  function modal({ title, description, body, actions, className = "", initialFocus }) {
     return new Promise((resolve) => {
       const returnFocus = document.activeElement;
       const titleId = `studioDialogTitle${++menuCounter}`;
@@ -293,7 +293,7 @@
       });
       document.body.append(dialog);
       dialog.showModal();
-      (dialog.querySelector("[autofocus]") ?? dialog.querySelector("input,button"))?.focus();
+      (initialFocus ?? dialog.querySelector("[autofocus]") ?? dialog.querySelector("input,button"))?.focus();
     });
   }
 

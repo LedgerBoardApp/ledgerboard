@@ -1026,7 +1026,7 @@
       if (sequence !== changeSequence && !(await leaveCurrent())) return { ok: true, file: summary, opened: false };
       openFile(hostFile, { writeAdoption: true, quiet: true });
       announce(`Created ${model.diagramStem(hostFile.name)}.`);
-      store.emit("rename-focus", { path: hostFile.path, fileId: hostFile.fileId });
+      if (!opts.template) store.emit("rename-focus", { path: hostFile.path, fileId: hostFile.fileId });
       return { ok: true, file: summary };
     }
 

@@ -210,12 +210,16 @@
     const inspectorToggle = iconButton("bar-inspector", "Toggle inspector", { id: "studioInspectorToggle", testid: "topbar-inspector", shortcut: `${modKey()}⇧\\` });
     inspectorToggle.setAttribute("aria-controls", "studioInspector");
     const newButton = iconButton("plus", "New diagram", { testid: "topbar-new", className: "studio-topbar__new" });
+    const newMenu = iconButton("chevron-down", "New diagram menu", { testid: "topbar-new-menu", className: "studio-topbar__new-menu studio-new-menu" });
+    newMenu.setAttribute("aria-haspopup", "menu");
+    newMenu.setAttribute("aria-expanded", "false");
+    const newGroup = el("div", { class: "studio-new-split studio-new-split--topbar" }, newButton, newMenu);
 
     const start = el("div", { class: "studio-topbar__start" }, sidebarToggle, homeButton,
       el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), homeTitle, crumbs, titleWrap, saveButton);
     const history = el("div", { class: "studio-topbar__group", role: "group", "aria-label": "History" }, undoButton, redoButton);
     const end = el("div", { class: "studio-topbar__end" }, ticketChips, history, zoomButton, viewButton,
-      el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), newButton, shareButton, moreButton, shortcutsButton, inspectorToggle);
+      el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), newGroup, shareButton, moreButton, shortcutsButton, inspectorToggle);
     container.replaceChildren(start, end);
     container.classList.add("studio-topbar--ready");
     if (!container.getAttribute("aria-label")) container.setAttribute("aria-label", "Diagram");
@@ -456,6 +460,7 @@
       moreButton.hidden = !open && !homeItems().length;
       inspectorToggle.hidden = !open;
       newButton.hidden = !open;
+      newGroup.hidden = !open;
       if (!editing) {
         const stem = currentStem(current);
         titleButton.textContent = stem;
@@ -712,6 +717,13 @@
     moreButton.addEventListener("click", () => openMenu(moreButton, moreItems(), "More actions"));
     shortcutsButton.addEventListener("click", () => store?.emit?.("show-shortcuts"));
     newButton.addEventListener("click", () => void (ctx.newDiagram ? ctx.newDiagram() : directory?.newDiagram?.()));
+    studio.templates?.bindMenu?.(newButton, newMenu, {
+      align: "end",
+      blank: () => newButton.click(),
+      template: () => void studio.templates.newFromTemplate({
+        store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
+      }),
+    });
     saveButton.addEventListener("click", () => {
       const chip = saveChip(state());
       if (chip.status === "draft") {

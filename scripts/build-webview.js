@@ -67,7 +67,7 @@ const DIAGRAM_MODULES = [
 // namespace; each file is its own nonce-bearing inline script, in this order.
 const STUDIO_BASE_SCRIPTS = ['studio-dom.js', 'studio-icons-canvas.js', 'studio-icons-chrome.js', 'studio-ui.js'];
 const STUDIO_CANVAS_SCRIPTS = ['studio-store.js', 'studio-canvas.js', 'studio-packs.js', 'studio-library.js'];
-const STUDIO_CHROME_SCRIPTS = ['studio-tree.js', 'studio-inspector.js', 'studio-topbar.js', 'studio-pages.js', 'studio-home.js'];
+const STUDIO_CHROME_SCRIPTS = ['studio-tree.js', 'studio-inspector.js', 'studio-topbar.js', 'studio-pages.js', 'studio-home.js', 'studio-templates.js'];
 const STUDIO_STYLES = ['studio.css', 'studio-canvas.css', 'studio-chrome.css'];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
 const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;

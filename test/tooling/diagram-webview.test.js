@@ -88,6 +88,19 @@ test('the shipped webview loads the diagram modules before the editor and the ap
   }
 });
 
+test('the template gallery is bundled after the shared UI and Home, before the Studio shell', () => {
+  const html = buildWebviewHtml();
+  const gallery = moduleScript(html, 'studio-templates');
+  assert.doesNotThrow(() => new vm.Script(gallery), 'the gallery is valid classic-script JavaScript');
+  assert.ok(html.indexOf('data-ledgerboard-module="studio-ui"') < html.indexOf('data-ledgerboard-module="studio-templates"'));
+  assert.ok(html.indexOf('data-ledgerboard-module="studio-home"') < html.indexOf('data-ledgerboard-module="studio-templates"'));
+  assert.ok(html.indexOf('data-ledgerboard-module="studio-templates"') < html.indexOf('function defineDiagramGallery'));
+  assert.match(gallery, /diagramTemplateCatalog/);
+  assert.match(gallery, /renderPage/);
+  assert.doesNotMatch(gallery, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/);
+  assert.doesNotMatch(gallery, /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|\beval\s*\(/);
+});
+
 test('model provider calls are absent from both HTML builds and the standalone host', () => {
   const providerCalls = /\b(?:selectChatModels|LanguageModelChatMessage|sendRequest)\b/;
   assert.match(fs.readFileSync(repositoryPath('src', 'diagramModel.ts'), 'utf8'), providerCalls);

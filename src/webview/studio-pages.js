@@ -48,12 +48,17 @@
       type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-pages-add",
       "aria-label": "Add page", title: "Add page", onClick: () => addPage(),
     }, icon("page-add", { size: 16 }));
+    const addTemplate = el("button", {
+      type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-pages-add-template",
+      "aria-label": "Add template page", title: "Add template page", "data-testid": "pages-add-template",
+      onClick: () => addTemplatePage(),
+    }, icon("page-file", { size: 16 }));
     // Explains a refused rename in place, above the tabs, while the name field stays as typed.
     const limitNote = el("p", { id: "studioPagesNameLimit", class: "studio-limit-note studio-limit-note--pages", hidden: true },
       icon("lib-error", { size: 12, className: "studio-limit-note-icon" }), `Names can be up to ${m.inspectorNameLimit} characters.`);
     container.classList.add("studio-pages-host");
     dom.clear(container);
-    container.append(scrollLeft, strip, scrollRight, add, limitNote);
+    container.append(scrollLeft, strip, scrollRight, add, addTemplate, limitNote);
 
     function state() {
       return store.getState();
@@ -101,6 +106,8 @@
       const full = items.length >= limit;
       add.disabled = full || readOnly();
       add.title = full ? `A diagram can have at most ${limit} pages` : readOnly() ? "This diagram is read-only" : "Add page";
+      addTemplate.disabled = full || readOnly();
+      addTemplate.title = full ? `A diagram can have at most ${limit} pages` : readOnly() ? "This diagram is read-only" : "Add template page";
       container.classList.toggle("is-single", items.length === 1);
       if (hadFocus || pendingFocus) {
         pendingFocus = false;
@@ -217,6 +224,18 @@
         pendingFocus = true;
         schedule();
       }
+    }
+
+    async function addTemplatePage() {
+      if (readOnly()) return;
+      const id = await studio.templates?.open?.({ store, mode: "page", announce });
+      if (!id) return;
+      const outcome = store.addPage(id);
+      if (!outcome?.ok) return;
+      focusId = state().pageId;
+      pendingFocus = true;
+      schedule();
+      announce(`Added ${m.diagramTemplates[id]} page.`);
     }
 
     function reorder(id, step) {
@@ -358,6 +377,7 @@
       ui.menu([
         { label: "Rename", icon: "page-rename", shortcut: "F2", disabled: locked, onSelect: () => startRename(id) },
         { label: "Duplicate", icon: "page-duplicate", disabled: locked || full, onSelect: () => duplicate(id) },
+        { label: "Add template page", icon: "page-file", disabled: locked || full, onSelect: () => void addTemplatePage() },
         { separator: true },
         { label: "Move left", icon: "page-move-left", disabled: locked || index <= 0, onSelect: () => reorder(id, -1) },
         { label: "Move right", icon: "page-move-right", disabled: locked || index >= items.length - 1, onSelect: () => reorder(id, 1) },
