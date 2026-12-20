@@ -442,17 +442,17 @@
       return false;
     }
 
-    async function newDiagram({ folder = "", name, ticket, draft = false } = {}) {
+    async function newDiagram({ folder = "", name, ticket, template, draft = false } = {}) {
       if (!editor?.createNew) return null;
       if (draft || (!state.rootAvailable && !standalone)) {
-        return editor.createNew({ draft: true, name, ticket });
+        return editor.createNew({ draft: true, name, ticket, template });
       }
       if (!state.rootAvailable) {
         const chosen = await chooseFolder();
         if (!chosen) return null;
       }
       return runBusy("create", async () => {
-        const result = await editor.createNew({ folder, name, ticket });
+        const result = await editor.createNew({ folder, name, ticket, template });
         if (result?.ok && result.file?.path) {
           state.selectedPath = result.file.path;
           expandAncestors(result.file.path);
@@ -834,6 +834,12 @@
       title: "New diagram",
       "data-testid": "tree-new-diagram",
     }, icon("tree-new-diagram"));
+    const newDiagramMenu = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-btn--small studio-new-menu",
+      "aria-label": "New diagram menu", "aria-haspopup": "menu", "aria-expanded": "false", title: "New diagram menu",
+      "data-testid": "tree-new-menu",
+    }, icon("chevron-down", { size: 12 }));
+    const newDiagramGroup = el("div", { class: "studio-new-split studio-new-split--small" }, newDiagramButton, newDiagramMenu);
     const newFolderButton = el("button", {
       type: "button",
       class: "studio-btn studio-btn--ghost studio-btn--icon studio-btn--small",
@@ -888,7 +894,7 @@
             el("h2", { class: "studio-tree__title", id: "studioTreeTitle" }, "Diagrams", titleCount),
             rootLabel),
           el("div", { class: "studio-tree__actions", role: "group", "aria-label": "Diagram actions" },
-            newDiagramButton, newFolderButton, refreshButton)),
+            newDiagramGroup, newFolderButton, refreshButton)),
         el("div", { class: "studio-tree__search" }, icon("search", { size: 14, className: "studio-tree__search-icon" }), searchInput, searchClear),
         ticketBar,
         progress),
@@ -1463,6 +1469,9 @@
         { label: standalone ? "Delete…" : "Move to trash…", icon: "tree-trash", danger: true, shortcut: isMac() ? "⌘⌫" : "Del", onSelect: () => void confirmDelete(row) },
       ] : [
         { label: "New diagram here", icon: "tree-new-diagram", onSelect: () => void directory.newDiagram({ folder: row.path, ticket: directory.state.filter.ticketId || undefined }) },
+        { label: "New from template", icon: "home-sparkle", onSelect: () => void studio.templates?.newFromTemplate?.({
+          store, directory, folder: row.path, ticket: directory.state.filter.ticketId || undefined, announce,
+        }) },
         { label: "New folder here", icon: "tree-new-folder", onSelect: () => void directory.newFolder({ parent: row.path }) },
         { separator: true },
         { label: "Rename", icon: "tree-rename", shortcut: "F2", onSelect: () => startRename(row) },
@@ -1477,6 +1486,7 @@
       if (!ui?.menu || !directory.state.rootAvailable) return;
       ui.menu([
         { label: "New diagram", icon: "tree-new-diagram", onSelect: () => void directory.newDiagram({ ticket: directory.state.filter.ticketId || undefined }) },
+        { label: "New from template", icon: "home-sparkle", onSelect: () => void studio.templates?.newFromTemplate?.({ store, directory, folder: "", announce }) },
         { label: "New folder", icon: "tree-new-folder", onSelect: () => void directory.newFolder({ parent: "" }) },
         { separator: true },
         { label: "Refresh", icon: "tree-refresh", onSelect: () => void directory.refresh() },
@@ -1706,6 +1716,10 @@
       ticket: directory.state.filter.ticketId || undefined,
       name: directory.state.filter.ticketId && tickets.find?.(directory.state.filter.ticketId) ? `${directory.state.filter.ticketId} diagram` : undefined,
     }));
+    studio.templates?.bindMenu?.(newDiagramButton, newDiagramMenu, {
+      blank: () => newDiagramButton.click(),
+      template: () => void studio.templates.newFromTemplate({ store, directory, folder: createFolder(), announce }),
+    });
     newFolderButton.addEventListener("click", () => void directory.newFolder({ parent: createFolder() }));
     refreshButton.addEventListener("click", () => {
       void directory.refresh().then(() => announce("Diagram list refreshed."));

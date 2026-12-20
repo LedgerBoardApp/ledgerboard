@@ -14,7 +14,7 @@
   "use strict";
 
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
-  const { el, svgEl, icon, registerIcons } = studio.dom ?? {};
+  const { el, svgEl, svgFromRecord, icon, registerIcons } = studio.dom ?? {};
   const THUMB_PADDING = 24;
   const THUMB_CACHE_LIMIT = 200;
   const RECENT_MIN = 5;
@@ -62,18 +62,6 @@
     if (!body) return false;
     if (body.classList.contains("vscode-high-contrast-light") || body.classList.contains("vscode-light")) return false;
     return body.classList.contains("vscode-dark") || body.classList.contains("vscode-high-contrast");
-  }
-
-  function svgFromRecord(record) {
-    const node = root.document.createElementNS("http://www.w3.org/2000/svg", record.tag);
-    for (const [key, value] of Object.entries(record.attrs ?? {})) {
-      // Records are data: never let them add handlers or inline styles.
-      if (value === undefined || value === null || /^on/i.test(key) || key === "style") continue;
-      node.setAttribute(key, String(value));
-    }
-    if (record.text !== undefined) node.textContent = String(record.text);
-    for (const child of record.children ?? []) node.append(svgFromRecord(child));
-    return node;
   }
 
   /**
@@ -209,6 +197,11 @@
       class: "studio-btn studio-btn--primary studio-home__new",
       "data-testid": "home-new",
     }, icon("plus", { size: 16 }), el("span", { text: "New diagram" }));
+    const newMenu = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-new-menu", "aria-label": "New diagram menu",
+      "aria-haspopup": "menu", "aria-expanded": "false", title: "New diagram menu", "data-testid": "home-new-menu",
+    }, icon("chevron-down", { size: 14 }), el("span", { class: "studio-new-menu-label", text: "New from template" }));
+    const newGroup = el("div", { class: "studio-new-split studio-new-split--home" }, newButton, newMenu);
     const folderButton = el("button", {
       type: "button",
       class: "studio-btn studio-home__secondary",
@@ -235,7 +228,7 @@
     const title = el("h1", { class: "studio-home__title", id: "studioHomeTitle" });
     const lede = el("p", { class: "studio-home__lede" });
     const quietActions = el("div", { class: "studio-home__actions-quiet" }, openFileButton, mermaidButton);
-    const actions = el("div", { class: "studio-home__actions" }, newButton, folderButton, draftButton, quietActions);
+    const actions = el("div", { class: "studio-home__actions" }, newGroup, folderButton, draftButton, quietActions);
     const art = el("div", { class: "studio-home__art" }, illustration());
     const hero = el("header", { class: "studio-home__hero", "data-testid": "home-hero" },
       el("div", { class: "studio-home__hero-text" }, eyebrow, title, lede, actions), art);
@@ -266,6 +259,10 @@
     newButton.addEventListener("click", () => {
       const ticketId = state().filter?.ticketId;
       void newDiagram(ticketId ? { ticket: ticketId, name: `${ticketId} diagram` } : {});
+    });
+    studio.templates?.bindMenu?.(newButton, newMenu, {
+      blank: () => newButton.click(),
+      template: () => void studio.templates.newFromTemplate({ store, directory, newDiagram, announce }),
     });
     folderButton.addEventListener("click", () => {
       if (!state().rootAvailable) void directory?.chooseFolder?.();
@@ -608,6 +605,9 @@
       // One primary action per state: New diagram, Choose folder… (web without a folder) or the draft
       // (VS Code without a folder). With a ticket filter the ticket strip's "New linked diagram" leads.
       newButton.hidden = !rooted || Boolean(ticketId);
+      newGroup.dataset.only = newButton.hidden ? "true" : "false";
+      newMenu.setAttribute("aria-label", newButton.hidden ? "New from template" : "New diagram menu");
+      newMenu.title = newButton.hidden ? "New from template" : "New diagram menu";
       folderButton.hidden = !rooted && !standalone;
       if (rooted) setButton(folderButton, { label: "New folder", iconName: "home-folder-plus", testid: "home-new-folder", primary: false });
       else setButton(folderButton, { label: "Choose folder…", iconName: "home-open-folder", testid: "home-choose-folder", primary: true });
@@ -800,6 +800,12 @@
               title: `New diagram in ${group.path}`,
               "data-testid": "home-section-new",
               onClick: () => void newDiagram({ folder: group.path }),
+              onContextmenu: (event) => {
+                event.preventDefault();
+                ui?.menu?.([{ label: "New from template", icon: "home-sparkle",
+                  onSelect: () => void studio.templates?.newFromTemplate?.({ store, directory, newDiagram, folder: group.path, announce }) }],
+                { anchor: event.currentTarget, label: `New diagram in ${group.path}`, returnFocus: event.currentTarget });
+              },
             }, icon("plus", { size: 14 }), el("span", { text: "New here" })) : null,
           }));
         });
@@ -929,5 +935,5 @@
     return api;
   }
 
-  studio.home = { mount: mountHome, describeThumbnail };
+  studio.home = { mount: mountHome, describeThumbnail, prefersDark };
 })(window);

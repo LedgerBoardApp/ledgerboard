@@ -230,8 +230,9 @@ test('templates remain editable, and multi-page SVG contains escaped page names 
   }
   document = apply(api, document, api.renamePageEdit(document, 'p2', 'Decision <A>'));
   const all = api.allPagesSvg(document);
-  assert.equal((all.match(/<svg xmlns=/g) ?? []).length, 7);
-  for (const name of ['Overview', 'Decision &lt;A&gt;', 'Service map', 'Network sketch', 'Simple sequence', 'Low-fidelity wireframe']) {
+  assert.equal((all.match(/<svg xmlns=/g) ?? []).length, 13);
+  for (const name of ['Overview', 'Decision &lt;A&gt;', 'Service map', 'Network sketch', 'Simple sequence', 'Low-fidelity wireframe',
+    'Flowchart with decisions', 'Swimlane process', 'Three-tier application', 'Network zones', 'Org chart', 'Decision tree']) {
     assert.ok(all.includes(name), `SVG includes ${name}`);
   }
   assert.ok(all.indexOf('Overview') < all.indexOf('Decision &lt;A&gt;'));

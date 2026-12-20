@@ -2152,6 +2152,7 @@ body {
 }
 
 .studio-pages-add.studio-btn,
+.studio-pages-add-template.studio-btn,
 .studio-pages-scroll.studio-btn {
   width: 28px;
   min-width: 28px;
@@ -2175,8 +2176,194 @@ body {
 }
 
 .studio-pages-scroll:disabled,
-.studio-pages-add:disabled {
+.studio-pages-add:disabled,
+.studio-pages-add-template:disabled {
   opacity: 0.4;
+}
+
+/* The split New diagram controls keep the existing primary action and add a keyboard menu. */
+.studio-new-split {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.studio-new-split[hidden] {
+  display: none;
+}
+
+.studio-new-split .studio-new-menu {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.studio-new-split--home .studio-home__new {
+  border-radius: 10px 0 0 10px;
+}
+
+.studio-new-split--home .studio-new-menu {
+  border-radius: 0 10px 10px 0;
+}
+
+.studio-new-split--home .studio-home__new:not([hidden]) + .studio-new-menu {
+  border-left: 1px solid var(--line-strong);
+}
+
+.studio-new-menu-label {
+  display: none;
+}
+
+.studio-new-split--home[data-only="true"] .studio-new-menu {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+
+.studio-new-split--home[data-only="true"] .studio-new-menu-label {
+  display: inline;
+}
+
+.studio-new-split--small .studio-btn--icon {
+  min-width: 26px;
+  width: 26px;
+}
+
+.studio-new-split--small .studio-new-menu {
+  min-width: 18px;
+  width: 18px;
+}
+
+.studio-new-split--topbar .studio-topbar__new {
+  border-radius: 8px 0 0 8px;
+}
+
+.studio-new-split--topbar .studio-new-menu {
+  width: 18px;
+  min-width: 18px;
+}
+
+.studio-new-menu:focus-visible,
+.studio-template-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The local template gallery is a native modal; its results scroll without moving the search. */
+.studio-templates-dialog {
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+
+.studio-templates-dialog .studio-dialog-form {
+  max-height: inherit;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.studio-template-body {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+.studio-template-search {
+  width: 100%;
+}
+
+.studio-template-count {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.studio-template-results {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  max-height: min(490px, calc(100dvh - 240px));
+  overflow: auto;
+  padding: 3px 5px 6px 3px;
+  scrollbar-width: thin;
+}
+
+.studio-template-group-title {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.studio-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.studio-template-card {
+  display: grid;
+  grid-template-rows: 108px auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.studio-template-card:hover {
+  border-color: var(--focus);
+  background: var(--surface-muted);
+}
+
+.studio-template-preview {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  min-width: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+
+.studio-template-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.studio-template-unavailable {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.studio-template-card-text {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px 10px;
+}
+
+.studio-template-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.studio-template-description {
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.studio-template-empty {
+  margin: 10px 0;
+  color: var(--ink-soft);
+  font-size: 13px;
 }
 
 @media (prefers-reduced-motion: reduce) {

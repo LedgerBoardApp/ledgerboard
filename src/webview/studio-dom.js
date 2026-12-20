@@ -48,6 +48,17 @@
     return node;
   }
 
+  function svgFromRecord(record) {
+    const node = document.createElementNS(SVG_NS, record.tag);
+    for (const [key, value] of Object.entries(record.attrs ?? {})) {
+      if (value === undefined || value === null || /^on/i.test(key) || key === "style") continue;
+      node.setAttribute(key, String(value));
+    }
+    if (record.text !== undefined) node.textContent = String(record.text);
+    for (const child of record.children ?? []) node.append(svgFromRecord(child));
+    return node;
+  }
+
   function clear(node) {
     node.replaceChildren();
     return node;
@@ -81,7 +92,7 @@
     return svg;
   }
 
-  studio.dom = Object.freeze({ SVG_NS, el, svgEl, clear, icon, registerIcons });
+  studio.dom = Object.freeze({ SVG_NS, el, svgEl, svgFromRecord, clear, icon, registerIcons });
 
   // Glyphs every surface shares. Owners add their own under their prefixes.
   registerIcons({
