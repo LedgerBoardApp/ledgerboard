@@ -662,6 +662,10 @@
         { label: "Rename", icon: "tree-rename", shortcut: "F2", disabled: !canRename(current), onSelect: () => beginRename() },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: Boolean(file.readOnly),
           onSelect: () => store?.emit?.("auto-layout") },
+        { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), disabled: Boolean(file.readOnly), onSelect: () => store?.tidy?.() },
+        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), disabled: Boolean(file.readOnly), onSelect: () => store?.cleanConnectors?.() },
+        { label: "Use facing ports", icon: "canvas-connect", checked: current.settings?.facingPorts === true, disabled: Boolean(file.readOnly),
+          onSelect: () => store?.setSettings?.({ facingPorts: current.settings?.facingPorts !== true }) },
       ];
       if (inFolder) {
         items.push(

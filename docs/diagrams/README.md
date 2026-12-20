@@ -41,6 +41,7 @@ Related references:
   - [Connect shapes](#connect-shapes)
   - [Edit text and labels](#edit-text-and-labels)
   - [Select and arrange](#select-and-arrange)
+  - [Tidy up and clean connectors](#tidy-up-and-clean-connectors)
   - [Auto layout](#auto-layout)
   - [Containers](#containers)
   - [Format](#format)
@@ -245,6 +246,33 @@ and distributing needs three. The same commands are in **Format** > **Arrange**.
 cannot be moved, resized, edited or erased, but connectors attached to them still follow the
 shapes at their ends.
 
+### Tidy up and clean connectors
+
+Choose **Tidy up** or **Clean up connectors** in **Format** > **Arrange**, the canvas menu, or
+**More actions**. On the canvas, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to tidy or
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> to clean. Each command applies immediately and is one undo
+step. The status line says how many objects or connectors changed; if nothing changes it says
+**Nothing to tidy** and adds no undo step.
+
+**Tidy up** needs two or more selected nodes; with no selection it tidies the current page.
+It clusters matching left, centre or right edges in columns and matching top, middle or bottom edges
+in rows. The tolerance is the smaller of **12 world units** or **15% of the smaller node dimension**;
+for two different sizes it uses the smaller node. Each comparison uses that tolerance; interacting
+alignments, gaps and snapping are settled together before the command finishes.
+Rows and columns of at least three nodes get even gaps, then overlaps are separated with the
+smallest pushes that preserve relative order. An ordinary group moves as a unit. With **Snap to grid**
+on in **View options**, the result snaps to the grid (20 units by default), without introducing new
+overlaps. Locked and hidden objects stay fixed and are avoided.
+
+**Clean up connectors** handles selected connectors, connectors attached to selected nodes, or the
+current page when nothing is selected. It removes collinear bends and dead-end spurs, then separates
+coincident routes in stable ID order with the renderer's 12-unit lane spacing (widened for labels
+where room permits). It leaves endpoints, routing style, arrowheads, text and any authored label
+position intact. To let it choose the nearest facing ports as well, turn on **Use facing ports** in
+**Arrange**, the canvas menu or **More actions**. This checkbox is off by default; pinned ports stay
+as authored unless it is enabled. Connectors with a locked end are skipped, and hidden or locked
+connectors are never edited.
+
 ### Auto layout
 
 Choose **Auto layout…** in **Format** > **Arrange**, the canvas menu, or **More actions**, or press
@@ -318,7 +346,7 @@ limit stays in the field, with a count of how far over it is, and is applied onc
 - **Text**: font family and size, bold, italic, alignment and colour, and **Fit**, which sizes the
   selected shapes to their text.
 - **Connector**: routing, start and end arrowheads, swap, and label position.
-- **Arrange**: order, align, distribute, auto layout, group and lock.
+- **Arrange**: order, align, distribute, auto layout, tidy up, clean connectors, group and lock.
 - **Containers**: wrap, move into or remove from a container, and switch **Fit to contents**.
 - **Position and size**: X, Y, width, height and rotation.
 - **Connect to…** connects the selection to another shape without a pointer.
@@ -636,6 +664,8 @@ appears as <kbd>⇧⌘Z</kbd>.
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> | Move into a container chosen by name |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> | Remove the selection from its container |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> | Auto layout: preview the selection or page |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> | Tidy up: tidy the selection or page immediately |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> | Clean up connectors: clean the selection or page immediately |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Lock or unlock |
 | <kbd>Ctrl</kbd>+<kbd>]</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> | Bring forward, bring to front |
 | <kbd>Ctrl</kbd>+<kbd>[</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> | Send backward, send to back |
@@ -935,7 +965,7 @@ The pure editor model is shared by the webview and tests, and every export is al
 - `diagram-edits.mjs` builders return `{operations,select}` for one `applyTransaction` call:
   `addNodeEdit`, `insertShapeEdit`, `quickConnectEdit`, `connectEdit`, `reconnectEdit`,
   `connectorRouteEdit`, `moveEdit`, `resizeEdit`, `rotateEdit`, `styleEdit`, `setLabelEdit` (also
-  `setTextEdit`), `alignEdit`, `distributeEdit`, `groupEdit`, `ungroupEdit`, `arrangeEdit`, `lockEdit`,
+  `setTextEdit`), `alignEdit`, `distributeEdit`, `tidyEdit`, `cleanConnectorsEdit`, `groupEdit`, `ungroupEdit`, `arrangeEdit`, `lockEdit`,
   `duplicateEdit`, `pasteEdit` (with `copyPayload`), `removeEdit` (which also removes connectors bound
   to removed shapes and emptied groups), `inkEdit`, `setTitleEdit` and the page edits. An edit aimed at
   locked or hidden content returns no operations and a `reason` of `locked` or `hidden`. Text is
@@ -989,6 +1019,11 @@ The pure editor model is shared by the webview and tests, and every export is al
   grid snapping, resize and rotation math (`resizeBox`, `rotateAngle`, `groupResize`), `fitView` and
   `readingOrder(page)`, which orders shapes by rows, then left to right. `objectBounds`, `pageBounds`
   and `placeNode` live in `diagram-routing.mjs` because bounds include routed connectors.
+- `diagram-tidy.mjs`: `tidyDiagram(document, pageId, ids, {snap, gridSize})` and
+  `cleanDiagramConnectors(document, pageId, ids, {facingPorts})` produce single-edit operations with
+  `movedIds` or `cleanedIds`. Pure callers opt into snapping; the Studio passes the current View
+  options. The renderer exports `connectorLaneSpacing` and `connectorBundleGap` for shared lane
+  spacing. A no-op has no operations.
 
 The shared webview build (`scripts/build-webview.js`) bundles the diagram modules into one
 nonce-bearing classic script that publishes `window.LedgerBoardDiagram`, because the content

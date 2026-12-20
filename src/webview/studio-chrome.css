@@ -1472,6 +1472,21 @@ body {
   border-radius: 9px;
 }
 
+.studio-insp-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.studio-insp-check input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--focus);
+}
+
 .studio-insp-icon-button {
   display: grid;
   place-items: center;

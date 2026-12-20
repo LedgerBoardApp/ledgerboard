@@ -32,7 +32,9 @@ test('settings keep valid values and ignore unknown keys or out-of-range numbers
   const { normalizeStudioSettings, studioDefaultSettings } = await modules;
   assert.deepEqual(normalizeStudioSettings(null), studioDefaultSettings);
   const next = normalizeStudioSettings({ grid: false, snap: 'yes', guides: false, gridSize: 8, theme: 'dark', other: 1 });
-  assert.deepEqual(next, { grid: false, snap: true, guides: false, gridSize: 8, theme: 'dark' });
+  assert.deepEqual(next, { grid: false, snap: true, guides: false, gridSize: 8, theme: 'dark', facingPorts: false });
+  assert.equal(normalizeStudioSettings({ facingPorts: true }, next).facingPorts, true);
+  assert.equal(normalizeStudioSettings({ facingPorts: 'true' }, next).facingPorts, false);
   assert.ok(Object.isFrozen(next));
   assert.equal(normalizeStudioSettings({ gridSize: 2 }, next).gridSize, 8);
   assert.equal(normalizeStudioSettings({ gridSize: 201 }, next).gridSize, 8);

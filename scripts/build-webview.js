@@ -45,6 +45,7 @@ const DIAGRAM_MODULES = [
   'diagram-containers.mjs',
   'diagram-routing.mjs',
   'diagram-layout.mjs',
+  'diagram-tidy.mjs',
   'diagram-render.mjs',
   'diagram-edits.mjs',
   'diagram-editor-model.mjs',

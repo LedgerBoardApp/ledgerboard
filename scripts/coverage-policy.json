@@ -27,8 +27,8 @@
     "out/**"
   ],
   "thresholds": {
-    "lines": 99.51,
+    "lines": 99.52,
     "branches": 98.62,
-    "functions": 99.75
+    "functions": 99.76
   }
 }
