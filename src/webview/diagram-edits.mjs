@@ -678,14 +678,14 @@ export function groupEdit(document, pageId, ids, { random } = {}) {
   return withFit(document, pageId, { operations, select: [id] });
 }
 
-/** Wraps a selection in a real frame and group; a shared parent becomes the enclosing group. */
-export function wrapContainerEdit(document, pageId, ids, { random, pad = containerDefaults.pad } = {}) {
+/** Wraps a selection in a real frame and group; `exact` keeps scoped members instead of lifting ordinary groups. */
+export function wrapContainerEdit(document, pageId, ids, { random, pad = containerDefaults.pad, exact = false, allocate } = {}) {
   requireDiagram(document.version >= 2, 'Containers need a version 2 diagram');
   requireDiagram(Number.isFinite(pad) && pad >= 0 && pad <= 500 && Number(pad.toFixed(2)) === pad,
     'Container padding must be from 0 to 500 in increments of 0.01');
   const page = pageOf(document, pageId);
   const select = [...ids];
-  const units = selectionUnits(page, ids);
+  const units = exact ? [...new Set(ids)] : selectionUnits(page, ids);
   if (!units.length) return noop(select);
   const blocker = editBlocker(page, units);
   if (blocker) return noop(select, blocker);
@@ -694,7 +694,7 @@ export function wrapContainerEdit(document, pageId, ids, { random, pad = contain
   const parents = parentGroups(page);
   const parent = parents.get(units[0]);
   const shared = units.every(id => parents.get(id) === parent);
-  const take = idAllocator(document, page, random);
+  const take = allocate ?? idAllocator(document, page, random);
   const frame = take('n');
   const id = take('g');
   const box = [bounds[0] - pad, bounds[1] - pad - containerDefaults.header,
@@ -734,11 +734,11 @@ export function wrapContainerEdit(document, pageId, ids, { random, pad = contain
 }
 
 /** Explicit keyboard/panel equivalent of dropping `ids` into `target`. */
-export function moveIntoContainerEdit(document, pageId, ids, target) {
+export function moveIntoContainerEdit(document, pageId, ids, target, { exact = false } = {}) {
   const page = pageOf(document, pageId);
   const select = [...ids];
   if (target === undefined) return noop(select, 'unknown-container');
-  const units = selectionUnits(page, ids);
+  const units = exact ? [...new Set(ids)] : selectionUnits(page, ids);
   if (!units.length) return noop(select);
   const blocker = editBlocker(page, units);
   if (blocker) return noop(select, blocker);

@@ -28,7 +28,7 @@ test('the shared build bundles the diagram ES modules into one script that match
 ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
 })`)(window);
   const bundled = window.LedgerBoardDiagram;
-  const [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap] = await Promise.all([
+  const [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap, model] = await Promise.all([
     import('../../src/webview/diagram-document.mjs'),
     import('../../src/webview/diagram-codec.mjs'),
     import('../../src/webview/diagram-editor-model.mjs'),
@@ -40,8 +40,9 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
     import('../../src/webview/diagram-tidy.mjs'),
     import('../../src/webview/diagram-find.mjs'),
     import('../../src/webview/diagram-minimap.mjs'),
+    import('../../src/webview/diagram-model-proposal.mjs'),
   ]);
-  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap]) {
+  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap, model]) {
     for (const name of Object.keys(module)) assert.equal(typeof bundled[name], typeof module[name], name);
   }
   assert.equal(Object.isFrozen(bundled), true);
@@ -51,6 +52,7 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
   assert.ok(DIAGRAM_MODULES.indexOf('diagram-layout.mjs') < DIAGRAM_MODULES.indexOf('diagram-edits.mjs'));
   assert.ok(DIAGRAM_MODULES.indexOf('diagram-tidy.mjs') > DIAGRAM_MODULES.indexOf('diagram-routing.mjs'));
   assert.ok(DIAGRAM_MODULES.indexOf('diagram-tidy.mjs') < DIAGRAM_MODULES.indexOf('diagram-edits.mjs'));
+  assert.ok(DIAGRAM_MODULES.indexOf('diagram-model-proposal.mjs') > DIAGRAM_MODULES.indexOf('diagram-edits.mjs'));
   const local = checkoutDiagram();
   const diagram = checkoutDiagram();
   assert.equal(bundled.writeDiagram(diagram), codec.writeDiagram(local));
@@ -62,6 +64,7 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
   assert.deepEqual(bundled.layoutEdit(diagram, 'p1', []), edits.layoutEdit(local, 'p1', []));
   assert.deepEqual(bundled.tidyEdit(diagram, 'p1', []), edits.tidyEdit(local, 'p1', []));
   assert.deepEqual(bundled.cleanConnectorsEdit(diagram, 'p1', []), edits.cleanConnectorsEdit(local, 'p1', []));
+  assert.deepEqual(bundled.buildModelLayoutPayload(diagram, 'p1', [], ''), model.buildModelLayoutPayload(local, 'p1', [], ''));
 });
 
 test('the bundle refuses out-of-order imports and duplicate export names', () => {
@@ -109,6 +112,7 @@ test('model provider calls are absent from both HTML builds and the standalone h
   }
   const topbar = fs.readFileSync(repositoryPath('src', 'webview', 'studio-topbar.js'), 'utf8');
   assert.match(topbar, /!ctx\.standalone && available\("model", "proposeWithModel"\)/);
+  assert.match(topbar, /!ctx\.standalone && available\("tidy", "tidyWithCopilot"\)/);
   const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
   assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
 });

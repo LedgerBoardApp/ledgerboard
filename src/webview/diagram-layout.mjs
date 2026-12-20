@@ -1,4 +1,4 @@
-import { has, limits, requireDiagram } from './diagram-document.mjs';
+import { has, idPattern, limits, requireDiagram } from './diagram-document.mjs';
 import { boxCenter, facingPort, isConnector, isNode, nodeBounds, pointsBounds, roundUnits, unionBounds } from './diagram-geometry.mjs';
 import { lockedObject, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
 import { containerDefaults, containerFitBox, containerFits, containerFrame, containerId, containerOf } from './diagram-containers.mjs';
@@ -12,6 +12,8 @@ export const diagramLayoutOptions = Object.freeze({
 });
 export const diagramLayoutDirections = Object.freeze(['down', 'right', 'up', 'left']);
 export const diagramLayoutSpacings = Object.freeze({ compact: 24, normal: 40, spacious: 72 });
+export const diagramLayoutRankLimit = 99;
+export const diagramLayoutHintLimit = 100;
 
 const directionNames = Object.freeze({
   down: 'down', tb: 'down', 'top-bottom': 'down', 'top-to-bottom': 'down', 'top to bottom': 'down',
@@ -35,7 +37,21 @@ export function normalizeDiagramLayoutOptions(value = {}) {
   const leave = value.leaveUnconnected ?? value.leaveUnconnectedShapes ?? value.leaveUnconnectedWhereTheyAre
     ?? value.keepUnconnected ?? value.leaveIsolated ?? diagramLayoutOptions.leaveUnconnected;
   requireDiagram(typeof reroute === 'boolean' && typeof leave === 'boolean', 'Layout connector and unconnected options must be booleans');
-  return { layout, direction, spacing, rerouteConnectors: reroute, leaveUnconnected: leave, root: value.root ?? value.rootId };
+  let rank;
+  if (has(value, 'rank')) {
+    const input = value.rank;
+    requireDiagram(input && typeof input === 'object' && (Object.getPrototypeOf(input) === Object.prototype
+      || Object.getPrototypeOf(input) === null), 'Layout rank hints must be an object');
+    const ids = Object.keys(input);
+    requireDiagram(ids.length <= diagramLayoutHintLimit, 'Too many layout rank hints');
+    for (const id of ids) {
+      requireDiagram(idPattern.test(id) && Number.isInteger(input[id]) && input[id] >= 0 && input[id] <= diagramLayoutRankLimit,
+        `Invalid layout rank hint for ${id}`);
+    }
+    rank = new Map(ids.map(id => [id, input[id]]));
+  }
+  return { layout, direction, spacing, rerouteConnectors: reroute, leaveUnconnected: leave, root: value.root ?? value.rootId,
+    ...(rank ? { rank } : {}) };
 }
 
 function size(bounds) { return [bounds[2] - bounds[0], bounds[3] - bounds[1]]; }
@@ -138,6 +154,41 @@ function ranked(component, graph) {
   return ranks;
 }
 
+function hintedRanks(component, graph, base, hints) {
+  if (!hints.size) return base;
+  const ids = new Set(component.map(unit => unit.id));
+  const ranks = new Map(base);
+  const incoming = new Map(component.map(unit => [unit.id, graph.incoming.get(unit.id).filter(edge => ids.has(edge.from)).length]));
+  const queue = component.filter(unit => !incoming.get(unit.id)).map(unit => unit.id);
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const id = queue[cursor];
+    if (hints.has(id)) ranks.set(id, hints.get(id));
+    else {
+      for (const edge of graph.incoming.get(id)) {
+        if (ids.has(edge.from)) ranks.set(id, Math.max(ranks.get(id), ranks.get(edge.from) + 1));
+      }
+    }
+    for (const edge of graph.outgoing.get(id)) {
+      const remaining = incoming.get(edge.to) - 1;
+      incoming.set(edge.to, remaining);
+      if (!remaining) queue.push(edge.to);
+    }
+  }
+  for (let cursor = queue.length - 1; cursor >= 0; cursor--) {
+    const id = queue[cursor];
+    if (hints.has(id)) continue;
+    for (const edge of graph.outgoing.get(id)) {
+      if (hints.has(edge.to) && ranks.get(id) >= ranks.get(edge.to)) {
+        const predecessors = graph.incoming.get(id).filter(item => hints.has(item.from)).map(item => ranks.get(item.from) + 1);
+        ranks.set(id, Math.max(...predecessors, ranks.get(edge.to) - 1));
+      }
+    }
+  }
+  const levels = [...new Set(ranks.values())].sort((a, b) => a - b);
+  const compact = new Map(levels.map((value, index) => [value, index]));
+  return new Map([...ranks].map(([id, value]) => [id, compact.get(value)]));
+}
+
 function crossingOrder(component, graph, ranks) {
   const layers = [];
   for (const unit of component) {
@@ -208,7 +259,9 @@ function coordinates(component, graph, options, kind) {
   const axis = axisOf(options.direction);
   const cross = axis ? 0 : 1;
   const base = diagramLayoutSpacings[options.spacing];
-  const ranks = kind === 'tree' ? treeRanks(component, graph, options.root) : ranked(component, graph);
+  const hints = new Map(component.filter(unit => unit.hint !== undefined).map(unit => [unit.id, unit.hint]));
+  const automatic = kind === 'tree' ? treeRanks(component, graph, options.root) : ranked(component, graph);
+  const ranks = hintedRanks(component, graph, automatic, hints);
   const layers = kind === 'tree' ? [] : crossingOrder(component, graph, ranks);
   if (kind === 'tree') {
     for (const unit of component) {
@@ -588,7 +641,13 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
       const bounds = current(id);
       const selected = !chosen || chosen.has(id);
       const obstacle = !selected || fixedUnit(id) || (options.leaveUnconnected && !connected.has(id));
-      const unit = { id, rank: rank(id), bounds, size: size(bounds), fixed: obstacle, selected, object };
+      let hint;
+      if (options.rank) {
+        for (const leaf of leafIds(page, id)) {
+          if (options.rank.has(leaf)) hint = hint === undefined ? options.rank.get(leaf) : Math.min(hint, options.rank.get(leaf));
+        }
+      }
+      const unit = { id, rank: rank(id), bounds, size: size(bounds), fixed: obstacle, selected, object, hint };
       units.push(unit);
     }
     return units;
@@ -631,7 +690,8 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
     }
     const obstacles = units.filter(unit => unit.fixed && unit.bounds && unit.id !== scope).map(unit => unit.bounds);
     const valid = (unit, target) => target && target[0] >= -limits.coordinate && target[1] >= -limits.coordinate
-      && rounded(target[0] + unit.size[0]) <= limits.coordinate && rounded(target[1] + unit.size[1]) <= limits.coordinate;
+      && Number((target[0] + unit.size[0]).toFixed(2)) <= limits.coordinate
+      && Number((target[1] + unit.size[1]).toFixed(2)) <= limits.coordinate;
     const mark = () => {
       for (const unit of moving) for (const leaf of leafIds(page, unit.id)) if (isNode(page.objects[leaf])) laid.add(leaf);
     };
@@ -646,7 +706,10 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
       }
     } else {
       const available = limits.coordinate - anchor[axisOf(options.direction)];
-      const components = graph.components.map(component => coordinates(component, graph, { ...options, root: preferred, available }, options.layout));
+      const hinted = moving.some(unit => unit.hint !== undefined);
+      // Hints are global tiers, so disconnected units must share a coordinate pass.
+      const components = (hinted && graph.components.length > 1 ? [moving] : graph.components)
+        .map(component => coordinates(component, graph, { ...options, root: preferred, available }, options.layout));
       const positions = placeComponents(components, options, anchor, obstacles);
       if (!positions || moving.some(unit => !valid(unit, positions.get(unit.id)))) return 'bounds';
       mark();
