@@ -235,6 +235,74 @@ test('a fixed-size container keeps its frame while nested contents fit and a loc
   assert.deepEqual(box.frame, page.objects.frame);
 });
 
+test('an explicitly selected empty, locked or hidden container reports why nothing can move', async () => {
+  const api = await load();
+  const scenarios = [
+    ['empty', page => { page.objects.outer.members = ['frame']; }, 'empty'],
+    ['locked frame', page => { page.objects.frame.locked = true; }, 'locked'],
+    ['locked group', page => { page.objects.outer.locked = true; }, 'locked'],
+    ['hidden frame', page => {
+      page.extensions = { [layer]: [{ id: 'base', name: 'Base' }, { id: 'secret', name: 'Secret', hidden: true }] };
+      page.objects.frame.extensions = { [layer]: 'secret' };
+    }, 'hidden'],
+    ['hidden group', page => {
+      page.extensions = { [layer]: [{ id: 'base', name: 'Base' }, { id: 'secret', name: 'Secret', hidden: true }] };
+      page.objects.outer.extensions = { ...page.objects.outer.extensions, [layer]: 'secret' };
+    }, 'hidden'],
+  ];
+  for (const [name, prepare, reason] of scenarios) {
+    const document = containerDiagram();
+    const page = document.pages.p1;
+    prepare(page);
+    const edit = api.layoutEdit(document, 'p1', ['outer']);
+    assert.equal(edit.reason, reason, name);
+    assert.deepEqual(edit.operations, [], name);
+    assert.equal(edit.moved, 0, name);
+  }
+  const single = containerDiagram();
+  const page = single.pages.p1;
+  page.objects.outer.members = ['frame', 'a'];
+  page.objects.outer.extensions['app.ledgerboard.container'].fit = false;
+  page.objects.a.box = [24, 56, 80, 60];
+  const edit = api.layoutEdit(single, 'p1', ['outer']);
+  assert.equal(edit.reason, 'single');
+  assert.deepEqual(edit.operations, []);
+});
+
+test('an explicitly selected container keeps nested fitting and prefers the first specific nested reason', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  const page = document.pages.p1;
+  page.objects.outer.members = ['frame', 'inner'];
+  page.objects.outer.extensions['app.ledgerboard.container'].fit = false;
+  page.objects.inner = { kind: 'group', members: ['innerFrame'], extensions: {
+    'app.ledgerboard.container': { frame: 'innerFrame', fit: false },
+  } };
+  page.objects.innerFrame = { kind: 'shape', shape: 'basic.frame', box: [24, 56, 100, 80] };
+  page.order.push('inner', 'innerFrame');
+  const edit = api.layoutEdit(document, 'p1', ['outer']);
+  assert.equal(edit.reason, 'empty');
+  assert.deepEqual(edit.operations, []);
+
+  const fitted = containerDiagram();
+  const fittedPage = fitted.pages.p1;
+  fittedPage.objects.empty = { kind: 'group', members: ['emptyFrame'], extensions: {
+    'app.ledgerboard.container': { frame: 'emptyFrame', fit: true },
+  } };
+  fittedPage.objects.emptyFrame = { kind: 'shape', shape: 'basic.frame', box: [200, 200, 100, 80] };
+  fittedPage.objects.inner = { kind: 'group', members: ['innerFrame', 'a'], extensions: {
+    'app.ledgerboard.container': { frame: 'innerFrame', fit: true },
+  } };
+  fittedPage.objects.innerFrame = { kind: 'shape', shape: 'basic.frame', box: [0, 0, 200, 150] };
+  fittedPage.objects.outer.members = ['frame', 'empty', 'inner', 'b'];
+  fittedPage.objects.a.box = [40, 80, 80, 60];
+  fittedPage.order.push('empty', 'emptyFrame', 'inner', 'innerFrame');
+  const after = applied(api, fitted, api.layoutEdit(fitted, 'p1', ['outer']));
+  assert.deepEqual(after.pages.p1.objects.empty.members, ['emptyFrame']);
+  assert.deepEqual(after.pages.p1.objects.innerFrame.box, api.containerFitBox(after.pages.p1, 'inner'));
+  assert.deepEqual(after.pages.p1.objects.frame.box, api.containerFitBox(after.pages.p1, 'outer'));
+});
+
 test('groups carry ink and free connector geometry, and unselected shapes remain obstacles', async () => {
   const api = await load();
   const document = scene(nodes(['a', 'b', 'c']), []);

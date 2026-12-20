@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { HOME_VIEW, VIEWPORT, canUndo, focusCanvas, openCanvas, selection, setView, simpleDiagram, studioObject } from './studio-canvas-fixture.mjs';
-import { inspectorTab, largeDrawing, openStudio as openPanelStudio } from './studio-panels-fixture.mjs';
+import { containerDiagram, inspectorTab, largeDrawing, openStudio as openPanelStudio } from './studio-panels-fixture.mjs';
 import { chooseFromMenu, openSeeded, openStudio, treeSource } from './studio-persistence-helpers.mjs';
 
 test.use({ viewport: VIEWPORT });
@@ -146,6 +146,39 @@ test('a locked selection explains why Apply is unavailable and never adds an und
   expect(await canUndo(page)).toBe(false);
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
+  expect(await canUndo(page)).toBe(false);
+});
+
+test('an empty, hidden-frame or locked-frame container reports its own reason in the review panel', async ({ page }) => {
+  const empty = containerDiagram();
+  empty.pages.p1.objects.outer.members = ['frame'];
+  await openCanvas(page, { doc: empty, view: HOME_VIEW, selection: ['outer'] });
+  await focusCanvas(page);
+  await page.keyboard.press('Control+Alt+l');
+  await expect(status(page)).toContainText('No shapes can be laid out');
+  await expect(apply(page)).toBeDisabled();
+  expect(await canUndo(page)).toBe(false);
+  await page.keyboard.press('Escape');
+
+  const hidden = containerDiagram();
+  hidden.pages.p1.extensions = { 'app.ledgerboard.layers': [{ id: 'base', name: 'Base' }, { id: 'secret', name: 'Secret', hidden: true }] };
+  hidden.pages.p1.objects.frame.extensions = { 'app.ledgerboard.layers': 'secret' };
+  await openPanelStudio(page, { doc: hidden, selection: ['outer'] });
+  await page.waitForFunction(() => Boolean(window.__studio?.canvas));
+  await focusCanvas(page);
+  await page.keyboard.press('Control+Alt+l');
+  await expect(status(page)).toContainText('show their hidden layer');
+  await expect(apply(page)).toBeDisabled();
+  expect(await canUndo(page)).toBe(false);
+  await page.keyboard.press('Escape');
+
+  const locked = containerDiagram();
+  locked.pages.p1.objects.frame.locked = true;
+  await openCanvas(page, { doc: locked, view: HOME_VIEW, selection: ['outer'] });
+  await focusCanvas(page);
+  await page.keyboard.press('Control+Alt+l');
+  await expect(status(page)).toContainText('unlock');
+  await expect(apply(page)).toBeDisabled();
   expect(await canUndo(page)).toBe(false);
 });
 

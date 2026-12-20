@@ -656,14 +656,30 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
     if (scope) fit(scope);
     return undefined;
   }
-  const processed = new Set();
+  const processed = new Map();
   function processContainer(id) {
-    if (processed.has(id)) return;
-    processed.add(id);
-    for (const child of containers) if (scopeOf(child) === id) processContainer(child);
-    if (baseFixed(id) || baseFixed(frame(id))) return;
-    process(id, null, { preserveFrame: true });
+    if (processed.has(id)) return processed.get(id);
+    processed.set(id, undefined);
+    let fixed;
+    if (hidden(id) || hidden(frame(id))) fixed = 'hidden';
+    else if (baseFixed(id) || baseFixed(frame(id))) fixed = 'locked';
+    if (fixed) {
+      processed.set(id, fixed);
+      return fixed;
+    }
+    let nested;
+    for (const child of containers) {
+      if (scopeOf(child) !== id) continue;
+      const childReason = processContainer(child);
+      nested ??= childReason;
+    }
+    const own = process(id, null, { preserveFrame: true });
     fit(id);
+    // A single nested unit is less useful than the reason its own contents cannot move.
+    const single = own === undefined && direct(id).length === 1 ? 'single' : undefined;
+    const reason = own && own !== 'single' ? own : nested ?? own ?? single;
+    processed.set(id, reason);
+    return reason;
   }
   const chosen = new Set();
   const explicitContainers = new Set();
@@ -679,7 +695,7 @@ export function diagramLayout(document, pageId, ids = [], value = {}) {
   let reason;
   if (explicit && chosen.size === 1 && data([...chosen][0])) {
     const id = [...chosen][0];
-    processContainer(id);
+    reason = processContainer(id);
     for (const parent of ancestors(id)) fit(parent);
   } else if (explicit) {
     const scopes = [...chosen].map(id => scopeOf(id));
