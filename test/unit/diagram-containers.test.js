@@ -376,6 +376,20 @@ test('wrapping a top-level shape creates a container without an enclosing group'
   assert.equal(api.studioFileState({ path: null, name: null }, document).name, '');
 });
 
+test('wrapping one member preserves its sibling position and ink clipboard retains its kind', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  const wrapped = apply(api, document, api.wrapContainerEdit(document, 'p1', ['a'], { random: fixed() }));
+  const group = pageOf(wrapped).order.at(-1);
+  assert.deepEqual(pageOf(wrapped).objects.outer.members, ['frame', group, 'b']);
+  const ink = containerDiagram();
+  pageOf(ink).objects.pen = { kind: 'ink', chunks: [[[10, 10], [20, 20]]] };
+  pageOf(ink).order.push('pen');
+  const copied = api.copyPayload(ink, 'p1', ['pen']);
+  const pasted = apply(api, ink, api.pasteEdit(ink, 'p1', copied, { random: fixed() }));
+  assert.ok(pageOf(pasted).order.some(id => pageOf(pasted).objects[id].kind === 'ink' && id !== 'pen'));
+});
+
 test('generic ancestors preserve moving containers and sibling frames choose paint order', async () => {
   const api = await load();
   const document = containerDiagram();

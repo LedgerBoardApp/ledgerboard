@@ -145,9 +145,7 @@ function membershipReason(page, ids, target) {
   }
   for (const id of ids) {
     const parent = parentGroups(page).get(id);
-    if (parent !== undefined && (lockedObject(page, parent) || hiddenIds(page, [parent]).length)) {
-      return lockedObject(page, parent) ? 'locked' : 'hidden';
-    }
+    if (parent !== undefined && hiddenIds(page, [parent]).length) return 'hidden';
     if (id === target || (target !== undefined && expandGroups(page, [id]).has(target))) return 'container-cycle';
   }
   return undefined;
@@ -703,7 +701,8 @@ export function wrapContainerEdit(document, pageId, ids, { random, pad = contain
   }
   for (const [old, members] of changed) {
     const order = orderedMembers(page, members);
-    if (shared && old === parent && !order.includes(id)) {
+    if (shared && old === parent) {
+      order.splice(order.indexOf(id), 1);
       const position = page.objects[old].members.findIndex(member => units.includes(member));
       order.splice(Math.max(0, position), 0, id);
     }
