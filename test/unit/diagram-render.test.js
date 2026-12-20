@@ -13,7 +13,7 @@ const modules = Promise.all([
 
 async function load() {
   const [render, routing, packs, catalog, edits, transaction] = await modules;
-  return { ...render, ...packs, ...catalog, ...edits, ...transaction, connectorGeometry: routing.connectorGeometry };
+  return { ...render, ...packs, ...catalog, ...edits, ...transaction, connectorGeometry: routing.connectorGeometry, nearestPathPosition: routing.nearestPathPosition };
 }
 
 // Seven units per character: a measurer whose layout is easy to check by hand.
@@ -868,6 +868,50 @@ test('label hints retain a clear side without overriding authored positions or a
     'a previous side beyond the reach is not retained');
 });
 
+test('settled reciprocal and curved labels stay close to their own connector', async () => {
+  const { connectorGeometry, connectorLabelBox, nearestPathPosition, renderObject } = await load();
+  const distance = (scene, id) => {
+    const box = connectorLabelBox(scene, id, { measure: fixedWidth });
+    const geometry = connectorGeometry(scene, id);
+    return nearestPathPosition(geometry, [box.x + box.width / 2, box.y + box.height / 2]).distance;
+  };
+  for (const nudge of [0, 10, 20]) {
+    const scene = mailDragDiagram([260, nudge]).pages.main;
+    for (const id of ['e', 'r']) assert.ok(distance(scene, id) <= 48, `${id} stays close after a ${nudge}-unit nudge`);
+  }
+  const curved = mailDragDiagram([272, 182]).pages.main;
+  curved.objects.e.text = 'Send the final order details';
+  curved.objects.r.text = 'Send the response';
+  for (const id of ['e', 'r']) curved.objects[id].style = { routing: 'curve' };
+  for (const id of ['e', 'r']) assert.ok(distance(curved, id) <= 80, `${id} stays close to its curved shaft`);
+
+  const longCurved = mailDragDiagram([272, 182]).pages.main;
+  for (const id of ['e', 'r']) longCurved.objects[id].style = { routing: 'curve' };
+  for (const id of ['e', 'r']) {
+    assert.ok(distance(longCurved, id) <= 120, `${id} stays within the lane limit even with a long label`);
+    assert.ok(renderObject(longCurved, id, { measure: fixedWidth }).children.some(child => child.attrs?.['data-label-leader']),
+      `${id} has a leader when its long label still needs room`);
+  }
+});
+
+test('a narrow label stays at its anchor when a sibling stroke only blocks wider halos', async () => {
+  const { connectorGeometry, connectorLabelBox, renderObject } = await load();
+  const scene = page({
+    a: { kind: 'rect', box: [0, 0, 140, 60] },
+    b: { kind: 'rect', box: [260, 0, 140, 60] },
+    e: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'], text: longLabel },
+    r: { kind: 'line', from: ['a', 'south'], to: ['b', 'north'], bends: [[250, 200], [250, -140]] },
+  });
+  const box = connectorLabelBox(scene, 'e', { measure: fixedWidth });
+  const anchor = connectorGeometry(scene, 'e').label;
+  assert.deepEqual([box.x + box.width / 2, box.y + box.height / 2, box.placement], [anchor.x, anchor.y, 'center']);
+  assert.ok(box.width < 160, 'the label wraps narrower instead of leaving its shaft');
+  const record = renderObject(scene, 'e', { measure: fixedWidth });
+  assert.equal(record.children.at(-1).children.map(line => line.text).join(' '), longLabel, 'narrowing never splits a word');
+  assert.ok(!record.children.some(child => child.attrs?.['data-label-leader']),
+    'a label on its shaft needs no leader');
+});
+
 test('a label at an authored position stays put and the other labels make room', async () => {
   const { connectorLabelBox } = await load();
   const bounds = (scene, id) => {
@@ -1167,6 +1211,24 @@ test('SVG export frames hold connector labels that wrap or move off their path',
   assert.equal(scenePngPlan(documentOf(close), 'p1').height, Math.ceil(frame[3]));
   assert.match(allPagesSvg(documentOf(close)), new RegExp(`viewBox="${frame.join(' ')}"`));
   assert.equal(viewBox(sceneSvg(documentOf(close, { version: 1 }), 'p1'))[1], -20, 'version 1 frames are unchanged');
+});
+
+test('SVG and PNG exports draw a leader for a displaced connector label', async () => {
+  const { renderObject, sceneSvg, scenePngPlan } = await load();
+  const close = connected({ text: longLabel }, [0, 0, 100, 60], [220, 0, 100, 60]);
+  const record = renderObject(close, 'e', { measure: fixedWidth });
+  const leader = record.children.find(child => child.attrs?.['data-label-leader'] === 'true');
+  assert.ok(leader, 'the displaced label draws a leader');
+  assert.deepEqual([leader.tag, leader.attrs['pointer-events'], leader.attrs['aria-hidden']], ['line', 'none', 'true']);
+  const halo = haloBounds(record);
+  const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(key => Number(leader.attrs[key]));
+  assert.ok(x1 >= halo[0] && x1 <= halo[2] && y1 >= halo[1] && y1 <= halo[3], 'the leader starts at the halo edge');
+  assert.deepEqual([x2, y2], [160, 30], 'the leader ends on the connector shaft');
+  assert.match(sceneSvg(documentOf(close), 'p1'), /data-label-leader="true"/);
+  assert.match(scenePngPlan(documentOf(close), 'p1').svg, /data-label-leader="true"/);
+  const styled = connected({ text: longLabel, style: { stroke: '#aa0000' } }, [0, 0, 100, 60], [220, 0, 100, 60]);
+  assert.equal(renderObject(styled, 'e', { measure: fixedWidth }).children.find(child => child.attrs?.['data-label-leader']).attrs.stroke,
+    '#aa0000', 'a leader follows its connector colour');
 });
 
 test('scenePngPlan sizes the raster and validates its options', async () => {

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { checkoutDiagram, drawingDiagram } = require('../fixtures/diagram-fixtures');
+const { checkoutDiagram, drawingDiagram, mailDragDiagram } = require('../fixtures/diagram-fixtures');
 
 const modules = Promise.all([
   import('../../src/webview/diagram-routing.mjs'),
@@ -535,6 +535,43 @@ test('connectors on hidden layers are computed against the whole page', async ()
   assert.deepEqual(xy(api.connectorGeometry(page, 'e')), [[140, 30], [260, 30]]);
   assert.equal(api.hitTest(page, [200, 30]), null, 'hidden connectors are not hit');
   assert.equal(api.hitTest(page, [300, 30]), null);
+});
+
+test('near-coincident labelled connectors form lanes when one endpoint is nudged', async () => {
+  const api = await load();
+  for (const nudge of [10, 20]) {
+    const scene = mailDragDiagram([260, nudge]).pages.main;
+    const [request, response] = ['e', 'r'].map(id => api.connectorGeometry(scene, id));
+    assert.ok(Math.abs(response.label.y - request.label.y) >= 40,
+      `a ${nudge}-unit nudge still separates the labelled lanes`);
+    assert.ok(request.points.some((point, index) => point.y !== response.points.at(-index - 1).y),
+      'the slightly different authored endpoints are not collapsed');
+  }
+  const curved = mailDragDiagram([260, 10]).pages.main;
+  for (const id of ['e', 'r']) curved.objects[id].style = { routing: 'curve' };
+  assert.ok(Math.abs(api.connectorGeometry(curved, 'r').label.y - api.connectorGeometry(curved, 'e').label.y) >= 40,
+    'curved near-coincident connectors use the same lanes');
+
+  const scene = mailDragDiagram([260, 10]).pages.main;
+  scene.objects.s = { ...scene.objects.e };
+  scene.order.push('s');
+  const lanes = ['e', 'r', 's'].map(id => api.connectorGeometry(scene, id).label.y);
+  assert.equal(new Set(lanes).size, 3, 'an exact pair and a near connector share one lane group');
+  assert.deepEqual(api.connectorBundle(scene, 'e'), ['e', 'r', 's']);
+  assert.deepEqual(api.connectorBundle(scene, 'missing'), ['missing']);
+
+  const separate = mailDragDiagram([260, 10]).pages.main;
+  delete separate.objects.r.text;
+  delete separate.objects.e.text;
+  assert.deepEqual(api.connectorBundle(separate, 'e'), ['e'], 'unlabelled near connectors keep their authored paths');
+
+  const bridge = mailDragDiagram().pages.main;
+  for (const [id, fraction] of [['e', 0.25], ['r', 0.75], ['s', 0.5]]) {
+    bridge.objects[id] = { kind: 'arrow', from: ['a', [1, fraction]], to: ['b', [0, fraction]], text: id };
+  }
+  bridge.order.push('s');
+  assert.deepEqual(api.connectorBundle(bridge, 'e'), ['e', 'r', 's'], 'a connector near two separate groups joins them');
+  assert.equal(new Set(['e', 'r', 's'].map(id => api.connectorGeometry(bridge, id).label.y)).size, 3);
 });
 
 test('path positions measure along the connector and find the nearest point', async () => {

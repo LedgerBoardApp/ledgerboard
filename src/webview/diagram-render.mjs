@@ -3,7 +3,7 @@ import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
 import { symbolOf } from './diagram-catalog.mjs';
 import { isConnector, isNode, nodeBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
-import { connectorGeometry, pageBounds } from './diagram-routing.mjs';
+import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds } from './diagram-routing.mjs';
 
 // Pure scene rendering. Objects become plain element records `{tag, attrs, text?, children?}` that
 // the editor turns into DOM nodes and `serializeElement` turns into standalone SVG. Text is always
@@ -55,6 +55,7 @@ const haloPadding = 4;
 const labelCap = 240;
 const labelClearance = 3;
 const labelGap = 3;
+const labelLeaderGap = 24;
 // Settling labels against each other: how far a label may move from its anchor, the step it slides
 // along its path in, and the cell size of the grid of placed labels.
 const labelShift = 160;
@@ -765,26 +766,10 @@ function wordCount(text) {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-const bundleCache = new WeakMap();
-
-function bundleKey(object) {
-  if (object.bends?.length || (typeof object.from[0] === 'string' && object.from[0] === object.to[0])) return null;
-  return [JSON.stringify(object.from), JSON.stringify(object.to)].sort().join('|');
-}
-
 // The connectors the router spreads apart with connector `id` (itself included): those without bends
-// that join the same two ends in either direction.
-function bundleOf(objects, id) {
-  if (!bundleCache.has(objects)) {
-    const bundles = new Map();
-    for (const [key, object] of Object.entries(objects)) {
-      const bundle = isConnector(object) ? bundleKey(object) : null;
-      if (bundle !== null) bundles.set(bundle, [...(bundles.get(bundle) ?? []), key]);
-    }
-    bundleCache.set(objects, bundles);
-  }
-  const key = bundleKey(objects[id]);
-  return key === null ? [id] : bundleCache.get(objects).get(key);
+// that join the same or near-coincident ends in either direction.
+function bundleOf(page, id) {
+  return connectorBundle(page, id);
 }
 
 const pairCache = new WeakMap();
@@ -813,7 +798,7 @@ function siblingSegments(page, id) {
     pairCache.set(page, pairs);
   }
   const pair = pairKey(page.objects, page.objects[id]);
-  const bundle = bundleOf(page.objects, id);
+  const bundle = bundleOf(page, id);
   const siblings = (pairCache.get(page).get(pair) ?? []).filter(other => !bundle.includes(other));
   return siblings.flatMap(other => pathSegments(connectorGeometry(page, other)));
 }
@@ -829,6 +814,35 @@ function centredWrap(text, options, single, anchor, obstacles, bundled, measure)
   const layout = layoutText(text, { ...options, width }, measure);
   const fits = layout.lines.length <= maxLines && !layout.overflow;
   return fits && wordCount(layout.lines.map(line => line.text).join(' ')) === wordCount(text) ? layout : null;
+}
+
+function siblingPlacement(geometry, layouts, obstacles, segments, previous, offset) {
+  let best = null;
+  const better = (candidate, chosen) => {
+    if (!chosen || candidate.placement !== chosen.placement) return !chosen || candidate.placement === 'center';
+    if (candidate.placement === 'center') return candidate.cost < chosen.cost;
+    const difference = candidate.pathDistance - chosen.pathDistance;
+    if (Math.abs(difference) > labelSideTolerance) return difference < 0;
+    return candidate.layout.width !== chosen.layout.width ? candidate.layout.width > chosen.layout.width : candidate.cost < chosen.cost;
+  };
+  for (const layout of layouts) {
+    if (!crossesSegments(geometry.label, layout, segments)) {
+      if (clearOf(haloBounds(geometry.label.x, geometry.label.y, layout), obstacles)) {
+        const candidate = { x: geometry.label.x, y: geometry.label.y, placement: 'center', layout, cost: 0 };
+        if (better(candidate, best)) best = candidate;
+      }
+      continue;
+    }
+    for (const spot of slideSpots(geometry, layout, obstacles, segments, [])) {
+      const candidate = { ...spot, layout, cost: spotCost({ geometry }, spot, [], previous) };
+      if (better(candidate, best)) best = candidate;
+    }
+    const spot = offset(layout);
+    const candidate = { ...spot, pathDistance: nearestPathPosition(geometry, [spot.x, spot.y]).distance,
+      cost: Math.hypot(spot.x - geometry.label.x, spot.y - geometry.label.y) };
+    if (better(candidate, best)) best = candidate;
+  }
+  return { layout: best.layout, x: best.x, y: best.y, placement: best.placement };
 }
 
 function slab(origin, direction, low, high) {
@@ -923,7 +937,7 @@ function offsetLabel(page, id, layout, anchor, nearby, prefer, segments, previou
   const [halfWidth, halfHeight] = [layout.width / 2 + haloPadding, layout.height / 2 + haloPadding];
   const normal = pathNormal(anchor.angle);
   const reverse = [-normal[0], -normal[1]];
-  const ids = bundleOf(page.objects, id);
+  const ids = bundleOf(page, id);
   const offsets = ids.length > 1 ? bundleOffsets(page, ids, normal) : new Map([[id, 0]]);
   const obstacles = [...nearby, ...outerHalos(page, ids, id, offsets, prefer)];
   const ahead = clearDistance(anchor, normal, halfWidth, halfHeight, obstacles, segments);
@@ -974,13 +988,21 @@ function labelPlacement(page, id, prefer, ctx) {
   if (centred && fits(centred)) return placed({ layout: centred, x: anchor.x, y: anchor.y, placement: 'center' });
   const layout = single.width <= labelCap ? single : layoutText(object.text, { ...options, width: labelCap }, ctx.measure);
   const previous = typeof object.style?.labelPosition === 'number' ? null : previousLabel(ctx.previous, id);
+  if (segments.length && crossesSegments(anchor, layout, segments)) {
+    const narrower = [160, 120, 100, 80].filter(width => layout.width > width).map(width => layoutText(object.text, { ...options, width }, ctx.measure))
+      .filter(choice => wordCount(choice.lines.map(line => line.text).join(' ')) === wordCount(object.text));
+    const choices = [layout, ...narrower];
+    const sibling = siblingPlacement(geometry, choices, obstacles, segments, previous,
+      choice => offsetLabel(page, id, choice, anchor, obstacles, prefer, segments, previous));
+    return placed(sibling);
+  }
   return placed(offsetLabel(page, id, layout, anchor, obstacles, prefer, segments, previous));
 }
 
 // How far the nearest other path of connector `id`'s bundle runs from its own along the path normal,
 // or Infinity outside a bundle.
 function bundleRoom(page, id, angle) {
-  const ids = bundleOf(page.objects, id);
+  const ids = bundleOf(page, id);
   const offsets = bundleOffsets(page, ids, pathNormal(angle));
   return Math.min(...ids.filter(other => other !== id).map(other => Math.abs(offsets.get(other) - offsets.get(id))));
 }
@@ -1050,13 +1072,12 @@ function crossing([a, b], [c, d], first, second) {
 // Only colliding nearby labels are inspected. Their crossing strokes are obstacles for alternative
 // spots, not for the first label at the crossing; a label then prefers a clear spot on its own line.
 function crossingSegments(placement, nearby) {
-  if (!nearby.length) return [];
   const region = labelReach(placement);
   const own = pathSegments(placement.geometry).filter(segment => inRegion(segment, region));
   const strokes = [];
   for (const entry of nearby) {
     const other = entry.placement.geometry;
-    if (other.id === placement.geometry.id || !overlapArea(placementBounds(placement), [entry.rect ?? widen(placementBounds(entry.placement))])) continue;
+    if (!overlapArea(placementBounds(placement), [entry.rect])) continue;
     const segments = pathSegments(other).filter(segment => inRegion(segment, region));
     if (own.some(first => segments.some(second => crossing(first, second, placement.geometry, other)))) strokes.push(...segments);
   }
@@ -1234,15 +1255,37 @@ function haloRect({ layout, x, y }) {
   };
 }
 
+function labelLeader(placement, object, ctx) {
+  if (placement.placement !== 'offset') return null;
+  const { x, y } = placement;
+  const nearest = nearestPathPosition(placement.geometry, [x, y]);
+  const halo = haloRect(placement);
+  const centre = [halo.x + halo.width / 2, halo.y + halo.height / 2];
+  const [dx, dy] = [nearest.x - centre[0], nearest.y - centre[1]];
+  const scale = Math.min(dx ? halo.width / 2 / Math.abs(dx) : Infinity, dy ? halo.height / 2 / Math.abs(dy) : Infinity);
+  if (scale >= 1) return null;
+  const start = [roundUnits(Math.max(halo.x, Math.min(halo.x + halo.width, centre[0] + dx * scale))),
+    roundUnits(Math.max(halo.y, Math.min(halo.y + halo.height, centre[1] + dy * scale)))];
+  if (Math.hypot(nearest.x - start[0], nearest.y - start[1]) <= labelLeaderGap) return null;
+  const stroke = object.style?.stroke && object.style.stroke !== 'none' ? object.style.stroke : ctx.theme.stroke;
+  return { tag: 'line', attrs: {
+    x1: String(start[0]), y1: String(start[1]), x2: String(nearest.x), y2: String(nearest.y),
+    stroke, 'stroke-width': '1', 'stroke-dasharray': '3 3', 'stroke-linecap': 'round',
+    'pointer-events': 'none', 'aria-hidden': 'true', 'data-label-leader': 'true',
+  } };
+}
+
 function connectorLabel(placement, object, ctx) {
   const style = object.style ?? {};
   const { layout, x, y } = placement;
   const halo = haloRect(placement);
+  const leader = labelLeader(placement, object, ctx);
   // Lines align within the label block, which is centred on the placement point.
   const shift = (factor(alignFactors, style.textAlign, 0.5) - 0.5) * layout.width;
   const lines = layout.lines.map(line => ({ ...line, x: x + shift }));
   const { background, fill } = ctx.theme;
   return [
+    ...(leader ? [leader] : []),
     { tag: 'rect', attrs: {
       x: String(halo.x), y: String(halo.y), width: String(halo.width), height: String(halo.height),
       rx: '3', fill: background && background !== 'none' ? background : fill, stroke: 'none', 'data-label-halo': 'true',
