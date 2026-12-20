@@ -41,6 +41,7 @@ Related references:
   - [Connect shapes](#connect-shapes)
   - [Edit text and labels](#edit-text-and-labels)
   - [Select and arrange](#select-and-arrange)
+  - [Auto layout](#auto-layout)
   - [Containers](#containers)
   - [Format](#format)
   - [Outline](#outline)
@@ -244,6 +245,30 @@ and distributing needs three. The same commands are in **Format** > **Arrange**.
 cannot be moved, resized, edited or erased, but connectors attached to them still follow the
 shapes at their ends.
 
+### Auto layout
+
+Choose **Auto layout…** in **Format** > **Arrange**, the canvas menu, or **More actions**, or press
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> on the canvas. It lays out two or more selected shapes;
+with nothing selected it lays out the current page. Select a container to lay out its contents.
+Pen strokes are not laid out.
+
+| Option | What it does |
+|---|---|
+| **Layout** | **Layered** (default) follows connectors and separates disconnected parts; **Tree** lays out each root and its descendants as a forest; **Grid** wraps in paint order. |
+| **Direction** | Layered and Tree support **Top to bottom** (default), **Left to right**, **Bottom to top**, and **Right to left**. Grid ignores direction. |
+| **Spacing** | **Compact**, **Normal** (default), or **Spacious**. |
+| **Re-route connectors** | On by default: connectors between laid-out shapes use facing sides and lose manual bends. Endpoints and an authored label position are preserved. |
+| **Leave unconnected shapes where they are** | Off by default. Turn it on to keep shapes with no connectors fixed. |
+
+The proposed positions are drawn on the canvas; the review line says how many objects move.
+Changing an option redraws the preview without saving. Choose **Apply** to commit it as one undo
+step, or **Cancel** or <kbd>Esc</kbd> to leave the diagram unchanged. The layout keeps the
+original top-left position. Locked and hidden objects stay fixed and are avoided as obstacles.
+An ordinary group moves as one unit. Container contents are laid out before their frame is fitted
+according to **Fit to contents**; nested containers are fitted from the inside out. For a tree,
+the first selected shape is the root when it is among the selection; otherwise the first root in
+paint order is used.
+
 ### Containers
 
 A container is a group with a visible frame. Choose **Frame** in **Shapes** > **Basic shapes** >
@@ -293,7 +318,7 @@ limit stays in the field, with a count of how far over it is, and is applied onc
 - **Text**: font family and size, bold, italic, alignment and colour, and **Fit**, which sizes the
   selected shapes to their text.
 - **Connector**: routing, start and end arrowheads, swap, and label position.
-- **Arrange**: order, align, distribute, group and lock.
+- **Arrange**: order, align, distribute, auto layout, group and lock.
 - **Containers**: wrap, move into or remove from a container, and switch **Fit to contents**.
 - **Position and size**: X, Y, width, height and rotation.
 - **Connect to…** connects the selection to another shape without a pointer.
@@ -610,11 +635,15 @@ appears as <kbd>⇧⌘Z</kbd>.
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> | Wrap the selection in a container |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> | Move into a container chosen by name |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> | Remove the selection from its container |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> | Auto layout: preview the selection or page |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Lock or unlock |
 | <kbd>Ctrl</kbd>+<kbd>]</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> | Bring forward, bring to front |
 | <kbd>Ctrl</kbd>+<kbd>[</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> | Send backward, send to back |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> | Copy style, paste style |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save now |
+
+While Auto layout is open, <kbd>Tab</kbd> moves through its options and buttons, <kbd>Enter</kbd>
+activates a button, and <kbd>Esc</kbd> cancels without changing the diagram.
 
 **Canvas** (canvas focused)
 

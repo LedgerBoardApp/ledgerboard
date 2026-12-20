@@ -146,6 +146,7 @@ test('command shortcuts use Ctrl, or ⌘ on macOS, and ignore the other platform
   assert.deepEqual(ctrl('L', { shiftKey: true }), { type: 'lock' });
   assert.deepEqual(ctrl('c', { altKey: true }), { type: 'copy-style' });
   assert.deepEqual(ctrl('v', { altKey: true }), { type: 'paste-style' });
+  assert.deepEqual(ctrl('l', { altKey: true }), { type: 'auto-layout' });
   assert.deepEqual(ctrl(']'), { type: 'arrange', action: 'forward' });
   assert.deepEqual(ctrl('}', { shiftKey: true, code: 'BracketRight' }), { type: 'arrange', action: 'front' });
   assert.deepEqual(ctrl('['), { type: 'arrange', action: 'backward' });
@@ -199,6 +200,7 @@ test('the shortcut sheet covers the tools, edits, view and the shell toggles', a
   assert.deepEqual(combos('Editing text', 'Commit the text edit'), ['Enter', 'Tab']);
   assert.deepEqual(combos('Canvas', 'Move by 10'), ['shift+Arrows']);
   assert.deepEqual(combos('Canvas', 'Add a connected shape'), ['alt+shift+Arrows']);
+  assert.deepEqual(combos('Edit', 'Auto layout'), ['mod+alt+l']);
   assert.deepEqual(combos('Mouse', 'Turn snapping off while dragging'), ['mod+Drag']);
   assert.deepEqual(combos('Mouse', 'Duplicate while moving'), ['alt+Drag a shape']);
   assert.deepEqual(combos('Mouse', 'Select all the box touches'), ['alt+Drag on canvas']);

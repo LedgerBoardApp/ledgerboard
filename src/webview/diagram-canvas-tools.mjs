@@ -158,6 +158,7 @@ function modifierActions(event, letter) {
   if (letter === 'g' && altKey) return { type: 'wrap-container' };
   if (letter === 'm' && altKey) return { type: 'move-into-container' };
   if (letter === 'u' && altKey) return { type: 'remove-from-container' };
+  if (letter === 'l' && altKey) return { type: 'auto-layout' };
   if (altKey) return null;
   const plain = { c: 'copy', x: 'cut', v: 'paste', d: 'duplicate', a: 'select-all', k: 'quick-create' };
   if (!shiftKey && Object.hasOwn(plain, letter)) return { type: plain[letter] };
@@ -202,7 +203,7 @@ function plainActions(event, letter) {
  * the zoom actions (`zoom-in`, `zoom-out`, `zoom-fit`, `zoom-reset`, `zoom-selection`) or a command
  * (`undo`, `redo`, `save`, `copy`, `cut`, `paste`, `duplicate`, `select-all`, `group`, `ungroup`,
  * `lock`, `arrange` with `action`, `copy-style`, `paste-style`, `wrap-container`,
- * `move-into-container`, `remove-from-container`). ⌘ is the command modifier on macOS
+ * `move-into-container`, `remove-from-container`, `auto-layout`). ⌘ is the command modifier on macOS
  * and Ctrl elsewhere.
  */
 export function canvasKeyAction(event, { mac = false } = {}) {
@@ -276,6 +277,7 @@ export function canvasShortcutSheet() {
       { label: 'Group / ungroup', combos: ['mod+g', 'mod+shift+g'] },
       { label: 'Wrap in container', combos: ['mod+alt+g'] },
       { label: 'Move into / remove from container', combos: ['mod+alt+m', 'mod+alt+u'] },
+      { label: 'Auto layout', combos: ['mod+alt+l'] },
       { label: 'Lock or unlock', combos: ['mod+shift+l'] },
       { label: 'Bring forward / to front', combos: ['mod+]', 'mod+shift+]'] },
       { label: 'Send backward / to back', combos: ['mod+[', 'mod+shift+['] },

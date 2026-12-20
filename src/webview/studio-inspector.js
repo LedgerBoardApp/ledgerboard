@@ -1152,7 +1152,9 @@
         ["backward", `Send backward (${keys("mod+[")})`, "fmt-order-backward"],
         ["back", `Send to back (${keys("mod+shift+[")})`, "fmt-order-back"],
       ].map(([action, label, glyph]) => actionButton({ control: `arrange:${action}`, label, glyph, disabled: readOnly || frozen, onClick: () => store.arrange(action) }));
-      const parts = [row("Order", iconRow("Order", orderButtons))];
+      const layout = actionButton({ control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
+        disabled: readOnly, onClick: () => store.emit?.("auto-layout") });
+      const parts = [row("Order", iconRow("Order", orderButtons)), row("Layout", layout)];
       if (arrange.canAlign) {
         const aligns = [
           ["left", "Align left", "fmt-align-left"], ["center", "Align centre", "fmt-align-center"], ["right", "Align right", "fmt-align-right"],
@@ -1343,6 +1345,10 @@
       if (!ids.length) {
         scope = `page:${state.pageId}`;
         panel.append(pageSection(state, readOnly));
+        panel.append(section("Arrange", row("Layout", actionButton({
+          control: "arrange:layout", label: `Auto layout… (${keys("mod+alt+l")})`, glyph: "canvas-layout",
+          disabled: readOnly, onClick: () => store.emit?.("auto-layout"),
+        }))));
         scope = "defaults";
         if (!readOnly) panel.append(...defaultsSections(state));
         return;

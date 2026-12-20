@@ -40,6 +40,7 @@
     "canvas-lock": "M6 9V6.5a4 4 0 018 0V9M5 9h10v8H5zM10 12.25v2",
     "canvas-unlock": "M6 9V6.5a4 4 0 017.7-1.5M5 9h10v8H5zM10 12.25v2",
     "canvas-align": "M3.5 3v14M6.5 5.5h9v3.5h-9zM6.5 11h5.5v3.5H6.5z",
+    "canvas-layout": "M8 3.5h4v4H8zM3 12.5h4v4H3zM13 12.5h4v4h-4zM10 7.5v2.5M5 12.5V10h10v2.5",
     "canvas-label": "M3.5 14.5L16.5 5.5M8 8.5h5.5v4H8z",
     "canvas-text": "M4.5 5V3.75h11V5M10 3.75v12.5M7.5 16.25h5",
     "canvas-fit-text": "M3.5 6.5v-3h13v3M3.5 13.5v3h13v-3M6.5 8.75h7M7.5 11.25h5",

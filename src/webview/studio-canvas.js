@@ -328,6 +328,24 @@
         return null;
       }
     }
+    function layoutExtent(scope, id, object) {
+      if (m.isNode(object)) {
+        const bounds = m.nodeBounds(object);
+        return [bounds[0] - CULL_PAD, bounds[1] - CULL_PAD, bounds[2] + CULL_PAD, bounds[3] + CULL_PAD];
+      }
+      if (m.isConnector(object)) {
+        const points = [...(object.bends ?? []), ...[object.from, object.to].flatMap((end) => {
+          if (typeof end[0] !== "string") return [end];
+          const target = scope.objects[end[0]];
+          if (!m.isNode(target)) return [];
+          const [left, top, right, bottom] = m.nodeBounds(target);
+          return [[left, top], [right, bottom]];
+        })];
+        const bounds = points.length ? m.pointsBounds(points) : null;
+        return bounds && [bounds[0] - CULL_PAD, bounds[1] - CULL_PAD, bounds[2] + CULL_PAD, bounds[3] + CULL_PAD];
+      }
+      return extentOf(scope, scope, id, object);
+    }
     function paintEntry(entry) {
       entry.culled = Boolean(cull.window && entry.extent) && !m.canvasOverlaps(entry.extent, cull.window.bounds);
     }
@@ -360,6 +378,10 @@
         const was = entry.culled;
         paintEntry(entry);
         changed ||= was !== entry.culled;
+        if (entry.deferred && !entry.culled) {
+          scenePage = null;
+          schedule("scene");
+        }
       }
       if (!changed) return;
       let cursor = scene.firstChild;
@@ -396,6 +418,7 @@
         setCulling(!cull.on);
         updateCull();
       }
+      if (cull.on) updateCull();
       const renderContext = { theme: paint, interactive: true, version, previous: labelHints };
       const seen = new Set();
       const order = [];
@@ -407,9 +430,24 @@
         if (!object || object.kind === "group") continue;
         let entry = cache.get(id);
         const locked = m.lockedObject(page, id);
-        let fresh = !entry || entry.locked !== locked || (entry.object !== object && (preview || !sameContent(entry, object)));
+        let fresh = !entry || entry.deferred || entry.locked !== locked || (entry.object !== object && (preview || !sameContent(entry, object)));
         let deps = null;
         let key = null;
+        const lightweight = cull.on && cull.window && (layoutSession || entry?.deferred);
+        const extent = lightweight ? layoutExtent(scope, id, object) : null;
+        const outside = lightweight && extent && !m.canvasOverlaps(extent, cull.window.bounds);
+        if (outside && fresh) {
+          if (!entry) {
+            entry = { el: svgNode("g"), culled: true };
+            cache.set(id, entry);
+          }
+          Object.assign(entry, { object, locked, extent, culled: true, deferred: true, key: null, deps: null });
+          if (cursor === entry.el) cursor = cursor.nextSibling;
+          if (entry.el.parentNode === scene) entry.el.remove();
+          seen.add(id);
+          order.push(id);
+          continue;
+        }
         if (m.isConnector(object)) {
           deps = [endObject(scope, object.from), endObject(scope, object.to)];
           if (preview) {
@@ -446,12 +484,13 @@
             if (cursor === entry.el) cursor = cursor.nextSibling;
             entry.el.remove();
           }
-          entry = { object, locked, deps, key, el: node, extent: extentOf(page, scope, id, object), culled: false };
+          entry = { object, locked, deps, key, el: node, extent: extent ?? extentOf(page, scope, id, object), culled: false, deferred: false };
           cache.set(id, entry);
           paintEntry(entry);
         } else if (deps) {
           entry.deps = deps;
           if (key !== null) entry.key = key;
+          entry.deferred = false;
         }
         seen.add(id);
         order.push(id);
@@ -1081,6 +1120,7 @@
     let pendingMove = null;
     let pen = null;
     let editing = null;
+    let layoutSession = null;
     let spaceHeld = false;
     let lastPointer = null;
     const touches = new Map();
@@ -2974,6 +3014,10 @@
     }
 
     function escapeKey() {
+      if (layoutSession) {
+        cancelLayout();
+        return true;
+      }
       if (gesture) {
         cancelGesture();
         announce("Cancelled.");
@@ -3075,6 +3119,10 @@
     }
 
     function undo() {
+      if (layoutSession) {
+        cancelLayout();
+        return;
+      }
       if (gesture) {
         cancelGesture();
         return;
@@ -3374,6 +3422,151 @@
       }));
     }
 
+    // ---- Auto layout preview ----------------------------------------------------------
+
+    const layoutReasons = Object.freeze({
+      empty: "No shapes can be laid out. Add shapes or select them first.",
+      single: "Select at least two shapes to lay out, or select a container with multiple shapes.",
+      locked: "No shapes can move: unlock them or their layer first.",
+      hidden: "No shapes can move: show their hidden layer first.",
+      unconnected: "No shapes can move: turn off Leave unconnected shapes where they are.",
+      bounds: "No layout fits inside the drawing limits without moving a fixed object.",
+      unchanged: "No objects move. The layout is already up to date.",
+    });
+
+    function layoutStatus(edit) {
+      if (!edit.operations.length && edit.reason) return layoutReasons[edit.reason] ?? "No shapes can be laid out.";
+      const count = edit.moved;
+      const moved = `${count} ${count === 1 ? "object moves" : "objects move"}.`;
+      return edit.rerouted ? `${moved} ${edit.rerouted} ${edit.rerouted === 1 ? "connector re-routed" : "connectors re-routed"}.` : moved;
+    }
+
+    function layoutOptions(session) {
+      return {
+        layout: session.type.value, direction: session.direction.value, spacing: session.spacing.value,
+        rerouteConnectors: session.reroute.checked, leaveUnconnected: session.leave.checked,
+      };
+    }
+
+    function layoutTimer(session, revision) {
+      if (session !== layoutSession || session.revision !== revision) return;
+      session.timer = 0;
+      try {
+        const edit = m.layoutEdit(state.document, state.pageId, session.ids, layoutOptions(session));
+        if (session !== layoutSession || session.revision !== revision) return;
+        session.edit = edit;
+        session.sg.preview(edit.operations.length ? m.canvasApplyOps(state.page, state.pageId, edit.operations) : null);
+        session.status.textContent = layoutStatus(edit);
+        session.apply.disabled = !edit.operations.length;
+      } catch (error) {
+        if (session !== layoutSession || session.revision !== revision) return;
+        session.status.textContent = m.studioErrorMessage?.(error) ?? "The layout could not be calculated.";
+        session.apply.disabled = true;
+        announce(session.status.textContent);
+      }
+    }
+
+    function scheduleLayout(session) {
+      if (session !== layoutSession) return;
+      if (session.timer) root.clearTimeout(session.timer);
+      if (session.frame) root.cancelAnimationFrame(session.frame);
+      session.timer = 0;
+      session.frame = 0;
+      const revision = ++session.revision;
+      session.edit = null;
+      session.apply.disabled = true;
+      session.status.textContent = "Laying out…";
+      session.direction.disabled = session.type.value === "grid";
+      session.sg.preview(null);
+      const work = () => { session.timer = root.setTimeout(() => layoutTimer(session, revision), 0); };
+      if (session.large) {
+        session.frame = root.requestAnimationFrame(() => {
+          session.frame = root.requestAnimationFrame(() => { session.frame = 0; work(); });
+        });
+      } else work();
+    }
+
+    function closeLayout(session, { restore = true } = {}) {
+      if (session !== layoutSession) return;
+      if (session.timer) root.clearTimeout(session.timer);
+      if (session.frame) root.cancelAnimationFrame(session.frame);
+      layoutSession = null;
+      session.sg.cancel();
+      session.panel.remove();
+      if (restore) {
+        const target = session.returnFocus?.isConnected ? session.returnFocus : svg;
+        target.focus({ preventScroll: true });
+      }
+    }
+
+    function cancelLayout() {
+      if (!layoutSession) return false;
+      closeLayout(layoutSession);
+      announce("Layout cancelled. The diagram is unchanged.");
+      return true;
+    }
+
+    function applyLayout() {
+      const session = layoutSession;
+      if (!session?.edit?.operations.length) return false;
+      const edit = session.edit;
+      const message = `Layout applied. ${layoutStatus(edit)}`;
+      if (session.timer) root.clearTimeout(session.timer);
+      if (session.frame) root.cancelAnimationFrame(session.frame);
+      layoutSession = null;
+      session.panel.remove();
+      const outcome = session.sg.commit(edit, message, { reviewed: true });
+      focusCanvas();
+      if (outcome?.ok === false) announce(outcome.message ?? m.studioBlockedMessage(outcome.reason));
+      return true;
+    }
+
+    function openLayout() {
+      if (destroyed || !state.document || !state.page) return false;
+      if (layoutSession) {
+        layoutSession.type.focus();
+        return true;
+      }
+      const reason = editBlock();
+      if (reason) { blocked(reason); return false; }
+      if (gesture) cancelGesture();
+      if (editing) commitEditor({ focus: false });
+      quick?.pop.close({ restore: false });
+      contextMenu?.close({ restore: false });
+      const sg = store.beginGesture();
+      if (!sg?.open) { blocked("gesture"); return false; }
+      const returnFocus = doc.activeElement;
+      const type = dom.el("select", { "aria-label": "Layout", class: "studio-input", dataset: { testid: "studio-layout-type" } },
+        ["layered", "tree", "grid"].map((value) => dom.el("option", { value }, value[0].toUpperCase() + value.slice(1))));
+      const direction = dom.el("select", { "aria-label": "Direction", class: "studio-input", dataset: { testid: "studio-layout-direction" } },
+        [["down", "Top to bottom"], ["right", "Left to right"], ["up", "Bottom to top"], ["left", "Right to left"]]
+          .map(([value, label]) => dom.el("option", { value }, label)));
+      const spacing = dom.el("select", { "aria-label": "Spacing", class: "studio-input", dataset: { testid: "studio-layout-spacing" } },
+        [["compact", "Compact"], ["normal", "Normal"], ["spacious", "Spacious"]].map(([value, label]) => dom.el("option", { value, selected: value === "normal" ? true : undefined }, label)));
+      const reroute = dom.el("input", { type: "checkbox", checked: true, "aria-label": "Re-route connectors", dataset: { testid: "studio-layout-reroute" } });
+      const leave = dom.el("input", { type: "checkbox", "aria-label": "Leave unconnected shapes where they are", dataset: { testid: "studio-layout-leave" } });
+      const status = dom.el("p", { class: "studio-layout-status", role: "status", "aria-live": "polite", dataset: { testid: "studio-layout-status" } });
+      const apply = dom.el("button", { type: "button", class: "studio-btn studio-btn--primary studio-btn--small", disabled: true, dataset: { testid: "studio-layout-apply" } }, "Apply");
+      const cancel = dom.el("button", { type: "button", class: "studio-btn studio-btn--small", dataset: { testid: "studio-layout-cancel" } }, "Cancel");
+      const panel = dom.el("section", { id: "studioLayoutPanel", class: "studio-layout", role: "region", "aria-label": "Auto layout", dataset: { testid: "studio-layout" } },
+        dom.el("h2", { class: "studio-layout-title" }, "Auto layout"),
+        dom.el("div", { class: "studio-layout-options" },
+          dom.el("label", {}, "Layout", type), dom.el("label", {}, "Direction", direction), dom.el("label", {}, "Spacing", spacing)),
+        dom.el("label", { class: "studio-layout-check" }, reroute, "Re-route connectors"),
+        dom.el("label", { class: "studio-layout-check" }, leave, "Leave unconnected shapes where they are"),
+        status, dom.el("div", { class: "studio-layout-actions" }, cancel, apply));
+      const session = { panel, type, direction, spacing, reroute, leave, status, apply, sg, returnFocus,
+        ids: [...state.selection], large: state.page.order.length >= 300, revision: 0, timer: 0, frame: 0, edit: null };
+      layoutSession = session;
+      for (const control of [type, direction, spacing, reroute, leave]) control.addEventListener("change", () => scheduleLayout(session));
+      apply.addEventListener("click", applyLayout);
+      cancel.addEventListener("click", cancelLayout);
+      (floating ?? host).append(panel);
+      type.focus({ preventScroll: true });
+      scheduleLayout(session);
+      return true;
+    }
+
     function openContainerTargets() {
       const ids = selectedIds();
       if (!ids.length) return blocked("empty");
@@ -3448,6 +3641,7 @@
           ],
         },
         align,
+        { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
         ids.length >= 2 ? { label: "Group", icon: "canvas-group", shortcut: combo("mod+g"), disabled: fixed, onSelect: () => store.group() } : null,
         hasGroup ? { label: "Ungroup", icon: "canvas-ungroup", shortcut: combo("mod+shift+g"), disabled: fixed, onSelect: () => store.ungroup() } : null,
         { label: "Wrap in container", icon: "canvas-group", shortcut: combo("mod+alt+g"), disabled: fixed, onSelect: () => store.wrapContainer() },
@@ -3486,6 +3680,7 @@
         },
         { label: "Zoom to fit", icon: "canvas-fit", shortcut: "0", onSelect: fitAll },
         { label: "Zoom to 100%", icon: "canvas-zoom-in", shortcut: "1", onSelect: zoomReset },
+        { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: readOnly, onSelect: openLayout },
         { separator: true },
         { label: "Keyboard shortcuts", icon: "canvas-keyboard", shortcut: "?", onSelect: showShortcuts },
       ]);
@@ -3614,6 +3809,7 @@
         case "remove-from-container": store.removeFromContainer(); break;
         case "lock": toggleLock(); break;
         case "arrange": store.arrange(action.action); break;
+        case "auto-layout": openLayout(); break;
         case "copy-style": copyStyle(); break;
         case "paste-style": pasteStyle(); break;
         default: return false;
@@ -3682,9 +3878,19 @@
 
     function onDocumentKey(event) {
       if (destroyed || event.defaultPrevented || event.isComposing || event.target === svg) return;
+      if (layoutSession && event.key === "Escape") {
+        event.preventDefault();
+        cancelLayout();
+        return;
+      }
       const action = m.canvasGlobalAction(event, { mac });
       if (!action || action.type === "save") return;
       const target = event.target;
+      if (layoutSession && action.type === "undo" && layoutSession.panel.contains(target)) {
+        event.preventDefault();
+        cancelLayout();
+        return;
+      }
       if (isTextField(target) || target?.closest?.("dialog, [role='dialog'], [role='menu'], [role='alertdialog']")) return;
       if (!canvasShown()) return;
       event.preventDefault();
@@ -4027,6 +4233,7 @@
       const next = state;
       if (destroyed) return;
       if (!next.document || !next.open) {
+        if (layoutSession) closeLayout(layoutSession, { restore: false });
         labelHints = new Map();
         if (gesture) cancelGesture();
         if (editing) cancelEditor();
@@ -4035,6 +4242,7 @@
         closeDockPop();
         hover = null;
       } else if (next.pageId !== lastPageId) {
+        if (layoutSession) closeLayout(layoutSession, { restore: false });
         labelHints = new Map();
         if (gesture) cancelGesture();
         if (editing) cancelEditor();
@@ -4044,6 +4252,7 @@
         cancelEditor();
       }
       if (next.document?.id !== previous.document?.id) labelHints = new Map();
+      if (layoutSession && next.document?.id !== previous.document?.id) closeLayout(layoutSession, { restore: false });
       lastPageId = next.pageId;
       if (hover && !next.page?.objects[hover]) hover = null;
       // A view set elsewhere (another panel, a remembered view) wins over any running animation.
@@ -4088,6 +4297,7 @@
     }
 
     function onLoaded(payload) {
+      if (layoutSession) closeLayout(layoutSession, { restore: false });
       state = store.getState();
       labelHints = new Map();
       if (gesture) cancelGesture();
@@ -4142,6 +4352,7 @@
       dropPoint: (event) => dropPoint(event),
       setDragGhost: (ref) => setDragGhost(ref),
       showShortcuts: () => showShortcuts(),
+      openLayout: () => openLayout(),
       stats: Object.freeze({
         get layouts() { return stats.layouts; },
         get layoutNodes() { return stats.layoutNodes; },
@@ -4162,6 +4373,7 @@
 
     function destroy() {
       if (destroyed) return;
+      if (layoutSession) closeLayout(layoutSession, { restore: false });
       if (gesture) cancelGesture();
       if (editing) cancelEditor();
       cancelPendingPaste();
@@ -4211,6 +4423,7 @@
     cleanups.push(store.on("edit-text", (payload) => beginTextEdit(typeof payload === "string" ? payload : payload?.id)));
     cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));
     cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
+    cleanups.push(store.on("auto-layout", () => openLayout()));
     cleanups.push(store.on("gesture", (payload) => {
       if (payload?.open === false && gesture?.sg && !gesture.sg.open) cancelGesture();
     }));

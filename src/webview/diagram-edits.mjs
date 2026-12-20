@@ -7,6 +7,7 @@ import { boundsBox, boxCenter, defaultNodeSize, endPoint, facingPort, isConnecto
 import { boundsOf, expandGroups, findFreeSpot, placeNode, withConnectorRoute } from './diagram-routing.mjs';
 import { layoutText } from './diagram-render.mjs';
 import { containerBounds, containerDefaults, containerFits, containerFrame, containerId, containerMembershipTarget, containerNamespace, containerOf, containerOperations, selectionRoot } from './diagram-containers.mjs';
+import { diagramLayout } from './diagram-layout.mjs';
 
 // Pure edit builders for the diagram editor. Each returns `{operations, select}` for `commitEdit`;
 // an edit of locked or hidden objects returns no operations and a `reason` (`locked` or `hidden`),
@@ -627,6 +628,11 @@ export function distributeEdit(document, pageId, ids, axis) {
     return at ? [id, 0, delta] : [id, delta, 0];
   });
   return withFit(document, pageId, { operations: changeOperations(pageId, translateEach(page, moves)), select });
+}
+
+/** Lays out a selection, or the page when empty; the complete proposal is one undoable transaction. */
+export function layoutEdit(document, pageId, ids = [], options = {}) {
+  return diagramLayout(document, pageId, ids, options);
 }
 
 /**

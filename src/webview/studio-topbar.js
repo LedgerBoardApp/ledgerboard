@@ -660,6 +660,8 @@
       const inFolder = Boolean(file.path && directory);
       const items = [
         { label: "Rename", icon: "tree-rename", shortcut: "F2", disabled: !canRename(current), onSelect: () => beginRename() },
+        { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: Boolean(file.readOnly),
+          onSelect: () => store?.emit?.("auto-layout") },
       ];
       if (inFolder) {
         items.push(
