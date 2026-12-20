@@ -417,6 +417,29 @@ test('directory and symlink boundaries and file races are reported without writi
   assert.equal(fs.existsSync(output), false);
 });
 
+test('an ENOTDIR output probe still reports the non-directory parent', async t => {
+  const root = workspace(t);
+  const input = path.join(root, 'input');
+  fs.mkdirSync(input);
+  put(input, 'a.svg', svgPath());
+  const parentFile = put(root, 'file', 'not a directory');
+  const output = path.join(parentFile, 'output');
+  const original = fsPromises.lstat;
+  const { packFromSvg } = await import('../../scripts/diagram-svg-pack.mjs');
+  fsPromises.lstat = async (target, ...args) => {
+    if (path.resolve(String(target)) === output) throw Object.assign(new Error('ENOTDIR: not a directory, lstat'), { code: 'ENOTDIR' });
+    return original(target, ...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(packFromSvg([input, output, ...options]), /parent.*directory/i);
+  } finally {
+    fsPromises.lstat = original;
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.existsSync(output), false);
+});
+
 test('rollback tolerates missing outputs and reports cleanup failures', async t => {
   const root = workspace(t);
   const input = path.join(root, 'input');

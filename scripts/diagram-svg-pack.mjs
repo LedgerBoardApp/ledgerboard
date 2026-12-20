@@ -855,7 +855,13 @@ function metadataFor(files, ruleset) {
 }
 
 async function exists(file) {
-  try { return await lstat(file); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+  try {
+    return await lstat(file);
+  } catch (error) {
+    // Linux reports ENOTDIR for a child of a regular file; walking parents gives the same diagnostic everywhere.
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+    throw error;
+  }
 }
 
 async function read(file, max) {

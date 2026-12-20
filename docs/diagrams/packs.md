@@ -181,8 +181,9 @@ npm run diagram -- pack-from-svg INPUT_DIR OUT_DIR --id PREFIX --name TEXT --lic
 are required, nonempty text, up to 80 characters each. State the licence and origin yourself: the
 tool does not infer them or verify redistribution rights. The input is scanned recursively for
 regular `.svg` files; symlinks are ignored. The output directory must not exist and cannot be inside
-the input directory. The command never changes the input or overwrites anything, and never contacts
-a service. It reads at most 4,096 SVG files, 20,000 directory entries and 32 directory levels; each
+the input directory; an output parent that is a regular file is refused with a directory diagnostic.
+The command never changes the input or overwrites anything, and never contacts a service. It reads
+at most 4,096 SVG files, 20,000 directory entries and 32 directory levels; each
 SVG or mapping file is at most 256 KiB, with at most 8,192 XML elements, 128 attributes per element
 and 32 levels of nesting.
 
