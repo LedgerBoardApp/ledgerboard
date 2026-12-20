@@ -19,6 +19,16 @@ function checkoutDiagram() {
   };
 }
 
+function shapePackFixture(id = 'sample', overrides = {}) {
+  return {
+    format: 1, id, name: `Pack ${id}`, version: '1.0.0', license: 'MIT', origin: 'Fixture geometry',
+    categories: [{ id: 'items', name: 'Items' }],
+    shapes: [{ id: 'box', name: 'Box', category: 'items', keywords: ['fixture'], size: [80, 40],
+      geometry: [{ d: [['M', 0, 0], ['H', 'w'], ['V', 'h'], ['H', 0], ['Z']] }] }],
+    ...overrides,
+  };
+}
+
 function queueOperations() {
   return [
     { op: 'addNode', id: 'q', shape: 'rect', text: 'Queue', between: ['a', 'b'] },
@@ -215,4 +225,4 @@ function containerMemberDiagram(count) {
     pages: { p1: { name: 'Page 1', objects, order } }, pageOrder: ['p1'] };
 }
 
-module.exports = { checkoutDiagram, queueOperations, crossingDiagram, mailDragDiagram, chainDiagram, drawingDiagram, largeDrawing, containerDiagram, containerMemberDiagram };
+module.exports = { checkoutDiagram, shapePackFixture, queueOperations, crossingDiagram, mailDragDiagram, chainDiagram, drawingDiagram, largeDrawing, containerDiagram, containerMemberDiagram };

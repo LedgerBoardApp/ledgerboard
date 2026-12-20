@@ -1,14 +1,50 @@
 # Shape packs
 
 A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships four
-built-in packs, and further packs (cloud provider icons, network symbols, domain notations) can be
-added later without changing the renderer, the file format or the editor. A pack never contains
-code, markup or links: every coordinate is a small arithmetic expression over the shape's size, so a
-pack can be validated completely before anything draws it.
+built-in packs, and teams can install further packs (cloud provider icons, network symbols, domain
+notations) from local files without changing the renderer, the file format or the editor. A pack
+never contains code, markup or links: every coordinate is a small arithmetic expression over the
+shape's size, so a pack can be validated completely before anything draws it.
 
 `src/webview/diagram-packs.mjs` implements the registry, the validator and the geometry engine.
 `src/webview/diagram-pack-basic.mjs` holds the built-in packs. `src/webview/diagram-render.mjs`
 draws the result.
+
+## Installing a pack
+
+1. Open **Diagrams** and choose **Shapes** in the sidebar. Select **Packs…**.
+2. Choose **Add pack…** and select a file ending in `.ledgerpack.json`. The Studio validates it
+   and shows its name, ID, version, shape count, licence, origin and destination. Nothing is copied
+   until you choose **Install pack**. The first five validation errors are shown when a file is
+   invalid; it is not registered or copied.
+3. Confirm to copy the file, unchanged, into `diagrams/packs/` beside the diagrams. Commit that
+   file with your repository to share it with the team. It loads in both VS Code and the web app
+   when the Studio opens or the folder changes; the web app also refreshes on focus.
+
+The manager lists built-in and installed packs and their status. **Hide from palette** hides a
+pack from the category palette, library search and quick create on this device only; drawings that
+use it still render. **Remove** asks for confirmation and removes the local file (to the trash in
+VS Code, permanently in the web app). Drawings that use it keep their dashed placeholders and
+tooltips; install it again to restore their shapes. A missing-pack notice names every unregistered
+pack an open drawing uses and opens the manager without blocking editing. The file picker can read
+an explicitly chosen local file outside `diagrams/`; pack management never follows links or reaches
+outside the diagrams folder.
+
+The root `diagrams/packs/` is reserved for pack files. It is hidden from the diagram tree when it
+is empty or holds only `*.ledgerpack.json` entries. An existing folder named `packs` (in any letter
+case) remains a normal diagram folder when it also holds ordinary files or subfolders; its
+diagrams and folders remain usable, and pack files are hidden from the tree. Nested folders such as
+`Team/packs/` are always ordinary diagram folders. Remove managed pack files in **Packs…** before
+renaming, moving or deleting a root `packs/` that contains them.
+
+Files are strict UTF-8 without a byte-order mark. A pack is at most 4 MiB; the folder holds at most
+32 pack files and 16 MiB in total. The ID must not collide with a built-in or another valid
+installed pack. Built-ins always win; if external files have the same ID, the file that already
+owns it keeps it, otherwise the first filename in natural order wins and the others show a conflict.
+Invalid, oversized and linked entries are never registered. Loading never writes or executes data.
+The host inspects at most 5,000 directory entries if a user folder named `packs` holds unrelated
+files, and reports that limit instead of guessing.
+There is no registry, marketplace, remote fetch or runtime dependency.
 
 ## How drawings refer to shapes
 
@@ -226,31 +262,27 @@ degenerate path uses its box, as does any shape that sets `"outline": "box"`.
 | Function | Purpose |
 | --- | --- |
 | `validatePack(pack)` | `{ok, errors}` with one message per problem, such as `shapes[2].geometry[0].d[3]: L takes 2 arguments`. Nothing is registered. |
+| `parsePackSource(source)` | Reads strict UTF-8 JSON text without registering it; returns `{ok, errors, totalErrors, id?, pack?}` with only the first five validator errors. |
+| `packByteLength(text)` | UTF-8 bytes, bounded once the 4 MiB pack limit is exceeded. |
 | `registerPack(pack)` | Validates, deep-copies and deep-freezes the pack and makes its shapes resolvable. Throws an `Error` listing the first five problems, or if the id is already registered. Returns the frozen record. |
 | `unregisterPack(id)` | Removes a pack. Drawings that use its shapes show placeholders until it returns. |
 | `listPacks()` | Frozen pack records in registration order; each shape carries its canonical `ref` and `pack`. |
+| `packRegistryVersion()` | Increments when a pack is registered or removed, so geometry caches can invalidate without editing a drawing. |
 | `resolveShape(ref)` | The frozen shape definition, or `undefined`. |
 | `shapeRef(object)` | The ref an object draws: a classic kind, a `shape` object's ref, or the `symbols` shape for a v1 symbol. |
-| `searchShapes(query, {limit})` | Refs matching every word of the query, best first. |
+| `searchShapes(query, {limit, packs})` | Refs matching every word of the query, best first; `packs` optionally limits the registry records searched. |
 | `packLimits` | Every limit above, as a frozen object. |
 
 Search scores each query word against the shape's name, id, keywords, category and pack. An exact
 name or id ranks first, then a prefix, then a word in the name, then keywords, then substrings.
 Ties keep registration order, and an empty query lists every shape.
 
-### Adding a pack to LedgerBoard
+### Bundling a built-in pack (contributors)
 
-1. Create `src/webview/diagram-pack-<id>.mjs`. Import `registerPack` from `./diagram-packs.mjs`,
-   export the pack definition as frozen data and register it at the end of the module. Follow
-   `diagram-pack-basic.mjs`, whose helpers only assemble data.
-2. Add the module to the bundle order in `scripts/build-webview.js`, after `diagram-pack-basic.mjs`
-   and before `diagram-catalog.mjs`. The bundler requires single-line imports from earlier modules
-   and unique export names.
-3. Record `license` and `origin` truthfully. Third-party icon sets often restrict redistribution or
-   modification; include only artwork whose licence permits shipping it inside the extension, and
-   add a row to the provenance table below.
-4. Add tests in `test/unit/` that register the pack in a clean process, check that every shape has
-   finite, non-empty geometry at several sizes, and render a contact sheet to inspect by eye.
+The four built-ins are maintained in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
+when it is intended to ship with the extension: record `license` and `origin` truthfully, confirm
+redistribution rights, add provenance below, and test every shape's geometry at several sizes.
+Users and teams should install local packs instead; do not bundle a team-specific pack.
 
 ## Security model
 

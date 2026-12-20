@@ -110,3 +110,31 @@ test('the Pages app ships opt-in diagram cloud controls without enabling board c
   assert.match(html, /id="diagramOneDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="google-drive-storage"/);
 });
+
+test('both diagram hosts expose the same local pack protocol and only built-ins are bundled', () => {
+  assert.ok(DIAGRAM_MODULES.includes('diagram-pack-store.mjs'));
+  const board = fs.readFileSync(repositoryPath('src', 'boardPanel.ts'), 'utf8');
+  const store = fs.readFileSync(repositoryPath('src', 'diagramFiles.ts'), 'utf8');
+  const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
+  const protocol = fs.readFileSync(repositoryPath('docs', 'diagrams', 'host-protocol.md'), 'utf8');
+  const guide = fs.readFileSync(repositoryPath('docs', 'diagrams', 'README.md'), 'utf8');
+  const packs = fs.readFileSync(repositoryPath('docs', 'diagrams', 'packs.md'), 'utf8');
+  for (const name of ['diagramPackList', 'diagramPackRead', 'diagramPackWrite', 'diagramPackDelete', 'diagramPackOpen']) {
+    assert.match(board, new RegExp(name), `VS Code routes ${name}`);
+    assert.match(standalone, new RegExp(name), `The web host routes ${name}`);
+    assert.match(protocol, new RegExp(name), `The protocol documents ${name}`);
+    assert.match(guide, new RegExp(name), `The message table documents ${name}`);
+  }
+  assert.match(store, /watcher\.onDidChange\(contentChanged\)/);
+  assert.match(store, /isPackFolderName\(segments\.at\(-2\)\)/);
+  assert.match(standalone, /folder-changed|packFolder/);
+  assert.match(packs, /## Installing a pack/);
+  assert.match(guide, /### Install and manage shape packs/);
+  assert.match(protocol, /32 files and 16 MiB/);
+  assert.equal(Object.keys(require('../../package.json').dependencies ?? {}).length, 0);
+  const window = {};
+  vm.runInThisContext(`(function (window) {
+${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
+})`)(window);
+  assert.deepEqual(window.LedgerBoardDiagram.listPacks().map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation']);
+});

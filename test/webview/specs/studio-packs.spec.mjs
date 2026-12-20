@@ -1,0 +1,154 @@
+import { createRequire } from 'node:module';
+
+import { expect, test } from '@playwright/test';
+
+import { authorizeDiagramFolder, installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
+import { emptyDiagram } from './studio-panels-fixture.mjs';
+import { openDiagrams, treeItem } from './studio-chrome-fixture.mjs';
+
+const require = createRequire(import.meta.url);
+const { shapePackFixture } = require('../../fixtures/diagram-fixtures.js');
+const source = (id = 'sample', overrides) => JSON.stringify(shapePackFixture(id, overrides));
+const manager = (page) => page.getByRole('dialog', { name: 'Shape packs' });
+const button = (page) => page.getByRole('button', { name: 'Packs…', exact: true });
+const palette = (page) => page.locator('#studioLibraryPanel');
+const search = (page) => page.getByRole('searchbox', { name: 'Search shapes' });
+
+async function shapes(page) {
+  await page.locator('[data-testid="sidebar-tab-shapes"]').click();
+}
+
+async function openManager(page) {
+  await shapes(page);
+  await button(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(manager(page)).toBeVisible();
+}
+
+function drawing(refs = ['network.box', 'other.box']) {
+  const document = emptyDiagram();
+  document.id = 'missing';
+  document.title = 'Missing';
+  document.pages.p1.objects = Object.fromEntries(refs.map((ref, index) => [`s${index}`, {
+    kind: 'shape', shape: ref, box: [index * 140, 0, 100, 60], text: `Shape ${index}`,
+  }]));
+  document.pages.p1.order = Object.keys(document.pages.p1.objects);
+  return writeDiagram(document);
+}
+
+test.describe('Studio shape pack manager', () => {
+  test('lists provenance and invalid files, and adds only after keyboard confirmation', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Quick.ledgerdraw', source: writeDiagram(emptyDiagram()) }], prepare: async () => {
+      await page.evaluate(() => window.ledgerboardHarness.seedDiagramPacks([
+        { name: 'invalid.ledgerpack.json', source: JSON.stringify({ format: 2, id: 'bad', name: '', version: '', license: '', origin: '', extra: true }) },
+      ]));
+    } });
+    await treeItem(page, 'Quick').click();
+    await openManager(page);
+    await expect(manager(page).locator('[data-pack="basic"]')).toContainText('Original LedgerBoard geometry');
+    await expect(manager(page).locator('[data-pack="basic"]')).toContainText('Built-in');
+    const invalid = manager(page).locator('[data-pack="bad"]');
+    await expect(invalid).toContainText('Invalid');
+    await expect(invalid.locator('li')).toHaveCount(5);
+    await expect(page.getByRole('button', { name: 'Add pack…' })).toBeFocused();
+    await page.evaluate((text) => window.ledgerboardHarness.queueDiagramPackOpen('sample.ledgerpack.json', text), source());
+    await page.keyboard.press('Enter');
+    const preview = page.getByRole('dialog', { name: 'Add shape pack' });
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText('Fixture geometry');
+    await expect(preview).toContainText('diagrams/packs/sample.ledgerpack.json');
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramPacks().some((entry) => entry.name === 'sample.ledgerpack.json'))).toBe(false);
+    await preview.getByRole('button', { name: 'Install pack' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(preview).toBeHidden();
+    await expect(manager(page).locator('[data-pack="sample"]')).toContainText('Installed');
+    expect(await page.evaluate(() => window.ledgerboardHarness.diagramPacks().some((entry) => entry.name === 'sample.ledgerpack.json'))).toBe(true);
+    await manager(page).getByRole('button', { name: 'Close' }).click();
+    await expect(button(page)).toBeFocused();
+    await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
+    await search(page).fill('fixture');
+    await expect(palette(page).locator('[data-section="results"]')).toContainText('Box');
+    await search(page).fill('');
+    await page.locator('#studioCanvas').focus();
+    await page.keyboard.press('/');
+    const quick = page.locator('#studioQuickCreateInput');
+    await expect(quick).toBeVisible();
+    await quick.fill('fixture');
+    await expect(page.getByRole('option', { name: /Box/ })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('missing packs are named without blocking and their tooltip stays; removal asks for confirmation', async ({ page }) => {
+    const errors = await openDiagrams(page, { seed: [{ path: 'Missing.ledgerdraw', source: drawing() }] });
+    await treeItem(page, 'Missing').click();
+    const banner = page.locator('[data-banner="missing-packs"]');
+    await expect(banner).toContainText('network, other');
+    await expect(page.locator('#studioScene [data-unknown-shape="network.box"] title')).toHaveText('Shape network.box is not available');
+    await banner.getByRole('button', { name: 'Manage packs…' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(manager(page)).toBeVisible();
+    await expect(manager(page)).toContainText('Missing: network, other.');
+    await page.keyboard.press('Escape');
+    await expect(manager(page)).toBeHidden();
+    await expect(banner.getByRole('button', { name: 'Manage packs…' })).toBeFocused();
+
+    await page.evaluate((text) => {
+      window.ledgerboardHarness.seedDiagramPacks([{ name: 'network.ledgerpack.json', source: text }]);
+      window.ledgerboardHarness.signalDiagramTreeChange();
+    }, source('network'));
+    await expect(banner).toContainText('other');
+    await expect(banner).not.toContainText('network');
+    await expect(page.locator('#studioScene [data-unknown-shape="network.box"]')).toHaveCount(0);
+    await openManager(page);
+    const row = manager(page).locator('[data-pack="network"]');
+    await row.getByRole('button', { name: 'Remove Pack network' }).focus();
+    await page.keyboard.press('Enter');
+    const confirmation = page.getByRole('dialog', { name: 'Remove shape pack?' });
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole('button', { name: 'Cancel' }).click();
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: 'Remove Pack network' }).click();
+    await confirmation.getByRole('button', { name: 'Remove' }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator('#studioScene [data-unknown-shape="network.box"] title')).toHaveText('Shape network.box is not available');
+    expect(errors).toEqual([]);
+  });
+
+  test('hiding a pack is a keyboard preference and does not change drawing rendering', async ({ page }) => {
+    const errors = await openDiagrams(page, {
+      seed: [{ path: 'Drawing.ledgerdraw', source: drawing(['sample.box']) }],
+      prepare: async () => page.evaluate((text) => window.ledgerboardHarness.seedDiagramPacks([{ name: 'sample.ledgerpack.json', source: text }]), source()),
+    });
+    await treeItem(page, 'Drawing').click();
+    await expect(page.locator('[data-banner="missing-packs"]')).toHaveCount(0);
+    await openManager(page);
+    const checkbox = manager(page).locator('[data-pack="sample"]').getByRole('checkbox', { name: 'Hide from palette' });
+    await checkbox.focus();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toBeChecked();
+    await manager(page).getByRole('button', { name: 'Close' }).click();
+    await expect(palette(page).locator('[data-section="pack:sample"]')).toHaveCount(0);
+    await expect(page.locator('#studioScene [data-unknown-shape]')).toHaveCount(0);
+    await search(page).fill('fixture');
+    await expect(palette(page).locator('[data-section="results"]')).toContainText('No shapes match');
+    await openManager(page);
+    await expect(checkbox).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
+  test('a pack persists in the real web folder across reload and registers without writing', async ({ page }) => {
+    await installDiagramFolder(page);
+    await page.goto('/?standalone');
+    await authorizeDiagramFolder(page);
+    await seedDiagramFolder(page, [{ path: 'packs/sample.ledgerpack.json', source: source() }]);
+    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await shapes(page);
+    await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
+    await page.reload();
+    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await shapes(page);
+    await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
+    await expect.poll(() => page.evaluate(() => window.LedgerBoardDiagram.resolveShape('sample.box')?.name)).toBe('Box');
+  });
+});

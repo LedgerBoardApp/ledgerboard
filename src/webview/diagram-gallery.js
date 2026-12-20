@@ -647,7 +647,10 @@
       directory?.setFilter?.({});
       mounted.topbar?.render?.();
       mounted.home?.render?.();
-      if (started) void directory?.refresh?.();
+      if (started) {
+        void directory?.refresh?.();
+        void editor?.packs?.refresh?.();
+      }
     }
 
     // ---- Host-driven reveal (VS Code "Show in Diagrams", file links) ----

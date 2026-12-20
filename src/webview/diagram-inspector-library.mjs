@@ -69,7 +69,7 @@ function entryFor(ref, names) {
 export function libraryResults(query, { limit = 200, packs = listPacks() } = {}) {
   if (!String(query ?? '').trim()) return [];
   const names = packNames(packs);
-  return searchShapes(query, { limit }).map(ref => entryFor(ref, names)).filter(Boolean);
+  return searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean);
 }
 
 /** Recently used refs that still resolve, as library entries, without duplicates, at most `limit`. */
@@ -79,7 +79,7 @@ export function libraryRecents(refs, { limit = 12, packs = listPacks() } = {}) {
   const entries = [];
   for (const ref of Array.isArray(refs) ? refs : []) {
     const entry = typeof ref === 'string' ? entryFor(ref, names) : null;
-    if (!entry || seen.has(entry.ref)) continue;
+    if (!entry || !names.has(entry.pack) || seen.has(entry.ref)) continue;
     seen.add(entry.ref);
     entries.push(entry);
     if (entries.length >= limit) break;

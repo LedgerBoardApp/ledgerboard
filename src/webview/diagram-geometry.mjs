@@ -1,5 +1,5 @@
 import { limits, requireDiagram, shapes } from './diagram-document.mjs';
-import { resolveShape, shapeGeometryOf } from './diagram-packs.mjs';
+import { packRegistryVersion, resolveShape, shapeGeometryOf } from './diagram-packs.mjs';
 
 // Pure, connector-agnostic geometry for diagram objects: outlines, ports, bounds, hit primitives,
 // transform math and snapping. Boxes are `[x, y, width, height]` (unrotated); bounds are
@@ -132,7 +132,7 @@ function localOutline(object) {
 /** The node's perimeter as a page-space polygon (rotation applied), for hit testing and `auto` ends. */
 export function nodeOutline(object) {
   const registered = object.kind === 'shape' && resolveShape(object.shape) !== undefined;
-  const key = `${object.kind}|${object.shape}|${registered}|${object.box}|${object.rotation}|${object.style?.cornerRadius}`;
+  const key = `${object.kind}|${object.shape}|${registered}|${object.box}|${object.rotation}|${object.style?.cornerRadius}|${packRegistryVersion()}`;
   const cached = outlineCache.get(object);
   if (cached?.key === key) return cached.outline;
   const outline = localOutline(object).map(point => localToWorld(object, point));

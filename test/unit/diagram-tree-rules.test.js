@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const modulePath = path.resolve(__dirname, '../../src/webview/diagram-tree-rules.js');
 const rules = require(modulePath);
 const { DIAGRAM_NAME_RULES } = require('../fixtures/diagram-name-rules');
+const { shapePackFixture } = require('../fixtures/diagram-fixtures');
 
 test('applies the shared diagram name rule table', () => {
   for (const rule of DIAGRAM_NAME_RULES) {
@@ -263,4 +264,121 @@ test('publishes the same rules to a browser global', () => {
   vm.runInNewContext(fs.readFileSync(modulePath, 'utf8'), sandbox);
   assert.equal(sandbox.LedgerBoardDiagramTreeRules.isValidDiagramName('ok.ledgerdraw'), true);
   assert.equal(sandbox.LedgerBoardDiagramTreeRules.isValidDiagramName('con.ledgerdraw'), false);
+});
+
+function packAdapter(initial = []) {
+  const files = new Map(initial.map((entry) => [entry.name, entry]));
+  const writes = [];
+  const removals = [];
+  const adapter = {
+    files, writes, removals,
+    async *entries() {
+      for (const entry of files.values()) yield { name: entry.name, kind: entry.kind ?? 'file', ref: entry.name };
+    },
+    async stat(name) {
+      const entry = files.get(name);
+      if (entry.statError) throw new Error(entry.statError);
+      return { kind: entry.statKind ?? entry.kind ?? 'file', size: entry.size ?? new TextEncoder().encode(entry.source ?? '').length };
+    },
+    async read(name) {
+      const entry = files.get(name);
+      if (entry.readError) throw new Error(entry.readError);
+      return entry.source ?? '';
+    },
+    async write(_folder, name, source) {
+      writes.push(name);
+      if (adapter.writeError) throw new Error(adapter.writeError);
+      files.set(name, { name, source: adapter.mismatch ? 'partial' : source });
+    },
+    async remove(_folder, entry) {
+      removals.push(entry.name);
+      files.delete(entry.name);
+    },
+  };
+  return adapter;
+}
+
+test('pack file operations reject paths, links, special files and invalid byte limits without following anything', async () => {
+  const { parsePackSource } = await import('../../src/webview/diagram-packs.mjs');
+  const adapter = packAdapter([
+    { name: 'valid.ledgerpack.json', source: JSON.stringify(shapePackFixture()) },
+    { name: 'linked.ledgerpack.json', kind: 'link' },
+    { name: 'folder.ledgerpack.json', kind: 'directory' },
+    { name: '.hidden.ledgerpack.json', source: '{}' },
+    { name: 'stat.ledgerpack.json', statError: 'stat failed' },
+    { name: 'large.ledgerpack.json', size: rules.PACK_BYTE_LIMIT + 1 },
+    { name: 'changed.ledgerpack.json', statKind: 'link' },
+    { name: 'notes.txt', source: 'ordinary' },
+  ]);
+  const listed = await rules.listPackFiles({}, adapter);
+  assert.equal(listed.entries.length, 7);
+  assert.match(listed.entries.find(entry => entry.name === 'linked.ledgerpack.json').error, /link/);
+  assert.match(listed.entries.find(entry => entry.name === 'folder.ledgerpack.json').error, /regular/);
+  assert.match(listed.entries.find(entry => entry.name === '.hidden.ledgerpack.json').error, /dot/);
+  assert.match(listed.entries.find(entry => entry.name === 'stat.ledgerpack.json').error, /stat failed/);
+  assert.match(listed.entries.find(entry => entry.name === 'large.ledgerpack.json').error, /4 MiB/);
+  assert.match(listed.entries.find(entry => entry.name === 'changed.ledgerpack.json').error, /link/);
+  assert.deepEqual(await rules.listPackFiles(null, adapter), { entries: [], count: 0, total: 0, truncated: false });
+  for (const name of ['../escape.ledgerpack.json', 'packs/a.ledgerpack.json', 'a\\b.ledgerpack.json', 'a.json']) {
+    await assert.rejects(rules.readPackFile({}, name, adapter), /filename|path|cannot contain/);
+    await assert.rejects(rules.deletePackFile({}, name, adapter), /filename|path|cannot contain/);
+  }
+  await assert.rejects(rules.readPackFile(null, 'valid.ledgerpack.json', adapter), /moved or deleted/);
+  await assert.rejects(rules.readPackFile({}, 'missing.ledgerpack.json', adapter), /moved or deleted/);
+  await assert.rejects(rules.readPackFile({}, 'linked.ledgerpack.json', adapter), /link/);
+  await assert.rejects(rules.readPackFile({}, 'folder.ledgerpack.json', adapter), /regular/);
+  await assert.rejects(rules.readPackFile({}, 'large.ledgerpack.json', adapter), /4 MiB/);
+  adapter.files.set('utf.ledgerpack.json', { name: 'utf.ledgerpack.json', source: '\uFEFF{}' });
+  await assert.rejects(rules.readPackFile({}, 'utf.ledgerpack.json', adapter), /byte-order mark/);
+  adapter.files.set('mismatch.ledgerpack.json', { name: 'mismatch.ledgerpack.json', size: 1, source: 'x'.repeat(rules.PACK_BYTE_LIMIT + 1) });
+  await assert.rejects(rules.readPackFile({}, 'mismatch.ledgerpack.json', adapter), /4 MiB/);
+  const file = await rules.readPackFile({}, 'VALID.LEDGERPACK.JSON', adapter);
+  assert.equal(file.name, 'valid.ledgerpack.json');
+  assert.equal(parsePackSource(file.source).ok, true);
+  await rules.deletePackFile({}, 'valid.ledgerpack.json', adapter);
+  assert.deepEqual(adapter.removals, ['valid.ledgerpack.json']);
+  await assert.rejects(rules.deletePackFile(null, 'valid.ledgerpack.json', adapter), /moved or deleted/);
+});
+
+test('pack writes validate before creation, reject collisions and caps, and check readback', async () => {
+  const { parsePackSource } = await import('../../src/webview/diagram-packs.mjs');
+  const adapter = packAdapter();
+  const source = JSON.stringify(shapePackFixture());
+  await assert.rejects(rules.writePackFile({}, 'bad.json', source, adapter, parsePackSource), /filename/);
+  await assert.rejects(rules.writePackFile({}, 'bad.ledgerpack.json', '{', adapter, parsePackSource), /valid JSON/);
+  await assert.rejects(rules.writePackFile({}, 'basic.ledgerpack.json', JSON.stringify(shapePackFixture('basic')), adapter, parsePackSource), /built.in/);
+  assert.deepEqual(adapter.writes, []);
+  assert.deepEqual(await rules.writePackFile({}, 'sample.ledgerpack.json', source, adapter, parsePackSource), { name: 'sample.ledgerpack.json' });
+  await assert.rejects(rules.writePackFile({}, 'SAMPLE.LEDGERPACK.JSON', source, adapter, parsePackSource), /already exists/);
+  await assert.rejects(rules.writePackFile({}, 'alias.ledgerpack.json', source, adapter, parsePackSource), /already registered/);
+  adapter.files.set('invalid.ledgerpack.json', { name: 'invalid.ledgerpack.json', source: '{' });
+  assert.deepEqual(await rules.writePackFile({}, 'other.ledgerpack.json', JSON.stringify(shapePackFixture('other')), adapter, parsePackSource),
+    { name: 'other.ledgerpack.json' });
+  adapter.files.set('DUP.ledgerpack.json', { name: 'DUP.ledgerpack.json', source: '{}' });
+  adapter.files.set('dup.ledgerpack.json', { name: 'dup.ledgerpack.json', source: '{}' });
+  await assert.rejects(rules.readPackFile({}, 'dup.ledgerpack.json', adapter), /More than one/);
+  adapter.mismatch = true;
+  await assert.rejects(rules.writePackFile({}, 'mismatch.ledgerpack.json', JSON.stringify(shapePackFixture('mismatch')), adapter, parsePackSource), /read back/);
+  adapter.mismatch = false;
+  adapter.writeError = 'write failed';
+  await assert.rejects(rules.writePackFile({}, 'failed.ledgerpack.json', JSON.stringify(shapePackFixture('failed')), adapter, parsePackSource), /write failed/);
+});
+
+test('pack counts, total bytes and directory scans are bounded without reading or writing beyond the caps', async () => {
+  const { parsePackSource } = await import('../../src/webview/diagram-packs.mjs');
+  const count = packAdapter(Array.from({ length: 33 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{' })));
+  const listing = await rules.listPackFiles({}, count);
+  assert.equal(listing.count, 33);
+  assert.equal(listing.entries.length, 32);
+  assert.equal(listing.truncated, true);
+  assert.match(listing.error, /at most 32/);
+  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), count, parsePackSource), /at most 32/);
+  const total = packAdapter(Array.from({ length: 4 }, (_, index) => ({ name: `p${index}.ledgerpack.json`, source: '{', size: rules.PACK_BYTE_LIMIT })));
+  assert.equal((await rules.listPackFiles({}, total)).total, rules.PACK_TOTAL_BYTE_LIMIT);
+  await assert.rejects(rules.writePackFile({}, 'new.ledgerpack.json', JSON.stringify(shapePackFixture()), total, parsePackSource), /16 MiB/);
+  const scan = packAdapter(Array.from({ length: rules.PACK_SCAN_LIMIT + 1 }, (_, index) => ({ name: `ordinary${index}.txt`, source: '' })));
+  assert.match((await rules.listPackFiles({}, scan)).error, /5,000/);
+  await assert.rejects(rules.readPackFile({}, 'missing.ledgerpack.json', scan), /5,000/);
+  assert.deepEqual(total.writes, []);
+  assert.equal(rules.PACK_SCAN_LIMIT, 5000);
 });

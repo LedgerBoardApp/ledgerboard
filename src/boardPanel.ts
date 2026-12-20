@@ -370,6 +370,34 @@ export class BoardPanel implements vscode.Disposable {
           await reply({ ok: true, ...(await this.diagrams.tree(root)) });
           break;
         }
+        case 'diagramPackList': {
+          const root = this.diagramRoot();
+          if (!root) {
+            await reply({ ok: true, entries: [], count: 0, total: 0, truncated: false, rootAvailable: false });
+            break;
+          }
+          this.watchDiagramTree(root);
+          await reply({ ok: true, rootAvailable: true, ...(await this.diagrams.listPacks(root)) });
+          break;
+        }
+        case 'diagramPackRead':
+          await reply({ ok: true, file: await this.diagrams.readPack(this.requireDiagramRoot(), message.name) });
+          break;
+        case 'diagramPackWrite':
+          await reply({ ok: true, file: await this.diagrams.writePack(this.requireDiagramRoot(), message.name, message.source) });
+          break;
+        case 'diagramPackDelete':
+          await reply({ ok: true, ...(await this.diagrams.deletePack(this.requireDiagramRoot(), message.name)) });
+          break;
+        case 'diagramPackOpen': {
+          const [uri] = await vscode.window.showOpenDialog({
+            canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+            title: 'Add a shape pack', openLabel: 'Choose pack',
+            filters: { 'LedgerBoard shape pack': ['ledgerpack.json'] },
+          }) ?? [];
+          await reply(uri ? { ok: true, file: await this.diagrams.openPack(uri) } : { ok: false, cancelled: true });
+          break;
+        }
         case 'diagramRead':
           await reply({ ok: true, file: await this.diagrams.read(message.fileId ?? '') });
           break;
