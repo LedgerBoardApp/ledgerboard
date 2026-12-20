@@ -141,8 +141,18 @@ test('command shortcuts use Ctrl, or ⌘ on macOS, and ignore the other platform
   assert.deepEqual(ctrl('d'), { type: 'duplicate' });
   assert.deepEqual(ctrl('a'), { type: 'select-all' });
   assert.deepEqual(ctrl('k'), { type: 'quick-create' });
+  assert.deepEqual(ctrl('f'), { type: 'find' });
+  assert.deepEqual(ctrl('M', { shiftKey: true }), { type: 'minimap' });
+  assert.deepEqual(canvasKeyAction(key('m')), { type: 'minimap' });
+  assert.equal(ctrl('f', { shiftKey: true }), null);
+  assert.equal(ctrl('f', { altKey: true }), null);
   assert.deepEqual(ctrl('g'), { type: 'group' });
   assert.deepEqual(ctrl('G', { shiftKey: true }), { type: 'ungroup' });
+  assert.deepEqual(ctrl('g', { altKey: true }), { type: 'wrap-container' });
+  assert.deepEqual(ctrl('m', { altKey: true }), { type: 'move-into-container' });
+  assert.deepEqual(ctrl('u', { altKey: true }), { type: 'remove-from-container' });
+  assert.equal(ctrl('m'), null);
+  assert.equal(ctrl('u'), null);
   assert.deepEqual(ctrl('L', { shiftKey: true }), { type: 'lock' });
   assert.deepEqual(ctrl('c', { altKey: true }), { type: 'copy-style' });
   assert.deepEqual(ctrl('v', { altKey: true }), { type: 'paste-style' });
@@ -175,6 +185,9 @@ test('only undo, redo and save are global shortcuts', async () => {
   assert.deepEqual(canvasGlobalAction(key('s', { metaKey: true }), { mac: true }), { type: 'save' });
   assert.equal(canvasGlobalAction(key('c', { ctrlKey: true })), null);
   assert.equal(canvasGlobalAction(key('r')), null);
+  assert.deepEqual(canvasGlobalAction(key('f', { ctrlKey: true })), { type: 'find' });
+  assert.deepEqual(canvasGlobalAction(key('M', { ctrlKey: true, shiftKey: true })), { type: 'minimap' });
+  assert.equal(canvasGlobalAction(key('m')), null);
 });
 
 test('combos render as key caps and tooltips on every platform', async () => {
@@ -197,6 +210,8 @@ test('the shortcut sheet covers the tools, edits, view and the shell toggles', a
   for (const tool of canvasTools) assert.ok(labels.includes(tool.label), tool.label);
   assert.ok(labels.includes('Toggle the sidebar'));
   assert.ok(labels.includes('Toggle the inspector'));
+  assert.ok(labels.includes('Find in diagram'));
+  assert.ok(labels.includes('Toggle the mini-map'));
   const combos = (title, label) => sheet.find(group => group.title === title).items.find(item => item.label === label)?.combos;
   assert.deepEqual(combos('Editing text', 'Cancel the text edit'), ['Esc']);
   assert.deepEqual(combos('Editing text', 'Commit the text edit'), ['Enter', 'Tab']);

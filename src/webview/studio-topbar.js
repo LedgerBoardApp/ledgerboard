@@ -513,6 +513,8 @@
       const items = [];
       if (state().open) {
         items.push(
+          { label: "Find…", icon: "canvas-search", shortcut: combo("mod+f"), onSelect: () => store?.emit?.("find") },
+          { label: "Mini-map", icon: "bar-grid", shortcut: combo("m"), checked: settings.minimap === true, onSelect: () => set({ minimap: settings.minimap !== true }) },
           { label: "Show grid", icon: "bar-grid", checked: settings.grid !== false, onSelect: () => set({ grid: settings.grid === false }) },
           { label: "Snap to grid", icon: "bar-snap", checked: settings.snap !== false, onSelect: () => set({ snap: settings.snap === false }) },
           { label: "Smart guides", icon: "bar-guides", checked: settings.guides !== false, onSelect: () => set({ guides: settings.guides === false }) },

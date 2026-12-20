@@ -440,6 +440,10 @@ test('outline entries filter on their accessible description', async () => {
   assert.deepEqual(inspectorFilterEntries(entries, 'MAIL').map(entry => entry.id), ['a', 'b', 'e']);
   assert.deepEqual(inspectorFilterEntries(entries, 'arrow').map(entry => entry.id), ['e']);
   assert.deepEqual(inspectorFilterEntries(entries, 'nothing'), []);
+  const withFields = [{ ...entries[0], searchText: ['Private description', 'Virtual machine'] }];
+  assert.deepEqual(inspectorFilterEntries(withFields, 'private'), withFields);
+  assert.deepEqual(inspectorFilterEntries(withFields, 'machine'), withFields);
+  assert.deepEqual(inspectorFilterEntries(withFields, 'missing'), []);
 });
 
 test('shortcuts name the platform command key: Meta on Apple platforms, Control elsewhere', async () => {

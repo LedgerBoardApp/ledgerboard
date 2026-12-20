@@ -42,6 +42,8 @@
   const ZOOM_SETTLE_MS = 150;
   // The cull window while a zoom runs: the view and a band about one zoom step wide around it.
   const BURST_CULL = { margin: 0.15 };
+  const MINIMAP_WIDTH = 168;
+  const MINIMAP_HEIGHT = 112;
 
   function svgNode(tag, attrs = {}, children = []) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -144,6 +146,57 @@
     let size = { width: host.clientWidth, height: host.clientHeight };
     let destroyed = false;
 
+    // ---- Find and mini-map chrome ---------------------------------------------
+
+    const findInput = dom.el("input", {
+      id: "studioFindInput", type: "search", class: "studio-input studio-find-input", placeholder: "Find in diagram",
+      "aria-label": "Find in diagram", "aria-controls": "studioFindCount", autocomplete: "off", spellcheck: "false",
+      "data-testid": "canvas-find-input",
+    });
+    const findCase = dom.el("input", { type: "checkbox", class: "studio-find-case", "aria-label": "Match case" });
+    const findScope = dom.el("select", { class: "studio-input studio-find-scope", "aria-label": "Find scope" },
+      dom.el("option", { value: "all" }, "All pages"), dom.el("option", { value: "page" }, "This page"));
+    const findCountNode = dom.el("span", {
+      id: "studioFindCount", class: "studio-find-count", role: "status", "aria-live": "polite", "aria-atomic": "true",
+      "data-testid": "canvas-find-count",
+    }, "0 of 0");
+    const findPrevious = dom.el("button", {
+      type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-find-step", "aria-label": "Previous match",
+      title: "Previous match (Shift+Enter)", "data-testid": "canvas-find-previous",
+    }, dom.icon("chevron-up", { size: 16 }));
+    const findNext = dom.el("button", {
+      type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-find-step", "aria-label": "Next match",
+      title: "Next match (Enter)", "data-testid": "canvas-find-next",
+    }, dom.icon("chevron-down", { size: 16 }));
+    const findClose = dom.el("button", {
+      type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-find-close", "aria-label": "Close find",
+      title: "Close find (Esc)", "data-testid": "canvas-find-close",
+    }, dom.icon("close", { size: 16 }));
+    const findPanel = dom.el("section", {
+      id: "studioFind", class: "studio-find", role: "search", "aria-label": "Find in diagram", hidden: true,
+    },
+    dom.el("div", { class: "studio-find-row" }, dom.icon("search", { size: 16, className: "studio-find-icon" }), findInput, findCountNode, findPrevious, findNext, findClose),
+    dom.el("div", { class: "studio-find-options" }, dom.el("label", {}, findCase, "Match case"), findScope));
+    const miniCanvas = dom.el("canvas", {
+      id: "studioMinimapCanvas", class: "studio-minimap-canvas", width: String(MINIMAP_WIDTH), height: String(MINIMAP_HEIGHT),
+      tabindex: "0", role: "application", "aria-roledescription": "mini-map", "aria-label": "Mini-map",
+      "aria-describedby": "studioMinimapHelp",
+    }, "Mini-map");
+    const miniClose = dom.el("button", {
+      type: "button", class: "studio-btn studio-btn--icon studio-btn--ghost studio-minimap-close", "aria-label": "Hide mini-map",
+      title: "Hide mini-map", "data-testid": "canvas-minimap-close",
+    }, dom.icon("close", { size: 14 }));
+    const miniUnavailable = dom.el("p", { class: "studio-minimap-unavailable", role: "status", hidden: true }, "Mini-map is unavailable in this browser.");
+    const miniPanel = dom.el("section", { id: "studioMinimap", class: "studio-minimap", "aria-label": "Mini-map", hidden: true },
+      dom.el("div", { class: "studio-minimap-heading" }, dom.el("span", {}, "Mini-map"), miniClose), miniCanvas, miniUnavailable,
+      dom.el("p", { id: "studioMinimapHelp", class: "visually-hidden" }, "Click or drag to pan. Arrow keys pan; hold Shift for larger steps. Escape returns to the canvas."));
+    (floating ?? host).append(findPanel, miniPanel);
+    added.push(findPanel, miniPanel);
+    const find = { panel: findPanel, input: findInput, case: findCase, scope: findScope, count: findCountNode, open: false,
+      query: "", matches: [], index: -1, capped: false, timer: 0, revision: 0, navigating: false, mark: null };
+    const mini = { panel: miniPanel, canvas: miniCanvas, context: miniCanvas.getContext?.("2d") ?? null, geometry: null, projection: null,
+      bitmap: null, palette: null, paletteKey: null, colors: null, drag: null, page: null, unavailable: miniUnavailable };
+
     // ---- Text measurement ---------------------------------------------------
 
     const measureContext = doc.createElement("canvas").getContext?.("2d") ?? null;
@@ -191,6 +244,7 @@
         forced = nextForced;
         schedule("scene");
         schedule("overlay");
+        schedule("minimap");
       }
     }
 
@@ -198,7 +252,7 @@
 
     let frameId = 0;
     let inFrame = false;
-    const dirty = { scene: true, overlay: true, view: true, ghost: false };
+    const dirty = { scene: true, overlay: true, view: true, ghost: false, minimap: false };
     function requestFrame() {
       if (!frameId && !inFrame && !destroyed) frameId = root.requestAnimationFrame(frame);
     }
@@ -215,10 +269,11 @@
         if (dirty.scene) { dirty.scene = false; renderScene(); }
         if (dirty.ghost) { dirty.ghost = false; renderGhost(); }
         if (dirty.overlay) { dirty.overlay = false; renderOverlay(); }
+        if (dirty.minimap) { dirty.minimap = false; renderMinimap(); }
       } finally {
         inFrame = false;
       }
-      if ((dirty.view || dirty.scene || dirty.ghost || dirty.overlay || pendingMove) && !destroyed) frameId = root.requestAnimationFrame(frame);
+      if ((dirty.view || dirty.scene || dirty.ghost || dirty.overlay || dirty.minimap || pendingMove) && !destroyed) frameId = root.requestAnimationFrame(frame);
     }
     function flushFrame() {
       if (frameId) root.cancelAnimationFrame(frameId);
@@ -710,6 +765,7 @@
       view = m.canvasNormalView(next);
       if (typeof store.setView === "function") store.setView(view);
       schedule("view");
+      schedule("minimap");
     }
 
     function fitBounds(bounds, options) {
@@ -754,6 +810,354 @@
       const next = zoomTo(m.canvasStepZoom(viewBase().zoom, direction), anchor);
       announce(`Zoom ${m.canvasZoomPercent(next.zoom)}.`);
       return next;
+    }
+
+    // ---- Find ----------------------------------------------------------------
+
+    function findCount() {
+      const next = m.diagramFindCount(find.index, find.matches.length, find.capped);
+      if (find.open || find.count.textContent !== next) find.count.textContent = next;
+      findPrevious.disabled = !find.matches.length;
+      findNext.disabled = !find.matches.length;
+    }
+
+    function findMarkData() {
+      const page = state.page;
+      if (!find.open || !page || !find.matches.length) return null;
+      if (find.mark?.page === page && find.mark.matches === find.matches) return find.mark;
+      const paths = [];
+      let count = 0;
+      for (const match of find.matches) {
+        if (match.pageId !== state.pageId) continue;
+        const object = page.objects[match.id];
+        if (!object) continue;
+        if (m.isConnector(object)) {
+          const geometry = geometryOf(page, match.id);
+          if (!geometry) continue;
+          paths.push(geometry.path);
+        } else {
+          const bounds = m.boundsOf(page, [match.id]);
+          if (!bounds) continue;
+          const [left, top, right, bottom] = [bounds[0] - 4, bounds[1] - 4, bounds[2] + 4, bounds[3] + 4];
+          const radius = Math.min(5, (right - left) / 2, (bottom - top) / 2);
+          paths.push(`M${round(left + radius)} ${round(top)}H${round(right - radius)}Q${round(right)} ${round(top)} ${round(right)} ${round(top + radius)}V${round(bottom - radius)}Q${round(right)} ${round(bottom)} ${round(right - radius)} ${round(bottom)}H${round(left + radius)}Q${round(left)} ${round(bottom)} ${round(left)} ${round(bottom - radius)}V${round(top + radius)}Q${round(left)} ${round(top)} ${round(left + radius)} ${round(top)}Z`);
+        }
+        count += 1;
+      }
+      find.mark = { page, matches: find.matches, d: paths.join(" "), count };
+      return find.mark;
+    }
+
+    function findBounds(id) {
+      const page = state.page;
+      let bounds = page && m.boundsOf(page, [id]);
+      const object = page?.objects[id];
+      if (bounds && object?.text && m.isConnector(object)) {
+        const box = labelBox(page, id);
+        if (box) bounds = m.unionBounds([bounds, [box.x, box.y, box.x + box.width, box.y + box.height]]);
+      }
+      return bounds;
+    }
+
+    function revealFind(id) {
+      const bounds = findBounds(id);
+      if (!bounds) return;
+      measureHost();
+      if (!(size.width > 0 && size.height > 0)) return;
+      const [left, top, right, bottom] = m.canvasVisibleBounds(view, size.width, size.height, -32);
+      if (bounds[0] >= left && bounds[1] >= top && bounds[2] <= right && bounds[3] <= bottom) return;
+      if ((bounds[2] - bounds[0]) * view.zoom > size.width - 64 || (bounds[3] - bounds[1]) * view.zoom > size.height - 64) {
+        setView(fitBounds(bounds, { padding: 64, maxZoom: view.zoom }), { animate: true });
+        return;
+      }
+      const cx = (bounds[0] + bounds[2]) / 2;
+      const cy = (bounds[1] + bounds[3]) / 2;
+      const dx = (view.x + size.width / 2 / view.zoom - cx) * view.zoom;
+      const dy = (view.y + size.height / 2 / view.zoom - cy) * view.zoom;
+      setView(m.canvasPan(view, dx, dy), { animate: true });
+    }
+
+    function selectFind({ reveal = true } = {}) {
+      const match = find.matches[find.index];
+      if (!match) return;
+      find.navigating = true;
+      try {
+        if (state.pageId !== match.pageId && store.switchPage(match.pageId)?.ok === false) return;
+        const selected = state.selection?.[0];
+        const root = m.selectionRoot(state.page, match.id);
+        if (selected !== root || state.selection.length !== 1) store.setSelection([match.id]);
+      } finally {
+        find.navigating = false;
+      }
+      if (reveal) revealFind(match.id);
+    }
+
+    function refreshFind({ keep = true, select = true, currentOnly = false } = {}) {
+      find.timer = 0;
+      const previous = find.matches[find.index];
+      const result = m.diagramFindMatches(state.document, find.query, {
+        pageId: state.pageId, scope: find.scope.value, matchCase: find.case.checked,
+      });
+      find.matches = result.matches;
+      find.capped = result.capped;
+      find.mark = null;
+      let index = -1;
+      if (keep && previous) index = m.diagramFindIndex(find.matches, previous.pageId, previous.id);
+      if (index < 0 && state.selection?.length === 1) {
+        index = find.matches.findIndex(match => match.pageId === state.pageId && m.selectionRoot(state.page, match.id) === state.selection[0]);
+      }
+      if (index < 0 && find.matches.length) index = currentOnly ? find.matches.findIndex(match => match.pageId === state.pageId) : 0;
+      find.index = index;
+      findCount();
+      schedule("ghost");
+      if (select) selectFind();
+      return true;
+    }
+
+    function scheduleFind() {
+      if (find.timer) root.clearTimeout(find.timer);
+      const revision = ++find.revision;
+      find.timer = root.setTimeout(() => {
+        if (revision !== find.revision || !find.open || destroyed) return;
+        refreshFind();
+      }, m.diagramFindDebounce);
+    }
+
+    function flushFind() {
+      if (!find.timer) return false;
+      root.clearTimeout(find.timer);
+      find.timer = 0;
+      refreshFind();
+      return true;
+    }
+
+    function openFind() {
+      if (destroyed || !state.document) return false;
+      if (find.open) {
+        find.input.focus({ preventScroll: true });
+        find.input.select();
+        return true;
+      }
+      if (editing) commitEditor({ focus: false });
+      if (layoutSession) closeLayout(layoutSession, { restore: false });
+      quick?.pop.close({ restore: false });
+      contextMenu?.close({ restore: false });
+      find.open = true;
+      find.panel.hidden = false;
+      find.input.focus({ preventScroll: true });
+      find.input.select();
+      refreshFind();
+      return true;
+    }
+
+    function closeFind({ restore = true } = {}) {
+      if (!find.open) return false;
+      find.open = false;
+      if (find.timer) root.clearTimeout(find.timer);
+      find.timer = 0;
+      find.revision += 1;
+      find.panel.hidden = true;
+      find.mark = null;
+      schedule("ghost");
+      if (restore) focusCanvas();
+      return true;
+    }
+
+    function resetFind() {
+      closeFind({ restore: false });
+      find.input.value = "";
+      find.query = "";
+      find.scope.value = "all";
+      find.case.checked = false;
+      find.matches = [];
+      find.index = -1;
+      find.capped = false;
+      findCount();
+    }
+
+    function moveFind(direction) {
+      const pending = flushFind();
+      if (pending && direction > 0) return;
+      find.index = m.diagramFindStep(find.matches.length, find.index, direction);
+      findCount();
+      selectFind();
+    }
+
+    function onFindKey(event) {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeFind();
+      } else if (event.key === "Enter" && event.target.tagName !== "BUTTON" && event.target.tagName !== "SELECT") {
+        event.preventDefault();
+        event.stopPropagation();
+        moveFind(event.shiftKey ? -1 : 1);
+      }
+    }
+
+    // ---- Mini-map -------------------------------------------------------------
+
+    function minimapPalette() {
+      const style = root.getComputedStyle(host);
+      const value = (key, fallback) => style.getPropertyValue(`--studio-minimap-${key}`).trim() || fallback;
+      return {
+        paper: value("paper", "#f7f8f6"), page: value("page", "#87939b"), object: value("object", "#637887"),
+        line: value("line", "#536a7b"), view: value("view", "#1f6feb"),
+      };
+    }
+
+    function minimapBitmap(geometry, projection, palette) {
+      const canvas = doc.createElement("canvas");
+      canvas.width = MINIMAP_WIDTH;
+      canvas.height = MINIMAP_HEIGHT;
+      const context = canvas.getContext?.("2d");
+      if (!context) return null;
+      context.fillStyle = palette.paper;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (!geometry.empty) {
+        context.strokeStyle = palette.page;
+        context.lineWidth = 1;
+        context.strokeRect(projection.x, projection.y, (geometry.bounds[2] - geometry.bounds[0]) * projection.scale, (geometry.bounds[3] - geometry.bounds[1]) * projection.scale);
+      }
+      context.fillStyle = palette.object;
+      for (const rectangle of geometry.rectangles) {
+        const [x, y, width, height] = m.diagramMinimapRect(projection, rectangle.bounds);
+        context.fillRect(x, y, Math.max(1, width), Math.max(1, height));
+      }
+      context.strokeStyle = palette.line;
+      context.lineWidth = 1;
+      context.beginPath();
+      for (const line of geometry.lines) {
+        line.points.forEach(([x, y], index) => {
+          const px = projection.x + (x - geometry.bounds[0]) * projection.scale;
+          const py = projection.y + (y - geometry.bounds[1]) * projection.scale;
+          if (index) context.lineTo(px, py);
+          else context.moveTo(px, py);
+        });
+      }
+      context.stroke();
+      return canvas;
+    }
+
+    function renderMinimap() {
+      const show = Boolean(state.document && state.settings?.minimap);
+      mini.panel.hidden = !show;
+      if (!show || !state.page) return;
+      if (!mini.context) {
+        mini.unavailable.hidden = false;
+        return;
+      }
+      mini.unavailable.hidden = true;
+      const geometry = m.diagramMinimapGeometry(state.page);
+      const projection = m.diagramMinimapProjection(geometry.bounds, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+      const themeKey = `${theme}:${forced}`;
+      if (mini.paletteKey !== themeKey || !mini.colors) {
+        mini.colors = minimapPalette();
+        mini.paletteKey = themeKey;
+      }
+      const palette = mini.colors;
+      const paletteKey = Object.values(palette).join("|");
+      if (mini.geometry !== geometry || mini.palette !== paletteKey || !mini.bitmap) {
+        mini.bitmap = minimapBitmap(geometry, projection, palette);
+        mini.geometry = geometry;
+        mini.palette = paletteKey;
+      }
+      mini.page = state.page;
+      mini.projection = projection;
+      setData(mini.canvas, "pageBounds", JSON.stringify(geometry.bounds));
+      setData(mini.canvas, "objectCount", String(geometry.rectangles.length + geometry.lines.length));
+      if (!mini.bitmap) return;
+      const context = mini.context;
+      context.clearRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+      context.drawImage(mini.bitmap, 0, 0);
+      if (size.width > 0 && size.height > 0) {
+        const bounds = m.canvasVisibleBounds(view, size.width, size.height);
+        const [x, y, width, height] = m.diagramMinimapRect(projection, bounds);
+        setData(mini.canvas, "visibleBounds", JSON.stringify([x, y, width, height]));
+        context.strokeStyle = palette.view;
+        context.lineWidth = 2;
+        const left = Math.max(1, x);
+        const top = Math.max(1, y);
+        const right = Math.min(MINIMAP_WIDTH - 1, x + width);
+        const bottom = Math.min(MINIMAP_HEIGHT - 1, y + height);
+        if (right > left && bottom > top) context.strokeRect(left, top, right - left, bottom - top);
+      }
+    }
+
+    function minimapPoint(event) {
+      if (!state.page) return null;
+      if (mini.page !== state.page || !mini.projection) {
+        const geometry = m.diagramMinimapGeometry(state.page);
+        mini.projection = m.diagramMinimapProjection(geometry.bounds, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+        mini.page = state.page;
+      }
+      const box = mini.canvas.getBoundingClientRect();
+      const width = mini.canvas.clientWidth;
+      const height = mini.canvas.clientHeight;
+      if (!(width > 0 && height > 0)) return null;
+      return [(event.clientX - box.left - mini.canvas.clientLeft) * MINIMAP_WIDTH / width,
+        (event.clientY - box.top - mini.canvas.clientTop) * MINIMAP_HEIGHT / height];
+    }
+
+    function toggleMinimap() {
+      if (!state.document) return false;
+      const hadFocus = mini.panel.contains(doc.activeElement);
+      const enabled = state.settings?.minimap !== true;
+      store.setSettings({ minimap: enabled });
+      if (hadFocus && !enabled) focusCanvas();
+      return true;
+    }
+
+    function onMinimapDown(event) {
+      if (event.button !== 0 || !state.document) return;
+      const point = minimapPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      event.stopPropagation();
+      mini.canvas.focus({ preventScroll: true });
+      measureHost();
+      const target = m.diagramMinimapCenter(view, mini.projection, point, size.width, size.height);
+      setView(target);
+      mini.drag = { id: event.pointerId, point, view: target };
+      mini.canvas.setPointerCapture?.(event.pointerId);
+    }
+
+    function onMinimapMove(event) {
+      if (!mini.drag || mini.drag.id !== event.pointerId) return;
+      const point = minimapPoint(event);
+      if (!point) return;
+      const delta = Math.hypot(point[0] - mini.drag.point[0], point[1] - mini.drag.point[1]);
+      if (delta < 2) return;
+      event.preventDefault();
+      setView(m.diagramMinimapDrag(mini.drag.view, mini.projection, mini.drag.point, point));
+    }
+
+    function onMinimapEnd(event) {
+      if (!mini.drag || mini.drag.id !== event.pointerId) return;
+      if (mini.canvas.hasPointerCapture?.(event.pointerId)) mini.canvas.releasePointerCapture(event.pointerId);
+      mini.drag = null;
+    }
+
+    function onMinimapKey(event) {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        focusCanvas();
+        return;
+      }
+      if (event.key.toLowerCase() === "m" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleMinimap();
+        return;
+      }
+      const next = m.diagramMinimapNudge(view, event.key, event.shiftKey);
+      if (next === view) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setView(next);
     }
 
     // ---- Overlay: hover, selection chrome, handles, guides -------------------
@@ -1081,6 +1485,11 @@
     let ghostPoint = null;
     function renderGhost() {
       ghost.replaceChildren();
+      const match = findMarkData();
+      if (match?.count) ghost.append(svgNode("path", {
+        class: "studio-find-marks", d: match.d, fill: "none", "vector-effect": "non-scaling-stroke",
+        "data-testid": "canvas-find-marks", "data-count": String(match.count),
+      }));
       if (pen) {
         const style = m.studioStyleFor("ink", state.defaults ?? {}, undefined) ?? {};
         const stroke = style.stroke && style.stroke !== "currentColor" ? style.stroke : renderTheme().stroke;
@@ -3018,6 +3427,7 @@
     }
 
     function escapeKey() {
+      if (find.open) return closeFind();
       if (layoutSession) {
         cancelLayout();
         return true;
@@ -3791,6 +4201,8 @@
       switch (action.type) {
         case "tool": chooseTool(action.tool, { lock: action.lock }); break;
         case "tool-lock": toggleToolLock(); break;
+        case "find": return openFind();
+        case "minimap": return toggleMinimap();
         case "escape": return escapeKey();
         case "delete": return deleteSelection();
         case "edit-text": return editSelected();
@@ -3892,6 +4304,11 @@
 
     function onDocumentKey(event) {
       if (destroyed || event.defaultPrevented || event.isComposing || event.target === svg) return;
+      if (find.open && event.key === "Escape" && !isTextField(event.target) && !event.target?.closest?.("dialog, [role='dialog'], [role='menu'], [role='alertdialog']")) {
+        event.preventDefault();
+        closeFind();
+        return;
+      }
       if (layoutSession && event.key === "Escape") {
         event.preventDefault();
         cancelLayout();
@@ -3909,7 +4326,9 @@
       if (!canvasShown()) return;
       event.preventDefault();
       if (action.type === "undo") undo();
-      else redo();
+      else if (action.type === "redo") redo();
+      else if (action.type === "find") openFind();
+      else if (action.type === "minimap") toggleMinimap();
     }
 
     function onWindowBlur() {
@@ -4247,7 +4666,9 @@
       state = store.getState();
       const next = state;
       if (destroyed) return;
+      const changedPage = next.pageId !== lastPageId;
       if (!next.document || !next.open) {
+        if (find.open) resetFind();
         if (layoutSession) closeLayout(layoutSession, { restore: false });
         labelHints = new Map();
         if (gesture) cancelGesture();
@@ -4256,7 +4677,7 @@
         contextMenu?.close({ restore: false });
         closeDockPop();
         hover = null;
-      } else if (next.pageId !== lastPageId) {
+      } else if (changedPage) {
         if (layoutSession) closeLayout(layoutSession, { restore: false });
         labelHints = new Map();
         if (gesture) cancelGesture();
@@ -4282,8 +4703,21 @@
         applyTheme();
         schedule("view");
         schedule("scene");
+        schedule("minimap");
       }
       if (next.document !== previous.document || next.page !== previous.page || next.preview !== previous.preview) schedule("scene");
+      if (next.document !== previous.document || next.page !== previous.page) {
+        schedule("minimap");
+        if (find.open) {
+          find.mark = null;
+          schedule("ghost");
+          if (changedPage && !find.navigating) {
+            if (find.timer) root.clearTimeout(find.timer);
+            find.timer = 0;
+            refreshFind({ keep: false, currentOnly: find.scope.value === "all" });
+          } else if (!changedPage) scheduleFind();
+        }
+      }
       if (next.tool !== previous.tool || next.toolShape !== previous.toolShape || next.toolLocked !== previous.toolLocked
         || next.recentShapes !== previous.recentShapes || next.file !== previous.file || next.document !== previous.document) {
         if (next.tool !== previous.tool) hover = hover && next.tool === "select" ? hover : null;
@@ -4312,6 +4746,7 @@
     }
 
     function onLoaded(payload) {
+      resetFind();
       if (layoutSession) closeLayout(layoutSession, { restore: false });
       state = store.getState();
       labelHints = new Map();
@@ -4323,6 +4758,7 @@
       view = m.canvasNormalView(state.view);
       schedule("view");
       schedule("scene");
+      schedule("minimap");
       releaseOpeningFit();
       if (payload?.fitView !== false) fitWhenSized();
     }
@@ -4346,6 +4782,7 @@
       if (before.width !== size.width || before.height !== size.height) {
         schedule("view");
         schedule("overlay");
+        schedule("minimap");
       }
     }
 
@@ -4388,6 +4825,9 @@
 
     function destroy() {
       if (destroyed) return;
+      if (find.timer) root.clearTimeout(find.timer);
+      if (mini.drag && mini.canvas.hasPointerCapture?.(mini.drag.id)) mini.canvas.releasePointerCapture(mini.drag.id);
+      mini.drag = null;
       if (layoutSession) closeLayout(layoutSession, { restore: false });
       if (gesture) cancelGesture();
       if (editing) cancelEditor();
@@ -4443,6 +4883,8 @@
       labelHints = new Map();
       schedule("scene");
       schedule("overlay");
+      schedule("minimap");
+      if (find.open) refreshFind({ select: false });
       quick?.refresh?.();
       updateDock();
     }));
@@ -4450,6 +4892,8 @@
     cleanups.push(store.on("edit-text", (payload) => beginTextEdit(typeof payload === "string" ? payload : payload?.id)));
     cleanups.push(store.on("quick-create", (payload) => api.openQuickCreate(payload ?? {})));
     cleanups.push(store.on("show-shortcuts", () => showShortcuts()));
+    cleanups.push(store.on("find", () => openFind()));
+    cleanups.push(store.on("minimap", () => toggleMinimap()));
     cleanups.push(store.on("auto-layout", () => openLayout()));
     cleanups.push(store.on("tidy-status", (message) => {
       tidyStatus.textContent = message;
@@ -4488,6 +4932,20 @@
     listen(svg, "contextmenu", onContextMenu);
     listen(svg, "keydown", onKeyDown);
     listen(svg, "keyup", onKeyUp);
+    listen(find.panel, "keydown", onFindKey);
+    listen(find.input, "input", () => { find.query = find.input.value; scheduleFind(); });
+    listen(find.case, "change", () => { if (!flushFind()) refreshFind(); find.input.focus({ preventScroll: true }); });
+    listen(find.scope, "change", () => { if (!flushFind()) refreshFind({ keep: false }); find.input.focus({ preventScroll: true }); });
+    listen(findPrevious, "click", () => moveFind(-1));
+    listen(findNext, "click", () => moveFind(1));
+    listen(findClose, "click", () => closeFind());
+    listen(mini.canvas, "pointerdown", onMinimapDown);
+    listen(mini.canvas, "pointermove", onMinimapMove);
+    listen(mini.canvas, "pointerup", onMinimapEnd);
+    listen(mini.canvas, "pointercancel", onMinimapEnd);
+    listen(mini.canvas, "lostpointercapture", onMinimapEnd);
+    listen(mini.canvas, "keydown", onMinimapKey);
+    listen(miniClose, "click", () => toggleMinimap());
     listen(dropZone, "dragover", onDragOver);
     listen(dropZone, "dragleave", onDragLeave);
     listen(dropZone, "drop", onDrop);
@@ -4515,6 +4973,7 @@
         listen(query, "change", () => {
           applyTheme();
           schedule("overlay");
+          schedule("minimap");
         });
       }
     }
@@ -4524,10 +4983,12 @@
     layoutDock(true);
     updateDock();
     updateEmptyHint();
+    findCount();
     if (state.document && m.canvasSameView(m.canvasNormalView(state.view), m.canvasNormalView(undefined))) fitWhenSized();
     schedule("view");
     schedule("scene");
     schedule("overlay");
+    schedule("minimap");
     return api;
   }
 

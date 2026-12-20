@@ -53,6 +53,7 @@ Related references:
   - [Containers](#containers)
   - [Format](#format)
   - [Outline](#outline)
+  - [Find objects](#find-objects)
   - [Layers](#layers)
   - [Pages](#pages)
   - [Copy and paste](#copy-and-paste)
@@ -411,6 +412,22 @@ a double-click shows the object and edits its text, and <kbd>Delete</kbd> remove
 <kbd>Ctrl</kbd>+<kbd>F</kbd> moves to the filter box; in the filter, <kbd>Esc</kbd> clears it and
 <kbd>↓</kbd> or <kbd>Enter</kbd> returns to the list.
 
+### Find objects
+
+Press <kbd>Ctrl</kbd>+<kbd>F</kbd> on the canvas (or choose **View options** > **Find…**) to search
+the open diagram. The find bar searches object text and connector labels, object names and
+descriptions, and the names of installed pack shapes such as “Virtual machine”. It ignores case
+unless **Match case** is checked. **All pages** is the default; choose **This page** to limit it
+to the current page. Hidden objects are excluded, and locked objects are included.
+
+The count shows the current match and total, for example `3 of 12`. The first match selects
+automatically; <kbd>Enter</kbd> goes to the next and <kbd>Shift</kbd>+<kbd>Enter</kbd> to the
+previous, wrapping at either end. The canvas pans to the match and switches pages when needed.
+Matches are marked without dimming the drawing. <kbd>Esc</kbd> closes the bar and leaves the
+selection in place. The list stops at 10,000 matches and marks a larger result with `+`.
+The Outline’s own <kbd>Ctrl</kbd>+<kbd>F</kbd> still filters only that page; typing in any text
+field keeps its normal shortcut behavior.
+
 ### Layers
 
 Each page has one or more layers. New shapes go on the active layer, marked with a dot. In the
@@ -446,11 +463,16 @@ paste a style.
   selection**.
 - **View options** turns the grid, snapping to the grid and smart guides on and off, chooses the
   canvas theme (**Match editor**, **Light** or **Dark**), and shows or hides the sidebar and
-  inspector.
+  inspector. It also toggles the **Mini-map** (<kbd>M</kbd> on the canvas, or
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).
+- The optional mini-map in the bottom-right corner shows the page, its objects and connectors, and
+  a rectangle for the visible canvas. Click to centre the view there, or drag to pan. Focus it with
+  <kbd>Tab</kbd> and use arrow keys to pan; <kbd>Shift</kbd> makes larger steps, and <kbd>Esc</kbd>
+  returns focus to the canvas. It never appears in print, SVG or PNG exports.
 
-The view options and the page background, grid, snapping and guide settings in **Format** are kept
-on this device, not in the diagram. The default style and recent shapes last for the current
-session.
+The view options (including the mini-map) and the page background, grid, snapping and guide settings
+in **Format** are kept on this device, not in the diagram. The default style and recent shapes last
+for the current session.
 
 In a high contrast or other forced-colours mode, the Studio uses the system colours. The canvas
 draws outlines, connectors, arrowheads and labels in the system text colour and drops shadows and
@@ -720,8 +742,12 @@ activates a button, and <kbd>Esc</kbd> cancels without changing the diagram.
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+arrow key | Add a connected shape on that side of the selected shape |
 | <kbd>Enter</kbd>, <kbd>F2</kbd> | Edit text or label |
 | <kbd>/</kbd>, <kbd>Ctrl</kbd>+<kbd>K</kbd> | Quick create |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find across the diagram |
 | <kbd>Shift</kbd>+<kbd>F10</kbd>, <kbd>ContextMenu</kbd> | Open the menu for the selection or the canvas |
 | <kbd>?</kbd> | Keyboard shortcuts |
+
+In Find, <kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> select the next and previous match;
+<kbd>Esc</kbd> closes the bar without clearing the selection.
 
 In the **Shapes** library, <kbd>Tab</kbd> reaches **Packs…**; <kbd>Enter</kbd> opens it.
 In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through **Add pack…**,
@@ -762,6 +788,8 @@ In the manager, <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move through 
 | <kbd>0</kbd>, <kbd>Shift</kbd>+<kbd>1</kbd> | Zoom to fit |
 | <kbd>1</kbd>, <kbd>Shift</kbd>+<kbd>0</kbd>, <kbd>Ctrl</kbd>+<kbd>0</kbd> | Zoom to 100% |
 | <kbd>2</kbd>, <kbd>Shift</kbd>+<kbd>2</kbd> | Zoom to the selection |
+| <kbd>M</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Show or hide the mini-map |
+| In the mini-map: arrow keys; <kbd>Shift</kbd>+arrow keys; <kbd>Esc</kbd> | Pan; pan further; return focus to the canvas |
 | <kbd>Ctrl</kbd>+<kbd>\\</kbd> | Show or hide the sidebar |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> | Show or hide the inspector |
 
@@ -1043,6 +1071,11 @@ The pure editor model is shared by the webview and tests, and every export is al
   avoid, clearance})` returns the nearest box around a page point, such as the view centre, that
   keeps `clearance` (20 units) from every shape, connector path and label, pen stroke and extra
   `avoid` box, searching outward ring by ring; `insertShapeEdit` uses it when given `near`.
+- `diagram-find.mjs`: `diagramFindMatches(document, query, {pageId, scope, matchCase, limit})`
+  returns capped matches in Outline order, wrapping from the current page. `outlineText(object)` in
+  `diagram-routing.mjs` supplies the own fields shared with the Outline.
+- `diagram-minimap.mjs`: `diagramMinimapGeometry(page)` caches simplified rectangles and connector
+  lines; projection and pan helpers translate mini-map points and visible bounds into world coordinates.
 - `diagram-render.mjs`: `renderObject(page, id, ctx)` and `renderPage(page, ctx)` (also
   `sceneElements(page, theme, {interactive})`) describe objects as `{tag,attrs,text?,children?}`
   records whose text is never parsed as markup, with light and dark themes, sketch rendering,

@@ -42,6 +42,11 @@ body.vscode-high-contrast {
   --studio-chrome-ink: #17202a;
   --studio-chrome-surface: #ffffff;
   --studio-chrome-line: #d8ddd8;
+  --studio-minimap-paper: #f7f8f6;
+  --studio-minimap-page: #87939b;
+  --studio-minimap-object: #637887;
+  --studio-minimap-line: #536a7b;
+  --studio-minimap-view: #1f6feb;
   background-color: var(--studio-canvas-paper);
   background-image: radial-gradient(circle at center, var(--studio-canvas-dot) var(--studio-grid-dot, 1px), transparent calc(var(--studio-grid-dot, 1px) + 0.75px));
   /* The canvas sets the grid's size and position on the host as the view changes. */
@@ -59,6 +64,11 @@ body.vscode-high-contrast {
   --studio-chrome-ink: #edf2f5;
   --studio-chrome-surface: #252f36;
   --studio-chrome-line: #44525c;
+  --studio-minimap-paper: #15191d;
+  --studio-minimap-page: #8b9aa4;
+  --studio-minimap-object: #9baeb9;
+  --studio-minimap-line: #b0c1cb;
+  --studio-minimap-view: #4c9aff;
 }
 
 .studio-canvas-host.studio-canvas-ready[data-grid="off"] {
@@ -164,6 +174,13 @@ body.vscode-high-contrast {
 
 .studio-ghost {
   pointer-events: none;
+}
+
+.studio-find-marks {
+  stroke: var(--studio-sel);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .studio-drop-ghost {
@@ -786,6 +803,144 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
   border-color: var(--line-strong);
 }
 
+/* ---- Find and mini-map ---- */
+
+.studio-find {
+  position: absolute;
+  top: 66px;
+  right: 14px;
+  z-index: 7;
+  width: 410px;
+  max-width: calc(100% - 28px);
+  padding: 6px 8px;
+  color: var(--studio-chrome-ink);
+  background: var(--studio-chrome-surface);
+  border: 1px solid var(--studio-chrome-line);
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.studio-find[hidden],
+.studio-minimap[hidden] {
+  display: none;
+}
+
+.studio-find-row,
+.studio-find-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-find-icon {
+  color: var(--studio-chrome-ink);
+}
+
+.studio .studio-find-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 6px;
+}
+
+.studio-find-count {
+  flex: none;
+  min-width: 52px;
+  color: var(--studio-chrome-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.studio-find-step.studio-btn,
+.studio-find-close.studio-btn,
+.studio-minimap-close.studio-btn {
+  flex: none;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+}
+
+.studio-find-options {
+  flex-wrap: wrap;
+  margin-top: 5px;
+  padding-left: 22px;
+  font-size: 12px;
+}
+
+.studio-find-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.studio-find-case {
+  margin: 0;
+}
+
+.studio .studio-find-scope {
+  min-height: 24px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.studio-minimap {
+  position: absolute;
+  right: 14px;
+  bottom: 58px;
+  z-index: 6;
+  width: 180px;
+  padding: 4px 5px 5px;
+  color: var(--studio-chrome-ink);
+  background: var(--studio-chrome-surface);
+  border: 1px solid var(--studio-chrome-line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.studio-minimap-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+  padding-left: 3px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.studio-minimap-close.studio-btn {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+}
+
+.studio-minimap-unavailable {
+  margin: 4px;
+  font-size: 11px;
+}
+
+.studio-minimap-unavailable[hidden] {
+  display: none;
+}
+
+.studio-minimap-canvas {
+  display: block;
+  width: 168px;
+  height: 112px;
+  border: 1px solid var(--studio-chrome-line);
+  border-radius: 4px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.studio-minimap-canvas:focus-visible,
+.studio-find :is(input, select, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 /* ---- Inline text editor ---- */
 
 .studio-canvas-host .studio-text-editor {
@@ -1181,7 +1336,9 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
   .studio-canvas-host,
   .studio-canvas-host *,
   .studio-dock *,
-  .studio-empty-hint {
+  .studio-empty-hint,
+  .studio-find *,
+  .studio-minimap * {
     transition: none !important;
     animation: none !important;
   }
@@ -1201,6 +1358,28 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
     --studio-knob-fill: Canvas;
     /* Forced colours drop gradient backgrounds, so the dot grid is left out rather than half drawn. */
     background-image: none;
+  }
+
+  .studio-canvas-host.studio-canvas-ready[data-forced-colors] {
+    --studio-minimap-paper: Canvas;
+    --studio-minimap-page: CanvasText;
+    --studio-minimap-object: CanvasText;
+    --studio-minimap-line: CanvasText;
+    --studio-minimap-view: Highlight;
+  }
+
+  .studio-minimap-canvas {
+    forced-color-adjust: none;
+  }
+
+  .studio-find,
+  .studio-minimap,
+  .studio-minimap-canvas {
+    border-color: CanvasText;
+  }
+
+  .studio-find-marks {
+    stroke: Highlight;
   }
 
   .studio-knob,
@@ -1279,5 +1458,12 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
 
   .studio-text-input {
     color: CanvasText !important;
+  }
+}
+
+@media print {
+  .studio-find,
+  .studio-minimap {
+    display: none !important;
   }
 }

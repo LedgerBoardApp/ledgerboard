@@ -1,6 +1,6 @@
 import { has, limits, requireDiagram } from './diagram-document.mjs';
 import { lockedObject, parentGroups, visibleDiagramPage } from './diagram-layers.mjs';
-import { packRegistryVersion } from './diagram-packs.mjs';
+import { packRegistryVersion, resolveShape, shapeRef } from './diagram-packs.mjs';
 import { boundsBox, boxCenter, containsBounds, defaultNodeSize, distanceToPolyline, facingSide, hitNode, isConnector, isNode, kindName, localToWorld, nodeBounds, nodeEndpoint, nodeOutline, normalizeBox, objectLabel, objectRotation, pointsBounds, polygonIntersectsBounds, polylineIntersectsBounds, readingOrder, rotatePoint, roundUnits, snapBounds, snapResizeBox, unionBounds, worldToLocal } from './diagram-geometry.mjs';
 import { containerFrame, containerName, containerOf, containerPaintOrder, hitsContainerFrame, preferContainerFrame, selectionRoot } from './diagram-containers.mjs';
 
@@ -1186,6 +1186,23 @@ function endLabel(objects, end) {
   return typeof end[0] === 'string' ? objectLabel(objects[end[0]], end[0]) : `point ${end[0]}, ${end[1]}`;
 }
 
+/** Own searchable fields, shared by Outline and diagram find; a pack ref is not a display name. */
+export function outlineText(object) {
+  if (!object) return [];
+  const fields = [object.name, object.text, object.description].filter(value => typeof value === 'string' && value.trim());
+  if (isNode(object)) {
+    const name = resolveShape(shapeRef(object))?.name;
+    if (name) fields.push(name);
+  }
+  return [...new Set(fields)];
+}
+
+function outlineEntry(objects, id) {
+  const object = objects[id];
+  return { id, kind: object.kind, kindName: kindName(object), label: objectLabel(object, id),
+    connections: [], searchText: outlineText(object) };
+}
+
 /** Outline entries: shapes in reading order with their connections, then connectors, pen strokes and groups. */
 export function outlineEntries(page) {
   const routes = connectorRoutes(page);
@@ -1215,13 +1232,10 @@ export function outlineEntries(page) {
     if (typeof object.from[0] === 'string') add(object.from[0], { id: edge, direction: directed ? 'to' : 'with', other: endLabel(objects, object.to), label: object.text ?? '' });
     if (typeof object.to[0] === 'string') add(object.to[0], { id: edge, direction: directed ? 'from' : 'with', other: endLabel(objects, object.from), label: object.text ?? '' });
   }
-  const shapesInOrder = order.map(id => ({
-    id, kind: objects[id].kind, kindName: kindName(objects[id]), label: objectLabel(objects[id], id),
-    connections: byShape.get(id) ?? [],
-  }));
+  const shapesInOrder = order.map(id => ({ ...outlineEntry(objects, id), connections: byShape.get(id) ?? [] }));
   const others = sorted.map(id => {
     const object = objects[id];
-    const entry = { id, kind: object.kind, kindName: kindName(object), label: objectLabel(object, id), connections: [] };
+    const entry = outlineEntry(objects, id);
     if (isConnector(object)) {
       entry.ends = [endLabel(objects, object.from), endLabel(objects, object.to)];
       if (routes.get(id)?.fallback) entry.routeFallback = true;
@@ -1256,7 +1270,11 @@ export function outlineEntries(page) {
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   for (const id of containers) {
     const entry = byId.get(id);
-    if (entry) { entry.label = containerName(page, id); entry.kindName = 'Container'; }
+    if (entry) {
+      entry.label = containerName(page, id);
+      entry.kindName = 'Container';
+      entry.searchText = [...new Set([...entry.searchText, ...outlineText(objects[containerFrame(page, id)])])];
+    }
   }
   const children = new Map();
   for (const entry of entries) {

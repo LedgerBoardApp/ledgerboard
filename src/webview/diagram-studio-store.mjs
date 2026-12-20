@@ -20,7 +20,7 @@ export const studioTools = Object.freeze(['select', 'hand', 'rect', 'ellipse', '
   'arrow', 'line', 'pen', 'eraser', 'shape']);
 export const studioRecentLimit = 12;
 export const studioAutosaveDelay = 300;
-export const studioDefaultSettings = Object.freeze({ grid: true, snap: true, guides: true, gridSize: 20, theme: 'auto', facingPorts: false });
+export const studioDefaultSettings = Object.freeze({ grid: true, snap: true, guides: true, gridSize: 20, theme: 'auto', facingPorts: false, minimap: false });
 export const studioStyleKeys = Object.freeze(['fill', 'stroke', 'strokeWidth', 'opacity', 'dash', 'fontSize',
   'fontFamily', 'fontWeight', 'fontStyle', 'textAlign', 'verticalAlign', 'textColor', 'cornerRadius', 'shadow',
   'roughness', 'arrowStart', 'arrowEnd', 'routing', 'labelPosition']);
@@ -53,7 +53,7 @@ const blockedMessages = Object.freeze({
 export function normalizeStudioSettings(patch, current = studioDefaultSettings) {
   const next = { ...studioDefaultSettings, ...current };
   const source = patch && typeof patch === 'object' ? patch : {};
-  for (const key of ['grid', 'snap', 'guides', 'facingPorts']) {
+  for (const key of ['grid', 'snap', 'guides', 'facingPorts', 'minimap']) {
     if (typeof source[key] === 'boolean') next[key] = source[key];
   }
   if (Number.isInteger(source.gridSize) && source.gridSize >= 4 && source.gridSize <= 200) next.gridSize = source.gridSize;

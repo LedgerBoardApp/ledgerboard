@@ -162,6 +162,8 @@ function modifierActions(event, letter) {
   if (letter === 't' && altKey) return { type: 'tidy' };
   if (letter === 'e' && altKey) return { type: 'clean-connectors' };
   if (altKey) return null;
+  if (letter === 'f') return shiftKey ? null : { type: 'find' };
+  if (letter === 'm' && shiftKey) return { type: 'minimap' };
   const plain = { c: 'copy', x: 'cut', v: 'paste', d: 'duplicate', a: 'select-all', k: 'quick-create' };
   if (!shiftKey && Object.hasOwn(plain, letter)) return { type: plain[letter] };
   if (letter === 'g') return { type: shiftKey ? 'ungroup' : 'group' };
@@ -185,6 +187,7 @@ function plainActions(event, letter) {
   }
   if (key === '?') return { type: 'shortcuts' };
   if (key === '/') return { type: 'quick-create' };
+  if (letter === 'm' && !shiftKey) return { type: 'minimap' };
   if (toolsByKey.has(letter)) return { type: 'tool', tool: toolsByKey.get(letter), lock: shiftKey };
   if (letter === 'q' && !shiftKey) return { type: 'tool-lock' };
   const digit = digitOf(event);
@@ -205,7 +208,7 @@ function plainActions(event, letter) {
  * the zoom actions (`zoom-in`, `zoom-out`, `zoom-fit`, `zoom-reset`, `zoom-selection`) or a command
  * (`undo`, `redo`, `save`, `copy`, `cut`, `paste`, `duplicate`, `select-all`, `group`, `ungroup`,
  * `lock`, `arrange` with `action`, `copy-style`, `paste-style`, `wrap-container`,
- * `move-into-container`, `remove-from-container`, `auto-layout`, `tidy`, `clean-connectors`). ⌘ is the command modifier on macOS
+ * `move-into-container`, `remove-from-container`, `auto-layout`, `tidy`, `clean-connectors`, `find`, `minimap`). ⌘ is the command modifier on macOS
  * and Ctrl elsewhere.
  */
 export function canvasKeyAction(event, { mac = false } = {}) {
@@ -221,10 +224,10 @@ export function canvasKeyAction(event, { mac = false } = {}) {
   return plainActions(event, letter);
 }
 
-/** The global shortcuts the open diagram answers outside text fields: undo, redo and save. */
+/** The global shortcuts the open diagram answers outside text fields. */
 export function canvasGlobalAction(event, options) {
   const action = canvasKeyAction(event, options);
-  return action && (action.type === 'undo' || action.type === 'redo' || action.type === 'save') ? action : null;
+  return action && ['undo', 'redo', 'save', 'find', 'minimap'].includes(action.type) && (action.type !== 'minimap' || event.shiftKey) ? action : null;
 }
 
 const keyNames = Object.freeze({
@@ -295,6 +298,7 @@ export function canvasShortcutSheet() {
       { label: 'Add a connected shape', combos: ['alt+shift+Arrows'] },
       { label: 'Edit text or label', combos: ['Enter', 'F2'] },
       { label: 'Quick create', combos: ['/', 'mod+k'] },
+      { label: 'Find in diagram', combos: ['mod+f'] },
       { label: 'Keyboard shortcuts', combos: ['?'] },
     ] },
     { title: 'Editing text', items: [
@@ -317,6 +321,7 @@ export function canvasShortcutSheet() {
       { label: 'Fit everything', combos: ['0', 'shift+1'] },
       { label: 'Zoom to 100%', combos: ['1', 'shift+0'] },
       { label: 'Zoom to selection', combos: ['2', 'shift+2'] },
+      { label: 'Toggle the mini-map', combos: ['m', 'mod+shift+m'] },
       { label: 'Toggle the sidebar', combos: ['mod+\\'] },
       { label: 'Toggle the inspector', combos: ['mod+shift+\\'] },
     ] },

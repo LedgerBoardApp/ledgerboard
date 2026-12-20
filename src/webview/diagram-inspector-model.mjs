@@ -507,7 +507,8 @@ export function inspectorTypeAhead(labels, query, from = -1) {
 export function inspectorFilterEntries(entries, query) {
   const wanted = String(query ?? '').trim().toLocaleLowerCase();
   if (!wanted) return entries;
-  return entries.filter(entry => describeEntry(entry).toLocaleLowerCase().includes(wanted));
+  return entries.filter(entry => describeEntry(entry).toLocaleLowerCase().includes(wanted)
+    || entry.searchText?.some(text => text.toLocaleLowerCase().includes(wanted)));
 }
 
 /** Page tabs in page order: `[{id, name, index, current, objects}]` (`objects` counts the page's objects). */

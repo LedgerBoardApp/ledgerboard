@@ -122,6 +122,12 @@ function contrast(first, second) {
   return (light + 0.05) / (dark + 0.05);
 }
 
+async function enableMinimap(page) {
+  await page.evaluate(() => window.__studio.setSettings({ minimap: true }));
+  await expect(page.locator('#studioMinimapCanvas')).toBeVisible();
+  await expect(page.locator('#studioMinimapCanvas')).toHaveAttribute('data-object-count', '1999');
+}
+
 /** The computed canvas paper colour and the stroke and fill of a resize handle's knob. */
 function chromeColours(page) {
   return page.evaluate(() => {
@@ -171,6 +177,7 @@ test.describe('Studio canvas performance', () => {
 
   test('a 1,999-object page paints only the shapes near the view and brings others in as the view moves', async ({ page }) => {
     const errors = await openCanvas(page, { doc: gridDiagram(1666), view: { x: -60, y: -120, zoom: 1 } });
+    await enableMinimap(page);
     const painted = () => page.evaluate(() => [...document.querySelectorAll('#studioScene > [data-object-id]')]
       .map((node) => node.dataset.objectId));
     // Shapes far outside the view leave the scene, so a scale or style change never visits them.
@@ -211,6 +218,7 @@ test.describe('Studio canvas performance', () => {
 
   test('zooming in on a 1,999-object page scales the drawing as a picture and lands on a sharp, hit-testable drawing', async ({ page }) => {
     const errors = await openCanvas(page, { doc: gridDiagram(1666) });
+    await enableMinimap(page);
     await page.keyboard.press('Escape');
     await focusCanvas(page);
     await page.keyboard.press('0');
