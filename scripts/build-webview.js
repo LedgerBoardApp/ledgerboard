@@ -60,6 +60,8 @@ const DIAGRAM_MODULES = [
   'diagram-canvas-view.mjs',
   'diagram-canvas-tools.mjs',
   'diagram-canvas-gestures.mjs',
+  'diagram-find.mjs',
+  'diagram-minimap.mjs',
 ];
 // Studio UI scripts are classic scripts that share the `LedgerBoardStudio`
 // namespace; each file is its own nonce-bearing inline script, in this order.

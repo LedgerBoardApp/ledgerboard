@@ -28,7 +28,7 @@ test('the shared build bundles the diagram ES modules into one script that match
 ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
 })`)(window);
   const bundled = window.LedgerBoardDiagram;
-  const [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy] = await Promise.all([
+  const [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap] = await Promise.all([
     import('../../src/webview/diagram-document.mjs'),
     import('../../src/webview/diagram-codec.mjs'),
     import('../../src/webview/diagram-editor-model.mjs'),
@@ -38,8 +38,10 @@ ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
     import('../../src/webview/diagram-edits.mjs'),
     import('../../src/webview/diagram-layout.mjs'),
     import('../../src/webview/diagram-tidy.mjs'),
+    import('../../src/webview/diagram-find.mjs'),
+    import('../../src/webview/diagram-minimap.mjs'),
   ]);
-  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy]) {
+  for (const module of [documentModule, codec, editor, diff, transaction, render, edits, layout, tidy, find, minimap]) {
     for (const name of Object.keys(module)) assert.equal(typeof bundled[name], typeof module[name], name);
   }
   assert.equal(Object.isFrozen(bundled), true);

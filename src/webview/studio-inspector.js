@@ -1818,6 +1818,10 @@
     // ---- Wiring -------------------------------------------------------------------------------------
 
     cleanups.push(store.subscribe(() => schedule(), STATE_KEYS));
+    cleanups.push(store.on?.("packs", () => {
+      outlineCache = { page: null, entries: [] };
+      schedule();
+    }) ?? (() => {}));
     cleanups.push(store.on?.("loaded", forgetDrafts) ?? (() => {}));
     cleanups.push(store.subscribe(() => {
       if (!store.getState().open) forgetDrafts();
