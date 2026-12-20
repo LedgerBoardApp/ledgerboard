@@ -353,7 +353,7 @@ test.describe('Studio top bar', () => {
     await page.locator('[data-testid="topbar-share"]').click();
     const names = await page.locator('.studio-menu').last().getByRole('menuitem').evaluateAll((items) => items.map((item) => item.querySelector('.studio-menu-label').textContent));
     expect(names).toEqual([
-      'SVG — this page', 'SVG — all pages', 'PNG image', 'Mermaid text', 'Download .ledgerdraw copy',
+      'Print — this page', 'Print — all pages', 'SVG — this page', 'SVG — all pages', 'PNG image', 'Mermaid text', 'Download .ledgerdraw copy',
       'Import Mermaid…', 'Paste a proposal…', 'Propose with VS Code…',
     ]);
     await menuItem(page, 'SVG — this page').click();

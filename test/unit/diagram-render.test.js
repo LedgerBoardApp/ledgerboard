@@ -1186,6 +1186,15 @@ test('SVG exports are deterministic standalone documents', async () => {
   assert.match(empty, /viewBox="0 0 300 48"/, 'the sheet is at least 300 wide');
 });
 
+test('print scenes reuse the SVG export for the current page and all pages', async () => {
+  const { printScenes, sceneSvg } = await load();
+  const drawing = drawingDiagram();
+  assert.deepEqual(printScenes(drawing, 'main'), [{ id: 'main', name: 'Main', svg: sceneSvg(drawing, 'main') }]);
+  assert.deepEqual(printScenes(drawing, 'main', { scope: 'all' }),
+    drawing.pageOrder.map(id => ({ id, name: drawing.pages[id].name, svg: sceneSvg(drawing, id) })));
+  assert.throws(() => printScenes(drawing, 'missing'), /Unknown page missing/);
+});
+
 test('SVG exports never use forced-colours system colours', async () => {
   const { sceneSvg, allPagesSvg, forcedTheme } = await load();
   const drawing = drawingDiagram();
