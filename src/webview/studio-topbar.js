@@ -30,6 +30,7 @@
     "bar-download": { paths: ["M10 3V12.5", "M6.5 9L10 12.5L13.5 9", "M4.5 16H15.5"] },
     "bar-image": { paths: ["M3.5 4.5H16.5V15.5H3.5Z", "M3.5 13L7.5 9L11 12.5L13 10.5L16.5 14", "M12.5 7.3A0.9 0.9 0 1 1 12.5 7.31Z"] },
     "bar-svg": { paths: ["M4 16L10 4L16 16", "M6.6 11H13.4", "M3 16H5", "M15 16H17"] },
+    "bar-print": { paths: ["M5.5 7V3.5H14.5V7", "M5.5 13.5H3.5V7H16.5V13.5H14.5", "M5.5 11H14.5V16.5H5.5Z", "M13 9H14"] },
     "bar-code": { paths: ["M7 6L3 10L7 14", "M13 6L17 10L13 14", "M11.2 4.5L8.8 15.5"] },
     "bar-import": { paths: ["M10 12.5V3", "M6.5 9L10 12.5L13.5 9", "M5.5 9H4.5V16.5H15.5V9H14.5"] },
     "bar-proposal": { paths: ["M5 3.5H12L15 6.5V16.5H5Z", "M12 3.5V6.5H15", "M7.5 10.5L9.3 12.3L12.8 8.8"] },
@@ -541,6 +542,8 @@
     function shareItems() {
       const items = [
         { heading: "Export" },
+        { label: "Print — this page", icon: "bar-print", shortcut: combo("mod+p"), disabled: !available("print", "print"), onSelect: run("print", { scope: "current" }) },
+        { label: "Print — all pages", icon: "bar-print", disabled: !available("print", "print") || (state().document?.pageOrder.length ?? 0) < 2, onSelect: run("print", { scope: "all" }) },
         { label: "SVG — this page", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "current" }) },
         { label: "SVG — all pages", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "all" }) },
         { label: "PNG image", icon: "bar-image", disabled: !available("png", "exportPng"), onSelect: run("exportPng") },

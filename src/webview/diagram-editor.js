@@ -4,11 +4,12 @@
  * Owns the open diagram's file: it builds the Studio store (`studio-store.js`), mounts the canvas,
  * opens, creates, renames and closes diagrams, autosaves every committed edit, detects changes made
  * outside LedgerBoard and runs the interchange flows (Mermaid, proposals, model proposals, PNG/SVG
- * export, downloads and Save as). The host is reached only through `postMessage` requests answered by a
- * `diagramResult` message; the controller itself makes no network requests.
+ * export, printing, downloads and Save as). The host is reached only through `postMessage` requests
+ * answered by a `diagramResult` message; the controller itself makes no network requests.
  *
  * DOM it uses:
  * - `#studioCanvasHost`, `#studioDock`, `#studioFloating`, `#studioTextEditor` (passed to the canvas);
+ * - `#studioPrint` (the unculled, light-theme print surface outside the app shell);
  * - `#studioBanners` and `#studioAnnouncer` through `LedgerBoardStudio.ui`, with the banner ids
  *   `recovery`, `legacy`, `unsupported` and `download`;
  * - the `#diagramTransfer` dialog: `diagramTransfer`, `diagramTransferTitle`, `diagramTransferInput`,
@@ -71,6 +72,10 @@
     let canvasApi = null;
     let measurerInstalled = false;
     let fileInput = null;
+    let printScope = "current";
+    let printed = null;
+    const printHost = document.getElementById("studioPrint");
+    const printMedia = root.matchMedia?.("print");
 
     const transfers = Object.freeze({
       get available() {
@@ -90,6 +95,7 @@
           mermaidExport: mermaid,
           png: mermaid,
           svg: state.open,
+          print: state.open,
           download: state.open,
           saveAs: state.open,
           openFile: true,
@@ -125,6 +131,7 @@
       saveAs,
       downloadCopy,
       exportSvg,
+      print,
       exportPng: () => openTransfer("png"),
       exportMermaid: () => openTransfer("mermaid"),
       importMermaid: () => openTransfer("import"),
@@ -176,6 +183,16 @@
       root.addEventListener("pagehide", () => void flush());
       root.addEventListener("blur", () => void flush());
       root.addEventListener("beforeunload", () => void flush());
+      root.addEventListener("beforeprint", () => preparePrint(printScope));
+      root.addEventListener("afterprint", clearPrint);
+      if (printMedia?.addEventListener) {
+        printMedia.addEventListener("change", (event) => event.matches ? preparePrint(printScope) : clearPrint());
+      } else {
+        printMedia?.addListener?.((event) => event.matches ? preparePrint(printScope) : clearPrint());
+      }
+      store.on("loaded", () => {
+        if (printMedia?.matches) preparePrint(printScope);
+      });
       if (standalone) {
         const poll = () => {
           if (document.visibilityState === "visible") void checkExternal();
@@ -1209,6 +1226,79 @@
       const name = all ? `${base} - all pages` : multiPage ? `${base} - ${state.page.name}` : base;
       const source = all ? model.allPagesSvg(state.document) : model.sceneSvg(state.document, state.pageId);
       return exportCopy(`${fileSafe(name)}.svg`, source, "image/svg+xml", "svg");
+    }
+
+    function printActive() {
+      const view = document.getElementById("diagramsView");
+      return Boolean(view && !view.hidden && store.getState().open);
+    }
+
+    function preparePrint(scope = "current") {
+      const state = store.getState();
+      if (!printHost || !printActive() || !state.document) return false;
+      if (printed?.document === state.document && printed.pageId === state.pageId && printed.scope === scope) return true;
+      try {
+        ensureMeasurer();
+        const scenes = model.printScenes(state.document, state.pageId, { scope });
+        const fragment = document.createDocumentFragment();
+        for (const scene of scenes) {
+          const wrapper = document.createElement("section");
+          wrapper.className = "studio-print-page";
+          wrapper.dataset.pageId = scene.id;
+          if (scenes.length > 1) {
+            const title = document.createElement("h2");
+            title.className = "studio-print-page-title";
+            title.textContent = scene.name;
+            wrapper.append(title);
+          }
+          const parsed = new DOMParser().parseFromString(scene.svg, "image/svg+xml");
+          if (parsed.documentElement.localName !== "svg" || parsed.querySelector("parsererror")) {
+            throw new Error("The diagram print view could not be rendered.");
+          }
+          const svg = document.importNode(parsed.documentElement, true);
+          svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+          wrapper.append(svg);
+          fragment.append(wrapper);
+        }
+        printHost.replaceChildren(fragment);
+        printHost.hidden = false;
+        document.body.setAttribute("data-studio-print", "true");
+        printed = { document: state.document, pageId: state.pageId, scope };
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    }
+
+    function clearPrint() {
+      if (!printHost) return;
+      printHost.replaceChildren();
+      printHost.hidden = true;
+      document.body.removeAttribute("data-studio-print");
+      printed = null;
+      printScope = "current";
+    }
+
+    function print({ scope = "current" } = {}) {
+      if (!store.getState().open) return false;
+      if (!printHost) {
+        fail(new Error("The diagram print view is unavailable."));
+        return false;
+      }
+      if (typeof root.print !== "function") {
+        fail(new Error("Printing is unavailable in this host. Export SVG instead."));
+        return false;
+      }
+      printScope = scope === "all" ? "all" : "current";
+      if (!preparePrint(printScope)) return false;
+      try {
+        root.print();
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
     }
 
     async function exportCopy(name, source, mimeType, format, receipt = source) {
