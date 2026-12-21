@@ -101,9 +101,12 @@ network requests.
 Use **Home**, **Board**, and **Diagrams** in the workspace header to switch without losing work
 in the current tab. Home offers **Continue** for the board or diagram you last used; a draft or
 imported file still needs to be saved or exported before closing or reloading. The **Quick guide**
-explains folder permissions and keyboard shortcuts, and **Why LedgerBoard** opens the product
-explanation and build information. The theme button switches between light and dark mode; the
-choice stays in this browser. The hosted app also opens directly to Diagram Studio at `/diagram/`.
+explains folder permissions and keyboard shortcuts. **Why LedgerBoard** opens the product tour:
+explore the board, linked diagram and sample analytics, or move a sample ticket in the Markdown
+example. **About this build** in the tour footer and **Quick guide** still open build information.
+The theme button switches between light and dark mode; the choice stays in this browser. The
+hosted app opens directly to the tour at `/about/` and Diagram Studio at `/diagram/`; the
+standalone HTML uses `#about` and `#diagrams`.
 
 Try **See how they work together** on Home, **Explore sample board** on an empty board, or the
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`

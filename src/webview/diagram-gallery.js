@@ -713,9 +713,10 @@
       return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
     }
 
-    function writeLocation(view, { replace = false } = {}) {
+    function writeLocation(view, { replace = false, anchor } = {}) {
       if (!base) return;
-      const url = locationFor(view);
+      const url = locationFor(view === "about" ? (anchor === undefined ? routes.aboutAnchor() || "about" : anchor || "about") : view);
+      if (view === "about" && anchor === "") url.hash = "";
       if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
       if (url.href === root.location.href) return;
       const index = (accepted?.index ?? 0) + Number(!replace);
@@ -723,6 +724,7 @@
       else root.history.pushState({ diagramIndex: index }, "", url);
       accepted = { index, url: url.href };
       followedUrl = url.href;
+      routes.syncCanonical();
     }
 
     function restoreLocation(index) {
@@ -732,12 +734,12 @@
       toast("The open diagram draft was kept. Save or open a copy before switching diagrams.", "warning");
     }
 
-    function updateView(view) {
+    function updateView(view, { anchor } = {}) {
       if (sample?.active()) return;
       navigation += 1;
       resolving = false;
       if (view === "diagrams") void ensureStarted();
-      if (standalone) writeLocation(view);
+      if (standalone) writeLocation(view, { anchor });
     }
 
     function onDocumentChange(visible) {

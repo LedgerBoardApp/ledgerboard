@@ -168,6 +168,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   buildPagesSite({ outputDirectory });
 
   assert.deepEqual(fs.readdirSync(outputDirectory).sort(), [
+    'about',
     'diagram',
     'icon-192.png',
     'icon-512.png',
@@ -201,6 +202,12 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
   assert.match(diagramHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
   assert.match(diagramHtml, new RegExp(HEAD));
+  const aboutHtml = fs.readFileSync(path.join(outputDirectory, 'about', 'index.html'), 'utf8');
+  assert.deepEqual(validatePagesHtml(aboutHtml, 'https://ledgerboard.app/about/'), []);
+  assert.match(aboutHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
+  assert.match(aboutHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
+  assert.match(aboutHtml, /id="marketing"/);
+  assert.match(aboutHtml, new RegExp(HEAD));
 
   const manifest = JSON.parse(
     fs.readFileSync(path.join(outputDirectory, 'manifest.webmanifest'), 'utf8'),
@@ -242,7 +249,10 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     Promise,
     caches: {
       open: async () => ({ addAll: async (urls) => { cached.push(...urls); } }),
-      match: async (url) => { matched.push(url); return url.endsWith('/diagram/index.html') ? 'diagram shell' : 'board shell'; },
+      match: async (url) => {
+        matched.push(url);
+        return url.endsWith('/diagram/index.html') ? 'diagram shell' : url.endsWith('/about/index.html') ? 'about shell' : 'board shell';
+      },
     },
     fetch: async () => assert.fail('A cached shell navigation must not reach the network.'),
     self: {
@@ -256,6 +266,8 @@ test('the service worker caches no Draw page and serves the board shell to an ol
   handlers.install({ waitUntil: (promise) => { installing = promise; } });
   await installing;
   assert.ok(cached.includes('https://ledgerboard.app/index.html'));
+  assert.ok(cached.includes('https://ledgerboard.app/about/'));
+  assert.ok(cached.includes('https://ledgerboard.app/about/index.html'));
   assert.deepEqual(cached.filter((url) => /draw/i.test(url)), []);
 
   for (const url of ['https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {
@@ -278,6 +290,15 @@ test('the service worker caches no Draw page and serves the board shell to an ol
   assert.deepEqual(cached.filter((url) => url.includes('/diagram/')), [
     'https://ledgerboard.app/diagram/', 'https://ledgerboard.app/diagram/index.html',
   ]);
+  for (const path of ['about', 'about/', 'about/index.html']) {
+    let response;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'navigate', url: `https://ledgerboard.app/${path}` },
+      respondWith: (promise) => { response = promise; },
+    });
+    assert.equal(await response, 'about shell');
+  }
+  assert.ok(matched.includes('https://ledgerboard.app/about/index.html'));
 });
 
 test('Pages build defaults to the exact current commit when no rollback is supplied', () => {

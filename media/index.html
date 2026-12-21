@@ -4745,6 +4745,243 @@
         .directory-color .person-avatar, .directory-color .directory-swatch { forced-color-adjust: none; }
       }
     </style>
+    <style nonce="bGVkZ2VyYm9hcmQ">
+      body[data-start-view="about"] .app-shell { display: none; }
+      body[data-start-view="about"] { padding-bottom: var(--ledgerboard-pwa-notice-space, 0px); }
+      body[data-start-view="about"] #startHeader {
+        position: sticky; top: 0; z-index: 6; height: 76px; padding-inline: max(5vw,calc((100vw - 1240px) / 2));
+        background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(15px);
+        font-synthesis: weight style small-caps;
+      }
+      body[data-start-view="about"] #startHeader .start-brand { font-size: 22px; gap: 11px; }
+      body[data-start-view="about"] #startHeader .start-brand svg { width: 37px; height: 37px; }
+      body[data-start-view="about"] #startHeader .start-brand span { display: inline; }
+      body[data-start-view="about"] #startHeader .start-why,
+      body[data-start-view="about"] #startGuideButton,
+      body[data-start-view="about"] #startHeader .start-separator { display: none; }
+      #site-links { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: clamp(24px,3vw,43px); font-size: 15px; font-weight: 560; color: var(--ink-soft); }
+      #site-links a { color: inherit; text-decoration: none; }
+      #site-links a:hover, #marketing .site-footer a:hover { color: var(--ink); }
+      #startOpenApp { min-height: 42px; font-size: 14px; padding-inline: 18px !important; text-decoration: none; }
+      #marketing {
+        --accent: #f56843; --green: #1e8668; --slate: #647081; --blue: #3570c8; --purple: #7857c7; --amber: #c57820; --warm: #d65330; --quiet: #73757d;
+        color: var(--ink); font: 16px/1.5 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+        font-synthesis: weight style small-caps;
+      }
+      .dark #marketing { --green: #5ed4ac; --slate: #a3b3ca; --blue: #89b6ff; --purple: #b69bff; --amber: #ffbf74; --warm: #ff906c; --quiet: #adafbb; }
+      #marketing h1, #marketing h2, #marketing h3, #marketing p { margin: 0; overflow-wrap: normal; }
+      #marketing h1, #marketing h2, #marketing h3 { font-family: inherit; }
+      #marketing a { color: inherit; text-decoration: none; }
+      #marketing button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+      #marketing a, #marketing button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+      #marketing :focus-visible { outline: 3px solid var(--violet); outline-offset: 4px; }
+      #marketing [tabindex="-1"] { scroll-margin-top: 74px; outline: 0; }
+      #marketing a, #marketing button { scroll-margin-bottom: var(--ledgerboard-pwa-notice-space, 0px); }
+      #marketing .row, #marketing .link, #marketing .btn, #marketing .brand { display: flex; align-items: center; }
+      #marketing .icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      #marketing .link { gap: 8px; border-radius: 9px; font-size: 14px; font-weight: 570; min-height: 38px; }
+      #marketing .btn {
+        justify-content: center; gap: 9px; padding: 0 17px; border-radius: 11px; min-height: 48px;
+        font-size: 15px; line-height: 1.25; font-weight: 620; letter-spacing: -.013em; border: 1px solid var(--line-strong);
+        background: var(--card); white-space: nowrap; box-shadow: 0 2px 2px #24232a05; transition: background .18s, color .18s, transform .18s;
+      }
+      #marketing .btn:hover { background: var(--soft); }
+      #marketing .btn:active { transform: translateY(1px); }
+      #marketing .primary { background: var(--button); color: var(--button-text); border-color: transparent; }
+      #marketing .primary:hover { background: color-mix(in srgb,var(--button),var(--paper) 14%); }
+      #marketing .primary .icon { stroke-width: 2; }
+      #marketing .brand { gap: 11px; width: fit-content; font-size: 22px; font-weight: 740; letter-spacing: -.043em; border-radius: 6px; }
+      #marketing .brand svg { width: 37px; height: 37px; }
+      #marketing .coral { color: var(--orange); }
+      #marketing .purple { color: var(--violet); }
+      #marketing .tour-green { color: var(--green); }
+      #marketing .tour-priority { color: #c57820; }
+      #marketing .arrow { transition: transform .2s; }
+      #marketing .link:hover .arrow, #marketing .btn:hover .arrow { transform: translateX(3px); }
+      #marketing .site-wrap { width: min(90%,1240px); margin-inline: auto; }
+      #marketing .site-hero { display: grid; grid-template-columns: .87fr 1.13fr; align-items: center; gap: 1%; padding-block: clamp(48px,6.1vw,108px) clamp(50px,6.2vw,98px); }
+      #marketing .headline { font-size: clamp(65px,7.15vw,101px); line-height: 1.02; letter-spacing: -.052em; font-weight: 720; }
+      #marketing .headline em { display: inline-block; position: relative; font: italic 1.07em/1 Georgia, "Times New Roman", serif; margin-left: -.02em; letter-spacing: -.05em; -webkit-text-stroke: .009em; }
+      #marketing .swoop { position: absolute; pointer-events: none; width: 103%; height: .19em; bottom: -.18em; left: 1%; z-index: -1; }
+      #marketing .hero-copy { position: relative; z-index: 1; }
+      #marketing .hero-copy > p { color: var(--ink-soft); font-size: clamp(18px,1.45vw,21px); line-height: 1.54; max-width: 460px; text-wrap: pretty; margin: 35px 0 29px; letter-spacing: -.022em; }
+      #marketing .site-actions { gap: 24px; flex-wrap: wrap; }
+      #marketing .site-actions .btn { padding: 0 22px; min-height: 52px; font-size: 16px; gap: 15px; border-radius: 12px; }
+      #marketing .site-actions .link { font-size: 15px; }
+      #marketing .site-actions .link:hover, #marketing .tour-action:hover { text-decoration: underline; text-underline-offset: 4px; }
+      #marketing .benefits { margin-top: 22px; gap: 24px; font-size: 14px; color: var(--ink-soft); }
+      #marketing .benefits span { gap: 6px; }
+      #marketing .benefits .icon { width: 17px; height: 17px; color: var(--green); stroke-width: 2.4; }
+      #marketing .hero-art { position: relative; }
+      #marketing .hero-art::before {
+        content: ""; position: absolute; inset: -10% -3% -6% -2%;
+        background: radial-gradient(#8b879551 1px, transparent 1.25px) center/19px 19px;
+        mask-image: radial-gradient(ellipse farthest-side,#000 55%,transparent 99%);
+      }
+      #marketing .hero-art > svg { display: block; position: relative; width: 103%; margin-left: -1.5%; }
+      .dark #marketing .hero-art > svg { filter: brightness(.94); }
+      #marketing .site-h2 { font-size: clamp(36px,4.15vw,58px); line-height: 1.075; letter-spacing: -.055em; font-weight: 710; }
+      #marketing .site-h2 em { font: italic 1.07em/1 Georgia, "Times New Roman",serif; letter-spacing: -.05em; }
+      #marketing .site-label { display: inline-flex; gap: 10px; align-items: center; font-size: 13px; letter-spacing: .09em; font-weight: 660; text-transform: uppercase; margin-bottom: 20px; color: var(--ink-soft); }
+      #marketing .site-label::before { content: ""; width: 26px; height: 3px; border-radius: 2px; background: var(--accent); }
+      #marketing #tour { padding: clamp(65px,7.5vw,116px) 0; border-block: 1px solid var(--edge); background: var(--card); }
+      #marketing .tour-layout { display: grid; align-items: center; grid-template-columns: 1.15fr .85fr; gap: clamp(50px,8vw,126px); }
+      #marketing .tour-copy { grid-column: 2; grid-row: 1; }
+      #marketing .tour-copy .site-h2 { margin-bottom: 28px; }
+      #marketing .tour-option { border-bottom: 1px solid var(--edge); }
+      #marketing .tour-option button {
+        display: flex; align-items: center; width: 100%; padding: 18px 0; gap: 14px;
+        font-size: 19px; font-weight: 650; letter-spacing: -.025em; text-align: left; color: var(--ink-soft);
+      }
+      #marketing .tour-option button:hover, #marketing .tour-option button[aria-pressed=true] { color: var(--ink); }
+      #marketing .tour-option button .icon { width: 23px; height: 23px; }
+      #marketing .tour-option button::after, #marketing .faq-list summary::after {
+        content: ""; display: block; width: 14px; height: 14px; flex: none; margin-left: auto;
+        background: linear-gradient(currentColor,currentColor) center/14px 2px no-repeat, linear-gradient(currentColor,currentColor) center/2px 14px no-repeat;
+      }
+      #marketing .tour-option button[aria-pressed=true]::after, #marketing .faq-list details[open] summary::after { background-size: 14px 2px, 0 0; }
+      #marketing .tour-option p { color: var(--ink-soft); margin: -5px 0 21px 37px; font-size: 16px; line-height: 1.6; text-wrap: pretty; }
+      #marketing .tour-option button[aria-pressed=false] + p { display: none; }
+      #marketing .tour-action { margin-top: 23px; width: fit-content; font-size: 16px; }
+      #marketing .tour-stage {
+        position: relative; min-width: 0; min-height: clamp(447px,39vw,525px); display: grid; align-items: center; justify-items: center;
+        padding: 28px; border-radius: 28px; overflow: hidden; isolation: isolate; color: #1b1d23;
+      }
+      #marketing .peach { background-color: #ffdfcd; background-image: linear-gradient(#b85c3612 1px, transparent 1px), linear-gradient(90deg,#b85c3612 1px,transparent 1px), linear-gradient(125deg,#ffead9,#ffcfb8); background-size: 24px 24px, 24px 24px, cover; background-position: center; }
+      #marketing .lilac { background-color: #e6e0ff; background-image: radial-gradient(#7061ba48 .95px,transparent 1.15px),linear-gradient(125deg,#eee9ff,#ddd5ff); background-size: 17px 17px,cover; background-position: center; }
+      #marketing .tour-stage.stats-bg { background: radial-gradient(#3b866b36 1px, transparent 1.3px) center/18px 18px, linear-gradient(125deg,#e2f8ed,#c1edda); }
+      #marketing .ticket-preview, #marketing .tour-window { box-shadow: 0 20px 36px -20px #33285247,0 6px 12px #3e26340e; background: #fff; border-radius: 19px; border: 1px solid #17132b12; }
+      #marketing .ticket-preview { width: min(87%,345px); padding: 23px; transform: rotate(-3deg); }
+      #marketing .ticket-top, #marketing .ticket-bottom { justify-content: space-between; gap: 6px; }
+      #marketing .ticket-top { font-size: 14px; color: #676677; }
+      #marketing .ticket-top b { font-size: 14px; color: #a64128; background: #ffede6; padding: 4px 10px; border-radius: 7px; }
+      #marketing .ticket-id { font: 12px/1.4 "Cascadia Mono", Consolas, monospace; color: var(--quiet); flex: none; }
+      #marketing .ticket-preview h3 { font-size: 23px; letter-spacing: -.04em; margin: 14px 0; }
+      #marketing .ticket-preview .lilac { padding: 8px; border-radius: 11px; }
+      #marketing .tour-stage svg:not(.icon) { display: block; width: 100%; }
+      #marketing .ticket-bottom { margin-top: 15px; min-height: 25px; color: #555363; font-size: 14px; font-weight: 520; }
+      #marketing .ticket-bottom .row { gap: 7px; }
+      #marketing .avatar { display: inline-grid; place-items: center; border-radius: 50%; background: #ffd8ca; color: #603021; width: 32px; height: 32px; font-size: 13px; font-weight: 680; line-height: 1; }
+      #marketing .tour-stage.peach::before {
+        content: ""; z-index: -1; position: absolute; width: min(84%,396px); height: 57%; border-radius: 18px;
+        border: 1.5px dashed #ee8b67; transform: rotate(6deg);
+      }
+      #marketing .tour-window { width: min(100%,490px); padding: 9px; }
+      #marketing .tour-caption { padding: 9px 13px 17px; gap: 11px; font-weight: 640; font-size: 16px; letter-spacing: -.02em; }
+      #marketing .tour-caption .icon { color: #694bcc; }
+      #marketing .tour-window .lilac { border-radius: 12px; padding: 20px 0; }
+      #marketing .tour-progress { width: min(98%,416px); padding: 30px; }
+      #marketing .tour-progress strong { display: block; font-size: 35px; line-height: 1.2; margin-bottom: 5px; letter-spacing: -.04em; }
+      #marketing .tour-progress p { color: #595b65; margin-bottom: 22px; }
+      #marketing .tour-progress .row { justify-content: space-between; font-size: 14px; margin-top: 13px; }
+      #marketing .tour-progress .bar { display: block; background: #f3f2ee; height: 7px; margin-top: 6px; border-radius: 6px; }
+      #marketing .tour-progress .bar i { display: block; height: 100%; width: var(--pct); background: var(--tone); border-radius: 6px; }
+      #marketing .local-wrap { display: grid; grid-template-columns: .82fr 1.18fr; gap: clamp(45px,6vw,100px); align-items: center; }
+      #marketing #files { background: #1b1d25; color: #f9f7f1; padding: clamp(70px,7.5vw,118px) 0; }
+      #marketing #files .site-label { color: #dfdce5; }
+      #marketing #files .site-label::before { background: #b295ff; }
+      #marketing .local-story p { margin-top: 22px; color: #cac8d3; font-size: 18px; line-height: 1.6; max-width: 43ch; }
+      #marketing .md-card { background: #262933; border-radius: 19px; border: 1px solid #41444f; overflow: hidden; box-shadow: 0 16px 50px -18px #0e0d1640; }
+      #marketing .md-card .row { gap: 10px; }
+      #marketing .md-head { background: #30333f; color: #f9f6ef; padding: 17px 24px; font-size: 15px; border-bottom: 1px solid #41444f; }
+      #marketing .md-head .icon { color: #beb3e9; }
+      #marketing .md-head span { margin-left: auto; font-size: 13px; color: #cac8d3; }
+      #marketing .md-card pre { margin: 0; color: #eeedf5; font: clamp(13px,1.02vw,15px)/1.75 "Cascadia Mono",Consolas,monospace; padding: 23px 24px; overflow-wrap: anywhere; white-space: pre-wrap; }
+      #marketing .md-card var { color: #ffac87; font: inherit; }
+      #marketing .md-card b { color: #c7b3ff; font-weight: 550; }
+      #marketing .md-card i { color: #a1a6ba; font-style: normal; display: inline-block; }
+      #marketing .md-card mark { background: #efd89918; color: #ffdd8b; }
+      #marketing .md-card .complete { color: #7de6bd; background: #51c59b1f; }
+      #marketing .md-bottom { margin: 0 22px; padding: 18px 0 21px; border-top: 1px solid #494958; color: #cac8d3; font-size: 14px; justify-content: space-between; }
+      #marketing .md-bottom .btn { background: #f8f7f4; border: 0; color: #1e2027; min-height: 41px; font-size: 14px; gap: 8px; }
+      #marketing .md-bottom .btn:hover { background: #ddd6f9; }
+      #marketing .md-bottom .icon { width: 17px; height: 17px; }
+      #marketing #faq { padding-block: clamp(63px,7.8vw,128px); display: grid; grid-template-columns: .85fr 1.15fr; gap: 40px; }
+      #marketing .faq-list { border-top: 1px solid var(--line-strong); }
+      #marketing .faq-list details { border-bottom: 1px solid var(--line-strong); }
+      #marketing .faq-list summary { display: flex; list-style: none; align-items: center; justify-content: space-between; gap: 20px; cursor: pointer; padding: 22px 0; font-weight: 615; font-size: 18px; letter-spacing: -.02em; }
+      #marketing .faq-list summary::-webkit-details-marker { display: none; }
+      #marketing .faq-list details p { color: var(--ink-soft); line-height: 1.65; max-width: 65ch; padding: 0 30px 24px 0; }
+      #marketing .faq-list a { text-decoration: underline; text-underline-offset: 3px; color: var(--violet); }
+      #marketing .site-footer { border-top: 1px solid var(--edge); padding: 27px 0; }
+      #marketing .site-footer .site-wrap { position: relative; justify-content: space-between; gap: 22px; }
+      #marketing .site-footer .brand { margin-right: auto; }
+      #marketing .site-footer .link { font-size: 15px; color: var(--ink-soft); }
+      #marketing .site-footer .tour-build { margin-right: auto; }
+      @media(max-width: 970px) {
+        #marketing .site-hero { grid-template-columns: 1fr 1.05fr; padding-block: 65px; }
+        #marketing .headline { font-size: clamp(54px,7.4vw,72px); }
+        #marketing .hero-copy > p { font-size: 17px; margin: 25px 0; }
+        #marketing .site-actions { gap: 13px; }
+        #marketing .site-actions .btn { font-size: 14px; min-height: 46px; padding-inline: 14px; gap: 7px; }
+        #marketing .site-actions .link { font-size: 14px; }
+        #marketing .benefits { gap: 13px; font-size: 13px; }
+        #marketing .tour-layout { grid-template-columns: 1fr 1fr; gap: 36px; }
+        #marketing .tour-stage { padding: 20px; min-height: 400px; }
+        #marketing .ticket-preview { padding: 17px; }
+        #marketing .tour-progress { padding: 20px; }
+        #marketing .local-wrap { grid-template-columns: 1fr 1.17fr; gap: 32px; }
+        #marketing .md-bottom { flex-wrap: wrap; }
+        #site-links { gap: 18px; font-size: 14px; }
+        #marketing #faq { grid-template-columns: .6fr 1fr; }
+      }
+      @media(max-width: 940px) {
+        #marketing .btn { font-size: 14px; gap: 7px; padding-inline: 10px; min-height: 45px; }
+      }
+      @media(max-width: 795px) {
+        #site-links { display: none; }
+        body[data-start-view="about"] #startHeader { height: 65px; grid-template-columns: 1fr 0 auto; }
+        #marketing [tabindex="-1"] { scroll-margin-top: 64px; }
+        #startOpenApp { min-height: 38px; font-size: 13px; gap: 6px; padding-inline: 12px !important; }
+        #startOpenApp .start-icon { width: 17px; }
+        #marketing .site-hero, #marketing .tour-layout, #marketing .local-wrap, #marketing #faq { grid-template-columns: minmax(0,1fr); gap: 36px; }
+        #marketing .site-wrap { max-width: 548px; }
+        #marketing .site-hero { text-align: center; padding: 47px 0 27px; gap: 18px; }
+        #marketing .headline { font-size: clamp(57px,14vw,82px); }
+        #marketing .hero-copy > p { margin: 25px auto 23px; text-wrap: balance; font-size: 17px; }
+        #marketing .site-actions, #marketing .benefits { justify-content: center; }
+        #marketing .benefits { margin-top: 15px; gap: 19px; }
+        #marketing .site-label { font-size: 12px; margin-bottom: 14px; }
+        #marketing .site-h2 { font-size: clamp(37px,8.3vw,48px); }
+        #marketing .tour-copy { grid-column: 1; grid-row: 1; }
+        #marketing .tour-layout { gap: 25px; }
+        #marketing .tour-stage { min-height: 360px; padding: 20px; border-radius: 21px; }
+        #marketing .tour-option button { font-size: 18px; padding-block: 15px; }
+        #marketing .tour-copy .site-h2 { margin-bottom: 14px; }
+        #marketing .ticket-preview { max-width: 304px; }
+        #marketing .tour-action { margin-top: 15px; }
+        #marketing .local-story p { font-size: 16px; margin-top: 17px; }
+        #marketing .md-bottom { margin: 0 15px; }
+        #marketing .md-head, #marketing .md-card pre { padding: 15px; }
+        #marketing .faq-list summary { font-size: 16px; padding-block: 18px; }
+        #marketing .site-footer .site-wrap { flex-wrap: wrap; gap: 12px; }
+      }
+      @media(max-width: 720px) {
+        body[data-start-view="about"] #startHeader .start-brand { font-size: 19px; gap: 8px; }
+        body[data-start-view="about"] #startHeader .start-brand svg { width: 31px; height: 31px; }
+        #marketing .btn { min-height: 43px; font-size: 14px; padding-inline: 6px; border-radius: 9px; }
+        #marketing .brand { font-size: 19px; gap: 8px; }
+        #marketing .brand svg { width: 31px; height: 31px; }
+      }
+      @media(max-width: 450px) {
+        body[data-start-view="about"] #startHeader { padding-inline: 15px; }
+        #marketing .site-actions { flex-direction: column; gap: 7px; }
+        #marketing .site-actions .btn { min-height: 49px; font-size: 16px; padding-inline: 21px; gap: 12px; }
+        #marketing .benefits { margin-top: 9px; }
+        #marketing .site-footer .brand { width: 100%; }
+        #marketing .site-footer .site-wrap { gap: 8px 22px; }
+        #marketing .site-footer .tour-build { position: absolute; right: 0; top: 0; margin: 0; }
+      }
+      @media(max-width: 355px) {
+        body[data-start-view="about"] #startHeader .start-brand { font-size: 17px; gap: 6px; }
+        #marketing .brand { font-size: 17px; gap: 6px; }
+        #startOpenApp .start-icon { display: none; }
+        #marketing .benefits { gap: 10px; }
+      }
+      @media(prefers-reduced-motion: reduce) {
+        #marketing *, #marketing *::before, #marketing *::after { transition: none !important; }
+      }
+    </style>
     <template id="ledgerboardDiagramStyles">
     <style nonce="bGVkZ2VyYm9hcmQ">
       /* Studio layout. Components style themselves in studio-canvas.css (canvas, dock,
@@ -11710,6 +11947,10 @@
         <symbol id="start-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
         <symbol id="start-moon" viewBox="0 0 24 24"><path d="M20.9 14.6A9.15 9.15 0 0 1 9.4 3.1a9.15 9.15 0 1 0 11.5 11.5Z"/></symbol>
         <symbol id="start-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+        <symbol id="start-tick" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L20 6.8"/></symbol>
+        <symbol id="start-external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+        <symbol id="start-chart" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3.4"/></symbol>
+        <symbol id="start-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" stroke="none" d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z"/></symbol>
         <filter id="start-low-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#63311f" flood-opacity=".11"/></filter>
         <filter id="start-high-shadow" x="-30%" y="-40%" width="180%" height="210%"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#8d462c" flood-opacity=".2"/><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-opacity=".08"/></filter>
         <g id="start-cursor" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" filter="url(#start-low-shadow)"><path d="M0 0 8 33l6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z"/></g>
@@ -11731,11 +11972,15 @@
       <nav class="start-nav" id="startNav" aria-label="Workspace" hidden>
         <a id="startHomeLink" href="#home" data-start-view="home">Home</a><a id="startBoardLink" href="#board" data-start-view="board">Board</a><a id="startDiagramsLink" href="#diagrams" data-start-view="diagrams">Diagrams</a>
       </nav>
+      <nav class="site-links" id="site-links" aria-label="About LedgerBoard" hidden>
+        <a href="#tour" data-tour-anchor="tour">Product tour</a><a href="#files" data-tour-anchor="files">Your files</a><a href="#faq" data-tour-anchor="faq">FAQ</a>
+      </nav>
       <div class="start-utilities">
         <a class="start-link start-why" id="startWhyButton" href="#about" aria-label="Why LedgerBoard"><span class="start-why-full">Why LedgerBoard</span><span class="start-why-short">About</span></a>
         <button class="start-link" id="startGuideButton" type="button" aria-label="Quick guide" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>
         <span class="start-separator"></span>
         <button class="start-icon-btn" id="startThemeButton" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode"><svg class="start-icon start-moon" aria-hidden="true"><use href="#start-moon"/></svg><svg class="start-icon start-sun" aria-hidden="true"><use href="#start-sun"/></svg></button>
+        <a class="start-btn primary" id="startOpenApp" href="#home" data-tour-view="home" hidden>Open app<svg class="start-icon" aria-hidden="true"><use href="#start-arrow"/></svg></a>
       </div>
     </header>
 
@@ -11749,7 +11994,7 @@
         <article class="choice">
           <div class="art peach" aria-hidden="true">
             <svg viewBox="0 0 520 244">
-              <g fill="#292b34" font-size="12.5" font-weight="600">
+              <g id="start-kanban-graphic" fill="#292b34" font-size="12.5" font-weight="600">
                 <g filter="url(#start-low-shadow)" fill="#fff7f1" fill-opacity=".87" stroke="#fff" stroke-opacity=".88"><rect x="36" y="32" width="142" height="180" rx="12"/><rect x="189" y="32" width="142" height="180" rx="12"/><rect x="342" y="32" width="142" height="180" rx="12"/></g>
                 <g font-size="13" font-weight="650"><circle cx="54" cy="50" r="4.5" fill="#9399a5"/><text x="65" y="55">To do</text><use href="#start-dots" x="151" y="50"/><circle cx="207" cy="50" r="4.5" fill="#ff8256"/><text x="218" y="55">In progress</text><use href="#start-dots" x="304" y="50"/><circle cx="360" cy="50" r="4.5" fill="#3eb68b"/><text x="371" y="55">Done</text><use href="#start-dots" x="457" y="50"/></g>
                 <use href="#start-paper" x="44" y="67"/><use href="#start-paper" x="44" y="139"/><rect x="197" y="67" width="126" height="63" rx="8" fill="#ffe6d6" stroke="#e9a580" stroke-dasharray="4 4" stroke-width="1.5"/><use href="#start-paper" x="197" y="139"/><use href="#start-paper" x="350" y="67"/>
@@ -11782,6 +12027,169 @@
       <section id="startFolderPane" hidden><h2 id="startFolderTitle">Open a board folder</h2><p>Choose a dedicated folder containing <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code>, and <code>KANBAN-HISTORY.md</code> at its root.</p><p>Your browser may ask to view and edit the folder and its subfolders, not just those three files. LedgerBoard uses this access to save locally; it does not upload board content.</p><p id="startFolderUnavailable" hidden>This browser cannot open local folders directly. Use a current Chrome or Edge, or import the three Markdown files to edit and export a complete bundle.</p><button class="start-btn primary" id="startChooseFolderButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Choose board folder</button><button class="start-btn" id="startSavedBoardButton" type="button" hidden>Open previous board</button><button class="start-btn" id="startImportFilesButton" type="button" hidden>Import board files</button><button class="start-btn" id="startImportFolderButton" type="button" hidden>Import board folder</button></section>
       <section id="startTogetherPane" hidden><h2 id="startTogetherTitle">How they work together</h2><h3 class="coral">Plan the work</h3><p>Use a board to organize tickets, assign people, and track progress in plain Markdown files.</p><h3 class="purple">Draw the thinking</h3><p>Open a ticket&rsquo;s <strong>Linked diagrams</strong> action to find or create a linked diagram. A diagram can be linked to more than one ticket; use its linked-ticket control to return to the board without losing your place.</p><p>You can also open Diagram Studio without a board. A new diagram starts on a blank canvas; save it when you are ready.</p><button class="start-btn primary" id="startTogetherSampleButton" type="button">Explore sample board</button><button class="start-btn" id="startTogetherDiagramsButton" type="button">Open Diagram Studio<svg class="start-icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></button></section>
     </dialog>
+    <main id="marketing" aria-labelledby="site-title" hidden>
+  <div class="site-wrap site-hero">
+    <div class="hero-copy">
+      <h1 class="headline" id="site-title" tabindex="-1">Your work.<br><em>Your files.<svg class="swoop" viewBox="0 0 295 19" preserveAspectRatio="none" aria-hidden="true"><path d="M3 13Q110-5 285 8Q297 10 288 13Q158 5 56 14L7 18Q0 18 3 13Z" fill="#9577f3"/></svg></em></h1>
+      <p>Plan work on a Kanban board, draw a diagram, or link the two. Your files stay on your device and open in your browser or VS&nbsp;Code.</p>
+      <div class="row site-actions">
+        <a class="btn primary" href="#home" data-tour-view="home">Open LedgerBoard<svg class="icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></a>
+        <a class="link" id="tourHeroSample" href="#example" data-tour-sample="board">Try a sample board<svg class="icon" aria-hidden="true"><use href="#start-external"/></svg></a>
+      </div>
+      <div class="row benefits">
+        <span class="row"><svg class="icon" aria-hidden="true"><use href="#start-tick"/></svg>No account needed</span>
+        <span class="row"><svg class="icon" aria-hidden="true"><use href="#start-tick"/></svg>Works offline</span>
+      </div>
+    </div>
+    <div class="hero-art" id="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 686 536" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="window-shadow" x="-35%" y="-35%" width="180%" height="200%">
+            <feDropShadow dx="2" dy="15" stdDeviation="16" flood-color="#423147" flood-opacity=".14"/>
+            <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#423147" flood-opacity=".06"/>
+          </filter>
+          <linearGradient id="peach-glow" x1="0" x2="1" y1="0" y2="1">
+            <stop stop-color="#ffead6"/><stop offset="1" stop-color="#ffc6aa"/>
+          </linearGradient>
+          <linearGradient id="lilac-glow" x1="0" x2="1" y1="0" y2="1">
+            <stop stop-color="#efeaff"/><stop offset="1" stop-color="#d6ccff"/>
+          </linearGradient>
+          <pattern id="squares" width="19" height="19" patternUnits="userSpaceOnUse"><path d="M19 0H0V19" fill="none" stroke="#c07356" stroke-width="1" opacity=".26"/></pattern>
+          <pattern id="specks" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r=".93" fill="#7863bd" opacity=".36"/></pattern>
+        </defs>
+        <path d="M482 84c60-52 99-14 79 20-26 43-62-3-8-12 46-8 88 47 42 98m-1-18 1 19 21-4" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g transform="rotate(-6 274 195)">
+          <rect x="40" y="55" width="471" height="283" rx="21" fill="#fff" stroke="#e2dedb" filter="url(#window-shadow)"/>
+          <use href="#start-board-icon" x="65" y="71" width="23" height="23" fill="none" stroke="#dd512c" stroke-width="2.2" stroke-linecap="round"/>
+          <text x="98" y="89" font-size="18" font-weight="690" fill="#232129" letter-spacing="-.5">Website launch</text>
+          <g stroke-linecap="round" stroke="#928e93" stroke-width="4"><path d="M466 82h.1m8 0h.1m8 0h.1"/></g>
+          <rect x="50" y="107" width="451" height="221" rx="13" fill="url(#peach-glow)"/>
+          <rect x="50" y="107" width="451" height="221" rx="13" fill="url(#squares)"/>
+          <use href="#start-kanban-graphic" transform="translate(49 111) scale(.87)"/>
+        </g>
+        <path d="M52 61 38 44m29 9-6-23M40 76l-23-4" stroke="#f8754e" stroke-width="5.5" stroke-linecap="round"/>
+        <g transform="rotate(6 442 362)">
+          <rect x="246" y="225" width="396" height="262" rx="20" fill="#fff" stroke="#dfdce9" filter="url(#window-shadow)"/>
+          <use href="#start-diagram-icon" x="268" y="239" width="22" height="22" stroke="#6944ce" stroke-width="2.15" fill="none" stroke-linejoin="round"/>
+          <text x="301" y="256" fill="#232129" font-size="17" font-weight="650" letter-spacing="-.4">Launch.ledgerdraw</text>
+          <g stroke-linecap="round" stroke="#928e93" stroke-width="4"><path d="M597 250h.1m8 0h.1m8 0h.1"/></g>
+          <rect x="256" y="275" width="376" height="202" rx="12" fill="url(#lilac-glow)"/>
+          <rect x="256" y="275" width="376" height="202" rx="12" fill="url(#specks)"/>
+          <g transform="translate(256 287) scale(.72)">
+            <use href="#start-flow-art"/>
+            <g stroke="#7a51e3" stroke-width="1.9" fill="white">
+              <rect x="184" y="168" width="135" height="58" rx="1" fill="none"/>
+              <rect x="180" y="164" width="8" height="8"/><rect x="315" y="164" width="8" height="8"/>
+              <rect x="180" y="222" width="8" height="8"/><rect x="315" y="222" width="8" height="8"/>
+            </g>
+          </g>
+          <use href="#start-cursor" x="481" y="432" fill="#7454ce"/>
+        </g>
+        <path d="M113 345q-33 41 0 77" stroke="#e3835d" fill="none" stroke-width="2.5" stroke-dasharray="4 7" stroke-linecap="round"/>
+        <g transform="rotate(-8 132 439)">
+          <rect x="51" y="408" width="170" height="59" rx="15" fill="#fff" stroke="#eee0db" filter="url(#window-shadow)"/>
+          <path d="M71 424h11l4 4h14v21H71Z" fill="#ffc166" stroke="#6d4827" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M71 449l4-16h29l-4 16Z" fill="#ffe5a6" stroke="#6d4827" stroke-width="1.7" stroke-linejoin="round"/>
+          <text x="115" y="444" font-size="17" font-weight="650" fill="#24212b" letter-spacing="-.3">BOARD.md</text>
+        </g>
+        <path d="m645 413 18 1m-21 13 16 9m-23 4 9 16" stroke="#8965de" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </div>
+
+  <section id="tour" tabindex="-1">
+    <div class="site-wrap tour-layout">
+      <div class="tour-copy">
+        <span class="site-label">Product tour</span>
+        <h2 class="site-h2">One launch.<br><em>Three views.</em></h2>
+        <div class="tour-option">
+          <button data-demo="card" aria-pressed="true" aria-controls="demo-card"><svg class="icon coral" aria-hidden="true"><use href="#start-board-icon"/></svg>Plan the work</button>
+          <p>Give each task a ticket. Assign it, set its priority and move it across the board as the work gets done.</p>
+        </div>
+        <div class="tour-option">
+          <button data-demo="flow" aria-pressed="false" aria-controls="demo-flow"><svg class="icon purple" aria-hidden="true"><use href="#start-diagram-icon"/></svg>Draw the flow</button>
+          <p>Map a decision on a freeform canvas. Keep the drawing on its own or link it to a ticket so you can jump between them.</p>
+        </div>
+        <div class="tour-option">
+          <button data-demo="stats" aria-pressed="false" aria-controls="demo-stats"><svg class="icon tour-green" aria-hidden="true"><use href="#start-chart"/></svg>Check progress</button>
+          <p>See what&rsquo;s in progress, what&rsquo;s waiting and who has work on their plate. Select a chart to see the tickets behind it.</p>
+        </div>
+        <a id="tour-action" class="link tour-action" href="#example" data-tour-sample="board"><span>Open the sample board</span><svg class="icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></a>
+      </div>
+      <div class="tour-stage peach">
+        <div class="ticket-preview" id="demo-card">
+          <div class="row ticket-top"><b>Product</b><span class="ticket-id">AO-007</span></div>
+          <h3>Map launch flow</h3>
+          <div class="lilac"><svg viewBox="0 0 520 244" aria-hidden="true"><use href="#start-flow-art"/></svg></div>
+          <div class="row ticket-bottom">
+            <span class="row"><svg class="icon tour-priority" aria-hidden="true"><use href="#start-chart"/></svg>P2</span>
+            <span class="row owner">Sam Lee <span class="avatar">SL</span></span>
+          </div>
+        </div>
+        <div class="tour-window" id="demo-flow" hidden>
+          <div class="row tour-caption"><svg class="icon" aria-hidden="true"><use href="#start-diagram-icon"/></svg>Launch.ledgerdraw</div>
+          <div class="lilac"><svg viewBox="0 0 520 244" role="img" aria-label="Launch when ready, or refine and review again."><use href="#start-flow-art"/></svg></div>
+        </div>
+        <div class="tour-window tour-progress" id="demo-stats" hidden>
+          <strong>Website launch</strong>
+          <p>3 of 12 tickets completed</p>
+          <div id="demo-bars"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="files" tabindex="-1">
+    <div class="site-wrap local-wrap">
+      <div class="local-story">
+        <span class="site-label">Your files</span>
+        <h2 class="site-h2">Close the app.<br><em>Keep the work.</em></h2>
+        <p>Open <strong>BOARD.md</strong> in any text editor. You&rsquo;ll see your tickets under their column headings. Two more Markdown files hold your settings and history.</p>
+        <p>Move the sample ticket to Done. Watch it change sections and tick its checkbox.</p>
+      </div>
+      <div class="md-card">
+        <div class="row md-head"><svg class="icon" aria-hidden="true"><use href="#start-file"/></svg>BOARD.md<span>Example excerpt</span></div>
+        <pre aria-live="polite"><b>## Doing</b> <i>&lt;!-- ledgerboard-column:doing --&gt;</i>
+
+<span id="md-doing"><span id="md-line">- <mark id="md-check">[ ]</mark> AO-007 &mdash; Map launch flow &middot; P2 &middot; area:product
+    - <var>**Assignee:**</var> sam-lee</span></span>
+
+<i>---</i>
+
+<b>## Done</b> <i>&lt;!-- ledgerboard-column:done --&gt;</i>
+
+<span id="md-done"><i id="md-empty">&lt;!-- empty --&gt;</i></span></pre>
+        <div class="row md-bottom">
+          <span id="md-status">Ticket in Doing</span>
+          <button id="md-move" class="btn"><svg class="icon" aria-hidden="true"><use href="#start-tick"/></svg><span>Move to Done</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="site-wrap" id="faq" tabindex="-1">
+    <div>
+      <span class="site-label">FAQ</span>
+      <h2 class="site-h2">Good to <em>know.</em></h2>
+    </div>
+    <div class="faq-list">
+      <details><summary>Can I draw without setting up a board?</summary><p>Yes. <a href="#diagram" data-tour-view="diagrams">Open Diagram studio</a> directly. Start a draft, open an existing drawing or save a local <code>.ledgerdraw</code> file. A board is optional.</p></details>
+      <details><summary>Do I need an account or an internet connection?</summary><p>No account is needed for local work. Open the standalone HTML file offline, or install the web app in a supported browser while online and reopen it later.</p></details>
+      <details><summary>Where does my work go?</summary><p>Boards stay in the folder you choose. Use a dedicated folder because browser permission covers its contents and subfolders. Diagrams can stay local too. Saving a diagram version to OneDrive or Google Drive is optional and never uploads your board.</p></details>
+      <details><summary>Which browsers can open a board folder?</summary><p>Use a current version of Chrome or Edge for direct folder access. Without folder access, import the three Markdown files and export a ZIP to keep changes. An imported board doesn&rsquo;t update its source files automatically.</p></details>
+      <details><summary>Can I use the same project in VS Code?</summary><p>Yes. Open the project folder with the LedgerBoard extension installed and run <strong>LedgerBoard: Open Board</strong> or <strong>LedgerBoard: Open Diagrams</strong>. The app and extension use the same local files.</p></details>
+    </div>
+  </section>
+  <footer class="site-footer">
+    <div class="row site-wrap">
+      <a href="#home" class="brand" data-tour-view="home" aria-label="LedgerBoard start screen"><svg aria-hidden="true" viewBox="0 0 38 38"><use href="#start-brand"/></svg>LedgerBoard</a>
+      <button class="link tour-build" id="tourBuildButton" type="button" aria-haspopup="dialog">About this build</button>
+      <a class="link" href="#about" data-tour-view="about">Back to top</a>
+      <a class="link" id="tourFooterHome" href="#home" data-tour-view="home">Open LedgerBoard<svg class="icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></a>
+    </div>
+  </footer>
+</main>
+
     <div class="app-shell" id="appShell" data-density="comfortable">
       <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -20191,12 +20599,33 @@
           const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
           if (base && !manifest) base.hash = "";
           const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
+          const aboutUrl = base && manifest ? new URL("about/", base) : null;
+          const canonical = document.querySelector('link[rel="canonical"]');
+
+          function syncCanonical() {
+            if (!manifest || !canonical) return;
+            const route = isDiagramPath() ? "diagram/" : aboutAnchor() !== null ? "about/" : "";
+            canonical.href = new URL(route, new URL("/", canonical.href)).href;
+          }
 
           function isDiagramPath() {
             if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
               diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
             return Boolean(base) && entryHashes.has(root.location.hash)
               || Boolean(base) && root.location.hash.startsWith("#d=");
+          }
+
+          function isAboutPath() {
+            return Boolean(aboutUrl) && [aboutUrl.pathname, aboutUrl.pathname.slice(0, -1),
+              new URL("index.html", aboutUrl).pathname].includes(root.location.pathname);
+          }
+
+          function aboutAnchor() {
+            if (!standalone) return null;
+            const hash = root.location.hash.slice(1);
+            if (hash === "about") return "";
+            if (["tour", "files", "faq"].includes(hash)) return hash;
+            return isAboutPath() ? "" : null;
           }
 
           function sampleRoute() {
@@ -20222,7 +20651,14 @@
               return null;
             }
             const url = new URL(base);
-            if (view === "example" || view === "flow" || view === "example/analytics") {
+            if (["about", "tour", "files", "faq"].includes(view)) {
+              if (aboutUrl) {
+                const target = new URL(aboutUrl);
+                if (view !== "about") target.hash = view;
+                return target;
+              }
+              url.hash = view;
+            } else if (view === "example" || view === "flow" || view === "example/analytics") {
               url.hash = view;
             } else if (view === "diagrams") {
               if (diagramUrl) return new URL(diagramUrl);
@@ -20239,6 +20675,7 @@
             if (!standalone) return "board";
             if (sampleRoute()) return sampleRoute() === "diagram" ? "diagrams" : "board";
             if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
+            if (aboutAnchor() !== null) return "about";
             if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
             if (base && manifest) {
               const relative = root.location.pathname.slice(base.pathname.length);
@@ -20251,6 +20688,15 @@
             if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
               root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
             }
+            if (aboutUrl && aboutAnchor() !== null) {
+              const target = locationFor(aboutAnchor() || "about");
+              if (target.href !== root.location.href) root.history.replaceState(root.history.state, "", target);
+            }
+            if (manifest) {
+              syncCanonical();
+              root.addEventListener("popstate", syncCanonical);
+              root.addEventListener("hashchange", syncCanonical);
+            }
           }
 
           function write(view) {
@@ -20258,9 +20704,10 @@
             if (!url || url.href === root.location.href) return;
             const index = (root.history.state?.diagramIndex ?? 0) + 1;
             root.history.pushState({ diagramIndex: index }, "", url);
+            syncCanonical();
           }
 
-          const api = Object.freeze({ base, diagramUrl, entryHashes, isDiagramPath, locationFor, initialView, sampleRoute, start, write });
+          const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, start, write, syncCanonical });
           navigations.set(standalone, api);
           return api;
         }
@@ -54152,9 +54599,10 @@
             return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
           }
 
-          function writeLocation(view, { replace = false } = {}) {
+          function writeLocation(view, { replace = false, anchor } = {}) {
             if (!base) return;
-            const url = locationFor(view);
+            const url = locationFor(view === "about" ? (anchor === undefined ? routes.aboutAnchor() || "about" : anchor || "about") : view);
+            if (view === "about" && anchor === "") url.hash = "";
             if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
             if (url.href === root.location.href) return;
             const index = (accepted?.index ?? 0) + Number(!replace);
@@ -54162,6 +54610,7 @@
             else root.history.pushState({ diagramIndex: index }, "", url);
             accepted = { index, url: url.href };
             followedUrl = url.href;
+            routes.syncCanonical();
           }
 
           function restoreLocation(index) {
@@ -54171,12 +54620,12 @@
             toast("The open diagram draft was kept. Save or open a copy before switching diagrams.", "warning");
           }
 
-          function updateView(view) {
+          function updateView(view, { anchor } = {}) {
             if (sample?.active()) return;
             navigation += 1;
             resolving = false;
             if (view === "diagrams") void ensureStarted();
-            if (standalone) writeLocation(view);
+            if (standalone) writeLocation(view, { anchor });
           }
 
           function onDocumentChange(visible) {
@@ -55253,10 +55702,17 @@
     const themeButton = byId("startThemeButton");
     const folderButton = byId("startChooseFolderButton");
     const savedButton = byId("startSavedBoardButton");
+    const marketing = byId("marketing");
+    const siteLinks = byId("site-links");
+    const openApp = byId("startOpenApp");
+    const tourAction = byId("tour-action");
+    const mdMove = byId("md-move");
     let lastWorkspace = null;
     let continueView = null;
     let directory = { canChoose: true, hasSavedBoard: false, permission: "" };
     let guideOpener = null;
+    let tourMode = "card";
+    let markdownDone = false;
 
     function setTheme(dark, persist = false) {
       root.document.documentElement.classList.toggle("dark", dark);
@@ -55280,13 +55736,27 @@
         const url = view && gallery.locationFor?.(view);
         if (url) link.href = url.href;
       }
+      for (const link of root.document.querySelectorAll("[data-tour-anchor], [data-tour-view], [data-tour-sample]")) {
+        const view = link.dataset.tourAnchor || link.dataset.tourView
+          || (link.dataset.tourSample === "diagram" ? "flow" : "example");
+        if (link === tourAction) continue;
+        const url = gallery.locationFor?.(view);
+        if (url) link.href = url.href;
+      }
+      const why = byId("startWhyButton");
+      const whyUrl = gallery.locationFor?.("about");
+      if (whyUrl) why.href = whyUrl.href;
     }
 
-    function show(view, { fromLocation = false } = {}) {
+    function show(view, { fromLocation = false, anchor } = {}) {
       const active = root.document.activeElement;
       body.dataset.startView = view;
       home.hidden = view !== "home";
-      nav.hidden = view === "home";
+      marketing.hidden = view !== "about";
+      marketing.setAttribute("aria-hidden", String(view !== "about"));
+      nav.hidden = view === "home" || view === "about";
+      siteLinks.hidden = view !== "about";
+      openApp.hidden = view !== "about";
       if (view === "home") byId("startBrand").setAttribute("aria-current", "page");
       else byId("startBrand").removeAttribute("aria-current");
       if (view === "board" || view === "diagrams") lastWorkspace = view;
@@ -55297,17 +55767,106 @@
       }
       updateLinks();
       updateContinue();
-      if (active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
+      if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
         const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }
+      if (view === "about" && !root.document.querySelector("dialog[open]")) focusTour(anchor ?? gallery.aboutAnchor?.() ?? "");
       if (fromLocation && view === "home") {
         if (root.location.hash === "#together") openGuide("together", byId("startTogetherLink"));
-        if (root.location.hash === "#about") {
-          closeGuide();
-          about({ currentTarget: byId("startWhyButton") });
-        }
       }
+    }
+
+    function focusTour(anchor) {
+      root.requestAnimationFrame(() => {
+        if (getView() !== "about") return;
+        const target = anchor ? byId(anchor) : byId("site-title");
+        if (!target) return;
+        const top = anchor ? target.getBoundingClientRect().top + root.scrollY - (root.innerWidth <= 795 ? 64 : 74) : 0;
+        root.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+        target.focus({ preventScroll: true });
+      });
+    }
+
+    function moveTour(target) {
+      const anchor = target.dataset.tourAnchor || target.dataset.tourView;
+      if (["about", "tour", "files", "faq"].includes(anchor)) {
+        setView("about", { anchor: anchor === "about" ? "" : anchor });
+        focusTour(anchor === "about" ? "" : anchor);
+      } else if (anchor === "home" || anchor === "diagrams") setView(anchor);
+    }
+
+    function updateTour(mode) {
+      tourMode = mode;
+      for (const button of root.document.querySelectorAll("[data-demo]")) button.setAttribute("aria-pressed", String(button.dataset.demo === mode));
+      for (const id of ["card", "flow", "stats"]) byId(`demo-${id}`).hidden = id !== mode;
+      const stage = root.document.querySelector(".tour-stage");
+      stage.classList.toggle("peach", mode === "card");
+      stage.classList.toggle("lilac", mode === "flow");
+      stage.classList.toggle("stats-bg", mode === "stats");
+      tourAction.querySelector("span").textContent = mode === "card" ? "Open the sample board" : mode === "flow" ? "Explore the linked diagram" : "Open board analytics";
+      tourAction.dataset.tourSample = mode === "flow" ? "diagram" : "board";
+      const url = gallery.locationFor?.(mode === "stats" ? "example/analytics" : mode === "flow" ? "flow" : "example");
+      if (url) tourAction.href = url.href;
+    }
+
+    function updateMarkdown() {
+      const line = byId("md-line");
+      const check = byId("md-check");
+      const status = byId("md-status");
+      const empty = byId("md-empty");
+      byId("md-doing").replaceChildren(markdownDone ? empty : line);
+      byId("md-done").replaceChildren(markdownDone ? line : empty);
+      check.textContent = markdownDone ? "[x]" : "[ ]";
+      check.classList.toggle("complete", markdownDone);
+      status.textContent = markdownDone ? "Ticket in Done" : "Ticket in Doing";
+      mdMove.querySelector("span").textContent = markdownDone ? "Move back to Doing" : "Move to Done";
+      mdMove.querySelector("use").setAttribute("href", markdownDone ? "#start-doing" : "#start-tick");
+    }
+
+    function setupTour() {
+      const bars = byId("demo-bars");
+      for (const [name, count, tone] of [["Inbox", 2, "var(--slate)"], ["Next", 3, "var(--blue)"], ["Doing", 2, "var(--warm)"], ["Review / Blocked", 2, "var(--purple)"], ["Done", 3, "var(--green)"]]) {
+        const row = root.document.createElement("div");
+        row.className = "row";
+        const label = root.document.createElement("span");
+        label.textContent = name;
+        const value = root.document.createElement("b");
+        value.textContent = String(count);
+        row.append(label, value);
+        const bar = root.document.createElement("span");
+        bar.className = "bar";
+        bar.style.setProperty("--pct", `${count / 12 * 100}%`);
+        bar.style.setProperty("--tone", tone);
+        bar.append(root.document.createElement("i"));
+        bars.append(row, bar);
+      }
+      for (const button of root.document.querySelectorAll("[data-demo]")) button.addEventListener("click", () => updateTour(button.dataset.demo));
+      mdMove.addEventListener("click", () => {
+        markdownDone = !markdownDone;
+        updateMarkdown();
+      });
+      marketing.addEventListener("click", (event) => {
+        const target = event.target.closest("[data-tour-anchor], [data-tour-view], [data-tour-sample]");
+        if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (target.dataset.tourSample) {
+          if (target === tourAction && tourMode === "stats") sample("analytics");
+          else if (target.dataset.tourSample === "diagram") sample("diagram");
+          else sample("board");
+          event.preventDefault();
+        } else if (target.dataset.tourAnchor || target.dataset.tourView) {
+          event.preventDefault();
+          moveTour(target);
+        }
+      });
+      for (const container of [siteLinks, openApp]) container.addEventListener("click", (event) => {
+        const target = container === openApp ? container : event.target.closest("[data-tour-anchor]");
+        if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        moveTour(target);
+      });
+      byId("tourBuildButton").addEventListener("click", (event) => about(event));
+      updateTour(tourMode);
     }
 
     function updateContinue() {
@@ -55403,7 +55962,7 @@
     byId("startWhyButton").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      about(event);
+      setView("about");
     });
     byId("startGuideClose").addEventListener("click", closeGuide);
     dialog.addEventListener("close", () => {
@@ -55450,8 +56009,9 @@
     });
 
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
+    setupTour();
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, workspace: () => lastWorkspace });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });
@@ -55761,7 +56321,7 @@
         newDiagram: () => ensureDiagrams().gallery.newFromStart(),
         openDiagram: () => ensureDiagrams().editor.openFromDevice(),
         about: openAbout,
-        sample: () => openSample("board"),
+        sample: (route = "board") => openSample(route),
       });
       navigation.start();
     }
@@ -55792,7 +56352,7 @@
       leaveSample({ fromLocation: true });
       return;
     }
-    if (!standalone || diagramGallery) return;
+    if (!standalone || (diagramGallery && navigation.aboutAnchor() === null)) return;
     setView(navigation.initialView(), { fromLocation: true });
   }
 
@@ -55908,7 +56468,7 @@
     }
     if (!sampleActive()) {
       realState = state;
-      sampleReturnView = state.currentView;
+      sampleReturnView = state.currentView === "about" ? startScreen?.workspace() || "about" : state.currentView;
       sampleReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       suspendRealNotices();
       realState.sampleUi = boardUi();
@@ -55980,7 +56540,7 @@
     updateSampleFooter();
   }
 
-  function leaveSample({ fromLocation = false, home = false } = {}) {
+  function leaveSample({ fromLocation = false, home = false, about = false } = {}) {
     if (!sampleActive() || !realState) return;
     sampleUi = boardUi();
     if (elements.cardDialog.open) closeCardDialog({ restore: false });
@@ -56016,9 +56576,11 @@
     restoreBoardUi(state.sampleUi);
     delete state.sampleUi;
     const locationHome = fromLocation && standalone && navigation.initialView() === "home";
-    if (!home && !locationHome) restoreSuspendedCard();
+    const locationAbout = fromLocation && standalone && navigation.initialView() === "about";
+    if (!home && !locationHome && !about && !locationAbout) restoreSuspendedCard();
     restoreRealNotices();
     if (home || locationHome) setView("home", { fromLocation: true });
+    else if (about || locationAbout || (sampleReturnView === "about" && !state.board && !diagramEditor?.store.getState().open)) setView("about", { fromLocation: true });
     else if ((sampleReturnView === "diagrams" || !state.board) && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
     else if (state.board) setView("board", { fromLocation: true });
     else if (standalone && !state.board) setView("home", { fromLocation: true });
@@ -56052,7 +56614,8 @@
       : "Interactive preview · Changes stay in this tab until you reload.";
     elements.sampleReturnLabel.textContent = (sampleReturnView === "diagrams" || !realState?.board) && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
       : realState?.storageMode === "draft" ? "Return to my draft"
-      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams" : "Return to Home";
+      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams"
+      : sampleReturnView === "about" ? "Return to product tour" : "Return to Home";
     if (active) {
       elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
       elements.connectionState.dataset.state = "online";
@@ -60894,6 +61457,7 @@
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
       ? "LedgerBoard · Start"
+      : standalone && state.currentView === "about" ? "LedgerBoard · Why LedgerBoard"
       : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
         : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
@@ -60950,9 +61514,13 @@
     }
   }
 
-  function setView(view, { fromLocation = false } = {}) {
+  function setView(view, { fromLocation = false, anchor } = {}) {
     if (sampleActive() && view === "home") {
       leaveSample({ fromLocation, home: true });
+      return;
+    }
+    if (sampleActive() && view === "about") {
+      leaveSample({ fromLocation, about: true });
       return;
     }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
@@ -60980,7 +61548,7 @@
     elements.boardView.hidden = context !== "board";
     elements.analyticsView.hidden = context !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
-    startScreen?.show(view, { fromLocation });
+    startScreen?.show(view, { fromLocation, anchor });
     if (view === "settings") {
       elements.settingsView.hidden = false;
       if (!elements.settingsView.open) elements.settingsView.showModal();
@@ -60996,7 +61564,8 @@
     }
     placeWorkspaceControls();
     if (standalone && view === "home") document.title = "LedgerBoard · Start";
-    else if (standalone && previous === "home") applyConfig();
+    else if (standalone && view === "about") document.title = "LedgerBoard · Why LedgerBoard";
+    else if (standalone && (previous === "home" || previous === "about")) applyConfig();
     labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view || button.dataset.view === context;
@@ -61021,8 +61590,8 @@
     }
     if (!fromLocation) {
       if (!sampleActive()) {
-        if (diagramGallery) diagramGallery.updateView(view);
-        else navigation.write(view);
+        if (diagramGallery) diagramGallery.updateView(view, { anchor });
+        else navigation.write(view === "about" && anchor !== undefined ? anchor || "about" : view);
       }
     }
     updateSampleFooter();
@@ -62932,9 +63501,9 @@
     const target = opener?.isConnected && opener.getClientRects().length > 0
       ? opener
       : standalone
-        ? document.getElementById(state.currentView === "home" ? "startWhyButton" : "startGuideButton")
+        ? document.getElementById(state.currentView === "about" ? "tourBuildButton" : state.currentView === "home" ? "startWhyButton" : "startGuideButton")
         : elements.aboutButton;
-    target.focus();
+    target?.focus();
   }
 
   // Lets the hosted app shell ask whether reloading this tab would lose work,

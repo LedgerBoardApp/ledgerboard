@@ -252,6 +252,16 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     if (findings.length) throw new Error(`Diagram Pages document validation failed:\n- ${findings.join('\n- ')}`);
     files.push({ name: 'diagram/index.html', content: Buffer.from(diagramHtml, 'utf8') });
   }
+  if (serviceWorker.includes("'./about/index.html'")) {
+    const aboutCanonical = `${CANONICAL_URL}about/`;
+    const aboutHtml = html
+      .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${aboutCanonical}"`)
+      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
+      .replace('href="./icon-192.png"', 'href="../icon-192.png"');
+    const findings = validatePagesHtml(aboutHtml, aboutCanonical);
+    if (findings.length) throw new Error(`About Pages document validation failed:\n- ${findings.join('\n- ')}`);
+    files.push({ name: 'about/index.html', content: Buffer.from(aboutHtml, 'utf8') });
+  }
   if (!serviceWorker.includes('__LEDGERBOARD_CACHE_VERSION__')) {
     throw new Error('The service worker has no cache version placeholder to stamp.');
   }

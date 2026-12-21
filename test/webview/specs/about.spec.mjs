@@ -56,12 +56,14 @@ test('opens About from the welcome screen and returns focus there', async ({ pag
   await expect(page.locator('#welcomeAboutButton')).toBeFocused();
 });
 
-test('opens About from standalone Home and returns focus to Why LedgerBoard', async ({ page }) => {
+test('opens the product tour from standalone Home and keeps its build dialog reachable', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startWhyButton').click();
+  await expect(page.locator('#marketing')).toBeVisible();
+  await page.locator('#tourBuildButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#startWhyButton')).toBeFocused();
+  await expect(page.locator('#tourBuildButton')).toBeFocused();
 });
 
 test('the installed VS Code extension shows its own version without a web reload action', async ({ page }) => {

@@ -301,7 +301,7 @@
         newDiagram: () => ensureDiagrams().gallery.newFromStart(),
         openDiagram: () => ensureDiagrams().editor.openFromDevice(),
         about: openAbout,
-        sample: () => openSample("board"),
+        sample: (route = "board") => openSample(route),
       });
       navigation.start();
     }
@@ -332,7 +332,7 @@
       leaveSample({ fromLocation: true });
       return;
     }
-    if (!standalone || diagramGallery) return;
+    if (!standalone || (diagramGallery && navigation.aboutAnchor() === null)) return;
     setView(navigation.initialView(), { fromLocation: true });
   }
 
@@ -448,7 +448,7 @@
     }
     if (!sampleActive()) {
       realState = state;
-      sampleReturnView = state.currentView;
+      sampleReturnView = state.currentView === "about" ? startScreen?.workspace() || "about" : state.currentView;
       sampleReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       suspendRealNotices();
       realState.sampleUi = boardUi();
@@ -520,7 +520,7 @@
     updateSampleFooter();
   }
 
-  function leaveSample({ fromLocation = false, home = false } = {}) {
+  function leaveSample({ fromLocation = false, home = false, about = false } = {}) {
     if (!sampleActive() || !realState) return;
     sampleUi = boardUi();
     if (elements.cardDialog.open) closeCardDialog({ restore: false });
@@ -556,9 +556,11 @@
     restoreBoardUi(state.sampleUi);
     delete state.sampleUi;
     const locationHome = fromLocation && standalone && navigation.initialView() === "home";
-    if (!home && !locationHome) restoreSuspendedCard();
+    const locationAbout = fromLocation && standalone && navigation.initialView() === "about";
+    if (!home && !locationHome && !about && !locationAbout) restoreSuspendedCard();
     restoreRealNotices();
     if (home || locationHome) setView("home", { fromLocation: true });
+    else if (about || locationAbout || (sampleReturnView === "about" && !state.board && !diagramEditor?.store.getState().open)) setView("about", { fromLocation: true });
     else if ((sampleReturnView === "diagrams" || !state.board) && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
     else if (state.board) setView("board", { fromLocation: true });
     else if (standalone && !state.board) setView("home", { fromLocation: true });
@@ -592,7 +594,8 @@
       : "Interactive preview · Changes stay in this tab until you reload.";
     elements.sampleReturnLabel.textContent = (sampleReturnView === "diagrams" || !realState?.board) && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
       : realState?.storageMode === "draft" ? "Return to my draft"
-      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams" : "Return to Home";
+      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams"
+      : sampleReturnView === "about" ? "Return to product tour" : "Return to Home";
     if (active) {
       elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
       elements.connectionState.dataset.state = "online";
@@ -5434,6 +5437,7 @@
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
       ? "LedgerBoard · Start"
+      : standalone && state.currentView === "about" ? "LedgerBoard · Why LedgerBoard"
       : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
         : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
@@ -5490,9 +5494,13 @@
     }
   }
 
-  function setView(view, { fromLocation = false } = {}) {
+  function setView(view, { fromLocation = false, anchor } = {}) {
     if (sampleActive() && view === "home") {
       leaveSample({ fromLocation, home: true });
+      return;
+    }
+    if (sampleActive() && view === "about") {
+      leaveSample({ fromLocation, about: true });
       return;
     }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
@@ -5520,7 +5528,7 @@
     elements.boardView.hidden = context !== "board";
     elements.analyticsView.hidden = context !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
-    startScreen?.show(view, { fromLocation });
+    startScreen?.show(view, { fromLocation, anchor });
     if (view === "settings") {
       elements.settingsView.hidden = false;
       if (!elements.settingsView.open) elements.settingsView.showModal();
@@ -5536,7 +5544,8 @@
     }
     placeWorkspaceControls();
     if (standalone && view === "home") document.title = "LedgerBoard · Start";
-    else if (standalone && previous === "home") applyConfig();
+    else if (standalone && view === "about") document.title = "LedgerBoard · Why LedgerBoard";
+    else if (standalone && (previous === "home" || previous === "about")) applyConfig();
     labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view || button.dataset.view === context;
@@ -5561,8 +5570,8 @@
     }
     if (!fromLocation) {
       if (!sampleActive()) {
-        if (diagramGallery) diagramGallery.updateView(view);
-        else navigation.write(view);
+        if (diagramGallery) diagramGallery.updateView(view, { anchor });
+        else navigation.write(view === "about" && anchor !== undefined ? anchor || "about" : view);
       }
     }
     updateSampleFooter();
@@ -7472,9 +7481,9 @@
     const target = opener?.isConnected && opener.getClientRects().length > 0
       ? opener
       : standalone
-        ? document.getElementById(state.currentView === "home" ? "startWhyButton" : "startGuideButton")
+        ? document.getElementById(state.currentView === "about" ? "tourBuildButton" : state.currentView === "home" ? "startWhyButton" : "startGuideButton")
         : elements.aboutButton;
-    target.focus();
+    target?.focus();
   }
 
   // Lets the hosted app shell ask whether reloading this tab would lose work,

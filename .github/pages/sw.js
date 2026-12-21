@@ -11,6 +11,8 @@ const APP_SHELL = [
   './index.html',
   './diagram/',
   './diagram/index.html',
+  './about/',
+  './about/index.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -53,8 +55,11 @@ self.addEventListener('fetch', (event) => {
   requestedUrl.search = '';
   if (request.mode === 'navigate' && requestedUrl.pathname.startsWith(SCOPE_URL.pathname)) {
     const diagram = new URL('./diagram/', SCOPE_URL);
+    const about = new URL('./about/', SCOPE_URL);
     const shell = [diagram.pathname, `${diagram.pathname}index.html`, diagram.pathname.slice(0, -1)]
-      .includes(requestedUrl.pathname) ? './diagram/index.html' : './index.html';
+      .includes(requestedUrl.pathname) ? './diagram/index.html'
+      : [about.pathname, `${about.pathname}index.html`, about.pathname.slice(0, -1)]
+        .includes(requestedUrl.pathname) ? './about/index.html' : './index.html';
     event.respondWith(
       caches.match(new URL(shell, SCOPE_URL).href)
         .then((cached) => cached || fetch(request)),

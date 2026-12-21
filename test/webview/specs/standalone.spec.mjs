@@ -2804,6 +2804,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
     }),
   ).toEqual([
     '/pwa/',
+    '/pwa/about/',
+    '/pwa/about/index.html',
     '/pwa/diagram/',
     '/pwa/diagram/index.html',
     '/pwa/icon-192.png',
@@ -3045,6 +3047,7 @@ test('the updated confirmation omits unavailable release notes and keeps dismiss
 test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
   await page.goto('/pwa-release/');
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
   await expect(page.locator('#aboutChannel')).toContainText('published LedgerBoard 9.8.7 release');
   await expect(page.getByRole('link', { name: "What's new in this version" }))
@@ -3052,6 +3055,7 @@ test('About on the Pages shell names the running build and links only a release 
 
   await page.goto('/pwa/');
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText(/^LedgerBoard preview [0-9a-f]{7}$/);
   await expect(page.locator('#aboutChannel')).toContainText('not a published LedgerBoard release');
   await expect(page.locator('#aboutWhatsNewLink')).toBeHidden();
@@ -3071,6 +3075,7 @@ test('Home keeps Pages update controls and focus reachable in dark mode', async 
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#startWhyButton')).toBeFocused();
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
 });
@@ -3240,6 +3245,8 @@ test('an update from a Draw-era worker drops its cached Draw page and opens the 
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
   await expect.poll(cachedPaths).toEqual([
     `/pwa-swap/${id}/`,
+    `/pwa-swap/${id}/about/`,
+    `/pwa-swap/${id}/about/index.html`,
     `/pwa-swap/${id}/diagram/`,
     `/pwa-swap/${id}/diagram/index.html`,
     `/pwa-swap/${id}/icon-192.png`,

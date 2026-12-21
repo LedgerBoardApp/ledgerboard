@@ -11,6 +11,10 @@
     <symbol id="start-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="start-moon" viewBox="0 0 24 24"><path d="M20.9 14.6A9.15 9.15 0 0 1 9.4 3.1a9.15 9.15 0 1 0 11.5 11.5Z"/></symbol>
     <symbol id="start-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="start-tick" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L20 6.8"/></symbol>
+    <symbol id="start-external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="start-chart" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3.4"/></symbol>
+    <symbol id="start-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" stroke="none" d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z"/></symbol>
     <filter id="start-low-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#63311f" flood-opacity=".11"/></filter>
     <filter id="start-high-shadow" x="-30%" y="-40%" width="180%" height="210%"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#8d462c" flood-opacity=".2"/><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-opacity=".08"/></filter>
     <g id="start-cursor" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" filter="url(#start-low-shadow)"><path d="M0 0 8 33l6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z"/></g>
@@ -32,11 +36,15 @@
   <nav class="start-nav" id="startNav" aria-label="Workspace" hidden>
     <a id="startHomeLink" href="#home" data-start-view="home">Home</a><a id="startBoardLink" href="#board" data-start-view="board">Board</a><a id="startDiagramsLink" href="#diagrams" data-start-view="diagrams">Diagrams</a>
   </nav>
+  <nav class="site-links" id="site-links" aria-label="About LedgerBoard" hidden>
+    <a href="#tour" data-tour-anchor="tour">Product tour</a><a href="#files" data-tour-anchor="files">Your files</a><a href="#faq" data-tour-anchor="faq">FAQ</a>
+  </nav>
   <div class="start-utilities">
     <a class="start-link start-why" id="startWhyButton" href="#about" aria-label="Why LedgerBoard"><span class="start-why-full">Why LedgerBoard</span><span class="start-why-short">About</span></a>
     <button class="start-link" id="startGuideButton" type="button" aria-label="Quick guide" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>
     <span class="start-separator"></span>
     <button class="start-icon-btn" id="startThemeButton" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode"><svg class="start-icon start-moon" aria-hidden="true"><use href="#start-moon"/></svg><svg class="start-icon start-sun" aria-hidden="true"><use href="#start-sun"/></svg></button>
+    <a class="start-btn primary" id="startOpenApp" href="#home" data-tour-view="home" hidden>Open app<svg class="start-icon" aria-hidden="true"><use href="#start-arrow"/></svg></a>
   </div>
 </header>
 
@@ -50,7 +58,7 @@
     <article class="choice">
       <div class="art peach" aria-hidden="true">
         <svg viewBox="0 0 520 244">
-          <g fill="#292b34" font-size="12.5" font-weight="600">
+          <g id="start-kanban-graphic" fill="#292b34" font-size="12.5" font-weight="600">
             <g filter="url(#start-low-shadow)" fill="#fff7f1" fill-opacity=".87" stroke="#fff" stroke-opacity=".88"><rect x="36" y="32" width="142" height="180" rx="12"/><rect x="189" y="32" width="142" height="180" rx="12"/><rect x="342" y="32" width="142" height="180" rx="12"/></g>
             <g font-size="13" font-weight="650"><circle cx="54" cy="50" r="4.5" fill="#9399a5"/><text x="65" y="55">To do</text><use href="#start-dots" x="151" y="50"/><circle cx="207" cy="50" r="4.5" fill="#ff8256"/><text x="218" y="55">In progress</text><use href="#start-dots" x="304" y="50"/><circle cx="360" cy="50" r="4.5" fill="#3eb68b"/><text x="371" y="55">Done</text><use href="#start-dots" x="457" y="50"/></g>
             <use href="#start-paper" x="44" y="67"/><use href="#start-paper" x="44" y="139"/><rect x="197" y="67" width="126" height="63" rx="8" fill="#ffe6d6" stroke="#e9a580" stroke-dasharray="4 4" stroke-width="1.5"/><use href="#start-paper" x="197" y="139"/><use href="#start-paper" x="350" y="67"/>
