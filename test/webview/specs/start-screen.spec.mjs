@@ -88,6 +88,30 @@ test('both full illustrations launch their primary action without stealing indep
   await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram');
 });
 
+test('the folder guide queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startOpenFolderButton').click();
+  await page.evaluate(async () => {
+    const dialog = document.getElementById('startGuideDialog');
+    const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.close();
+    document.getElementById('startNewBoardButton').focus();
+    await closed;
+  });
+  await expect(page.locator('#startNewBoardButton')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startOpenFolderButton').click();
+  await page.evaluate(() => {
+    window.__folderClosed = new Promise((resolve) => document.getElementById('startGuideDialog')
+      .addEventListener('close', resolve, { once: true }));
+  });
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__folderClosed);
+  await expect(page.locator('#startOpenFolderButton')).toBeFocused();
+});
+
 test('the illustration hit areas remain full at narrow widths', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?standalone');

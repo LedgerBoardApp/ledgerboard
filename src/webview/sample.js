@@ -13,11 +13,21 @@
   const ticketTitle = "Map launch flow";
   const diagramTitle = "Launch";
   const linkedTitle = "Launch flow";
+  const palette = {
+    product: "warm", "sam-lee": "warm", design: "purple", "alex-morgan": "purple",
+    engineering: "blue", "mia-reyes": "blue", content: "green", "jo-chen": "green", research: "amber",
+  };
   let fixture;
 
   function data() {
     if (!fixture) fixture = load();
     return fixture;
+  }
+
+  function color(value, id) {
+    const tone = palette[id];
+    const original = [...data().entities, ...data().people].find((entry) => entry.id === id);
+    return tone && original?.color === value ? `var(--sample-${tone}, ${value})` : value;
   }
 
   function create() {
@@ -51,5 +61,5 @@
     return diagramModel.applyTransaction(document, []).document;
   }
 
-  return { create, diagram, ticketId, ticketTitle, diagramId, diagramTitle, linkedTitle };
+  return { create, diagram, color, ticketId, ticketTitle, diagramId, diagramTitle, linkedTitle };
 });

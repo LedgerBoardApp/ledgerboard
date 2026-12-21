@@ -8,6 +8,9 @@
   gap: 8px;
 }
 
+body[data-sample="true"], body[data-start-host="true"][data-start-view="home"] { padding-bottom: var(--ledgerboard-pwa-notice-space, 0px); }
+body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startTogetherLink { scroll-margin-block: var(--ledgerboard-pwa-notice-space, 0px); }
+
 .ledgerboard-pwa-notice {
   padding: 14px 16px;
   color: #17202a;

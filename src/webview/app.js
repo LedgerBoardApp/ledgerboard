@@ -31,7 +31,7 @@
   const settingsFieldValues = new WeakMap();
   let updateSafetyCheckQueued = false;
 
-  function createBoardState() {
+  function createBoardState({ sample = false } = {}) {
     return {
     rootName: "",
     boardSource: "",
@@ -108,7 +108,8 @@
     analyticsDrilldown: null,
     ticketColumnFilter: null,
     ticketOpenFilter: false,
-    analyticsPendingPreset: vscode.getState()?.analytics || null,
+    analyticsPendingPreset: sample ? null : vscode.getState()?.analytics || null,
+    analyticsPreset: null,
     columnEditBaseline: null,
     pendingColumnRemoval: null,
     columnRemovalFocusTarget: null,
@@ -157,7 +158,10 @@
       standalone,
       findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
       openTicket: (id) => {
-        if (sampleActive()) { backToSampleTicket(); return; }
+        if (sampleActive()) {
+          if (id === sample.ticketId) backToSampleTicket();
+          return;
+        }
         setView("board");
         openCardDialog(id);
       },
@@ -302,6 +306,7 @@
     }
     window.addEventListener("popstate", followStandaloneLocation);
     window.addEventListener("hashchange", followStandaloneLocation);
+    configureHostCopy();
     if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true });
     else if (standalone) setView(navigation.initialView(), { fromLocation: true });
     bindEvents();
@@ -309,7 +314,6 @@
     updateAnalyticsRangeVisibility();
     populateColumnSelect();
     applyConfig();
-    configureHostCopy();
     placeWorkspaceControls();
     renderAbout();
     exposeUpdateSafety();
@@ -332,6 +336,74 @@
   }
 
   function sampleActive() { return Boolean(sampleState && state === sampleState); }
+
+  function sampleColor(color, id) {
+    return sampleActive() ? sample.color(color, id) : color;
+  }
+
+  function notifySampleMode(active) {
+    if (standalone) vscode.postMessage({ type: "sampleMode", active });
+  }
+
+  function suspendRealNotices() {
+    const holder = document.createElement("div");
+    holder.hidden = true;
+    holder.append(...elements.toastRegion.children);
+    document.body.append(holder);
+    realState.sampleNotices = {
+      holder,
+      folder: elements.folderRecoveryPanel.hidden,
+      repair: elements.repairButton.hidden,
+      review: elements.saveReviewDialog.open,
+      dialogs: [elements.deleteConfirmationDialog, elements.columnRemovalDialog, elements.labelRemovalDialog,
+        elements.oneDriveConnectDialog, elements.googleDriveConnectDialog, elements.freshBoardDialog, elements.draftSaveDialog]
+        .filter((dialog) => dialog.open),
+      status: {
+        save: elements.saveState.dataset.state, icon: elements.saveStateIcon.textContent,
+        label: elements.saveStateLabel.textContent, detail: elements.saveStateDetail.textContent,
+        message: elements.statusMessage.textContent, connection: elements.connectionState.dataset.state,
+        connectionLabel: elements.connectionLabel.textContent, loaded: elements.lastLoadedLabel.textContent,
+      },
+    };
+    elements.folderRecoveryPanel.hidden = true;
+    elements.repairButton.hidden = true;
+    if (elements.saveReviewDialog.open) elements.saveReviewDialog.close();
+    realState.sampleNotices.dialogs.forEach((dialog) => dialog.close());
+  }
+
+  function restoreRealNotices() {
+    const notices = state.sampleNotices;
+    delete state.sampleNotices;
+    if (!notices) return;
+    elements.toastRegion.replaceChildren(...notices.holder.children);
+    notices.holder.remove();
+    placeToastRegion();
+    elements.folderRecoveryPanel.hidden = notices.folder;
+    elements.repairButton.hidden = notices.repair;
+    if (notices.review && state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+    notices.dialogs.forEach((dialog) => { if (!dialog.open) dialog.showModal(); });
+    const saved = notices.status;
+    elements.saveState.dataset.state = saved.save;
+    elements.saveStateIcon.textContent = saved.icon;
+    elements.saveStateLabel.textContent = saved.label;
+    elements.saveStateDetail.textContent = saved.detail;
+    elements.statusMessage.textContent = saved.message;
+    elements.connectionState.dataset.state = saved.connection;
+    elements.connectionLabel.textContent = saved.connectionLabel;
+    elements.lastLoadedLabel.textContent = saved.loaded;
+  }
+
+  function restoreSuspendedCard() {
+    const saved = state.sampleCard;
+    if (!saved) return;
+    openCardDialog(saved.id);
+    const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
+    fields.forEach((field, index) => { field.value = saved.values[index] ?? field.value; });
+    elements.cardDialog.draft = saved.draft;
+    elements.cardDraftNotice.hidden = saved.draftNotice;
+    elements.cardExternalNotice.hidden = saved.externalNotice;
+    delete state.sampleCard;
+  }
 
   function boardUi() {
     return {
@@ -363,13 +435,14 @@
   function openSample(route = "board", { fromLocation = false } = {}) {
     if (!sampleState) {
       const contents = sample.create();
-      sampleState = createBoardState();
+      sampleState = createBoardState({ sample: true });
       Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: "doing", analyticsDetails: false, analyticsPendingPreset: null });
     }
     if (!sampleActive()) {
       realState = state;
       sampleReturnView = state.currentView;
       sampleReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      suspendRealNotices();
       realState.sampleUi = boardUi();
       realState.sampleWelcome = { hidden: elements.welcomePanel.hidden, state: elements.welcomePanel.dataset.state };
       elements.welcomePanel.hidden = true;
@@ -379,6 +452,7 @@
         realState.sampleCard = {
           values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
           title: elements.cardDialogTitle.textContent,
+          draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
         };
         closeCardDialog({ restore: false });
       }
@@ -394,6 +468,7 @@
       if (!sampleUi) clearTicketFilters();
       state.currentView = route === "diagram" ? "diagrams" : route === "analytics" ? "analytics" : "board";
       document.body.dataset.sample = "true";
+      notifySampleMode(true);
       applyConfig();
       populateColumnSelect();
       populateAreaFilter();
@@ -402,6 +477,9 @@
       populatePersonOptions();
       if (sampleUi) restoreBoardUi(sampleUi, { view: false });
       renderAll();
+      renderExternalNotice();
+      renderMergeConflicts();
+      renderExternalSummary();
       if (sampleUi) restoreBoardUi(sampleUi);
       updateDraftControls();
       updateStorageDiagnostics();
@@ -431,7 +509,7 @@
     updateSampleFooter();
   }
 
-  function leaveSample({ fromLocation = false } = {}) {
+  function leaveSample({ fromLocation = false, home = false } = {}) {
     if (!sampleActive() || !realState) return;
     sampleUi = boardUi();
     if (elements.cardDialog.open) closeCardDialog({ restore: false });
@@ -440,6 +518,7 @@
     state = realState;
     realState = null;
     delete document.body.dataset.sample;
+    notifySampleMode(false);
     sampleRoute = null;
     diagramEditor?.leaveSample();
     if (state.sampleWelcome) {
@@ -457,31 +536,25 @@
     populatePersonOptions();
     restoreBoardUi(state.sampleUi, { view: false });
     renderAll();
+    renderExternalNotice();
+    renderMergeConflicts();
+    renderExternalSummary();
     updateDraftControls();
     updateStorageDiagnostics();
     updateDirtyState();
     restoreBoardUi(state.sampleUi);
     delete state.sampleUi;
-    if (state.sampleCard) {
-      const saved = state.sampleCard;
-      openCardDialog(saved.id);
-      const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
-      fields.forEach((field, index) => { field.value = saved.values[index] ?? field.value; });
-      elements.cardDialog.draft = saved.draft;
-      delete state.sampleCard;
-    }
-    if (state.board) {
-      if (state.dirtyBoard || state.dirtyConfig) updateSaveState("pending", "Unsaved changes", "Changes stay in this tab");
-      else updateSaveState("saved", "Saved", "Markdown is the source of truth");
-    } else {
-      updateSaveState("idle", "No board loaded", "Choose a local board folder");
-    }
-    if (sampleReturnView === "diagrams" && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
+    const locationHome = fromLocation && standalone && navigation.initialView() === "home";
+    if (!home && !locationHome) restoreSuspendedCard();
+    restoreRealNotices();
+    if (home || locationHome) setView("home", { fromLocation: true });
+    else if ((sampleReturnView === "diagrams" || !state.board) && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
     else if (state.board) setView("board", { fromLocation: true });
     else if (standalone && !state.board) setView("home", { fromLocation: true });
     else setView("board", { fromLocation: true });
     if (!fromLocation) navigation.write(state.currentView);
-    if (sampleReturnFocus?.isConnected && sampleReturnFocus.getClientRects().length) sampleReturnFocus.focus({ preventScroll: true });
+    if (home) document.getElementById("startWelcome")?.focus({ preventScroll: true });
+    else if (sampleReturnFocus?.isConnected && sampleReturnFocus.getClientRects().length) sampleReturnFocus.focus({ preventScroll: true });
     else if (state.currentView === "home") document.getElementById("startTogetherLink")?.focus({ preventScroll: true });
     else if (state.currentView === "board") (isDraft() ? elements.draftBoardTitle : elements.boardTitle).focus({ preventScroll: true });
     const messages = sampleHostMessages.splice(0);
@@ -490,7 +563,9 @@
       const operation = state.activeSaveOperation;
       state.saveTimeoutTimer = window.setTimeout(() => expireSaveOperation(operation),
         operation.phase === "stage" ? SAVE_CHECK_TIMEOUT_MS : SAVE_WRITE_TIMEOUT_MS);
-    } else if (state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
+    } else if ((state.dirtyBoard || state.dirtyConfig) && !state.pendingSave && !state.storageRecovery && !state.saveOutcomeUnknown) {
+      scheduleAutosave();
+    }
     diagramGallery?.onSampleChange();
     updateSampleFooter();
   }
@@ -504,10 +579,13 @@
     elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."
       : "Interactive preview · Changes stay in this tab until you reload.";
-    elements.sampleReturnLabel.textContent = realState?.currentView === "diagrams" && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
+    elements.sampleReturnLabel.textContent = (sampleReturnView === "diagrams" || !realState?.board) && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
       : realState?.storageMode === "draft" ? "Return to my draft"
       : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams" : "Return to Home";
-    if (active) elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
+    if (active) {
+      elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
+      elements.connectionState.dataset.state = "online";
+    }
   }
 
   function openSampleFiles() {
@@ -853,7 +931,7 @@
     });
     elements.cardLinkedDiagrams.addEventListener("click", () => {
       const id = state.editingCardId;
-      if (!id) return;
+      if (!id || (sampleActive() && id !== sample.ticketId)) return;
       if (cardDirty()) {
         elements.cardDraftNotice.hidden = false;
         return;
@@ -877,6 +955,7 @@
     elements.moveCardBottomActionButton.addEventListener("click", () => moveCardFromActionMenu("bottom"));
     elements.diagramCardActionButton.addEventListener("click", () => {
       const id = state.actionMenuCardId;
+      if (sampleActive() && id !== sample.ticketId) return;
       closeCardActionMenu();
       if (id && sampleActive() && id === sample.ticketId) openSample("diagram");
       else if (id) ensureDiagrams().gallery.showForTicket(id);
@@ -1402,7 +1481,7 @@
     people.slice(0, 4).forEach((person) => {
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
-      avatar.style.setProperty("--person-color", person.color);
+      avatar.style.setProperty("--person-color", sampleColor(person.color, person.id));
       avatar.style.setProperty("--person-ink", avatarTextColor(person.color));
       avatar.textContent = initials(person.name);
       avatar.title = person.name;
@@ -2981,12 +3060,14 @@
   // Unsaved work anywhere in this tab: the board bundle or the open diagram.
   // Page reloads and updates check this; board refreshes check only the board.
   function hasUnsavedLocalWork() {
+    if (sampleActive()) return updateSafety().status !== "clean";
     return hasUnsavedBoardWork() || Boolean(diagramEditor?.hasUnsavedWork());
   }
 
   function hasUnsavedBoardWork() {
     if (sampleActive()) return Boolean(realState && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight
-      || realState.pendingSave || realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length));
+      || realState.pendingSave || realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length
+      || (["draft", "imported"].includes(realState.storageMode) && realState.needsExport)));
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
       || Boolean(state.storageRecovery) || state.saveOutcomeUnknown || state.mergeConflicts.length > 0;
   }
@@ -3539,7 +3620,7 @@
     button.setAttribute("aria-haspopup", overview ? "dialog" : "menu");
     button.setAttribute("aria-controls", overview ? "cardDialog" : "cardActionMenu");
     if (!overview) button.setAttribute("aria-expanded", "false");
-    button.style.setProperty("--entity-color", entity.color);
+    button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
     button.style.setProperty("--entity-mix", entityTextMix(entity.color));
     button.setAttribute(
       "aria-label",
@@ -3600,7 +3681,7 @@
     const assignee = document.createElement("span");
     assignee.className = "card-assignee";
     if (person) {
-      assignee.style.setProperty("--person-color", person.color);
+      assignee.style.setProperty("--person-color", sampleColor(person.color, person.id));
       assignee.style.setProperty("--person-ink", avatarTextColor(person.color));
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
@@ -3785,18 +3866,21 @@
     elements.moveCardTopActionButton.setAttribute("aria-disabled", String(atTop));
     elements.moveCardBottomActionButton.disabled = atBottom;
     elements.moveCardBottomActionButton.setAttribute("aria-disabled", String(atBottom));
-    elements.cardActionMenu.style.setProperty("--menu-entity-color", entity.color);
-    elements.cardActionMenu.style.setProperty("--menu-person-color", person?.color || "");
+    const unlinkedSample = sampleActive() && card.id !== sample.ticketId;
+    elements.diagramCardActionButton.disabled = unlinkedSample;
+    elements.diagramCardActionButton.setAttribute("aria-disabled", String(unlinkedSample));
+    elements.cardActionMenu.style.setProperty("--menu-entity-color", sampleColor(entity.color, entity.id));
+    elements.cardActionMenu.style.setProperty("--menu-person-color", person ? sampleColor(person.color, person.id) : "");
     elements.cardActionMenu.style.setProperty("--menu-person-ink", person ? avatarTextColor(person.color) : "");
     elements.cardActionMenu.setAttribute("aria-label", `Actions for ${card.id}: ${card.title}`);
     elements.cardActionMenuCardId.textContent = card.id;
     elements.cardActionMenuCardTitle.textContent = card.title;
     elements.cardActionMenuEntityName.textContent = entity.name;
-    elements.cardActionMenuEntitySwatch.style.background = entity.color;
+    elements.cardActionMenuEntitySwatch.style.background = sampleColor(entity.color, entity.id);
     elements.cardActionMenuAssignee.hidden = !person;
     if (person) {
       elements.cardActionMenuAvatar.textContent = initials(person.name);
-      elements.cardActionMenuAvatar.style.background = person.color;
+      elements.cardActionMenuAvatar.style.background = sampleColor(person.color, person.id);
       elements.cardActionMenuAssigneeName.textContent = person.name;
     }
   }
@@ -4352,9 +4436,11 @@
     elements.cardDialogTitle.textContent = card ? `Edit ${card.id}` : "New ticket";
     elements.submitCardButton.textContent = card ? "Save changes" : "Create ticket";
     elements.deleteCardButton.hidden = !card;
-    elements.cardLinkedDiagrams.disabled = !card;
-    elements.cardLinkedText.textContent = card && sampleActive() && card.id === sample.ticketId ? sample.diagramTitle : card ? "Linked diagrams" : "No diagram";
-    elements.cardLinkedDiagrams.querySelector("use").setAttribute("href", card ? "#board-arrow" : "#board-chevron");
+    const unlinkedSample = sampleActive() && card?.id !== sample.ticketId;
+    elements.cardLinkedDiagrams.disabled = !card || unlinkedSample;
+    elements.cardLinkedText.textContent = card && sampleActive() && card.id === sample.ticketId ? sample.diagramTitle
+      : card && !unlinkedSample ? "Linked diagrams" : "No diagram";
+    elements.cardLinkedDiagrams.querySelector("use").setAttribute("href", card && !unlinkedSample ? "#board-arrow" : "#board-chevron");
     elements.cardSaveHint.textContent = sampleActive() ? "Changes stay in this tab until you reload."
       : ["draft", "imported"].includes(state.storageMode)
       ? "Changes stay in this tab until saved or exported."
@@ -4635,8 +4721,8 @@
     remove.title = `Remove ${item.name}`;
     remove.setAttribute("aria-label", `Remove ${item.name}`);
     const appearance = directory.fields.appearance;
-    appearance.style.setProperty("--person-color", item.color);
-    appearance.style.setProperty("--directory-color", item.color);
+    appearance.style.setProperty("--person-color", sampleColor(item.color, item.id));
+    appearance.style.setProperty("--directory-color", sampleColor(item.color, item.id));
     if (appearance.firstElementChild.classList.contains("person-avatar")) {
       appearance.firstElementChild.textContent = initials(item.name);
     }
@@ -4963,8 +5049,8 @@
         return;
       }
       entry.color = color.value;
-      appearance.style.setProperty("--person-color", color.value);
-      appearance.style.setProperty("--directory-color", color.value);
+      appearance.style.setProperty("--person-color", sampleColor(color.value, entry.id));
+      appearance.style.setProperty("--directory-color", sampleColor(color.value, entry.id));
       markDirty("config");
       renderBoard();
       renderAnalytics();
@@ -5346,7 +5432,7 @@
 
   function setView(view, { fromLocation = false } = {}) {
     if (sampleActive() && view === "home") {
-      leaveSample({ fromLocation });
+      leaveSample({ fromLocation, home: true });
       return;
     }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
@@ -5409,7 +5495,10 @@
       const diagrams = ensureDiagrams();
       diagrams.editor.show();
     }
-    if (context === "board" && state.board) revealMobileColumn({ instant: true });
+    if (context === "board" && state.board) {
+      revealMobileColumn({ instant: true });
+      restoreSuspendedCard();
+    }
     if (!fromLocation) {
       if (!sampleActive()) {
         if (diagramGallery) diagramGallery.updateView(view);
@@ -5527,7 +5616,7 @@
     const rows = [...people.values()].map((person) => {
       const row = overviewChartRow(
         person.name, workload.get(person.id)?.length || 0, overview.total - overview.completed,
-        person.color, () => showTicketScope({ assignee: person.id, open: true }), person, true,
+        sampleColor(person.color, person.id), () => showTicketScope({ assignee: person.id, open: true }), person, true,
       );
       row.dataset.overviewAssignee = person.id;
       return row;
@@ -5707,30 +5796,32 @@
     return `${year}-${month}-${day}`;
   }
 
-  function persistAnalyticsViewState() {
+  function persistAnalyticsViewState({ preset = false } = {}) {
+    const analytics = {
+      range: elements.analyticsRange.value,
+      startDate: elements.analyticsStartDate.value,
+      endDate: elements.analyticsEndDate.value,
+      search: elements.analyticsSearch.value,
+      status: elements.analyticsStatus.value,
+      priority: elements.analyticsPriority.value,
+      area: elements.analyticsArea.value,
+      assignee: elements.analyticsAssignee.value,
+      aggregation: elements.analyticsAggregation.value,
+      showAssignees: elements.analyticsShowAssignees.checked,
+      forecastDate: elements.analyticsForecastDate.value,
+    };
+    if (sampleActive()) {
+      if (preset) state.analyticsPreset = analytics;
+      return;
+    }
     const current = vscode.getState() || {};
-    vscode.setState({
-      ...current,
-      analytics: {
-        range: elements.analyticsRange.value,
-        startDate: elements.analyticsStartDate.value,
-        endDate: elements.analyticsEndDate.value,
-        search: elements.analyticsSearch.value,
-        status: elements.analyticsStatus.value,
-        priority: elements.analyticsPriority.value,
-        area: elements.analyticsArea.value,
-        assignee: elements.analyticsAssignee.value,
-        aggregation: elements.analyticsAggregation.value,
-        showAssignees: elements.analyticsShowAssignees.checked,
-        forecastDate: elements.analyticsForecastDate.value,
-      },
-    });
+    vscode.setState({ ...current, analytics });
   }
 
   function restoreAnalyticsPreset({ render }) {
-    const saved = vscode.getState()?.analytics;
+    const saved = sampleActive() ? state.analyticsPreset : vscode.getState()?.analytics;
     if (!saved) {
-      if (render) showToast("No locally saved analytics filters yet.", "info");
+      if (render) showToast(sampleActive() ? "No sample analytics filters saved yet." : "No locally saved analytics filters yet.", "info");
       return;
     }
     elements.analyticsRange.value = saved.range || "30";
@@ -5748,13 +5839,13 @@
     updateAnalyticsRangeVisibility();
     if (render) {
       renderAnalytics();
-      showToast("Restored locally saved analytics filters.", "success");
+      showToast(sampleActive() ? "Restored sample analytics filters." : "Restored locally saved analytics filters.", "success");
     }
   }
 
   function saveAnalyticsPreset() {
-    persistAnalyticsViewState();
-    showToast("Saved analytics filters locally in this webview.", "success");
+    persistAnalyticsViewState({ preset: true });
+    showToast(sampleActive() ? "Saved analytics filters in this preview." : "Saved analytics filters locally in this webview.", "success");
   }
 
   function exportAnalytics() {
@@ -5938,7 +6029,7 @@
         entity.name,
         count,
         maximum,
-        entity.color,
+        sampleColor(entity.color, entity.id),
         wip.cards.filter((card) => card.area === area).map((card) => card.id),
       ));
     });
@@ -7353,13 +7444,21 @@
   function updateSafety() {
     if (sampleActive()) {
       if (realState && (realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length)) {
-        return { status: "blocked", message: "Your original board has a save or merge that needs review." };
+        return { status: "blocked", message: "Your original board has a save or merge that needs review. Return to it before reloading." };
+      }
+      if (realState?.sampleCard || realState?.editingColumnId || realState?.sampleNotices?.dialogs.length) {
+        return { status: "editing", message: "Your original board has an unfinished edit. Return to it before reloading." };
       }
       const diagram = diagramEditor?.suspendedUpdateSafety();
       if (diagram && diagram.status !== "clean") return diagram;
-      if (realState?.board && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight || realState.pendingSave
-        || (["draft", "imported"].includes(realState.storageMode) && realState.needsExport))) {
-        return { status: realState.storageMode === "draft" ? "unexported" : "unsaved", message: "Your original board has changes that are not saved yet." };
+      if (realState?.sampleNotices?.review || realState?.pendingSave) {
+        return { status: "blocked", message: "Your original board has a save awaiting review. Return to it before reloading." };
+      }
+      if (realState?.board && ["draft", "imported"].includes(realState.storageMode) && realState.needsExport) {
+        return { status: "unexported", message: "Your original board exists only in this tab. Return to it to save or export before reloading." };
+      }
+      if (realState?.board && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight)) {
+        return { status: "unsaved", message: "Your original board has changes that are not saved yet. Return to it before reloading." };
       }
       return { status: "clean", message: "" };
     }
@@ -7422,6 +7521,10 @@
     const safety = updateSafety();
     if (safety.status === "clean") {
       settleUpdateWaiter(waiter, { ok: true, status: "clean" });
+      return;
+    }
+    if (sampleActive()) {
+      settleUpdateWaiter(waiter, { ok: false, status: safety.status, message: safety.message });
       return;
     }
     if (state.saveFailureCount !== waiter.failures) {

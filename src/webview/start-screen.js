@@ -185,9 +185,12 @@
     });
     byId("startGuideClose").addEventListener("click", closeGuide);
     dialog.addEventListener("close", () => {
+      if (dialog.open) return;
       const opener = guideOpener;
       guideOpener = null;
-      if (opener?.isConnected && opener.getClientRects().length) opener.focus();
+      const active = root.document.activeElement;
+      if (opener?.isConnected && opener.getClientRects().length
+          && (active === opener || active === root.document.body || active === root.document.documentElement || dialog.contains(active))) opener.focus();
     });
     byId("startBuildButton").addEventListener("click", () => {
       closeGuide();

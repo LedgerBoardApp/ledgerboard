@@ -39,10 +39,14 @@ async function installStandaloneFolder(
     };
     const failures = new Set(failOnce);
     const ambiguousFailures = new Set(failAfterWrite);
+    window.__standaloneFileReads = [];
     const handles = Object.fromEntries(Object.keys(sources).map((name) => [
       name,
       {
-        getFile: async () => ({ text: async () => sources[name] }),
+        getFile: async () => {
+          window.__standaloneFileReads.push(name);
+          return { text: async () => sources[name] };
+        },
         createWritable: async () => ({
           write: async (content) => {
             if (failures.delete(name)) {
@@ -76,6 +80,12 @@ async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
     window.__standalonePickerCalls = 0;
     window.__standalonePermissionRequests = 0;
     window.__standaloneWriteCalls = 0;
+    window.__standaloneFileReads = [];
+    const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+    window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+      if (this.name === initial.name && !options?.create) window.__standaloneFileReads.push(name);
+      return getFileHandle.call(this, name, options);
+    };
     window.FileSystemDirectoryHandle.prototype.queryPermission = async () => (
       localStorage.getItem('test-directory-permission') || 'granted'
     );
@@ -1973,6 +1983,55 @@ test('remembers only the selected directory handle and disconnects without delet
   await expect(page.locator('.kanban-column')).toHaveCount(0);
 });
 
+test('sample board and Studio suspend connected folder polling and resume external changes on Return', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model), 'watched-board');
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('watched-board');
+  await expect.poll(() => page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(3);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  await page.evaluate(() => { window.__standaloneFileReads = []; });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.install();
+  await page.clock.runFor(2500);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('[data-sample-link="AO-007"]').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(2500);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.evaluate(() => {
+    window.__standaloneSources['BOARD.md'] = window.__standaloneSources['BOARD.md'].replace('Confirm research themes', 'External edit while sampling');
+  });
+  await page.locator('#sampleReturn').click();
+  await page.clock.runFor(1600);
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit while sampling');
+  expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(0);
+});
+
+test('direct samples leave a remembered OPFS folder untouched and offer it after Return', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+  await page.goto('/?standalone=1#example');
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('#sampleReturn').click();
+  await page.locator('#startOpenFolderButton').click();
+  await expect(page.locator('#startSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
+});
+
 test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
   const bundle = createBundle(model);
   bundle.boardSource = bundle.boardSource.replace(
@@ -2556,6 +2615,46 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await expect(page.locator('#studioHome')).toBeVisible();
   await context.setOffline(false);
 });
+
+for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'release'], [768, 1024, 'preview']]) {
+  test(`sample Return stays pointer reachable with ${channel} notices at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(channel === 'release' ? '/pwa-release/#example' : '/pwa/#example');
+    await expect(page.locator('#sampleMeta')).toBeVisible();
+    if (channel === 'release') {
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.locator('#ledgerboardOfflineNotice')).toBeVisible();
+    } else {
+      await expect(page.locator('#ledgerboardPreviewNotice')).toBeVisible();
+    }
+    const reachable = async () => {
+      const target = page.locator('#sampleReturn');
+      await target.scrollIntoViewIfNeeded();
+      return target.evaluate((button) => {
+        button.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return { hit: button.contains(hit), top: rect.top, bottom: rect.bottom, viewport: window.innerHeight };
+      });
+    };
+    const board = await reachable();
+    expect(board.hit).toBe(true);
+    expect(board.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#sampleReturn').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await page.locator('#startTogetherLink').click();
+    await page.locator('[data-sample-link="AO-007"]').click();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    const studio = await reachable();
+    expect(studio.hit).toBe(true);
+    expect(studio.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#sampleReturn').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+  });
+}
 
 async function servedBuilds(page) {
   await page.evaluate(() => navigator.serviceWorker.ready);

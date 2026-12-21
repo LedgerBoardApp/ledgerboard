@@ -111,8 +111,8 @@ ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** retur
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
 network requests, and are reset on reload. **Return** restores the board or draft that was open
 before trying it. For direct entry, use `#example` for the board, `#flow` for the linked diagram,
-and `#example/analytics` for the sample overview (on the hosted app: `/pwa/#example`,
-`/pwa/#flow`, and `/pwa/#example/analytics`). The standalone `#together` address opens the guide.
+and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
+`/#flow`, and `/#example/analytics`). The standalone `#together` address opens the guide.
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it. Browsers without that API can instead

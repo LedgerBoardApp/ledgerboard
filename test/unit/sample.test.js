@@ -28,10 +28,21 @@ test('the isolated Website launch sample uses the exact board and validates as a
   assert.equal(model.findCard(sample.create().board, sample.ticketId).card.title, 'Map launch flow');
 });
 
+test('sample palette aliases only the original owners and never changes stored custom colors', () => {
+  assert.equal(sample.color('#d65330', 'product'), 'var(--sample-warm, #d65330)');
+  assert.equal(sample.color('#d65330', 'sam-lee'), 'var(--sample-warm, #d65330)');
+  assert.equal(sample.color('#7857c7', 'design'), 'var(--sample-purple, #7857c7)');
+  assert.equal(sample.color('#d65330', 'general'), '#d65330');
+  assert.equal(sample.color('#123456', 'product'), '#123456');
+  assert.equal(sample.create().config.entities.find(({ id }) => id === 'product').color, '#d65330');
+});
+
 test('the Launch flow is an editable v2 diagram linked only to the sample ticket', async () => {
   const editor = await import('../../src/webview/diagram-editor-model.mjs');
   const transaction = await import('../../src/webview/diagram-transaction.mjs');
   const codec = await import('../../src/webview/diagram-codec.mjs');
+  const routing = await import('../../src/webview/diagram-routing.mjs');
+  const render = await import('../../src/webview/diagram-render.mjs');
   const diagram = sample.diagram({ ...editor, ...transaction });
   assert.equal(diagram.version, 2);
   assert.equal(diagram.id, 'launch-flow');
@@ -46,6 +57,12 @@ test('the Launch flow is an editable v2 diagram linked only to the sample ticket
   assert.deepEqual(page.objects.start.box, [37, 60, 104, 52]);
   assert.equal(page.objects['ready-launch'].text, 'Yes');
   assert.equal(page.objects['ready-refine'].text, 'No');
+  const downward = routing.connectorGeometry(page, 'ready-refine');
+  const label = render.connectorLabelBox(page, 'ready-refine');
+  assert.equal(downward.points.length, 2, 'the downward connector stays straight');
+  assert.ok(label.x > downward.label.x, 'No sits beside the downward connector');
+  assert.ok(label.y + label.height / 2 > page.objects.ready.box[1] + page.objects.ready.box[3]
+    && label.y + label.height / 2 < page.objects.refine.box[1], 'No is between Ready and Refine');
   assert.equal(codec.readDiagram(codec.writeDiagram(diagram)).kind, 'editable');
   const edited = transaction.applyTransaction(diagram, [
     { op: 'putObject', page: diagram.pageOrder[0], id: 'extra', object: { kind: 'rect', box: [0, 0, 60, 40], text: 'Editable' } },
