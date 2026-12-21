@@ -1929,6 +1929,32 @@
     };
   }
 
+  function buildAnalyticsOverview(document) {
+    validateBoard(document);
+    const columns = document.columns.map(({ id, label, cards }) => ({
+      id, label, count: cards.length, cardIds: cards.map((card) => card.id),
+    }));
+    const completionColumn = columns.find((column) => column.id === "done") || null;
+    const completed = completionColumn?.count || 0;
+    const total = columns.reduce((sum, column) => sum + column.count, 0);
+    const workload = new Map();
+    const critical = [];
+    document.columns.forEach((column) => {
+      if (column.id === completionColumn?.id) return;
+      column.cards.forEach((card) => {
+        const assignee = card.detailValues.assignee || null;
+        if (!workload.has(assignee)) workload.set(assignee, { assignee, cardIds: [] });
+        workload.get(assignee).cardIds.push(card.id);
+        if (card.priority === "P1") critical.push(card.id);
+      });
+    });
+    return {
+      total, completed, percent: total ? Math.round(completed * 100 / total) : 0,
+      completionColumn: completionColumn ? { id: completionColumn.id, label: completionColumn.label } : null,
+      columns, workload: [...workload.values()], critical,
+    };
+  }
+
   function buildAnalytics(document, historyEvents, options = {}) {
     validateBoard(document);
     const columns = document.columns.map(({ id, label }) => ({ id, label }));
@@ -3108,6 +3134,7 @@
     analyzeBoardSource,
     appendHistory,
     buildAnalytics,
+    buildAnalyticsOverview,
     createCard,
     createBaselineEvents,
     createDefaultConfig,

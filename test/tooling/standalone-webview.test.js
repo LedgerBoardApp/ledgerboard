@@ -86,6 +86,23 @@ test('the generated board bundles its scoped styles and real workspace controls'
   assert.match(html, /\n\(function startKanbanApp\(\) \{\n  "use strict";/);
 });
 
+test('the generated webview does not inject HTML indentation into classic script sources', () => {
+  const html = buildWebviewHtml();
+  const scripts = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="([^"]+)")?>([\s\S]*?)<\/script>/g)]
+    .map((match) => ({ name: match[1], source: match[2].replace(/^\n|\n {4}$/g, '') }));
+  for (const [name, start] of Object.entries({
+    'board-model': 'function initBoardModel',
+    standalone: 'function initializeStandaloneHost',
+    'start-screen': 'function defineStartScreen',
+    app: 'function startKanbanApp',
+  })) {
+    const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
+      .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
+    const script = scripts.find((item) => item.source.includes(start));
+    assert.ok(script?.source === source, name);
+  }
+});
+
 test('standalone storage never serializes board content for permission recovery', () => {
   const standalone = fs.readFileSync(
     repositoryPath('src', 'webview', 'standalone.js'),

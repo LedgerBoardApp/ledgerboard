@@ -131,6 +131,7 @@ test.describe('settings view', () => {
     await page.locator('#cardDialog .close-dialog-button').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
     await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#analyticsDetailedToggle').click();
     await page.locator('#analyticsArea').selectOption('internal');
     await openSettings(page, 'people');
 
