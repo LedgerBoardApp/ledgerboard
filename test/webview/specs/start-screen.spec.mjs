@@ -183,11 +183,12 @@ test('draft board N and slash shortcuts work without interrupting inputs, dialog
   await expect(page.locator('#searchInput')).not.toBeFocused();
   await page.keyboard.press('Escape');
   await page.locator('.view-tab[data-view="settings"]').click();
-  await page.locator('.view-tab[data-view="settings"]').focus();
+  await page.locator('#settingsGeneralTab').focus();
   await page.keyboard.press('n');
   await page.keyboard.press('/');
   await expect(page.locator('#cardDialog')).toBeHidden();
   await expect(page.locator('#searchInput')).not.toBeFocused();
+  await page.keyboard.press('Escape');
   await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
   await workspace(page).getByRole('link', { name: 'Diagrams' }).focus();
   await page.keyboard.press('n');
@@ -244,6 +245,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await page.locator('.view-tab[data-view="settings"]').click();
   await expect(page.locator('#settingsView')).toBeVisible();
   await expect(workspace(page).getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+  await page.locator('#settingsCloseButton').click();
   await workspace(page).getByRole('link', { name: 'Board' }).click();
   await page.locator('.view-tab[data-view="analytics"]').click();
   await expect(page.locator('#analyticsView')).toBeVisible();

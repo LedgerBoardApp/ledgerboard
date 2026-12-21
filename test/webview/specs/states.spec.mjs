@@ -227,7 +227,7 @@ test.describe('load, save, and recovery states', () => {
     await expect(page.locator('#saveStateLabel')).toHaveText('Migration required');
     expect(await page.evaluate(() => window.ledgerboardHarness.configSource())).toBe(originalConfig);
 
-    await page.locator('#repairButton').click();
+    await page.locator('#settingsView #repairButton').click();
 
     await expect(page.locator('#saveStateLabel')).toHaveText('Up to date');
     const config = await page.evaluate(() => window.ledgerboardHarness.configSource());

@@ -1024,6 +1024,7 @@ test('draft actions and empty-board guidance stay accessible on a narrow viewpor
   await page.locator('#draftRenameButton').click();
   await expect(page.locator('#configBoardTitle')).toBeFocused();
   await page.locator('#configBoardTitle').fill('Mobile draft');
+  await page.locator('#settingsCloseButton').click();
   await page.locator('#startBoardLink').click();
   await expect(page.locator('#draftBoardTitle')).toHaveText('Mobile draft');
   await page.locator('#draftSaveButton').click();

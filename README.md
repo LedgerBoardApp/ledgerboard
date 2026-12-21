@@ -115,8 +115,11 @@ claim that VS Code or a source folder received those edits. Reloading or closing
 an unexported draft; **Save to folder** or **Export board bundle** keeps it.
 
 The board header shows the current project and its real save status. Use **Tickets** and
-**Analytics** to switch views of the same board; **Board settings** opens the people, labels,
-columns, and appearance configuration. Search by ticket ID, title, or details; **Filters**
+**Analytics** to switch views of the same board; **Board settings** opens a side drawer without
+replacing the current view. Its **General**, **People & labels**, and **Columns** tabs hold the
+board name, directory, columns, and appearance configuration. The board name and avatar controls
+open the matching section. **Close** returns to the current view without undoing autosaved edits.
+Search by ticket ID, title, or details; **Filters**
 combines label, assignee, and priority with removable chips. On narrow screens, use the column
 tabs or swipe the board to reach another lane. **Board actions** holds reload, new board,
 export, and folder controls; **About LedgerBoard** is there in the web app when a board is open.
@@ -200,14 +203,16 @@ remain available independently, including before a hosted deployment.
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
-  and confirmed deletion. Choose **Move to top** or **Move to bottom** to reprioritize the ticket
-  in its current column without dragging. Focus a ticket and press <kbd>Shift</kbd>+<kbd>F10</kbd>
-  or the <kbd>ContextMenu</kbd> key for the same actions.
+  and confirmed deletion. The ticket side drawer supports creation and editing; an existing ticket
+  can open its linked diagrams from there. Choose **Save changes** or **Cancel** before opening
+  linked diagrams if ticket fields have unsubmitted edits. Choose **Move to top** or **Move to bottom**
+  to reprioritize the ticket in its current column without dragging. Focus a ticket and press
+  <kbd>Shift</kbd>+<kbd>F10</kbd> or the <kbd>ContextMenu</kbd> key for the same actions.
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 
 ### People, labels, and appearance
 
-Add people by name in the **People & labels** view, then optionally assign a ticket in its editor.
+Add people by name in the **People & labels** settings tab, then optionally assign a ticket in its editor.
 Assigned people appear on cards with compact avatars and can be used to filter the board. Assigning,
 reassigning, and clearing an assignee writes the previous and new person IDs to the history ledger.
 While entering people or labels, Tab moves from the name to the ID. Automatic saves keep the active

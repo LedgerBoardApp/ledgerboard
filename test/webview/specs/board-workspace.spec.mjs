@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { openBoard, openCardDialog } from './helpers.mjs';
+import { closeSettings, openBoard, openCardDialog, openSettings } from './helpers.mjs';
 
 async function openDraft(page) {
   await page.goto('/?standalone');
@@ -168,6 +168,7 @@ test('applies configured density and completion styling without losing ticket de
   await expect(page.locator('[data-card-id="AO-002"] .card-assignee')).toHaveText('Unassigned');
   await page.locator('#boardSettingsButton').click();
   await page.getByRole('radio', { name: 'Compact' }).check();
+  await closeSettings(page);
   await page.locator('.view-tab[data-view="board"]').click();
   await expect(page.locator('#appShell')).toHaveAttribute('data-density', 'compact');
   await expect(page.locator('[data-card-id="AO-004"] .card-description')).toBeHidden();
@@ -176,9 +177,12 @@ test('applies configured density and completion styling without losing ticket de
 test('renders dynamic columns and honors the configured accent in the active lane', async ({ page }) => {
   await openBoard(page);
   await page.locator('#boardSettingsButton').click();
+  await openSettings(page, 'columns');
   await page.locator('#addColumnButton').click();
+  await openSettings(page);
   await page.locator('#configAccent').fill('#123456');
   await page.locator('#configAccent').dispatchEvent('input');
+  await closeSettings(page);
   await page.locator('.view-tab[data-view="board"]').click();
   await expect(page.locator('.kanban-column')).toHaveCount(6);
   await expect(page.locator('#mobileColumnTabs .mobile-column-tab')).toHaveCount(6);
