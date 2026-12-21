@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { columnCardIds, openBoard, saveNow } from './helpers.mjs';
+import { columnCardIds, openBoard, saveNow, waitForSaved } from './helpers.mjs';
 
 const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.configSource());
 const boardSource = (page) => page.evaluate(() => window.ledgerboardHarness.boardSource());
@@ -195,6 +195,112 @@ test.describe('settings view', () => {
     await page.locator('.view-tab[data-view="board"]').click();
     await page.locator('#addCardButton').click();
     await expect(page.locator('#cardAssignee option')).toHaveCount(6);
+  });
+
+  for (const directory of [
+    { list: '#entityList', add: '#addEntityButton', name: 'Label name', id: 'Label ID', initialId: 'label-4', kind: 'label' },
+    { list: '#peopleList', add: '#addPersonButton', name: 'Person name', id: 'Person ID', initialId: 'person-5', kind: 'person' },
+  ]) {
+    test(`keeps focus and an unfinished ${directory.kind} ID while an automatic save finishes`, async ({ page }) => {
+      await page.clock.install();
+      await openBoard(page);
+      await page.locator('.view-tab[data-view="settings"]').click();
+      await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
+      await page.locator(directory.add).click();
+
+      const row = page.locator(`${directory.list} > *`).last();
+      const name = row.getByLabel(directory.name);
+      const id = row.getByLabel(directory.id);
+      await expect(name).toBeFocused();
+      await name.fill(`New ${directory.kind} name`);
+      await page.keyboard.press('Tab');
+      await expect(id).toBeFocused();
+      await expect(id).toHaveValue(directory.initialId);
+      await id.fill('');
+      await id.pressSequentially('team-');
+
+      await page.clock.fastForward(1600);
+      await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('confirmSave')?.type))
+        .toBe('confirmSave');
+      await expect(page.locator('#saveReviewDialog')).toBeHidden();
+      await expect(id).toBeFocused();
+      await expect(id).toHaveValue('team-');
+
+      await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+      await waitForSaved(page);
+      await expect(page.locator('#saveReviewDialog')).toBeHidden();
+      await expect(id).toBeFocused();
+      await expect(id).toHaveValue('team-');
+      expect(await configSource(page)).toContain(`"name": "New ${directory.kind} name"`);
+      expect(await configSource(page)).toContain(`"id": "${directory.initialId}"`);
+
+      await page.keyboard.type('entry');
+      await expect(id).toHaveValue('team-entry');
+      await page.keyboard.press('Tab');
+      await expect(row.getByRole('button')).toBeFocused();
+      await page.clock.fastForward(1600);
+      await waitForSaved(page);
+      expect(await configSource(page)).toContain('"id": "team-entry"');
+      expect(await configSource(page)).toContain(`"name": "New ${directory.kind} name"`);
+      await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    });
+
+    test(`preserves an existing ${directory.kind} name and its selection across an earlier save`, async ({ page }) => {
+      await page.clock.install();
+      await openBoard(page);
+      await page.locator('.view-tab[data-view="settings"]').click();
+      await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
+      await page.locator('#configWorkspaceName').fill('Renamed workspace');
+      await page.clock.fastForward(1600);
+      await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('confirmSave')?.type))
+        .toBe('confirmSave');
+
+      const row = page.locator(`${directory.list} > *`).first();
+      const name = row.getByLabel(directory.name);
+      const id = row.getByLabel(directory.id);
+      const originalId = await id.inputValue();
+      await name.fill(`Updated ${directory.kind}`);
+      await name.evaluate((input) => input.setSelectionRange(2, 5, 'backward'));
+
+      await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+      await expect.poll(() => configSource(page)).toContain('"name": "Renamed workspace"');
+      await expect(name).toBeFocused();
+      await expect(name).toHaveValue(`Updated ${directory.kind}`);
+      expect(await name.evaluate((input) => [input.selectionStart, input.selectionEnd, input.selectionDirection]))
+        .toEqual([2, 5, 'backward']);
+      await expect(id).toHaveValue(originalId);
+
+      await page.keyboard.press('Tab');
+      await expect(id).toBeFocused();
+      await page.clock.fastForward(1600);
+      await waitForSaved(page);
+      expect(await configSource(page)).toContain(`"name": "Updated ${directory.kind}"`);
+      expect(await configSource(page)).toContain(`"id": "${originalId}"`);
+      await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    });
+  }
+
+  test('keeps a focused label ID and its selection when an external refresh reorders labels', async ({ page }) => {
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="settings"]').click();
+    const id = page.locator('#entityList .entity-row').nth(1).getByLabel('Label ID');
+    await id.focus();
+    await id.fill('draft-');
+    await id.evaluate((input) => input.setSelectionRange(2, 4));
+
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const config = window.LedgerBoardModel.parseConfig(harness.configSource());
+      [config.entities[0], config.entities[1]] = [config.entities[1], config.entities[0]];
+      harness.externalWrite({ configSource: window.LedgerBoardModel.serializeConfig(harness.configSource(), config) });
+    });
+
+    const moved = page.locator('#entityList .entity-row').first().getByLabel('Label ID');
+    await expect(moved).toBeFocused();
+    await expect(moved).toHaveValue('draft-');
+    expect(await moved.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([2, 4]);
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+    expect(await configSource(page)).toContain('"id": "northstar"');
   });
 
   test('applies an accent change to the board immediately', async ({ page }) => {
