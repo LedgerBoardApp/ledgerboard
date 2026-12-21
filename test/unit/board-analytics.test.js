@@ -228,6 +228,55 @@ test('analytics tolerate history for cards that no longer exist', () => {
   assert.ok(result.daily.reduce((sum, bucket) => sum + bucket.activity, 0) >= 6);
 });
 
+test('the current-board analytics overview counts every column and exact open supporting tickets', () => {
+  const board = model.parseBoard(SAMPLE_BOARD);
+  board.columns.find((column) => column.id === 'doing').label = 'In delivery';
+  const overview = model.buildAnalyticsOverview(board);
+
+  assert.equal(overview.total, 3);
+  assert.equal(overview.completed, 1);
+  assert.equal(overview.percent, 33);
+  assert.deepEqual(overview.columns.map(({ id, label, count }) => ({ id, label, count })), [
+    { id: 'inbox', label: 'Inbox', count: 1 },
+    { id: 'next', label: 'Next', count: 0 },
+    { id: 'doing', label: 'In delivery', count: 1 },
+    { id: 'blocked', label: 'Review / Blocked', count: 0 },
+    { id: 'done', label: 'Done', count: 1 },
+  ]);
+  assert.deepEqual(overview.columns.find((column) => column.id === 'done').cardIds, ['AO-003']);
+  assert.deepEqual(overview.workload, [
+    { assignee: null, cardIds: ['AO-001'] },
+    { assignee: 'alex-smith', cardIds: ['AO-002'] },
+  ]);
+  assert.deepEqual(overview.critical, ['AO-001']);
+});
+
+test('the current-board analytics overview follows custom workflows, completion removal and empty boards', () => {
+  const board = model.parseBoard(SAMPLE_BOARD);
+  model.moveCard(board, 'AO-003', 'inbox');
+  const withoutDone = model.reconfigureColumns(board, [
+    { id: 'inbox', name: 'Intake' },
+    { id: 'doing', name: 'In delivery' },
+    { id: 'reviewing', name: 'Peer review' },
+  ]);
+  const overview = model.buildAnalyticsOverview(withoutDone);
+  assert.equal(overview.total, 3);
+  assert.equal(overview.completed, 0);
+  assert.equal(overview.percent, 0);
+  assert.equal(overview.completionColumn, null);
+  assert.deepEqual(overview.columns.map(({ id, count }) => [id, count]), [
+    ['inbox', 2], ['doing', 1], ['reviewing', 0],
+  ]);
+  assert.deepEqual(overview.critical, ['AO-001']);
+
+  const empty = model.buildAnalyticsOverview(model.parseBoard(buildBoard({})));
+  assert.equal(empty.total, 0);
+  assert.equal(empty.percent, 0);
+  assert.deepEqual(empty.workload, []);
+  assert.deepEqual(empty.critical, []);
+  assert.equal(empty.columns.length, 5);
+});
+
 test('baseline events seed state without inflating activity', () => {
   const board = model.parseBoard(SAMPLE_BOARD);
   const baseline = model.createBaselineEvents(board, '2026-03-01T00:00:00.000Z');

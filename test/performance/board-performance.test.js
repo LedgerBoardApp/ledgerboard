@@ -83,6 +83,35 @@ test('builds analytics for 10,000 history events within the performance budget',
   assert.ok(durationMs < 2_000, `10,000-event analytics took ${Math.round(durationMs)}ms; budget is 2000ms.`);
 });
 
+test('builds the current-board overview for 10,000 tickets without history within budget', () => {
+  const board = model.parseBoard(createBoard(10_000));
+  const started = performance.now();
+  const overview = model.buildAnalyticsOverview(board);
+  const durationMs = performance.now() - started;
+
+  assert.equal(overview.total, 10_000);
+  assert.equal(overview.columns[0].cardIds.length, 10_000);
+  assert.deepEqual(overview.workload, [{ assignee: null, cardIds: overview.columns[0].cardIds }]);
+  assert.deepEqual(overview.critical, []);
+  assert.ok(durationMs < 2_000, `10,000-ticket overview took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
+test('keeps every critical ticket in current-board order without history within budget', () => {
+  const board = model.parseBoard(createBoard(10_000).replaceAll('· P3', '· P1'));
+  const started = performance.now();
+  const overview = model.buildAnalyticsOverview(board);
+  const durationMs = performance.now() - started;
+
+  assert.equal(overview.total, 10_000);
+  assert.equal(overview.completed, 0);
+  assert.equal(overview.critical.length, 10_000);
+  assert.deepEqual(overview.critical, overview.columns[0].cardIds);
+  assert.equal(overview.critical[0], 'AO-0001');
+  assert.equal(overview.critical.at(-1), 'AO-10000');
+  assert.deepEqual(overview.workload, [{ assignee: null, cardIds: overview.critical }]);
+  assert.ok(durationMs < 2_000, `10,000 critical tickets took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
 test('prepares and verifies a reviewed 1,000-card save within the performance budget', async () => {
   const base = { boardSource: createBoard(1_000), configSource: CURRENT_CONFIG, historySource: HISTORY };
   const nextBoardSource = base.boardSource.replace('Ticket 1000', 'Reviewed ticket 1000');

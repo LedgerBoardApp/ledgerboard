@@ -55,7 +55,7 @@
           <button class="view-tab" id="boardSettingsButton" type="button" data-view="settings" aria-pressed="false">
             <svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span class="view-tab-label">People &amp; labels</span>
           </button>
-          <button class="view-tab" id="analyticsTab" type="button" data-view="analytics" aria-pressed="false">
+          <button class="view-tab" id="analyticsTab" type="button" data-view="analytics" aria-pressed="false" aria-controls="analyticsView">
             <svg class="board-icon" aria-hidden="true"><use href="#board-chart"/></svg><span class="view-tab-label">Analytics</span>
           </button>
           <button class="view-tab" type="button" data-view="diagrams" aria-pressed="false">
@@ -158,6 +158,10 @@
                 <label class="select-control compact-select"><span>Priority</span><select id="priorityFilter"><option value="">All priorities</option><option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option></select></label>
                 <button class="primary-button" id="filterApply" type="button">Show tickets</button>
               </div>
+            </div>
+            <div class="board-analytics-tools" id="boardAnalyticsTools" hidden>
+              <button class="analytics-detail-toggle" id="analyticsDetailedToggle" type="button" aria-expanded="false" aria-controls="analyticsDetails">Detailed reports</button>
+              <p id="analyticsScope">Current board · All tickets</p>
             </div>
             <div class="board-stats" aria-label="Board summary" hidden>
               <div><strong id="activeCount">0</strong><span>active</span></div>
@@ -406,11 +410,31 @@
           </div>
         </dialog>
 
-        <section class="analytics-view" id="analyticsView" hidden aria-labelledby="analyticsTitle">
+        <section class="analytics-view" id="analyticsView" hidden aria-label="Analytics">
+          <section class="analytics-overview" id="analyticsOverview" aria-label="Board analytics overview">
+            <div class="overview-grid">
+              <article class="overview-panel">
+                <div><h2>Progress</h2><p id="overviewCompletionCount" aria-live="polite"></p></div>
+                <div class="overview-progress" id="overviewProgress" role="img"><strong></strong></div>
+                <button class="overview-link" id="overviewCompletedLink" type="button">See completed tickets<svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
+              </article>
+              <article class="overview-panel">
+                <h2>Tickets by column</h2><p>Select a column to see its tickets.</p>
+                <div class="overview-rows" id="overviewColumns"></div>
+              </article>
+              <article class="overview-panel">
+                <h2>Workload</h2><p>Open tickets by assignee</p>
+                <div class="overview-rows" id="overviewWorkload"></div>
+              </article>
+            </div>
+            <h2 class="overview-critical-title" id="overviewCriticalTitle" tabindex="-1">Critical open tickets</h2>
+            <div class="overview-critical" id="overviewCritical"></div>
+          </section>
+          <div class="analytics-details" id="analyticsDetails" hidden>
           <div class="analytics-heading">
             <div>
               <p class="eyebrow">Operational signal</p>
-              <h2 id="analyticsTitle">Analytics</h2>
+              <h2 id="analyticsTitle" tabindex="-1">Detailed reports</h2>
               <p id="analyticsCoverage">Current board state with transition history.</p>
             </div>
             <div class="analytics-heading-meta">
@@ -689,7 +713,7 @@
               <div class="analytics-panel-heading">
                 <div>
                   <p class="eyebrow">Supporting work</p>
-                  <h3 id="analyticsDrilldownTitle">Drill-down</h3>
+                  <h3 id="analyticsDrilldownTitle" tabindex="-1">Drill-down</h3>
                 </div>
                 <span>Open a ticket to inspect or edit it</span>
               </div>
@@ -697,6 +721,7 @@
                 <div class="analytics-empty">Select a chart segment, insight, or check to inspect the supporting tickets.</div>
               </div>
             </section>
+          </div>
           </div>
         </section>
 

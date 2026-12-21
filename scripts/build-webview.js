@@ -24,7 +24,12 @@ function inlineStyle(source) {
 function inlineScript(source, moduleName, spaces = 6) {
   const moduleAttribute = moduleName ? ` data-ledgerboard-module="${moduleName}"` : '';
   const safeSource = source.replaceAll('</script', '<\\/script');
-  return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, spaces)}\n    </script>`;
+  const body = spaces ? indent(safeSource, spaces) : safeSource.trimEnd();
+  return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${body}\n    </script>`;
+}
+
+function inlineCritical(fileName, moduleName) {
+  return inlineScript(readSource(fileName), moduleName, 0);
 }
 
 // The webview CSP admits only nonce-bearing inline scripts, so a module cannot
@@ -121,13 +126,13 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
-    ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
+    ['    <!-- LEDGERBOARD_MODEL -->', inlineCritical('board-model.js')],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules')],
     ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineScript(readSource('diagram-loader.js'))],
-    ['    <!-- LEDGERBOARD_STANDALONE -->', inlineScript(readSource('standalone.js'))],
+    ['    <!-- LEDGERBOARD_STANDALONE -->', inlineCritical('standalone.js')],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram'), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_STUDIO_BASE -->', inlineScripts(STUDIO_BASE_SCRIPTS)],
@@ -140,9 +145,8 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineScript(readSource('diagram-onedrive-transport.js'), 'diagram-onedrive-transport')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
-    ['    <!-- LEDGERBOARD_START_SCRIPT -->', inlineScript(readSource('start-screen.js'), 'start-screen')],
-    // The app is the largest cold script; avoid adding HTML indentation to each source line.
-    ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'), null, 0)],
+    ['    <!-- LEDGERBOARD_START_SCRIPT -->', inlineCritical('start-screen.js', 'start-screen')],
+    ['    <!-- LEDGERBOARD_APP -->', inlineCritical('app.js')],
   ]);
   let html = readSource('index.html');
   for (const [marker, content] of replacements) {

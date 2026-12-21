@@ -103,6 +103,10 @@
     directoryCanChoose: !standalone || (Boolean(window.isSecureContext) && typeof window.showDirectoryPicker === "function"),
     suppressCardClick: false,
     analytics: null,
+    analyticsDetails: false,
+    analyticsDrilldown: null,
+    ticketColumnFilter: null,
+    ticketOpenFilter: false,
     analyticsPendingPreset: vscode.getState()?.analytics || null,
     columnEditBaseline: null,
     pendingColumnRemoval: null,
@@ -169,7 +173,7 @@
       "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
-      "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel",
+      "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel", "boardAnalyticsTools",
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
@@ -186,6 +190,9 @@
       "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
       "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
+      "analyticsScope", "analyticsDetailedToggle", "analyticsOverview", "analyticsDetails", "analyticsTitle",
+      "overviewCompletionCount", "overviewProgress", "overviewCompletedLink", "overviewColumns",
+      "overviewWorkload", "overviewCritical", "overviewCriticalTitle",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
       "analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee",
       "analyticsAggregation", "analyticsShowAssignees", "analyticsSavePreset", "analyticsRestorePreset",
@@ -195,7 +202,7 @@
       "statusTotal", "statusChart", "priorityChart", "throughputChart", "completedWorkTotal",
       "completedWorkComparison", "entityChart", "cumulativeFlow",
       "agingWork", "workload", "timeInStatus", "qualityChecks", "insights", "forecast",
-      "historyEventCount", "recentActivity", "analyticsDrilldown",
+      "historyEventCount", "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
@@ -572,6 +579,7 @@
     elements.analyticsSavePreset.addEventListener("click", saveAnalyticsPreset);
     elements.analyticsRestorePreset.addEventListener("click", () => restoreAnalyticsPreset({ render: true }));
     elements.analyticsExport.addEventListener("click", exportAnalytics);
+    elements.analyticsDetailedToggle.addEventListener("click", toggleAnalyticsDetails);
     elements.addPersonButton.addEventListener("click", addPerson);
     elements.addEntityButton.addEventListener("click", addEntity);
     elements.addColumnButton.addEventListener("click", addColumn);
@@ -773,6 +781,7 @@
     elements.boardWorkspace.hidden = !workspace;
     elements.boardToolbar.dataset.view = context;
     elements.boardToolGroup.hidden = context !== "board";
+    elements.boardAnalyticsTools.hidden = context !== "analytics";
     elements.filterSummary.hidden = context !== "board" || !boardHasFilters();
     elements.boardSettingsButton.setAttribute("aria-expanded", String(state.currentView === "settings"));
     elements.boardSettingsButton.setAttribute("aria-controls", "settingsView");
@@ -1078,7 +1087,8 @@
 
   function boardHasFilters() {
     return Boolean(elements.searchInput.value || elements.areaFilter.value
-      || elements.assigneeFilter.value || elements.priorityFilter.value);
+      || elements.assigneeFilter.value || elements.priorityFilter.value
+      || state.ticketColumnFilter || state.ticketOpenFilter);
   }
 
   function clearTicketFilters() {
@@ -1086,6 +1096,8 @@
     elements.areaFilter.value = "";
     elements.assigneeFilter.value = "";
     elements.priorityFilter.value = "";
+    state.ticketColumnFilter = null;
+    state.ticketOpenFilter = false;
   }
 
   function resetTicketFilters() {
@@ -1099,6 +1111,8 @@
     const query = elements.searchInput.value.trim();
     if (query) filters.push({ key: "search", label: `Search: ${query}` });
     if (elements.areaFilter.value) filters.push({ key: "area", label: `Label: ${getEntity(elements.areaFilter.value).name}` });
+    if (state.ticketColumnFilter) filters.push({ key: "column", label: statusLabel(state.ticketColumnFilter) });
+    if (state.ticketOpenFilter) filters.push({ key: "open", label: "Open tickets" });
     if (elements.assigneeFilter.value) filters.push({
       key: "assignee",
       label: `Assignee: ${elements.assigneeFilter.value === "__unassigned__" ? "Unassigned" : getPerson(elements.assigneeFilter.value).name}`,
@@ -1123,8 +1137,12 @@
       text.textContent = filter.label;
       chip.append(text, createBoardIcon("board-close"));
       chip.addEventListener("click", () => {
-        const input = { search: elements.searchInput, area: elements.areaFilter, assignee: elements.assigneeFilter, priority: elements.priorityFilter }[filter.key];
-        input.value = "";
+        if (filter.key === "column") state.ticketColumnFilter = null;
+        else if (filter.key === "open") state.ticketOpenFilter = false;
+        else {
+          const input = { search: elements.searchInput, area: elements.areaFilter, assignee: elements.assigneeFilter, priority: elements.priorityFilter }[filter.key];
+          input.value = "";
+        }
         renderBoard();
         (elements.filterSummary.querySelector("button") || elements.filtersToggle).focus();
       });
@@ -1141,6 +1159,23 @@
   function revealFirstFilteredColumn() {
     const card = elements.kanbanBoard.querySelector(".kanban-card:not(.is-filtered-out)");
     if (card) selectMobileColumn(card.closest(".kanban-column").dataset.column);
+  }
+
+  function showTicketScope({ column, assignee, open = false }) {
+    clearTicketFilters();
+    state.ticketColumnFilter = column || null;
+    state.ticketOpenFilter = open;
+    if (assignee !== undefined) elements.assigneeFilter.value = assignee ?? "__unassigned__";
+    setView("board");
+    renderBoard();
+    const card = elements.kanbanBoard.querySelector(".kanban-card:not(.is-filtered-out)");
+    const target = column || card?.closest(".kanban-column")?.dataset.column || firstColumnId();
+    selectMobileColumn(target);
+    if (window.innerWidth > 1199 && elements.boardCanvas.scrollWidth > elements.boardCanvas.clientWidth) {
+      const lane = [...elements.kanbanBoard.children].find((item) => item.dataset.column === target);
+      if (lane) elements.boardCanvas.scrollLeft = lane.offsetLeft - elements.kanbanBoard.offsetLeft;
+    }
+    elements.boardTab.focus({ preventScroll: true });
   }
 
   function renderBoardMembers() {
@@ -1470,6 +1505,15 @@
     const history = model.parseHistory(historySource);
     startupMark("board-parsed", { once: true });
 
+    if (!externalRefresh || state.rootName !== rootName || state.storageMode !== storageMode
+        || state.boardSource !== boardSource || state.configSource !== configSource || state.historySource !== historySource) {
+      clearAnalyticsDrilldown();
+    }
+    if (state.rootName && (state.rootName !== rootName || state.storageMode !== storageMode)) {
+      state.analyticsDetails = false;
+      state.ticketColumnFilter = null;
+      state.ticketOpenFilter = false;
+    }
     state.rootName = rootName;
     state.boardSource = boardSource;
     state.configSource = configSource;
@@ -2017,6 +2061,7 @@
     state.board = null;
     state.config = model.createDefaultConfig();
     state.historyEvents = [];
+    clearAnalyticsDrilldown();
     state.dirtyBoard = false;
     state.dirtyConfig = false;
     state.autoSaveMove = false;
@@ -2871,7 +2916,11 @@
       boardLeft: elements.kanbanBoard.scrollLeft,
       lists: Object.fromEntries([...elements.kanbanBoard.querySelectorAll(".card-list")]
         .map((list) => [list.dataset.column, list.scrollTop])),
-      focusCardId: active?.closest?.(".kanban-card")?.dataset.cardId || null,
+      focusCardId: active?.closest?.(".kanban-card, .overview-card, [data-analytics-card-id]")?.dataset.cardId
+        || active?.closest?.(".overview-card, [data-analytics-card-id]")?.dataset.overviewCardId
+        || active?.closest?.("[data-analytics-card-id]")?.dataset.analyticsCardId || null,
+      focusOverviewColumn: active?.closest?.("[data-overview-column]")?.dataset.overviewColumn || null,
+      focusOverviewAssignee: active?.closest?.("[data-overview-assignee]")?.dataset.overviewAssignee || null,
       focusId: active && active !== document.body && active.id ? active.id : null,
     };
   }
@@ -2885,11 +2934,16 @@
       if (Object.hasOwn(view.lists, list.dataset.column)) list.scrollTop = view.lists[list.dataset.column];
     });
     window.scrollTo(view.scrollX, view.scrollY);
-    const target = view.focusCardId
-      ? [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
-        .find((card) => card.dataset.cardId === view.focusCardId)
+    const target = view.focusCardId ? findVisibleCard(view.focusCardId)
+      : view.focusOverviewColumn ? [...elements.overviewColumns.querySelectorAll("[data-overview-column]")]
+        .find((item) => item.dataset.overviewColumn === view.focusOverviewColumn)
+      : view.focusOverviewAssignee ? [...elements.overviewWorkload.querySelectorAll("[data-overview-assignee]")]
+        .find((item) => item.dataset.overviewAssignee === view.focusOverviewAssignee)
       : view.focusId ? document.getElementById(view.focusId) : null;
     if (target && document.activeElement !== target) target.focus({ preventScroll: true });
+    else if (!target && view.focusCardId && state.currentView === "analytics") {
+      focusAnalyticsTarget();
+    }
   }
 
   function renderAll() {
@@ -2901,8 +2955,10 @@
     populatePersonOptions();
     renderBoardMembers();
     renderBoard();
-    if (state.currentView === "analytics" || state.analytics) renderAnalytics();
-    else updateAnalyticsSummary();
+    if (state.currentView !== "analytics") {
+      if (state.analytics) renderAnalytics();
+      else updateAnalyticsSummary();
+    } else if (!state.analytics) renderAnalytics();
   }
 
   function renderBoard() {
@@ -2917,6 +2973,9 @@
       return;
     }
 
+    if (state.ticketColumnFilter && !state.board.columns.some((column) => column.id === state.ticketColumnFilter)) {
+      state.ticketColumnFilter = null;
+    }
     const scroll = elements.boardCanvas.scrollLeft;
     elements.kanbanBoard.replaceChildren();
     elements.mobileColumnTabs.replaceChildren();
@@ -3070,6 +3129,13 @@
       elements.boardCanvas.scrollLeft = scroll;
     } else {
       revealMobileColumn({ instant: true });
+    }
+    if (state.currentView === "analytics") {
+      if (state.analyticsDetails) renderAnalytics();
+      else {
+        renderAnalyticsOverview();
+        renderAnalyticsMode();
+      }
     }
   }
 
@@ -3229,18 +3295,19 @@
     elements.columnEditValidationMessage.hidden = true;
   }
 
-  function createCardElement(card) {
+  function createCardElement(card, overview = false) {
     const entity = getEntity(card.area);
     const person = card.detailValues.assignee ? getPerson(card.detailValues.assignee) : null;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "kanban-card";
+    button.className = overview ? "overview-card" : "kanban-card";
     button.classList.toggle("is-complete", card.checked || card.columnId === "done");
-    button.draggable = true;
-    button.dataset.cardId = card.id;
-    button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-controls", "cardActionMenu");
-    button.setAttribute("aria-expanded", "false");
+    button.draggable = !overview;
+    if (overview) button.dataset.overviewCardId = card.id;
+    else button.dataset.cardId = card.id;
+    button.setAttribute("aria-haspopup", overview ? "dialog" : "menu");
+    button.setAttribute("aria-controls", overview ? "cardDialog" : "cardActionMenu");
+    if (!overview) button.setAttribute("aria-expanded", "false");
     button.style.setProperty("--entity-color", entity.color);
     button.style.setProperty("--entity-mix", entityTextMix(entity.color));
     button.setAttribute(
@@ -3339,6 +3406,7 @@
         openCardDialog(card.id, card.columnId);
       }
     });
+    if (overview) return button;
     button.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       if (!state.suppressCardClick) {
@@ -3576,8 +3644,26 @@
   }
 
   function focusCard(cardId) {
-    [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
-      .find((card) => card.dataset.cardId === cardId)?.focus();
+    const target = findVisibleCard(cardId);
+    if (target) target.focus();
+    else if (state.currentView === "analytics") focusAnalyticsTarget();
+  }
+
+  function focusAnalyticsTarget() {
+    const target = state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle;
+    const fallback = elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsTab;
+    (target.getClientRects().length ? target : fallback).focus({ preventScroll: true });
+  }
+
+  function findVisibleCard(cardId) {
+    if (state.currentView === "analytics") {
+      const target = state.analyticsDetails
+        ? [...elements.analyticsDrilldown.querySelectorAll("[data-analytics-card-id]")].find((item) => item.dataset.analyticsCardId === cardId)
+        : [...elements.overviewCritical.querySelectorAll("[data-overview-card-id]")].find((item) => item.dataset.overviewCardId === cardId);
+      if (target?.getClientRects().length) return target;
+    }
+    return [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+      .find((card) => card.dataset.cardId === cardId && card.getClientRects().length);
   }
 
   function deleteCardFromActionMenu() {
@@ -3798,6 +3884,8 @@
   }
 
   function cardMatches(card, query, area, assignee, priority) {
+    if (state.ticketColumnFilter && card.columnId !== state.ticketColumnFilter) return false;
+    if (state.ticketOpenFilter && card.checked) return false;
     if (area && card.area !== area) {
       return false;
     }
@@ -4057,8 +4145,7 @@
     state.cardFocusId = null;
     state.cardOpener = null;
     if (state.currentView !== "board" && state.currentView !== "analytics" && state.currentView !== "settings") return;
-    const card = submitted ? [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
-      .find((item) => item.dataset.cardId === submitted && item.getClientRects().length) : null;
+    const card = submitted ? findVisibleCard(submitted) : null;
     if (card) {
       card.focus({ preventScroll: true });
     } else if (opener?.isConnected && opener.getClientRects().length && !opener.closest("[hidden]")) {
@@ -4194,6 +4281,10 @@
   }
 
   function focusCardAfterDeletion(columnId, cardIndex) {
+    if (state.currentView === "analytics") {
+      focusAnalyticsTarget();
+      return;
+    }
     const cards = [...document.querySelectorAll(`.card-list[data-column="${columnId}"] .kanban-card`)];
     const nextCard = cards[Math.min(cardIndex, cards.length - 1)];
     if (nextCard) {
@@ -5029,6 +5120,7 @@
     }
     if (context === "analytics") {
       renderAnalytics();
+      renderAnalyticsMode();
     }
     if (view === "diagrams") {
       const diagrams = ensureDiagrams();
@@ -5057,9 +5149,11 @@
     }
 
     startupMark("analytics-start");
+    renderAnalyticsOverview();
     syncAnalyticsFilterOptions();
     const analytics = model.buildAnalytics(state.board, analyticsHistoryEvents(), analyticsOptions());
     state.analytics = analytics;
+    syncAnalyticsDrilldown();
     elements.metricActive.textContent = String(analytics.active);
     elements.metricBlocked.textContent = String(analytics.blocked);
     elements.metricAging.textContent = String(analytics.aging.stale.length);
@@ -5101,6 +5195,115 @@
     renderRecentActivity(analytics);
     renderAnalyticsContext(analytics);
     startupMark("analytics-ready");
+  }
+
+  function toggleAnalyticsDetails() {
+    state.analyticsDetails = !state.analyticsDetails;
+    renderAnalyticsMode();
+    if (state.analyticsDetails) {
+      renderAnalytics();
+      elements.analyticsTitle.focus({ preventScroll: true });
+    } else renderAnalyticsOverview();
+  }
+
+  function renderAnalyticsMode() {
+    elements.analyticsOverview.hidden = state.analyticsDetails;
+    elements.analyticsDetails.hidden = !state.analyticsDetails;
+    elements.analyticsDetailedToggle.setAttribute("aria-expanded", String(state.analyticsDetails));
+    elements.analyticsDetailedToggle.textContent = state.analyticsDetails ? "Back to overview" : "Detailed reports";
+    elements.analyticsScope.textContent = state.analyticsDetails ? "Current board · Reports" : "Current board · All tickets";
+  }
+
+  function renderAnalyticsOverview() {
+    const overview = model.buildAnalyticsOverview(state.board);
+    const percent = `${overview.percent}%`;
+    elements.overviewCompletionCount.textContent = !overview.completionColumn ? "No completion column configured."
+      : overview.total ? `${overview.completed} of ${overview.total} ${overview.total === 1 ? "ticket" : "tickets"} completed`
+        : "No tickets on this board yet.";
+    elements.overviewProgress.style.setProperty("--pct", percent);
+    elements.overviewProgress.setAttribute("aria-label", overview.completionColumn ? `${percent} completed` : "No completion column configured");
+    elements.overviewProgress.querySelector("strong").textContent = percent;
+    const completion = overview.completionColumn;
+    elements.overviewCompletedLink.disabled = !completion || overview.completed === 0;
+    elements.overviewCompletedLink.onclick = completion ? () => showTicketScope({ column: completion.id }) : null;
+    elements.overviewColumns.replaceChildren(...overview.columns.map((column, index) => {
+      const row = overviewChartRow(column.label, column.count, overview.total, overviewColumnTone(column.id, index),
+        () => showTicketScope({ column: column.id }));
+      row.dataset.overviewColumn = column.id;
+      return row;
+    }));
+
+    const workload = new Map(overview.workload.map((item) => [item.assignee, item.cardIds]));
+    const people = new Map(state.config.people.map((person) => [person.id, person]));
+    for (const assignee of workload.keys()) {
+      if (assignee && !people.has(assignee)) people.set(assignee, getPerson(assignee));
+    }
+    const rows = [...people.values()].map((person) => {
+      const row = overviewChartRow(
+        person.name, workload.get(person.id)?.length || 0, overview.total - overview.completed,
+        person.color, () => showTicketScope({ assignee: person.id, open: true }), person, true,
+      );
+      row.dataset.overviewAssignee = person.id;
+      return row;
+    });
+    const unassigned = overviewChartRow(
+      "Unassigned", workload.get(null)?.length || 0, overview.total - overview.completed,
+      "var(--overview-slate)", () => showTicketScope({ assignee: null, open: true }), null, true,
+    );
+    unassigned.dataset.overviewAssignee = "__unassigned__";
+    rows.push(unassigned);
+    elements.overviewWorkload.replaceChildren(...rows);
+
+    const cards = new Map();
+    if (overview.critical.length) {
+      for (const column of state.board.columns) {
+        for (const card of column.cards) cards.set(card.id, card);
+      }
+    }
+    const critical = overview.critical.map((id) => cards.get(id)).filter(Boolean);
+    elements.overviewCritical.replaceChildren(...critical.map((card) => createCardElement(card, true)));
+    if (!critical.length) {
+      const empty = document.createElement("p");
+      empty.className = "overview-empty";
+      empty.textContent = "No open P1 tickets.";
+      elements.overviewCritical.append(empty);
+    }
+  }
+
+  function overviewColumnTone(id, index) {
+    const tones = { inbox: "slate", next: "blue", doing: "warm", blocked: "purple", done: "green" };
+    return tones[id] ? `var(--overview-${tones[id]})` : columnColor(id, index);
+  }
+
+  function overviewChartRow(name, count, total, color, action, person, open = false) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "overview-row";
+    row.style.setProperty("--tone", color);
+    row.setAttribute("aria-label", `${name}: ${count} ${open ? "open " : ""}${count === 1 ? "ticket" : "tickets"}`);
+    const label = document.createElement("span");
+    label.className = "overview-row-label";
+    if (person) {
+      const avatar = document.createElement("span");
+      avatar.className = "overview-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initials(person.name);
+      avatar.title = person.name;
+      label.append(avatar);
+    }
+    const title = document.createElement("span");
+    title.textContent = name;
+    const value = document.createElement("strong");
+    value.textContent = String(count);
+    label.append(title, value);
+    const track = document.createElement("span");
+    track.className = "overview-bar";
+    const fill = document.createElement("i");
+    fill.style.width = `${100 * count / Math.max(total, 1)}%`;
+    track.append(fill);
+    row.append(label, track);
+    row.addEventListener("click", action);
+    return row;
   }
 
   function updateAnalyticsSummary() {
@@ -5747,6 +5950,39 @@
   }
 
   function showAnalyticsDrilldown(title, cardIds) {
+    state.analyticsDrilldown = {
+      title, cardIds, context: analyticsDrilldownContext(),
+      boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource,
+    };
+    renderAnalyticsDrilldown(title, cardIds);
+  }
+
+  function analyticsDrilldownContext() {
+    return JSON.stringify([
+      state.rootName, state.storageMode, state.boardRevision, state.configRevision,
+      analyticsOptions(), elements.analyticsShowAssignees.checked,
+    ]);
+  }
+
+  function clearAnalyticsDrilldown() {
+    state.analyticsDrilldown = null;
+    elements.analyticsDrilldown.replaceChildren(createAnalyticsEmpty(
+      "Select a chart segment, insight, or check to inspect the supporting tickets.",
+    ));
+  }
+
+  function syncAnalyticsDrilldown() {
+    const selection = state.analyticsDrilldown;
+    if (!selection) return;
+    if (selection.context !== analyticsDrilldownContext() || selection.boardSource !== state.boardSource
+        || selection.configSource !== state.configSource || selection.historySource !== state.historySource) {
+      clearAnalyticsDrilldown();
+      return;
+    }
+    renderAnalyticsDrilldown(selection.title, selection.cardIds);
+  }
+
+  function renderAnalyticsDrilldown(title, cardIds) {
     elements.analyticsDrilldown.replaceChildren();
     const heading = document.createElement("p");
     heading.className = "analytics-drilldown-heading";
@@ -5764,6 +6000,7 @@
       const row = document.createElement("button");
       row.type = "button";
       row.className = "analytics-record";
+      row.dataset.analyticsCardId = card.id;
       row.addEventListener("click", () => openCardDialog(card.id, card.columnId));
       const label = document.createElement("strong");
       label.textContent = `${card.id}: ${card.title}`;

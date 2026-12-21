@@ -225,9 +225,14 @@ Reassign current cards before removing their label so every card keeps a valid a
 
 ### Analytics
 
-- A dedicated, local-only analytics workspace with date, search, status, priority, label, and assignee filters.
+- A board-scoped overview opens first: completion progress, every configured column, open workload
+  by assignee (including unassigned), and open P1 tickets. Select a chart to jump to its exact tickets
+  with removable filters, or open a critical ticket in the editor. The overview always uses all current
+  tickets, independently of any detailed-report filters.
+- Select **Detailed reports** for the full local-only analytics workspace with date, search, status,
+  priority, label, and assignee filters. **Back to overview** returns to the current-board summary.
 - Board health metrics for open, blocked, aging, completed, reopened, and net-changing work, with comparison to the preceding equivalent period.
-- Separate work-in-progress status, priority, and label views from completed-work throughput, so historical completed volume does not obscure current work. Both have keyboard-accessible drill-downs to their supporting tickets.
+- Separate work-in-progress status, priority, and label views from completed-work throughput, so historical completed volume does not obscure current work. Both have keyboard-accessible drill-downs to their supporting tickets. A selection clears when board data or report filters change; select a chart again to inspect current supporting tickets.
 - Daily, weekly, or monthly completed-work throughput from recorded arrivals in the configured completion column, with preceding-period comparison, lead and cycle-time ranges, and time-in-status summaries that state their data coverage.
 - Aging, unassigned-work, duplicate-looking-title, missing-description, stale-activity, and inconsistent-history checks.
 - Cautious throughput forecasting after sufficient history, expressed as a range rather than a promised delivery date.
