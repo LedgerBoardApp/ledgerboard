@@ -110,6 +110,8 @@ Write every entry for someone who uses the extension and has never seen this rep
 - Required checks, CodeQL merge protection and resolved conversations protect `main`. The repository
   has one maintainer, so no approving review is required. Never merge with an administrator bypass:
   it is reserved for documented emergency recovery.
+- Use the `consolidate-dependabot-prs` skill for explicit requests to consolidate LedgerBoard
+  Dependabot PRs. Never close source PRs until the replacement head passes every required check.
 - Land a batch of pull requests with the `land-pr-batch` skill. Never merge a stacked pull request into
   its parent's branch: rebase it onto `main` and retarget it once the parent lands. A pull request is
   done only when `node scripts/pr-batch.js verify` passes for it.

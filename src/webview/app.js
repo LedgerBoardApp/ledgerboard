@@ -20,6 +20,7 @@
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
   const MERGE_RETRY_LIMIT = 2;
   const updateSafetyWaiters = new Set();
+  const directoryRows = new WeakMap();
   let updateSafetyCheckQueued = false;
 
   const state = {
@@ -3350,15 +3351,53 @@
       densityInput.checked = true;
     }
 
-    elements.peopleList.replaceChildren();
-    config.people.forEach((person, index) => {
-      elements.peopleList.append(createDirectoryRow(person, index, "person"));
-    });
-    elements.entityList.replaceChildren();
-    config.entities.forEach((entity, index) => {
-      elements.entityList.append(createDirectoryRow(entity, index, "entity"));
-    });
+    renderDirectory(elements.peopleList, config.people, "person");
+    renderDirectory(elements.entityList, config.entities, "entity");
     renderColumns();
+  }
+
+  function renderDirectory(list, entries, type) {
+    const active = list.contains(document.activeElement) ? document.activeElement : null;
+    const selection = active?.tagName === "INPUT" && active.type === "text"
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }
+      : null;
+    const rows = new Map([...list.children].map((row) => [row.dataset.directoryId, row]));
+    entries.forEach((item, index) => {
+      let row = rows.get(item.id);
+      if (row) {
+        rows.delete(item.id);
+        syncDirectoryRow(row, item);
+      } else {
+        row = createDirectoryRow(item, type);
+      }
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+    });
+    rows.forEach((row) => row.remove());
+    if (active?.isConnected) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true });
+      if (selection && active.value === selection.value) {
+        active.setSelectionRange(selection.start, selection.end, selection.direction);
+      }
+    }
+  }
+
+  function syncDirectoryRow(row, item) {
+    const directory = directoryRows.get(row);
+    directory.item = item;
+    row.dataset.directoryId = item.id;
+    for (const field of ["color", "name", "id"]) {
+      const input = directory.fields[field];
+      // Rebind to the latest model without overwriting a field that is still being edited.
+      if (input !== document.activeElement || input.value === directory.values[field]) {
+        if (input.value !== item[field]) input.value = item[field];
+      }
+      directory.values[field] = item[field];
+    }
+    const { color, remove } = directory.fields;
+    color.title = `${item.name} color`;
+    color.setAttribute("aria-label", `${item.name} color`);
+    remove.title = `Remove ${item.name}`;
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
   }
 
   function renderColumns() {
@@ -3630,7 +3669,7 @@
     elements.columnValidationMessage.hidden = true;
   }
 
-  function createDirectoryRow(item, index, type) {
+  function createDirectoryRow(item, type) {
     const isPerson = type === "person";
     const row = document.createElement("div");
     row.className = `${type}-row`;
@@ -3640,10 +3679,11 @@
     color.title = `${item.name} color`;
     color.setAttribute("aria-label", `${item.name} color`);
     const updateColor = () => {
-      if (item.color === color.value) {
+      const entry = directoryRows.get(row).item;
+      if (entry.color === color.value) {
         return;
       }
-      item.color = color.value;
+      entry.color = color.value;
       markDirty("config");
       renderBoard();
       renderAnalytics();
@@ -3658,14 +3698,14 @@
     name.setAttribute("aria-label", isPerson ? "Person name" : "Label name");
     if (isPerson) {
       name.addEventListener("input", (event) => {
-        item.name = event.target.value;
+        directoryRows.get(row).item.name = event.target.value;
         markDirty("config");
         populateAssigneeFilter();
         populatePersonOptions();
         renderBoard();
       });
     } else {
-      name.addEventListener("change", (event) => changeEntityName(item, event.target));
+      name.addEventListener("change", (event) => changeEntityName(directoryRows.get(row).item, event.target));
     }
 
     const id = document.createElement("input");
@@ -3676,11 +3716,13 @@
     id.className = `${type}-id-input`;
     id.setAttribute("aria-label", isPerson ? "Person ID" : "Label ID");
     id.addEventListener("change", (event) => {
+      const entry = directoryRows.get(row).item;
       if (isPerson) {
-        changePersonId(item, event.target);
+        changePersonId(entry, event.target);
       } else {
-        changeEntityId(item, event.target);
+        changeEntityId(entry, event.target);
       }
+      row.dataset.directoryId = entry.id;
     });
 
     const remove = document.createElement("button");
@@ -3690,13 +3732,17 @@
     remove.title = `Remove ${item.name}`;
     remove.setAttribute("aria-label", `Remove ${item.name}`);
     remove.addEventListener("click", () => {
+      const entry = directoryRows.get(row).item;
       if (isPerson) {
-        removePerson(index);
+        removePerson(state.config.people.indexOf(entry));
       } else {
-        requestLabelRemoval(item.id, remove);
+        requestLabelRemoval(entry.id, remove);
       }
     });
 
+    directoryRows.set(row, { item, fields: { color, name, id, remove },
+      values: { color: item.color, name: item.name, id: item.id } });
+    row.dataset.directoryId = item.id;
     row.append(color, name, id, remove);
     return row;
   }
