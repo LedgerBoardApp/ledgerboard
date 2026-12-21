@@ -18,6 +18,35 @@ test('empty board round-trips byte-for-byte', () => {
   assert.equal(board.columns.length, 5);
 });
 
+test('a new browser draft is a valid independent bundle with the approved defaults', () => {
+  const draft = model.createDraftBundle();
+  const validation = model.validateBundleSources(draft.boardSource, draft.configSource, draft.historySource);
+  assert.equal(validation.cardCount, 0);
+  assert.equal(validation.bundleVersion, 1);
+  assert.equal(validation.requiresMigration, false);
+  assert.deepEqual(validation.warnings, []);
+  assert.deepEqual(validation.board.columns.map(({ id, label }) => [id, label]), [
+    ['inbox', 'Inbox'], ['next', 'Next'], ['doing', 'Doing'],
+    ['blocked', 'Review / Blocked'], ['done', 'Done'],
+  ]);
+  assert.deepEqual(validation.config.workspace, { name: 'My Workspace', boardTitle: 'Untitled board', timezone: 'Etc/UTC' });
+  assert.deepEqual(validation.config.appearance, { accent: '#f56843', density: 'comfortable' });
+  assert.deepEqual(validation.config.entities, [
+    { id: 'general', name: 'General', color: '#d65330' },
+    { id: 'design', name: 'Design', color: '#7857c7' },
+    { id: 'engineering', name: 'Engineering', color: '#3570c8' },
+    { id: 'content', name: 'Content', color: '#1e8668' },
+  ]);
+  assert.deepEqual(validation.config.people, []);
+  assert.deepEqual(validation.historyEvents, []);
+  assert.equal(model.serializeBoard(validation.board), draft.boardSource);
+  assert.match(draft.boardSource, /## Inbox <!-- ledgerboard-column:inbox -->/);
+  assert.match(draft.historySource, /^# Kanban History/m);
+  assert.deepEqual(model.createDraftBundle(), draft);
+  assert.equal(model.createDefaultConfig().workspace.boardTitle, 'LedgerBoard');
+  assert.equal(model.createDefaultConfig().entities[0].id, 'meta');
+});
+
 test('accepts, orders, and restores large legacy Doing columns', () => {
   const source = legacyBoardWithManyDoingCards(100);
   assert.doesNotThrow(() => model.validateBundleSources(source, CONFIG, HISTORY));

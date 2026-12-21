@@ -5,58 +5,9 @@ export const CONFIG_FILE = 'KANBAN-CONFIG.md';
 export const HISTORY_FILE = 'KANBAN-HISTORY.md';
 export const BUNDLE_FILES = [BOARD_FILE, CONFIG_FILE, HISTORY_FILE] as const;
 
-export const BOARD_TEMPLATE = `# Kanban Board
-
-> Markdown is the source of truth. Status is the column. Description and Assignee are optional detail fields.
-> **Card format:** \`AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>\`
-
----
-
-## Inbox <!-- ledgerboard-column:inbox -->
-_Captured tickets awaiting triage and commitment._
-
-<!-- empty -->
-
----
-
-## Next <!-- ledgerboard-column:next -->
-_Accepted and ready to pull._
-
-<!-- empty -->
-
----
-
-## Doing <!-- ledgerboard-column:doing -->
-_Actively receiving attention._
-
-<!-- empty -->
-
----
-
-## Review / Blocked <!-- ledgerboard-column:blocked -->
-_Waiting for review or an external dependency._
-
-<!-- empty -->
-
----
-
-## Done <!-- ledgerboard-column:done -->
-_Delivered or conclusively closed._
-
-<!-- empty -->
-`;
-
-export const HISTORY_TEMPLATE = `# Kanban History
-
-Append-only semantic event ledger for LedgerBoard.
-
-- Events use the actual ISO timestamp at which a change is saved.
-- Existing event rows must never be edited, reordered, or deleted.
-- A baseline means “observed in this state,” not created at that time.
-- Assignment updates record previous and new person IDs. Actor is included only when available.
-
-## Events
-`;
+const initialBundle = boardModel.createDraftBundle();
+export const BOARD_TEMPLATE = initialBundle.boardSource;
+export const HISTORY_TEMPLATE = initialBundle.historySource;
 
 export function createConfigTemplate(workspaceName: string, timezone: string): string {
   const config: KanbanConfig = boardModel.createDefaultConfig();

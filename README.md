@@ -98,10 +98,20 @@ directly, includes all styles and scripts inside the HTML file, and makes no net
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it. Browsers without that API can instead
-import all three Markdown files, edit the bundle in memory, and export a validated ZIP with the
-canonical filenames. Import/export is deliberately not live filesystem synchronization.
-Imported edits autosave only in the current tab; the toolbar says **Saved in this tab** and
-reminds you to export. It never claims that VS Code or the source folder received those edits.
+start with **New board**, or import all three Markdown files, edit the bundle in memory, and
+export a validated ZIP with the canonical filenames. New boards start immediately as **Untitled
+board** with the five default workflow columns and no people or tickets. A draft stays only in
+the current tab; edits autosave there and the toolbar says **Saved in this tab**. This does not
+claim that VS Code or a source folder received those edits. Reloading or closing the tab discards
+an unexported draft; **Save to folder** or **Export board bundle** keeps it.
+
+**Save to folder** explains the folder-wide permission first, then opens the browser picker only
+after **Choose folder**. Pick a dedicated folder without existing board files. LedgerBoard writes
+the three canonical files only after validation, rereads them, and then switches to direct folder
+editing. It never overwrites existing board files; a canceled picker, denied permission, or failed
+save leaves the draft recoverable in this tab. If a partial save leaves new files, the message
+identifies them as partial and the draft remains exportable. Import/export is deliberately not
+live filesystem synchronization.
 
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the

@@ -171,6 +171,35 @@
         box-shadow: inset 0 -4px 0 var(--accent);
       }
 
+      .draft-brand-mark { display: none; }
+
+      body:has(.app-shell[data-draft="true"]) { background: #faf9f6; }
+      .app-shell[data-draft="true"] { --paper: #faf9f6; --surface: #fff; --ink: #1b1d23; --ink-soft: #5f636b; --line: #e3e2dd; --focus: #6a4cd1; }
+      .app-shell[data-draft="true"] button:focus-visible,
+      .app-shell[data-draft="true"] input:focus-visible,
+      .app-shell[data-draft="true"] select:focus-visible,
+      .app-shell[data-draft="true"] textarea:focus-visible,
+      .app-shell[data-draft="true"] .kanban-card:focus-visible { outline: 3px solid #6a4cd1; outline-offset: 2px; }
+
+      .app-shell[data-draft="true"] .brand-mark {
+        width: 33px;
+        height: 33px;
+        flex-basis: 33px;
+        background: transparent;
+        box-shadow: none;
+      }
+
+      .app-shell[data-draft="true"] .brand-mark > span { display: none; }
+      .app-shell[data-draft="true"] .draft-brand-mark { display: block; width: 100%; height: 100%; }
+      .app-shell[data-draft="true"] .brand-block .eyebrow { display: none; }
+      .app-shell[data-draft="true"] .brand-block h1 {
+        color: #1b1d23;
+        font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+        font-size: 20px;
+        font-weight: 740;
+        letter-spacing: -.043em;
+      }
+
       .eyebrow {
         margin: 0 0 2px;
         color: var(--ink-faint);
@@ -336,6 +365,10 @@
         color: var(--ink-soft);
         font-size: 12px;
       }
+
+      .draft-first-ticket { width: 100%; min-height: 76px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 28px 9px; color: #1b1d23; background: #ffffffb3; border-color: #73757d; border-radius: 12px; font-size: 13px; font-weight: 600; }
+      .draft-first-ticket:hover { background: #fff; border-color: #1b1d23; }
+      .draft-first-ticket span { font-size: 18px; font-weight: 400; line-height: 1; }
 
       .connection-state span:last-child {
         max-width: 170px;
@@ -1463,6 +1496,67 @@
         min-height: 44px;
         padding: 10px 18px;
       }
+
+      .draft-action-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      #welcomeNewBoardButton { gap: 9px; background: #1e2027; color: #fff; border-color: transparent; }
+      #welcomeNewBoardButton:hover { background: #32343a; }
+      .app-shell[data-draft="true"] #addCardButton, .app-shell[data-draft="true"] #saveButton:not(:disabled) { color: #fff; background: #1e2027; border-color: transparent; box-shadow: none; }
+      .app-shell[data-draft="true"] #addCardButton:hover, .app-shell[data-draft="true"] #saveButton:hover:not(:disabled) { background: #32343a; }
+
+      .draft-board-heading,
+      .draft-hint,
+      .draft-dialog {
+        --draft-paper: #faf9f6;
+        --draft-card: #fff;
+        --draft-ink: #1b1d23;
+        --draft-muted: #5f636b;
+        --draft-edge: #e3e2dd;
+        --draft-soft: #f5f4f0;
+        --draft-line: #d2d2ce;
+        --draft-violet: #6a4cd1;
+        font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+        color: var(--draft-ink);
+      }
+
+      .draft-board-heading { display: flex; justify-content: space-between; gap: 14px; padding: 29px clamp(24px,3.2vw,64px) 23px; }
+      .draft-identity, .draft-title-row, .draft-meta { display: flex; align-items: center; }
+      .draft-identity { gap: 15px; min-width: 0; }
+      .draft-project-mark { width: 54px; height: 54px; flex: none; }
+      .draft-title-row { min-width: 0; }
+      .draft-title-row h2 { min-width: 0; margin: 0; overflow: hidden; color: var(--draft-ink); font: 710 clamp(27px,2.1vw,36px)/1.2 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; letter-spacing: -.047em; white-space: nowrap; text-overflow: ellipsis; }
+      .draft-title-row h2:focus { outline: none; }
+      .draft-meta { gap: 9px; margin-top: 3px; color: var(--draft-muted); font-size: 13px; flex-wrap: wrap; }
+      .draft-meta button { display: inline-flex; align-items: center; gap: 6px; padding: 0; color: var(--draft-ink); background: none; border: 0; border-radius: 4px; font-size: inherit; font-weight: 600; }
+      .draft-meta button:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .draft-meta svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .draft-icon-button { width: 32px; min-height: 32px; flex: none; display: grid; place-items: center; padding: 0; color: var(--draft-muted); background: none; border: 0; border-radius: 9px; }
+      .draft-icon-button:hover { background: var(--draft-soft); }
+      .draft-icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .draft-title-row .draft-icon-button { margin-left: 6px; }
+      .draft-meta button:focus-visible, .draft-icon-button:focus-visible { outline: 3px solid var(--draft-violet); outline-offset: 3px; }
+
+      .draft-hint { position: relative; display: flex; align-items: center; gap: 18px; min-height: 113px; margin: 0 clamp(24px,3.2vw,64px) 18px; padding: 16px 20px 16px 145px; background: linear-gradient(105deg,#ffebdc 0%,#fff3e8 35%,#fffbf6 68%,#f4efff); border: 1px solid #d7804326; border-radius: 17px; }
+      .draft-papers { position: absolute; width: 125px; height: 105px; left: 12px; top: calc(50% - 52px); }
+      .draft-hint h2 { margin: 0; color: var(--draft-ink); font: 700 22px/1.35 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; letter-spacing: -.035em; }
+      .draft-hint p { margin: 3px 0 0; color: var(--draft-muted); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+      .draft-hint .draft-icon-button { margin-left: auto; }
+
+      .draft-dialog { width: min(460px,100% - 30px); max-height: 90svh; padding: 0; color: var(--draft-ink); background: var(--draft-card); border: 1px solid var(--draft-edge); border-radius: 22px; box-shadow: 0 26px 80px #0f111b30; }
+      .draft-dialog::backdrop { background: #15142155; backdrop-filter: blur(4px); }
+      .draft-dialog h2 { margin: 0; padding-right: 24px; font: 700 25px/1.25 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; letter-spacing: -.04em; }
+      .draft-dialog p { margin: 9px 0 18px; color: var(--draft-muted); font-size: 15px; line-height: 1.5; }
+      .draft-dialog .dialog-header, .draft-dialog .confirmation-body { padding: 28px 28px 0; }
+      .draft-dialog .dialog-body { padding: 0 28px; }
+      .draft-dialog .dialog-footer { flex-wrap: wrap; padding: 0 28px 28px; gap: 8px; }
+      .draft-dialog .dialog-footer button { min-height: 42px; padding-inline: 14px; border-radius: 10px; font-size: 14px; font-weight: 620; }
+      .draft-dialog .primary-button { color: #fff; background: #1e2027; border-color: transparent; }
+      .draft-dialog .primary-button:hover { background: #32343a; }
+      .draft-dialog .secondary-button { color: var(--draft-ink); background: var(--draft-card); border-color: var(--draft-line); }
+      .draft-dialog .secondary-button:hover { background: var(--draft-soft); }
+      .draft-dialog .close-dialog-button { color: var(--draft-ink); }
+      .draft-file-detail { margin: 0 0 18px; padding: 18px; border: 1px solid var(--draft-edge); border-radius: 13px; background: var(--draft-soft); font-size: 15px; line-height: 1.8; }
+      .draft-file-detail code { font-size: 13px; }
+      .draft-dialog .draft-save-message { color: #b52f42; font-weight: 600; }
 
       .browser-note {
         margin: 13px 0 0;
@@ -3131,6 +3225,10 @@
         }
       }
 
+      @media (min-width: 1101px) {
+        .app-shell[data-draft="true"] .topbar { min-height: 66px; padding-inline: clamp(24px,3.2vw,64px); background: #fff; }
+      }
+
       @media (max-width: 1100px) {
         .topbar {
           min-height: auto;
@@ -3153,11 +3251,15 @@
           grid-row: 1;
         }
 
+        .app-shell[data-draft="true"] .topbar-actions { flex-wrap: wrap; }
+
         .connection-state,
         #reloadButton,
         #connectButton {
           display: none;
         }
+
+        .app-shell[data-draft="true"] #connectButton { display: inline-flex; }
 
         .save-state {
           min-width: 118px;
@@ -3510,6 +3612,17 @@
           justify-self: start;
         }
 
+        @media (max-width: 760px) {
+          .app-shell[data-draft="true"] .topbar { grid-template-columns: minmax(0,1fr); }
+          .app-shell[data-draft="true"] .topbar-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+          .app-shell[data-draft="true"] .view-switcher { grid-row: 3; }
+          .draft-board-heading { padding: 20px 16px 16px; }
+          .draft-hint { margin: 0 14px 14px; padding: 12px 12px 12px 86px; gap: 8px; min-height: 92px; }
+          .draft-papers { width: 76px; height: 68px; left: 6px; top: calc(50% - 34px); }
+          .draft-hint h2 { font-size: 19px; }
+          .draft-hint p { font-size: 13px; }
+        }
+
         .column-heading-actions {
           justify-content: flex-start;
         }
@@ -3544,6 +3657,15 @@
         #lastLoadedLabel {
           display: none;
         }
+
+        .draft-title-row h2 { font-size: 24px; }
+        .draft-project-mark { width: 42px; height: 42px; }
+        .draft-identity { gap: 10px; }
+        .draft-meta { font-size: 12px; gap: 6px; }
+        .draft-dialog .dialog-header, .draft-dialog .confirmation-body { padding: 22px 20px 0; }
+        .draft-dialog .dialog-body { padding: 0 20px; }
+        .draft-dialog .dialog-footer { padding: 0 20px 22px; }
+        .draft-dialog .dialog-footer button { flex: 1 1 auto; }
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -10593,7 +10715,7 @@
     <div class="app-shell" id="appShell" data-density="comfortable">
       <header class="topbar">
         <div class="brand-block">
-          <div class="brand-mark" aria-hidden="true">AO</div>
+          <div class="brand-mark" aria-hidden="true"><span>AO</span><svg class="draft-brand-mark" viewBox="0 0 38 38"><rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff35"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg></div>
           <div>
             <p class="eyebrow" id="workspaceName">Workspace</p>
             <h1 id="boardTitle">LedgerBoard</h1>
@@ -10641,6 +10763,9 @@
           </button>
           <button class="secondary-button" id="connectButton" type="button">
             Switch board
+          </button>
+          <button class="secondary-button" id="newBoardButton" type="button" hidden>
+            New board
           </button>
           <button class="secondary-button" id="disconnectBoardButton" type="button" hidden>
             Forget board folder
@@ -10690,6 +10815,18 @@
           </details>
         </aside>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
+          <div class="draft-board-heading" id="draftBoardHeading" hidden>
+            <div class="draft-identity">
+              <svg class="draft-project-mark" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#ffe1ce"/><g stroke="#41261f" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 18 22-5 6 26-22 5Z" fill="#fd7950"/><rect x="20" y="14" width="21" height="27" rx="3" transform="rotate(8 31 28)" fill="#fffdf6"/><path d="m26 22 10 1.5M25 28l7 1" fill="none"/></g></svg>
+              <div>
+                <div class="draft-title-row">
+                  <h2 id="draftBoardTitle" tabindex="-1">Untitled board</h2>
+                  <button class="draft-icon-button" id="draftRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></svg></button>
+                </div>
+                <div class="draft-meta"><span id="draftBoardStatus">Draft in this tab</span><span aria-hidden="true">·</span><button id="draftSaveButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></svg>Save to folder</button></div>
+              </div>
+            </div>
+          </div>
           <div class="command-strip">
             <div class="search-control">
               <span aria-hidden="true">⌕</span>
@@ -10735,6 +10872,11 @@
             </button>
           </div>
 
+          <div class="draft-hint" id="draftHint" hidden>
+            <svg class="draft-papers" viewBox="0 0 132 108" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round"><g stroke="#312b37" stroke-width="1.9"><rect transform="rotate(-15 53 53)" x="25" y="26" width="56" height="59" rx="6" fill="#bbaeef"/><rect transform="rotate(12 75 52)" x="46" y="23" width="55" height="64" rx="6" fill="#fd875f"/><g transform="rotate(-5 63 52)"><rect x="36" y="18" width="54" height="68" rx="6" fill="#fffefc"/><path d="M47 44h31M47 52h23M47 60h15" stroke="#928d96" stroke-width="2.5"/><path d="M49 32h16" stroke="#fa744e" stroke-width="6"/></g></g><path d="M18 41 7 35M23 31l-6-11m12 6-1-11" stroke="#ef794c" stroke-width="3" fill="none"/><path d="m76 61 8 33 6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z" fill="#704dcc" stroke="#fff" stroke-width="2.5"/></svg>
+            <div><h2>Start with a ticket</h2><p>Add it to Inbox, then move it across the board as work progresses.</p></div>
+            <button class="draft-icon-button" id="draftHintDismissButton" type="button" aria-label="Dismiss tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+          </div>
           <div class="mobile-column-tabs" id="mobileColumnTabs" aria-label="Board columns"></div>
           <p class="column-edit-validation-message" id="columnEditValidationMessage" role="alert" hidden></p>
 
@@ -10751,6 +10893,9 @@
               </p>
               <div class="welcome-opening">
                 <div class="welcome-actions">
+                  <button class="primary-button large-button" id="welcomeNewBoardButton" type="button" hidden>
+                    <svg class="draft-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New board
+                  </button>
                   <button class="primary-button large-button" id="welcomeConnectButton" type="button">
                     Choose board folder
                   </button>
@@ -11452,6 +11597,36 @@
         <button class="secondary-button" id="reviewLatestButton" type="button" hidden>Review latest bundle</button>
         <button class="secondary-button" id="retryReviewedButton" type="button" hidden>Retry remaining files</button>
         <button class="primary-button" id="replaceReviewedButton" type="button">Replace reviewed bundle</button>
+      </div>
+    </dialog>
+
+    <dialog class="confirmation-dialog draft-dialog" id="freshBoardDialog" aria-labelledby="freshBoardTitle" aria-describedby="freshBoardCopy">
+      <div class="confirmation-body">
+        <h2 id="freshBoardTitle">Start a fresh board?</h2>
+        <p id="freshBoardCopy">This tab keeps one draft at a time. Starting fresh replaces the current draft. Save it to a folder or export a ZIP to keep it.</p>
+      </div>
+      <div class="dialog-footer">
+        <button class="primary-button" id="continueDraftButton" type="button" autofocus>Continue my draft</button>
+        <button class="secondary-button" id="startFreshBoardButton" type="button">Replace with a blank board</button>
+      </div>
+    </dialog>
+
+    <dialog class="confirmation-dialog draft-dialog" id="draftSaveDialog" aria-labelledby="draftSaveTitle" aria-describedby="draftSaveCopy">
+      <div class="dialog-header">
+        <h2 id="draftSaveTitle">Save to a local folder</h2>
+        <button class="icon-button close-dialog-button" id="draftSaveCloseButton" type="button" aria-label="Close" title="Close">×</button>
+      </div>
+      <div class="dialog-body">
+        <p id="draftSaveCopy">Keep these three Markdown files together in a dedicated folder.</p>
+        <div class="draft-file-detail"><code>BOARD.md</code> · Tickets<br><code>KANBAN-CONFIG.md</code> · Settings<br><code>KANBAN-HISTORY.md</code> · History</div>
+        <p>Folder permission also covers subfolders. Choose a folder that contains only this project. LedgerBoard does not overwrite existing board files.</p>
+        <p id="draftFolderUnavailable" hidden>This browser cannot open local folders. Export the complete ZIP instead.</p>
+        <p class="draft-save-message" id="draftSaveMessage" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="draftSaveCancelButton" type="button">Cancel</button>
+        <button class="secondary-button" id="draftExportButton" type="button">Export ZIP</button>
+        <button class="primary-button" id="draftChooseFolderButton" type="button">Choose folder</button>
       </div>
     </dialog>
 
@@ -12991,6 +13166,61 @@
           "noncanonical-formatting",
         ]);
         const REPAIR_ENTRY_COLOR = "#64748b";
+        const BOARD_TEMPLATE = [
+          "# Kanban Board",
+          "",
+          "> Markdown is the source of truth. Status is the column. Description and Assignee are optional detail fields.",
+          "> **Card format:** `AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>`",
+          "",
+          "---",
+          "",
+          "## Inbox <!-- ledgerboard-column:inbox -->",
+          "_Captured tickets awaiting triage and commitment._",
+          "",
+          "<!-- empty -->",
+          "",
+          "---",
+          "",
+          "## Next <!-- ledgerboard-column:next -->",
+          "_Accepted and ready to pull._",
+          "",
+          "<!-- empty -->",
+          "",
+          "---",
+          "",
+          "## Doing <!-- ledgerboard-column:doing -->",
+          "_Actively receiving attention._",
+          "",
+          "<!-- empty -->",
+          "",
+          "---",
+          "",
+          "## Review / Blocked <!-- ledgerboard-column:blocked -->",
+          "_Waiting for review or an external dependency._",
+          "",
+          "<!-- empty -->",
+          "",
+          "---",
+          "",
+          "## Done <!-- ledgerboard-column:done -->",
+          "_Delivered or conclusively closed._",
+          "",
+          "<!-- empty -->",
+          "",
+        ].join("\n");
+        const HISTORY_TEMPLATE = [
+          "# Kanban History",
+          "",
+          "Append-only semantic event ledger for LedgerBoard.",
+          "",
+          "- Events use the actual ISO timestamp at which a change is saved.",
+          "- Existing event rows must never be edited, reordered, or deleted.",
+          "- A baseline means “observed in this state,” not created at that time.",
+          "- Assignment updates record previous and new person IDs. Actor is included only when available.",
+          "",
+          "## Events",
+          "",
+        ].join("\n");
 
         function parseBoard(markdown) {
           if (typeof markdown !== "string") {
@@ -15868,6 +16098,23 @@
           };
         }
 
+        function createDraftBundle() {
+          const config = createDefaultConfig();
+          config.workspace.boardTitle = "Untitled board";
+          config.appearance.accent = "#f56843";
+          config.entities = [
+            { id: "general", name: "General", color: "#d65330" },
+            { id: "design", name: "Design", color: "#7857c7" },
+            { id: "engineering", name: "Engineering", color: "#3570c8" },
+            { id: "content", name: "Content", color: "#1e8668" },
+          ];
+          return {
+            boardSource: BOARD_TEMPLATE,
+            configSource: serializeConfig("", config),
+            historySource: HISTORY_TEMPLATE,
+          };
+        }
+
         function planBundleMigration(boardSource, configSource, historySource) {
           const configAnalysis = analyzeConfigSource(configSource);
           const migratedConfigSource = configAnalysis.migrations.length > 0
@@ -15902,6 +16149,7 @@
           createCard,
           createBaselineEvents,
           createDefaultConfig,
+          createDraftBundle,
           diffBoardEvents,
           describeBundleChanges,
           duplicateCard,
@@ -18914,9 +19162,14 @@
         const DIRECTORY_STORE = "directory";
         const DIRECTORY_KEY = "selected-directory";
         const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
+        const CONNECTION_MESSAGES = new Set([
+          "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
+          "closeDraftBoard", "disconnectBoard", "connectOneDrive", "connectGoogleDrive",
+        ]);
         let directoryHandle = null;
         let normalizationDirectory = null;
         let importedBundle = null;
+        let draftBundle = null;
         let providerAdapter = null;
         let providerConnected = false;
         let rememberedHandle = null;
@@ -18931,13 +19184,22 @@
         let folderWatch = null;
         const FOLDER_POLL_INTERVAL_MS = 1000;
 
-        function storageDescriptor(imported = Boolean(importedBundle)) {
+        function memoryBundle() {
+          return draftBundle || importedBundle;
+        }
+
+        function currentStorageMode() {
+          return providerAdapter ? providerStorageMode() : draftBundle ? "draft" : importedBundle ? "imported" : "direct";
+        }
+
+        function storageDescriptor(mode = currentStorageMode()) {
           if (providerAdapter) return providerAdapter.descriptor;
+          const inMemory = mode === "draft" || mode === "imported";
           return storage.createDescriptor(
-            imported ? "browser-import" : "browser-folder",
+            mode === "draft" ? "browser-draft" : inMemory ? "browser-import" : "browser-folder",
             {
-              directoryPersistence: !imported && directoryPersistenceAvailable,
-              externalChangeDetection: !imported,
+              directoryPersistence: !inMemory && directoryPersistenceAvailable,
+              externalChangeDetection: !inMemory,
               revisions: false,
               offlineQueueing: false,
               deletion: false,
@@ -18975,6 +19237,19 @@
               providerAdapter = null;
               providerConnected = false;
             }
+          }
+        }
+
+        async function discardStaleProvider(adapter) {
+          if (!adapter || providerAdapter === adapter) return;
+          try {
+            await adapter.disconnect();
+          } catch (error) {
+            dispatch({
+              type: "notice",
+              tone: "warning",
+              message: `The previous provider connection could not be fully cleared: ${errorMessage(error)}`,
+            });
           }
         }
 
@@ -19113,7 +19388,7 @@
             type: "directoryState",
             canChoose: canChooseDirectories(),
             canPersist,
-            storageMode: providerAdapter ? providerStorageMode() : importedBundle ? "imported" : "direct",
+            storageMode: currentStorageMode(),
             hasSavedBoard: Boolean(rememberedHandle),
             folderName: rememberedHandle?.name || "",
             permission,
@@ -19151,16 +19426,17 @@
               },
             };
           }
-          if (!directory && importedBundle) {
+          if (!directory && memoryBundle()) {
+            const bundle = memoryBundle();
             return {
               handles: null,
               bundle: {
-                rootName: importedBundle.rootName,
-                boardSource: importedBundle.boardSource,
-                configSource: importedBundle.configSource,
-                historySource: importedBundle.historySource,
-                storageMode: "imported",
-                needsExport: importedBundle.needsExport,
+                rootName: bundle.rootName,
+                boardSource: bundle.boardSource,
+                configSource: bundle.configSource,
+                historySource: bundle.historySource,
+                storageMode: draftBundle ? "draft" : "imported",
+                needsExport: bundle.needsExport,
               },
             };
           }
@@ -19321,9 +19597,10 @@
           }
         }
 
-        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false) {
+        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle } = {}) {
           const loaded = await readBundle(directory);
           if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          if (expectedBundle) assertDraftFolderReadback(loaded.bundle, expectedBundle);
           let validation;
           try {
             validation = window.LedgerBoardModel.validateBundleSources(
@@ -19332,7 +19609,7 @@
               loaded.bundle.historySource,
             );
           } catch (error) {
-            if (error.canNormalize && !directoryHandle && !importedBundle && !providerAdapter) {
+            if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) {
               normalizationDirectory = directory;
             }
             throw error;
@@ -19403,7 +19680,7 @@
             type: "load",
             bundle: {
               ...displayedBundle,
-              storage: storageDescriptor(!directory && Boolean(importedBundle)),
+              storage: storageDescriptor(loaded.bundle.storageMode),
               bundleVersion: validation.bundleVersion,
               declaredBundleVersion: validation.declaredBundleVersion,
               requiresMigration: validation.requiresMigration,
@@ -19424,11 +19701,12 @@
           const selected = await window.showDirectoryPicker({ mode: "readwrite" });
           if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
           importedBundle = null;
+          draftBundle = null;
           await rememberLoadedDirectory();
         }
 
         async function rememberLoadedDirectory() {
-          if (importedBundle) {
+          if (memoryBundle()) {
             await reportDirectoryState();
             return;
           }
@@ -19466,6 +19744,7 @@
           }
           if (!await load(rememberedHandle, attempt, true)) return;
           importedBundle = null;
+          draftBundle = null;
           await reportDirectoryState();
         }
 
@@ -19481,7 +19760,168 @@
           await reportDirectoryState();
         }
 
+        async function startNewBoard() {
+          const attempt = connectionAttempt;
+          activeSaveOperation?.controller.abort();
+          activeSaveOperation = null;
+          if (providerAdapter) {
+            const previousProvider = providerAdapter;
+            providerAdapter = null;
+            providerConnected = false;
+            void discardStaleProvider(previousProvider);
+          }
+          if (attempt !== connectionAttempt) return;
+          stopFolderWatch();
+          directoryHandle = null;
+          importedBundle = null;
+          normalizationDirectory = null;
+          pendingSaveRecovery = null;
+          stagedSave = null;
+          stagedRecovery = null;
+          draftBundle = {
+            ...window.LedgerBoardModel.createDraftBundle(),
+            rootName: "Untitled board",
+            needsExport: true,
+          };
+          await load();
+          await reportDirectoryState();
+        }
+
+        function draftFolderFailure(error, created, written) {
+          const remaining = created.size
+            ? ` Files already created were left in the folder.${written.size ? ` Completed writes: ${[...written].join(", ")}.` : ""} Choose another folder or export a ZIP; your draft is still in this tab.`
+            : " Your draft is still in this tab.";
+          return new Error(`The draft could not be saved: ${errorMessage(error).replace(/\.$/, "")}.${remaining}`);
+        }
+
+        function assertDraftSaveCurrent(attempt) {
+          if (attempt !== connectionAttempt || !draftBundle) {
+            throw new DOMException("The draft folder save was superseded.", "AbortError");
+          }
+        }
+
+        async function assertDraftFileEmpty(directory, name, handle, attempt, expectedStamp) {
+          assertDraftSaveCurrent(attempt);
+          const latest = await directory.getFileHandle(name);
+          assertDraftSaveCurrent(attempt);
+          if (latest !== handle) {
+            if (typeof handle.isSameEntry !== "function") {
+              throw new Error(`${name} changed or could not be confirmed as the same file; it was not overwritten.`);
+            }
+            if (!await handle.isSameEntry(latest)) {
+              throw new Error(`${name} was replaced while the draft was being saved; it was not overwritten.`);
+            }
+          }
+          assertDraftSaveCurrent(attempt);
+          const file = await latest.getFile();
+          const stamp = typeof file.lastModified === "number" ? file.lastModified : null;
+          if (file.size > 0 || (await file.text()) !== ""
+              || (expectedStamp !== undefined && expectedStamp !== stamp)) {
+            throw new Error(`${name} changed while the draft was being saved; it was not overwritten.`);
+          }
+          assertDraftSaveCurrent(attempt);
+          return stamp;
+        }
+
+        function assertDraftFolderReadback(bundle, expected) {
+          for (const name of Object.values(FILES)) {
+            if (storage.bundleSource(bundle, name) !== storage.bundleSource(expected, name)) {
+              throw new Error(`${name} did not match after readback; it changed while the draft was being saved.`);
+            }
+          }
+        }
+
+        async function saveDraftToFolder(bundle) {
+          if (!draftBundle) throw new Error("No draft is open in this tab.");
+          if (!canChooseDirectories()) throw new Error("This browser cannot open local folders. Export the draft ZIP instead.");
+          const attempt = connectionAttempt;
+          const directory = await window.showDirectoryPicker({ mode: "readwrite" });
+          if (attempt !== connectionAttempt || !draftBundle) return;
+          const model = window.LedgerBoardModel;
+          const current = {
+            boardSource: draftBundle.boardSource,
+            configSource: draftBundle.configSource,
+            historySource: draftBundle.historySource,
+          };
+          const next = model.planBundleSave({
+            base: current,
+            current,
+            nextBoardSource: bundle.boardSource,
+            nextConfigSource: bundle.configSource,
+            saveBoard: current.boardSource !== bundle.boardSource,
+            saveConfig: current.configSource !== bundle.configSource,
+            duplicateSources: current.boardSource !== bundle.boardSource ? bundle.duplicateSources : undefined,
+            at: new Date().toISOString(),
+          }).bundle;
+          const names = Object.values(FILES);
+          const existing = await Promise.all(names.map(async (name) => {
+            try {
+              await directory.getFileHandle(name);
+              return name;
+            } catch (error) {
+              if (error?.name === "NotFoundError") return null;
+              throw error;
+            }
+          }));
+          if (attempt !== connectionAttempt || !draftBundle) return;
+          const conflict = existing.find(Boolean);
+          if (conflict) throw new Error(`${conflict} already exists. Choose a different folder; nothing was overwritten.`);
+          const handles = new Map();
+          const created = new Map();
+          const written = new Set();
+          try {
+            for (const name of names) {
+              const handle = await directory.getFileHandle(name, { create: true });
+              const stamp = await assertDraftFileEmpty(directory, name, handle, attempt);
+              handles.set(name, handle);
+              created.set(name, stamp);
+            }
+            for (const name of names) {
+              assertDraftSaveCurrent(attempt);
+              const handle = handles.get(name);
+              const stamp = created.get(name);
+              await assertDraftFileEmpty(directory, name, handle, attempt, stamp);
+              await writeText(handle, storage.bundleSource(next, name), {
+                writableOptions: { mode: "exclusive" },
+                beforeWrite: () => assertDraftFileEmpty(directory, name, handle, attempt, stamp),
+              });
+              written.add(name);
+            }
+            assertDraftSaveCurrent(attempt);
+            const loaded = await readBundle(directory);
+            assertDraftSaveCurrent(attempt);
+            assertDraftFolderReadback(loaded.bundle, next);
+            model.validateBundleSources(
+              loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource,
+            );
+          } catch (error) {
+            if (attempt !== connectionAttempt || !draftBundle) return;
+            throw draftFolderFailure(error, created, written);
+          }
+          if (attempt !== connectionAttempt || !draftBundle) return;
+          try {
+            if (!await load(directory, attempt, false, { expectedBundle: next })) return;
+          } catch (error) {
+            if (attempt !== connectionAttempt || !draftBundle) return;
+            if (directoryHandle === directory) {
+              directoryHandle = null;
+              stopFolderWatch();
+            }
+            throw draftFolderFailure(error, created, written);
+          }
+          if (attempt !== connectionAttempt || !draftBundle) return;
+          draftBundle = null;
+          importedBundle = null;
+          normalizationDirectory = null;
+          stagedSave = null;
+          stagedRecovery = null;
+          pendingSaveRecovery = null;
+          dispatch({ type: "draftFolderSaved" });
+          await rememberLoadedDirectory();
+        }
+
         async function importBoardFiles(files) {
+          const attempt = connectionAttempt;
           const candidates = Array.from(files || []);
           if (candidates.length === 0) {
             throw new Error("No Markdown files were selected for import.");
@@ -19505,13 +19945,16 @@
             selectedFiles.get(FILES.config).text(),
             selectedFiles.get(FILES.history).text(),
           ]);
+          if (attempt !== connectionAttempt) return;
           if (providerAdapter) {
             await disconnectProviderAdapter();
             pendingSaveRecovery = null;
           }
+          if (attempt !== connectionAttempt) return;
           window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
           const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
           directoryHandle = null;
+          draftBundle = null;
           importedBundle = {
             rootName: folderName || "Imported board bundle",
             boardSource,
@@ -19533,6 +19976,14 @@
           await reportDirectoryState({
             message: "The imported bundle was closed without changing the original files.",
           });
+        }
+
+        async function closeDraftBoard() {
+          stopFolderWatch();
+          draftBundle = null;
+          directoryHandle = null;
+          dispatch({ type: "disconnected" });
+          await reportDirectoryState({ message: "The draft was closed. No local files were changed." });
         }
 
         async function disconnectBoard() {
@@ -19659,18 +20110,19 @@
         }
 
         function createBundleArchive() {
-          if (!importedBundle) {
-            throw new Error("Only an imported in-memory bundle can be exported here.");
+          const bundle = memoryBundle();
+          if (!bundle) {
+            throw new Error("Only an in-memory bundle can be exported here.");
           }
           window.LedgerBoardModel.validateBundleSources(
-            importedBundle.boardSource,
-            importedBundle.configSource,
-            importedBundle.historySource,
+            bundle.boardSource,
+            bundle.configSource,
+            bundle.historySource,
           );
           return createStoredZip([
-            { name: FILES.board, source: importedBundle.boardSource },
-            { name: FILES.config, source: importedBundle.configSource },
-            { name: FILES.history, source: importedBundle.historySource },
+            { name: FILES.board, source: bundle.boardSource },
+            { name: FILES.config, source: bundle.configSource },
+            { name: FILES.history, source: bundle.historySource },
           ]);
         }
 
@@ -19708,14 +20160,17 @@
             return;
           }
           const archive = createBundleArchive();
-          importedBundle.needsExport = false;
+          const bundle = memoryBundle();
+          bundle.needsExport = false;
           dispatch({
             type: "exportBundle",
             archive,
             fileName: "ledgerboard-board-bundle.zip",
           });
           await reportDirectoryState({
-            message: "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
+            message: draftBundle
+              ? "A complete draft ZIP was exported. Keep the downloaded archive; no folder was changed."
+              : "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
           });
         }
 
@@ -19838,11 +20293,12 @@
                 return loaded.bundle;
               },
               writeFile: async (fileName, source) => {
-                if (importedBundle) {
-                  if (fileName === FILES.board) importedBundle.boardSource = source;
-                  if (fileName === FILES.config) importedBundle.configSource = source;
-                  if (fileName === FILES.history) importedBundle.historySource = source;
-                  importedBundle.needsExport = true;
+                const bundle = memoryBundle();
+                if (bundle) {
+                  if (fileName === FILES.board) bundle.boardSource = source;
+                  if (fileName === FILES.config) bundle.configSource = source;
+                  if (fileName === FILES.history) bundle.historySource = source;
+                  bundle.needsExport = true;
                   return;
                 }
                 const fileHandles = {
@@ -19870,8 +20326,8 @@
           return {
             ...stage.next,
             events: stage.events,
-            storageMode: importedBundle ? "imported" : "direct",
-            needsExport: Boolean(importedBundle?.needsExport),
+            storageMode: currentStorageMode(),
+            needsExport: Boolean(memoryBundle()?.needsExport),
             storage: storageDescriptor(),
           };
         }
@@ -19884,9 +20340,10 @@
           await withFolderWatchHeld(async () => {
             const current = await readBundle(target);
             const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-            if (normalized.changed && importedBundle) {
-              importedBundle.boardSource = normalized.source;
-              importedBundle.needsExport = true;
+            const bundle = memoryBundle();
+            if (normalized.changed && bundle) {
+              bundle.boardSource = normalized.source;
+              bundle.needsExport = true;
             } else if (normalized.changed) {
               await writeText(current.handles.boardHandle, normalized.source);
             }
@@ -20853,10 +21310,7 @@
             await handleDiagramMessage(message);
             return;
           }
-          if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
-            "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
-            connectionAttempt += 1;
-          }
+          if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
           switch (message.type) {
             case "ready":
               await resumeRememberedBoard();
@@ -20866,6 +21320,12 @@
               return;
             case "openSavedBoard":
               await openRememberedBoard();
+              return;
+            case "newBoard":
+              await startNewBoard();
+              return;
+            case "saveDraftToFolder":
+              await saveDraftToFolder(message.bundle);
               return;
             case "connectOneDrive":
               await connectOneDrive(message.config);
@@ -20879,6 +21339,9 @@
               return;
             case "closeImportedBoard":
               await closeImportedBoard();
+              return;
+            case "closeDraftBoard":
+              await closeDraftBoard();
               return;
             case "importBoardFiles":
               await importBoardFiles(message.files);
@@ -20946,9 +21409,11 @@
         async function connectOneDrive(config) {
           if (document.body.dataset.boardCloud === "false") throw new Error("Board cloud storage is unavailable in this build.");
           if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
+          const attempt = connectionAttempt;
           if (providerAdapter
               && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
             await disconnectProviderAdapter();
+            if (attempt !== connectionAttempt) return;
             pendingSaveRecovery = null;
           }
           const reconnecting = providerConnected;
@@ -20979,17 +21444,37 @@
               });
             }
           }
+          if (attempt !== connectionAttempt) {
+            await discardStaleProvider(adapter);
+            return;
+          }
           try {
             await adapter.connect(config);
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
+            }
             let snapshot;
             try {
               snapshot = await adapter.open();
             } catch (error) {
+              if (attempt !== connectionAttempt) {
+                await discardStaleProvider(adapter);
+                return;
+              }
               if (!(error instanceof storage.MissingBundleFileError) || !config?.create) {
                 throw error;
               }
               await adapter.create();
+              if (attempt !== connectionAttempt) {
+                await discardStaleProvider(adapter);
+                return;
+              }
               snapshot = await adapter.open();
+            }
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
             }
             window.LedgerBoardModel.validateBundleSources(
               snapshot.boardSource,
@@ -20997,6 +21482,10 @@
               snapshot.historySource,
             );
           } catch (error) {
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
+            }
             if (!reconnecting && (
               error?.recovery?.kind === "incomplete-create"
               || retainedIncompleteAdapter
@@ -21012,7 +21501,6 @@
           providerAdapter = adapter;
           providerConnected = true;
           directoryHandle = null;
-          importedBundle = null;
           if (reconnecting) {
             dispatch({
               type: "oneDriveState",
@@ -21022,8 +21510,11 @@
           } else {
             stagedSave = null;
             stagedRecovery = null;
-            await load();
+            if (!await load(undefined, attempt)) return;
+            importedBundle = null;
+            draftBundle = null;
           }
+          if (attempt !== connectionAttempt) return;
           await reportDirectoryState({
             message: reconnecting
               ? "OneDrive was reconnected after explicit Microsoft consent."
@@ -21033,9 +21524,11 @@
 
         async function connectGoogleDrive(config) {
           if (!googleDrive) throw new Error("The Google Drive connector is unavailable in this build.");
+          const attempt = connectionAttempt;
           if (providerAdapter
               && providerAdapter.descriptor.adapterId !== googleDrive.ADAPTER_ID) {
             await disconnectProviderAdapter();
+            if (attempt !== connectionAttempt) return;
             pendingSaveRecovery = null;
           }
           const reconnecting = providerConnected;
@@ -21063,15 +21556,35 @@
               });
             }
           }
+          if (attempt !== connectionAttempt) {
+            await discardStaleProvider(adapter);
+            return;
+          }
           try {
             await adapter.connect(config);
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
+            }
             let snapshot;
             try {
               snapshot = await adapter.open();
             } catch (error) {
+              if (attempt !== connectionAttempt) {
+                await discardStaleProvider(adapter);
+                return;
+              }
               if (!(error instanceof storage.MissingBundleFileError) || !config?.create) throw error;
               await adapter.create();
+              if (attempt !== connectionAttempt) {
+                await discardStaleProvider(adapter);
+                return;
+              }
               snapshot = await adapter.open();
+            }
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
             }
             window.LedgerBoardModel.validateBundleSources(
               snapshot.boardSource,
@@ -21079,6 +21592,10 @@
               snapshot.historySource,
             );
           } catch (error) {
+            if (attempt !== connectionAttempt) {
+              await discardStaleProvider(adapter);
+              return;
+            }
             if (!reconnecting && (
               error?.recovery?.kind === "incomplete-create"
               || retainedIncompleteAdapter
@@ -21094,7 +21611,6 @@
           providerAdapter = adapter;
           providerConnected = true;
           directoryHandle = null;
-          importedBundle = null;
           if (reconnecting) {
             dispatch({
               type: "googleDriveState",
@@ -21104,8 +21620,11 @@
           } else {
             stagedSave = null;
             stagedRecovery = null;
-            await load();
+            if (!await load(undefined, attempt)) return;
+            importedBundle = null;
+            draftBundle = null;
           }
+          if (attempt !== connectionAttempt) return;
           await reportDirectoryState({
             message: reconnecting
               ? "Google Drive was reconnected through the reviewed token broker."
@@ -21120,7 +21639,7 @@
             viewState = nextState;
           },
           postMessage: (message) => {
-            const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
+            const attempt = CONNECTION_MESSAGES.has(message.type) || message.type === "ready"
               ? connectionAttempt + (message.type === "ready" ? 0 : 1)
               : null;
             void handleMessage(message).catch(async (error) => {
@@ -21132,6 +21651,15 @@
                 return;
               }
               const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+              if (message.type === "saveDraftToFolder") {
+                const copy = error?.name === "AbortError"
+                  ? "The draft was not saved. Choose a folder again when ready; no existing files were overwritten."
+                  : error?.name === "NotAllowedError"
+                    ? "Folder access was not granted. Your draft is still in this tab."
+                    : errorMessage(error);
+                dispatch({ type: "draftFolderError", message: copy });
+                return;
+              }
               if (openingDirectory && error?.folderFiles) {
                 normalizationDirectory = null;
                 dispatch({
@@ -52954,6 +53482,8 @@
           draggedCardId: null,
           storageMode: "direct",
           needsExport: false,
+          draftHintDismissed: false,
+          draftFolderSaving: false,
           storage: null,
           providerFailure: null,
           oneDriveFocusTarget: null,
@@ -52964,7 +53494,7 @@
           baseRevision: null,
           requiresMigration: false,
           exportPending: false,
-          directoryCanChoose: true,
+          directoryCanChoose: !standalone || (Boolean(window.isSecureContext) && typeof window.showDirectoryPicker === "function"),
           suppressCardClick: false,
           analytics: null,
           analyticsPendingPreset: vscode.getState()?.analytics || null,
@@ -53011,7 +53541,11 @@
             "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
             "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
             "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
-            "saveButton", "boardView", "settingsView", "diagramsView",
+            "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
+            "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftSaveButton", "draftRenameButton",
+            "draftHint", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
+            "startFreshBoardButton", "draftSaveDialog", "draftSaveCloseButton", "draftSaveCancelButton",
+            "draftChooseFolderButton", "draftExportButton", "draftFolderUnavailable", "draftSaveMessage",
             "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
             "oneDriveClientId", "oneDriveTenant", "oneDriveCreateBundle", "cancelOneDriveButton",
             "submitOneDriveButton",
@@ -53034,7 +53568,7 @@
             "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
             "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
             "welcomeTitle", "welcomeCopy",
-            "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
+            "welcomeConnectButton", "welcomeNewBoardButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
             "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
             "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
             "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
@@ -53088,15 +53622,43 @@
           elements.connectionLabel.textContent = "Folder not selected";
           elements.connectButton.textContent = "Open board folder";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
+          elements.welcomeNewBoardButton.hidden = false;
+          elements.welcomeConnectButton.classList.replace("primary-button", "secondary-button");
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
           elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
           elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
           elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
+          updateDraftControls();
         }
 
         function bindEvents() {
           elements.connectButton.addEventListener("click", connectRepository);
           elements.welcomeConnectButton.addEventListener("click", connectRepository);
+          elements.newBoardButton.addEventListener("click", requestNewBoard);
+          elements.welcomeNewBoardButton.addEventListener("click", requestNewBoard);
+          elements.continueDraftButton.addEventListener("click", () => elements.freshBoardDialog.close());
+          elements.startFreshBoardButton.addEventListener("click", startNewBoard);
+          elements.draftSaveButton.addEventListener("click", openDraftSave);
+          elements.draftChooseFolderButton.addEventListener("click", saveDraftToFolder);
+          elements.draftExportButton.addEventListener("click", () => {
+            elements.draftSaveDialog.close();
+            exportBundle();
+          });
+          elements.draftSaveCloseButton.addEventListener("click", () => elements.draftSaveDialog.close());
+          elements.draftSaveCancelButton.addEventListener("click", () => elements.draftSaveDialog.close());
+          elements.draftSaveDialog.addEventListener("cancel", (event) => {
+            if (state.draftFolderSaving) event.preventDefault();
+          });
+          elements.draftHintDismissButton.addEventListener("click", () => {
+            state.draftHintDismissed = true;
+            updateDraftHint();
+            elements.addCardButton.focus();
+          });
+          elements.draftRenameButton.addEventListener("click", () => {
+            setView("settings");
+            elements.configBoardTitle.focus();
+            elements.configBoardTitle.select();
+          });
           elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
           elements.folderRecoveryKeepButton.addEventListener("click", () => {
             elements.folderRecoveryPanel.hidden = true;
@@ -53203,6 +53765,8 @@
             elements.columnRemovalDialog,
             elements.labelRemovalDialog,
             elements.saveReviewDialog,
+            elements.freshBoardDialog,
+            elements.draftSaveDialog,
           ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
           elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
           elements.searchInput.addEventListener("input", renderBoard);
@@ -53333,7 +53897,7 @@
 
           window.addEventListener("beforeunload", (event) => {
             if (hasUnsavedLocalWork() || elements.cardDialog.open || state.editingColumnId
-                || (state.storageMode === "imported" && state.needsExport)) {
+                || (["draft", "imported"].includes(state.storageMode) && state.needsExport)) {
               event.preventDefault();
               event.returnValue = "";
             }
@@ -53363,6 +53927,137 @@
           return currentColumns()[0]?.id || "";
         }
 
+        function isDraft() {
+          return standalone && state.storageMode === "draft";
+        }
+
+        function draftHasContent() {
+          if (!isDraft() || !state.board) return false;
+          const initial = model.createDraftBundle();
+          return model.serializeBoard(state.board) !== initial.boardSource
+            || JSON.stringify(state.config) !== JSON.stringify(model.parseConfig(initial.configSource))
+            || state.historySource !== initial.historySource;
+        }
+
+        function requestNewBoard() {
+          if (!standalone) return;
+          if (isDraft() && !draftHasContent() && !hasPendingBoardChanges()) {
+            setView("board");
+            elements.draftBoardTitle.focus();
+            return;
+          }
+          if (state.board && (hasPendingBoardChanges() || (isDraft() && draftHasContent()))) {
+            elements.freshBoardCopy.textContent = isDraft()
+              ? "This tab keeps one draft at a time. Starting fresh replaces the current draft. Save it to a folder or export a ZIP to keep it."
+              : state.storageMode === "imported"
+                ? "Starting fresh replaces the imported bundle in this tab. Export a ZIP to keep its changes."
+                : hasProviderStorage()
+                  ? "Starting fresh replaces the connected board in this tab. Save or export any unsaved work first."
+                  : "Starting fresh replaces the board in this tab. Save any unsaved changes first, or discard them to continue.";
+            elements.continueDraftButton.textContent = isDraft() ? "Continue my draft" : "Keep current board";
+            elements.freshBoardDialog.showModal();
+            return;
+          }
+          startNewBoard();
+        }
+
+        function startNewBoard() {
+          if (!standalone) return;
+          if (elements.freshBoardDialog.open) elements.freshBoardDialog.close();
+          clearAutosaveTimer();
+          abandonSaveOperation({ notifyHost: true });
+          state.saveInFlight = false;
+          state.saveQueued = false;
+          state.pendingSave = null;
+          state.exportPending = false;
+          state.draftHintDismissed = false;
+          clearTicketFilters();
+          vscode.postMessage({ type: "newBoard" });
+        }
+
+        function openDraftSave() {
+          if (!isDraft()) return;
+          elements.draftSaveMessage.hidden = true;
+          elements.draftSaveMessage.textContent = "";
+          updateDraftControls();
+          elements.draftSaveDialog.showModal();
+          if (state.directoryCanChoose) elements.draftChooseFolderButton.focus();
+          else elements.draftExportButton.focus();
+        }
+
+        function saveDraftToFolder() {
+          if (!isDraft() || state.draftFolderSaving) return;
+          clearAutosaveTimer();
+          abandonSaveOperation({ notifyHost: true });
+          state.saveInFlight = false;
+          state.saveQueued = false;
+          state.pendingSave = null;
+          state.draftFolderSaving = true;
+          elements.draftSaveMessage.hidden = true;
+          updateDraftControls();
+          try {
+            const bundle = localBundle();
+            model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+            vscode.postMessage({
+              type: "saveDraftToFolder",
+              bundle: {
+                boardSource: bundle.boardSource,
+                configSource: bundle.configSource,
+                duplicateSources: { ...state.duplicateSources },
+              },
+            });
+          } catch (error) {
+            state.draftFolderSaving = false;
+            updateDraftControls();
+            elements.draftSaveMessage.textContent = error.message || String(error);
+            elements.draftSaveMessage.hidden = false;
+          }
+        }
+
+        function updateDraftControls() {
+          const draft = isDraft();
+          elements.appShell.dataset.draft = String(draft);
+          elements.draftBoardHeading.hidden = !draft;
+          elements.boardView.setAttribute("aria-labelledby", draft ? "draftBoardTitle" : "boardTitle");
+          elements.newBoardButton.hidden = !standalone || !state.board;
+          elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
+          if (standalone) {
+            labelBoardSaveControls(state.currentView === "diagrams");
+            elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+            elements.draftChooseFolderButton.hidden = !state.directoryCanChoose;
+            elements.draftFolderUnavailable.hidden = state.directoryCanChoose;
+            elements.draftChooseFolderButton.disabled = state.draftFolderSaving;
+            elements.draftExportButton.disabled = state.draftFolderSaving;
+            elements.draftSaveCancelButton.disabled = state.draftFolderSaving;
+            elements.draftSaveCloseButton.disabled = state.draftFolderSaving;
+            if (state.board) {
+              elements.connectButton.textContent = draft
+                ? state.directoryCanChoose ? "Open board folder" : "Import board files"
+                : state.storageMode === "imported" ? "Import another bundle" : elements.connectButton.textContent;
+              elements.reloadButton.disabled = draft;
+              elements.disconnectBoardButton.textContent = draft ? "Close draft" : elements.disconnectBoardButton.textContent;
+            }
+          }
+          updateDraftHint();
+        }
+
+        function updateDraftHint() {
+          const empty = state.board?.columns.every((column) => column.cards.length === 0);
+          elements.draftHint.hidden = !isDraft() || !empty || state.draftHintDismissed || boardHasFilters();
+        }
+
+        function boardHasFilters() {
+          return Boolean(elements.searchInput.value || elements.areaFilter.value
+            || elements.assigneeFilter.value || elements.priorityFilter.value);
+        }
+
+        function clearTicketFilters() {
+          elements.searchInput.value = "";
+          elements.areaFilter.value = "";
+          elements.assigneeFilter.value = "";
+          elements.priorityFilter.value = "";
+        }
+
         function connectRepository() {
           if (state.storageMode === "onedrive") {
             openOneDriveConnection();
@@ -53384,6 +54079,8 @@
         }
 
         function openSavedRepository() {
+          if (hasPendingBoardChanges()
+              && !window.confirm("Discard unsaved or unexported board changes?")) return;
           vscode.postMessage({ type: "openSavedBoard" });
         }
 
@@ -53469,7 +54166,9 @@
         }
 
         function disconnectRepository() {
-          const message = hasProviderStorage() && state.storageRecovery
+          const message = isDraft()
+            ? "Close this draft after discarding unsaved or unexported changes?"
+            : hasProviderStorage() && state.storageRecovery
             ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
             : state.storageRecovery
               ? "Close this board and retain the unfinished storage recovery in this tab?"
@@ -53478,7 +54177,7 @@
             return;
           }
           vscode.postMessage({
-            type: state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
+            type: isDraft() ? "closeDraftBoard" : state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
             discardRecovery: !state.storageRecovery,
           });
         }
@@ -53500,12 +54199,13 @@
 
         function hasPendingBoardChanges() {
           return state.dirtyBoard || state.dirtyConfig
-            || (state.storageMode === "imported" && state.needsExport);
+            || (state.storageMode === "imported" && state.needsExport)
+            || (isDraft() && state.needsExport && draftHasContent());
         }
 
         function hasProviderStorage() {
           return Boolean(state.storage?.adapterId)
-            && !["vscode-workspace", "browser-folder", "browser-import"].includes(
+            && !["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(
               state.storage.adapterId,
             );
         }
@@ -53565,8 +54265,8 @@
         }
 
         function exportBundle() {
-          if (!["imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
-              || state.saveInFlight) return;
+          if (!["draft", "imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
+              || (state.saveInFlight && !isDraft())) return;
           if (hasProviderStorage()
               && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
             try {
@@ -53581,7 +54281,11 @@
           }
           if (state.dirtyBoard || state.dirtyConfig) {
             state.exportPending = true;
-            persistChanges({ manual: true });
+            if (state.saveInFlight && isDraft()) {
+              state.saveQueued = true;
+            } else {
+              persistChanges({ manual: !isDraft() });
+            }
             return;
           }
           vscode.postMessage({ type: "exportBundle" });
@@ -53661,6 +54365,7 @@
           state.historyEvents = history.events;
           state.storageMode = storageMode;
           state.needsExport = needsExport;
+          state.draftFolderSaving = false;
           state.storage = payload.storage || null;
           state.providerFailure = null;
           state.storageRecovery = payload.recovery || null;
@@ -53738,9 +54443,11 @@
           state.pendingColumnRemoval = null;
           state.pendingLabelRemovalId = null;
           state.labelRemovalFocusTarget = null;
-          state.mobileColumn = board.columns.some((column) => column.id === state.mobileColumn)
-            ? state.mobileColumn
-            : board.columns[0].id;
+          state.mobileColumn = storageMode === "draft"
+            ? board.columns[0].id
+            : board.columns.some((column) => column.id === state.mobileColumn)
+              ? state.mobileColumn
+              : board.columns[0].id;
 
           elements.welcomePanel.hidden = true;
           elements.welcomePanel.dataset.state = "ready";
@@ -53757,6 +54464,7 @@
             document.createTextNode("."),
           );
           elements.welcomeConnectButton.textContent = "Choose board folder";
+          elements.welcomeNewBoardButton.hidden = !standalone;
           elements.connectOneDriveButton.hidden = !oneDriveAvailable;
           elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
           elements.welcomeNormalizeButton.hidden = true;
@@ -53770,35 +54478,43 @@
                 ? "Connected provider adapter"
                 : state.storage?.adapterId === "browser-import"
                   ? "Imported-bundle adapter"
-                  : state.storage?.adapterId === "browser-folder"
-                    ? "Browser-folder adapter"
-                    : "VS Code workspace adapter";
+                  : state.storage?.adapterId === "browser-draft"
+                    ? "Browser-draft adapter"
+                    : state.storage?.adapterId === "browser-folder"
+                      ? "Browser-folder adapter"
+                      : "VS Code workspace adapter";
           const externalChanges = state.storage?.capabilities?.externalChangeDetection
             ? "Live external-change detection is available."
             : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
           elements.browserNote.textContent = `${storageName}. ${externalChanges} `
             + "No credentials enter the board model, and local mode makes no network requests.";
-          elements.connectButton.textContent = storageMode === "imported"
+          elements.connectButton.textContent = storageMode === "draft"
+            ? state.directoryCanChoose ? "Open board folder" : "Import board files"
+            : storageMode === "imported"
             ? "Import another bundle"
             : hasProviderStorage()
               ? `Reconnect ${providerName()}`
               : rootName;
           elements.connectButton.hidden = false;
           elements.connectionState.dataset.state = "online";
-          elements.connectionLabel.textContent = hasProviderStorage()
+          elements.connectionLabel.textContent = storageMode === "draft"
+            ? "Draft in this tab"
+            : hasProviderStorage()
             ? state.storage?.adapterId === "google-drive-appdata"
               ? "Google Drive app data connected"
               : `${providerName()} app folder connected`
             : `${BOARD_FILE} connected`;
-          elements.reloadButton.disabled = false;
+          elements.reloadButton.disabled = storageMode === "draft";
           elements.addCardButton.disabled = false;
           elements.settingsSaveButton.disabled = true;
           elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
           elements.openSavedBoardButton.hidden = true;
           elements.exportBundleButton.hidden = ![
-            "imported", "onedrive", "google-drive", "provider",
+            "draft", "imported", "onedrive", "google-drive", "provider",
           ].includes(storageMode);
-          elements.disconnectBoardButton.textContent = storageMode === "imported"
+          elements.disconnectBoardButton.textContent = storageMode === "draft"
+            ? "Close draft"
+            : storageMode === "imported"
             ? "Close imported board"
             : hasProviderStorage()
               ? `Disconnect ${providerName()}`
@@ -53812,12 +54528,13 @@
               : hasProviderStorage()
                 ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
                 : "The remembered permission covers this entire folder and its subdirectories.";
-            elements.directoryPermissionNote.hidden = false;
+            elements.directoryPermissionNote.hidden = storageMode === "draft";
           }
 
           applyConfig();
           renderAll();
           updateDirtyState();
+          updateDraftControls();
           const compatibilityWarnings = warnings.filter((warning) => [
             "bundle-migration-available",
             "unknown-config-field",
@@ -53839,8 +54556,8 @@
           } else {
             updateSaveState(
               "saved",
-              compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
-              `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
+              storageMode === "draft" ? "Draft in this tab" : compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
+              storageMode === "draft" ? "Save to a folder or export a ZIP to keep it" : `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
             );
           }
           const hasUnknownFields = compatibilityWarnings.some((warning) => [
@@ -53869,7 +54586,9 @@
             restoreViewState(externalRefresh.view);
           } else {
             setStatus(
-              `${compatibilityMessage || (storageMode === "imported"
+              `${compatibilityMessage || (storageMode === "draft"
+                ? "Draft in this tab. Save to a folder or export the complete ZIP to keep it."
+                : storageMode === "imported"
                 ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
                 : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
                 + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
@@ -53878,12 +54597,16 @@
             showToast(
               state.storageRecovery
                 ? "An unfinished storage operation was restored for review."
-                : compatibilityMessage || "Markdown files loaded.",
+                : compatibilityMessage || (storageMode === "draft" ? "New board ready in this tab." : "Markdown files loaded."),
               state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
             );
           }
           if (state.saveReview && state.recoveryFailure) {
             showSaveReview(state.saveReview, state.recoveryFailure);
+          }
+          if (isDraft()) {
+            setView("board");
+            elements.draftBoardTitle.focus();
           }
         }
 
@@ -53912,12 +54635,25 @@
             showFolderRecovery(message);
           } else if (message.type === "loadError") {
             showLoadError(message.message, message.canNormalize);
+          } else if (message.type === "notice") {
+            showToast(message.message, message.tone);
           } else if (message.type === "externalChange") {
             handleExternalChange(message);
           } else if (message.type === "openNewCard" && state.board) {
             openCardDialog(null, firstColumnId());
           } else if (message.type === "directoryState") {
             updateDirectoryState(message);
+          } else if (message.type === "draftFolderSaved") {
+            state.draftFolderSaving = false;
+            if (elements.draftSaveDialog.open) elements.draftSaveDialog.close();
+            elements.connectButton.focus();
+            showToast("Draft saved to the selected folder after readback.", "success");
+          } else if (message.type === "draftFolderError") {
+            state.draftFolderSaving = false;
+            updateDraftControls();
+            elements.draftSaveMessage.textContent = message.message;
+            elements.draftSaveMessage.hidden = false;
+            if (elements.draftSaveDialog.open) elements.draftChooseFolderButton.focus();
           } else if (message.type === "oneDriveState") {
             handleOneDriveState(message);
           } else if (message.type === "oneDriveError") {
@@ -53958,6 +54694,7 @@
                 + "No credentials enter the board model, and local mode makes no network requests.";
             }
           }
+          updateDraftControls();
           const hasSavedBoard = Boolean(message.hasSavedBoard);
           elements.folderPermissionGuide.hidden = !message.canChoose;
           elements.welcomeConnectButton.hidden = !message.canChoose;
@@ -53985,7 +54722,7 @@
             copy = "Choose a dedicated folder. The permission covers that folder and its subdirectories.";
           }
           elements.directoryPermissionNote.textContent = copy;
-          elements.directoryPermissionNote.hidden = false;
+          elements.directoryPermissionNote.hidden = isDraft();
         }
 
         function handleOneDriveState(message) {
@@ -54132,6 +54869,7 @@
           elements.folderRecoveryPanel.hidden = true;
           const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
           const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
+          const closedDraft = isDraft();
           clearAutosaveTimer();
           abandonSaveOperation({ notifyHost: false });
           state.rootName = "";
@@ -54172,23 +54910,31 @@
           elements.exportBundleButton.hidden = true;
           state.storageMode = "direct";
           state.needsExport = false;
+          state.draftHintDismissed = false;
+          state.draftFolderSaving = false;
           state.storage = null;
           state.providerFailure = null;
           state.storageRecovery = null;
           state.baseRevision = null;
           state.requiresMigration = false;
           state.exportPending = false;
+          updateDraftControls();
+          if (closedDraft) applyConfig();
           updateStats();
           updateSaveState("idle", "Not connected", "Choose a local board folder");
           setStatus(
-            disconnectedProvider
+            closedDraft
+              ? "The draft was closed. No local files were changed."
+              : disconnectedProvider
               ? `${disconnectedName} was disconnected. Provider files and the remembered local folder were not deleted.`
               : "The remembered folder was disconnected. Local files were not deleted.",
             "offline",
           );
           if (state.currentView !== "diagrams") setView("board");
           showToast(
-            disconnectedProvider
+            closedDraft
+              ? "Draft closed. No local files were changed."
+              : disconnectedProvider
               ? `${disconnectedName} disconnected. Provider files were not deleted.`
               : "Board folder disconnected. Local files were not deleted.",
             "success",
@@ -54207,7 +54953,9 @@
           window.setTimeout(() => URL.revokeObjectURL(url), 0);
           state.needsExport = false;
           updateDirtyState();
-          showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
+          showToast(isDraft()
+            ? "Complete draft ZIP download started. Keep it before closing this tab."
+            : "Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
         }
 
         function showFolderRecovery(message) {
@@ -54574,10 +55322,7 @@
               .find((item) => item.dataset.cardId === change.ticketId);
             if (card) {
               if (card.classList.contains("is-filtered-out")) {
-                elements.searchInput.value = "";
-                elements.areaFilter.value = "";
-                elements.assigneeFilter.value = "";
-                elements.priorityFilter.value = "";
+                clearTicketFilters();
                 renderBoard();
               }
               const target = [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
@@ -54834,6 +55579,8 @@
               elements.columnRemovalDialog,
               elements.labelRemovalDialog,
               elements.saveReviewDialog,
+              elements.freshBoardDialog,
+              elements.draftSaveDialog,
             ].some((dialog) => dialog.open);
         }
 
@@ -55005,6 +55752,7 @@
 
         function renderBoard() {
           closeCardActionMenu();
+          updateDraftHint();
           if (!state.board) {
             elements.kanbanBoard.replaceChildren();
             elements.mobileColumnTabs.replaceChildren();
@@ -55544,6 +56292,18 @@
         }
 
         function createEmptyColumn(column) {
+          if (isDraft() && state.board.columns[0].id === column.id
+              && state.board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "empty-column draft-first-ticket";
+            const icon = document.createElement("span");
+            icon.textContent = "+";
+            icon.setAttribute("aria-hidden", "true");
+            button.append(icon, document.createTextNode("Add first ticket"));
+            button.addEventListener("click", () => openCardDialog(null, column.id));
+            return button;
+          }
           const empty = document.createElement("div");
           empty.className = "empty-column";
           const copy = document.createElement("div");
@@ -56646,8 +57406,11 @@
           document.documentElement.style.setProperty("--accent-dark", shadeColor(accent, -24));
           elements.appShell.dataset.density = density;
           elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
-          elements.boardTitle.textContent = state.config.workspace?.boardTitle || "LedgerBoard";
-          document.title = `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+          elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
+          elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+          document.title = isDraft()
+            ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
+            : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
         }
 
         function shadeColor(hex, amount) {
@@ -56686,7 +57449,8 @@
         // manual save button are named for the board to avoid two competing "saved" signals.
         function labelBoardSaveControls(diagrams) {
           elements.saveStateScope.hidden = !diagrams;
-          elements.saveButton.textContent = diagrams ? "Save board" : "Save now";
+          elements.saveButton.textContent = diagrams ? "Save board" : isDraft() ? "Save in tab" : "Save now";
+          elements.settingsSaveButton.textContent = isDraft() ? "Save in tab" : "Save now";
           if (diagrams) elements.saveButton.title = "Save the board's Markdown files now. Diagrams save on their own.";
           else elements.saveButton.removeAttribute("title");
         }
@@ -57557,13 +58321,13 @@
           elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
           elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
           elements.exportBundleButton.hidden = ![
-            "imported", "onedrive", "google-drive", "provider",
+            "draft", "imported", "onedrive", "google-drive", "provider",
           ].includes(state.storageMode);
           elements.exportBundleButton.disabled = ![
-            "imported", "onedrive", "google-drive", "provider",
+            "draft", "imported", "onedrive", "google-drive", "provider",
           ].includes(state.storageMode)
-            || (dirty && !hasProviderStorage())
-            || state.saveInFlight;
+            || (dirty && !hasProviderStorage() && !isDraft())
+            || (state.saveInFlight && !isDraft());
           elements.unsavedIndicator.hidden = !dirty;
           if (state.board) {
             const providerFailure = state.providerFailure?.code;
@@ -57574,7 +58338,9 @@
             } else {
               elements.connectionState.dataset.state = offline ? "offline" : "warning";
             }
-            elements.connectionLabel.textContent = state.storageMode === "imported"
+            elements.connectionLabel.textContent = isDraft()
+              ? "Draft in this tab"
+              : state.storageMode === "imported"
               ? "Imported bundle in this tab"
               : hasProviderStorage()
                 ? reconnect
@@ -57680,12 +58446,12 @@
 
         function canAutosaveMove() {
           return state.autoSaveEligible
-            && ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId)
+            && ["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(state.storage?.adapterId)
             && !state.externalReloadPending && !state.externalChange;
         }
 
         function usesSemanticMerge() {
-          return ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId);
+          return ["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(state.storage?.adapterId);
         }
 
         function scheduleAutosave() {
@@ -57861,7 +58627,7 @@
             writeReviewedSave(review);
             return;
           }
-          if (review.semantic && (pending.automatic
+          if (review.semantic && (pending.automatic || (isDraft() && !conflicts.length)
             || (!reviewedBundleMatchesBase(review) && review.changes?.length && !conflicts.length))) {
             if (conflicts.length && !review.safeChanges) {
               state.pendingSave = null;
@@ -57940,7 +58706,9 @@
           const savedAt = new Date();
           elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
           setStatus(
-            state.storageMode === "imported"
+            isDraft()
+              ? "Changes saved in this tab. Save to a folder or export the ZIP to keep them."
+              : state.storageMode === "imported"
               ? "Changes saved in this tab. Export the complete bundle to keep them."
               : hasProviderStorage()
                 ? `The complete bundle was saved to ${providerName()} after review and readback.`
@@ -57954,15 +58722,19 @@
           } else if (!state.dirtyBoard && !state.dirtyConfig) {
             updateSaveState(
               "saved",
-              state.storageMode === "imported" ? "Saved in this tab" : "Saved",
-              state.storageMode === "imported"
+              ["draft", "imported"].includes(state.storageMode) ? "Saved in this tab" : "Saved",
+              isDraft()
+                ? "Save to a folder or export a ZIP to keep it"
+                : state.storageMode === "imported"
                 ? `Export required · ${formatTime(savedAt)}`
                 : `Last saved ${formatTime(savedAt)}`,
             );
           }
           if (pending.manual) {
             showToast(
-              state.storageMode === "imported"
+              isDraft()
+                ? "Changes saved in this tab. Save to a folder or export the ZIP before closing."
+                : state.storageMode === "imported"
                 ? "Changes saved in this tab. Export the bundle before closing."
                 : hasProviderStorage()
                   ? `The ${providerName()} bundle was saved after review and readback.`
@@ -58404,6 +59176,8 @@
               elements.labelRemovalDialog,
               elements.oneDriveConnectDialog,
               elements.googleDriveConnectDialog,
+              elements.freshBoardDialog,
+              elements.draftSaveDialog,
             ].some((dialog) => dialog?.open);
         }
 
@@ -58424,10 +59198,12 @@
           if (diagram.status !== "clean") return diagram;
           const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
             || Boolean(state.pendingSave);
-          if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
+          if (state.board && ["draft", "imported"].includes(state.storageMode) && (changesInTab || state.needsExport)) {
             return {
               status: "unexported",
-              message: "This imported board exists only in this tab. Export the complete bundle before reloading.",
+              message: isDraft()
+                ? "This draft exists only in this tab. Save it to a folder or export the complete ZIP before reloading."
+                : "This imported board exists only in this tab. Export the complete bundle before reloading.",
             };
           }
           if (state.board && changesInTab) {
