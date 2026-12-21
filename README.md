@@ -178,7 +178,8 @@ remain available independently, including before a hosted deployment.
 - P1-P4 priorities
 - Search and label, assignee, and priority filters
 - Responsive desktop and narrow-editor layouts
-- Clear destination and insertion indicators while dragging tickets
+- Clear destination and insertion indicators while dragging tickets; cancelling leaves cards
+  unchanged, with readable hover and keyboard focus in light and dark themes
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
