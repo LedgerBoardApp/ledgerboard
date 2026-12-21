@@ -83,6 +83,7 @@ test('the generated board bundles its scoped styles and real workspace controls'
   assert.match(html, /id="board-inbox"/);
   assert.match(html, /id="board-done"/);
   assert.doesNotMatch(html, /id="(?:sampleBanner|tryExampleButton)"/);
+  assert.match(html, /\n\(function startKanbanApp\(\) \{\n  "use strict";/);
 });
 
 test('standalone storage never serializes board content for permission recovery', () => {

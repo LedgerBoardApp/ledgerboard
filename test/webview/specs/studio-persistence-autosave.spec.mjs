@@ -6,7 +6,7 @@ import {
   openSeeded, openStudio, parse, posted, saveStatus, selection, showOnCanvas, studioState, textInput, treeSource, typeText,
   writeExternally, writeSilently,
 } from './studio-persistence-helpers.mjs';
-import { openBoard, openCardDialog } from './helpers.mjs';
+import { holdOrdinaryAutosave, openBoard, openCardDialog } from './helpers.mjs';
 
 const PATH = 'Checkout.ledgerdraw';
 
@@ -337,6 +337,7 @@ test.describe('Studio unsaved-work guards', () => {
   test('switches between Board and Diagrams without reloading or losing either draft', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openBoard(page);
+    await holdOrdinaryAutosave(page);
     await page.evaluate(() => {
       window.__sameDocument = true;
     });

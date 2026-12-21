@@ -158,7 +158,7 @@
     const ids = [
       "appShell", "workspaceName", "boardTitle", "boardWorkspace", "connectedBoardHeading", "boardMeta",
       "globalViewTabs", "globalBoardActions", "boardViewTabs", "boardPeopleTools", "boardToolGroup",
-      "boardTab", "boardSettingsButton", "analyticsTab", "diagramsTab", "boardRenameButton", "boardMembers",
+      "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
       "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel",
@@ -221,7 +221,9 @@
       "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
       "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
     ];
-    return Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+    return Object.assign(Object.fromEntries(ids.map((id) => [id, document.getElementById(id)])), {
+      diagramsTab: document.querySelector('.view-tab[data-view="diagrams"]'),
+    });
   }
 
   function initialize() {

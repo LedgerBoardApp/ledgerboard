@@ -129,7 +129,7 @@ test('keeps a narrow column navigator, a neighboring lane and touch search usabl
   const geometry = await page.evaluate(() => {
     const lane = document.querySelector('.kanban-column[data-column="next"]').getBoundingClientRect();
     const neighbor = document.querySelector('.kanban-column[data-column="doing"]').getBoundingClientRect();
-    return { left: lane.left, width: lane.width, neighbor: neighbor.left, viewport: innerWidth };
+    return { left: lane.left, width: lane.width, neighbor: neighbor.left, viewport: window.innerWidth };
   });
   expect(geometry.left).toBeGreaterThanOrEqual(10);
   expect(geometry.width).toBeGreaterThan(280);
