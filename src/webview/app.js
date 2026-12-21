@@ -69,6 +69,7 @@
     editingColumnValue: "",
     editingColumnError: "",
     draggedCardId: null,
+    dragClickTimer: null,
     storageMode: "direct",
     needsExport: false,
     draftHintDismissed: false,
@@ -429,6 +430,8 @@
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
     document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
+    document.addEventListener("dragend", finishCardDrag);
+    window.addEventListener("blur", finishCardDrag);
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => button.closest("dialog").close());
     });
@@ -467,6 +470,10 @@
       if (event.key === "Escape" && !elements.cardActionMenu.hidden) {
         event.preventDefault();
         closeCardActionMenu({ restoreFocus: true });
+        return;
+      }
+      if (event.key === "Escape" && state.draggedCardId) {
+        finishCardDrag();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -2350,6 +2357,7 @@
   }
 
   function renderBoard() {
+    if (state.draggedCardId) finishCardDrag();
     closeCardActionMenu();
     updateDraftHint();
     if (!state.board) {
@@ -2707,6 +2715,7 @@
       const assignee = document.createElement("span");
       assignee.className = "card-assignee";
       assignee.style.setProperty("--person-color", person.color);
+      assignee.style.setProperty("--person-ink", avatarTextColor(person.color));
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
       avatar.textContent = initials(person.name);
@@ -2728,6 +2737,12 @@
     }
     button.append(footer);
 
+    button.addEventListener("pointerdown", () => {
+      if (!state.draggedCardId) {
+        clearDragClickTimer();
+        state.suppressCardClick = false;
+      }
+    });
     button.addEventListener("click", () => {
       if (!state.suppressCardClick) {
         openCardDialog(card.id, card.columnId);
@@ -2746,22 +2761,50 @@
       }
     });
     button.addEventListener("dragstart", (event) => {
+      if (state.draggedCardId) finishCardDrag();
+      closeCardActionMenu();
       clearDropFeedback();
+      clearDragClickTimer();
       state.draggedCardId = card.id;
       state.suppressCardClick = true;
       button.classList.add("is-dragging");
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", card.id);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", card.id);
+      }
     });
-    button.addEventListener("dragend", () => {
-      state.draggedCardId = null;
-      button.classList.remove("is-dragging");
-      clearDropFeedback();
-      window.setTimeout(() => { state.suppressCardClick = false; }, 0);
-      resumeExternalRefresh();
-    });
+    button.addEventListener("dragend", finishCardDrag);
 
     return button;
+  }
+
+  function clearDragClickTimer() {
+    if (state.dragClickTimer !== null) window.clearTimeout(state.dragClickTimer);
+    state.dragClickTimer = null;
+  }
+
+  function finishCardDrag() {
+    const wasDragging = Boolean(state.draggedCardId);
+    if (wasDragging) {
+      state.draggedCardId = null;
+      document.querySelectorAll(".kanban-card.is-dragging").forEach((card) => card.classList.remove("is-dragging"));
+      clearDragClickTimer();
+      // Ignore a drag-generated click, but let the next pointerdown start a fresh interaction.
+      state.dragClickTimer = window.setTimeout(() => {
+        state.dragClickTimer = null;
+        state.suppressCardClick = false;
+      }, 0);
+    }
+    clearDropFeedback();
+    if (wasDragging) window.setTimeout(resumeExternalRefresh, 0);
+  }
+
+  function avatarTextColor(color) {
+    const [red, green, blue] = [1, 3, 5]
+      .map((index) => parseInt(color.slice(index, index + 2), 16) / 255)
+      .map((channel) => channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    // The black/white crossover keeps initials at least 4.5:1 on any configured color.
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? "#000" : "#fff";
   }
 
   function openCardActionMenu(card, trigger, pointer = null) {
@@ -2804,6 +2847,7 @@
     elements.moveCardBottomActionButton.setAttribute("aria-disabled", String(atBottom));
     elements.cardActionMenu.style.setProperty("--menu-entity-color", entity.color);
     elements.cardActionMenu.style.setProperty("--menu-person-color", person?.color || "");
+    elements.cardActionMenu.style.setProperty("--menu-person-ink", person ? avatarTextColor(person.color) : "");
     elements.cardActionMenu.setAttribute("aria-label", `Actions for ${card.id}: ${card.title}`);
     elements.cardActionMenuCardId.textContent = card.id;
     elements.cardActionMenuCardTitle.textContent = card.title;
@@ -2923,11 +2967,16 @@
     if (position === "top" ? found.cardIndex === 0 : found.cardIndex === found.column.cards.length - 1) return;
     try {
       if (moveTicket(cardId, found.column.id, targetIndex)) {
-        document.querySelector(`[data-card-id="${cardId}"]`)?.focus();
+        focusCard(cardId);
       }
     } catch (error) {
       showError(error);
     }
+  }
+
+  function focusCard(cardId) {
+    [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+      .find((card) => card.dataset.cardId === cardId)?.focus();
   }
 
   function deleteCardFromActionMenu() {
@@ -2984,7 +3033,7 @@
         return;
       }
       event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
       updateDropFeedback(cardList, column, event.clientY);
     });
     cardList.addEventListener("dragleave", (event) => {
@@ -2993,13 +3042,14 @@
       }
     });
     cardList.addEventListener("drop", (event) => {
+      if (!state.draggedCardId) return;
       event.preventDefault();
-      const cardId = event.dataTransfer.getData("text/plain") || state.draggedCardId;
+      const cardId = state.draggedCardId;
       const targetIndex = updateDropFeedback(cardList, column, event.clientY);
+      finishCardDrag();
       try {
         moveTicket(cardId, column.id, targetIndex);
       } catch (error) {
-        clearDropFeedback();
         showError(error);
       }
     });
@@ -3272,6 +3322,7 @@
       renderBoard();
       populateAreaFilter();
       elements.cardDialog.close();
+      if (ticketMove) focusCard(state.editingCardId);
       showToast(state.editingCardId ? "Ticket updated." : "Ticket added.", "success");
     } catch (error) {
       showError(error);

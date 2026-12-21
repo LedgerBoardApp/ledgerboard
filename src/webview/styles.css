@@ -20,13 +20,14 @@
   --column-width: 292px;
   --card-gap: 10px;
   --shadow-small: 0 1px 2px rgb(23 32 42 / 7%), 0 6px 16px rgb(23 32 42 / 4%);
+  --card-hover-shadow: 0 2px 4px rgb(23 32 42 / 8%), 0 12px 24px rgb(23 32 42 / 7%);
   --shadow-dialog: 0 32px 80px rgb(23 32 42 / 22%);
   font-family: Aptos, "Segoe UI Variable Text", sans-serif;
   font-synthesis: none;
 }
 
 body.vscode-dark,
-body.vscode-high-contrast {
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
   color-scheme: dark;
   --paper: #1d2429;
   --surface: #252f36;
@@ -40,6 +41,7 @@ body.vscode-high-contrast {
   --accent-soft: #4a2924;
   --focus: #66c2eb;
   --shadow-small: 0 1px 2px rgb(0 0 0 / 25%), 0 6px 16px rgb(0 0 0 / 18%);
+  --card-hover-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 12px 24px rgb(0 0 0 / 25%);
   --shadow-dialog: 0 32px 80px rgb(0 0 0 / 50%);
 }
 
@@ -740,7 +742,7 @@ main {
   min-height: 480px;
   display: grid;
   grid-template-rows: auto 1fr;
-  background: rgb(236 239 235 / 77%);
+  background: var(--surface-muted);
   border: 1px solid var(--line);
   border-top: 3px solid var(--column-color, var(--ink-faint));
   border-radius: 6px;
@@ -1057,9 +1059,17 @@ main {
 }
 
 .kanban-card:hover {
-  border-color: var(--line-strong);
-  box-shadow: 0 2px 4px rgb(23 32 42 / 8%), 0 12px 24px rgb(23 32 42 / 7%);
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-color: color-mix(in srgb, var(--focus) 65%, var(--line-strong));
+  box-shadow: var(--card-hover-shadow);
   transform: translateY(-1px);
+}
+
+.kanban-card:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
 }
 
 .kanban-card:active {
@@ -1067,6 +1077,7 @@ main {
 }
 
 .kanban-card.is-dragging {
+  cursor: grabbing;
   opacity: 0.48;
   transform: rotate(1deg);
 }
@@ -1162,7 +1173,7 @@ main {
 .card-entity {
   min-width: 0;
   gap: 6px;
-  color: color-mix(in srgb, var(--entity-color) 75%, #000);
+  color: color-mix(in srgb, var(--entity-color) 35%, var(--ink));
   font-size: 11px;
   font-weight: 750;
 }
@@ -1182,7 +1193,7 @@ main {
 }
 
 .card-id {
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-family: Bahnschrift, "Arial Narrow", sans-serif;
   font-size: 10px;
   font-weight: 700;
@@ -1219,8 +1230,8 @@ main {
   height: 20px;
   justify-content: center;
   padding: 0 6px;
-  color: var(--priority-color, var(--ink-soft));
-  background: color-mix(in srgb, var(--priority-color, var(--ink-faint)) 9%, #fff);
+  color: color-mix(in srgb, var(--priority-color, var(--ink-faint)) 50%, var(--ink));
+  background: color-mix(in srgb, var(--priority-color, var(--ink-faint)) 9%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--priority-color, var(--ink-faint)) 28%, var(--line));
   border-radius: 4px;
   font-family: Bahnschrift, "Arial Narrow", sans-serif;
@@ -1253,7 +1264,7 @@ main {
   flex: 0 0 20px;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--person-ink, #fff);
   background: var(--person-color, var(--ink-faint));
   border-radius: 50%;
   font-family: Bahnschrift, "Arial Narrow", sans-serif;
@@ -2802,7 +2813,7 @@ dialog::backdrop {
 }
 
 .card-action-menu-id {
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-family: Consolas, monospace;
   font-size: 10px;
   font-weight: 700;
@@ -2812,7 +2823,7 @@ dialog::backdrop {
 .card-action-menu-entity {
   min-width: 0;
   gap: 5px;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-size: 11px;
   font-weight: 650;
 }
@@ -2840,7 +2851,7 @@ dialog::backdrop {
 
 .card-action-menu-assignee {
   gap: 6px;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2851,7 +2862,7 @@ dialog::backdrop {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  color: #fff;
+  color: var(--menu-person-ink, #fff);
   background: var(--menu-person-color, var(--ink-faint));
   border-radius: 50%;
   font-size: 8px;
