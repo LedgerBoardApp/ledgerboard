@@ -368,6 +368,7 @@ body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view
   .board-title-row .draft-icon-button, .draft-title-row .draft-icon-button { width: 28px; margin: 0; }
   .board-members { display: none; }
   .board-workspace .command-strip { position: relative; flex-wrap: wrap; gap: 6px; margin: 19px 0 14px; }
+  .board-workspace .command-strip[data-view="analytics"] { flex-wrap: nowrap; }
   .board-view-tabs { gap: 15px; }
   .board-view-tabs .board-icon { display: none; }
   .board-view-tabs .view-tab { min-height: 49px; }
@@ -376,9 +377,9 @@ body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view
   .app-shell[data-view="analytics"] .board-meta #saveState[data-state="saved"] .save-state-icon { display: none; }
   .app-shell[data-view="analytics"] .board-meta #connectButton { min-width: 0; }
   .app-shell[data-view="analytics"] .board-meta #connectButtonLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .board-analytics-tools { gap: 3px; padding-bottom: 8px; }
-  .board-analytics-tools p { font-size: 12px; }
-  .analytics-detail-toggle { min-height: 28px; padding: 3px; font-size: 12px; }
+  .board-analytics-tools { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; gap: 0 3px; padding-bottom: 8px; }
+  .board-analytics-tools p { flex: 0 1 auto; min-width: 0; max-width: 100%; font-size: 12px; line-height: 1.25; white-space: normal; }
+  .analytics-detail-toggle { flex: 0 0 auto; min-height: 28px; padding: 3px; font-size: 12px; }
   .overview-grid { grid-template-columns: 1fr; }
   .overview-critical { grid-template-columns: 1fr; }
   .overview-card { max-width: none; }
@@ -415,11 +416,10 @@ body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view
   body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-top { padding-inline: 10px; gap: 3px; }
   body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-nav a { padding-inline: 7px; }
   .board-project-mark { display: none; }
-  .board-view-tabs { gap: 11px; }
-  .board-view-tabs .view-tab { font-size: 13px; }
-  .board-analytics-tools { gap: 3px; }
-  .board-analytics-tools p { font-size: 11px; }
-  .analytics-detail-toggle { padding-inline: 3px; font-size: 11px; }
+  .board-view-tabs { gap: 6px; }
+  .board-view-tabs .view-tab { padding-inline: 0; font-size: 13px; }
+  .board-analytics-tools { column-gap: 2px; padding-bottom: 2px; }
+  .analytics-detail-toggle { min-height: 26px; padding-inline: 2px; }
   .board-tool-group .board-tool-button, .board-tool-group .primary-button { padding-inline: 8px; }
   .board-tool-group .primary-button .board-icon { display: none; }
   .draft-hint { padding-left: 81px; }

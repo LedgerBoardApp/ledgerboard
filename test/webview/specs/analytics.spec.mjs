@@ -8,6 +8,13 @@ async function detailedReports(page) {
   await expect(page.locator('#analyticsDetails')).toBeVisible();
 }
 
+const drilldownPlaceholder = 'Select a chart segment, insight, or check to inspect the supporting tickets.';
+
+async function selectDoing(page) {
+  await page.locator('#statusChart .status-legend-item').filter({ hasText: 'Doing' }).click();
+  await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
+}
+
 test.describe('analytics view', () => {
   test('opens a quiet overview scoped to the current board independently of detailed filters', async ({ page }) => {
     await openBoard(page);
@@ -207,6 +214,106 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsDetailedToggle')).toHaveAccessibleName('Back to overview');
   });
 
+  for (const width of [320, 350, 390]) {
+    test(`keeps the analytics toolbar and scope in bounds at ${width}px with wider fonts`, async ({ page }) => {
+      await openBoard(page);
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator('.view-tab[data-view="analytics"]').click();
+
+      for (const font of [null, 'Arial', 'Verdana']) {
+        if (font) {
+          await page.evaluate((family) => {
+            for (const element of document.querySelectorAll('.board-view-tabs .view-tab, #analyticsDetailedToggle, #analyticsScope')) {
+              element.style.fontFamily = `${family}, sans-serif`;
+              element.style.letterSpacing = '0.06em';
+            }
+          }, font);
+        }
+        const tabs = page.locator('#boardViewTabs');
+        const tools = page.locator('#boardAnalyticsTools');
+        for (const details of [false, true]) {
+          if (details) await detailedReports(page);
+          const toolbar = page.locator('#boardToolbar');
+          const scope = page.locator('#analyticsScope');
+          const toggle = page.locator('#analyticsDetailedToggle');
+          await expect(toggle).toHaveAccessibleName(details ? 'Back to overview' : 'Detailed reports');
+          await expect(scope).toHaveText(details ? 'Current board · Reports' : 'Current board · All tickets');
+          await expect(toggle).toBeVisible();
+          await expect(scope).toBeVisible();
+          const geometry = await toolbar.evaluate((strip) => {
+            const rect = (element) => {
+              const { x, y, right, bottom, width, height } = element.getBoundingClientRect();
+              return { x, y, right, bottom, width, height };
+            };
+            const tabs = document.querySelector('#boardViewTabs');
+            const tools = document.querySelector('#boardAnalyticsTools');
+            const toggle = document.querySelector('#analyticsDetailedToggle');
+            const scope = document.querySelector('#analyticsScope');
+            return {
+              strip: rect(strip), tabs: rect(tabs), tools: rect(tools), toggle: rect(toggle), scope: rect(scope),
+              toggleFits: toggle.scrollWidth <= toggle.clientWidth && toggle.scrollHeight <= toggle.clientHeight,
+              scopeFits: scope.scrollWidth <= scope.clientWidth && scope.scrollHeight <= scope.clientHeight,
+              fontSize: Number.parseFloat(getComputedStyle(toggle).fontSize),
+              pageWidth: document.documentElement.scrollWidth,
+            };
+          });
+          expect(geometry.strip.height, `${width}px, ${font ?? 'default'}, details=${details}: ${JSON.stringify(geometry)}`).toBeLessThan(60);
+          expect(geometry.pageWidth).toBe(width);
+          expect(geometry.tabs.right).toBeLessThanOrEqual(geometry.tools.x);
+          expect(geometry.tools.x).toBeGreaterThanOrEqual(geometry.strip.x);
+          expect(geometry.tools.right).toBeLessThanOrEqual(geometry.strip.right);
+          for (const control of [geometry.toggle, geometry.scope]) {
+            expect(control.x).toBeGreaterThanOrEqual(geometry.tools.x);
+            expect(control.right).toBeLessThanOrEqual(geometry.tools.right);
+            expect(control.y).toBeGreaterThanOrEqual(geometry.strip.y);
+            expect(control.bottom).toBeLessThanOrEqual(geometry.strip.bottom);
+          }
+          expect(geometry.toggleFits).toBe(true);
+          expect(geometry.scopeFits).toBe(true);
+          expect(geometry.fontSize).toBeGreaterThanOrEqual(11);
+          if (details) await toggle.click();
+        }
+        await expect(tabs).toBeVisible();
+        await expect(tools).toBeVisible();
+      }
+    });
+  }
+
+  test('indexes critical tickets once and preserves their exact overview order', async ({ page }) => {
+    await openBoard(page, { scenario: 'empty' });
+    const expected = await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const model = window.LedgerBoardModel;
+      const board = model.parseBoard(harness.boardSource());
+      for (let index = 0; index < 50; index += 1) {
+        const card = model.createCard(board, {
+          title: `Critical ticket ${index + 1}`, priority: 'P1', area: 'ledgerboard', columnId: 'doing',
+        });
+        board.columns.find((column) => column.id === 'doing').cards.push(card);
+      }
+      harness.externalWrite({ boardSource: model.serializeBoard(board) });
+      return model.buildAnalyticsOverview(board).critical;
+    });
+    await expect(page.locator('#doingCount')).toHaveText('50');
+    await page.evaluate(() => {
+      const model = window.LedgerBoardModel;
+      const original = model.findCard;
+      window.criticalFindCardCalls = 0;
+      model.findCard = (...args) => {
+        window.criticalFindCardCalls += 1;
+        return original(...args);
+      };
+    });
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await expect(page.locator('#overviewCritical .overview-card')).toHaveCount(50);
+    expect(await page.locator('#overviewCritical .overview-card').evaluateAll((cards) =>
+      cards.map((card) => card.dataset.overviewCardId))).toEqual(expected);
+    expect(await page.evaluate(() => window.criticalFindCardCalls)).toBeLessThanOrEqual(1);
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('0 of 50 tickets completed');
+    await expect(page.getByRole('button', { name: 'Doing: 50 tickets' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unassigned: 50 open tickets' })).toBeVisible();
+  });
+
   test('does not rebuild detailed history while filtering tickets after visiting analytics', async ({ page }) => {
     await openBoard(page);
     await page.locator('.view-tab[data-view="analytics"]').click();
@@ -305,6 +412,147 @@ test.describe('analytics view', () => {
     await expect(page.locator('#throughputChart')).toContainText('No completed work matches this selected period and filter.');
   });
 
+  test('clears a stale detailed selection after moving its supporting ticket and restores focus', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await selectDoing(page);
+    await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
+    await page.locator('#cardColumn').selectOption('done');
+    await page.locator('#submitCardButton').click();
+    await expect(page.locator('#cardDialog')).toBeHidden();
+    await expect(page.locator('#statusTotal')).toHaveText('4 WIP tickets');
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
+    await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('clears a stale detailed selection after changing the supporting ticket priority', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await page.locator('#priorityChart .analytics-bar-row').filter({ hasText: 'P1' }).click();
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
+    await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
+    await page.locator('#cardPriority').selectOption('P2');
+    await page.locator('#submitCardButton').click();
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
+    await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('clears a detailed selection when a filter excludes its supporting tickets', async ({ page }) => {
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await selectDoing(page);
+    await page.locator('#analyticsArea').focus();
+    await page.locator('#analyticsArea').selectOption('northstar');
+    await expect(page.locator('#statusTotal')).toHaveText('3 WIP tickets');
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
+    await expect(page.locator('#analyticsArea')).toBeFocused();
+  });
+
+  test('clears a detailed selection and restores focus after an external board refresh', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await selectDoing(page);
+    await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').focus();
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.externalWrite({
+        boardSource: harness.boardSource().replace('Ship assignment history', 'External replacement'),
+      });
+    });
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
+    await selectDoing(page);
+    await expect(page.locator('#analyticsDrilldown')).toContainText('External replacement');
+    expect(errors).toEqual([]);
+  });
+
+  test('deletes the last detailed drilldown ticket without a page error and focuses the heading', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await selectDoing(page);
+    await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
+    await page.locator('#deleteCardButton').click();
+    await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
+    await page.locator('#confirmDeleteCardButton').click();
+    await expect(page.locator('#cardDialog')).toBeHidden();
+    await expect(page.locator('#statusTotal')).toHaveText('4 WIP tickets');
+    expect(errors).toEqual([]);
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
+  });
+
+  test('clears a detailed selection across same-name imported bundles and drafts', async ({ page }) => {
+    await openBoard(page);
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await detailedReports(page);
+    await selectDoing(page);
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+        rootName: 'harness',
+        storageMode: 'imported',
+        boardSource: harness.boardSource().replace('Ship assignment history', 'Imported replacement'),
+        configSource: harness.configSource(),
+        historySource: harness.historySource(),
+      } } }));
+    });
+    if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
+    await selectDoing(page);
+    await expect(page.locator('#analyticsDrilldown')).toContainText('Imported replacement');
+
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+        rootName: 'harness',
+        storageMode: 'imported',
+        boardSource: harness.boardSource().replace('Ship assignment history', 'Second imported replacement'),
+        configSource: harness.configSource(),
+        historySource: harness.historySource(),
+      } } }));
+    });
+    if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await selectDoing(page);
+    await expect(page.locator('#analyticsDrilldown')).toContainText('Second imported replacement');
+
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+        rootName: 'harness',
+        storageMode: 'draft',
+        boardSource: harness.boardSource().replace('Ship assignment history', 'Draft replacement'),
+        configSource: harness.configSource(),
+        historySource: harness.historySource(),
+      } } }));
+    });
+    if (await page.locator('#boardView').isVisible()) await page.locator('.view-tab[data-view="analytics"]').click();
+    if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
+    await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
+    await selectDoing(page);
+    await expect(page.locator('#analyticsDrilldown')).toContainText('Draft replacement');
+  });
+
   test('handles a board with no history without erroring', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -324,6 +572,7 @@ test.describe('analytics view', () => {
     await openBoard(page);
     await page.locator('.view-tab[data-view="analytics"]').click();
     await detailedReports(page);
+    await selectDoing(page);
 
     const download = page.waitForEvent('download');
     await page.locator('#analyticsExport').click();
@@ -332,5 +581,9 @@ test.describe('analytics view', () => {
     const exported = JSON.parse(await readFile(await file.path(), 'utf8'));
     expect(exported.distribution.labels).toHaveProperty('northstar');
     expect(exported.distribution.entities).toEqual(exported.distribution.labels);
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
+    await page.locator('.view-tab[data-view="board"]').click();
+    await page.locator('.view-tab[data-view="analytics"]').click();
+    await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
   });
 });

@@ -202,7 +202,7 @@
       "statusTotal", "statusChart", "priorityChart", "throughputChart", "completedWorkTotal",
       "completedWorkComparison", "entityChart", "cumulativeFlow",
       "agingWork", "workload", "timeInStatus", "qualityChecks", "insights", "forecast",
-      "historyEventCount", "recentActivity", "analyticsDrilldown",
+      "historyEventCount", "recentActivity", "analyticsDrilldown", "analyticsDrilldownTitle",
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
@@ -1505,9 +1505,12 @@
     const history = model.parseHistory(historySource);
     startupMark("board-parsed", { once: true });
 
-    if (state.rootName && state.rootName !== rootName) {
+    if (!externalRefresh || state.rootName !== rootName || state.storageMode !== storageMode
+        || state.boardSource !== boardSource || state.configSource !== configSource || state.historySource !== historySource) {
+      clearAnalyticsDrilldown();
+    }
+    if (state.rootName && (state.rootName !== rootName || state.storageMode !== storageMode)) {
       state.analyticsDetails = false;
-      state.analyticsDrilldown = null;
       state.ticketColumnFilter = null;
       state.ticketOpenFilter = false;
     }
@@ -2058,6 +2061,7 @@
     state.board = null;
     state.config = model.createDefaultConfig();
     state.historyEvents = [];
+    clearAnalyticsDrilldown();
     state.dirtyBoard = false;
     state.dirtyConfig = false;
     state.autoSaveMove = false;
@@ -2938,7 +2942,7 @@
       : view.focusId ? document.getElementById(view.focusId) : null;
     if (target && document.activeElement !== target) target.focus({ preventScroll: true });
     else if (!target && view.focusCardId && state.currentView === "analytics") {
-      (state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle).focus({ preventScroll: true });
+      focusAnalyticsTarget();
     }
   }
 
@@ -3642,9 +3646,13 @@
   function focusCard(cardId) {
     const target = findVisibleCard(cardId);
     if (target) target.focus();
-    else if (state.currentView === "analytics") {
-      (state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle).focus({ preventScroll: true });
-    }
+    else if (state.currentView === "analytics") focusAnalyticsTarget();
+  }
+
+  function focusAnalyticsTarget() {
+    const target = state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle;
+    const fallback = elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsTab;
+    (target.getClientRects().length ? target : fallback).focus({ preventScroll: true });
   }
 
   function findVisibleCard(cardId) {
@@ -4274,7 +4282,7 @@
 
   function focusCardAfterDeletion(columnId, cardIndex) {
     if (state.currentView === "analytics") {
-      (state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle).focus({ preventScroll: true });
+      focusAnalyticsTarget();
       return;
     }
     const cards = [...document.querySelectorAll(`.card-list[data-column="${columnId}"] .kanban-card`)];
@@ -5145,7 +5153,7 @@
     syncAnalyticsFilterOptions();
     const analytics = model.buildAnalytics(state.board, analyticsHistoryEvents(), analyticsOptions());
     state.analytics = analytics;
-    if (state.analyticsDrilldown) renderAnalyticsDrilldown(state.analyticsDrilldown.title, state.analyticsDrilldown.cardIds);
+    syncAnalyticsDrilldown();
     elements.metricActive.textContent = String(analytics.active);
     elements.metricBlocked.textContent = String(analytics.blocked);
     elements.metricAging.textContent = String(analytics.aging.stale.length);
@@ -5246,7 +5254,13 @@
     rows.push(unassigned);
     elements.overviewWorkload.replaceChildren(...rows);
 
-    const critical = overview.critical.map((id) => model.findCard(state.board, id)?.card).filter(Boolean);
+    const cards = new Map();
+    if (overview.critical.length) {
+      for (const column of state.board.columns) {
+        for (const card of column.cards) cards.set(card.id, card);
+      }
+    }
+    const critical = overview.critical.map((id) => cards.get(id)).filter(Boolean);
     elements.overviewCritical.replaceChildren(...critical.map((card) => createCardElement(card, true)));
     if (!critical.length) {
       const empty = document.createElement("p");
@@ -5936,8 +5950,36 @@
   }
 
   function showAnalyticsDrilldown(title, cardIds) {
-    state.analyticsDrilldown = { title, cardIds };
+    state.analyticsDrilldown = {
+      title, cardIds, context: analyticsDrilldownContext(),
+      boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource,
+    };
     renderAnalyticsDrilldown(title, cardIds);
+  }
+
+  function analyticsDrilldownContext() {
+    return JSON.stringify([
+      state.rootName, state.storageMode, state.boardRevision, state.configRevision,
+      analyticsOptions(), elements.analyticsShowAssignees.checked,
+    ]);
+  }
+
+  function clearAnalyticsDrilldown() {
+    state.analyticsDrilldown = null;
+    elements.analyticsDrilldown.replaceChildren(createAnalyticsEmpty(
+      "Select a chart segment, insight, or check to inspect the supporting tickets.",
+    ));
+  }
+
+  function syncAnalyticsDrilldown() {
+    const selection = state.analyticsDrilldown;
+    if (!selection) return;
+    if (selection.context !== analyticsDrilldownContext() || selection.boardSource !== state.boardSource
+        || selection.configSource !== state.configSource || selection.historySource !== state.historySource) {
+      clearAnalyticsDrilldown();
+      return;
+    }
+    renderAnalyticsDrilldown(selection.title, selection.cardIds);
   }
 
   function renderAnalyticsDrilldown(title, cardIds) {
