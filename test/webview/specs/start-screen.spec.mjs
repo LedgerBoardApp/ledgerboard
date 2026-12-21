@@ -11,6 +11,13 @@ const { CURRENT_CONFIG, EMPTY_BOARD, HISTORY } = require('../../fixtures/board-f
 const start = (page) => page.locator('#startHome');
 const workspace = (page) => page.getByRole('navigation', { name: 'Workspace' });
 
+async function clickArtwork(page, index) {
+  const art = start(page).locator('.choice').nth(index).locator('.art');
+  await expect(art).toBeVisible();
+  const bounds = await art.boundingBox();
+  await page.mouse.click(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.3);
+}
+
 test('the standalone entry shows only the approved choices and a working guide', async ({ page }) => {
   await page.goto('/?standalone');
   await expect(start(page)).toBeVisible();
@@ -43,6 +50,150 @@ test('the standalone entry shows only the approved choices and a working guide',
   await page.goto('/?standalone#about');
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await expect(page).toHaveURL(/#about$/);
+});
+
+test('both full illustrations launch their primary action without stealing independent or keyboard actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?standalone');
+  await clickArtwork(page, 0);
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startOpenFolderButton').click();
+  await expect(page.getByRole('dialog', { name: 'Open a board folder' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#startNewBoardButton').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+
+  await clickArtwork(page, 1);
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.evaluate(() => {
+    window.showOpenFilePicker = async () => [{
+      name: 'Secondary action.ledgerdraw',
+      kind: 'file',
+      getFile: async () => new File([window.__startDiagramSource], 'Secondary action.ledgerdraw'),
+    }];
+  });
+  await page.evaluate((source) => { window.__startDiagramSource = source; }, diagramSource('secondary-action', 'Secondary action'));
+  await page.locator('#startOpenFileButton').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Secondary action');
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startNewDiagramButton').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram');
+});
+
+test('the illustration hit areas remain full at narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?standalone');
+  for (const [index, primary, destination] of [
+    [0, 'startNewBoardButton', '#draftBoardHeading'],
+    [1, 'startNewDiagramButton', '#studioCanvas'],
+  ]) {
+    const art = start(page).locator('.choice').nth(index).locator('.art');
+    await art.scrollIntoViewIfNeeded();
+    const bounds = await art.boundingBox();
+    for (const [x, y] of [[0.15, 0.15], [0.8, 0.75]]) {
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, {
+        x: bounds.x + bounds.width * x,
+        y: bounds.y + bounds.height * y,
+      })).toBe(primary);
+    }
+    await clickArtwork(page, index);
+    await expect(page.locator(destination)).toBeVisible();
+    await workspace(page).getByRole('link', { name: 'Home' }).click();
+    await expect(start(page)).toBeVisible();
+  }
+});
+
+test('standalone diagram entry aliases are valid and malformed IDs still warn', async ({ page }) => {
+  for (const address of ['/?standalone#diagrams', '/?standalone#diagram', '/pwa/diagram/#diagrams', '/pwa/diagram/#diagram']) {
+    await page.goto(address);
+    await page.reload();
+    await expect(page.locator('#diagramsView')).toBeVisible();
+    await expect(page.locator('#studioHomeTitle')).toBeVisible();
+    expect(await page.locator('#toastRegion').textContent()).not.toContain('This diagram address is not valid');
+    await expect(page).toHaveURL(new RegExp(`${address.slice(address.indexOf('#'))}$`));
+  }
+  await page.goto('/?standalone#d=bad!');
+  await page.reload();
+  await expect(page.locator('#toastRegion')).toContainText('This diagram address is not valid');
+  await page.goto('/pwa/diagram/#bad');
+  await page.reload();
+  await expect(page.locator('#toastRegion')).toContainText('This diagram address is not valid');
+  await page.goto('/pwa/diagram/#d=bad!');
+  await page.reload();
+  await expect(page.locator('#toastRegion')).toContainText('This diagram address is not valid');
+  await page.goto('/?standalone#d=');
+  await page.reload();
+  await expect(page.locator('#toastRegion')).toContainText('This diagram address is not valid');
+});
+
+test('draft board N and slash shortcuts work without interrupting inputs, dialogs, edits or other views', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.keyboard.press('n');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await start(page).getByRole('button', { name: 'New board' }).click();
+  await expect(page.locator('#draftBoardTitle')).toBeFocused();
+  await page.keyboard.press('n');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#addCardButton')).toHaveAttribute('aria-keyshortcuts', 'n');
+  await expect(page.locator('#searchInput')).toHaveAttribute('aria-keyshortcuts', '/');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await page.keyboard.type('n/');
+  await expect(page.locator('#cardTitle')).toHaveValue('n/');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+
+  await page.keyboard.press('/');
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await page.keyboard.type('n/');
+  await expect(page.locator('#searchInput')).toHaveValue('n/');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await page.locator('#searchInput').fill('');
+  await page.locator('#draftBoardTitle').focus();
+  for (const shortcut of ['Control+n', 'Alt+n', 'Meta+n']) {
+    await page.keyboard.press(shortcut);
+    await expect(page.locator('#cardDialog')).toBeHidden();
+  }
+  await page.keyboard.press('n');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+n');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Edit Inbox column name' }).click();
+  const column = page.getByRole('textbox', { name: 'Edit Inbox column name' });
+  await column.fill('Inbox');
+  await column.press('End');
+  await page.keyboard.type('n/');
+  await expect(column).toHaveValue('Inboxn/');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#searchInput')).not.toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await page.locator('#startGuideButton').click();
+  await page.keyboard.press('n');
+  await page.keyboard.press('/');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#searchInput')).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.locator('.view-tab[data-view="settings"]').click();
+  await page.locator('.view-tab[data-view="settings"]').focus();
+  await page.keyboard.press('n');
+  await page.keyboard.press('/');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#searchInput')).not.toBeFocused();
+  await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
+  await workspace(page).getByRole('link', { name: 'Diagrams' }).focus();
+  await page.keyboard.press('n');
+  await page.keyboard.press('/');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#searchInput')).not.toBeFocused();
 });
 
 test('Home opens real board and diagram paths while preserving in-tab work and history', async ({ page }) => {

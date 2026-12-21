@@ -331,8 +331,20 @@ async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
     const served = await checkDocument(page, expectedSha, expectedBuild);
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('#welcomePanel').waitFor({ state: 'visible' });
+    const home = await page.locator('#startHome').count() > 0;
+    if (home) {
+      await page.locator('#startHome').waitFor({ state: 'visible' });
+      await page.locator('#appShell').waitFor({ state: 'hidden' });
+    } else {
+      await page.locator('#welcomePanel').waitFor({ state: 'visible' });
+    }
     await page.locator('#ledgerboardOfflineNotice').waitFor({ state: 'visible' });
+    if (home) {
+      await page.locator('#startNewBoardButton').click();
+      await page.locator('#draftBoardHeading').waitFor({ state: 'visible' });
+      await page.locator('#startHomeLink').click();
+      await page.locator('#startHome').waitFor({ state: 'visible' });
+    }
     if (served.diagramEntry) {
       await page.goto(new URL('diagram/', url).href, { waitUntil: 'domcontentloaded' });
       await page.locator('#diagramsView').waitFor({ state: 'visible' });
@@ -366,15 +378,31 @@ async function smokeFallbackContext(browser, url) {
   try {
     const page = await context.newPage();
     await page.goto(url.href, { waitUntil: 'load' });
-    await page.locator('#fallbackImportActions').waitFor({ state: 'visible' });
-    await page.locator('#importBoardFilesInput').setInputFiles([
+    const home = await page.locator('#startHome').count() > 0;
+    if (home) {
+      await page.locator('#startHome').waitFor({ state: 'visible' });
+      await page.locator('#startOpenFolderButton').click();
+      await page.locator('#startFolderPane').waitFor({ state: 'visible' });
+      await page.locator('#startFolderUnavailable').waitFor({ state: 'visible' });
+      await page.locator('#startImportFilesButton').waitFor({ state: 'visible' });
+    } else {
+      await page.locator('#fallbackImportActions').waitFor({ state: 'visible' });
+    }
+    const chooserPromise = page.waitForEvent('filechooser');
+    await page.locator(home ? '#startImportFilesButton' : '#importBoardFilesButton').click();
+    const chooser = await chooserPromise;
+    await chooser.setFiles([
       { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },
       { name: 'KANBAN-CONFIG.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.configSource) },
       { name: 'KANBAN-HISTORY.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.historySource) },
     ]);
+    await page.locator('#welcomePanel').waitFor({ state: 'hidden' });
+    await page.locator('#boardView').waitFor({ state: 'visible' });
+    if (home) await page.locator('#startHome').waitFor({ state: 'hidden' });
     await page.locator('[data-card-id="AO-001"]').click();
     await page.locator('#cardTitle').fill('Synthetic production smoke');
     await page.locator('#submitCardButton').click();
+    assert.ok((await page.locator('[data-card-id="AO-001"]').textContent()).includes('Synthetic production smoke'));
     await page.locator('#saveButton').click();
     await page.locator('#saveReviewDialog').waitFor({ state: 'visible' });
     await page.locator('#replaceReviewedButton').click();
@@ -386,6 +414,7 @@ async function smokeFallbackContext(browser, url) {
     await page.locator('#exportBundleButton').click();
     const download = await downloadPromise;
     assert.equal(download.suggestedFilename(), 'ledgerboard-board-bundle.zip');
+    assert.equal(await download.failure(), null);
     return validateObservedRequests(url, observed);
   } finally {
     await context.close();
@@ -463,9 +492,12 @@ if (require.main === module) {
 
 module.exports = {
   canonicalShellPaths,
+  cachedShellPaths,
   compareBuildInfo,
   parseArguments,
   runProductionSmoke,
+  smokeFallbackContext,
+  smokePrimaryContext,
   startPreviewServer,
   validateObservedRequests,
 };

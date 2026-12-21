@@ -2364,12 +2364,16 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1#board');
+  await page.goto('/?standalone');
+  await page.locator('#startOpenFolderButton').click();
+  await expect(page.locator('#startFolderUnavailable')).toBeVisible();
+  const chooserPromise = page.waitForEvent('filechooser');
+  await page.locator('#startImportFilesButton').click();
+  await (await chooserPromise).setFiles(importFiles(bundle));
 
   await expect(page.locator('#welcomeConnectButton')).toBeHidden();
   await expect(page.getByRole('region', { name: 'What happens next' })).toBeHidden();
-  await expect(page.locator('#fallbackImportActions')).toBeVisible();
-  await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
+  await expect(page.locator('#fallbackImportActions')).toBeHidden();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
@@ -2536,6 +2540,15 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await page.evaluate(() => { window.location.hash = 'board'; });
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.goto('/pwa/diagram/');
+  await expect(page.locator('#diagramsView')).toBeVisible();
+  await expect(page.locator('#studioHome')).toBeVisible();
   await context.setOffline(false);
 });
 

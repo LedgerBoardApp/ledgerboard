@@ -21,6 +21,7 @@
   const MAX_SIDEBAR = 440;
   const RESIZE_STEP = 16;
   const TABS = ["diagrams", "shapes"];
+  const ENTRY_HASHES = new Set(["#diagrams", "#diagram"]);
 
   function storage() {
     try {
@@ -704,7 +705,7 @@
     function isDiagramPath() {
       if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
         diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
-      return Boolean(base) && ["#diagrams", "#diagram"].includes(root.location.hash)
+      return Boolean(base) && ENTRY_HASHES.has(root.location.hash)
         || Boolean(base) && root.location.hash.startsWith("#d=");
     }
 
@@ -725,7 +726,7 @@
     function initialView() {
       if (!standalone) return "board";
       if (isDiagramPath()) return "diagrams";
-      if (root.location.hash === "#diagrams" || root.location.hash === "#diagram") return "diagrams";
+      if (ENTRY_HASHES.has(root.location.hash)) return "diagrams";
       if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
       if (base && manifest) {
         const relative = root.location.pathname.slice(base.pathname.length);
@@ -814,8 +815,10 @@
       const turn = ++navigation;
       const index = root.history.state?.diagramIndex;
       const url = root.location.href;
+      const hash = root.location.hash;
       followedUrl = url;
-      const target = isDiagramPath() ? model.diagramRouteId?.(root.location.hash) ?? null : null;
+      const diagramPath = isDiagramPath();
+      const target = diagramPath ? model.diagramRouteId?.(hash) ?? null : null;
       resolving = true;
       try {
         if (target && target !== documentRoute) {
@@ -823,7 +826,7 @@
             restoreLocation(index);
             return;
           }
-          show("diagrams");
+          show("diagrams", { fromLocation: true });
           const outcome = await openRoute(target, turn, index);
           if (outcome === "stale" || outcome === "kept") return;
           if (outcome === "missing") {
@@ -833,7 +836,7 @@
           return;
         }
         show(initialView(), { fromLocation: true });
-        if (isDiagramPath() && root.location.hash && !target) {
+        if (diagramPath && hash && !ENTRY_HASHES.has(hash) && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }
         accepted = { index: index ?? accepted.index, url };

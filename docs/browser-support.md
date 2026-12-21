@@ -31,9 +31,11 @@ why saving needs write access, and that board content is not uploaded. The brows
 picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
 
 The workspace header switches between **Home**, **Board**, and **Diagrams** without reloading.
-The standalone file uses `#board` and `#diagrams`; the hosted application also opens Diagram Studio
-directly at `/diagram/`. A draft or imported file remains in the current tab until it is saved or
-exported, even when Home or the other workspace is visible.
+The Home illustrations launch **New board** and **New diagram**; **Open folder** and **Open file**
+remain separate actions. The standalone file uses `#board` and `#diagrams` (`#diagram` is also
+accepted); the hosted application also opens Diagram Studio directly at `/diagram/`. A draft or
+imported file remains in the current tab until it is saved or exported, even when Home or the
+other workspace is visible.
 
 ## New board and explicit folder save
 
@@ -41,6 +43,8 @@ exported, even when Home or the other workspace is visible.
 It uses the default Inbox, Next, Doing, Review / Blocked, and Done columns, has no people or
 tickets, and is a valid bundle of the same three Markdown files. The toolbar reports **Draft in
 this tab** or **Saved in this tab**; refreshing or closing the tab discards an unexported draft.
+On a visible standalone board, press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to focus search.
+The shortcuts leave typing, dialogs, and active edits alone.
 
 **Save to folder** first explains that permission covers the folder and its subfolders. The
 separate **Choose folder** action opens the browser picker; choose a dedicated folder that contains

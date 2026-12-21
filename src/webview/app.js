@@ -247,6 +247,8 @@
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
     elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
+    elements.addCardButton.setAttribute("aria-keyshortcuts", "n");
+    elements.searchInput.setAttribute("aria-keyshortcuts", "/");
     updateDraftControls();
   }
 
@@ -517,6 +519,7 @@
           persistChanges({ manual: true });
         }
       }
+      handleBoardShortcut(event);
     });
 
     document.addEventListener("visibilitychange", () => {
@@ -534,6 +537,26 @@
     });
     window.addEventListener("resize", closeCardActionMenu);
     document.addEventListener("scroll", handleCardActionMenuScroll, true);
+  }
+
+  function handleBoardShortcut(event) {
+    if (!standalone || state.currentView !== "board" || !state.board || elements.boardView.hidden
+        || event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+    if (key !== "n" && key !== "/") return;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (target?.isContentEditable || target?.closest?.(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]',
+    ) || document.querySelector("dialog[open]") || state.editingColumnId || state.draggedCardId
+        || !elements.cardActionMenu.hidden) return;
+    if (key === "n") {
+      if (elements.addCardButton.disabled) return;
+      event.preventDefault();
+      openCardDialog(null, firstColumnId());
+    } else if (!elements.searchInput.disabled) {
+      event.preventDefault();
+      elements.searchInput.focus();
+    }
   }
 
   function populateColumnSelect() {
