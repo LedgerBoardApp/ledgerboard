@@ -1497,20 +1497,23 @@ main {
 .draft-action-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #welcomeNewBoardButton { gap: 9px; background: #1e2027; color: #fff; border-color: transparent; }
 #welcomeNewBoardButton:hover { background: #32343a; }
-.app-shell[data-draft="true"] #addCardButton, .app-shell[data-draft="true"] #saveButton:not(:disabled) { color: #fff; background: #1e2027; border-color: transparent; box-shadow: none; }
-.app-shell[data-draft="true"] #addCardButton:hover, .app-shell[data-draft="true"] #saveButton:hover:not(:disabled) { background: #32343a; }
+.app-shell[data-draft="true"] #saveButton:not(:disabled) { color: var(--board-button-text, #fff); background: var(--board-button, #1e2027); border-color: transparent; box-shadow: none; }
+.app-shell[data-draft="true"] #saveButton:hover:not(:disabled) { background: color-mix(in srgb, var(--board-button, #1e2027) 86%, var(--board-paper, #faf9f6)); }
 
 .draft-board-heading,
 .draft-hint,
 .draft-dialog {
-  --draft-paper: #faf9f6;
-  --draft-card: #fff;
-  --draft-ink: #1b1d23;
-  --draft-muted: #5f636b;
-  --draft-edge: #e3e2dd;
-  --draft-soft: #f5f4f0;
-  --draft-line: #d2d2ce;
-  --draft-violet: #6a4cd1;
+  --draft-paper: var(--start-paper, #faf9f6);
+  --draft-card: var(--start-card, #fff);
+  --draft-ink: var(--start-ink, #1b1d23);
+  --draft-muted: var(--start-ink-soft, #5f636b);
+  --draft-edge: var(--start-edge, #e3e2dd);
+  --draft-soft: var(--start-soft, #f5f4f0);
+  --draft-line: var(--start-line-strong, #d2d2ce);
+  --draft-violet: var(--start-violet, #6a4cd1);
+  --draft-button: var(--button, #1e2027);
+  --draft-button-text: var(--button-text, #fff);
+  --draft-danger: var(--start-danger, #b52f42);
   font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   color: var(--draft-ink);
 }
@@ -1546,14 +1549,14 @@ main {
 .draft-dialog .dialog-body { padding: 0 28px; }
 .draft-dialog .dialog-footer { flex-wrap: wrap; padding: 0 28px 28px; gap: 8px; }
 .draft-dialog .dialog-footer button { min-height: 42px; padding-inline: 14px; border-radius: 10px; font-size: 14px; font-weight: 620; }
-.draft-dialog .primary-button { color: #fff; background: #1e2027; border-color: transparent; }
-.draft-dialog .primary-button:hover { background: #32343a; }
+.draft-dialog .primary-button { color: var(--draft-button-text); background: var(--draft-button); border-color: transparent; }
+.draft-dialog .primary-button:hover { background: color-mix(in srgb, var(--draft-button) 86%, var(--draft-paper)); }
 .draft-dialog .secondary-button { color: var(--draft-ink); background: var(--draft-card); border-color: var(--draft-line); }
 .draft-dialog .secondary-button:hover { background: var(--draft-soft); }
 .draft-dialog .close-dialog-button { color: var(--draft-ink); }
 .draft-file-detail { margin: 0 0 18px; padding: 18px; border: 1px solid var(--draft-edge); border-radius: 13px; background: var(--draft-soft); font-size: 15px; line-height: 1.8; }
 .draft-file-detail code { font-size: 13px; }
-.draft-dialog .draft-save-message { color: #b52f42; font-weight: 600; }
+.draft-dialog .draft-save-message { color: var(--draft-danger); font-weight: 600; }
 
 .browser-note {
   margin: 13px 0 0;
@@ -2773,7 +2776,7 @@ dialog::backdrop {
 }
 
 .confirmation-body p:last-child {
-  color: var(--ink-faint);
+  color: var(--draft-muted, var(--ink-faint));
   line-height: 1.5;
 }
 
@@ -3004,6 +3007,10 @@ dialog::backdrop {
   font-size: 13px;
   line-height: 1.5;
 }
+
+.about-storage { margin-top: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.about-storage summary { cursor: pointer; }
+.about-storage p { margin-top: 6px; }
 
 .about-whats-new,
 .about-update a,

@@ -75,6 +75,23 @@ export async function openCardDialog(page, cardId) {
   await expect(page.locator('#cardDialog')).toBeVisible();
 }
 
+export async function showBoardAction(page, selector) {
+  const action = page.locator(selector);
+  const toggle = page.locator('#boardActionsToggle');
+  if (await action.isHidden() && await toggle.isVisible()) await toggle.click();
+}
+
+export async function boardAction(page, selector) {
+  await showBoardAction(page, selector);
+  await page.locator(selector).click();
+}
+
+export async function selectFilter(page, selector, value) {
+  const filter = page.locator(selector);
+  if (await filter.isHidden()) await page.locator('#filtersToggle').click();
+  await filter.selectOption(value);
+}
+
 /** Card ids in DOM order for a column. */
 export function columnCardIds(page, column) {
   return page.locator(`.card-list[data-column="${column}"] .kanban-card`).evaluateAll(

@@ -13,6 +13,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <!-- LEDGERBOARD_STYLES -->
     <!-- LEDGERBOARD_START_STYLES -->
+    <!-- LEDGERBOARD_BOARD_STYLES -->
     <template id="ledgerboardDiagramStyles">
     <!-- LEDGERBOARD_STUDIO_STYLES -->
     </template>
@@ -20,31 +21,48 @@
   <body data-board-cloud="true">
     <!-- LEDGERBOARD_START -->
     <div class="app-shell" id="appShell" data-density="comfortable">
+      <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M3 13 6.5 5h11l3.5 8v6H3zm0 0h5l1.7 2.5h4.6L16 13h5"/></symbol>
+          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-3.5-3.5L16 12l-3.5 3.5"/></symbol>
+          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></symbol>
+          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m8 12 2.6 2.6L16 9.4" stroke="#fff"/></symbol>
+          <symbol id="board-custom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
+          <symbol id="board-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></symbol>
+          <symbol id="board-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-6 6h2"/><circle cx="8" cy="6" r="1.6" fill="var(--board-card)"/><circle cx="15" cy="12" r="1.6" fill="var(--board-card)"/></symbol>
+          <symbol id="board-chart" viewBox="0 0 24 24"><path d="M3 3v17h18M7 15v-4m5 4V6m5 9V9"/></symbol>
+          <symbol id="board-settings" viewBox="0 0 24 24"><path d="m9.2 3-.7 2.5-2 .9-2.3-.8-2 3.4 1.7 1.8v2.4L2.2 15l2 3.4 2.3-.8 2 .9.7 2.5h4l.7-2.5 2-.9 2.3.8 2-3.4-1.7-1.8v-2.4l1.7-1.8-2-3.4-2.3.8-2-.9L13.2 3Z"/><circle cx="11.2" cy="12" r="3.1"/></symbol>
+          <symbol id="board-menu" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></symbol>
+          <symbol id="board-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+          <symbol id="board-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
+          <symbol id="board-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+          <symbol id="board-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+        </defs>
+      </svg>
       <header class="topbar">
         <div class="brand-block">
           <div class="brand-mark" aria-hidden="true"><span>AO</span><svg class="draft-brand-mark" viewBox="0 0 38 38"><rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff35"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg></div>
-          <div>
-            <p class="eyebrow" id="workspaceName">Workspace</p>
-            <h1 id="boardTitle">LedgerBoard</h1>
-          </div>
+          <span class="brand-title">LedgerBoard</span>
         </div>
 
-        <nav class="view-switcher" aria-label="Application views">
-          <button class="view-tab is-active" type="button" data-view="board" aria-pressed="true">
-            Board
+        <nav class="view-switcher" id="globalViewTabs" aria-label="Application views">
+          <button class="view-tab is-active" id="boardTab" type="button" data-view="board" aria-pressed="true">
+            <svg class="board-icon" aria-hidden="true"><use href="#start-board-icon"/></svg><span class="view-tab-label">Board</span>
           </button>
-          <button class="view-tab" type="button" data-view="settings" aria-pressed="false">
-            People &amp; labels
+          <button class="view-tab" id="boardSettingsButton" type="button" data-view="settings" aria-pressed="false">
+            <svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span class="view-tab-label">People &amp; labels</span>
           </button>
-          <button class="view-tab" type="button" data-view="analytics" aria-pressed="false">
-            Analytics
+          <button class="view-tab" id="analyticsTab" type="button" data-view="analytics" aria-pressed="false">
+            <svg class="board-icon" aria-hidden="true"><use href="#board-chart"/></svg><span class="view-tab-label">Analytics</span>
           </button>
           <button class="view-tab" type="button" data-view="diagrams" aria-pressed="false">
             Diagrams
           </button>
         </nav>
 
-        <div class="topbar-actions">
+        <div class="topbar-actions" id="globalBoardActions">
           <div class="save-state" id="saveState" data-state="idle" aria-live="polite">
             <span class="save-state-icon" id="saveStateIcon" aria-hidden="true">•</span>
             <span class="save-state-copy">
@@ -69,7 +87,7 @@
             Review repair
           </button>
           <button class="secondary-button" id="connectButton" type="button">
-            Switch board
+            <svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span id="connectButtonLabel">Switch board</span>
           </button>
           <button class="secondary-button" id="newBoardButton" type="button" hidden>
             New board
@@ -87,6 +105,67 @@
       </header>
 
       <main>
+        <section class="board-workspace" id="boardWorkspace" aria-label="Board workspace" hidden>
+          <div class="board-heading">
+            <div class="board-identity">
+              <svg class="board-project-mark" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#ffe1ce"/><g stroke="#41261f" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 18 22-5 6 26-22 5Z" fill="#fd7950"/><rect x="20" y="14" width="21" height="27" rx="3" transform="rotate(8 31 28)" fill="#fffdf6"/><path d="m26 22 10 1.5M25 28l7 1" fill="none"/></g></svg>
+              <div class="board-name-wrap">
+                <p class="visually-hidden" id="workspaceName">Workspace</p>
+                <div class="board-title-row" id="connectedBoardHeading">
+                  <h1 id="boardTitle" tabindex="-1">LedgerBoard</h1>
+                  <button class="draft-icon-button" id="boardRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg></button>
+                </div>
+                <div class="draft-board-heading" id="draftBoardHeading" hidden>
+                  <div class="draft-title-row">
+                    <h1 id="draftBoardTitle" tabindex="-1">Untitled board</h1>
+                    <button class="draft-icon-button" id="draftRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg></button>
+                  </div>
+                </div>
+                <div class="board-meta" id="boardMeta">
+                  <span id="draftBoardStatus" hidden>Draft in this tab</span>
+                  <span id="draftMetaDivider" aria-hidden="true" hidden>·</span>
+                  <button id="draftSaveButton" type="button" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>Save to folder</button>
+                </div>
+              </div>
+            </div>
+            <div class="board-people-tools" id="boardPeopleTools">
+              <button class="board-members" id="boardMembers" type="button" aria-label="People and labels" title="People and labels" hidden></button>
+              <div class="board-menu-wrap">
+                <button class="board-icon-button" id="boardActionsToggle" type="button" aria-label="Board actions" title="Board actions" aria-haspopup="menu" aria-expanded="false" aria-controls="boardActionsMenu"><svg class="board-icon" aria-hidden="true"><use href="#board-menu"/></svg></button>
+                <div class="board-actions-menu" id="boardActionsMenu" role="menu" aria-label="Board actions" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="command-strip" id="boardToolbar">
+            <div class="board-view-tabs" id="boardViewTabs" role="group" aria-label="Board view"></div>
+            <div class="board-tool-group" id="boardToolGroup">
+              <label class="search-control" id="boardSearchControl">
+                <svg class="board-icon" aria-hidden="true"><use href="#board-search"/></svg>
+                <span class="visually-hidden">Search cards</span>
+                <input id="searchInput" type="search" placeholder="Search tickets" aria-label="Search tickets" aria-keyshortcuts="/" autocomplete="off">
+                <kbd aria-hidden="true">/</kbd>
+              </label>
+              <button class="board-tool-button mobile-search" id="showSearchButton" type="button" aria-label="Show search" aria-expanded="false" aria-controls="searchInput"><svg class="board-icon" aria-hidden="true"><use href="#board-search"/></svg></button>
+              <button class="board-tool-button filter-toggle" id="filtersToggle" type="button" aria-label="Filters" aria-expanded="false" aria-controls="filtersPopover"><svg class="board-icon" aria-hidden="true"><use href="#board-filter"/></svg><span class="filter-text">Filters</span><span id="filterCount" hidden></span></button>
+              <button class="primary-button add-outcome-button" id="addCardButton" type="button" aria-keyshortcuts="n" disabled>
+                <svg class="board-icon" aria-hidden="true"><use href="#board-plus"/></svg>New ticket
+              </button>
+              <div class="filters-popover" id="filtersPopover" role="group" aria-labelledby="filtersTitle" hidden>
+                <div class="filter-heading"><h2 id="filtersTitle">Filter tickets</h2><button id="filterReset" type="button">Reset</button></div>
+                <label class="select-control"><span>Label</span><select id="areaFilter"><option value="">All labels</option></select></label>
+                <label class="select-control"><span>Assignee</span><select id="assigneeFilter"><option value="">Anyone</option><option value="__unassigned__">Unassigned</option></select></label>
+                <label class="select-control compact-select"><span>Priority</span><select id="priorityFilter"><option value="">All priorities</option><option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option></select></label>
+                <button class="primary-button" id="filterApply" type="button">Show tickets</button>
+              </div>
+            </div>
+            <div class="board-stats" aria-label="Board summary" hidden>
+              <div><strong id="activeCount">0</strong><span>active</span></div>
+              <div><strong id="blockedCount">0</strong><span>waiting</span></div>
+              <div><strong id="doingCount">0</strong><span>in progress</span></div>
+            </div>
+          </div>
+          <div class="board-filter-summary" id="filterSummary" aria-live="polite" hidden></div>
+        </section>
         <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
           <p id="externalChangeMessage"></p>
           <div class="external-change-actions">
@@ -122,69 +201,13 @@
           </details>
         </aside>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
-          <div class="draft-board-heading" id="draftBoardHeading" hidden>
-            <div class="draft-identity">
-              <svg class="draft-project-mark" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#ffe1ce"/><g stroke="#41261f" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 18 22-5 6 26-22 5Z" fill="#fd7950"/><rect x="20" y="14" width="21" height="27" rx="3" transform="rotate(8 31 28)" fill="#fffdf6"/><path d="m26 22 10 1.5M25 28l7 1" fill="none"/></g></svg>
-              <div>
-                <div class="draft-title-row">
-                  <h2 id="draftBoardTitle" tabindex="-1">Untitled board</h2>
-                  <button class="draft-icon-button" id="draftRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></svg></button>
-                </div>
-                <div class="draft-meta"><span id="draftBoardStatus">Draft in this tab</span><span aria-hidden="true">·</span><button id="draftSaveButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></svg>Save to folder</button></div>
-              </div>
-            </div>
-          </div>
-          <div class="command-strip">
-            <div class="search-control">
-              <span aria-hidden="true">⌕</span>
-              <label class="visually-hidden" for="searchInput">Search cards</label>
-              <input id="searchInput" type="search" placeholder="Search tickets, details, or IDs" autocomplete="off">
-            </div>
-
-            <label class="select-control">
-              <span>Label</span>
-              <select id="areaFilter">
-                <option value="">All labels</option>
-              </select>
-            </label>
-
-            <label class="select-control">
-              <span>Assignee</span>
-              <select id="assigneeFilter">
-                <option value="">Anyone</option>
-                <option value="__unassigned__">Unassigned</option>
-              </select>
-            </label>
-
-            <label class="select-control compact-select">
-              <span>Priority</span>
-              <select id="priorityFilter">
-                <option value="">All</option>
-                <option value="P1">P1</option>
-                <option value="P2">P2</option>
-                <option value="P3">P3</option>
-                <option value="P4">P4</option>
-              </select>
-            </label>
-
-            <div class="board-stats" aria-label="Board summary">
-              <div><strong id="activeCount">0</strong><span>active</span></div>
-              <div><strong id="blockedCount">0</strong><span>waiting</span></div>
-              <div><strong id="doingCount">0</strong><span>in progress</span></div>
-            </div>
-
-            <button class="primary-button add-outcome-button" id="addCardButton" type="button" disabled>
-              <span aria-hidden="true">+</span>
-              New ticket
-            </button>
-          </div>
-
           <div class="draft-hint" id="draftHint" hidden>
             <svg class="draft-papers" viewBox="0 0 132 108" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round"><g stroke="#312b37" stroke-width="1.9"><rect transform="rotate(-15 53 53)" x="25" y="26" width="56" height="59" rx="6" fill="#bbaeef"/><rect transform="rotate(12 75 52)" x="46" y="23" width="55" height="64" rx="6" fill="#fd875f"/><g transform="rotate(-5 63 52)"><rect x="36" y="18" width="54" height="68" rx="6" fill="#fffefc"/><path d="M47 44h31M47 52h23M47 60h15" stroke="#928d96" stroke-width="2.5"/><path d="M49 32h16" stroke="#fa744e" stroke-width="6"/></g></g><path d="M18 41 7 35M23 31l-6-11m12 6-1-11" stroke="#ef794c" stroke-width="3" fill="none"/><path d="m76 61 8 33 6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z" fill="#704dcc" stroke="#fff" stroke-width="2.5"/></svg>
-            <div><h2>Start with a ticket</h2><p>Add it to Inbox, then move it across the board as work progresses.</p></div>
+            <div><h2>Start with a ticket</h2><p id="draftHintCopy">Add it to Inbox, then move it across the board as work progresses.</p></div>
+            <button class="board-guide-button" id="boardGuideButton" type="button" aria-haspopup="dialog">How they work together<svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
             <button class="draft-icon-button" id="draftHintDismissButton" type="button" aria-label="Dismiss tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
           </div>
-          <div class="mobile-column-tabs" id="mobileColumnTabs" aria-label="Board columns"></div>
+          <div class="mobile-column-tabs" id="mobileColumnTabs" role="group" aria-label="Jump to column"></div>
           <p class="column-edit-validation-message" id="columnEditValidationMessage" role="alert" hidden></p>
 
           <div class="board-canvas" id="boardCanvas">
@@ -1062,6 +1085,10 @@
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>
         <p class="about-revision" id="aboutRevision" hidden></p>
+        <details class="about-storage" id="aboutStorageDetails" hidden>
+          <summary>Storage details</summary>
+          <p id="aboutStorageNote"></p>
+        </details>
         <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
           What's new in this version
         </a>

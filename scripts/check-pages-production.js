@@ -272,7 +272,9 @@ async function checkDocument(page, expectedSha, expectedBuild) {
         .map((element) => element.getAttribute('src') || element.getAttribute('href')),
       manifest: globalThis.document
         .querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
-      diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery),
+      diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery
+        || globalThis.document.querySelector('#ledgerboardDiagramScripts')?.content
+          .querySelector('[data-ledgerboard-module="diagram-gallery"]')),
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
@@ -410,6 +412,10 @@ async function smokeFallbackContext(browser, url) {
       const label = globalThis.document.querySelector('#saveStateLabel');
       return label?.textContent === 'Saved in this tab';
     });
+    if (await page.locator('#boardActionsToggle').count()) {
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#boardActionsMenu').waitFor({ state: 'visible' });
+    }
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportBundleButton').click();
     const download = await downloadPromise;

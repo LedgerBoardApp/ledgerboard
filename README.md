@@ -110,9 +110,16 @@ compatible option for browsers that do not provide it. Browsers without that API
 start with **New board**, or import all three Markdown files, edit the bundle in memory, and
 export a validated ZIP with the canonical filenames. New boards start immediately as **Untitled
 board** with the five default workflow columns and no people or tickets. A draft stays only in
-the current tab; edits autosave there and the toolbar says **Saved in this tab**. This does not
+the current tab; edits autosave there and the save status says **Saved in this tab**. This does not
 claim that VS Code or a source folder received those edits. Reloading or closing the tab discards
 an unexported draft; **Save to folder** or **Export board bundle** keeps it.
+
+The board header shows the current project and its real save status. Use **Tickets** and
+**Analytics** to switch views of the same board; **Board settings** opens the people, labels,
+columns, and appearance configuration. Search by ticket ID, title, or details; **Filters**
+combines label, assignee, and priority with removable chips. On narrow screens, use the column
+tabs or swipe the board to reach another lane. **Board actions** holds reload, new board,
+export, and folder controls; **About LedgerBoard** is there in the web app when a board is open.
 
 **Save to folder** explains the folder-wide permission first, then opens the browser picker only
 after **Choose folder**. Pick a dedicated folder without existing board files. LedgerBoard writes

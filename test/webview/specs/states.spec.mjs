@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
+import { boardAction, boardSource, holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('load, save, and recovery states', () => {
   test('autosaves ordinary edits after the brief pending state without a review dialog', async ({ page }) => {
@@ -90,7 +90,7 @@ test.describe('load, save, and recovery states', () => {
       await dialog.dismiss();
     });
     await page.locator('#keepLocalButton').click();
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     expect(dialogs).toBe(0);
     expect(await page.evaluate(() =>
       window.ledgerboardHarness.posted.filter((message) => message.type === 'reload').length)).toBe(0);
@@ -493,7 +493,7 @@ test.describe('load, save, and recovery states', () => {
     await page.evaluate(() => window.ledgerboardHarness.saveError('Disk is read only.'));
     await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
 
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
 
     await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
     await expect(page.locator('.kanban-card')).toHaveCount(6);

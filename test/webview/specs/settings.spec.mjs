@@ -381,10 +381,11 @@ test.describe('settings view', () => {
     await expect(page.locator('#columnsLimitMessage')).toHaveText(
       'A board can have a maximum of 10 columns.',
     );
-    await expect(page.locator('#kanbanBoard')).toHaveAttribute(
-      'style',
-      /grid-template-columns: repeat\(10, minmax\(var\(--column-width\), 1fr\)\)/,
-    );
+    await expect(page.locator('#kanbanBoard')).toHaveCSS('--column-count', '10');
+    await page.locator('.view-tab[data-view="board"]').click();
+    await expect(page.locator('.kanban-column')).toHaveCount(10);
+    expect(await page.locator('#kanbanBoard').evaluate((board) =>
+      getComputedStyle(board).gridTemplateColumns.split(' ').length)).toBe(10);
   });
 
   test('requires a destination before removing a non-empty column', async ({ page }) => {

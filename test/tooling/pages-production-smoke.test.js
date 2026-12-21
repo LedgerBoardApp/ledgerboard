@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, lazyDiagram = home } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -34,6 +34,8 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
   ];
   if (home) {
     homeSelectors.forEach((selector) => exists.add(selector));
+    exists.add('#boardActionsToggle');
+    exists.add('#boardActionsMenu');
     visible.add('#startHome');
     visible.add('#startNewBoardButton');
     visible.add('#startOpenFolderButton');
@@ -86,7 +88,7 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           csp: "connect-src 'none'; manifest-src 'self'; worker-src 'self';",
           externalResources: [],
           manifest: './manifest.webmanifest',
-          diagramEntry,
+          diagramEntry: diagramEntry && (!lazyDiagram || source.includes('ledgerboardDiagramScripts')),
         };
       }
       if (source.includes('navigator.serviceWorker.ready')) return undefined;
@@ -139,6 +141,9 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           visible.add('#startFolderPane');
           visible.add('#startFolderUnavailable');
           visible.add('#startImportFilesButton');
+        } else if (selector === '#boardActionsToggle') {
+          visible.add('#boardActionsMenu');
+          visible.add('#exportBundleButton');
         } else if (['#startImportFilesButton', '#importBoardFilesButton'].includes(selector)) {
           const resolve = events.get('filechooser');
           assert.ok(resolve, 'The explicit import action must open a file chooser.');
@@ -155,7 +160,8 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
             visible.add('#boardView');
             visible.add(card);
             visible.add('#saveButton');
-            visible.add('#exportBundleButton');
+            if (home) visible.add('#boardActionsToggle');
+            else visible.add('#exportBundleButton');
           } });
         } else if (selector === card) {
           visible.add('#cardDialog');
@@ -172,6 +178,7 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           visible.delete('#saveReviewDialog');
         } else if (selector === '#exportBundleButton') {
           assert.equal(saved, true);
+          if (home) assert.ok(visible.has('#boardActionsMenu'), 'Export must be opened from the board actions menu.');
           events.get('download')({ suggestedFilename: () => 'ledgerboard-board-bundle.zip', failure: async () => null });
         }
       },
@@ -378,6 +385,12 @@ test('production smoke reaches current Home and a real Board action while offlin
   assert.equal(fake.closed(), true);
 });
 
+test('production smoke recognizes a lazy diagram route before Studio is opened', async () => {
+  const fake = fakeSmoke({ lazyDiagram: true });
+  await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+  assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
+});
+
 test('production smoke keeps legacy welcome and optional diagram entry for rollback builds', async () => {
   for (const diagramEntry of [true, false]) {
     const fake = fakeSmoke({ home: false, diagramEntry });
@@ -425,6 +438,9 @@ test('production fallback imports through the visible current or legacy action a
       assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startOpenFolderButton'));
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startFolderUnavailable' && state === 'visible'));
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startHome' && state === 'hidden'));
+      const actions = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#boardActionsToggle');
+      const exportIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#exportBundleButton');
+      assert.ok(actions >= 0 && exportIndex > actions);
     } else {
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
     }

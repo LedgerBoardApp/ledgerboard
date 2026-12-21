@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, historySource, openBoard, openCardDialog, waitForSaved } from './helpers.mjs';
+import { boardAction, boardSource, columnCardIds, historySource, openBoard, openCardDialog, waitForSaved } from './helpers.mjs';
 
 const card = (page, id) => page.locator(`[data-card-id="${id}"]`);
 const menu = (page) => page.locator('#cardActionMenu');
@@ -36,7 +36,7 @@ test.describe('ticket context-menu ordering', () => {
     expect(await moves(page, 'AO-001')).toEqual([]);
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
 
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     await expect.poll(() => columnCardIds(page, 'inbox')).toEqual(['AO-002', 'AO-001']);
     await choose(page, 'AO-002', 'Move to bottom');
     await expect.poll(() => columnCardIds(page, 'inbox')).toEqual(['AO-001', 'AO-002']);
@@ -47,7 +47,7 @@ test.describe('ticket context-menu ordering', () => {
     expect(await moves(page, 'AO-002')).toMatchObject([{ from: 'inbox', to: 'inbox' }, { from: 'inbox', to: 'inbox' }]);
     expect(await moves(page, 'AO-001')).toEqual([]);
 
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     await expect.poll(() => columnCardIds(page, 'inbox')).toEqual(['AO-001', 'AO-002']);
   });
 
@@ -144,7 +144,7 @@ test.describe('ticket context-menu ordering', () => {
     await waitForSaved(page);
     expect(await moves(page, 'AO-025')).toHaveLength(2);
     expect(await moves(page, 'AO-003')).toEqual([]);
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     await expect.poll(() => columnCardIds(page, 'next')).toEqual([...original.filter((id) => id !== 'AO-025'), 'AO-025']);
   });
 

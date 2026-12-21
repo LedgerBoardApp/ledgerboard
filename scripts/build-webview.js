@@ -21,10 +21,10 @@ function inlineStyle(source) {
   return `    <style nonce="${INLINE_NONCE}">\n${indent(source, 6)}\n    </style>`;
 }
 
-function inlineScript(source, moduleName) {
+function inlineScript(source, moduleName, spaces = 6) {
   const moduleAttribute = moduleName ? ` data-ledgerboard-module="${moduleName}"` : '';
   const safeSource = source.replaceAll('</script', '<\\/script');
-  return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, 6)}\n    </script>`;
+  return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${indent(safeSource, spaces)}\n    </script>`;
 }
 
 // The webview CSP admits only nonce-bearing inline scripts, so a module cannot
@@ -116,6 +116,7 @@ function buildWebviewHtml(_options = {}) {
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_START_STYLES -->', inlineStyle(readSource('start.css'))],
+    ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'))],
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
@@ -140,7 +141,8 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineScript(readSource('diagram-onedrive-transport.js'), 'diagram-onedrive-transport')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
     ['    <!-- LEDGERBOARD_START_SCRIPT -->', inlineScript(readSource('start-screen.js'), 'start-screen')],
-    ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
+    // The app is the largest cold script; avoid adding HTML indentation to each source line.
+    ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'), null, 0)],
   ]);
   let html = readSource('index.html');
   for (const [marker, content] of replacements) {
