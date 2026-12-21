@@ -634,7 +634,7 @@
     // ---- Tickets ----
 
     async function showForTicket(ticketId) {
-      show("diagrams", { fromLocation: true });
+      show("diagrams");
       await ensureStarted();
       layout.showTab("diagrams");
       layout.setSidebar(true, { quiet: true });

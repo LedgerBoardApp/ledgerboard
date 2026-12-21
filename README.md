@@ -204,8 +204,9 @@ remain available independently, including before a hosted deployment.
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
   and confirmed deletion. The ticket side drawer supports creation and editing; an existing ticket
-  can open its linked diagrams from there. Choose **Move to top** or **Move to bottom** to
-  reprioritize the ticket in its current column without dragging. Focus a ticket and press
+  can open its linked diagrams from there. Choose **Save changes** or **Cancel** before opening
+  linked diagrams if ticket fields have unsubmitted edits. Choose **Move to top** or **Move to bottom**
+  to reprioritize the ticket in its current column without dragging. Focus a ticket and press
   <kbd>Shift</kbd>+<kbd>F10</kbd> or the <kbd>ContextMenu</kbd> key for the same actions.
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 

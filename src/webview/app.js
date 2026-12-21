@@ -71,12 +71,12 @@
     actionMenuCardId: null,
     actionMenuTrigger: null,
     currentView: standalone ? "home" : "board",
-    settingsContextView: "board",
+    settingsContext: "board",
     settingsPane: "general",
     settingsOpener: null,
     cardOpener: null,
     cardFocusId: null,
-    cardFocusRestored: true,
+    cardRestored: true,
     mobileColumn: "doing",
     mobileColumnIntent: null,
     editingCardId: null,
@@ -143,7 +143,7 @@
         setView("board");
         openCardDialog(id);
       },
-      showView: (view) => setView(view, { fromLocation: true }),
+      showView: setView,
       showToast,
     });
     diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
@@ -216,7 +216,7 @@
       "statusMessage", "unsavedIndicator", "lastLoadedLabel", "cardDialog", "cardForm",
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "deleteCardButton", "submitCardButton",
-      "cardLinkedDiagrams", "cardLinkedText", "cardSaveHint",
+      "cardLinkedDiagrams", "cardLinkedText", "cardSaveHint", "cardDraftNotice",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
@@ -430,15 +430,6 @@
       event.preventDefault();
       closeSettings();
     });
-    elements.settingsView.addEventListener("close", () => {
-      placeDrawerNotices();
-      placeToastRegion();
-    });
-    elements.cardDialog.addEventListener("close", () => {
-      if (elements.cardDialog.open) return;
-      placeDrawerNotices();
-      restoreCardFocus();
-    });
     for (const [drawer, close] of [
       [elements.cardDialog, () => closeCardDialog()],
       [elements.settingsView, () => closeSettings()],
@@ -501,6 +492,8 @@
       dialog.addEventListener("close", () => {
         scheduleUpdateSafetyCheck();
         placeToastRegion();
+        placeDrawerNotices();
+        if (dialog === elements.cardDialog && !dialog.open) restoreCardFocus();
       });
     });
     elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
@@ -604,6 +597,9 @@
     });
 
     elements.cardForm.addEventListener("submit", submitCard);
+    elements.cardForm.addEventListener("input", () => {
+      if (!cardDirty()) elements.cardDraftNotice.hidden = true;
+    });
     elements.cardDialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       closeCardDialog();
@@ -611,6 +607,10 @@
     elements.cardLinkedDiagrams.addEventListener("click", () => {
       const id = state.editingCardId;
       if (!id) return;
+      if (cardDirty()) {
+        elements.cardDraftNotice.hidden = false;
+        return;
+      }
       state.cardOpener = null;
       state.cardFocusId = null;
       closeCardDialog({ restore: false });
@@ -766,7 +766,7 @@
 
   function placeWorkspaceControls() {
     const workspace = Boolean(state.board) && ["board", "settings", "analytics"].includes(state.currentView);
-    const context = state.currentView === "settings" ? state.settingsContextView : state.currentView;
+    const context = state.currentView === "settings" ? state.settingsContext : state.currentView;
     const active = document.activeElement;
     elements.appShell.dataset.boardLoaded = String(Boolean(state.board));
     elements.appShell.dataset.view = state.currentView;
@@ -3974,8 +3974,9 @@
     state.cardOpener = active instanceof HTMLElement && active !== document.body && active.getClientRects().length
       && !elements.cardActionMenu.contains(active) ? active : null;
     state.cardFocusId = null;
-    state.cardFocusRestored = false;
+    state.cardRestored = false;
     elements.cardExternalNotice.hidden = true;
+    elements.cardDraftNotice.hidden = true;
     state.editingCardId = cardId;
     state.pendingDeletionCardId = null;
     state.deleteConfirmationFocusTarget = null;
@@ -3987,6 +3988,7 @@
     elements.cardAssignee.value = card?.detailValues.assignee || "";
     elements.cardColumn.value = card?.columnId || defaultColumn || firstColumnId();
     elements.cardPriority.value = card?.priority || "P2";
+    elements.cardDialog.draft = cardValues();
     elements.cardDialogEyebrow.textContent = card ? card.id : "New ticket";
     elements.cardDialogTitle.textContent = card ? `Edit ${card.id}` : "New ticket";
     elements.submitCardButton.textContent = card ? "Save changes" : "Create ticket";
@@ -4030,16 +4032,25 @@
 
   function closeCardDialog({ restore = true } = {}) {
     if (!elements.cardDialog.open) return;
-    if (!restore) state.cardFocusRestored = true;
+    if (!restore) state.cardRestored = true;
     elements.cardDialog.close();
     placeDrawerNotices();
     placeToastRegion();
     if (restore) restoreCardFocus();
   }
 
+  function cardValues() {
+    return Array.from(elements.cardForm.querySelectorAll(".field :is(input,textarea,select)"), (field) => field.value);
+  }
+
+  function cardDirty() {
+    const current = cardValues();
+    return elements.cardDialog.draft?.some((value, index) => value !== current[index]) ?? false;
+  }
+
   function restoreCardFocus() {
-    if (state.cardFocusRestored) return;
-    state.cardFocusRestored = true;
+    if (state.cardRestored) return;
+    state.cardRestored = true;
     const submitted = state.cardFocusId;
     const id = submitted || state.editingCardId;
     const opener = state.cardOpener;
@@ -4936,7 +4947,7 @@
   function closeSettings() {
     if (state.currentView !== "settings") return;
     const opener = state.settingsOpener;
-    setView(state.settingsContextView);
+    setView(state.settingsContext);
     const target = opener?.isConnected && opener.getClientRects().length ? opener : elements.boardSettingsButton;
     if (target?.getClientRects().length) target.focus({ preventScroll: true });
   }
@@ -4960,13 +4971,12 @@
     for (const panel of [elements.externalChangeNotice, elements.mergeConflictPanel, elements.repairButton]) {
       const destination = panel === elements.repairButton && target !== elements.settingsNoticeSlot ? null : target;
       if (destination && panel.parentElement !== destination) {
-        if (!panel.drawerNoticeHome) panel.drawerNoticeHome = { parent: panel.parentElement, next: panel.nextSibling };
+        if (!panel.drawerHome) panel.drawerHome = { parent: panel.parentElement, next: panel.nextSibling };
         destination.append(panel);
-      } else if (!destination && panel.drawerNoticeHome) {
-        const home = panel.drawerNoticeHome;
-        if (home?.next?.parentElement === home.parent) home.parent.insertBefore(panel, home.next);
-        else home?.parent.append(panel);
-        delete panel.drawerNoticeHome;
+      } else if (!destination && panel.drawerHome) {
+        const home = panel.drawerHome;
+        home.parent.insertBefore(panel, home.next?.parentElement === home.parent ? home.next : null);
+        delete panel.drawerHome;
       }
     }
   }
@@ -4974,14 +4984,14 @@
   function setView(view, { fromLocation = false } = {}) {
     const previous = state.currentView;
     if (view === "settings" && previous !== "settings") {
-      if (["board", "analytics"].includes(previous)) state.settingsContextView = previous;
-      else state.settingsContextView = "board";
+      if (["board", "analytics"].includes(previous)) state.settingsContext = previous;
+      else state.settingsContext = "board";
       state.settingsPane = "general";
       if (!state.settingsOpener && document.activeElement instanceof HTMLElement
           && document.activeElement !== document.body) state.settingsOpener = document.activeElement;
     }
     state.currentView = view;
-    const context = view === "settings" ? state.settingsContextView : view;
+    const context = view === "settings" ? state.settingsContext : view;
     if (previous !== view) {
       closeBoardActions();
       closeFilters();
