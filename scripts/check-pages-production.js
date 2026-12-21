@@ -272,7 +272,9 @@ async function checkDocument(page, expectedSha, expectedBuild) {
         .map((element) => element.getAttribute('src') || element.getAttribute('href')),
       manifest: globalThis.document
         .querySelector('link[rel="manifest"]')?.getAttribute('href') ?? '',
-      diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery),
+      diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery
+        || globalThis.document.querySelector('#ledgerboardDiagramScripts')?.content
+          .querySelector('[data-ledgerboard-module="diagram-gallery"]')),
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);

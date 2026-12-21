@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, lazyDiagram = home } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -88,7 +88,7 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           csp: "connect-src 'none'; manifest-src 'self'; worker-src 'self';",
           externalResources: [],
           manifest: './manifest.webmanifest',
-          diagramEntry,
+          diagramEntry: diagramEntry && (!lazyDiagram || source.includes('ledgerboardDiagramScripts')),
         };
       }
       if (source.includes('navigator.serviceWorker.ready')) return undefined;
@@ -383,6 +383,12 @@ test('production smoke reaches current Home and a real Board action while offlin
   assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startHomeLink'));
   assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
   assert.equal(fake.closed(), true);
+});
+
+test('production smoke recognizes a lazy diagram route before Studio is opened', async () => {
+  const fake = fakeSmoke({ lazyDiagram: true });
+  await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+  assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
 });
 
 test('production smoke keeps legacy welcome and optional diagram entry for rollback builds', async () => {
