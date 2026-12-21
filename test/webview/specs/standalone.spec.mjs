@@ -2126,6 +2126,111 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
   await expect(page.locator('#cardDialog')).toBeHidden();
 });
 
+async function suspendPristineConnectedTicket(page) {
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.locator('#cardTitle')).toHaveValue('Confirm research themes');
+  await page.goBack();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  const sample = await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return { guarded: event.defaultPrevented, status: window.LedgerBoardSession.updateSafety().status };
+  });
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  const home = await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return { guarded: event.defaultPrevented, status: window.LedgerBoardSession.updateSafety().status };
+  });
+  return { sample, home };
+}
+
+for (const [folderKind, folderName] of [['different-named', 'second-board'], ['same-named', 'first-board']]) {
+  test(`a pristine suspended ticket cannot overwrite the same ID in a ${folderKind} folder`, async ({ page }) => {
+    const bundle = createBundle(model);
+    const replacement = createBundle(model);
+    replacement.boardSource = replacement.boardSource.replace('Confirm research themes', 'Second folder ticket');
+    await installStandaloneFolder(page, bundle, 'first-board');
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#connectButton')).toHaveText('first-board');
+    await page.evaluate(({ bundle, name }) => {
+      window.__replacementPickerCalls = 0;
+      window.__replacementSources = {
+        'BOARD.md': bundle.boardSource,
+        'KANBAN-CONFIG.md': bundle.configSource,
+        'KANBAN-HISTORY.md': bundle.historySource,
+      };
+      window.showDirectoryPicker = async () => {
+        window.__replacementPickerCalls += 1;
+        const sources = window.__replacementSources;
+        return {
+          name,
+          getFileHandle: async (file) => {
+            if (!(file in sources)) throw new window.DOMException(`${file} missing`, 'NotFoundError');
+            return {
+              getFile: async () => ({ text: async () => sources[file] }),
+              createWritable: async () => ({
+                write: async (value) => { sources[file] = String(value); },
+                close: async () => undefined,
+              }),
+            };
+          },
+        };
+      };
+    }, { bundle: replacement, name: folderName });
+    const safety = await suspendPristineConnectedTicket(page);
+    await page.locator('#startOpenFolderButton').click();
+    await page.locator('#startChooseFolderButton').click();
+    await expect(page.locator('#connectButton')).toHaveText(folderName);
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(1);
+    const staleDrawer = await page.locator('#cardDialog').evaluate((dialog) => dialog.open);
+    if (staleDrawer) await page.locator('#submitCardButton').click();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    expect(staleDrawer).toBe(false);
+    expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
+    expect(safety).toEqual({
+      sample: { guarded: false, status: 'clean' },
+      home: { guarded: false, status: 'clean' },
+    });
+    await page.locator('[data-card-id="AO-001"] h3').click();
+    await expect(page.locator('#cardTitle')).toHaveValue('Second folder ticket');
+    await page.locator('#submitCardButton').click();
+    await expect(page.locator('#cardDialog')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    await expect.poll(() => page.evaluate(() => window.__replacementSources['BOARD.md'])).toContain('Second folder ticket');
+    expect(await page.evaluate(() => window.__replacementSources['BOARD.md'])).not.toContain('Confirm research themes');
+  });
+}
+
+test('New board clears a pristine suspended ticket and does not block updates', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model), 'first-board');
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('first-board');
+  const safety = await suspendPristineConnectedTicket(page);
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  expect(safety).toEqual({
+    sample: { guarded: false, status: 'clean' },
+    home: { guarded: false, status: 'clean' },
+  });
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
+  await page.locator('#addCardButton').click();
+  await expect(page.locator('#cardTitle')).toHaveValue('');
+  await page.locator('#cardTitle').fill('New board ticket');
+  await page.locator('#submitCardButton').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('New board ticket');
+});
+
 test('direct samples leave a remembered OPFS folder untouched and offer it after Return', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
   await page.goto('/?standalone#board');

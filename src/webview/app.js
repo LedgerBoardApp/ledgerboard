@@ -396,7 +396,12 @@
 
   function restoreSuspendedCard() {
     const saved = state.sampleCard;
-    if (!saved || !state.board || saved.boardIdentity !== state.boardIdentity) return;
+    if (!saved) return;
+    if (!suspendedCardDirty(saved)) {
+      delete state.sampleCard;
+      return;
+    }
+    if (!state.board || saved.boardIdentity !== state.boardIdentity) return;
     if (saved.id && !model.findCard(state.board, saved.id)) return;
     openCardDialog(saved.id);
     const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
@@ -452,12 +457,14 @@
       clearAutosaveTimer();
       clearSaveOperationTimers();
       if (elements.cardDialog.open) {
-        realState.sampleCard = {
-          values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
-          title: elements.cardDialogTitle.textContent, boardIdentity: state.boardIdentity,
-          draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
-          externalText: elements.cardExternalNotice.textContent,
-        };
+        if (cardDirty()) {
+          realState.sampleCard = {
+            values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
+            title: elements.cardDialogTitle.textContent, boardIdentity: state.boardIdentity,
+            draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
+            externalText: elements.cardExternalNotice.textContent,
+          };
+        }
         closeCardDialog({ restore: false });
       }
       if (elements.settingsView.open) elements.settingsView.close();
@@ -1057,7 +1064,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || state.sampleCard || state.editingColumnId
+      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || suspendedCardDirty(state.sampleCard) || state.editingColumnId
           || (["draft", "imported"].includes(state.storageMode) && state.needsExport))) {
         event.preventDefault();
         event.returnValue = "";
@@ -1776,6 +1783,7 @@
 
   function loadRepository(payload) {
     startupMark("board-load-start", { once: true });
+    if (state.sampleCard && !suspendedCardDirty(state.sampleCard)) delete state.sampleCard;
     if (state.board && !sameBoardOrigin(payload) && hasUnfinishedCardEdit()) {
       keepUnfinishedCard();
       return;
@@ -2588,7 +2596,7 @@
       if (elements.cardDialog.open) {
         elements.cardExternalNotice.textContent = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
         elements.cardExternalNotice.hidden = false;
-      } else if (state.sampleCard) {
+      } else if (suspendedCardDirty(state.sampleCard)) {
         state.sampleCard.externalText = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
         state.sampleCard.externalNotice = false;
       }
@@ -3100,7 +3108,7 @@
   }
 
   function hasEditInProgress() {
-    return Boolean(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || !elements.cardActionMenu.hidden
       || [
         elements.cardDialog,
@@ -4521,11 +4529,14 @@
     return elements.cardDialog.draft?.some((value, index) => value !== current[index]) ?? false;
   }
 
+  function suspendedCardDirty(saved) {
+    return Boolean(saved?.draft?.some((value, index) => value !== saved.values[index]));
+  }
+
   function hasUnfinishedCardEdit() {
     if (sampleActive()) return false;
     if (elements.cardDialog.open && cardDirty()) return true;
-    const saved = state.sampleCard;
-    return Boolean(saved?.draft?.some((value, index) => value !== saved.values[index]));
+    return suspendedCardDirty(state.sampleCard);
   }
 
   function sameBoardOrigin(payload) {
@@ -7477,7 +7488,7 @@
   }
 
   function hasOpenEdit() {
-    return Boolean(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || [
         elements.cardDialog,
         elements.deleteConfirmationDialog,
@@ -7495,7 +7506,7 @@
       if (realState && (realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length)) {
         return { status: "blocked", message: "Your original board has a save or merge that needs review. Return to it before reloading." };
       }
-      if (realState?.sampleCard || realState?.editingColumnId || realState?.sampleNotices?.dialogs.length) {
+      if (suspendedCardDirty(realState?.sampleCard) || realState?.editingColumnId || realState?.sampleNotices?.dialogs.length) {
         return { status: "editing", message: "Your original board has an unfinished edit. Return to it before reloading." };
       }
       const diagram = diagramEditor?.suspendedUpdateSafety();
