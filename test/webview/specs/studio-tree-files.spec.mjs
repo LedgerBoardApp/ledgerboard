@@ -365,8 +365,8 @@ test.describe('Studio diagram tree states', () => {
   });
 
   test('asks the web app to choose a folder before saving', async ({ page }) => {
-    await page.goto('/?standalone');
-    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await page.goto('/?standalone#diagrams');
+    await page.locator('#startDiagramsLink').click();
     await expect(tree(page)).toContainText('Choose a folder to keep your diagrams');
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state')).not.toContainText('null');
@@ -396,7 +396,8 @@ test.describe('Studio diagram tree on the web app’s real folder', () => {
         if (/NotFoundError/.test(error.message)) return 'changing';
         throw error;
       });
-      await page.locator('.view-tab[data-view="diagrams"]').click();
+      await page.locator('#startTogetherLink').click();
+      await page.locator('#startTogetherDiagramsButton').click();
       await treeItem(page, 'Notes, folder').focus();
       await page.keyboard.press('F2');
       const rename = tree(page).locator('[data-testid="tree-rename-input"]');

@@ -123,10 +123,13 @@ The artifact and deployed checks both run `check-pages-production`:
 
 - the served document and the controlling service worker both report the expected channel,
   version, revision, and release URL, and the cache is keyed by the exact revision;
-- only the document, manifest, service worker, and two product icons are requested;
+- only the shell documents (including Diagram Studio when supplied), manifest, service worker,
+  and two product icons are requested;
 - local mode makes no network request for a synthetic board, connector, or analytics payload;
-- the installed shell opens offline;
-- the fallback imports, edits, and exports a complete synthetic bundle; and
+- the installed shell opens offline: current Home enters a draft Board and returns to Home, while
+  older rollback builds retain their welcome screen; Diagram Studio is checked when the build supplies it;
+- the visible fallback import action opens the file chooser, imports a complete synthetic bundle,
+  edits a ticket, completes the reviewed save, and exports the ZIP; and
 - every browser context is isolated and closes without screenshots, traces, video, or a real
   board.
 

@@ -4,7 +4,7 @@ import { menuItem } from './studio-chrome-fixture.mjs';
 
 /** Starts an editable diagram: a draft in the web app without a folder, a file in VS Code. */
 async function startDiagram(page, { standalone }) {
-  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
   await page.locator(`[data-testid="${standalone ? 'home-try-draft' : 'home-new'}"]`).click();
   await expect(page.locator('#studioHome')).toBeHidden();
   // A new file in the folder asks for its name straight away; a draft does not.
@@ -37,7 +37,7 @@ async function closeVersions(page) {
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: explicitly saves, reconciles, compares and reopens Drive copies`, async ({ page }) => {
     const standalone = host === 'web app';
-    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
+    await page.goto(`/?driveVersions${standalone ? '&standalone#diagrams' : ''}`);
     expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([]);
     await startDiagram(page, { standalone });
     const title = page.locator('[data-testid="topbar-title"]');
@@ -108,7 +108,7 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
       requests.push(request.url());
     }
   });
-  await page.goto('/pwa/');
+  await page.goto('/pwa/diagram/');
   await startDiagram(page, { standalone: true });
   const versions = await openVersions(page);
   await expect(versions.locator('#diagramDriveVersions')).toBeVisible();
@@ -116,13 +116,13 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
   await closeVersions(page);
   await rename(page, 'Local only');
   expect(requests).toEqual([]);
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.locator('#startBoardLink').click();
   await expect(page.locator('#connectOneDriveButton')).toBeHidden();
   await expect(page.locator('#connectGoogleDriveButton')).toBeHidden();
 });
 
 test('denied diagram scope leaves local editing available', async ({ page }) => {
-  await page.goto('/?driveVersions&standalone');
+  await page.goto('/?driveVersions&standalone#diagrams');
   await page.evaluate(() => { window.ledgerboardDriveHarness.state.access = 'app-data'; });
   await startDiagram(page, { standalone: true });
   await openVersions(page);
@@ -182,7 +182,7 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
       };
     };
   });
-  await page.goto('/?driveVersions&standalone');
+  await page.goto('/?driveVersions&standalone#diagrams');
   await startDiagram(page, { standalone: true });
   const versions = await openVersions(page);
   const drive = versions.locator('#diagramDriveVersions');
@@ -222,7 +222,7 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: chooses a Drive folder and opens an existing file without replacing it`, async ({ page }) => {
     const standalone = host === 'web app';
-    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
+    await page.goto(`/?driveVersions${standalone ? '&standalone#diagrams' : ''}`);
     await startDiagram(page, { standalone });
     const versions = await openVersions(page);
     const panel = versions.locator('#diagramDriveVersions');
@@ -263,7 +263,7 @@ for (const host of ['web app', 'VS Code']) {
       });
     });
     const standalone = host === 'web app';
-    await page.goto(`/?driveVersions${standalone ? '&standalone' : ''}`);
+    await page.goto(`/?driveVersions${standalone ? '&standalone#diagrams' : ''}`);
     await startDiagram(page, { standalone });
     const versions = await openVersions(page);
     const panel = versions.locator('#diagramOneDriveVersions');

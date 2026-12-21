@@ -5,11 +5,204 @@ const test = require('node:test');
 
 const {
   canonicalShellPaths,
+  cachedShellPaths,
   compareBuildInfo,
   parseArguments,
+  smokeFallbackContext,
+  smokePrimaryContext,
   validateObservedRequests,
 } = require('../../scripts/check-pages-production.js');
 const { repositoryPath } = require('../helpers/repository.js');
+const buildInfo = require('../../src/webview/build-info.js');
+
+function fakeSmoke({ home = true, diagramEntry = true } = {}) {
+  const url = new URL('https://ledgerboard.app/');
+  const expectedSha = 'a'.repeat(40);
+  const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
+  const exists = new Set([
+    '#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton',
+    '#importBoardFilesInput', '#boardView', '#ledgerboardOfflineNotice', '#diagramsView',
+    '#studioHome', '#cardDialog', '#cardTitle', '#submitCardButton', '#saveButton',
+    '#saveReviewDialog', '#replaceReviewedButton', '#saveStateLabel', '#exportBundleButton',
+    '[data-card-id="AO-001"]', 'link[rel="canonical"]',
+  ]);
+  const visible = new Set(home ? [] : ['#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton']);
+  const homeSelectors = [
+    '#startHome', '#startNewBoardButton', '#startOpenFolderButton', '#startHomeLink',
+    '#startGuideDialog', '#startFolderPane', '#startFolderUnavailable', '#startImportFilesButton',
+    '#draftBoardHeading',
+  ];
+  if (home) {
+    homeSelectors.forEach((selector) => exists.add(selector));
+    visible.add('#startHome');
+    visible.add('#startNewBoardButton');
+    visible.add('#startOpenFolderButton');
+  }
+  const calls = [];
+  const events = new Map();
+  const listeners = new Map();
+  const pendingRequests = [];
+  let closed = false;
+  let offline = false;
+  let draft = false;
+  let saved = false;
+  let title = '';
+  let selectedFiles = null;
+  const card = '[data-card-id="AO-001"]';
+  const context = {
+    on: (name, listener) => {
+      assert.equal(name, 'request');
+      listeners.set(name, listener);
+      pendingRequests.splice(0).forEach((request) => listener(request));
+    },
+    addInitScript: async () => undefined,
+    setOffline: async (value) => {
+      offline = value;
+      if (value) visible.add('#ledgerboardOfflineNotice');
+      else visible.delete('#ledgerboardOfflineNotice');
+    },
+    newPage: async () => page,
+    close: async () => { closed = true; },
+  };
+  const page = {
+    url: () => url.href,
+    goto: async (target) => {
+      calls.push(['goto', target]);
+      if (target.endsWith('/diagram/')) {
+        visible.add('#diagramsView');
+        visible.add('#studioHome');
+      }
+      return { ok: () => true, status: () => 200 };
+    },
+    reload: async () => {
+      calls.push(['reload', offline]);
+      assert.equal(offline, true);
+    },
+    evaluate: async (callback) => {
+      const source = callback.toString();
+      if (source.includes('externalResources')) {
+        return {
+          canonical: 'https://ledgerboard.app/',
+          csp: "connect-src 'none'; manifest-src 'self'; worker-src 'self';",
+          externalResources: [],
+          manifest: './manifest.webmanifest',
+          diagramEntry,
+        };
+      }
+      if (source.includes('navigator.serviceWorker.ready')) return undefined;
+      if (source.includes('caches.keys')) {
+        return { names: [`ledgerboard-app-v1-${expectedSha}`], paths: [...cachedShellPaths(url, diagramEntry)].sort() };
+      }
+      if (source.includes('ledgerboardBuildInfo')) return { documentBuild: expectedBuild, workerBuild: expectedBuild };
+      assert.fail(`Unexpected page evaluation: ${source}`);
+    },
+    waitForFunction: async (callback) => {
+      if (callback.toString().includes('serviceWorker.controller')) return;
+      assert.match(callback.toString(), /saveStateLabel/);
+      assert.equal(saved, true, 'The reviewed save must finish before export.');
+    },
+    waitForEvent: (type) => {
+      calls.push(['event', type]);
+      return new Promise((resolve) => events.set(type, resolve));
+    },
+    locator: (selector) => ({
+      count: async () => Number(exists.has(selector)),
+      getAttribute: async (name) => {
+        assert.equal(selector, 'link[rel="canonical"]');
+        assert.equal(name, 'href');
+        return 'https://ledgerboard.app/diagram/';
+      },
+      textContent: async () => selector === card ? title : '',
+      waitFor: async ({ state = 'visible' } = {}) => {
+        calls.push(['wait', selector, state]);
+        assert.equal(visible.has(selector), state === 'visible', `${selector} must be ${state}`);
+      },
+      click: async () => {
+        calls.push(['click', selector]);
+        assert.ok(visible.has(selector), `${selector} must be visible when clicked`);
+        if (selector === '#startNewBoardButton') {
+          draft = true;
+          visible.delete('#startHome');
+          visible.add('#appShell');
+          visible.add('#boardView');
+          visible.add('#draftBoardHeading');
+          visible.add('#startHomeLink');
+        } else if (selector === '#startHomeLink') {
+          assert.equal(draft, true);
+          visible.delete('#appShell');
+          visible.delete('#boardView');
+          visible.delete('#draftBoardHeading');
+          visible.delete('#startHomeLink');
+          visible.add('#startHome');
+        } else if (selector === '#startOpenFolderButton') {
+          visible.add('#startGuideDialog');
+          visible.add('#startFolderPane');
+          visible.add('#startFolderUnavailable');
+          visible.add('#startImportFilesButton');
+        } else if (['#startImportFilesButton', '#importBoardFilesButton'].includes(selector)) {
+          const resolve = events.get('filechooser');
+          assert.ok(resolve, 'The explicit import action must open a file chooser.');
+          resolve({ setFiles: async (files) => {
+            selectedFiles = files;
+            visible.delete('#startHome');
+            visible.delete('#startGuideDialog');
+            visible.delete('#startFolderPane');
+            visible.delete('#startFolderUnavailable');
+            visible.delete('#startImportFilesButton');
+            visible.delete('#welcomePanel');
+            visible.delete('#fallbackImportActions');
+            visible.add('#appShell');
+            visible.add('#boardView');
+            visible.add(card);
+            visible.add('#saveButton');
+            visible.add('#exportBundleButton');
+          } });
+        } else if (selector === card) {
+          visible.add('#cardDialog');
+          visible.add('#cardTitle');
+          visible.add('#submitCardButton');
+        } else if (selector === '#submitCardButton') {
+          visible.delete('#cardDialog');
+        } else if (selector === '#saveButton') {
+          assert.equal(title, 'Synthetic production smoke');
+          visible.add('#saveReviewDialog');
+          visible.add('#replaceReviewedButton');
+        } else if (selector === '#replaceReviewedButton') {
+          saved = true;
+          visible.delete('#saveReviewDialog');
+        } else if (selector === '#exportBundleButton') {
+          assert.equal(saved, true);
+          events.get('download')({ suggestedFilename: () => 'ledgerboard-board-bundle.zip', failure: async () => null });
+        }
+      },
+      fill: async (value) => {
+        calls.push(['fill', selector, value]);
+        assert.equal(selector, '#cardTitle');
+        assert.ok(visible.has('#cardDialog'));
+        title = value;
+      },
+    }),
+  };
+  return {
+    browser: { newContext: async () => context },
+    calls,
+    expectedBuild,
+    expectedSha,
+    url,
+    selectedFiles: () => selectedFiles,
+    closed: () => closed,
+    request: (value) => {
+      const request = {
+        method: () => value.method,
+        postData: () => value.postData,
+        url: () => value.url,
+      };
+      const listener = listeners.get('request');
+      if (listener) listener(request);
+      else pendingRequests.push(request);
+    },
+  };
+}
 
 test('production smoke accepts only an explicit URL or artifact directory', () => {
   const url = parseArguments([
@@ -151,6 +344,99 @@ test('production smoke allowlists only Pages shell requests', () => {
   assert.ok(validateObservedRequests(baseUrl, [
     { method: 'GET', postData: null, url: 'https://analytics.example/collect' },
   ]).some((finding) => /unexpected origin/.test(finding)));
+  assert.deepEqual(validateObservedRequests(baseUrl, [
+    { method: 'GET', postData: 'private board', url: 'https://ledgerboard.app/' },
+  ]), ['request body sent by the Pages app']);
+});
+
+test('production smoke caches diagram routes only when the rollback build supplied that entry', () => {
+  const baseUrl = new URL('https://ledgerboard.app/');
+  assert.deepEqual(cachedShellPaths(baseUrl, false), new Set([
+    '/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  ]));
+  assert.deepEqual(cachedShellPaths(baseUrl, true), new Set([
+    '/', '/index.html', '/diagram/', '/diagram/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  ]));
+});
+
+test('production smoke reaches current Home and a real Board action while offline', async () => {
+  const fake = fakeSmoke();
+  const result = await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.served.diagramEntry, true);
+  assert.deepEqual(fake.calls.filter(([action]) => action === 'wait'), [
+    ['wait', '#startHome', 'visible'],
+    ['wait', '#appShell', 'hidden'],
+    ['wait', '#ledgerboardOfflineNotice', 'visible'],
+    ['wait', '#draftBoardHeading', 'visible'],
+    ['wait', '#startHome', 'visible'],
+    ['wait', '#diagramsView', 'visible'],
+  ]);
+  assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startNewBoardButton'));
+  assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startHomeLink'));
+  assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
+  assert.equal(fake.closed(), true);
+});
+
+test('production smoke keeps legacy welcome and optional diagram entry for rollback builds', async () => {
+  for (const diagramEntry of [true, false]) {
+    const fake = fakeSmoke({ home: false, diagramEntry });
+    const result = await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+    assert.deepEqual(result.findings, []);
+    assert.equal(result.served.diagramEntry, diagramEntry);
+    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#welcomePanel' && state === 'visible'));
+    assert.ok(fake.calls.some(([action, target]) => action === 'wait' && target === '#ledgerboardOfflineNotice'));
+    assert.equal(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'), diagramEntry);
+    assert.equal(fake.closed(), true);
+  }
+});
+
+test('production smoke reports forbidden requests from each isolated context', async () => {
+  for (const fallback of [false, true]) {
+    const fake = fakeSmoke({ home: false });
+    const request = { method: 'GET', postData: 'private board', url: 'https://analytics.example/collect' };
+    const run = fallback
+      ? smokeFallbackContext(fake.browser, fake.url)
+      : smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+    fake.request(request);
+    const result = await run;
+    assert.deepEqual(fallback ? result : result.findings, [
+      'unexpected origin request', 'request body sent by the Pages app', 'unexpected path request',
+    ]);
+    assert.equal(fake.closed(), true);
+  }
+});
+
+test('production fallback imports through the visible current or legacy action and explicitly edits and exports', async () => {
+  for (const home of [true, false]) {
+    const fake = fakeSmoke({ home });
+    assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
+    assert.deepEqual(fake.selectedFiles().map(({ name, mimeType, buffer }) => [name, mimeType, Buffer.isBuffer(buffer)]), [
+      ['BOARD.md', 'text/markdown', true],
+      ['KANBAN-CONFIG.md', 'text/markdown', true],
+      ['KANBAN-HISTORY.md', 'text/markdown', true],
+    ]);
+    assert.match(fake.selectedFiles()[0].buffer.toString(), /AO-001/);
+    const importAction = home ? '#startImportFilesButton' : '#importBoardFilesButton';
+    const importIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === importAction);
+    assert.ok(importIndex >= 0);
+    assert.deepEqual(fake.calls[importIndex - 1], ['event', 'filechooser']);
+    if (home) {
+      assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startOpenFolderButton'));
+      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startFolderUnavailable' && state === 'visible'));
+      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startHome' && state === 'hidden'));
+    } else {
+      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
+    }
+    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#welcomePanel' && state === 'hidden'));
+    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#boardView' && state === 'visible'));
+    assert.ok(fake.calls.some(([action, target, value]) => action === 'fill' && target === '#cardTitle' && value === 'Synthetic production smoke'));
+    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#saveReviewDialog' && state === 'visible'));
+    assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#replaceReviewedButton'));
+    assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#exportBundleButton'));
+    assert.ok(fake.calls.some(([action, target]) => action === 'event' && target === 'download'));
+    assert.equal(fake.closed(), true);
+  }
 });
 
 test('production smoke uses isolated synthetic browser contexts without content capture', () => {

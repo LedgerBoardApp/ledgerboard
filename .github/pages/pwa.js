@@ -61,7 +61,7 @@
   updatedDismiss.addEventListener('click', () => {
     const restoreFocus = updatedNotice.contains(document.activeElement);
     updatedNotice.hidden = true;
-    if (restoreFocus) document.getElementById('aboutButton')?.focus();
+    if (restoreFocus) aboutTarget()?.focus();
   });
   updatedActions.append(updatedWhatsNew, updatedDismiss);
   updatedContent.append(updatedHeading, updatedCopy, updatedActions);
@@ -89,6 +89,18 @@
     ? createUpdateControls({ root: aboutSection, idPrefix: 'aboutUpdate', primaryId: 'aboutUpdateButton' })
     : null;
   const aboutButton = document.getElementById('aboutButton');
+
+  function aboutTarget() {
+    const header = document.getElementById('startHeader');
+    if (header && !header.hidden) {
+      const why = document.getElementById('startWhyButton');
+      const guide = document.getElementById('startGuideButton');
+      if (why?.getClientRects().length) return why;
+      if (aboutButton?.getClientRects().length) return aboutButton;
+      if (guide?.getClientRects().length) return guide;
+    }
+    return aboutButton;
+  }
 
   let deferredInstallPrompt = null;
   let controlled = Boolean(navigator.serviceWorker.controller);
@@ -145,7 +157,7 @@
     update.deferred = true;
     update.cancelled = true;
     render();
-    aboutButton?.focus();
+    aboutTarget()?.focus();
   });
 
   function session() {
@@ -225,14 +237,12 @@
     }
     noticeControls.root.hidden = !update.available || update.deferred;
     if (aboutSection) aboutSection.hidden = !update.available;
-    if (aboutButton) {
-      if (update.available) {
-        aboutButton.dataset.updateAvailable = 'true';
-        aboutButton.setAttribute('aria-label', 'About LedgerBoard (update available)');
-      } else {
-        delete aboutButton.dataset.updateAvailable;
-        aboutButton.setAttribute('aria-label', 'About LedgerBoard');
-      }
+    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide']]) {
+      const button = document.getElementById(id);
+      if (!button) continue;
+      if (update.available) button.dataset.updateAvailable = 'true';
+      else delete button.dataset.updateAvailable;
+      button.setAttribute('aria-label', update.available ? `${label} (update available)` : label);
     }
   }
 
