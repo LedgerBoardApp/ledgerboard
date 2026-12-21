@@ -96,6 +96,35 @@ test('counts stay inside the requested window', () => {
   assert.equal(completed, 1);
 });
 
+test('same-column reorders remain activity without counting as a completion or a new status entry', () => {
+  const events = [
+    ...SAMPLE_EVENTS,
+    { at: '2026-03-07T09:00:00.000Z', card: 'AO-003', event: 'moved', from: 'done', to: 'done', priority: 'P3', area: 'internal' },
+    { at: '2026-03-08T09:00:00.000Z', card: 'AO-002', event: 'moved', from: 'doing', to: 'doing', priority: 'P2', area: 'internal' },
+  ];
+  const result = analytics(SAMPLE_BOARD, events);
+  assert.equal(result.activityInRange, 7);
+  assert.equal(result.completedInRange, 1);
+  assert.equal(result.transitions, 2);
+  assert.equal(result.reworkCount, 0);
+  assert.equal(result.aging.items.find((item) => item.id === 'AO-002')?.ageDays, 7.1);
+  assert.equal(result.cycleTime.count, 0);
+  assert.equal(result.leadTime.medianDays, 2);
+});
+
+test('a reorder in Doing does not start cycle time when the only earlier observation is a baseline', () => {
+  const board = buildBoard({ Done: card({ id: 'AO-002', title: 'Active ticket', done: true }) });
+  const events = [
+    { at: '2026-03-01T09:00:00.000Z', card: 'AO-002', event: 'baseline', to: 'doing' },
+    { at: '2026-03-03T09:00:00.000Z', card: 'AO-002', event: 'moved', from: 'doing', to: 'doing' },
+    { at: '2026-03-06T09:00:00.000Z', card: 'AO-002', event: 'moved', from: 'doing', to: 'done' },
+  ];
+  const result = analytics(board, events);
+  assert.equal(result.completedInRange, 1);
+  assert.equal(result.cycleTime.count, 0);
+  assert.equal(result.transitions, 1);
+});
+
 test('status, priority, label, and assignee totals reflect the board', () => {
   const result = analytics(SAMPLE_BOARD, SAMPLE_EVENTS);
 

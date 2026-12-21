@@ -61,6 +61,7 @@ export interface BundleSaveRequest {
   saveBoard: boolean;
   saveConfig: boolean;
   duplicateSources?: Record<string, string>;
+  reorderedCardIds?: string[];
   recovery?: BundleSaveRecovery;
   merge?: boolean;
   resolutions?: Record<string, MergeResolution>;

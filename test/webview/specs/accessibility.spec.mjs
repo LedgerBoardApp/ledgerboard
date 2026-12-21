@@ -62,7 +62,9 @@ test.describe('accessibility and keyboard use', () => {
       throw new Error('The visible keyboard action menu did not expose its viewport bounds.');
     }
     expect(Math.abs(menuBounds.x - cardBounds.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(menuBounds.y - (cardBounds.y + cardBounds.height + 8))).toBeLessThanOrEqual(1);
+    const viewportHeight = await page.evaluate(() => window.innerHeight);
+    const expectedTop = Math.max(12, Math.min(cardBounds.y + cardBounds.height + 8, viewportHeight - menuBounds.height - 12));
+    expect(Math.abs(menuBounds.y - expectedTop)).toBeLessThanOrEqual(1);
     await expect(page.locator('#editCardActionButton')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('#duplicateCardActionButton')).toBeFocused();

@@ -483,6 +483,12 @@ Moved:
     {"at":"<actual ISO timestamp>","card":"AO-035","event":"moved","from":"inbox","to":"next","area":"client-a","priority":"P2","title":"Prepare architecture review"}
 ```
 
+Reordered within a column (the Markdown ticket order changes, not the status):
+
+```text
+    {"at":"<actual ISO timestamp>","card":"AO-035","event":"moved","from":"inbox","to":"inbox","area":"client-a","priority":"P2","title":"Prepare architecture review"}
+```
+
 Updated:
 
 ```text
@@ -508,6 +514,8 @@ History rules:
 
 - Allowed event types: `baseline`, `created`, `moved`, `updated`, and `deleted`.
 - A duplicated ticket is a `created` event with `duplicatedFrom` set to its source card ID.
+- A same-column reorder is a `moved` event with equal `from` and `to`; it records activity but
+  does not count as a status entry, completion, or reopen.
 - Use the actual current ISO 8601 timestamp with UTC offset.
 - Status values are stable IDs from the current or previous column configuration. Do not rename IDs
   in historical events.

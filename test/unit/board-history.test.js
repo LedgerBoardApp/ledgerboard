@@ -247,6 +247,94 @@ test('diffBoardEvents produces nothing for an unchanged board', () => {
   assert.deepEqual(model.diffBoardEvents(model.parseBoard(source), model.parseBoard(source), AT), []);
 });
 
+test('same-column moves record only the explicitly reordered ticket, including adjacent swaps', () => {
+  const source = boardWith([
+    card({ id: 'AO-001', title: 'First' }),
+    card({ id: 'AO-002', title: 'Second' }),
+  ].join('\n\n'));
+  const before = model.parseBoard(source);
+  for (const [ticket, index] of [['AO-001', 2], ['AO-002', 0]]) {
+    const after = model.parseBoard(source);
+    model.moveCard(after, ticket, 'inbox', index);
+    const events = model.diffBoardEvents(before, after, AT);
+    assert.deepEqual(events.map((event) => [event.card, event.event, event.from, event.to]),
+      [[ticket, 'moved', 'inbox', 'inbox']]);
+  }
+  const after = model.parseBoard(source);
+  model.moveCard(after, 'AO-001', 'inbox', 2);
+  const reparsed = model.parseBoard(model.serializeBoard(after));
+  const events = model.diffBoardEvents(before, reparsed, AT, undefined, new Map(), ['AO-001']);
+  assert.deepEqual(events.map((event) => event.card), ['AO-001']);
+  assert.equal(model.parseHistory(model.appendHistory(HISTORY, events)).warnings.length, 0);
+});
+
+test('same-column history ignores no-ops and index shifts from adding or deleting a ticket', () => {
+  const source = boardWith([
+    card({ id: 'AO-001', title: 'First' }),
+    card({ id: 'AO-002', title: 'Second' }),
+    card({ id: 'AO-003', title: 'Third' }),
+  ].join('\n\n'));
+  const before = model.parseBoard(source);
+  const after = model.parseBoard(source);
+  model.moveCard(after, 'AO-002', 'inbox', 1);
+  model.moveCard(after, 'AO-003', 'inbox', 3);
+  model.moveCard(after, 'AO-001', 'inbox', 0);
+  assert.deepEqual(model.diffBoardEvents(before, after, AT), []);
+  const added = model.parseBoard(source);
+  added.columns[0].cards.unshift(model.createCard(added, { title: 'New' }));
+  assert.deepEqual(model.diffBoardEvents(before, added, AT).map((event) => event.event), ['created']);
+  const deleted = model.parseBoard(source);
+  deleted.columns[0].cards.shift();
+  assert.deepEqual(model.diffBoardEvents(before, deleted, AT).map((event) => event.event), ['deleted']);
+});
+
+test('an unmarked reorder infers a single moved ticket from stable neighbors', () => {
+  const source = boardWith([
+    card({ id: 'AO-001', title: 'First' }),
+    card({ id: 'AO-002', title: 'Second' }),
+    card({ id: 'AO-003', title: 'Third' }),
+    card({ id: 'AO-004', title: 'Fourth' }),
+  ].join('\n\n'));
+  const before = model.parseBoard(source);
+  const after = model.parseBoard(source);
+  model.moveCard(after, 'AO-004', 'inbox', 0);
+  const reparsed = model.parseBoard(model.serializeBoard(after));
+  const events = model.diffBoardEvents(before, reparsed, AT);
+  assert.deepEqual(events.map((event) => [event.card, event.from, event.to]), [['AO-004', 'inbox', 'inbox']]);
+});
+
+test('reorder metadata is validated and cannot be sent for a configuration-only save', () => {
+  const source = boardWith(card({ id: 'AO-001', title: 'First' }));
+  const board = model.parseBoard(source);
+  assert.throws(() => model.diffBoardEvents(board, board, AT, undefined, undefined, 'AO-001'),
+    /must contain valid card IDs/);
+  assert.throws(() => model.diffBoardEvents(board, board, AT, undefined, undefined, ['invalid']),
+    /must contain valid card IDs/);
+  const base = { boardSource: source, configSource: CONFIG, historySource: HISTORY };
+  assert.throws(() => model.planBundleSave({
+    base, current: base, nextBoardSource: source, nextConfigSource: CONFIG,
+    saveBoard: false, saveConfig: true, reorderedCardIds: ['AO-001'], at: AT,
+  }), /requires a board save/);
+});
+
+test('a local board draft can reorder tickets without losing its default bundle behavior', () => {
+  const draft = model.createDraftBundle();
+  const board = model.parseBoard(draft.boardSource);
+  board.columns[0].cards.push(model.createCard(board, { title: 'First', area: 'general' }));
+  board.columns[0].cards.push(model.createCard(board, { title: 'Second', area: 'general' }));
+  const before = model.parseBoard(model.serializeBoard(board));
+  const after = model.parseBoard(model.serializeBoard(board));
+  model.moveCard(after, 'AO-002', 'inbox', 0);
+
+  const events = model.diffBoardEvents(before, after, AT);
+  assert.deepEqual(events.map((event) => [event.card, event.event, event.from, event.to]),
+    [['AO-002', 'moved', 'inbox', 'inbox']]);
+  assert.doesNotThrow(() => model.validateBundleSources(
+    model.serializeBoard(after), draft.configSource, model.appendHistory(draft.historySource, events),
+  ));
+  assert.equal(model.parseConfig(draft.configSource).entities[0].id, 'general');
+});
+
 test('parseConfig requires a fenced JSON block', () => {
   assert.throws(() => model.parseConfig('# No config here'), /must contain one fenced JSON block/);
   assert.throws(() => model.parseConfig(undefined), TypeError);
