@@ -163,6 +163,16 @@ Both commands print only numbers, commit SHAs, fixed status words and links. The
 request text, because anyone can write that text in a public repository. That makes their reports
 safe to publish as evidence.
 
+### Implementing a sequence of issues
+
+Use [issue-train](../.github/skills/issue-train/SKILL.md) when the maintainer supplies GitHub
+issues to implement, not just open pull requests to land. Invoke
+`/issue-train <issue-number> <issue-number> ...` to keep the parent as coordinator and give each
+issue one child session and one ready PR. The parent reviews and normally merges each PR, then
+runs `verify <pr> --pull-requests-only` before starting the next issue. It uses `land-pr-batch` for
+the same merge guardrails and writes aggregate GitHub evidence after the last issue. It preserves
+the supplied order and does not parallelize issues.
+
 ## Credential isolation
 
 PR workflows use the `pull_request` event, read-only permissions, and `persist-credentials: false` wherever repository contents are checked out. They never use `pull_request_target`, the protected `marketplace` environment, or `VSCE_PAT`. The CodeQL workflow receives the narrowly scoped `security-events: write` permission required to upload code-scanning results. Marketplace credentials remain available only to the release-driven publishing workflow, which reads them through the `marketplace` environment. That environment restricts deployments to `main`, and [the release process](releasing.md) explains why manually merging the generated release pull request, rather than a second environment approval, is the decision to ship.
