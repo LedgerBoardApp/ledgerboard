@@ -66,7 +66,7 @@ test('the standalone shell loads optional Studio assets once when Diagrams opens
   await expect(page.locator('#startDiagramsLink')).toHaveAttribute('href', /\?standalone#diagrams$/);
   const initialStyles = await page.locator('head style').count();
 
-  await page.locator('#startTogetherLink').click();
+  await page.goto('/?standalone#together');
   await page.locator('#startTogetherDiagramsButton').click();
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
@@ -74,7 +74,7 @@ test('the standalone shell loads optional Studio assets once when Diagrams opens
   expect(await page.locator('head style').count()).toBe(initialStyles + 3);
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
-  await page.locator('#startTogetherLink').click();
+  await page.goto('/?standalone#together');
   await page.locator('#startTogetherDiagramsButton').click();
   expect(await page.locator('head style').count()).toBe(initialStyles + 3);
   expect(await page.evaluate(() => window.LedgerBoardDiagramAssets.load() === window.LedgerBoardDiagram)).toBe(true);

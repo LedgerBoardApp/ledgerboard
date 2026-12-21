@@ -32,6 +32,11 @@ function inlineCritical(fileName, moduleName) {
   return inlineScript(readSource(fileName), moduleName, 0);
 }
 
+function inlineSampleData() {
+  const source = JSON.stringify(JSON.parse(readSource('sample-data.json'))).replaceAll('</script', '<\\/script');
+  return `    <script type="application/json" id="ledgerboardSampleData">${source}</script>`;
+}
+
 // The webview CSP admits only nonce-bearing inline scripts, so a module cannot
 // import a sibling by URL. Each dependency-free ES module keeps its own scope
 // inside one classic script, and its exports are published together.
@@ -127,6 +132,8 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineCritical('board-model.js')],
+    ['    <!-- LEDGERBOARD_SAMPLE -->', inlineCritical('sample.js', 'sample')],
+    ['    <!-- LEDGERBOARD_SAMPLE_DATA -->', inlineSampleData()],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],

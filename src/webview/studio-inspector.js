@@ -1822,9 +1822,11 @@
       outlineCache = { page: null, entries: [] };
       schedule();
     }) ?? (() => {}));
-    cleanups.push(store.on?.("loaded", forgetDrafts) ?? (() => {}));
+    cleanups.push(store.on?.("loaded", (event) => {
+      if (!event?.preserveDrafts) forgetDrafts();
+    }) ?? (() => {}));
     cleanups.push(store.subscribe(() => {
-      if (!store.getState().open) forgetDrafts();
+      if (!store.getState().open && !store.host?.switching?.()) forgetDrafts();
     }, ["open"]));
     cleanups.push(store.on?.("gesture", ({ open } = {}) => {
       if (!open) flushPending();

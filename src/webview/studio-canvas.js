@@ -3013,6 +3013,24 @@
       return true;
     }
 
+    function suspendText() {
+      if (!editing) return null;
+      const snapshot = {
+        editing, value: editorInput?.value ?? "", start: editorInput?.selectionStart,
+        end: editorInput?.selectionEnd, focused: doc.activeElement === editorInput,
+      };
+      closeEditor();
+      return snapshot;
+    }
+
+    function restoreText(snapshot) {
+      if (!snapshot || !state.document || (snapshot.editing.id && !state.page?.objects[snapshot.editing.id])) return;
+      editing = snapshot.editing;
+      openEditor(snapshot.value);
+      if (Number.isInteger(snapshot.start) && Number.isInteger(snapshot.end)) editorInput?.setSelectionRange(snapshot.start, snapshot.end);
+      if (!snapshot.focused) focusCanvas();
+    }
+
     function applyEditedText(current, text) {
       const blank = !text.trim();
       if (current.kind === "new-text") {
@@ -4796,6 +4814,8 @@
       focus: () => focusCanvas(),
       beginTextEdit: (id) => beginTextEdit(id),
       editText: (id) => beginTextEdit(id),
+      suspendText,
+      restoreText,
       openQuickCreate: ({ point, fromId } = {}) => {
         if (fromId && !point) return openConnectedQuickCreate(fromId);
         return openQuickCreate({ clientX: point?.x, clientY: point?.y, connectFrom: fromId });

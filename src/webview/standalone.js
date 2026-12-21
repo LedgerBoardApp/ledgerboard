@@ -2178,7 +2178,8 @@
     if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
     switch (message.type) {
       case "ready":
-        await resumeRememberedBoard();
+        if (window.LedgerBoardDiagramAssets?.navigation?.(true).sampleRoute()) await reportDirectoryState({ refresh: false });
+        else await resumeRememberedBoard();
         return;
       case "selectBoard":
         await selectBoard();

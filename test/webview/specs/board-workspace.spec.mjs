@@ -88,7 +88,7 @@ test('exposes secondary board actions through a keyboard menu without a legacy t
   await expect(page.locator('#searchInput')).toBeFocused();
 });
 
-test('uses the real guide for a new board and keeps storage actions in context', async ({ page }) => {
+test('launches the sample from a new board and keeps storage actions in context', async ({ page }) => {
   await openDraft(page);
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
   await expect(page.locator('#boardView')).toHaveAccessibleName('Untitled board');
@@ -101,8 +101,9 @@ test('uses the real guide for a new board and keeps storage actions in context',
   await expect(page.locator('.kanban-column[data-column="blocked"] .empty-column')).toHaveText('Waiting for review');
   await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Completed work');
   await page.locator('#boardGuideButton').click();
-  await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
   await expect(page.locator('#boardGuideButton')).toBeFocused();
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#newBoardButton')).toBeVisible();

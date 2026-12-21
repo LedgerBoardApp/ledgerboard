@@ -67,7 +67,8 @@ test('the standalone build includes the shared start shell before the host app',
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
   assert.match(html, /id="startOpenFileButton" type="button"/);
-  assert.match(html, /id="startTogetherLink" aria-haspopup="dialog"/);
+  assert.match(html, /href="#example" class="start-link" id="startTogetherLink"/);
+  assert.doesNotMatch(html, /id="startTogetherLink" aria-haspopup="dialog"/);
   assert.match(html, /id="start-flow-art"/);
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });

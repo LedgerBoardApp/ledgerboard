@@ -19,7 +19,7 @@
     }
   }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, about }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, about, sample }) {
     const byId = (id) => root.document.getElementById(id);
     const body = root.document.body;
     const header = byId("startHeader");
@@ -168,7 +168,15 @@
     byId("startTogetherLink").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      openGuide("together", event.currentTarget);
+      sample();
+    });
+    byId("startGuideSampleButton").addEventListener("click", () => {
+      closeGuide();
+      sample();
+    });
+    byId("startTogetherSampleButton").addEventListener("click", () => {
+      closeGuide();
+      sample();
     });
     byId("startWhyButton").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

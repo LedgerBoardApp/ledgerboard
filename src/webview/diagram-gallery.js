@@ -242,7 +242,7 @@
     },
   });
 
-  function create({ editor, standalone = false, findTicket, openTicket, showView, showToast } = {}) {
+  function create({ editor, standalone = false, findTicket, openTicket, showView, showToast, sample, onLinkedTickets } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon } = studio.dom ?? {};
@@ -283,10 +283,12 @@
     let tabs = [];
     let resizeHandle = null;
     let wasOpen = null;
+    let sampleTreeChanged = false;
 
     // ---- Directory start (lazy: the folder is read the first time Diagrams shows) ----
 
     function ensureStarted() {
+      if (sample?.active()) return Promise.resolve();
       if (started) return starting ?? Promise.resolve();
       if (!directory) return Promise.resolve();
       started = true;
@@ -295,6 +297,7 @@
     }
 
     async function refreshNow() {
+      if (sample?.active()) return Promise.resolve();
       if (!directory) return;
       started = true;
       await directory.refresh();
@@ -330,6 +333,10 @@
     }
 
     function newDiagram(options = {}) {
+      if (sample?.active()) {
+        announce("The preview has one linked diagram. Return to your work to create a new diagram.");
+        return Promise.resolve({ ok: false, reason: "sample" });
+      }
       void ensureStarted();
       if (directory?.newDiagram) return directory.newDiagram(options);
       return editor?.createNew?.(options);
@@ -442,7 +449,7 @@
 
     function mountAll() {
       if (!section || !store) return;
-      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout };
+      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample };
       mounted.tree = directory ? mountPart("tree", "studioTreePanel", base) : null;
       mounted.topbar = mountPart("topbar", "studioTopbar", {
         ...base,
@@ -510,8 +517,10 @@
       }
       const tree = byId("studioTreePanel");
       const library = byId("studioLibraryPanel");
+      const note = byId("studioSampleTreeNote");
       if (tree) tree.hidden = current !== "diagrams";
       if (library) library.hidden = current !== "shapes";
+      if (note) note.hidden = !sample?.active() || current !== "diagrams";
     }
 
     // ---- Sidebar width ----
@@ -634,6 +643,7 @@
     // ---- Tickets ----
 
     async function showForTicket(ticketId) {
+      if (sample?.active()) { sample.back?.(); return; }
       show("diagrams");
       await ensureStarted();
       layout.showTab("diagrams");
@@ -652,6 +662,7 @@
     }
 
     function refreshContext() {
+      if (sample?.active()) return;
       directory?.setFilter?.({});
       mounted.topbar?.render?.();
       mounted.home?.render?.();
@@ -681,6 +692,10 @@
     }
 
     function handleHostMessage(message) {
+      if (sample?.active()) {
+        if (message?.type === "diagramTreeChanged") sampleTreeChanged = true;
+        return false;
+      }
       return Boolean(directory?.handleHostMessage?.(message));
     }
 
@@ -718,6 +733,7 @@
     }
 
     function updateView(view) {
+      if (sample?.active()) return;
       navigation += 1;
       resolving = false;
       if (view === "diagrams") void ensureStarted();
@@ -725,6 +741,7 @@
     }
 
     function onDocumentChange(visible) {
+      if (sample?.active()) return;
       const { id, gallery } = editor?.current?.() ?? {};
       const next = gallery ? routeOf(id) : null;
       if (next === documentRoute) return;
@@ -775,6 +792,7 @@
     }
 
     async function followLocation() {
+      if (routes.sampleRoute()) return;
       const turn = ++navigation;
       const index = root.history.state?.diagramIndex;
       const url = root.location.href;
@@ -822,6 +840,39 @@
       if (followInitial && (isDiagramPath() || root.location.hash)) void followLocation();
     }
 
+    let linkedSignature = null;
+    async function refreshLinkedTickets(current, reason) {
+      if (sample?.active() || !["tree", "linked", "filter"].includes(reason) || current.status !== "ready") return;
+      if (!current.rootAvailable) {
+        if (linkedSignature !== "") {
+          linkedSignature = "";
+          onLinkedTickets?.([]);
+        }
+        return;
+      }
+      const files = (model.studioTreeFiles?.(current.tree) ?? []).map((node) => node.file).filter(Boolean);
+      const signature = files.map((file) => `${file.fileId}:${file.modified ?? ""}`).join("|");
+      if (signature === linkedSignature) return;
+      linkedSignature = signature;
+      const metadata = await directory.readMetadata(files);
+      if (sample?.active() || signature !== linkedSignature) return;
+      const ids = new Set();
+      for (const value of metadata.values()) for (const id of value.tickets || []) ids.add(id);
+      onLinkedTickets?.(ids);
+    }
+
+    function onSampleChange() {
+      mounted.topbar?.render?.();
+      renderTabs();
+      if (!sample?.active() && sampleTreeChanged) {
+        sampleTreeChanged = false;
+        void refreshNow();
+      } else if (!sample?.active() && directory?.state.status === "ready") {
+        linkedSignature = null;
+        void refreshLinkedTickets(directory.state, "tree");
+      }
+    }
+
     // ---- Wiring ----
 
     buildTabs();
@@ -842,6 +893,8 @@
     renderResizer();
     const offOpen = store?.subscribe?.(() => syncHome(), ["open"]);
     if (offOpen) cleanups.push(offOpen);
+    const offLinked = directory?.subscribe?.(refreshLinkedTickets);
+    if (offLinked) cleanups.push(offLinked);
     const offLibrary = store?.on?.("show-library", showLibrary);
     if (offLibrary) cleanups.push(offLibrary);
     syncHome();
@@ -860,6 +913,7 @@
       refreshContext,
       updateView,
       onDocumentChange,
+      onSampleChange,
       handleHostMessage,
       reveal,
       newDiagram,

@@ -31,7 +31,8 @@
   const settingsFieldValues = new WeakMap();
   let updateSafetyCheckQueued = false;
 
-  const state = {
+  function createBoardState() {
+    return {
     rootName: "",
     boardSource: "",
     configSource: "",
@@ -115,7 +116,19 @@
     labelRemovalFocusTarget: null,
     externalChange: null,
     externalReloadPending: null,
-  };
+    };
+  }
+  let state = createBoardState();
+  let realState = null;
+  let sampleState = null;
+  let sampleUi = null;
+  let sampleReturnView = null;
+  let sampleReturnFocus = null;
+  let sampleTicketFocus = false;
+  let sampleRoute = null;
+  const sampleHostMessages = [];
+  const linkedTickets = new Set();
+  const sample = window.LedgerBoardSample;
 
   const elements = collectElements();
   let startScreen;
@@ -144,11 +157,25 @@
       standalone,
       findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
       openTicket: (id) => {
+        if (sampleActive()) { backToSampleTicket(); return; }
         setView("board");
         openCardDialog(id);
       },
       showView: setView,
       showToast,
+      sample: { active: sampleActive, back: backToSampleTicket },
+      onLinkedTickets: (ids) => {
+        const next = new Set(ids);
+        if (next.size === linkedTickets.size && [...next].every((id) => linkedTickets.has(id))) return;
+        const active = document.activeElement;
+        const focusedTicket = active?.dataset?.linkedTicket;
+        const focusedCard = active?.dataset?.cardId;
+        linkedTickets.clear();
+        next.forEach((id) => linkedTickets.add(id));
+        if (!sampleActive() && state.board) renderBoard();
+        if (focusedTicket) document.querySelector(`[data-linked-ticket="${focusedTicket}"]`)?.focus({ preventScroll: true });
+        else if (focusedCard) findVisibleCard(focusedCard)?.focus({ preventScroll: true });
+      },
     });
     diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
     if (standalone) diagramGallery.start({ followInitial: navigation.isDiagramPath() });
@@ -220,7 +247,8 @@
       "columnRemovalTarget", "cancelColumnRemovalButton", "confirmColumnRemovalButton",
       "columnEditValidationMessage",
       "labelRemovalDialog", "labelRemovalMessage", "cancelLabelRemovalButton", "confirmLabelRemovalButton",
-      "statusMessage", "unsavedIndicator", "lastLoadedLabel", "cardDialog", "cardForm",
+      "statusMessage", "unsavedIndicator", "lastLoadedLabel", "sampleFooter", "sampleFooterMessage", "sampleReturn", "sampleReturnLabel",
+      "sampleMeta", "sampleMetaDivider", "sampleFilesButton", "sampleFilesDialog", "sampleFilesClose", "sampleBoardSource", "sampleConfigSource", "sampleHistorySource", "cardDialog", "cardForm",
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "deleteCardButton", "submitCardButton",
       "cardLinkedDiagrams", "cardLinkedText", "cardSaveHint", "cardDraftNotice",
@@ -249,10 +277,11 @@
         setView,
         getView: () => state.currentView,
         gallery: navigation,
-        getBoard: () => state.board ? {
-          title: state.config.workspace?.boardTitle || state.rootName || "Board",
+        getBoard: () => (realState || state).board ? {
+          title: (realState || state).config.workspace?.boardTitle || (realState || state).rootName || "Board",
         } : null,
         getDiagram: () => {
+          if (diagramEditor?.sampleActive()) return diagramEditor.suspendedDiagram();
           const document = diagramEditor?.store.getState().document;
           return document ? { title: document.title || "Untitled diagram" } : null;
         },
@@ -267,12 +296,14 @@
         newDiagram: () => ensureDiagrams().gallery.newFromStart(),
         openDiagram: () => ensureDiagrams().editor.openFromDevice(),
         about: openAbout,
+        sample: () => openSample("board"),
       });
       navigation.start();
-      window.addEventListener("popstate", followStandaloneLocation);
-      window.addEventListener("hashchange", followStandaloneLocation);
-      setView(navigation.initialView(), { fromLocation: true });
     }
+    window.addEventListener("popstate", followStandaloneLocation);
+    window.addEventListener("hashchange", followStandaloneLocation);
+    if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true });
+    else if (standalone) setView(navigation.initialView(), { fromLocation: true });
     bindEvents();
     restoreAnalyticsPreset({ render: false });
     updateAnalyticsRangeVisibility();
@@ -288,8 +319,210 @@
   }
 
   function followStandaloneLocation() {
-    if (diagramGallery) return;
+    if (navigation.sampleRoute()) {
+      openSample(navigation.sampleRoute(), { fromLocation: true });
+      return;
+    }
+    if (sampleState && state === sampleState) {
+      leaveSample({ fromLocation: true });
+      return;
+    }
+    if (!standalone || diagramGallery) return;
     setView(navigation.initialView(), { fromLocation: true });
+  }
+
+  function sampleActive() { return Boolean(sampleState && state === sampleState); }
+
+  function boardUi() {
+    return {
+      search: elements.searchInput.value, area: elements.areaFilter.value,
+      assignee: elements.assigneeFilter.value, priority: elements.priorityFilter.value,
+      filtersOpen: !elements.filtersPopover.hidden, searchOpen: elements.boardSearchControl.classList.contains("is-mobile-open"),
+      analytics: Object.fromEntries(["analyticsRange", "analyticsStartDate", "analyticsEndDate", "analyticsSearch", "analyticsStatus",
+        "analyticsPriority", "analyticsArea", "analyticsAssignee", "analyticsAggregation", "analyticsForecastDate", "analyticsShowAssignees"]
+        .map((id) => [id, id === "analyticsShowAssignees" ? elements[id].checked : elements[id].value])),
+      view: captureViewState(),
+    };
+  }
+
+  function restoreBoardUi(ui, { view = true } = {}) {
+    if (!ui) return;
+    elements.searchInput.value = ui.search;
+    elements.areaFilter.value = ui.area;
+    elements.assigneeFilter.value = ui.assignee;
+    elements.priorityFilter.value = ui.priority;
+    if (ui.analytics) for (const [id, value] of Object.entries(ui.analytics)) {
+      if (id === "analyticsShowAssignees") elements[id].checked = value;
+      else elements[id].value = value;
+    }
+    if (ui.filtersOpen) openFilters();
+    if (ui.searchOpen) showMobileSearch();
+    if (view && ui.view) restoreViewState(ui.view);
+  }
+
+  function openSample(route = "board", { fromLocation = false } = {}) {
+    if (!sampleState) {
+      const contents = sample.create();
+      sampleState = createBoardState();
+      Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: "doing", analyticsDetails: false, analyticsPendingPreset: null });
+    }
+    if (!sampleActive()) {
+      realState = state;
+      sampleReturnView = state.currentView;
+      sampleReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      realState.sampleUi = boardUi();
+      realState.sampleWelcome = { hidden: elements.welcomePanel.hidden, state: elements.welcomePanel.dataset.state };
+      elements.welcomePanel.hidden = true;
+      clearAutosaveTimer();
+      clearSaveOperationTimers();
+      if (elements.cardDialog.open) {
+        realState.sampleCard = {
+          values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
+          title: elements.cardDialogTitle.textContent,
+        };
+        closeCardDialog({ restore: false });
+      }
+      if (elements.settingsView.open) elements.settingsView.close();
+      diagramEditor?.pauseForSample();
+      for (const id of ["analyticsSearch", "analyticsStatus", "analyticsPriority", "analyticsArea", "analyticsAssignee", "analyticsForecastDate"]) elements[id].value = "";
+      elements.analyticsRange.value = "30";
+      elements.analyticsAggregation.value = "week";
+      elements.analyticsStartDate.value = "";
+      elements.analyticsEndDate.value = "";
+      elements.analyticsShowAssignees.checked = false;
+      state = sampleState;
+      if (!sampleUi) clearTicketFilters();
+      state.currentView = route === "diagram" ? "diagrams" : route === "analytics" ? "analytics" : "board";
+      document.body.dataset.sample = "true";
+      applyConfig();
+      populateColumnSelect();
+      populateAreaFilter();
+      populateAssigneeFilter();
+      populateEntityOptions();
+      populatePersonOptions();
+      if (sampleUi) restoreBoardUi(sampleUi, { view: false });
+      renderAll();
+      if (sampleUi) restoreBoardUi(sampleUi);
+      updateDraftControls();
+      updateStorageDiagnostics();
+      updateDirtyState();
+      updateSaveState("sample", "Interactive preview", "Changes stay in this tab until you reload.");
+      setStatus("Interactive preview · Changes stay in this tab until you reload.");
+      elements.addCardButton.disabled = false;
+      updateSampleFooter();
+      clearAnalyticsDrilldown();
+      state.analyticsDetails = false;
+    }
+    if (route === "board" && sampleRoute === "diagram") sampleTicketFocus = true;
+    sampleRoute = route;
+    if (route !== "board" && elements.sampleFilesDialog.open) elements.sampleFilesDialog.close();
+    if (route === "diagram") {
+      setView("diagrams", { fromLocation: true });
+      diagramEditor?.openSample(sample.diagram(window.LedgerBoardDiagram));
+    } else {
+      setView(route === "analytics" ? "analytics" : "board", { fromLocation: true });
+    }
+    if (route === "board" && sampleTicketFocus) {
+      sampleTicketFocus = false;
+      window.requestAnimationFrame(() => (document.querySelector('[data-sample-link="AO-007"]') || findVisibleCard(sample.ticketId))?.focus({ preventScroll: true }));
+    }
+    if (!fromLocation) navigation.write(route === "diagram" ? "flow" : route === "analytics" ? "example/analytics" : "example");
+    diagramGallery?.onSampleChange();
+    updateSampleFooter();
+  }
+
+  function leaveSample({ fromLocation = false } = {}) {
+    if (!sampleActive() || !realState) return;
+    sampleUi = boardUi();
+    if (elements.cardDialog.open) closeCardDialog({ restore: false });
+    if (elements.settingsView.open) elements.settingsView.close();
+    if (elements.sampleFilesDialog.open) elements.sampleFilesDialog.close();
+    state = realState;
+    realState = null;
+    delete document.body.dataset.sample;
+    sampleRoute = null;
+    diagramEditor?.leaveSample();
+    if (state.sampleWelcome) {
+      elements.welcomePanel.hidden = state.sampleWelcome.hidden;
+      if (state.sampleWelcome.state) elements.welcomePanel.dataset.state = state.sampleWelcome.state;
+      else delete elements.welcomePanel.dataset.state;
+      delete state.sampleWelcome;
+    } else elements.welcomePanel.hidden = Boolean(state.board);
+    if (state.currentView === "settings") state.currentView = "board";
+    applyConfig();
+    populateColumnSelect();
+    populateAreaFilter();
+    populateAssigneeFilter();
+    populateEntityOptions();
+    populatePersonOptions();
+    restoreBoardUi(state.sampleUi, { view: false });
+    renderAll();
+    updateDraftControls();
+    updateStorageDiagnostics();
+    updateDirtyState();
+    restoreBoardUi(state.sampleUi);
+    delete state.sampleUi;
+    if (state.sampleCard) {
+      const saved = state.sampleCard;
+      openCardDialog(saved.id);
+      const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
+      fields.forEach((field, index) => { field.value = saved.values[index] ?? field.value; });
+      elements.cardDialog.draft = saved.draft;
+      delete state.sampleCard;
+    }
+    if (state.board) {
+      if (state.dirtyBoard || state.dirtyConfig) updateSaveState("pending", "Unsaved changes", "Changes stay in this tab");
+      else updateSaveState("saved", "Saved", "Markdown is the source of truth");
+    } else {
+      updateSaveState("idle", "No board loaded", "Choose a local board folder");
+    }
+    if (sampleReturnView === "diagrams" && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
+    else if (state.board) setView("board", { fromLocation: true });
+    else if (standalone && !state.board) setView("home", { fromLocation: true });
+    else setView("board", { fromLocation: true });
+    if (!fromLocation) navigation.write(state.currentView);
+    if (sampleReturnFocus?.isConnected && sampleReturnFocus.getClientRects().length) sampleReturnFocus.focus({ preventScroll: true });
+    else if (state.currentView === "home") document.getElementById("startTogetherLink")?.focus({ preventScroll: true });
+    else if (state.currentView === "board") (isDraft() ? elements.draftBoardTitle : elements.boardTitle).focus({ preventScroll: true });
+    const messages = sampleHostMessages.splice(0);
+    for (const message of messages) handleExtensionMessage({ data: message });
+    if (state.activeSaveOperation) {
+      const operation = state.activeSaveOperation;
+      state.saveTimeoutTimer = window.setTimeout(() => expireSaveOperation(operation),
+        operation.phase === "stage" ? SAVE_CHECK_TIMEOUT_MS : SAVE_WRITE_TIMEOUT_MS);
+    } else if (state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
+    diagramGallery?.onSampleChange();
+    updateSampleFooter();
+  }
+
+  function updateSampleFooter() {
+    const active = sampleActive();
+    elements.sampleFooter.hidden = !active;
+    elements.sampleMeta.hidden = !active;
+    elements.sampleMetaDivider.hidden = !active;
+    elements.sampleFilesButton.hidden = !active;
+    elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
+      ? "Interactive preview · No files are read or saved. Changes last until you reload."
+      : "Interactive preview · Changes stay in this tab until you reload.";
+    elements.sampleReturnLabel.textContent = realState?.currentView === "diagrams" && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
+      : realState?.storageMode === "draft" ? "Return to my draft"
+      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams" : "Return to Home";
+    if (active) elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
+  }
+
+  function openSampleFiles() {
+    if (!sampleActive()) return;
+    elements.sampleBoardSource.textContent = model.serializeBoard(state.board);
+    elements.sampleConfigSource.textContent = model.serializeConfig(state.configSource, state.config);
+    elements.sampleHistorySource.textContent = model.appendHistory(state.historySource, analyticsHistoryEvents());
+    elements.sampleFilesDialog.showModal();
+    elements.sampleFilesClose.focus();
+  }
+
+  function backToSampleTicket() {
+    if (!sampleActive()) return;
+    sampleTicketFocus = true;
+    openSample("board");
   }
 
   function configureHostCopy() {
@@ -303,7 +536,7 @@
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
-    elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
+    if (!sampleActive()) elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
     elements.addCardButton.setAttribute("aria-keyshortcuts", "n");
     elements.searchInput.setAttribute("aria-keyshortcuts", "/");
     updateDraftControls();
@@ -349,7 +582,13 @@
       openSettings("people", event.currentTarget);
       elements.addPersonButton.focus();
     });
-    elements.boardGuideButton.addEventListener("click", openBoardGuide);
+    elements.boardGuideButton.addEventListener("click", () => openSample("board"));
+    elements.sampleReturn.addEventListener("click", () => leaveSample());
+    elements.sampleFilesButton.addEventListener("click", openSampleFiles);
+    elements.sampleFilesClose.addEventListener("click", () => elements.sampleFilesDialog.close());
+    elements.sampleFilesDialog.addEventListener("close", () => {
+      if (sampleActive() && elements.sampleFilesButton.getClientRects().length) elements.sampleFilesButton.focus();
+    });
     elements.boardActionsToggle.addEventListener("click", () => {
       if (elements.boardActionsMenu.hidden) openBoardActions();
       else closeBoardActions({ restoreFocus: true });
@@ -622,7 +861,8 @@
       state.cardOpener = null;
       state.cardFocusId = null;
       closeCardDialog({ restore: false });
-      ensureDiagrams().gallery.showForTicket(id);
+      if (sampleActive() && id === sample.ticketId) openSample("diagram");
+      else ensureDiagrams().gallery.showForTicket(id);
     });
     elements.deleteCardButton.addEventListener("click", () => requestCardDeletion());
     elements.cancelDeleteCardButton.addEventListener("click", cancelCardDeletion);
@@ -638,7 +878,8 @@
     elements.diagramCardActionButton.addEventListener("click", () => {
       const id = state.actionMenuCardId;
       closeCardActionMenu();
-      if (id) ensureDiagrams().gallery.showForTicket(id);
+      if (id && sampleActive() && id === sample.ticketId) openSample("diagram");
+      else if (id) ensureDiagrams().gallery.showForTicket(id);
     });
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
@@ -733,8 +974,8 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (hasUnsavedLocalWork() || elements.cardDialog.open || state.editingColumnId
-          || (["draft", "imported"].includes(state.storageMode) && state.needsExport)) {
+      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || state.editingColumnId
+          || (["draft", "imported"].includes(state.storageMode) && state.needsExport))) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -913,31 +1154,6 @@
     if (restoreFocus) elements.showSearchButton.focus();
   }
 
-  function openBoardGuide(event) {
-    if (startScreen) {
-      startScreen.openGuide("together", event.currentTarget);
-      return;
-    }
-    const opener = event.currentTarget;
-    const dialog = document.getElementById("startGuideDialog");
-    const close = document.getElementById("startGuideClose");
-    const pane = document.getElementById("startTogetherPane");
-    for (const section of dialog.querySelectorAll(":scope > section")) section.hidden = section !== pane;
-    dialog.setAttribute("aria-labelledby", "startTogetherTitle");
-    dialog.showModal();
-    close.focus();
-    const restore = () => {
-      opener.focus();
-      dialog.removeEventListener("close", restore);
-    };
-    dialog.addEventListener("close", restore);
-    close.onclick = () => dialog.close();
-    document.getElementById("startTogetherDiagramsButton").onclick = () => {
-      dialog.close();
-      setView("diagrams");
-    };
-  }
-
   function populateColumnSelect() {
     elements.cardColumn.replaceChildren();
     currentColumns().forEach((column) => {
@@ -1055,7 +1271,7 @@
     elements.draftMetaDivider.hidden = !draft;
     elements.draftSaveButton.hidden = !draft;
     elements.boardView.setAttribute("aria-labelledby", draft ? "draftBoardTitle" : "boardTitle");
-    elements.newBoardButton.hidden = !standalone || !state.board;
+    elements.newBoardButton.hidden = sampleActive() || !standalone || !state.board;
     elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
     if (standalone) {
       labelBoardSaveControls(state.currentView === "diagrams");
@@ -1082,7 +1298,7 @@
     const empty = state.board?.columns.every((column) => column.cards.length === 0);
     const first = state.board?.columns[0];
     if (first) elements.draftHintCopy.textContent = `Add it to ${first.label}, then move it across the board as work progresses.`;
-    elements.draftHint.hidden = !empty || state.draftHintDismissed || boardHasFilters();
+    elements.draftHint.hidden = !empty || state.draftHintDismissed || boardHasFilters() || sampleActive();
   }
 
   function boardHasFilters() {
@@ -1772,6 +1988,14 @@
 
   function handleExtensionMessage(event) {
     const message = event.data;
+    if (sampleActive() && ["load", "loadError", "saveResult", "saveReview", "saveError", "folderRecovery", "externalChange",
+      "directoryState", "draftFolderSaved", "draftFolderError", "oneDriveState", "oneDriveError", "googleDriveState",
+      "googleDriveError", "disconnected", "notice", "openNewCard", "showDiagrams"].includes(message.type)) {
+      if ((message.type !== "saveResult" && message.type !== "saveReview" && message.type !== "saveError") || acceptsSaveResponse(message, realState)) {
+        sampleHostMessages.push(message);
+      }
+      return;
+    }
     if (message.type === "load") {
       try {
         loadRepository(message.bundle);
@@ -1873,6 +2097,7 @@
   }
 
   function storageAdapterName() {
+    if (sampleActive()) return "In-memory sample adapter";
     if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive app-folder adapter";
     if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive app-data adapter";
     if (hasProviderStorage()) return "Connected provider adapter";
@@ -1883,6 +2108,7 @@
   }
 
   function storageExternalChanges() {
+    if (sampleActive()) return "This preview does not read or watch files.";
     if (state.storage?.capabilities?.externalChangeDetection) return "Live external-change detection is available.";
     if (isDraft()) return "This draft exists only in this tab; live external-change detection is unavailable.";
     return "Reload rechecks the complete bundle because live external-change detection is unavailable.";
@@ -1893,7 +2119,9 @@
       elements.aboutStorageDetails.hidden = true;
       return;
     }
-    const persistence = state.storage?.capabilities?.directoryPersistence
+    const persistence = sampleActive()
+      ? "This preview is in memory and resets on reload."
+      : state.storage?.capabilities?.directoryPersistence
       ? "Folder persistence is available."
       : isDraft()
         ? "No folder is connected."
@@ -1901,7 +2129,7 @@
     const external = storageExternalChanges();
     const privacy = "No credentials enter the board model, and local mode makes no network requests.";
     elements.browserNote.textContent = `${persistence} ${external} ${privacy}`;
-    elements.aboutStorageDetails.hidden = !standalone || !state.storage;
+    elements.aboutStorageDetails.hidden = !standalone || (!state.storage && !sampleActive());
     elements.aboutStorageNote.textContent = `${storageAdapterName()}. ${persistence} ${external} ${privacy}`;
   }
 
@@ -2757,6 +2985,8 @@
   }
 
   function hasUnsavedBoardWork() {
+    if (sampleActive()) return Boolean(realState && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight
+      || realState.pendingSave || realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length));
     return state.dirtyBoard || state.dirtyConfig || state.saveInFlight || Boolean(state.pendingSave)
       || Boolean(state.storageRecovery) || state.saveOutcomeUnknown || state.mergeConflicts.length > 0;
   }
@@ -3098,6 +3328,7 @@
         const cardElement = createCardElement(card);
         if (!visible) {
           cardElement.classList.add("is-filtered-out");
+          cardElement.querySelector(".kanban-card")?.classList.add("is-filtered-out");
         } else {
           visibleCount += 1;
           visibleTotal += 1;
@@ -3340,6 +3571,14 @@
       button.append(description);
     }
 
+    const linked = !overview && (sampleActive() ? card.id === sample.ticketId : linkedTickets.has(card.id));
+    if (sampleActive() && linked) {
+      const space = document.createElement("div");
+      space.className = "card-linked-space";
+      space.setAttribute("aria-hidden", "true");
+      button.append(space);
+    }
+
     const footer = document.createElement("div");
     footer.className = "card-footer";
     const priority = document.createElement("span");
@@ -3434,7 +3673,39 @@
     });
     button.addEventListener("dragend", finishCardDrag);
 
-    return button;
+    if (!linked) return button;
+    const shell = document.createElement("article");
+    shell.className = "kanban-card-shell";
+    const action = document.createElement("a");
+    action.className = sampleActive() ? "card-linked-action card-linked-preview" : "card-linked-action";
+    action.href = sampleActive() ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
+    action.setAttribute("aria-label", sampleActive() ? `Open linked diagram: ${sample.linkedTitle}` : `Linked diagrams for ${card.id}`);
+    if (sampleActive()) {
+      action.dataset.sampleLink = card.id;
+      const art = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      art.setAttribute("viewBox", "0 0 520 244");
+      art.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "#start-flow-art");
+      art.append(use);
+      const caption = document.createElement("span");
+      const icon = createBoardIcon("board-diagram");
+      const arrow = createBoardIcon("board-arrow");
+      caption.append(icon, sample.linkedTitle, arrow);
+      action.append(art, caption);
+    } else {
+      action.dataset.linkedTicket = card.id;
+      action.textContent = "Linked diagrams";
+      action.append(createBoardIcon("board-diagram"));
+    }
+    action.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      if (sampleActive()) openSample("diagram");
+      else ensureDiagrams().gallery.showForTicket(card.id);
+    });
+    shell.append(button, action);
+    return shell;
   }
 
   function clearDragClickTimer() {
@@ -3873,7 +4144,7 @@
     label.className = "drop-indicator-label";
     label.textContent = "Drop ticket here";
     indicator.append(label);
-    cardList.insertBefore(indicator, targetCard || cardList.querySelector(".empty-column"));
+    cardList.insertBefore(indicator, targetCard?.closest(".kanban-card-shell") || targetCard || cardList.querySelector(".empty-column"));
     return targetIndex;
   }
 
@@ -4082,9 +4353,10 @@
     elements.submitCardButton.textContent = card ? "Save changes" : "Create ticket";
     elements.deleteCardButton.hidden = !card;
     elements.cardLinkedDiagrams.disabled = !card;
-    elements.cardLinkedText.textContent = card ? "Linked diagrams" : "No diagram";
+    elements.cardLinkedText.textContent = card && sampleActive() && card.id === sample.ticketId ? sample.diagramTitle : card ? "Linked diagrams" : "No diagram";
     elements.cardLinkedDiagrams.querySelector("use").setAttribute("href", card ? "#board-arrow" : "#board-chevron");
-    elements.cardSaveHint.textContent = ["draft", "imported"].includes(state.storageMode)
+    elements.cardSaveHint.textContent = sampleActive() ? "Changes stay in this tab until you reload."
+      : ["draft", "imported"].includes(state.storageMode)
       ? "Changes stay in this tab until saved or exported."
       : "Changes are saved when you create or update the ticket.";
     elements.cardDialog.showModal();
@@ -5073,6 +5345,17 @@
   }
 
   function setView(view, { fromLocation = false } = {}) {
+    if (sampleActive() && view === "home") {
+      leaveSample({ fromLocation });
+      return;
+    }
+    if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
+      leaveSample({ fromLocation });
+    }
+    if (sampleActive() && ["board", "analytics"].includes(view)) {
+      sampleRoute = view;
+      if (!fromLocation) navigation.write(view === "analytics" ? "example/analytics" : "example");
+    }
     const previous = state.currentView;
     if (view === "settings" && previous !== "settings") {
       if (["board", "analytics"].includes(previous)) state.settingsContext = previous;
@@ -5128,9 +5411,12 @@
     }
     if (context === "board" && state.board) revealMobileColumn({ instant: true });
     if (!fromLocation) {
-      if (diagramGallery) diagramGallery.updateView(view);
-      else navigation.write(view);
+      if (!sampleActive()) {
+        if (diagramGallery) diagramGallery.updateView(view);
+        else navigation.write(view);
+      }
     }
+    updateSampleFooter();
   }
 
   // Diagrams save themselves, so beside the diagram's own save chip the board's status and
@@ -6147,6 +6433,10 @@
     }
     refreshMergeConflictDrafts();
     updateDirtyState();
+    if (sampleActive()) {
+      updateSaveState("sample", "Interactive preview", "Changes stay in this tab until you reload.");
+      return;
+    }
     if (!autosave) {
       updateSaveState("pending", "Unsaved changes", "Save column changes or discard them");
       return;
@@ -6190,7 +6480,7 @@
     ].includes(state.storageMode)
       || (dirty && !hasProviderStorage() && !isDraft())
       || (state.saveInFlight && !isDraft());
-    elements.unsavedIndicator.hidden = !dirty;
+    elements.unsavedIndicator.hidden = sampleActive() || !dirty;
     if (state.board) {
       const providerFailure = state.providerFailure?.code;
       const reconnect = ["consent-denied", "reconnect-required"].includes(providerFailure);
@@ -6251,8 +6541,8 @@
     }
   }
 
-  function acceptsSaveResponse(message) {
-    return !message.requestId || state.activeSaveOperation?.id === message.requestId;
+  function acceptsSaveResponse(message, target = state) {
+    return !message.requestId || target.activeSaveOperation?.id === message.requestId;
   }
 
   function startSaveOperation(phase, message) {
@@ -6317,6 +6607,7 @@
   }
 
   function scheduleAutosave() {
+    if (sampleActive()) return;
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
@@ -6341,6 +6632,7 @@
   }
 
   function persistChanges({ manual = false, resolved = false, retry = false } = {}) {
+    if (sampleActive()) return;
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
@@ -7059,6 +7351,18 @@
   }
 
   function updateSafety() {
+    if (sampleActive()) {
+      if (realState && (realState.storageRecovery || realState.saveOutcomeUnknown || realState.mergeConflicts.length)) {
+        return { status: "blocked", message: "Your original board has a save or merge that needs review." };
+      }
+      const diagram = diagramEditor?.suspendedUpdateSafety();
+      if (diagram && diagram.status !== "clean") return diagram;
+      if (realState?.board && (realState.dirtyBoard || realState.dirtyConfig || realState.saveInFlight || realState.pendingSave
+        || (["draft", "imported"].includes(realState.storageMode) && realState.needsExport))) {
+        return { status: realState.storageMode === "draft" ? "unexported" : "unsaved", message: "Your original board has changes that are not saved yet." };
+      }
+      return { status: "clean", message: "" };
+    }
     if (state.board && (state.storageRecovery || state.saveOutcomeUnknown)) {
       return {
         status: "blocked",

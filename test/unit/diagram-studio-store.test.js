@@ -342,6 +342,7 @@ test('the file description marks legacy files read-only and links tree files to 
     readOnly: false, legacy: false, newInGallery: false, gallery: true, tickets: ['AO-002'],
   });
   assert.ok(Object.isFrozen(tree) && Object.isFrozen(tree.tickets));
+  assert.equal(studioFileState({ name: 'Launch flow.ledgerdraw', sample: true }, v2Checkout()).sample, true);
   const legacy = studioFileState({ fileId: 'f2', name: 'old.ledger.json', gallery: true }, checkoutDiagram());
   assert.equal(legacy.readOnly, true);
   assert.equal(legacy.legacy, true);

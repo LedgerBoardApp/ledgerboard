@@ -10,6 +10,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
     <script type="application/json" id="ledgerboardBuildInfo">{"schema":1,"channel":"development","version":null,"revision":null,"releaseUrl":null}</script>
+    <!-- LEDGERBOARD_SAMPLE_DATA -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
     <!-- LEDGERBOARD_STYLES -->
     <!-- LEDGERBOARD_START_STYLES -->
@@ -39,6 +40,7 @@
           <symbol id="board-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
           <symbol id="board-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
           <symbol id="board-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+          <symbol id="board-diagram" viewBox="0 0 24 24"><rect x="7.7" y="2.6" width="8.6" height="5.5" rx="1.5"/><rect x="2" y="15.7" width="7" height="5.6" rx="1.5"/><rect x="15" y="15.7" width="7" height="5.6" rx="1.5"/><path d="M12 8.1v3.6m-6.5 4v-2.5A1.5 1.5 0 0 1 7 11.7h10a1.5 1.5 0 0 1 1.5 1.5v2.5"/></symbol>
           <symbol id="board-chevron" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
         </defs>
       </svg>
@@ -126,6 +128,9 @@
                   <span id="draftBoardStatus" hidden>Draft in this tab</span>
                   <span id="draftMetaDivider" aria-hidden="true" hidden>·</span>
                   <button id="draftSaveButton" type="button" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>Save to folder</button>
+                  <span id="sampleMeta" hidden>Sample board</span>
+                  <span id="sampleMetaDivider" aria-hidden="true" hidden>·</span>
+                  <button id="sampleFilesButton" type="button" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>View files</button>
                 </div>
               </div>
             </div>
@@ -209,7 +214,7 @@
           <div class="draft-hint" id="draftHint" hidden>
             <svg class="draft-papers" viewBox="0 0 132 108" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round"><g stroke="#312b37" stroke-width="1.9"><rect transform="rotate(-15 53 53)" x="25" y="26" width="56" height="59" rx="6" fill="#bbaeef"/><rect transform="rotate(12 75 52)" x="46" y="23" width="55" height="64" rx="6" fill="#fd875f"/><g transform="rotate(-5 63 52)"><rect x="36" y="18" width="54" height="68" rx="6" fill="#fffefc"/><path d="M47 44h31M47 52h23M47 60h15" stroke="#928d96" stroke-width="2.5"/><path d="M49 32h16" stroke="#fa744e" stroke-width="6"/></g></g><path d="M18 41 7 35M23 31l-6-11m12 6-1-11" stroke="#ef794c" stroke-width="3" fill="none"/><path d="m76 61 8 33 6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z" fill="#704dcc" stroke="#fff" stroke-width="2.5"/></svg>
             <div><h2>Start with a ticket</h2><p id="draftHintCopy">Add it to Inbox, then move it across the board as work progresses.</p></div>
-            <button class="board-guide-button" id="boardGuideButton" type="button" aria-haspopup="dialog">How they work together<svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
+            <button class="board-guide-button" id="boardGuideButton" type="button">Explore sample board<svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
             <button class="draft-icon-button" id="draftHintDismissButton" type="button" aria-label="Dismiss tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
           </div>
           <div class="mobile-column-tabs" id="mobileColumnTabs" role="group" aria-label="Jump to column"></div>
@@ -726,12 +731,14 @@
         </section>
 
         <section class="diagrams-view studio" id="diagramsView" hidden aria-label="Diagrams">
+          <p class="studio-sample-loading" id="studioSampleLoading" role="status" hidden>Finishing your current diagram operation before opening the preview…</p>
           <div class="studio-banners" id="studioBanners"></div>
           <header class="studio-topbar" id="studioTopbar" role="toolbar" aria-label="Diagram actions"></header>
           <div class="studio-body" id="studioBody">
             <aside class="studio-sidebar" id="studioSidebar" aria-label="Diagrams and shapes">
               <div class="studio-tabs" id="studioSidebarTabs" role="tablist" aria-label="Sidebar"></div>
               <div class="studio-panel" id="studioTreePanel" role="tabpanel"></div>
+              <p id="studioSampleTreeNote" class="studio-sample-tree-note" hidden>Interactive preview. No folder is opened or read.</p>
               <div class="studio-panel" id="studioLibraryPanel" role="tabpanel" hidden></div>
             </aside>
             <div class="studio-stage" id="studioStage">
@@ -793,10 +800,22 @@
           <span aria-hidden="true"></span> Unsaved changes
         </span>
         <span id="lastLoadedLabel"></span>
+        <div id="sampleFooter" class="sample-footer" hidden>
+          <span id="sampleFooterMessage">Interactive preview · Changes stay in this tab until you reload.</span>
+          <button id="sampleReturn" type="button"><span id="sampleReturnLabel">Return to Home</span><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
+        </div>
       </footer>
     </div>
 
     <div class="studio-print" id="studioPrint" aria-label="Diagram print view" hidden></div>
+
+    <dialog class="card-dialog sample-files-dialog" id="sampleFilesDialog" aria-labelledby="sampleFilesTitle">
+      <div class="dialog-header"><h2 id="sampleFilesTitle">Sample Markdown files</h2><button id="sampleFilesClose" type="button" aria-label="Close">×</button></div>
+      <p>These files are generated in this tab. No files are read or written.</p>
+      <details open><summary>BOARD.md</summary><pre id="sampleBoardSource"></pre></details>
+      <details><summary>KANBAN-CONFIG.md</summary><pre id="sampleConfigSource"></pre></details>
+      <details><summary>KANBAN-HISTORY.md</summary><pre id="sampleHistorySource"></pre></details>
+    </dialog>
 
     <dialog class="card-dialog diagram-transfer" id="diagramTransfer" aria-labelledby="diagramTransferTitle">
       <div class="dialog-header"><h2 id="diagramTransferTitle">Diagram interchange</h2></div>
@@ -1178,6 +1197,7 @@
     <!-- LEDGERBOARD_HOST -->
     <!-- LEDGERBOARD_STORAGE -->
     <!-- LEDGERBOARD_MODEL -->
+    <!-- LEDGERBOARD_SAMPLE -->
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->

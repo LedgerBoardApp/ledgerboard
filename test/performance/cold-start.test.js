@@ -31,6 +31,7 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   assert.ok(!critical.some(({ name }) => ['diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery'].includes(name)));
   assert.ok(critical.some(({ source }) => source.includes('function startKanbanApp')));
   assert.ok(critical.some(({ source }) => source.includes('function initBoardModel')));
+  assert.ok(critical.some(({ name }) => name === 'sample'), 'The board preview must not need optional Studio assets.');
   for (const { name, source } of critical) {
     assert.doesNotThrow(() => new vm.Script(source), `${name} must remain valid classic-script JavaScript`);
   }

@@ -41,10 +41,12 @@ test('the standalone entry shows only the approved choices and a working guide',
   await page.keyboard.press('Escape');
   await expect(page.locator('#startGuideButton')).toBeFocused();
   await start(page).getByRole('link', { name: 'See how they work together' }).click();
-  await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+  await expect(page.locator('[data-sample-link="AO-007"]')).toBeVisible();
+  await page.locator('#sampleReturn').click();
   await page.goto('/?standalone#together');
   await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
   await expect(page).toHaveURL(/#together$/);
   await page.keyboard.press('Escape');
   await page.goto('/?standalone#about');
@@ -358,7 +360,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
 test('Home New diagram reuses an authorized folder without opening another picker', async ({ page }) => {
   await installDiagramFolder(page);
   await page.goto('/?standalone');
-  await start(page).getByRole('link', { name: 'See how they work together' }).click();
+  await page.goto('/?standalone#together');
   await page.locator('#startTogetherDiagramsButton').click();
   await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
   await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');

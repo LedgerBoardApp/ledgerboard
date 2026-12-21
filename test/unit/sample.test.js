@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const model = require('../../src/webview/board-model');
+const sample = require('../../src/webview/sample');
+
+test('the isolated Website launch sample uses the exact board and validates as a Markdown bundle', () => {
+  const state = sample.create();
+  assert.equal(state.config.workspace.boardTitle, 'Website launch');
+  assert.equal(state.config.appearance.accent, '#f56843');
+  assert.deepEqual(state.historyEvents, []);
+  assert.deepEqual(state.board.columns.map(({ id, label, cards }) => [id, label, cards.length]), [
+    ['inbox', 'Inbox', 2], ['next', 'Next', 3], ['doing', 'Doing', 2],
+    ['blocked', 'Review / Blocked', 2], ['done', 'Done', 3],
+  ]);
+  assert.deepEqual(state.board.columns.flatMap(({ cards }) => cards).map(({ id }) => id), [
+    'AO-012', 'AO-011', 'AO-010', 'AO-009', 'AO-008', 'AO-007',
+    'AO-006', 'AO-005', 'AO-004', 'AO-003', 'AO-002', 'AO-001',
+  ]);
+  assert.equal(model.nextCardId(state.board, state.historyEvents), 'AO-013');
+  assert.deepEqual(model.buildAnalyticsOverview(state.board).critical, ['AO-009', 'AO-006']);
+  assert.equal(model.validateBundleSources(state.boardSource, state.configSource, state.historySource).cardCount, 12);
+  const linked = model.findCard(state.board, sample.ticketId).card;
+  assert.equal(linked.title, 'Map launch flow');
+  assert.equal(linked.detailValues.assignee, 'sam-lee');
+  assert.equal(state.config.people.find(({ id }) => id === 'sam-lee').name, 'Sam Lee');
+  assert.equal(state.boardSource.includes('Launch flow'), false);
+  linked.title = 'Edited locally';
+  assert.equal(model.findCard(sample.create().board, sample.ticketId).card.title, 'Map launch flow');
+});
+
+test('the Launch flow is an editable v2 diagram linked only to the sample ticket', async () => {
+  const editor = await import('../../src/webview/diagram-editor-model.mjs');
+  const transaction = await import('../../src/webview/diagram-transaction.mjs');
+  const codec = await import('../../src/webview/diagram-codec.mjs');
+  const diagram = sample.diagram({ ...editor, ...transaction });
+  assert.equal(diagram.version, 2);
+  assert.equal(diagram.id, 'launch-flow');
+  assert.equal(diagram.title, 'Launch');
+  assert.equal(sample.linkedTitle, 'Launch flow');
+  assert.deepEqual(diagram.tickets, ['AO-007']);
+  const page = diagram.pages[diagram.pageOrder[0]];
+  assert.deepEqual(page.order, ['start', 'ready', 'launch', 'refine', 'start-ready', 'ready-launch', 'ready-refine', 'refine-start']);
+  assert.deepEqual(page.objects['ready-launch'].from, ['ready', 'east']);
+  assert.deepEqual(page.objects['ready-refine'].from, ['ready', 'south']);
+  assert.deepEqual(page.objects['refine-start'].to, ['start', 'south']);
+  assert.deepEqual(page.objects.start.box, [37, 60, 104, 52]);
+  assert.equal(page.objects['ready-launch'].text, 'Yes');
+  assert.equal(page.objects['ready-refine'].text, 'No');
+  assert.equal(codec.readDiagram(codec.writeDiagram(diagram)).kind, 'editable');
+  const edited = transaction.applyTransaction(diagram, [
+    { op: 'putObject', page: diagram.pageOrder[0], id: 'extra', object: { kind: 'rect', box: [0, 0, 60, 40], text: 'Editable' } },
+    { op: 'setOrder', page: diagram.pageOrder[0], order: [...page.order, 'extra'] },
+  ]).document;
+  assert.equal(edited.pages[diagram.pageOrder[0]].objects.extra.text, 'Editable');
+  assert.equal(sample.diagram({ ...editor, ...transaction }).pages[diagram.pageOrder[0]].objects.extra, undefined);
+});
