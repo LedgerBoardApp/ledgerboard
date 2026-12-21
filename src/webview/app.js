@@ -28,6 +28,7 @@
   const MERGE_RETRY_LIMIT = 2;
   const updateSafetyWaiters = new Set();
   const directoryRows = new WeakMap();
+  const settingsFieldValues = new WeakMap();
   let updateSafetyCheckQueued = false;
 
   const state = {
@@ -70,6 +71,12 @@
     actionMenuCardId: null,
     actionMenuTrigger: null,
     currentView: standalone ? "home" : "board",
+    settingsContextView: "board",
+    settingsPane: "general",
+    settingsOpener: null,
+    cardOpener: null,
+    cardFocusId: null,
+    cardFocusRestored: true,
     mobileColumn: "doing",
     mobileColumnIntent: null,
     editingCardId: null,
@@ -199,6 +206,7 @@
       "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
       "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
       "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
+      "settingsCloseIcon", "settingsCloseButton", "settingsGeneralTab", "settingsPeopleTab", "settingsColumnsTab", "settingsNoticeSlot",
       "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
       "columnList", "addColumnButton", "discardColumnChangesButton", "columnsLimitMessage",
       "columnValidationMessage", "columnRemovalDialog", "columnRemovalMessage", "columnRemovalTargetField",
@@ -208,6 +216,7 @@
       "statusMessage", "unsavedIndicator", "lastLoadedLabel", "cardDialog", "cardForm",
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "deleteCardButton", "submitCardButton",
+      "cardLinkedDiagrams", "cardLinkedText", "cardSaveHint",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
@@ -217,7 +226,7 @@
       "externalRepairButton", "externalDismissButton",
       "externalChangeSummary", "externalChangeSummaryText", "externalChangeViewButton", "externalChangeDismissButton",
       "mergeConflictIndicator", "mergeConflictPanel", "mergeConflictSummary", "mergeConflictDismiss",
-      "mergeConflictList", "mergeConflictExport", "mergeConflictReview", "mergeConflictMarkdown", "cardExternalNotice",
+      "mergeConflictList", "mergeConflictExport", "mergeConflictReview", "mergeConflictMarkdown", "cardExternalNotice", "cardNoticeSlot",
       "toastRegion",
       "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel", "aboutStorageDetails", "aboutStorageNote",
       "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
@@ -319,19 +328,18 @@
       updateDraftHint();
       elements.addCardButton.focus();
     });
-    elements.draftRenameButton.addEventListener("click", () => {
-      setView("settings");
+    elements.draftRenameButton.addEventListener("click", (event) => {
+      openSettings("general", event.currentTarget);
       elements.configBoardTitle.focus();
       elements.configBoardTitle.select();
     });
-    elements.boardRenameButton.addEventListener("click", () => {
-      setView("settings");
+    elements.boardRenameButton.addEventListener("click", (event) => {
+      openSettings("general", event.currentTarget);
       elements.configBoardTitle.focus();
       elements.configBoardTitle.select();
     });
-    elements.boardMembers.addEventListener("click", () => {
-      setView("settings");
-      document.getElementById("peopleSettingsTitle")?.scrollIntoView({ block: "nearest" });
+    elements.boardMembers.addEventListener("click", (event) => {
+      openSettings("people", event.currentTarget);
       elements.addPersonButton.focus();
     });
     elements.boardGuideButton.addEventListener("click", openBoardGuide);
@@ -417,6 +425,61 @@
     elements.reloadButton.addEventListener("click", reloadRepository);
     elements.saveButton.addEventListener("click", () => persistChanges({ manual: true }));
     elements.settingsSaveButton.addEventListener("click", () => persistChanges({ manual: true }));
+    for (const button of [elements.settingsCloseIcon, elements.settingsCloseButton]) button.addEventListener("click", closeSettings);
+    elements.settingsView.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeSettings();
+    });
+    elements.settingsView.addEventListener("close", () => {
+      placeDrawerNotices();
+      placeToastRegion();
+    });
+    elements.cardDialog.addEventListener("close", () => {
+      if (elements.cardDialog.open) return;
+      placeDrawerNotices();
+      restoreCardFocus();
+    });
+    for (const [drawer, close] of [
+      [elements.cardDialog, () => closeCardDialog()],
+      [elements.settingsView, () => closeSettings()],
+    ]) {
+      drawer.addEventListener("keydown", (event) => {
+        if (event.key !== "Tab") return;
+        const focusable = [...drawer.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        )].filter((element) => element.tabIndex >= 0 && element.getClientRects().length && !element.closest("[hidden]"));
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      });
+      drawer.addEventListener("click", (event) => {
+        if (event.target !== drawer) return;
+        const bounds = drawer.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right
+          || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+      });
+    }
+    document.querySelectorAll(".settings-tab").forEach((button) => {
+      button.addEventListener("click", () => showSettingsPane(button.dataset.settingsPane));
+      button.addEventListener("keydown", (event) => {
+        const tabs = [elements.settingsGeneralTab, elements.settingsPeopleTab, elements.settingsColumnsTab];
+        const index = tabs.indexOf(button);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+          : event.key === "ArrowRight" ? (index + 1) % tabs.length
+          : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        showSettingsPane(tabs[next].dataset.settingsPane);
+        tabs[next].focus();
+      });
+    });
     elements.keepLocalButton.addEventListener("click", cancelSaveReview);
     elements.saveReviewDialog.addEventListener("cancel", (event) => {
       event.preventDefault();
@@ -435,7 +498,10 @@
     elements.closeAboutButton.addEventListener("click", () => elements.aboutDialog.close());
     elements.aboutDialog.addEventListener("close", restoreAboutFocus);
     document.querySelectorAll("dialog").forEach((dialog) => {
-      dialog.addEventListener("close", scheduleUpdateSafetyCheck);
+      dialog.addEventListener("close", () => {
+        scheduleUpdateSafetyCheck();
+        placeToastRegion();
+      });
     });
     elements.externalCompareButton.addEventListener("click", () => persistChanges({ manual: true }));
     elements.externalLoadButton.addEventListener("click", reloadRepository);
@@ -455,7 +521,7 @@
     elements.mergeConflictDismiss.addEventListener("click", () => {
       state.mergePanelHidden = true;
       renderMergeConflicts();
-      elements.mergeConflictIndicator.focus();
+      focusNoticeTarget(elements.mergeConflictIndicator);
     });
     elements.mergeConflictExport.addEventListener("click", exportMergeRecovery);
     elements.mergeConflictReview.addEventListener("click", () => {
@@ -531,10 +597,25 @@
     });
 
     document.querySelectorAll(".view-tab").forEach((button) => {
-      button.addEventListener("click", () => setView(button.dataset.view));
+      button.addEventListener("click", () => {
+        if (button.dataset.view === "settings") openSettings("general", button);
+        else setView(button.dataset.view);
+      });
     });
 
     elements.cardForm.addEventListener("submit", submitCard);
+    elements.cardDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeCardDialog();
+    });
+    elements.cardLinkedDiagrams.addEventListener("click", () => {
+      const id = state.editingCardId;
+      if (!id) return;
+      state.cardOpener = null;
+      state.cardFocusId = null;
+      closeCardDialog({ restore: false });
+      ensureDiagrams().gallery.showForTicket(id);
+    });
     elements.deleteCardButton.addEventListener("click", () => requestCardDeletion());
     elements.cancelDeleteCardButton.addEventListener("click", cancelCardDeletion);
     elements.confirmDeleteCardButton.addEventListener("click", confirmCardDeletion);
@@ -559,7 +640,11 @@
     document.addEventListener("dragend", finishCardDrag);
     window.addEventListener("blur", finishCardDrag);
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
-      button.addEventListener("click", () => button.closest("dialog").close());
+      button.addEventListener("click", () => {
+        const dialog = button.closest("dialog");
+        if (dialog === elements.cardDialog) closeCardDialog();
+        else dialog.close();
+      });
     });
 
     elements.configWorkspaceName.addEventListener("input", (event) => {
@@ -681,13 +766,17 @@
 
   function placeWorkspaceControls() {
     const workspace = Boolean(state.board) && ["board", "settings", "analytics"].includes(state.currentView);
+    const context = state.currentView === "settings" ? state.settingsContextView : state.currentView;
     const active = document.activeElement;
     elements.appShell.dataset.boardLoaded = String(Boolean(state.board));
     elements.appShell.dataset.view = state.currentView;
     elements.boardWorkspace.hidden = !workspace;
-    elements.boardToolbar.dataset.view = state.currentView;
-    elements.boardToolGroup.hidden = state.currentView !== "board";
-    elements.filterSummary.hidden = state.currentView !== "board" || !boardHasFilters();
+    elements.boardToolbar.dataset.view = context;
+    elements.boardToolGroup.hidden = context !== "board";
+    elements.filterSummary.hidden = context !== "board" || !boardHasFilters();
+    elements.boardSettingsButton.setAttribute("aria-expanded", String(state.currentView === "settings"));
+    elements.boardSettingsButton.setAttribute("aria-controls", "settingsView");
+    elements.boardSettingsButton.setAttribute("aria-haspopup", "dialog");
     const move = (element, parent, before = null) => {
       if (element.parentElement !== parent || (before && element.nextElementSibling !== before)) {
         parent.insertBefore(element, before?.parentElement === parent ? before : null);
@@ -736,6 +825,7 @@
       closeBoardActions();
       closeFilters();
     }
+    if (elements.settingsView.open) placeDrawerNotices();
     if (active instanceof HTMLElement && active.isConnected && active !== document.body
         && active.getClientRects().length && document.activeElement !== active) active.focus({ preventScroll: true });
   }
@@ -1518,6 +1608,7 @@
     elements.reloadButton.disabled = storageMode === "draft";
     elements.addCardButton.disabled = false;
     elements.settingsSaveButton.disabled = true;
+    elements.settingsSaveButton.title = "No unsaved changes";
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
     elements.exportBundleButton.hidden = ![
@@ -1949,6 +2040,7 @@
     elements.addCardButton.disabled = true;
     elements.saveButton.disabled = true;
     elements.settingsSaveButton.disabled = true;
+    elements.settingsSaveButton.title = "No unsaved changes";
     elements.connectButtonLabel.textContent = "Open board folder";
     elements.connectionState.dataset.state = "offline";
     elements.connectionLabel.textContent = "Folder not selected";
@@ -2702,6 +2794,7 @@
   function renderExternalNotice() {
     const notice = state.externalChange;
     elements.externalChangeNotice.hidden = !notice;
+    if (notice?.kind === "deferred" && elements.cardDialog.open) elements.cardExternalNotice.hidden = true;
     if (!notice) {
       delete elements.externalChangeNotice.dataset.kind;
       return;
@@ -2725,7 +2818,13 @@
   function dismissExternalChange() {
     state.externalChange = null;
     renderExternalNotice();
-    (state.board ? elements.searchInput : elements.reloadButton).focus();
+    focusNoticeTarget(state.board ? elements.searchInput : elements.reloadButton);
+  }
+
+  function focusNoticeTarget(fallback) {
+    const target = elements.settingsView.open ? elements.settingsView.querySelector('[aria-selected="true"]')
+      : elements.cardDialog.open ? elements.cardTitle : fallback;
+    target?.focus();
   }
 
   function resumeExternalRefresh() {
@@ -3871,6 +3970,11 @@
     }
     const found = cardId ? model.findCard(state.board, cardId) : null;
     const card = found?.card;
+    const active = document.activeElement;
+    state.cardOpener = active instanceof HTMLElement && active !== document.body && active.getClientRects().length
+      && !elements.cardActionMenu.contains(active) ? active : null;
+    state.cardFocusId = null;
+    state.cardFocusRestored = false;
     elements.cardExternalNotice.hidden = true;
     state.editingCardId = cardId;
     state.pendingDeletionCardId = null;
@@ -3884,10 +3988,19 @@
     elements.cardColumn.value = card?.columnId || defaultColumn || firstColumnId();
     elements.cardPriority.value = card?.priority || "P2";
     elements.cardDialogEyebrow.textContent = card ? card.id : "New ticket";
-    elements.cardDialogTitle.textContent = card ? "Edit ticket" : "Add a ticket";
-    elements.submitCardButton.textContent = card ? "Apply changes" : "Add ticket";
+    elements.cardDialogTitle.textContent = card ? `Edit ${card.id}` : "New ticket";
+    elements.submitCardButton.textContent = card ? "Save changes" : "Create ticket";
     elements.deleteCardButton.hidden = !card;
+    elements.cardLinkedDiagrams.disabled = !card;
+    elements.cardLinkedText.textContent = card ? "Linked diagrams" : "No diagram";
+    elements.cardLinkedDiagrams.querySelector("use").setAttribute("href", card ? "#board-arrow" : "#board-chevron");
+    elements.cardSaveHint.textContent = ["draft", "imported"].includes(state.storageMode)
+      ? "Changes stay in this tab until saved or exported."
+      : "Changes are saved when you create or update the ticket.";
     elements.cardDialog.showModal();
+    elements.cardDialog.scrollTop = 0;
+    placeDrawerNotices();
+    elements.cardTitle.focus({ preventScroll: true });
   }
 
   function submitCard(event) {
@@ -3896,20 +4009,53 @@
     try {
       validateCardForm(values);
       let ticketMove = false;
+      let cardId = state.editingCardId;
       if (state.editingCardId) {
         ticketMove = updateExistingCard(state.editingCardId, values);
       } else {
-        addNewCard(values);
+        cardId = addNewCard(values);
       }
       model.validateBoard(state.board);
       markDirty("board", { ticketMove });
       renderBoard();
       populateAreaFilter();
-      elements.cardDialog.close();
-      if (ticketMove) focusCard(state.editingCardId);
+      state.cardFocusId = cardId;
+      closeCardDialog();
+      if (ticketMove) focusCard(cardId);
       showToast(state.editingCardId ? "Ticket updated." : "Ticket added.", "success");
     } catch (error) {
       showError(error);
+    }
+  }
+
+  function closeCardDialog({ restore = true } = {}) {
+    if (!elements.cardDialog.open) return;
+    if (!restore) state.cardFocusRestored = true;
+    elements.cardDialog.close();
+    placeDrawerNotices();
+    placeToastRegion();
+    if (restore) restoreCardFocus();
+  }
+
+  function restoreCardFocus() {
+    if (state.cardFocusRestored) return;
+    state.cardFocusRestored = true;
+    const submitted = state.cardFocusId;
+    const id = submitted || state.editingCardId;
+    const opener = state.cardOpener;
+    state.cardFocusId = null;
+    state.cardOpener = null;
+    if (state.currentView !== "board" && state.currentView !== "analytics" && state.currentView !== "settings") return;
+    const card = submitted ? [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
+      .find((item) => item.dataset.cardId === submitted && item.getClientRects().length) : null;
+    if (card) {
+      card.focus({ preventScroll: true });
+    } else if (opener?.isConnected && opener.getClientRects().length && !opener.closest("[hidden]")) {
+      opener.focus({ preventScroll: true });
+    } else if (id) {
+      focusCard(id);
+    } else if (elements.addCardButton.getClientRects().length && !elements.addCardButton.disabled) {
+      elements.addCardButton.focus({ preventScroll: true });
     }
   }
 
@@ -3965,6 +4111,7 @@
     card.checked = values.columnId === "done";
     const column = state.board.columns.find((item) => item.id === values.columnId);
     column.cards.push(card);
+    return card.id;
   }
 
   function requestCardDeletion(cardId = state.editingCardId, focusTarget = elements.deleteCardButton) {
@@ -4014,10 +4161,11 @@
     markDirty("board");
     renderBoard();
     if (elements.cardDialog.open) {
-      elements.cardDialog.close();
+      closeCardDialog();
     }
     state.editingCardId = null;
     focusCardAfterDeletion(columnId, cardIndex);
+    state.cardOpener = document.activeElement;
     showToast(`${found.card.id} deleted.`, "success");
   }
 
@@ -4046,10 +4194,10 @@
 
   function renderSettings() {
     const config = state.config;
-    elements.configWorkspaceName.value = config.workspace.name || "";
-    elements.configBoardTitle.value = config.workspace.boardTitle || "";
-    elements.configTimezone.value = config.workspace.timezone || "";
-    elements.configAccent.value = config.appearance.accent || "#e24a35";
+    syncSettingsInput(elements.configWorkspaceName, config.workspace.name || "");
+    syncSettingsInput(elements.configBoardTitle, config.workspace.boardTitle || "");
+    syncSettingsInput(elements.configTimezone, config.workspace.timezone || "");
+    syncSettingsInput(elements.configAccent, config.appearance.accent || "#e24a35");
     elements.configAccentValue.value = config.appearance.accent || "#e24a35";
     const density = config.appearance.density || "comfortable";
     const densityInput = document.querySelector(`input[name='density'][value='${density}']`);
@@ -4061,6 +4209,13 @@
     renderDirectory(elements.entityList, config.entities, "entity");
     renderBoardMembers();
     renderColumns();
+  }
+
+  function syncSettingsInput(input, value) {
+    const previous = settingsFieldValues.get(input);
+    const editing = input === document.activeElement && input.value !== previous;
+    if (!editing || input.value === value) input.value = value;
+    settingsFieldValues.set(input, value);
   }
 
   function renderDirectory(list, entries, type) {
@@ -4105,10 +4260,23 @@
     color.setAttribute("aria-label", `${item.name} color`);
     remove.title = `Remove ${item.name}`;
     remove.setAttribute("aria-label", `Remove ${item.name}`);
+    const appearance = directory.fields.appearance;
+    appearance.style.setProperty("--person-color", item.color);
+    appearance.style.setProperty("--directory-color", item.color);
+    if (appearance.firstElementChild.classList.contains("person-avatar")) {
+      appearance.firstElementChild.textContent = initials(item.name);
+    }
   }
 
   function renderColumns() {
     const columns = state.config.columns;
+    const active = elements.columnList.contains(document.activeElement) ? document.activeElement : null;
+    const activeRow = active?.closest(".column-row");
+    const activeId = activeRow?.dataset.columnId;
+    const activeAction = active?.dataset.columnAction;
+    const selection = active?.classList.contains("column-name-input")
+      ? { value: active.value, baseline: active.dataset.columnValue, start: active.selectionStart,
+        end: active.selectionEnd, direction: active.selectionDirection } : null;
     const atLimit = columns.length >= model.MAX_COLUMNS;
     elements.addColumnButton.disabled = atLimit;
     elements.columnsLimitMessage.hidden = !atLimit;
@@ -4120,17 +4288,30 @@
     columns.forEach((column, index) => {
       elements.columnList.append(createColumnRow(column, index));
     });
+    if (activeId) {
+      const nextRow = [...elements.columnList.children].find((row) => row.dataset.columnId === activeId);
+      const next = nextRow?.querySelector(activeAction ? `[data-column-action="${activeAction}"]` : ".column-name-input");
+      if (next && !next.disabled) {
+        if (selection && selection.value !== selection.baseline) next.value = selection.value;
+        next.focus({ preventScroll: true });
+        if (selection) next.setSelectionRange(selection.start, selection.end, selection.direction);
+      } else if (nextRow) {
+        nextRow.querySelector(".column-name-input")?.focus({ preventScroll: true });
+      }
+    }
   }
 
   function createColumnRow(column, index) {
     const row = document.createElement("div");
     row.className = "column-row";
+    row.dataset.columnId = column.id;
 
     const order = document.createElement("div");
     order.className = "column-order-actions";
     const moveEarlier = document.createElement("button");
     moveEarlier.type = "button";
     moveEarlier.className = "column-order-button";
+    moveEarlier.dataset.columnAction = "earlier";
     moveEarlier.textContent = "↑";
     moveEarlier.title = `Move ${column.name} earlier`;
     moveEarlier.setAttribute("aria-label", `Move ${column.name} earlier`);
@@ -4139,6 +4320,7 @@
     const moveLater = document.createElement("button");
     moveLater.type = "button";
     moveLater.className = "column-order-button";
+    moveLater.dataset.columnAction = "later";
     moveLater.textContent = "↓";
     moveLater.title = `Move ${column.name} later`;
     moveLater.setAttribute("aria-label", `Move ${column.name} later`);
@@ -4150,12 +4332,15 @@
     name.type = "text";
     name.className = "column-name-input";
     name.value = column.name;
+    name.dataset.columnValue = column.name;
     name.maxLength = model.MAX_COLUMN_NAME_LENGTH;
     name.setAttribute("aria-label", `Column ${index + 1} name`);
     name.addEventListener("input", () => validateColumnNameInput(name, index));
     name.addEventListener("change", () => changeColumnName(column, index, name));
     name.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         name.value = column.name;
         clearColumnValidation();
         name.blur();
@@ -4165,6 +4350,7 @@
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove-column-button";
+    remove.dataset.columnAction = "remove";
     remove.textContent = "×";
     remove.title = `Remove ${column.name}`;
     remove.setAttribute("aria-label", `Remove ${column.name}`);
@@ -4217,7 +4403,9 @@
     const [column] = state.config.columns.splice(index, 1);
     state.config.columns.splice(targetIndex, 0, column);
     applyColumnChanges();
-    elements.columnList.children[targetIndex]?.querySelector(".column-order-button")?.focus();
+    const row = elements.columnList.children[targetIndex];
+    const button = [...(row?.querySelectorAll(".column-order-button") ?? [])].find((item) => !item.disabled);
+    (button || row?.querySelector(".column-name-input"))?.focus({ preventScroll: true });
   }
 
   function nextAvailableColumnName() {
@@ -4306,6 +4494,8 @@
     state.columnRemovalFocusTarget = null;
     elements.columnRemovalDialog.close();
     applyColumnChanges();
+    const nextRow = elements.columnList.children[Math.min(pending.index, elements.columnList.children.length - 1)];
+    (nextRow?.querySelector(".remove-column-button:not(:disabled)") || elements.addColumnButton).focus();
   }
 
   function beginColumnEdit() {
@@ -4382,6 +4572,12 @@
     const isPerson = type === "person";
     const row = document.createElement("div");
     row.className = `${type}-row`;
+    const appearance = document.createElement("span");
+    appearance.className = "directory-color";
+    const marker = document.createElement("span");
+    marker.className = isPerson ? "person-avatar" : "directory-swatch";
+    marker.setAttribute("aria-hidden", "true");
+    appearance.append(marker);
     const color = document.createElement("input");
     color.type = "color";
     color.value = item.color;
@@ -4393,6 +4589,8 @@
         return;
       }
       entry.color = color.value;
+      appearance.style.setProperty("--person-color", color.value);
+      appearance.style.setProperty("--directory-color", color.value);
       markDirty("config");
       renderBoard();
       renderAnalytics();
@@ -4408,10 +4606,16 @@
     if (isPerson) {
       name.addEventListener("input", (event) => {
         directoryRows.get(row).item.name = event.target.value;
+        marker.textContent = initials(event.target.value);
+        color.title = `${event.target.value} color`;
+        color.setAttribute("aria-label", `${event.target.value} color`);
+        remove.title = `Remove ${event.target.value}`;
+        remove.setAttribute("aria-label", `Remove ${event.target.value}`);
         markDirty("config");
         populateAssigneeFilter();
         populatePersonOptions();
         renderBoard();
+        renderBoardMembers();
       });
     } else {
       name.addEventListener("change", (event) => changeEntityName(directoryRows.get(row).item, event.target));
@@ -4449,10 +4653,15 @@
       }
     });
 
-    directoryRows.set(row, { item, fields: { color, name, id, remove },
+    directoryRows.set(row, { item, fields: { color, name, id, remove, appearance },
       values: { color: item.color, name: item.name, id: item.id } });
     row.dataset.directoryId = item.id;
-    row.append(color, name, id, remove);
+    appearance.append(color);
+    const fields = document.createElement("div");
+    fields.className = "directory-fields";
+    fields.append(name, id);
+    row.append(appearance, fields, remove);
+    syncDirectoryRow(row, item);
     return row;
   }
 
@@ -4718,39 +4927,104 @@
     return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
   }
 
+  function openSettings(pane = "general", opener = document.activeElement) {
+    if (state.currentView !== "settings") state.settingsOpener = opener instanceof HTMLElement ? opener : null;
+    setView("settings");
+    showSettingsPane(pane);
+  }
+
+  function closeSettings() {
+    if (state.currentView !== "settings") return;
+    const opener = state.settingsOpener;
+    setView(state.settingsContextView);
+    const target = opener?.isConnected && opener.getClientRects().length ? opener : elements.boardSettingsButton;
+    if (target?.getClientRects().length) target.focus({ preventScroll: true });
+  }
+
+  function showSettingsPane(pane) {
+    if (!["general", "people", "columns"].includes(pane)) return;
+    state.settingsPane = pane;
+    document.querySelectorAll(".settings-tab").forEach((button) => {
+      const selected = button.dataset.settingsPane === pane;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+    elements.settingsContent.querySelectorAll(".settings-pane").forEach((section) => {
+      section.hidden = section.id !== `settings${pane[0].toUpperCase()}${pane.slice(1)}Pane`;
+    });
+  }
+
+  function placeDrawerNotices() {
+    const target = elements.cardDialog.open ? elements.cardNoticeSlot
+      : elements.settingsView.open ? elements.settingsNoticeSlot : null;
+    for (const panel of [elements.externalChangeNotice, elements.mergeConflictPanel, elements.repairButton]) {
+      const destination = panel === elements.repairButton && target !== elements.settingsNoticeSlot ? null : target;
+      if (destination && panel.parentElement !== destination) {
+        if (!panel.drawerNoticeHome) panel.drawerNoticeHome = { parent: panel.parentElement, next: panel.nextSibling };
+        destination.append(panel);
+      } else if (!destination && panel.drawerNoticeHome) {
+        const home = panel.drawerNoticeHome;
+        if (home?.next?.parentElement === home.parent) home.parent.insertBefore(panel, home.next);
+        else home?.parent.append(panel);
+        delete panel.drawerNoticeHome;
+      }
+    }
+  }
+
   function setView(view, { fromLocation = false } = {}) {
     const previous = state.currentView;
+    if (view === "settings" && previous !== "settings") {
+      if (["board", "analytics"].includes(previous)) state.settingsContextView = previous;
+      else state.settingsContextView = "board";
+      state.settingsPane = "general";
+      if (!state.settingsOpener && document.activeElement instanceof HTMLElement
+          && document.activeElement !== document.body) state.settingsOpener = document.activeElement;
+    }
     state.currentView = view;
+    const context = view === "settings" ? state.settingsContextView : view;
     if (previous !== view) {
       closeBoardActions();
       closeFilters();
       hideMobileSearch();
     }
-    elements.boardView.hidden = view !== "board";
-    elements.settingsView.hidden = view !== "settings";
-    elements.analyticsView.hidden = view !== "analytics";
+    elements.boardView.hidden = context !== "board";
+    elements.analyticsView.hidden = context !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
-    placeWorkspaceControls();
     startScreen?.show(view, { fromLocation });
+    if (view === "settings") {
+      elements.settingsView.hidden = false;
+      if (!elements.settingsView.open) elements.settingsView.showModal();
+      elements.settingsView.scrollTop = 0;
+      placeDrawerNotices();
+    } else if (elements.settingsView.open) {
+      elements.settingsView.close();
+      elements.settingsView.hidden = true;
+      state.settingsOpener = null;
+      placeDrawerNotices();
+    } else {
+      elements.settingsView.hidden = true;
+    }
+    placeWorkspaceControls();
     if (standalone && view === "home") document.title = "LedgerBoard · Start";
     else if (standalone && previous === "home") applyConfig();
     labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
-      const active = button.dataset.view === view;
+      const active = button.dataset.view === view || button.dataset.view === context;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     });
     if (view === "settings") {
       renderSettings();
+      showSettingsPane(state.settingsPane);
     }
-    if (view === "analytics") {
+    if (context === "analytics") {
       renderAnalytics();
     }
     if (view === "diagrams") {
       const diagrams = ensureDiagrams();
       diagrams.editor.show();
     }
-    if (view === "board" && state.board) revealMobileColumn({ instant: true });
+    if (context === "board" && state.board) revealMobileColumn({ instant: true });
     if (!fromLocation) {
       if (diagramGallery) diagramGallery.updateView(view);
       else navigation.write(view);
@@ -5659,6 +5933,8 @@
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
+    elements.settingsSaveButton.title = retryBlocked ? "Recovery is required before saving"
+      : state.saveInFlight ? "A save is in progress" : dirty ? "Save pending changes now" : "No unsaved changes";
     elements.exportBundleButton.hidden = ![
       "draft", "imported", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode);
@@ -6684,8 +6960,14 @@
     toast.className = "toast";
     toast.dataset.tone = tone;
     toast.textContent = message;
+    placeToastRegion();
     elements.toastRegion.append(toast);
     window.setTimeout(() => toast.remove(), 4600);
+  }
+
+  function placeToastRegion() {
+    const target = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+    if (elements.toastRegion.parentElement !== target) target.append(elements.toastRegion);
   }
 
 })();

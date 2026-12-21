@@ -130,7 +130,7 @@ test.describe('card editing', () => {
     await openBoard(page);
     await openCardDialog(page, null);
 
-    await expect(page.locator('#cardDialogTitle')).toHaveText('Add a ticket');
+    await expect(page.locator('#cardDialogTitle')).toHaveText('New ticket');
     await expect(page.locator('#deleteCardButton')).toBeHidden();
 
     await page.locator('#cardTitle').fill('Harden the release gate');
@@ -187,7 +187,7 @@ test.describe('card editing', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
 
-    await expect(page.locator('#cardDialogTitle')).toHaveText('Edit ticket');
+    await expect(page.locator('#cardDialogTitle')).toHaveText('Edit AO-002');
     await expect(page.locator('#cardDialogEyebrow')).toHaveText('AO-002');
     await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
     await expect(page.locator('#deleteCardButton')).toBeVisible();

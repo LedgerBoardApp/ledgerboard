@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { columnCardIds, openBoard, saveNow, waitForSaved } from './helpers.mjs';
+import { closeSettings, columnCardIds, openBoard, openSettings, saveNow, waitForSaved } from './helpers.mjs';
 
 const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.configSource());
 const boardSource = (page) => page.evaluate(() => window.ledgerboardHarness.boardSource());
@@ -8,19 +8,20 @@ const boardSource = (page) => page.evaluate(() => window.ledgerboardHarness.boar
 test.describe('settings view', () => {
   test('shows the saved workspace, labels, and people', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page);
 
     await expect(page.locator('#settingsView')).toBeVisible();
     await expect(page.locator('#configWorkspaceName')).toHaveValue('Harness workspace');
     await expect(page.locator('#configBoardTitle')).toHaveValue('Harness board');
     await expect(page.locator('#configTimezone')).toHaveValue('Etc/UTC');
+    await openSettings(page, 'people');
     await expect(page.locator('#entityList > *')).toHaveCount(3);
     await expect(page.locator('#peopleList > *')).toHaveCount(4);
   });
 
   test('persists a workspace rename to KANBAN-CONFIG.md', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page);
 
     await page.locator('#configWorkspaceName').fill('Renamed workspace');
     await page.locator('#configWorkspaceName').blur();
@@ -34,7 +35,7 @@ test.describe('settings view', () => {
 
   test('adds a label and offers it to new cards', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     await page.locator('#addEntityButton').click();
 
     await expect(page.locator('#entityList > *')).toHaveCount(4);
@@ -46,7 +47,7 @@ test.describe('settings view', () => {
 
   test('updates a label name and ID without breaking its card references', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     const label = page.locator('#entityList .entity-row').filter({
       has: page.getByRole('button', { name: 'Remove Northstar launch' }),
     });
@@ -66,7 +67,7 @@ test.describe('settings view', () => {
 
   test('keeps generated label names and IDs unique', async ({ page }) => {
     await openBoard(page, { scenario: 'label-id-collision' });
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     await page.locator('#addEntityButton').click();
     await page.locator('#addEntityButton').click();
 
@@ -80,7 +81,7 @@ test.describe('settings view', () => {
 
   test('rejects a duplicate label name before persistence', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     const labelName = page.locator('#entityList input[aria-label="Label name"]').first();
     await labelName.fill('  NORTHSTAR LAUNCH  ');
@@ -96,7 +97,7 @@ test.describe('settings view', () => {
 
   test('normalizes and persists a distinct label name', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     const labelName = page.locator('#entityList input[aria-label="Label name"]').first();
     await labelName.fill('  Product planning  ');
@@ -110,7 +111,7 @@ test.describe('settings view', () => {
 
   test('uses label terminology when rejecting a duplicate label ID', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     const labelId = page.locator('#entityList .entity-id-input').first();
     await labelId.fill('northstar');
@@ -131,7 +132,7 @@ test.describe('settings view', () => {
     await expect(page.locator('#cardDialog')).toBeHidden();
     await page.locator('.view-tab[data-view="analytics"]').click();
     await page.locator('#analyticsArea').selectOption('internal');
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     await page.getByRole('button', { name: 'Remove Internal' }).click();
     await expect(page.locator('#labelRemovalDialog')).toBeVisible();
@@ -155,7 +156,7 @@ test.describe('settings view', () => {
 
   test('leaves a label unchanged when its removal confirmation is cancelled', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     await page.getByRole('button', { name: 'Remove Internal' }).click();
     await expect(page.locator('#labelRemovalDialog')).toBeVisible();
@@ -170,7 +171,7 @@ test.describe('settings view', () => {
 
   test('blocks removal of a label referenced by current tickets', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     await page.getByRole('button', { name: 'Remove Northstar launch' }).click();
 
@@ -186,12 +187,13 @@ test.describe('settings view', () => {
 
   test('adds a person and offers them as an assignee', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     await page.locator('#addPersonButton').click();
 
     await expect(page.locator('#peopleList > *')).toHaveCount(5);
     await saveNow(page);
 
+    await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
     await page.locator('#addCardButton').click();
     await expect(page.locator('#cardAssignee option')).toHaveCount(6);
@@ -204,7 +206,7 @@ test.describe('settings view', () => {
     test(`keeps focus and an unfinished ${directory.kind} ID while an automatic save finishes`, async ({ page }) => {
       await page.clock.install();
       await openBoard(page);
-      await page.locator('.view-tab[data-view="settings"]').click();
+      await openSettings(page, 'people');
       await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
       await page.locator(directory.add).click();
 
@@ -248,13 +250,14 @@ test.describe('settings view', () => {
     test(`preserves an existing ${directory.kind} name and its selection across an earlier save`, async ({ page }) => {
       await page.clock.install();
       await openBoard(page);
-      await page.locator('.view-tab[data-view="settings"]').click();
+      await openSettings(page);
       await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
       await page.locator('#configWorkspaceName').fill('Renamed workspace');
       await page.clock.fastForward(1600);
       await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('confirmSave')?.type))
         .toBe('confirmSave');
 
+      await openSettings(page, 'people');
       const row = page.locator(`${directory.list} > *`).first();
       const name = row.getByLabel(directory.name);
       const id = row.getByLabel(directory.id);
@@ -282,7 +285,7 @@ test.describe('settings view', () => {
 
   test('keeps a focused label ID and its selection when an external refresh reorders labels', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     const id = page.locator('#entityList .entity-row').nth(1).getByLabel('Label ID');
     await id.focus();
     await id.fill('draft-');
@@ -305,7 +308,7 @@ test.describe('settings view', () => {
 
   test('applies an accent change to the board immediately', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page);
 
     await page.locator('#configAccent').fill('#123456');
     await page.locator('#configAccent').dispatchEvent('input');
@@ -317,7 +320,7 @@ test.describe('settings view', () => {
 
   test('configures, persists, and reorders board columns without losing tickets', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'columns');
 
     const columns = page.locator('#columnList .column-row');
     await expect(columns).toHaveCount(5);
@@ -335,6 +338,7 @@ test.describe('settings view', () => {
     expect(await boardSource(page)).toContain('## Capture <!-- ledgerboard-column:inbox -->');
     expect(await boardSource(page)).toContain('## Release follow-through <!-- ledgerboard-column:column-6 -->');
 
+    await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
     await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Capture');
     await expect(page.locator('.kanban-card')).toHaveCount(6);
@@ -342,7 +346,7 @@ test.describe('settings view', () => {
 
   test('discards pending column edits before they change the board', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'columns');
 
     const name = page.locator('#columnList .column-name-input').first();
     await name.fill('Temporary');
@@ -351,6 +355,7 @@ test.describe('settings view', () => {
     await page.locator('#discardColumnChangesButton').click();
 
     await expect(page.locator('#columnList .column-name-input').first()).toHaveValue('Inbox');
+    await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
     await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Inbox');
     expect(await boardSource(page)).not.toContain('ledgerboard-column:');
@@ -358,7 +363,7 @@ test.describe('settings view', () => {
 
   test('prevents an eleventh board column with a clear limit message', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'columns');
 
     const columns = page.locator('#columnList .column-row');
     for (let index = 0; index < 5; index += 1) {
@@ -382,6 +387,7 @@ test.describe('settings view', () => {
       'A board can have a maximum of 10 columns.',
     );
     await expect(page.locator('#kanbanBoard')).toHaveCSS('--column-count', '10');
+    await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
     await expect(page.locator('.kanban-column')).toHaveCount(10);
     expect(await page.locator('#kanbanBoard').evaluate((board) =>
@@ -390,7 +396,7 @@ test.describe('settings view', () => {
 
   test('requires a destination before removing a non-empty column', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'columns');
 
     await page.getByRole('button', { name: 'Remove Doing' }).click();
     await expect(page.locator('#columnRemovalDialog')).toBeVisible();
@@ -401,6 +407,7 @@ test.describe('settings view', () => {
     await expect(page.locator('#columnRemovalDialog')).toBeHidden();
     await expect(page.locator('#columnList .column-row')).toHaveCount(4);
     await saveNow(page);
+    await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
     await expect(page.locator('.kanban-column[data-column="doing"]')).toHaveCount(0);
     await expect(page.locator('.kanban-card')).toHaveCount(6);

@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-import { openBoard, saveNow } from './helpers.mjs';
+import { openBoard, openSettings, saveNow } from './helpers.mjs';
 
 const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.configSource());
 
 test.describe('label colors', () => {
   test('applies, persists, and reloads a committed label color change', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
 
     await page.getByLabel('Northstar launch color').evaluate((input) => {
       input.value = '#123456';
@@ -31,7 +31,7 @@ test.describe('label colors', () => {
       (card) => card.style.getPropertyValue('--entity-color'),
     )).toBe('#123456');
 
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await openSettings(page, 'people');
     await expect(page.getByLabel('Northstar launch color')).toHaveValue('#123456');
   });
 });
