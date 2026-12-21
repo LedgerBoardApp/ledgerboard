@@ -19,7 +19,7 @@
     }
   }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, about }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, about, sample }) {
     const byId = (id) => root.document.getElementById(id);
     const body = root.document.body;
     const header = byId("startHeader");
@@ -168,7 +168,15 @@
     byId("startTogetherLink").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      openGuide("together", event.currentTarget);
+      sample();
+    });
+    byId("startGuideSampleButton").addEventListener("click", () => {
+      closeGuide();
+      sample();
+    });
+    byId("startTogetherSampleButton").addEventListener("click", () => {
+      closeGuide();
+      sample();
     });
     byId("startWhyButton").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -177,9 +185,12 @@
     });
     byId("startGuideClose").addEventListener("click", closeGuide);
     dialog.addEventListener("close", () => {
+      if (dialog.open) return;
       const opener = guideOpener;
       guideOpener = null;
-      if (opener?.isConnected && opener.getClientRects().length) opener.focus();
+      const active = root.document.activeElement;
+      if (opener?.isConnected && opener.getClientRects().length
+          && (active === opener || active === root.document.body || active === root.document.documentElement || dialog.contains(active))) opener.focus();
     });
     byId("startBuildButton").addEventListener("click", () => {
       closeGuide();

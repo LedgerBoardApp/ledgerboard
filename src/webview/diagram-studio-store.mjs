@@ -523,6 +523,7 @@ export function studioFileState(file, document) {
     legacy,
     newInGallery: file.newInGallery === true,
     gallery: file.gallery === true || typeof file.path === 'string',
+    ...(file.sample === true ? { sample: true } : {}),
     tickets: Object.freeze([...(document?.tickets ?? [])]),
   });
 }

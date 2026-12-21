@@ -39,10 +39,14 @@ async function installStandaloneFolder(
     };
     const failures = new Set(failOnce);
     const ambiguousFailures = new Set(failAfterWrite);
+    window.__standaloneFileReads = [];
     const handles = Object.fromEntries(Object.keys(sources).map((name) => [
       name,
       {
-        getFile: async () => ({ text: async () => sources[name] }),
+        getFile: async () => {
+          window.__standaloneFileReads.push(name);
+          return { text: async () => sources[name] };
+        },
         createWritable: async () => ({
           write: async (content) => {
             if (failures.delete(name)) {
@@ -76,6 +80,12 @@ async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
     window.__standalonePickerCalls = 0;
     window.__standalonePermissionRequests = 0;
     window.__standaloneWriteCalls = 0;
+    window.__standaloneFileReads = [];
+    const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+    window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+      if (this.name === initial.name && !options?.create) window.__standaloneFileReads.push(name);
+      return getFileHandle.call(this, name, options);
+    };
     window.FileSystemDirectoryHandle.prototype.queryPermission = async () => (
       localStorage.getItem('test-directory-permission') || 'granted'
     );
@@ -1973,6 +1983,269 @@ test('remembers only the selected directory handle and disconnects without delet
   await expect(page.locator('.kanban-column')).toHaveCount(0);
 });
 
+test('sample board and Studio suspend connected folder polling and resume external changes on Return', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model), 'watched-board');
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('watched-board');
+  await expect.poll(() => page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(3);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  await page.evaluate(() => { window.__standaloneFileReads = []; });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.install();
+  await page.clock.runFor(2500);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('[data-sample-link="AO-007"]').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(2500);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.evaluate(() => {
+    window.__standaloneSources['BOARD.md'] = window.__standaloneSources['BOARD.md'].replace('Confirm research themes', 'External edit while sampling');
+  });
+  await page.locator('#sampleReturn').click();
+  await page.clock.runFor(1600);
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit while sampling');
+  expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(0);
+});
+
+test('an unfinished connected ticket stays on its board through Home, Continue, replacement and reload', async ({ page }) => {
+  const bundle = createBundle(model);
+  const other = createBundle(model);
+  other.boardSource = other.boardSource.replace('Confirm research themes', 'Another folder ticket');
+  await installStandaloneFolder(page, bundle, 'first-board');
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('first-board');
+  await page.evaluate((bundle) => {
+    window.__replacementPickerCalls = 0;
+    window.showDirectoryPicker = async () => {
+      window.__replacementPickerCalls += 1;
+      const files = { 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': bundle.configSource, 'KANBAN-HISTORY.md': bundle.historySource };
+      return { name: 'other-board', getFileHandle: async (name) => ({ getFile: async () => ({ text: async () => files[name] }) }) };
+    };
+  }, other);
+  const safety = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return { guarded: event.defaultPrevented, status: window.LedgerBoardSession.updateSafety().status };
+  });
+  const homeWithEdit = async () => {
+    await page.evaluate(() => { window.location.hash = 'example'; });
+    await expect(page.locator('#sampleMeta')).toBeVisible();
+    expect(await safety()).toEqual({ guarded: true, status: 'editing' });
+    await page.locator('#startHomeLink').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await expect(page.locator('#startContinue')).toBeVisible();
+    expect(await safety()).toEqual({ guarded: true, status: 'editing' });
+  };
+  const originalEditor = async () => {
+    await expect(page.locator('#connectButton')).toHaveText('first-board');
+    await expect(page.locator('#cardDialog')).toBeVisible();
+    await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted first board');
+    await expect(page.locator('#cardTitle')).toBeFocused();
+    await expect(page.locator('#cardId')).toHaveValue('AO-001');
+  };
+
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.locator('#cardTitle').fill('Unsubmitted first board');
+  await page.goBack();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  expect(await safety()).toEqual({ guarded: true, status: 'editing' });
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await expect(page.locator('#startContinue')).toBeVisible();
+  expect(await safety()).toEqual({ guarded: true, status: 'editing' });
+  expect(await page.evaluate(async () => ({
+    save: await window.LedgerBoardSession.saveBeforeUpdate(),
+    export: await window.LedgerBoardSession.exportBeforeUpdate(),
+  }))).toEqual({
+    save: { ok: false, status: 'editing', message: 'Finish or cancel the open edit, then try the update again.' },
+    export: { ok: false, status: 'editing', message: 'Finish or cancel the open edit, then try the update again.' },
+  });
+  await page.locator('#startContinue').click();
+  await originalEditor();
+
+  await homeWithEdit();
+  await page.locator('#startOpenFolderButton').click();
+  await page.locator('#startChooseFolderButton').click();
+  await originalEditor();
+  await expect(page.locator('#cardDialog .toast').last()).toHaveText('Save changes or Cancel before replacing or reloading this board.');
+  expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(0);
+
+  await homeWithEdit();
+  await page.locator('#startNewBoardButton').click();
+  await originalEditor();
+  await expect(page.locator('#draftBoardHeading')).toBeHidden();
+
+  await homeWithEdit();
+  await page.locator('#reloadButton').evaluate((button) => button.click());
+  await originalEditor();
+  await homeWithEdit();
+  await page.evaluate(() => {
+    const sources = window.__standaloneSources;
+    sources['BOARD.md'] = sources['BOARD.md'].replace('Confirm research themes', 'External edit after suspension');
+    window.dispatchEvent(new MessageEvent('message', { data: {
+      type: 'externalChange', status: 'valid', fileName: 'BOARD.md', fileNames: ['BOARD.md'],
+      bundle: { boardSource: sources['BOARD.md'], configSource: sources['KANBAN-CONFIG.md'], historySource: sources['KANBAN-HISTORY.md'] },
+    } }));
+  });
+  await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'deferred');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  await page.locator('#startContinue').click();
+  await originalEditor();
+  await expect(page.locator('#cardExternalNotice')).toHaveText('A board file changed outside LedgerBoard. Your typing is kept; review after applying it.');
+  await page.locator('#cardDialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit after suspension');
+  expect(await safety()).toEqual({ guarded: false, status: 'clean' });
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startOpenFolderButton').click();
+  await page.locator('#startChooseFolderButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('other-board');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Another folder ticket');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(1);
+
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
+  await expect(page.locator('#cardDialog')).toBeHidden();
+});
+
+async function suspendPristineConnectedTicket(page) {
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.locator('#cardTitle')).toHaveValue('Confirm research themes');
+  await page.goBack();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  const sample = await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return { guarded: event.defaultPrevented, status: window.LedgerBoardSession.updateSafety().status };
+  });
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  const home = await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return { guarded: event.defaultPrevented, status: window.LedgerBoardSession.updateSafety().status };
+  });
+  return { sample, home };
+}
+
+for (const [folderKind, folderName] of [['different-named', 'second-board'], ['same-named', 'first-board']]) {
+  test(`a pristine suspended ticket cannot overwrite the same ID in a ${folderKind} folder`, async ({ page }) => {
+    const bundle = createBundle(model);
+    const replacement = createBundle(model);
+    replacement.boardSource = replacement.boardSource.replace('Confirm research themes', 'Second folder ticket');
+    await installStandaloneFolder(page, bundle, 'first-board');
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#connectButton')).toHaveText('first-board');
+    await page.evaluate(({ bundle, name }) => {
+      window.__replacementPickerCalls = 0;
+      window.__replacementSources = {
+        'BOARD.md': bundle.boardSource,
+        'KANBAN-CONFIG.md': bundle.configSource,
+        'KANBAN-HISTORY.md': bundle.historySource,
+      };
+      window.showDirectoryPicker = async () => {
+        window.__replacementPickerCalls += 1;
+        const sources = window.__replacementSources;
+        return {
+          name,
+          getFileHandle: async (file) => {
+            if (!(file in sources)) throw new window.DOMException(`${file} missing`, 'NotFoundError');
+            return {
+              getFile: async () => ({ text: async () => sources[file] }),
+              createWritable: async () => ({
+                write: async (value) => { sources[file] = String(value); },
+                close: async () => undefined,
+              }),
+            };
+          },
+        };
+      };
+    }, { bundle: replacement, name: folderName });
+    const safety = await suspendPristineConnectedTicket(page);
+    await page.locator('#startOpenFolderButton').click();
+    await page.locator('#startChooseFolderButton').click();
+    await expect(page.locator('#connectButton')).toHaveText(folderName);
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(1);
+    const staleDrawer = await page.locator('#cardDialog').evaluate((dialog) => dialog.open);
+    if (staleDrawer) await page.locator('#submitCardButton').click();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    expect(staleDrawer).toBe(false);
+    expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
+    expect(safety).toEqual({
+      sample: { guarded: false, status: 'clean' },
+      home: { guarded: false, status: 'clean' },
+    });
+    await page.locator('[data-card-id="AO-001"] h3').click();
+    await expect(page.locator('#cardTitle')).toHaveValue('Second folder ticket');
+    await page.locator('#submitCardButton').click();
+    await expect(page.locator('#cardDialog')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
+    await expect.poll(() => page.evaluate(() => window.__replacementSources['BOARD.md'])).toContain('Second folder ticket');
+    expect(await page.evaluate(() => window.__replacementSources['BOARD.md'])).not.toContain('Confirm research themes');
+  });
+}
+
+test('New board clears a pristine suspended ticket and does not block updates', async ({ page }) => {
+  await installStandaloneFolder(page, createBundle(model), 'first-board');
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('first-board');
+  const safety = await suspendPristineConnectedTicket(page);
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  expect(safety).toEqual({
+    sample: { guarded: false, status: 'clean' },
+    home: { guarded: false, status: 'clean' },
+  });
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
+  await page.locator('#addCardButton').click();
+  await expect(page.locator('#cardTitle')).toHaveValue('');
+  await page.locator('#cardTitle').fill('New board ticket');
+  await page.locator('#submitCardButton').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('New board ticket');
+});
+
+test('direct samples leave a remembered OPFS folder untouched and offer it after Return', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+  await page.goto('/?standalone=1#example');
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('#sampleReturn').click();
+  await page.locator('#startOpenFolderButton').click();
+  await expect(page.locator('#startSavedBoardButton')).toBeVisible();
+  await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
+});
+
 test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
   const bundle = createBundle(model);
   bundle.boardSource = bundle.boardSource.replace(
@@ -2556,6 +2829,46 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await expect(page.locator('#studioHome')).toBeVisible();
   await context.setOffline(false);
 });
+
+for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'release'], [768, 1024, 'preview']]) {
+  test(`sample Return stays pointer reachable with ${channel} notices at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(channel === 'release' ? '/pwa-release/#example' : '/pwa/#example');
+    await expect(page.locator('#sampleMeta')).toBeVisible();
+    if (channel === 'release') {
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.locator('#ledgerboardOfflineNotice')).toBeVisible();
+    } else {
+      await expect(page.locator('#ledgerboardPreviewNotice')).toBeVisible();
+    }
+    const reachable = async () => {
+      const target = page.locator('#sampleReturn');
+      await target.scrollIntoViewIfNeeded();
+      return target.evaluate((button) => {
+        button.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return { hit: button.contains(hit), top: rect.top, bottom: rect.bottom, viewport: window.innerHeight };
+      });
+    };
+    const board = await reachable();
+    expect(board.hit).toBe(true);
+    expect(board.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#sampleReturn').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await page.locator('#startTogetherLink').click();
+    await page.locator('[data-sample-link="AO-007"]').click();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    const studio = await reachable();
+    expect(studio.hit).toBe(true);
+    expect(studio.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#sampleReturn').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+  });
+}
 
 async function servedBuilds(page) {
   await page.evaluate(() => navigator.serviceWorker.ready);

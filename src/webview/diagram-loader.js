@@ -21,10 +21,32 @@
         || Boolean(base) && root.location.hash.startsWith("#d=");
     }
 
+    function sampleRoute() {
+      const hash = root.location.hash;
+      if (hash === "#example/analytics" || hash === "#sample/analytics") return "analytics";
+      if (hash === "#flow" || hash === "#sample/diagram") return "diagram";
+      if (hash === "#example" || hash === "#sample") return "board";
+      return null;
+    }
+
     function locationFor(view) {
-      if (!base) return null;
+      if (!base) {
+        if (["example", "flow", "example/analytics"].includes(view)) {
+          const url = new URL(root.location.href);
+          url.hash = view;
+          return url;
+        }
+        if (sampleRoute() && ["home", "board", "diagrams", "analytics", "settings"].includes(view)) {
+          const url = new URL(root.location.href);
+          url.hash = "";
+          return url;
+        }
+        return null;
+      }
       const url = new URL(base);
-      if (view === "diagrams") {
+      if (view === "example" || view === "flow" || view === "example/analytics") {
+        url.hash = view;
+      } else if (view === "diagrams") {
         if (diagramUrl) return new URL(diagramUrl);
         url.hash = "diagrams";
       } else if (["board", "settings", "analytics"].includes(view)) {
@@ -37,6 +59,7 @@
 
     function initialView() {
       if (!standalone) return "board";
+      if (sampleRoute()) return sampleRoute() === "diagram" ? "diagrams" : "board";
       if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
       if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
       if (base && manifest) {
@@ -59,7 +82,7 @@
       root.history.pushState({ diagramIndex: index }, "", url);
     }
 
-    const api = Object.freeze({ base, diagramUrl, entryHashes, isDiagramPath, locationFor, initialView, start, write });
+    const api = Object.freeze({ base, diagramUrl, entryHashes, isDiagramPath, locationFor, initialView, sampleRoute, start, write });
     navigations.set(standalone, api);
     return api;
   }

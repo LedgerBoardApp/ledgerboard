@@ -68,6 +68,7 @@
     let clipboard = null;
     let lastPaste = null;
     let delegating = false;
+    let switching = false;
 
     const storedDefaults = readJson(storageGet("sessionStorage", DEFAULTS_KEY));
     let state = Object.freeze({
@@ -187,10 +188,11 @@
 
     // Inputs (inspector fields) holding a typed value that is not committed yet. The controller flushes
     // them before saving, switching or closing, and counts them as unsaved work.
-    const pending = m.createStudioPending({
+    const createPending = () => m.createStudioPending({
       onChange: (value) => emit("pending", { pending: value }),
       onError: report,
     });
+    let pending = createPending();
 
     // ---- Editing core ---------------------------------------------------
 
@@ -371,6 +373,7 @@
     }
 
     function viewKey() {
+      if (state.file?.sample) return `sample:${state.document?.id}`;
       return state.file?.fileId ?? state.file?.path ?? state.document?.id ?? null;
     }
 
@@ -812,9 +815,10 @@
        * Shows `document` (an editable v1/v2 diagram) for `file` with a fresh history. `pageId` and
        * `selection` keep the reader's place on a reload; `keepTool` keeps the current tool.
        */
-      load(document, { file = null, pageId, selection, keepTool = false } = {}) {
+      load(document, { file = null, pageId, selection, keepTool = false, preservePending = false, fitView } = {}) {
         cancelGesture();
-        pending.discard();
+        if (preservePending) pending = createPending();
+        else pending.discard();
         history = m.createStudioHistory();
         const previousLayers = new Map(activeLayers);
         activeLayers.clear();
@@ -838,9 +842,31 @@
           externalChange: null,
           activeLayer: layerFor(nextPage, document),
         });
-        emit("loaded", { fitView: !remembered });
+        emit("loaded", { fitView: fitView ?? !remembered, preserveDrafts: preservePending });
         return result(true);
       },
+      snapshot() {
+        return {
+          state, history, pending, activeLayers: new Map(activeLayers), lastPaste,
+          text: studioStore.canvas?.suspendText?.(),
+        };
+      },
+      restore(snapshot) {
+        if (!snapshot) return result(false);
+        switching = true;
+        cancelGesture();
+        history = snapshot.history;
+        pending = snapshot.pending;
+        activeLayers.clear();
+        snapshot.activeLayers.forEach((value, key) => activeLayers.set(key, value));
+        lastPaste = snapshot.lastPaste;
+        set(snapshot.state);
+        switching = false;
+        emit("loaded", { fitView: false, preserveDrafts: true });
+        if (snapshot.text) studioStore.canvas?.restoreText?.(snapshot.text);
+        return result(true);
+      },
+      switching: () => switching,
       /** Back to Home: no document, no file, no history. */
       close() {
         cancelGesture();
@@ -893,7 +919,7 @@
       on,
       emit,
       canvas: null,
-      pending,
+      get pending() { return pending; },
       limits: m.studioLimits,
       hasOpenGesture: () => gesture !== null,
       // selection / tool / view

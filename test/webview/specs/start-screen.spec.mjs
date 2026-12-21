@@ -41,10 +41,12 @@ test('the standalone entry shows only the approved choices and a working guide',
   await page.keyboard.press('Escape');
   await expect(page.locator('#startGuideButton')).toBeFocused();
   await start(page).getByRole('link', { name: 'See how they work together' }).click();
-  await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+  await expect(page.locator('[data-sample-link="AO-007"]')).toBeVisible();
+  await page.locator('#sampleReturn').click();
   await page.goto('/?standalone#together');
   await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
   await expect(page).toHaveURL(/#together$/);
   await page.keyboard.press('Escape');
   await page.goto('/?standalone#about');
@@ -84,6 +86,30 @@ test('both full illustrations launch their primary action without stealing indep
   await page.locator('#startNewDiagramButton').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram');
+});
+
+test('the folder guide queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startOpenFolderButton').click();
+  await page.evaluate(async () => {
+    const dialog = document.getElementById('startGuideDialog');
+    const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.close();
+    document.getElementById('startNewBoardButton').focus();
+    await closed;
+  });
+  await expect(page.locator('#startNewBoardButton')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startOpenFolderButton').click();
+  await page.evaluate(() => {
+    window.__folderClosed = new Promise((resolve) => document.getElementById('startGuideDialog')
+      .addEventListener('close', resolve, { once: true }));
+  });
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__folderClosed);
+  await expect(page.locator('#startOpenFolderButton')).toBeFocused();
 });
 
 test('the illustration hit areas remain full at narrow widths', async ({ page }) => {
@@ -358,7 +384,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
 test('Home New diagram reuses an authorized folder without opening another picker', async ({ page }) => {
   await installDiagramFolder(page);
   await page.goto('/?standalone');
-  await start(page).getByRole('link', { name: 'See how they work together' }).click();
+  await page.goto('/?standalone#together');
   await page.locator('#startTogetherDiagramsButton').click();
   await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
   await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');

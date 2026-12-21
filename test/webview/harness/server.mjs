@@ -124,7 +124,7 @@ function renderHtml(scenario, { installedExtension = false, driveVersions = fals
         });
       })();
     </script>`;
-    template = markup.replace(/(<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">)/, `${broker}$1`);
+    template = markup.replace(/(<template id="ledgerboardDiagramScripts">)/, `${broker}$1`);
   }
   if (scenario === 'standalone') {
     return template;

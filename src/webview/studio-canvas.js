@@ -286,6 +286,7 @@
     let sceneTheme = null;
     let sceneVersion = null;
     let scenePage = null;
+    let packsVersion = m.packRegistryVersion?.();
     const marks = { editing: null, erasing: new Set() };
     const fallbacks = { scope: null, ids: new Set() };
     let membershipAnnouncement = false;
@@ -2534,6 +2535,11 @@
       if (destroyed || !state.document) return;
       releaseOpeningFit();
       lastPointer = { client: [event.clientX, event.clientY], local: localPoint(event.clientX, event.clientY) };
+      if (event.button === 0 || event.button === 2) middlePan = false;
+      if (event.button === 1) {
+        middlePan = true;
+        cancelPendingPaste();
+      }
       if (event.pointerType === "touch") {
         touches.set(event.pointerId, [event.clientX, event.clientY]);
         if (touches.size === 2) {
@@ -2571,6 +2577,8 @@
         }
       }
       const local = localPoint(event.clientX, event.clientY);
+      if (middlePan && !gesture && event.buttons === 0 && lastPointer
+          && (lastPointer.client[0] !== event.clientX || lastPointer.client[1] !== event.clientY)) middlePan = false;
       lastPointer = { client: [event.clientX, event.clientY], local };
       pointerOver = event.pointerType !== "touch";
       pasteMoved = true;
@@ -2611,9 +2619,17 @@
     function onPointerLeave(event) {
       pointerOver = false;
       if (event.pointerType !== "touch" && !gesture) {
+        middlePan = false;
         pendingMove = null;
         setHover(null);
       }
+    }
+
+    function onSurfaceMouse(event) {
+      if (event.button === 1) {
+        event.preventDefault();
+        middlePan = true;
+      } else if (event.button === 0 && event.type === "mousedown") middlePan = false;
     }
 
     function onDoubleClick(event) {
@@ -3011,6 +3027,24 @@
       }
       if (focus || hadFocus) focusCanvas();
       return true;
+    }
+
+    function suspendText() {
+      if (!editing) return null;
+      const snapshot = {
+        editing, value: editorInput?.value ?? "", start: editorInput?.selectionStart,
+        end: editorInput?.selectionEnd, focused: doc.activeElement === editorInput,
+      };
+      closeEditor();
+      return snapshot;
+    }
+
+    function restoreText(snapshot) {
+      if (!snapshot || !state.document || (snapshot.editing.id && !state.page?.objects[snapshot.editing.id])) return;
+      editing = snapshot.editing;
+      openEditor(snapshot.value);
+      if (Number.isInteger(snapshot.start) && Number.isInteger(snapshot.end)) editorInput?.setSelectionRange(snapshot.start, snapshot.end);
+      if (!snapshot.focused) focusCanvas();
     }
 
     function applyEditedText(current, text) {
@@ -3642,6 +3676,8 @@
     const clip = { copied: null, pending: null, timer: 0, fallbackAt: -Infinity };
     let pasteMoved = true;
     let pasteAnchor = null;
+    // Linux can send a primary-selection paste after the middle-button pan's mouse events.
+    let middlePan = false;
 
     function isTextField(target) {
       return Boolean(target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']") || target?.isContentEditable);
@@ -3702,6 +3738,7 @@
     }
 
     function pasteKey() {
+      middlePan = false;
       cancelPendingPaste();
       clip.pending = { at: pastePoint() };
       clip.timer = root.setTimeout(() => {
@@ -3717,6 +3754,7 @@
       const pending = clip.pending;
       if (!pending && doc.activeElement !== svg) return;
       event.preventDefault();
+      if (middlePan && !pending) return;
       if (!pending && clock() - clip.fallbackAt < CLIP_WINDOW_MS) return;
       cancelPendingPaste();
       const data = event.clipboardData;
@@ -3729,6 +3767,7 @@
     }
 
     function pasteFromMenu(at) {
+      middlePan = false;
       cancelPendingPaste();
       pasteMoved = true;
       pasteAnchor = { point: at, count: 0 };
@@ -4332,6 +4371,7 @@
     }
 
     function onWindowBlur() {
+      middlePan = false;
       spaceHeld = false;
       delete host.dataset.space;
       if (gesture) cancelGesture();
@@ -4757,7 +4797,11 @@
       stopAnimation();
       view = m.canvasNormalView(state.view);
       schedule("view");
-      schedule("scene");
+      if (payload?.preserveDrafts && payload.fitView === false) {
+        // Restored sample contexts must show their objects in the same turn as the return action.
+        dirty.scene = false;
+        renderScene();
+      } else schedule("scene");
       schedule("minimap");
       releaseOpeningFit();
       if (payload?.fitView !== false) fitWhenSized();
@@ -4796,6 +4840,8 @@
       focus: () => focusCanvas(),
       beginTextEdit: (id) => beginTextEdit(id),
       editText: (id) => beginTextEdit(id),
+      suspendText,
+      restoreText,
       openQuickCreate: ({ point, fromId } = {}) => {
         if (fromId && !point) return openConnectedQuickCreate(fromId);
         return openQuickCreate({ clientX: point?.x, clientY: point?.y, connectFrom: fromId });
@@ -4875,13 +4921,17 @@
     cleanups.push(store.subscribe(onState));
     cleanups.push(store.on("loaded", onLoaded));
     cleanups.push(store.on("packs", () => {
-      previews.clear();
-      cache.clear();
-      scene.replaceChildren();
-      scenePage = null;
-      labelBoxes = new WeakMap();
-      labelHints = new Map();
-      schedule("scene");
+      const next = m.packRegistryVersion?.();
+      if (next === undefined || next !== packsVersion) {
+        packsVersion = next;
+        previews.clear();
+        cache.clear();
+        scene.replaceChildren();
+        scenePage = null;
+        labelBoxes = new WeakMap();
+        labelHints = new Map();
+        schedule("scene");
+      }
       schedule("overlay");
       schedule("minimap");
       if (find.open) refreshFind({ select: false });
@@ -4912,6 +4962,8 @@
     listen(svg, "pointercancel", onPointerCancel);
     listen(svg, "lostpointercapture", onLostCapture);
     listen(svg, "pointerleave", onPointerLeave);
+    listen(svg, "blur", () => { middlePan = false; });
+    for (const type of ["mousedown", "mouseup", "auxclick"]) listen(svg, type, onSurfaceMouse);
     listen(svg, "dblclick", onDoubleClick);
     listen(svg, "wheel", onWheel, { passive: false });
     // A zoom out scales the canvas below the size of its host for a moment. The host's uncovered edge
@@ -4926,6 +4978,7 @@
     listen(host, "pointerup", onSurface(onPointerUp));
     listen(host, "pointercancel", onSurface(onPointerCancel));
     listen(host, "pointerleave", onPointerLeave);
+    for (const type of ["mousedown", "mouseup", "auxclick"]) listen(host, type, onSurface(onSurfaceMouse));
     listen(host, "dblclick", onSurface(onDoubleClick));
     listen(host, "wheel", onSurface(onWheel), { passive: false });
     listen(host, "contextmenu", onSurface(onContextMenu));

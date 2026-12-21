@@ -84,6 +84,14 @@
   }
   document.body.append(notices);
 
+  function updateNoticeSpace() {
+    const height = [...notices.children].some((notice) => !notice.hidden)
+      ? Math.ceil(notices.getBoundingClientRect().height) : 0;
+    document.body.style.setProperty('--ledgerboard-pwa-notice-space', height ? `${height + 24}px` : '0px');
+  }
+  if (typeof window.ResizeObserver === 'function') new window.ResizeObserver(updateNoticeSpace).observe(notices);
+  updateNoticeSpace();
+
   const aboutSection = document.getElementById('aboutUpdate');
   const aboutControls = aboutSection
     ? createUpdateControls({ root: aboutSection, idPrefix: 'aboutUpdate', primaryId: 'aboutUpdateButton' })

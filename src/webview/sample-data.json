@@ -1,0 +1,50 @@
+{
+  "title": "Website launch",
+  "entities": [
+    { "id": "product", "name": "Product", "color": "#d65330" },
+    { "id": "design", "name": "Design", "color": "#7857c7" },
+    { "id": "engineering", "name": "Engineering", "color": "#3570c8" },
+    { "id": "content", "name": "Content", "color": "#1e8668" },
+    { "id": "research", "name": "Research", "color": "#c57820" }
+  ],
+  "people": [
+    { "id": "alex-morgan", "name": "Alex Morgan", "color": "#7857c7" },
+    { "id": "sam-lee", "name": "Sam Lee", "color": "#d65330" },
+    { "id": "jo-chen", "name": "Jo Chen", "color": "#1e8668" },
+    { "id": "mia-reyes", "name": "Mia Reyes", "color": "#3570c8" }
+  ],
+  "entries": {
+    "inbox": [
+      ["AO-012", "Collect beta feedback", "research", "P3", "", "Group the most requested changes for the next release."],
+      ["AO-011", "Sketch the mobile menu", "design", "P3", "mia-reyes"]
+    ],
+    "next": [
+      ["AO-010", "Write the launch email", "content", "P2", "alex-morgan", "Include the preview link and launch date."],
+      ["AO-009", "Confirm launch checklist", "product", "P1", "jo-chen"],
+      ["AO-008", "Export the icon set", "design", "P3", "sam-lee"]
+    ],
+    "doing": [
+      ["AO-007", "Map launch flow", "product", "P2", "sam-lee"],
+      ["AO-006", "Connect the sign-up form", "engineering", "P1", "jo-chen", "Show a confirmation after each successful submission."]
+    ],
+    "blocked": [
+      ["AO-005", "Review homepage layout", "design", "P2", "mia-reyes", "Check the layout on phones and tablets."],
+      ["AO-004", "Check redirects", "engineering", "P2"]
+    ],
+    "done": [
+      ["AO-003", "Draft homepage copy", "content", "P2", "alex-morgan"],
+      ["AO-002", "Interview pilot users", "research", "P3", "mia-reyes"],
+      ["AO-001", "Project kickoff", "product", "P2", "jo-chen"]
+    ]
+  },
+  "diagram": {
+    "start": { "kind": "roundedRect", "box": [37, 60, 104, 52], "text": "Start", "style": { "fill": "#ffffff", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 26 } },
+    "ready": { "kind": "diamond", "box": [184, 33, 134, 106], "text": "Ready?", "style": { "fill": "#ffe298", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold" } },
+    "launch": { "kind": "roundedRect", "box": [376, 59, 106, 54], "text": "Launch", "style": { "fill": "#b6efd9", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 13 } },
+    "refine": { "kind": "roundedRect", "box": [190.5, 175, 121, 44], "text": "Refine", "style": { "fill": "#fdfcff", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 9 } },
+    "start-ready": { "kind": "arrow", "from": ["start", "east"], "to": ["ready", "west"], "style": { "stroke": "#2c2941", "strokeWidth": 2.15, "arrowEnd": "arrow", "routing": "elbow" } },
+    "ready-launch": { "kind": "arrow", "from": ["ready", "east"], "to": ["launch", "west"], "text": "Yes", "style": { "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 14, "fontFamily": "hand", "fontStyle": "italic", "arrowEnd": "arrow", "routing": "elbow" } },
+    "ready-refine": { "kind": "arrow", "from": ["ready", "south"], "to": ["refine", "north"], "text": "No", "style": { "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 14, "fontFamily": "hand", "fontStyle": "italic", "arrowEnd": "arrow", "routing": "elbow" } },
+    "refine-start": { "kind": "arrow", "from": ["refine", "west"], "to": ["start", "south"], "style": { "stroke": "#2c2941", "strokeWidth": 2.15, "arrowEnd": "arrow", "routing": "elbow" } }
+  }
+}

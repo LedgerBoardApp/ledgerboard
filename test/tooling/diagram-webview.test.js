@@ -97,7 +97,7 @@ test('optional Studio scripts and styles remain inert in the offline shell until
   const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(scripts);
   assert.ok(styles);
-  for (const name of ['diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-onedrive-panel']) {
+  for (const name of ['diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel', 'diagram-onedrive-panel']) {
     assert.match(scripts, new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">`));
   }
   assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-modules"') < scripts.indexOf('data-ledgerboard-module="diagram-editor"'));

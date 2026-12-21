@@ -99,6 +99,7 @@
   function saveChip(state) {
     const save = state.save ?? { status: "saved" };
     const file = state.file ?? {};
+    if (file.sample) return { status: "sample", label: "Preview · in this tab", tip: "Interactive preview · No files are read or saved. Changes last until you reload." };
     if (file.readOnly || file.legacy) {
       return {
         status: "readonly",
@@ -152,6 +153,10 @@
       title: "All diagrams",
       "data-testid": "topbar-home",
     }, icon("bar-home", { size: 16 }), el("span", { class: "studio-topbar__home-label", text: "Diagrams" }));
+    const sampleReturn = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-topbar__sample-return",
+      "aria-label": "Back to ticket AO-007", hidden: true,
+    }, icon("chevron-left", { size: 14 }), el("span", { text: "Back to ticket" }));
     const crumbs = el("span", { class: "studio-topbar__crumbs", "data-testid": "topbar-crumbs" });
     const titleButton = el("button", {
       type: "button",
@@ -215,7 +220,7 @@
     newMenu.setAttribute("aria-expanded", "false");
     const newGroup = el("div", { class: "studio-new-split studio-new-split--topbar" }, newButton, newMenu);
 
-    const start = el("div", { class: "studio-topbar__start" }, sidebarToggle, homeButton,
+    const start = el("div", { class: "studio-topbar__start" }, sidebarToggle, homeButton, sampleReturn,
       el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), homeTitle, crumbs, titleWrap, saveButton);
     const history = el("div", { class: "studio-topbar__group", role: "group", "aria-label": "History" }, undoButton, redoButton);
     const end = el("div", { class: "studio-topbar__end" }, ticketChips, history, zoomButton, viewButton,
@@ -393,7 +398,7 @@
     function renderTickets(current) {
       const ids = Array.isArray(current.document?.tickets) ? current.document.tickets
         : Array.isArray(current.file?.tickets) ? current.file.tickets : [];
-      const signature = ids.map((id) => `${id}:${ticketLabel(id).label}`).join("|");
+      const signature = `${current.file?.sample ? "sample:" : ""}${ids.map((id) => `${id}:${ticketLabel(id).label}`).join("|")}`;
       if (ticketChips.dataset.signature === signature && ticketChips.dataset.open === String(Boolean(current.open))) return;
       ticketChips.dataset.signature = signature;
       ticketChips.dataset.open = String(Boolean(current.open));
@@ -450,6 +455,7 @@
       const current = state();
       const open = Boolean(current.open);
       container.dataset.mode = open ? "diagram" : "home";
+      sampleReturn.hidden = !current.file?.sample;
       homeButton.hidden = !open;
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
@@ -667,6 +673,14 @@
       const current = state();
       if (!current.open) return homeItems();
       const file = current.file ?? {};
+      if (file.sample) return [
+        { label: "Rename", icon: "tree-rename", shortcut: "F2", onSelect: () => beginRename() },
+        { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), onSelect: () => store?.emit?.("auto-layout") },
+        { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), onSelect: () => store?.tidy?.() },
+        { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), onSelect: () => store?.cleanConnectors?.() },
+        { separator: true },
+        { label: "Back to ticket", icon: "tree-ticket", onSelect: () => ctx.sample?.back?.() },
+      ];
       const inFolder = Boolean(file.path && directory);
       const items = [
         { label: "Rename", icon: "tree-rename", shortcut: "F2", disabled: !canRename(current), onSelect: () => beginRename() },
@@ -712,6 +726,7 @@
     sidebarToggle.addEventListener("click", () => layout?.toggleSidebar?.());
     inspectorToggle.addEventListener("click", () => layout?.toggleInspector?.());
     homeButton.addEventListener("click", () => void editor.closeDiagram?.());
+    sampleReturn.addEventListener("click", () => ctx.sample?.back?.());
     undoButton.addEventListener("click", () => store?.undo?.());
     redoButton.addEventListener("click", () => store?.redo?.());
     zoomButton.addEventListener("click", () => ui?.menu?.(zoomItems(), { anchor: zoomButton, align: "start", label: "Zoom", returnFocus: zoomButton }));

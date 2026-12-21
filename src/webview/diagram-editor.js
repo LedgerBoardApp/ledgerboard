@@ -76,6 +76,7 @@
     let backup = null;
     let downloadOffered = null;
     let busy = false;
+    let busyDone = null;
     let saving = null;
     let autosaveTimer = null;
     let checking = false;
@@ -89,6 +90,11 @@
     let missingPackSignature = "";
     let printScope = "current";
     let printed = null;
+    let sampleMode = false;
+    let sampleOpening = null;
+    let realContext = null;
+    let sampleContext = null;
+    let realChanged = false;
     const printHost = document.getElementById("studioPrint");
     const printMedia = root.matchMedia?.("print");
 
@@ -101,20 +107,20 @@
         const mermaid = dialog && state.open;
         const importing = dialog && (!state.open || writable);
         return Object.freeze({
-          import: importing,
-          mermaidImport: importing,
+          import: importing && !sampleMode,
+          mermaidImport: importing && !sampleMode,
           proposal,
           pasteProposal: proposal,
-          model: proposal && !standalone,
-          tidy: proposal && !standalone,
+          model: proposal && !standalone && !sampleMode,
+          tidy: proposal && !standalone && !sampleMode,
           mermaid,
           mermaidExport: mermaid,
-          png: mermaid,
-          svg: state.open,
-          print: state.open,
-          download: state.open,
-          saveAs: state.open,
-          openFile: true,
+          png: mermaid && !sampleMode,
+          svg: state.open && !sampleMode,
+          print: state.open && !sampleMode,
+          download: state.open && !sampleMode,
+          saveAs: state.open && !sampleMode,
+          openFile: !sampleMode,
         });
       },
     });
@@ -157,6 +163,12 @@
       tidyWithCopilot: () => openTransfer("tidy"),
       openTransfer,
       openFromDevice,
+      openSample,
+      pauseForSample,
+      leaveSample,
+      sampleActive: () => sampleMode,
+      suspendedDiagram,
+      suspendedUpdateSafety,
     });
 
     bind();
@@ -202,11 +214,11 @@
       });
       if (elements) bindTransfer();
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") void flush();
+        if (document.visibilityState === "hidden" && !sampleMode && !samplePaused()) void flush();
       });
-      root.addEventListener("pagehide", () => void flush());
-      root.addEventListener("blur", () => void flush());
-      root.addEventListener("beforeunload", () => void flush());
+      root.addEventListener("pagehide", () => { if (!sampleMode && !samplePaused()) void flush(); });
+      root.addEventListener("blur", () => { if (!sampleMode && !samplePaused()) void flush(); });
+      root.addEventListener("beforeunload", () => { if (!sampleMode && !samplePaused()) void flush(); });
       root.addEventListener("beforeprint", () => preparePrint(printScope));
       root.addEventListener("afterprint", clearPrint);
       if (printMedia?.addEventListener) {
@@ -219,9 +231,9 @@
       });
       if (standalone) {
         const poll = () => {
-          if (document.visibilityState === "visible") {
+          if (document.visibilityState === "visible" && !samplePaused()) {
             void checkExternal();
-            if (!document.getElementById("diagramsView")?.hidden) void packs.refresh();
+            if (!sampleMode && !document.getElementById("diagramsView")?.hidden) void packs.refresh();
           }
         };
         root.setInterval(poll, FILE_POLL_MS);
@@ -270,7 +282,7 @@
 
     function show() {
       mountCanvas();
-      void packs.refresh();
+      if (!sampleMode && document.body.dataset.sample !== "true") void packs.refresh();
     }
 
     // ---- Messages -------------------------------------------------------
@@ -344,7 +356,148 @@
     }
 
     function hasUnsavedWork() {
+      if (sampleMode) return false;
       return busy || store.hasOpenGesture() || hasPendingInput() || ((isDirty() || Boolean(external)) && !hasBackup());
+    }
+
+    function captureContext() {
+      return {
+        store: store.host.snapshot(), file, savedSource, savedDocument, savedAt, external, backup, downloadOffered,
+      };
+    }
+
+    function restoreContext(context) {
+      file = context.file;
+      savedSource = context.savedSource;
+      savedDocument = context.savedDocument;
+      savedAt = context.savedAt;
+      external = context.external;
+      backup = context.backup;
+      downloadOffered = context.downloadOffered;
+      store.host.restore(context.store);
+      if (external) showRecoveryBanner();
+      else for (const id of OWN_BANNERS) ui()?.banner.hide(id);
+      updateLegacyBanner();
+      refreshStatus();
+    }
+
+    function suspendedDiagram() {
+      const document = (sampleMode ? realContext?.store.state : store.getState())?.document;
+      return document ? { title: document.title || "Untitled diagram" } : null;
+    }
+
+    function suspendedUpdateSafety() {
+      if (!sampleMode) return updateSafety();
+      if (!realContext) return { status: "clean", message: "" };
+      const context = realContext;
+      if (context.store.text || context.store.pending.hasPending()) return { status: "editing", message: "Your original diagram has an unfinished edit." };
+      const document = context.store.state.document;
+      if (document && (context.external || (document !== context.savedDocument && canonical(document) !== context.savedSource))) {
+        return { status: "diagram", message: "Your original diagram has unsaved changes." };
+      }
+      return { status: "clean", message: "" };
+    }
+
+    function samplePaused() { return !sampleMode && document.body?.dataset.sample === "true"; }
+
+    function pauseForSample() {
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+    }
+
+    function markSamplePending() {
+      root.document.body.dataset.samplePending = "true";
+      const section = root.document.getElementById("diagramsView");
+      const loading = root.document.getElementById("studioSampleLoading");
+      section?.setAttribute("aria-busy", "true");
+      if (loading) loading.hidden = false;
+    }
+
+    function clearSamplePending() {
+      delete root.document.body.dataset.samplePending;
+      const section = root.document.getElementById("diagramsView");
+      const loading = root.document.getElementById("studioSampleLoading");
+      section?.removeAttribute("aria-busy");
+      if (loading) loading.hidden = true;
+    }
+
+    function openSample(document) {
+      if (sampleMode) return true;
+      if (sampleOpening) {
+        markSamplePending();
+        return sampleOpening;
+      }
+      const wait = saving || (busy ? busyDone : null);
+      if (wait) {
+        markSamplePending();
+        sampleOpening = wait.then(() => {
+          sampleOpening = null;
+          if (root.document.body?.dataset.sample !== "true") { clearSamplePending(); return false; }
+          return openSample(document);
+        }, (error) => {
+          sampleOpening = null;
+          clearSamplePending();
+          fail(error);
+          return false;
+        });
+        return sampleOpening;
+      }
+      if (busy) {
+        announce("The current diagram operation must finish before opening the preview.");
+        return false;
+      }
+      clearSamplePending();
+      realContext = captureContext();
+      sampleMode = true;
+      loadToken++;
+      changeSequence++;
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+      if (sampleContext) restoreContext(sampleContext);
+      else {
+        file = { fileId: null, path: null, name: `${document.title}.ledgerdraw`, sample: true };
+        savedSource = canonical(document);
+        savedDocument = document;
+        savedAt = null;
+        external = null;
+        backup = null;
+        downloadOffered = null;
+        store.host.load(document, { file: fileForStore(), preservePending: true, fitView: true });
+        for (const id of OWN_BANNERS) ui()?.banner.hide(id);
+        refreshStatus();
+      }
+      onStateChange();
+      return true;
+    }
+
+    function leaveSample() {
+      clearSamplePending();
+      if (!sampleMode) {
+        if (realChanged) {
+          realChanged = false;
+          void checkExternal();
+        }
+        scheduleAutosave();
+        return;
+      }
+      sampleContext = captureContext();
+      sampleMode = false;
+      loadToken++;
+      changeSequence++;
+      root.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+      if (realContext) restoreContext(realContext);
+      if (realChanged) {
+        realChanged = false;
+        void checkExternal();
+      }
+      scheduleAutosave();
+      onStateChange();
+    }
+
+    function sampleUnavailable() {
+      announce("This is an interactive preview. No files are read or saved.");
+      return false;
     }
 
     function confirmDiscard() {
@@ -364,12 +517,18 @@
         name: file.name,
         gallery: file.gallery === true,
         readOnly: file.readOnly === true,
+        sample: file.sample === true,
       };
     }
 
     function refreshStatus() {
       const state = store.getState();
       if (!state.open) return;
+      if (sampleMode) {
+        const next = Object.freeze({ status: "sample", label: "Preview · in this tab", message: "Interactive preview · No files are read or saved. Changes last until you reload.", at: null });
+        if (state.save?.status !== next.status) store.host.patch({ save: next });
+        return;
+      }
       const next = model.studioSaveStatus({
         external,
         saving: Boolean(saving),
@@ -391,6 +550,7 @@
     // ---- Host requests --------------------------------------------------
 
     function request(type, payload = {}) {
+      if (sampleMode && type.startsWith("diagram")) return Promise.resolve({ ok: false, code: "sample", message: "This preview does not access files." });
       const requestId = `diagram-${++requestSequence}`;
       return new Promise((resolve) => {
         const timeout = INTERACTIVE.has(type) ? null : root.setTimeout(() => {
@@ -407,11 +567,12 @@
 
     function handleHostMessage(message) {
       if (message?.type === "diagramTreeChanged") {
-        void packs.refresh();
+        if (!sampleMode && !samplePaused()) void packs.refresh();
         return true;
       }
       if (message?.type === "diagramChanged") {
-        if (message.fileId && message.fileId === file?.fileId) void checkExternal();
+        if ((sampleMode || samplePaused()) && message.fileId && message.fileId === (sampleMode ? realContext?.file?.fileId : file?.fileId)) realChanged = true;
+        if (!sampleMode && !samplePaused() && message.fileId && message.fileId === file?.fileId) void checkExternal();
         return true;
       }
       if (message?.type !== "diagramResult") return false;
@@ -429,12 +590,16 @@
     async function withBusy(task) {
       if (busy) return undefined;
       busy = true;
+      let resolveBusy;
+      busyDone = new Promise((resolve) => { resolveBusy = resolve; });
       store.host.patch({ busy: true });
       onStateChange();
       try {
         return await task();
       } finally {
         busy = false;
+        busyDone = null;
+        resolveBusy();
         store.host.patch({ busy: false });
         onStateChange();
         scheduleAutosave();
@@ -446,7 +611,7 @@
 
     function canAutosave() {
       const state = store.getState();
-      return Boolean(state.document && file?.fileId && !state.file?.readOnly && !external && !busy
+      return Boolean(!sampleMode && !samplePaused() && state.document && file?.fileId && !state.file?.readOnly && !external && !busy
         && !store.hasOpenGesture() && isDirty());
     }
 
@@ -507,6 +672,7 @@
      * the open diagram still has unsaved work.
      */
     async function flush() {
+      if (samplePaused()) return { ok: false, reason: "sample" };
       store.pending.flushAll();
       return settle();
     }
@@ -583,6 +749,7 @@
 
     async function checkExternal() {
       const target = file;
+      if (sampleMode || samplePaused()) return;
       if (!target?.fileId || external) {
         checkAgain = false;
         return;
@@ -721,7 +888,7 @@
     }
 
     function watchFile() {
-      if (standalone) return;
+      if (standalone || sampleMode) return;
       const fileId = file?.fileId ?? undefined;
       void request("diagramWatch", { fileId }).then((result) => {
         if (fileId !== (file?.fileId ?? undefined)) return;
@@ -795,6 +962,7 @@
      * also saved. Returns false, leaving the open diagram as it was, when the file cannot be opened.
      */
     function openFile(hostFile, { keepSelection = false, quiet = false, writeAdoption = false } = {}) {
+      if (sampleMode) return sampleUnavailable();
       let read;
       try {
         read = model.readDiagram(hostFile.source);
@@ -838,6 +1006,7 @@
 
     /** Opens a diagram from the tree; never rewrites it. */
     async function openEntry(entry) {
+      if (sampleMode) return { ok: false, reason: "sample" };
       if (!entry?.fileId) return { ok: false, reason: "invalid" };
       const state = store.getState();
       if (state.open && file?.fileId === entry.fileId) {
@@ -852,6 +1021,7 @@
       const sequence = changeSequence;
       store.host.patch({ loading: true });
       const result = await withBusy(() => request("diagramRead", { fileId: entry.fileId }));
+      if (sampleMode) return { ok: false, reason: "sample" };
       store.host.patch({ loading: false });
       if (!result) return blockedResult();
       if (!result.ok) {
@@ -884,6 +1054,7 @@
     }
 
     async function closeDiagram() {
+      if (sampleMode) return true;
       if (!store.getState().open) return true;
       if (busy || store.hasOpenGesture()) return false;
       if (!(await leaveCurrent())) return false;
@@ -980,6 +1151,7 @@
      * draft}` (a string is a ticket id). A `draft` stays in memory without a host request.
      */
     async function createNew(options = {}) {
+      if (sampleMode) return { ok: false, reason: "sample" };
       const opts = typeof options === "string" ? { ticket: options } : options ?? {};
       if (busy || store.hasOpenGesture()) return blockedResult();
       const checked = model.studioDiagramName(opts.name ?? "Untitled diagram");
@@ -1073,6 +1245,7 @@
     }
 
     async function openFromDevice() {
+      if (sampleMode) return sampleUnavailable();
       if (busy || store.hasOpenGesture()) return false;
       if (!(await leaveCurrent())) return false;
       const sequence = changeSequence;
@@ -1172,6 +1345,7 @@
     }
 
     async function save() {
+      if (sampleMode) return sampleUnavailable();
       const state = store.getState();
       if (!state.open || busy || store.hasOpenGesture()) return false;
       store.pending.flushAll();
@@ -1196,6 +1370,7 @@
 
     /** Writes a copy to a place the person chooses and continues editing the copy. */
     async function saveAs() {
+      if (sampleMode) return sampleUnavailable();
       if (!store.getState().open || busy || store.hasOpenGesture()) return false;
       store.pending.flushAll();
       if (saving) await saving;
@@ -1244,6 +1419,7 @@
      * the file matches its name; the open diagram is unchanged.
      */
     function downloadCopy() {
+      if (sampleMode) return Promise.resolve(sampleUnavailable());
       if (!doc()) return Promise.resolve(false);
       store.pending.flushAll();
       const open = doc();
@@ -1264,6 +1440,7 @@
     }
 
     function exportSvg({ scope = "current" } = {}) {
+      if (sampleMode) return Promise.resolve(sampleUnavailable());
       const state = store.getState();
       if (!state.document) return Promise.resolve(false);
       ensureMeasurer();
@@ -1328,6 +1505,7 @@
     }
 
     function print({ scope = "current" } = {}) {
+      if (sampleMode) return sampleUnavailable();
       if (!store.getState().open) return false;
       if (!printHost) {
         fail(new Error("The diagram print view is unavailable."));
@@ -1410,6 +1588,7 @@
     }
 
     function updateSafety() {
+      if (sampleMode) return suspendedUpdateSafety();
       if (store.hasOpenGesture() || hasPendingInput()) return { status: "editing", message: "Finish the diagram edit, then try again." };
       if (hasUnsavedWork()) {
         return {

@@ -43,6 +43,7 @@
   let activeSaveOperation = null;
   let connectionAttempt = 0;
   let folderWatch = null;
+  let samplePaused = false;
   const FOLDER_POLL_INTERVAL_MS = 1000;
 
   function memoryBundle() {
@@ -361,8 +362,27 @@
   function stopFolderWatch() {
     if (!folderWatch) return;
     window.clearInterval(folderWatch.timer);
+    folderWatch.sampleRelease?.();
     folderWatch.monitor.dispose();
     folderWatch = null;
+  }
+
+  function setSampleMode(active) {
+    const paused = Boolean(active);
+    if (samplePaused === paused) return;
+    samplePaused = paused;
+    const watch = folderWatch;
+    if (watch) {
+      if (paused) watch.sampleRelease ||= watch.monitor.hold();
+      else {
+        watch.sampleRelease?.();
+        watch.sampleRelease = null;
+        if (watch.signatures.size === 0) watch.monitor.notify(FILES.board);
+        if (watch.polling) watch.resumePending = true;
+        else void pollFolder(watch);
+      }
+    }
+    if (!paused && !rememberedHandle && directoryPersistenceAvailable) void reportDirectoryState({ refresh: true });
   }
 
   async function fileSignature(directory, fileName) {
@@ -384,18 +404,23 @@
   // is polled while the tab is visible. Content hashes avoid missing same-size
   // edits with identical metadata; the shared monitor confirms stable content.
   async function pollFolder(watch) {
-    if (watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
+    if (samplePaused || watch.polling || folderWatch !== watch || document.visibilityState === "hidden") return;
     watch.polling = true;
     try {
       for (const fileName of Object.values(FILES)) {
+        if (samplePaused || folderWatch !== watch) break;
         const signature = await fileSignature(watch.directory, fileName);
-        if (folderWatch !== watch || signature === null) continue;
+        if (samplePaused || folderWatch !== watch || signature === null) continue;
         const previous = watch.signatures.get(fileName);
         watch.signatures.set(fileName, signature);
         if (previous !== undefined && previous !== signature) watch.monitor.notify(fileName);
       }
     } finally {
       watch.polling = false;
+      if (watch.resumePending && !samplePaused && folderWatch === watch) {
+        watch.resumePending = false;
+        void pollFolder(watch);
+      }
     }
   }
 
@@ -405,7 +430,7 @@
       return;
     }
     stopFolderWatch();
-    const watch = { directory, signatures: new Map(), polling: false, timer: null, monitor: null };
+    const watch = { directory, signatures: new Map(), polling: false, resumePending: false, timer: null, monitor: null, sampleRelease: null };
     watch.monitor = storage.createExternalChangeMonitor({
       read: async () => (await readBundle(directory)).bundle,
       onChange: ({ bundle: next, fileNames }) => {
@@ -423,17 +448,18 @@
       },
     });
     watch.monitor.acknowledge(bundle);
+    if (samplePaused) watch.sampleRelease = watch.monitor.hold();
     watch.timer = window.setInterval(() => void pollFolder(watch), FOLDER_POLL_INTERVAL_MS);
     folderWatch = watch;
     // Prime the signatures, then confirm nothing changed between the load and
     // the first poll; identical content is dropped by the monitor.
     void pollFolder(watch).then(() => {
-      if (folderWatch === watch) watch.monitor.notify(FILES.board);
+      if (folderWatch === watch && !samplePaused) watch.monitor.notify(FILES.board);
     });
   }
 
   function pollOpenFolder() {
-    if (folderWatch) void pollFolder(folderWatch);
+    if (!samplePaused && folderWatch) void pollFolder(folderWatch);
   }
 
   window.addEventListener("focus", pollOpenFolder);
@@ -2178,7 +2204,14 @@
     if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
     switch (message.type) {
       case "ready":
-        await resumeRememberedBoard();
+        if (window.LedgerBoardDiagramAssets?.navigation?.(true).sampleRoute()) {
+          setSampleMode(true);
+          await reportDirectoryState({ refresh: false });
+        }
+        else await resumeRememberedBoard();
+        return;
+      case "sampleMode":
+        setSampleMode(message.active);
         return;
       case "selectBoard":
         await selectBoard();
