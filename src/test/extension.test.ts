@@ -58,6 +58,44 @@ async function withWorkspace(
 	}
 }
 
+function boardPanelContext(): vscode.ExtensionContext {
+	const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+	assert.ok(extension);
+	return {
+		extensionUri: extension.extensionUri,
+		extension: { packageJSON: extension.packageJSON },
+		extensionMode: vscode.ExtensionMode.Test,
+	} as unknown as vscode.ExtensionContext;
+}
+
+function captureBoardMessages(panel: BoardPanel): Array<{ type: string; bundle?: BoardBundle }> {
+	const messages: Array<{ type: string; bundle?: BoardBundle }> = [];
+	Reflect.set(panel, 'postBoardMessage', (message: { type: string; bundle?: BoardBundle }) => {
+		messages.push(message);
+		return Promise.resolve(true);
+	});
+	return messages;
+}
+
+function controlBoardReads(repository: BoardRepository) {
+	const pending: Array<(bundle: BoardBundle) => void> = [];
+	repository.read = () => new Promise((resolve) => { pending.push(resolve); });
+	return {
+		count: () => pending.length,
+		release(index: number, bundle: BoardBundle) {
+			assert.ok(pending[index], `Board read ${index} has not started.`);
+			pending[index](bundle);
+		},
+	};
+}
+
+function startupBundle(base: BoardBundle, title: string): BoardBundle {
+	return {
+		...base,
+		boardSource: base.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title, area: 'meta' })),
+	};
+}
+
 suite('Extension Test Suite', function () {
 	this.timeout(30_000);
 
@@ -166,6 +204,103 @@ suite('Extension Test Suite', function () {
 				release?.();
 				await refresh;
 				assert.equal(Reflect.get(panel, 'openNewCardWhenReady'), false, 'The queued ticket request must be released after loading.');
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
+	test('a superseded same-root read cannot post stale data or release a queued ticket', async () => {
+		await withWorkspace('cold-same-root-race', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const panel = BoardPanel.show(boardPanelContext(), repository);
+			try {
+				await waitForDiagramEvent(() => Reflect.get(panel, 'boardLoaded') === true, 'The initial board did not load.');
+				const base = await repository.readFromDisk();
+				const messages = captureBoardMessages(panel);
+				const older = new BoardRepository(root);
+				const newer = new BoardRepository(root);
+				const olderReads = controlBoardReads(older);
+				const newerReads = controlBoardReads(newer);
+				const oldRequest = panel.setRepository(older);
+				await waitForDiagramEvent(() => olderReads.count() === 1, 'The older board read did not start.');
+				panel.openNewCard();
+				const newRequest = panel.setRepository(newer);
+				await waitForDiagramEvent(() => newerReads.count() === 1, 'The newer board read did not start.');
+				newerReads.release(0, startupBundle(base, 'Newest same-root ticket'));
+				await newRequest;
+				assert.deepEqual(messages.map(({ type }) => type), ['load', 'openNewCard']);
+				assert.match(messages[0].bundle?.boardSource ?? '', /Newest same-root ticket/);
+				olderReads.release(0, startupBundle(base, 'Superseded same-root ticket'));
+				await oldRequest;
+				assert.deepEqual(messages.map(({ type }) => type), ['load', 'openNewCard']);
+				assert.equal(Reflect.get(panel, 'openNewCardWhenReady'), false);
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
+	test('a ready refresh uses the newest selected repository and ignores an older selection', async () => {
+		await withWorkspace('cold-selection-race', async (root) => {
+			const olderRoot = vscode.Uri.joinPath(root, 'older');
+			const newerRoot = vscode.Uri.joinPath(root, 'newer');
+			await vscode.workspace.fs.createDirectory(olderRoot);
+			await vscode.workspace.fs.createDirectory(newerRoot);
+			const repository = new BoardRepository(root);
+			const older = new BoardRepository(olderRoot);
+			const newer = new BoardRepository(newerRoot);
+			await Promise.all([repository.initialize(), older.initialize(), newer.initialize()]);
+			const base = await repository.readFromDisk();
+			const panel = BoardPanel.show(boardPanelContext(), repository);
+			try {
+				await waitForDiagramEvent(() => Reflect.get(panel, 'boardLoaded') === true, 'The initial board did not load.');
+				const messages = captureBoardMessages(panel);
+				const olderReads = controlBoardReads(older);
+				const newerReads = controlBoardReads(newer);
+				const oldRequest = panel.setRepository(older);
+				await waitForDiagramEvent(() => olderReads.count() === 1, 'The older selection did not start.');
+				const newRequest = panel.setRepository(newer);
+				await waitForDiagramEvent(() => newerReads.count() === 1, 'The newer selection did not start.');
+				panel.openNewCard();
+				const refresh = BoardPanel.refreshAfterMaintenance();
+				await waitForDiagramEvent(() => newerReads.count() === 2, 'The ready refresh did not read the newest selection.');
+				olderReads.release(0, startupBundle(base, 'Old repository ticket'));
+				await oldRequest;
+				newerReads.release(0, startupBundle(base, 'Superseded selection ticket'));
+				await newRequest;
+				assert.equal(messages.length, 0, 'Superseded reads must not post or release the ticket.');
+				newerReads.release(1, startupBundle(base, 'Current repository ticket'));
+				await refresh;
+				assert.deepEqual(messages.map(({ type }) => type), ['load', 'openNewCard']);
+				assert.match(messages[0].bundle?.boardSource ?? '', /Current repository ticket/);
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
+	test('a ticket requested during a refresh waits for that refresh and posts current data first', async () => {
+		await withWorkspace('cold-refresh-race', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const panel = BoardPanel.show(boardPanelContext(), repository);
+			try {
+				await waitForDiagramEvent(() => Reflect.get(panel, 'boardLoaded') === true, 'The initial board did not load.');
+				const base = await repository.readFromDisk();
+				const messages = captureBoardMessages(panel);
+				const reads = controlBoardReads(repository);
+				const refresh = BoardPanel.refreshAfterMaintenance();
+				await waitForDiagramEvent(() => reads.count() === 1, 'The refresh did not start.');
+				panel.openNewCard();
+				assert.equal(Reflect.get(panel, 'boardLoaded'), false, 'A refresh must clear board readiness.');
+				assert.equal(Reflect.get(panel, 'openNewCardWhenReady'), true, 'A ticket must wait for the refresh.');
+				assert.equal(messages.length, 0);
+				reads.release(0, startupBundle(base, 'Refreshed current ticket'));
+				await refresh;
+				assert.deepEqual(messages.map(({ type }) => type), ['load', 'openNewCard']);
+				assert.match(messages[0].bundle?.boardSource ?? '', /Refreshed current ticket/);
 			} finally {
 				panel.dispose();
 			}

@@ -21,6 +21,7 @@ export class BoardPanel implements vscode.Disposable {
   private static readonly saveRecoveries = new Map<string, BundleSaveRecovery | ReviewedSaveRecovery>();
 
   private repository: BoardRepository | undefined;
+  private requestedRepository: BoardRepository | undefined;
   private readonly diagrams = new DiagramFileStore();
   private readonly diagramModels = new DiagramModelRequests();
   private readonly diagramOneDrive: DiagramOneDriveHost;
@@ -34,6 +35,7 @@ export class BoardPanel implements vscode.Disposable {
   private ready = false;
   private boardLoaded = false;
   private openNewCardWhenReady = false;
+  private loadGeneration = 0;
   private activeSaveOperation: {
     requestId: string;
     controller: AbortController;
@@ -69,7 +71,9 @@ export class BoardPanel implements vscode.Disposable {
     if (BoardPanel.current) {
       const current = BoardPanel.current;
       current.panel.reveal(vscode.ViewColumn.One);
-      void current.setRepository(repository).catch((error) => current.postLoadError(error));
+      void current.setRepository(repository).catch((error) => {
+        if (BoardPanel.current === current) {void current.postLoadError(error);}
+      });
       return current;
     }
 
@@ -109,7 +113,7 @@ export class BoardPanel implements vscode.Disposable {
   public openNewCard(): void {
     startupProfile.mark('new-card-requested');
     if (this.ready && this.boardLoaded) {
-      void this.panel.webview.postMessage({ type: 'openNewCard' });
+      void this.postBoardMessage({ type: 'openNewCard' });
       startupProfile.mark('new-card-posted');
     } else {
       this.openNewCardWhenReady = true;
@@ -117,38 +121,39 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   public static async refreshAfterMaintenance(): Promise<void> {
-    if (!BoardPanel.current?.repository) {return;}
+    const current = BoardPanel.current;
+    if (!current || (!current.repository && !current.requestedRepository)) {return;}
     try {
-      await BoardPanel.current.load();
+      await current.load();
     } catch (error) {
-      await BoardPanel.current.postLoadError(error);
+      if (BoardPanel.current === current) {await current.postLoadError(error);}
     }
   }
 
   public async setRepository(repository: BoardRepository): Promise<void> {
-    this.boardLoaded = false;
-    const bundle = await repository.read();
-    const validation = repository.validate(bundle);
-
-    if (this.repository?.root.toString() === repository.root.toString()) {
-      if (this.ready) {await this.postBundle(repository, bundle, validation);}
-      return;
+    const generation = this.beginLoad();
+    this.requestedRepository = repository;
+    try {
+      const bundle = await repository.read();
+      if (!this.isLatestLoad(generation)) {return;}
+      const validation = repository.validate(bundle);
+      if (!await this.selectRepository(repository, generation)) {return;}
+      if (this.ready) {await this.postBundle(repository, bundle, validation, generation);}
+    } catch (error) {
+      if (!this.isLatestLoad(generation)) {return;}
+      if (this.repository?.root.toString() !== repository.root.toString()) {
+        this.openNewCardWhenReady = false;
+      }
+      throw error;
     }
-
-    this.repository = repository;
-    this.panel.title = panelTitle(repository);
-    this.startWatching();
-    if (this.diagramTreeWatcher) {
-      // The diagrams folder follows the board, so a listed tree is now out of date.
-      this.diagramTreeWatcher.watcher.dispose();
-      this.diagramTreeWatcher = undefined;
-      if (this.ready) {await this.panel.webview.postMessage({ type: 'diagramTreeChanged' });}
-    }
-    if (this.ready) {await this.postBundle(repository, bundle, validation);}
   }
 
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
+    this.loadGeneration += 1;
+    this.boardLoaded = false;
+    this.openNewCardWhenReady = false;
+    this.requestedRepository = undefined;
     this.activeSaveOperation?.controller.abort();
     this.diagramModels.dispose();
     void this.repository?.disconnect();
@@ -230,7 +235,7 @@ export class BoardPanel implements vscode.Disposable {
         case 'ready':
           this.ready = true;
           startupProfile.mark('webview-ready');
-          if (this.repository) {await this.load();}
+          if (this.repository || this.requestedRepository) {await this.load();}
           if (this.pendingDiagramMessage) {
             await this.panel.webview.postMessage(this.pendingDiagramMessage);
             this.pendingDiagramMessage = undefined;
@@ -561,17 +566,60 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
-  private async load(): Promise<void> {
-    const repository = this.requireRepository();
-    startupProfile.mark('data-read-start');
-    const bundle = await repository.read();
-    startupProfile.mark('data-read');
-    const validation = repository.validate(bundle);
-    startupProfile.mark('data-validated');
-    await this.postBundle(repository, bundle, validation);
+  private beginLoad(): number {
+    // A selection and a ready/refresh read can overlap; only the latest may publish data or release actions.
+    this.boardLoaded = false;
+    return ++this.loadGeneration;
   }
 
-  private async postBundle(repository: BoardRepository, bundle: BoardBundle, validated: BundleValidation): Promise<void> {
+  private isLatestLoad(generation: number): boolean {
+    return generation === this.loadGeneration;
+  }
+
+  private async selectRepository(repository: BoardRepository, generation: number): Promise<boolean> {
+    if (!this.isLatestLoad(generation)) {return false;}
+    if (this.repository?.root.toString() === repository.root.toString()) {
+      if (this.requestedRepository === repository) {this.requestedRepository = undefined;}
+      return true;
+    }
+
+    this.repository = repository;
+    if (this.requestedRepository === repository) {this.requestedRepository = undefined;}
+    this.panel.title = panelTitle(repository);
+    this.startWatching();
+    if (this.diagramTreeWatcher) {
+      // The diagrams folder follows the board, so a listed tree is now out of date.
+      this.diagramTreeWatcher.watcher.dispose();
+      this.diagramTreeWatcher = undefined;
+      if (this.ready) {await this.panel.webview.postMessage({ type: 'diagramTreeChanged' });}
+    }
+    return this.isLatestLoad(generation);
+  }
+
+  private async load(): Promise<void> {
+    const repository = this.requestedRepository ?? this.requireRepository();
+    const generation = this.beginLoad();
+    try {
+      startupProfile.mark('data-read-start');
+      const bundle = await repository.read();
+      if (!this.isLatestLoad(generation)) {return;}
+      startupProfile.mark('data-read');
+      const validation = repository.validate(bundle);
+      startupProfile.mark('data-validated');
+      if (!await this.selectRepository(repository, generation)) {return;}
+      await this.postBundle(repository, bundle, validation, generation);
+    } catch (error) {
+      if (this.isLatestLoad(generation)) {throw error;}
+    }
+  }
+
+  private async postBundle(
+    repository: BoardRepository,
+    bundle: BoardBundle,
+    validated: BundleValidation,
+    generation: number,
+  ): Promise<void> {
+    if (!this.isLatestLoad(generation)) {return;}
     const recovery = BoardPanel.saveRecoveries.get(repository.root.toString());
     if (recovery && 'operationId' in recovery) {
       repository.restoreReviewedSave(recovery);
@@ -588,7 +636,8 @@ export class BoardPanel implements vscode.Disposable {
       && displayedBundle.historySource === bundle.historySource
       ? validated
       : repository.validate(displayedBundle);
-    await this.panel.webview.postMessage({
+    if (!this.isLatestLoad(generation)) {return;}
+    await this.postBoardMessage({
       type: 'load',
       bundle: {
         rootName: repository.name,
@@ -601,17 +650,22 @@ export class BoardPanel implements vscode.Disposable {
         recovery,
       },
     });
+    if (!this.isLatestLoad(generation)) {return;}
     this.boardLoaded = true;
     startupProfile.mark('load-posted');
     if (this.openNewCardWhenReady) {
       this.openNewCardWhenReady = false;
-      await this.panel.webview.postMessage({ type: 'openNewCard' });
+      await this.postBoardMessage({ type: 'openNewCard' });
       startupProfile.mark('new-card-posted');
     }
   }
 
+  private postBoardMessage(message: Record<string, unknown>): Thenable<boolean> {
+    return this.panel.webview.postMessage(message);
+  }
+
   private async postLoadError(error: unknown): Promise<void> {
-    await this.panel.webview.postMessage({
+    await this.postBoardMessage({
       type: 'loadError',
       message: errorMessage(error),
       canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),

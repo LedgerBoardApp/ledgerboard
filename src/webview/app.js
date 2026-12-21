@@ -2448,7 +2448,8 @@
     populateEntityOptions();
     populatePersonOptions();
     renderBoard();
-    renderAnalytics();
+    if (state.currentView === "analytics" || state.analytics) renderAnalytics();
+    else updateAnalyticsSummary();
   }
 
   function renderBoard() {
@@ -4267,7 +4268,7 @@
   }
 
   function renderAnalytics() {
-    if (!state.board || state.currentView !== "analytics") {
+    if (!state.board) {
       return;
     }
 
@@ -4316,6 +4317,13 @@
     renderRecentActivity(analytics);
     renderAnalyticsContext(analytics);
     startupMark("analytics-ready");
+  }
+
+  function updateAnalyticsSummary() {
+    if (!state.board) return;
+    const active = state.board.columns.flatMap((column) => column.cards).filter((card) => !card.checked).length;
+    elements.statusTotal.textContent = `${active} WIP tickets`;
+    elements.historyEventCount.textContent = `${analyticsHistoryEvents().length} events`;
   }
 
   function analyticsOptions() {

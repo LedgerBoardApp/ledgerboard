@@ -3,6 +3,8 @@
 The board is the first usable view. Opening it must not wait for the hidden Diagram Studio,
 analytics, or settings. The three board Markdown files are still read from the current workspace
 and validated before the first ticket action; a request arriving during that read is queued.
+Overlapping selections and refreshes use the latest request only; a superseded read cannot
+publish stale data or release a queued ticket.
 The standalone app keeps the same one-file offline contract.
 
 ## Baseline and bottleneck
