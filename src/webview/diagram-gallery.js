@@ -21,7 +21,6 @@
   const MAX_SIDEBAR = 440;
   const RESIZE_STEP = 16;
   const TABS = ["diagrams", "shapes"];
-  const ENTRY_HASHES = new Set(["#diagrams", "#diagram"]);
 
   function storage() {
     try {
@@ -687,11 +686,8 @@
 
     // ---- Web app addresses: /diagram/#d=<document id> ----
 
-    const manifest = root.document.querySelector('link[rel="manifest"]');
-    const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
-    const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
-    if (base && !manifest) base.hash = "";
-    const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
+    const routes = root.LedgerBoardDiagramAssets.navigation(standalone);
+    const { base, entryHashes: ENTRY_HASHES, isDiagramPath, locationFor, initialView } = routes;
     let accepted = null;
     let navigation = 0;
     let resolving = false;
@@ -700,39 +696,6 @@
 
     function routeOf(id) {
       return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
-    }
-
-    function isDiagramPath() {
-      if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
-        diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
-      return Boolean(base) && ENTRY_HASHES.has(root.location.hash)
-        || Boolean(base) && root.location.hash.startsWith("#d=");
-    }
-
-    function locationFor(view) {
-      if (!base) return null;
-      const url = new URL(base);
-      if (view === "diagrams") {
-        if (diagramUrl) return new URL(diagramUrl);
-        url.hash = "diagrams";
-      } else if (["board", "settings", "analytics"].includes(view)) {
-        url.hash = view;
-      } else if (view === "home" && root.location.hash === "#home") {
-        url.hash = "home";
-      }
-      return url;
-    }
-
-    function initialView() {
-      if (!standalone) return "board";
-      if (isDiagramPath()) return "diagrams";
-      if (ENTRY_HASHES.has(root.location.hash)) return "diagrams";
-      if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
-      if (base && manifest) {
-        const relative = root.location.pathname.slice(base.pathname.length);
-        if (relative === "draw" || relative.startsWith("draw/")) return "board";
-      }
-      return "home";
     }
 
     function writeLocation(view, { replace = false } = {}) {
@@ -845,10 +808,10 @@
       }
     }
 
-    function start() {
+    function start({ followInitial = true } = {}) {
       if (!base) return;
-      accepted = { index: 0, url: root.location.href };
-      root.history.replaceState({ diagramIndex: 0 }, "", accepted.url);
+      routes.start();
+      accepted = { index: root.history.state?.diagramIndex ?? 0, url: root.location.href };
       const onPop = () => {
         if (followedUrl !== root.location.href) void followLocation();
       };
@@ -856,7 +819,7 @@
       root.addEventListener("hashchange", onPop);
       cleanups.push(() => root.removeEventListener("popstate", onPop));
       cleanups.push(() => root.removeEventListener("hashchange", onPop));
-      if (isDiagramPath() || root.location.hash) void followLocation();
+      if (followInitial && (isDiagramPath() || root.location.hash)) void followLocation();
     }
 
     // ---- Wiring ----

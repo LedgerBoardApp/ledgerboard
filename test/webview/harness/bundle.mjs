@@ -170,10 +170,11 @@ export const SCENARIOS = [
   'future-fields',
   'legacy-version',
   'future-version',
+  'cold-start',
 ];
 
 /** Build the bundle a scenario should serve, validating it through the model. */
-export function createBundle(model, scenario = 'default') {
+export function createBundle(model, scenario = 'default', { cardCount = 0 } = {}) {
   const config = structuredClone(CONFIG);
   if (scenario === 'future-fields') {
     config.futureBundleField = true;
@@ -232,6 +233,16 @@ ${JSON.stringify(config, null, 2)}
   }
 
   let boardSource = scenario === 'empty' ? EMPTY_BOARD_SOURCE : BOARD_SOURCE;
+  if (scenario === 'cold-start') {
+    const board = model.parseBoard(boardSource);
+    const inbox = board.columns[0];
+    for (let index = 0; index < cardCount; index += 1) {
+      inbox.cards.push(model.createCard(board, {
+        title: `Cold-start ticket ${index + 1}`, area: 'ledgerboard',
+      }));
+    }
+    boardSource = model.serializeBoard(board);
+  }
   if (scenario === 'long-column') {
     const board = model.parseBoard(boardSource);
     const next = board.columns.find((column) => column.id === 'next');

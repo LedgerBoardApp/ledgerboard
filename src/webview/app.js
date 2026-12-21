@@ -6,9 +6,13 @@
   const model = window.LedgerBoardModel;
   const menuPosition = window.LedgerBoardMenuPosition;
   const vscode = acquireVsCodeApi();
+  const startupProfile = window.ledgerboardStartupProfile === true || document.body.dataset.ledgerboardProfile === "true";
+  const startupMarks = new Set();
   const standalone = vscode.mode === "standalone";
+  const navigation = window.LedgerBoardDiagramAssets.navigation(standalone);
   const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive) && document.body.dataset.boardCloud !== "false";
   const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive) && document.body.dataset.boardCloud !== "false";
+  startupMark("webview-start");
   const BOARD_FILE = "BOARD.md";
   const AUTOSAVE_DELAY_MS = 1000;
   const ORDINARY_AUTOSAVE_DELAY_MS = 1500;
@@ -65,6 +69,7 @@
     currentView: standalone ? "home" : "board",
     mobileColumn: "doing",
     editingCardId: null,
+    pendingNewCard: false,
     editingColumnId: null,
     editingColumnValue: "",
     editingColumnError: "",
@@ -99,34 +104,52 @@
 
   const elements = collectElements();
   let startScreen;
+  let diagramEditor;
   let diagramGallery;
   let diagramOneDrive;
-  const diagramEditor = window.LedgerBoardDiagramEditor.create({
-    postMessage: (message) => vscode.postMessage(message),
-    standalone,
-    showToast: (message, tone) => showToast(message, tone),
-    onStateChange: () => {
-      diagramGallery?.onDocumentChange(state.currentView === "diagrams");
-      diagramOneDrive?.update();
-      startScreen?.updateContinue();
-      scheduleUpdateSafetyCheck();
-    },
-  });
-  diagramGallery = window.LedgerBoardDiagramGallery.create({
-    editor: diagramEditor,
-    standalone,
-    findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
-    openTicket: (id) => {
-      setView("board");
-      openCardDialog(id);
-    },
-    showView: (view) => setView(view, { fromLocation: true }),
-    showToast,
-  });
-  diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
-
   initialize();
-  window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
+
+  function ensureDiagrams() {
+    if (diagramEditor) return { editor: diagramEditor, gallery: diagramGallery };
+    startupMark("diagrams-start");
+    window.LedgerBoardDiagramAssets.load();
+    diagramEditor = window.LedgerBoardDiagramEditor.create({
+      postMessage: (message) => vscode.postMessage(message),
+      standalone,
+      showToast: (message, tone) => showToast(message, tone),
+      onStateChange: () => {
+        diagramGallery?.onDocumentChange(state.currentView === "diagrams");
+        diagramOneDrive?.update();
+        startScreen?.updateContinue();
+        scheduleUpdateSafetyCheck();
+      },
+    });
+    diagramGallery = window.LedgerBoardDiagramGallery.create({
+      editor: diagramEditor,
+      standalone,
+      findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
+      openTicket: (id) => {
+        setView("board");
+        openCardDialog(id);
+      },
+      showView: (view) => setView(view, { fromLocation: true }),
+      showToast,
+    });
+    diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
+    if (standalone) diagramGallery.start({ followInitial: navigation.isDiagramPath() });
+    diagramOneDrive?.start();
+    window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
+    startupMark("diagrams-ready");
+    return { editor: diagramEditor, gallery: diagramGallery };
+  }
+
+  function startupMark(name, { once = false } = {}) {
+    if (!startupProfile || (once && startupMarks.has(name))) return;
+    startupMarks.add(name);
+    const at = performance.timeOrigin + performance.now();
+    performance.mark(`ledgerboard:${name}`);
+    vscode.postMessage({ type: "startupTiming", name, at });
+  }
 
   function collectElements() {
     const ids = [
@@ -198,12 +221,12 @@
       startScreen = window.LedgerBoardStart.create({
         setView,
         getView: () => state.currentView,
-        gallery: diagramGallery,
+        gallery: navigation,
         getBoard: () => state.board ? {
           title: state.config.workspace?.boardTitle || state.rootName || "Board",
         } : null,
         getDiagram: () => {
-          const document = diagramEditor.store.getState().document;
+          const document = diagramEditor?.store.getState().document;
           return document ? { title: document.title || "Untitled diagram" } : null;
         },
         newBoard: requestNewBoard,
@@ -214,25 +237,31 @@
           else elements.importBoardFilesInput.click();
         },
         importFolder: () => elements.importBoardFolderInput.click(),
-        newDiagram: () => diagramGallery.newFromStart(),
-        openDiagram: () => diagramEditor.openFromDevice(),
+        newDiagram: () => ensureDiagrams().gallery.newFromStart(),
+        openDiagram: () => ensureDiagrams().editor.openFromDevice(),
         about: openAbout,
       });
-      setView(diagramGallery.initialView(), { fromLocation: true });
+      navigation.start();
+      window.addEventListener("popstate", followStandaloneLocation);
+      window.addEventListener("hashchange", followStandaloneLocation);
+      setView(navigation.initialView(), { fromLocation: true });
     }
     bindEvents();
     restoreAnalyticsPreset({ render: false });
     updateAnalyticsRangeVisibility();
     populateColumnSelect();
     applyConfig();
-    renderSettings();
     configureHostCopy();
     renderAbout();
     exposeUpdateSafety();
     window.addEventListener("message", handleExtensionMessage);
-    diagramGallery.start();
-    diagramOneDrive?.start();
+    startupMark("webview-ready");
     vscode.postMessage({ type: "ready" });
+  }
+
+  function followStandaloneLocation() {
+    if (diagramGallery) return;
+    setView(navigation.initialView(), { fromLocation: true });
   }
 
   function configureHostCopy() {
@@ -458,7 +487,7 @@
     elements.diagramCardActionButton.addEventListener("click", () => {
       const id = state.actionMenuCardId;
       closeCardActionMenu();
-      if (id) diagramGallery.showForTicket(id);
+      if (id) ensureDiagrams().gallery.showForTicket(id);
     });
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
@@ -512,7 +541,7 @@
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (state.currentView === "diagrams") {
-          void diagramEditor.save();
+          void diagramEditor?.save();
           return;
         }
         if (state.dirtyBoard || state.dirtyConfig) {
@@ -971,6 +1000,7 @@
   }
 
   function loadRepository(payload) {
+    startupMark("board-load-start", { once: true });
     elements.folderRecoveryPanel.hidden = true;
     const externalRefresh = state.externalReloadPending;
     state.externalReloadPending = null;
@@ -1010,6 +1040,7 @@
     const config = model.parseConfig(configSource);
     const board = model.parseBoard(boardSource);
     const history = model.parseHistory(historySource);
+    startupMark("board-parsed", { once: true });
 
     state.rootName = rootName;
     state.boardSource = boardSource;
@@ -1189,8 +1220,10 @@
 
     applyConfig();
     renderAll();
+    startupMark("board-rendered", { once: true });
     updateDirtyState();
     updateDraftControls();
+    startupMark("first-action-ready", { once: true });
     const compatibilityWarnings = warnings.filter((warning) => [
       "bundle-migration-available",
       "unknown-config-field",
@@ -1265,6 +1298,10 @@
       elements.draftBoardTitle.focus();
     }
     startScreen?.updateContinue();
+    if (state.pendingNewCard) {
+      state.pendingNewCard = false;
+      openCardDialog(null, firstColumnId());
+    }
   }
 
   function createBoldText(value) {
@@ -1278,7 +1315,7 @@
     if (message.type === "load") {
       try {
         loadRepository(message.bundle);
-        diagramGallery.refreshContext();
+        diagramGallery?.refreshContext();
       } catch (error) {
         showError(error);
       }
@@ -1296,8 +1333,9 @@
       showToast(message.message, message.tone);
     } else if (message.type === "externalChange") {
       handleExternalChange(message);
-    } else if (message.type === "openNewCard" && state.board) {
-      openCardDialog(null, firstColumnId());
+    } else if (message.type === "openNewCard") {
+      if (state.board) openCardDialog(null, firstColumnId());
+      else state.pendingNewCard = true;
     } else if (message.type === "directoryState") {
       updateDirectoryState(message);
     } else if (message.type === "draftFolderSaved") {
@@ -1321,17 +1359,17 @@
       handleGoogleDriveError(message);
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
-      diagramGallery.refreshContext();
+      diagramGallery?.refreshContext();
     } else if (message.type === "exportBundle") {
       downloadBundle(message);
     } else if (message.type === "diagramResult" || message.type === "diagramChanged") {
-      diagramEditor.handleHostMessage(message);
+      diagramEditor?.handleHostMessage(message);
     } else if (message.type === "diagramTreeChanged") {
-      diagramGallery.handleHostMessage(message);
-      diagramEditor.handleHostMessage(message);
+      diagramGallery?.handleHostMessage(message);
+      diagramEditor?.handleHostMessage(message);
     } else if (message.type === "showDiagrams") {
       setView("diagrams");
-      void diagramGallery.reveal(message.file);
+      void diagramGallery?.reveal(message.file);
     }
   }
 
@@ -2225,7 +2263,7 @@
   // Unsaved work anywhere in this tab: the board bundle or the open diagram.
   // Page reloads and updates check this; board refreshes check only the board.
   function hasUnsavedLocalWork() {
-    return hasUnsavedBoardWork() || diagramEditor.hasUnsavedWork();
+    return hasUnsavedBoardWork() || Boolean(diagramEditor?.hasUnsavedWork());
   }
 
   function hasUnsavedBoardWork() {
@@ -2403,14 +2441,15 @@
   }
 
   function renderAll() {
-    renderSettings();
+    if (state.currentView === "settings") renderSettings();
     populateColumnSelect();
     populateAreaFilter();
     populateAssigneeFilter();
     populateEntityOptions();
     populatePersonOptions();
     renderBoard();
-    renderAnalytics();
+    if (state.currentView === "analytics" || state.analytics) renderAnalytics();
+    else updateAnalyticsSummary();
   }
 
   function renderBoard() {
@@ -3339,6 +3378,7 @@
   }
 
   function openCardDialog(cardId, defaultColumn) {
+    startupMark("first-action", { once: true });
     if (!state.board) {
       return;
     }
@@ -4208,9 +4248,13 @@
       renderAnalytics();
     }
     if (view === "diagrams") {
-      diagramEditor.show();
+      const diagrams = ensureDiagrams();
+      diagrams.editor.show();
     }
-    if (!fromLocation) diagramGallery.updateView(view);
+    if (!fromLocation) {
+      if (diagramGallery) diagramGallery.updateView(view);
+      else navigation.write(view);
+    }
   }
 
   // Diagrams save themselves, so beside the diagram's own save chip the board's status and
@@ -4228,6 +4272,7 @@
       return;
     }
 
+    startupMark("analytics-start");
     syncAnalyticsFilterOptions();
     const analytics = model.buildAnalytics(state.board, analyticsHistoryEvents(), analyticsOptions());
     state.analytics = analytics;
@@ -4271,6 +4316,14 @@
     renderForecast(analytics);
     renderRecentActivity(analytics);
     renderAnalyticsContext(analytics);
+    startupMark("analytics-ready");
+  }
+
+  function updateAnalyticsSummary() {
+    if (!state.board) return;
+    const active = state.board.columns.flatMap((column) => column.cards).filter((card) => !card.checked).length;
+    elements.statusTotal.textContent = `${active} WIP tickets`;
+    elements.historyEventCount.textContent = `${analyticsHistoryEvents().length} events`;
   }
 
   function analyticsOptions() {
@@ -5993,8 +6046,8 @@
     if (hasOpenEdit()) {
       return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
     }
-    const diagram = diagramEditor.updateSafety();
-    if (diagram.status !== "clean") return diagram;
+    const diagram = diagramEditor?.updateSafety();
+    if (diagram && diagram.status !== "clean") return diagram;
     const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
       || Boolean(state.pendingSave);
     if (state.board && ["draft", "imported"].includes(state.storageMode) && (changesInTab || state.needsExport)) {

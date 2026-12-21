@@ -19,6 +19,8 @@
   let holdSaveResponses = false;
   let holdExternalReloads = false;
   let snapshotExternalReloads = false;
+  let holdInitialLoad = window.ledgerboardHoldInitialLoad === true;
+  let initialLoadHeld = false;
   const heldExternalReloads = [];
   const queuedStageFailures = [];
   const heldStageResponses = [];
@@ -86,11 +88,13 @@
     // the last valid board stays on screen. Mirror that here so specs
     // exercise the same webview code paths.
     try {
+      if (window.ledgerboardStartupProfile) performance.mark("ledgerboard:host-data-start");
       const validation = window.LedgerBoardModel.validateBundleSources(
         sources.boardSource,
         sources.configSource,
         sources.historySource,
       );
+      if (window.ledgerboardStartupProfile) performance.mark("ledgerboard:host-data-ready");
       dispatch({
         type: "load",
         bundle: {
@@ -476,7 +480,7 @@
   }
 
   function packParser() {
-    const parse = window.LedgerBoardDiagram?.parsePackSource;
+    const parse = window.LedgerBoardDiagramAssets.load().parsePackSource;
     if (!parse) throw new Error("The harness needs the shape pack validator.");
     return parse;
   }
@@ -527,6 +531,7 @@
       void diagramPackRequest(message).then(reply, (error) => reply({ ok: false, code: error.code || "error", message: error.message }));
     } else if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
       if (!diagramOneDriveSession) {
+        window.LedgerBoardDiagramAssets.load();
         diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
           readDiagram: window.LedgerBoardDiagram.readDiagram, connect: window.__ledgerboardDiagramOneDriveConnect,
         });
@@ -685,6 +690,9 @@
     setState: () => undefined,
     postMessage: (message) => {
       posted.push(message);
+      if (message.type.startsWith("diagramDrive") && window.ledgerboardDriveHarness) {
+        window.LedgerBoardDiagramAssets.load();
+      }
       if (message.type.startsWith("diagramDrive") && window.LedgerBoardDiagramDriveHost) {
         const { type, source, id, otherId, requestId } = message;
         void window.LedgerBoardDiagramDriveHost.handle({ type, source, id, otherId })
@@ -700,6 +708,10 @@
         return;
       }
       if (message.type === "ready" || message.type === "reload" || message.type === "selectBoard") {
+        if (message.type === "ready" && holdInitialLoad) {
+          initialLoadHeld = true;
+          return;
+        }
         if (message.external && holdExternalReloads) {
           heldExternalReloads.push({
             ...message,
@@ -786,6 +798,12 @@
     externalChange: (fileName) => dispatch({ type: "externalChange", fileName, status: "valid",
       bundle: { boardSource: state.boardSource, configSource: state.configSource, historySource: state.historySource } }),
     externalWrite,
+    releaseInitialLoad: () => {
+      if (!initialLoadHeld) throw new Error("No initial board load is held.");
+      holdInitialLoad = false;
+      initialLoadHeld = false;
+      load();
+    },
     holdExternalReloads: ({ snapshot = false } = {}) => {
       holdExternalReloads = true;
       snapshotExternalReloads = snapshot;

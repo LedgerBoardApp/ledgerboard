@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { BoardRepository, readUtf8, type BoardBundle, type SaveRequest } from './boardRepository';
+import { BoardRepository, readUtf8, type BoardBundle, type BundleValidation, type SaveRequest } from './boardRepository';
 import { stampExtensionBuildInfo } from './buildInfo';
 import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from './diagramCloudHosts';
 import { diagramDriveReply, type DiagramDriveHost } from './diagramDriveBridge';
 import { diagramExportTypes, DiagramFileError, DiagramFileStore, diagramTreeRules, isDiagramExportFormat, type DiagramFile } from './diagramFiles';
 import { DiagramModelRequests } from './diagramModel';
 import { DiagramOneDriveHost, type ConnectDiagramOneDrive, type DiagramOneDriveSession } from './diagramOneDriveHost';
+import { startupProfile } from './startupProfile';
 import {
   storageContract,
   type BundleSaveRecovery,
@@ -20,6 +21,7 @@ export class BoardPanel implements vscode.Disposable {
   private static readonly saveRecoveries = new Map<string, BundleSaveRecovery | ReviewedSaveRecovery>();
 
   private repository: BoardRepository | undefined;
+  private requestedRepository: BoardRepository | undefined;
   private readonly diagrams = new DiagramFileStore();
   private readonly diagramModels = new DiagramModelRequests();
   private readonly diagramOneDrive: DiagramOneDriveHost;
@@ -31,7 +33,9 @@ export class BoardPanel implements vscode.Disposable {
   private watcher: vscode.Disposable | undefined;
   private externalChanges: ExternalChangeMonitor | undefined;
   private ready = false;
+  private boardLoaded = false;
   private openNewCardWhenReady = false;
+  private loadGeneration = 0;
   private activeSaveOperation: {
     requestId: string;
     controller: AbortController;
@@ -55,6 +59,7 @@ export class BoardPanel implements vscode.Disposable {
         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
       },
     );
+    startupProfile.mark('panel-created');
 
     this.panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
     this.panel.webview.onDidReceiveMessage((message) => this.handleMessage(message), undefined, this.disposables);
@@ -64,9 +69,12 @@ export class BoardPanel implements vscode.Disposable {
 
   public static show(context: vscode.ExtensionContext, repository: BoardRepository): BoardPanel {
     if (BoardPanel.current) {
-      BoardPanel.current.panel.reveal(vscode.ViewColumn.One);
-      void BoardPanel.current.setRepository(repository);
-      return BoardPanel.current;
+      const current = BoardPanel.current;
+      current.panel.reveal(vscode.ViewColumn.One);
+      void current.setRepository(repository).catch((error) => {
+        if (BoardPanel.current === current) {void current.postLoadError(error);}
+      });
+      return current;
     }
 
     BoardPanel.current = new BoardPanel(context, repository);
@@ -103,49 +111,49 @@ export class BoardPanel implements vscode.Disposable {
   }
 
   public openNewCard(): void {
-    if (this.ready) {
-      void this.panel.webview.postMessage({ type: 'openNewCard' });
+    startupProfile.mark('new-card-requested');
+    if (this.ready && this.boardLoaded) {
+      void this.postBoardMessage({ type: 'openNewCard' });
+      startupProfile.mark('new-card-posted');
     } else {
       this.openNewCardWhenReady = true;
     }
   }
 
   public static async refreshAfterMaintenance(): Promise<void> {
-    if (!BoardPanel.current?.repository) {return;}
+    const current = BoardPanel.current;
+    if (!current || (!current.repository && !current.requestedRepository)) {return;}
     try {
-      await BoardPanel.current.load();
+      await current.load();
     } catch (error) {
-      await BoardPanel.current.panel.webview.postMessage({
-        type: 'loadError',
-        message: errorMessage(error),
-        canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
-      });
+      if (BoardPanel.current === current) {await current.postLoadError(error);}
     }
   }
 
   public async setRepository(repository: BoardRepository): Promise<void> {
-    const bundle = await repository.read();
-    repository.validate(bundle);
-
-    if (this.repository?.root.toString() === repository.root.toString()) {
-      if (this.ready) {await this.postBundle(repository, bundle);}
-      return;
+    const generation = this.beginLoad();
+    this.requestedRepository = repository;
+    try {
+      const bundle = await repository.read();
+      if (!this.isLatestLoad(generation)) {return;}
+      const validation = repository.validate(bundle);
+      if (!await this.selectRepository(repository, generation)) {return;}
+      if (this.ready) {await this.postBundle(repository, bundle, validation, generation);}
+    } catch (error) {
+      if (!this.isLatestLoad(generation)) {return;}
+      if (this.repository?.root.toString() !== repository.root.toString()) {
+        this.openNewCardWhenReady = false;
+      }
+      throw error;
     }
-
-    this.repository = repository;
-    this.panel.title = panelTitle(repository);
-    this.startWatching();
-    if (this.diagramTreeWatcher) {
-      // The diagrams folder follows the board, so a listed tree is now out of date.
-      this.diagramTreeWatcher.watcher.dispose();
-      this.diagramTreeWatcher = undefined;
-      if (this.ready) {await this.panel.webview.postMessage({ type: 'diagramTreeChanged' });}
-    }
-    if (this.ready) {await this.postBundle(repository, bundle);}
   }
 
   public dispose(): void {
     if (BoardPanel.current === this) {BoardPanel.current = undefined;}
+    this.loadGeneration += 1;
+    this.boardLoaded = false;
+    this.openNewCardWhenReady = false;
+    this.requestedRepository = undefined;
     this.activeSaveOperation?.controller.abort();
     this.diagramModels.dispose();
     void this.repository?.disconnect();
@@ -172,6 +180,7 @@ export class BoardPanel implements vscode.Disposable {
   private async initializeHtml(): Promise<void> {
     try {
       this.panel.webview.html = await this.getHtml();
+      startupProfile.mark('html-assigned');
     } catch (error) {
       void vscode.window.showErrorMessage(`LedgerBoard could not open: ${errorMessage(error)}`);
       this.panel.dispose();
@@ -203,7 +212,14 @@ export class BoardPanel implements vscode.Disposable {
     payload?: unknown;
     folder?: string;
     unique?: boolean;
+    at?: number;
   }): Promise<void> {
+    if (message.type === 'startupTiming') {
+      if (typeof message.name === 'string' && typeof message.at === 'number') {
+        startupProfile.mark(`webview:${message.name}`, message.at);
+      }
+      return;
+    }
     if (message.type?.startsWith('diagramDrive')) {
       await this.panel.webview.postMessage(await diagramDriveReply(message, this.diagramDriveHost));
       return;
@@ -218,14 +234,11 @@ export class BoardPanel implements vscode.Disposable {
       switch (message.type) {
         case 'ready':
           this.ready = true;
-          if (this.repository) {await this.load();}
+          startupProfile.mark('webview-ready');
+          if (this.repository || this.requestedRepository) {await this.load();}
           if (this.pendingDiagramMessage) {
             await this.panel.webview.postMessage(this.pendingDiagramMessage);
             this.pendingDiagramMessage = undefined;
-          }
-          if (this.openNewCardWhenReady) {
-            this.openNewCardWhenReady = false;
-            await this.panel.webview.postMessage({ type: 'openNewCard' });
           }
           break;
         case 'reload':
@@ -553,14 +566,60 @@ export class BoardPanel implements vscode.Disposable {
     }
   }
 
-  private async load(): Promise<void> {
-    const repository = this.requireRepository();
-    const bundle = await repository.read();
-    repository.validate(bundle);
-    await this.postBundle(repository, bundle);
+  private beginLoad(): number {
+    // A selection and a ready/refresh read can overlap; only the latest may publish data or release actions.
+    this.boardLoaded = false;
+    return ++this.loadGeneration;
   }
 
-  private async postBundle(repository: BoardRepository, bundle: BoardBundle): Promise<void> {
+  private isLatestLoad(generation: number): boolean {
+    return generation === this.loadGeneration;
+  }
+
+  private async selectRepository(repository: BoardRepository, generation: number): Promise<boolean> {
+    if (!this.isLatestLoad(generation)) {return false;}
+    if (this.repository?.root.toString() === repository.root.toString()) {
+      if (this.requestedRepository === repository) {this.requestedRepository = undefined;}
+      return true;
+    }
+
+    this.repository = repository;
+    if (this.requestedRepository === repository) {this.requestedRepository = undefined;}
+    this.panel.title = panelTitle(repository);
+    this.startWatching();
+    if (this.diagramTreeWatcher) {
+      // The diagrams folder follows the board, so a listed tree is now out of date.
+      this.diagramTreeWatcher.watcher.dispose();
+      this.diagramTreeWatcher = undefined;
+      if (this.ready) {await this.panel.webview.postMessage({ type: 'diagramTreeChanged' });}
+    }
+    return this.isLatestLoad(generation);
+  }
+
+  private async load(): Promise<void> {
+    const repository = this.requestedRepository ?? this.requireRepository();
+    const generation = this.beginLoad();
+    try {
+      startupProfile.mark('data-read-start');
+      const bundle = await repository.read();
+      if (!this.isLatestLoad(generation)) {return;}
+      startupProfile.mark('data-read');
+      const validation = repository.validate(bundle);
+      startupProfile.mark('data-validated');
+      if (!await this.selectRepository(repository, generation)) {return;}
+      await this.postBundle(repository, bundle, validation, generation);
+    } catch (error) {
+      if (this.isLatestLoad(generation)) {throw error;}
+    }
+  }
+
+  private async postBundle(
+    repository: BoardRepository,
+    bundle: BoardBundle,
+    validated: BundleValidation,
+    generation: number,
+  ): Promise<void> {
+    if (!this.isLatestLoad(generation)) {return;}
     const recovery = BoardPanel.saveRecoveries.get(repository.root.toString());
     if (recovery && 'operationId' in recovery) {
       repository.restoreReviewedSave(recovery);
@@ -568,12 +627,17 @@ export class BoardPanel implements vscode.Disposable {
     if (recovery && recovery.canRetry) {
       storageContract.assertSaveBase(bundle, recovery.base, recovery);
     }
-    if (repository === this.repository) {
+    if (repository.root.toString() === this.repository?.root.toString()) {
       this.externalChanges?.acknowledge(bundle);
     }
     const displayedBundle = recovery ? { ...bundle, ...recovery.next } : bundle;
-    const validation = repository.validate(displayedBundle);
-    await this.panel.webview.postMessage({
+    const validation = displayedBundle.boardSource === bundle.boardSource
+      && displayedBundle.configSource === bundle.configSource
+      && displayedBundle.historySource === bundle.historySource
+      ? validated
+      : repository.validate(displayedBundle);
+    if (!this.isLatestLoad(generation)) {return;}
+    await this.postBoardMessage({
       type: 'load',
       bundle: {
         rootName: repository.name,
@@ -585,6 +649,26 @@ export class BoardPanel implements vscode.Disposable {
         storage: repository.descriptor,
         recovery,
       },
+    });
+    if (!this.isLatestLoad(generation)) {return;}
+    this.boardLoaded = true;
+    startupProfile.mark('load-posted');
+    if (this.openNewCardWhenReady) {
+      this.openNewCardWhenReady = false;
+      await this.postBoardMessage({ type: 'openNewCard' });
+      startupProfile.mark('new-card-posted');
+    }
+  }
+
+  private postBoardMessage(message: Record<string, unknown>): Thenable<boolean> {
+    return this.panel.webview.postMessage(message);
+  }
+
+  private async postLoadError(error: unknown): Promise<void> {
+    await this.postBoardMessage({
+      type: 'loadError',
+      message: errorMessage(error),
+      canNormalize: Boolean(error && typeof error === 'object' && 'canNormalize' in error && error.canNormalize),
     });
   }
 
@@ -672,8 +756,10 @@ export class BoardPanel implements vscode.Disposable {
     const webview = this.panel.webview;
     const mediaRoot = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const nonce = randomBytes(16).toString('base64');
+    startupProfile.mark('html-read-start');
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
-    return stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context);
+    startupProfile.mark('html-read');
+    return startupProfile.stamp(stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context));
   }
 }
 

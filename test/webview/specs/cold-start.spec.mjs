@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+import { openBoard } from './helpers.mjs';
+
+test('the first board action is ready without mounting hidden Studio or computing analytics', async ({ page }) => {
+  await openBoard(page);
+
+  await expect(page.locator('#addCardButton')).toBeEnabled();
+  await expect(page.locator('#studioCanvasHost')).not.toHaveClass(/studio-canvas-ready/);
+  await expect(page.locator('#studioTabDiagrams')).toHaveCount(0);
+  await expect(page.locator('#metricActive')).toHaveText('0');
+  expect(await page.evaluate(() => window.ledgerboardHarness.posted
+    .filter(({ type }) => ['diagramDriveStatus', 'diagramOneDriveStatus', 'diagramTree'].includes(type)))).toEqual([]);
+
+  await page.locator('#addCardButton').click();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#cardColumn')).toHaveValue('inbox');
+  await page.locator('#cardDialog [aria-label="Close"]').click();
+
+  await page.locator('.view-tab[data-view="analytics"]').click();
+  await expect(page.locator('#metricActive')).toHaveText('5');
+  await expect(page.locator('#statusChart')).not.toBeEmpty();
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
+  await expect(page.locator('#studioTabDiagrams')).toBeVisible();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  expect(await page.evaluate(() => window.ledgerboardHarness.posted
+    .filter(({ type }) => type === 'diagramTree').length)).toBe(1);
+  await page.locator('.view-tab[data-view="board"]').click();
+  await page.locator('#addCardButton').click();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+});
+
+test('the first ticket action uses board data changed while the initial host load is held', async ({ page }) => {
+  await page.addInitScript(() => { window.ledgerboardHoldInitialLoad = true; });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness?.lastPosted('ready')))).toBe(true);
+  await expect(page.locator('#addCardButton')).toBeDisabled();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await page.evaluate(() => window.ledgerboardHarness.openNewCard());
+  await expect(page.locator('#cardDialog')).toBeHidden();
+
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    harness.replaceSources({
+      boardSource: harness.boardSource().replace('Confirm research themes', 'Current disk ticket'),
+    });
+    harness.releaseInitialLoad();
+  });
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Current disk ticket');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#cardColumn')).toHaveValue('inbox');
+  await page.locator('#cardDialog [aria-label="Close"]').click();
+  await page.locator('[data-card-id="AO-001"]').click();
+  await expect(page.locator('#cardTitle')).toHaveValue('Current disk ticket');
+});
+
+test('the standalone shell loads optional Studio assets once when Diagrams opens', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/?standalone');
+  await expect(page.locator('#startHome')).toBeVisible();
+  await expect(page.locator('#appShell')).toBeHidden();
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  await expect(page.locator('#startBoardLink')).toHaveAttribute('href', /\?standalone#board$/);
+  await expect(page.locator('#startDiagramsLink')).toHaveAttribute('href', /\?standalone#diagrams$/);
+  const initialStyles = await page.locator('head style').count();
+
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#startTogetherDiagramsButton').click();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram.readDiagram)).toBe('function');
+  expect(await page.locator('head style').count()).toBe(initialStyles + 3);
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#startTogetherDiagramsButton').click();
+  expect(await page.locator('head style').count()).toBe(initialStyles + 3);
+  expect(await page.evaluate(() => window.LedgerBoardDiagramAssets.load() === window.LedgerBoardDiagram)).toBe(true);
+  expect(errors).toEqual([]);
+});

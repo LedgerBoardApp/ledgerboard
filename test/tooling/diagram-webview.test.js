@@ -91,6 +91,26 @@ test('the shipped webview loads the diagram modules before the editor and the ap
   }
 });
 
+test('optional Studio scripts and styles remain inert in the offline shell until their nonce-bearing loader runs', () => {
+  const html = buildWebviewHtml();
+  const scripts = html.match(/<template id="ledgerboardDiagramScripts">([\s\S]*?)<\/template>/)?.[1];
+  const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
+  assert.ok(scripts);
+  assert.ok(styles);
+  for (const name of ['diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-onedrive-panel']) {
+    assert.match(scripts, new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">`));
+  }
+  assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-modules"') < scripts.indexOf('data-ledgerboard-module="diagram-editor"'));
+  assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-editor"') < scripts.indexOf('data-ledgerboard-module="diagram-gallery"'));
+  assert.equal([...styles.matchAll(/<style nonce="[^"]+">/g)].length, 3);
+  const loader = fs.readFileSync(repositoryPath('src', 'webview', 'diagram-loader.js'), 'utf8');
+  assert.match(loader, /document\.currentScript\?\.nonce/);
+  assert.match(loader, /script\.nonce = nonce/);
+  assert.match(loader, /style\.nonce = nonce/);
+  assert.doesNotMatch(loader, /\beval\s*\(|new Function\b|\bfetch\s*\(/);
+  assert.ok(html.indexOf('function defineDiagramAssets') < html.indexOf('function startKanbanApp'));
+});
+
 test('the template gallery is bundled after the shared UI and Home, before the Studio shell', () => {
   const html = buildWebviewHtml();
   const gallery = moduleScript(html, 'studio-templates');
