@@ -1390,7 +1390,7 @@
     await diagramTreeIdle();
     const folder = await diagramFolder(boardOnly);
     return folder
-      ? window.LedgerBoardDiagram.collectDiagramEntries(folder.values(), (handle) => registerTreeDiagram(handle.name, handle))
+      ? window.LedgerBoardDiagramAssets.load().collectDiagramEntries(folder.values(), (handle) => registerTreeDiagram(handle.name, handle))
       : { entries: [], truncated: false };
   }
 
@@ -1446,7 +1446,7 @@
   }
 
   function packParser() {
-    const parse = window.LedgerBoardDiagram?.parsePackSource;
+    const parse = window.LedgerBoardDiagramAssets.load().parsePackSource;
     if (typeof parse !== "function") throw new DiagramFileError("The shape pack validator did not load. Reload LedgerBoard.", "error");
     return parse;
   }
@@ -2108,6 +2108,8 @@
 
   function diagramDriveHost() {
     if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
+    window.LedgerBoardDiagramAssets.load();
+    if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
     if (!diagramDriveSession && window.LedgerBoardDiagram?.createDiagramDriveHost && window.LedgerBoardDiagramDriveAuth) {
       diagramDriveSession = window.LedgerBoardDiagram.createDiagramDriveHost(window.LedgerBoardDiagramDriveAuth.createDiagramDriveBroker());
     }
@@ -2118,6 +2120,7 @@
     if (typeof window.__ledgerboardDiagramOneDriveConnect === "function") {
       return window.__ledgerboardDiagramOneDriveConnect({ signal, mode, config });
     }
+    window.LedgerBoardDiagramAssets.load();
     if (!window.LedgerBoardOneDrive || !window.LedgerBoardDiagramOneDriveTransport) {
       throw new Error("OneDrive diagram storage is unavailable in this build.");
     }
@@ -2134,6 +2137,7 @@
 
   async function handleDiagramMessage(message) {
     if (message.type.startsWith("diagramOneDrive")) {
+      window.LedgerBoardDiagramAssets.load();
       if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
         diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
           readDiagram: window.LedgerBoardDiagram.readDiagram,

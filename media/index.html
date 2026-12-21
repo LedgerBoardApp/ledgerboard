@@ -4062,6 +4062,7 @@
         .start *, .start *::before, .start *::after, .start-dialog *, .start-dialog *::before, .start-dialog *::after { transition: none !important; }
       }
     </style>
+    <template id="ledgerboardDiagramStyles">
     <style nonce="bGVkZ2VyYm9hcmQ">
       /* Studio layout. Components style themselves in studio-canvas.css (canvas, dock,
          library) and studio-chrome.css (top bar, tree, inspector, pages, home). */
@@ -11010,6 +11011,7 @@
 
       /* T: end */
     </style>
+    </template>
   </head>
   <body data-board-cloud="true">
     <svg class="start-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -19594,6 +19596,111 @@
       });
     </script>
     <script nonce="bGVkZ2VyYm9hcmQ">
+      (function defineDiagramAssets(root) {
+        "use strict";
+
+        const nonce = document.currentScript?.nonce;
+        let loaded = false;
+        const navigations = new Map();
+
+        function navigation(standalone = false) {
+          if (navigations.has(standalone)) return navigations.get(standalone);
+          const entryHashes = new Set(["#diagrams", "#diagram"]);
+          const manifest = document.querySelector('link[rel="manifest"]');
+          const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
+          const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
+          if (base && !manifest) base.hash = "";
+          const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
+
+          function isDiagramPath() {
+            if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
+              diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
+            return Boolean(base) && entryHashes.has(root.location.hash)
+              || Boolean(base) && root.location.hash.startsWith("#d=");
+          }
+
+          function locationFor(view) {
+            if (!base) return null;
+            const url = new URL(base);
+            if (view === "diagrams") {
+              if (diagramUrl) return new URL(diagramUrl);
+              url.hash = "diagrams";
+            } else if (["board", "settings", "analytics"].includes(view)) {
+              url.hash = view;
+            } else if (view === "home" && root.location.hash === "#home") {
+              url.hash = "home";
+            }
+            return url;
+          }
+
+          function initialView() {
+            if (!standalone) return "board";
+            if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
+            if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
+            if (base && manifest) {
+              const relative = root.location.pathname.slice(base.pathname.length);
+              if (relative === "draw" || relative.startsWith("draw/")) return "board";
+            }
+            return "home";
+          }
+
+          function start() {
+            if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
+              root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
+            }
+          }
+
+          function write(view) {
+            const url = locationFor(view);
+            if (!url || url.href === root.location.href) return;
+            const index = (root.history.state?.diagramIndex ?? 0) + 1;
+            root.history.pushState({ diagramIndex: index }, "", url);
+          }
+
+          const api = Object.freeze({ base, diagramUrl, entryHashes, isDiagramPath, locationFor, initialView, start, write });
+          navigations.set(standalone, api);
+          return api;
+        }
+
+        function mark(name) {
+          if (root.ledgerboardStartupProfile === true || document.body.dataset.ledgerboardProfile === "true") {
+            performance.mark(`ledgerboard:${name}`);
+          }
+        }
+
+        function load() {
+          if (loaded) return root.LedgerBoardDiagram;
+          const styles = document.getElementById("ledgerboardDiagramStyles");
+          const scripts = document.getElementById("ledgerboardDiagramScripts");
+          const sources = scripts?.content.querySelectorAll("script") ?? [];
+          if (!styles || !sources.length || !nonce) {
+            throw new Error("The optional Diagram Studio assets could not be loaded. Reload LedgerBoard and try again.");
+          }
+          mark("diagram-assets-start");
+          for (const source of styles.content.querySelectorAll("style")) {
+            const style = source.cloneNode(true);
+            style.nonce = nonce;
+            styles.before(style);
+          }
+          for (const source of sources) {
+            const script = document.createElement("script");
+            script.nonce = nonce;
+            script.textContent = source.textContent;
+            document.body.append(script);
+            script.remove();
+          }
+          if (!root.LedgerBoardDiagram || !root.LedgerBoardDiagramEditor || !root.LedgerBoardDiagramGallery) {
+            throw new Error("Diagram Studio did not initialize. Reload LedgerBoard and try again.");
+          }
+          loaded = true;
+          mark("diagram-assets-ready");
+          return root.LedgerBoardDiagram;
+        }
+
+        root.LedgerBoardDiagramAssets = Object.freeze({ load, navigation });
+      })(window);
+    </script>
+    <script nonce="bGVkZ2VyYm9hcmQ">
       (function initializeStandaloneHost() {
         "use strict";
 
@@ -20986,7 +21093,7 @@
           await diagramTreeIdle();
           const folder = await diagramFolder(boardOnly);
           return folder
-            ? window.LedgerBoardDiagram.collectDiagramEntries(folder.values(), (handle) => registerTreeDiagram(handle.name, handle))
+            ? window.LedgerBoardDiagramAssets.load().collectDiagramEntries(folder.values(), (handle) => registerTreeDiagram(handle.name, handle))
             : { entries: [], truncated: false };
         }
 
@@ -21042,7 +21149,7 @@
         }
 
         function packParser() {
-          const parse = window.LedgerBoardDiagram?.parsePackSource;
+          const parse = window.LedgerBoardDiagramAssets.load().parsePackSource;
           if (typeof parse !== "function") throw new DiagramFileError("The shape pack validator did not load. Reload LedgerBoard.", "error");
           return parse;
         }
@@ -21704,6 +21811,8 @@
 
         function diagramDriveHost() {
           if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
+          window.LedgerBoardDiagramAssets.load();
+          if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
           if (!diagramDriveSession && window.LedgerBoardDiagram?.createDiagramDriveHost && window.LedgerBoardDiagramDriveAuth) {
             diagramDriveSession = window.LedgerBoardDiagram.createDiagramDriveHost(window.LedgerBoardDiagramDriveAuth.createDiagramDriveBroker());
           }
@@ -21714,6 +21823,7 @@
           if (typeof window.__ledgerboardDiagramOneDriveConnect === "function") {
             return window.__ledgerboardDiagramOneDriveConnect({ signal, mode, config });
           }
+          window.LedgerBoardDiagramAssets.load();
           if (!window.LedgerBoardOneDrive || !window.LedgerBoardDiagramOneDriveTransport) {
             throw new Error("OneDrive diagram storage is unavailable in this build.");
           }
@@ -21730,6 +21840,7 @@
 
         async function handleDiagramMessage(message) {
           if (message.type.startsWith("diagramOneDrive")) {
+            window.LedgerBoardDiagramAssets.load();
             if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
               diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
                 readDiagram: window.LedgerBoardDiagram.readDiagram,
@@ -22219,6 +22330,7 @@
         return { calculateContextMenuPosition };
       });
     </script>
+    <template id="ledgerboardDiagramScripts">
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-modules">
       (function loadDiagramModules(root) {
       "use strict";
@@ -44202,7 +44314,7 @@
         studio.library = Object.freeze({ mount, MIME });
       })(window);
     </script>
-    <script nonce="bGVkZ2VyYm9hcmQ">
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-editor">
       /**
        * LedgerBoard Diagram Studio controller.
        *
@@ -52151,7 +52263,7 @@
         studio.templates = Object.freeze({ bindMenu, currentFolder, newFromTemplate, open });
       })(window);
     </script>
-    <script nonce="bGVkZ2VyYm9hcmQ">
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-gallery">
       /**
        * LedgerBoard Diagram Studio shell (`LedgerBoardDiagramGallery`).
        *
@@ -52175,7 +52287,6 @@
         const MAX_SIDEBAR = 440;
         const RESIZE_STEP = 16;
         const TABS = ["diagrams", "shapes"];
-        const ENTRY_HASHES = new Set(["#diagrams", "#diagram"]);
 
         function storage() {
           try {
@@ -52841,11 +52952,8 @@
 
           // ---- Web app addresses: /diagram/#d=<document id> ----
 
-          const manifest = root.document.querySelector('link[rel="manifest"]');
-          const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
-          const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
-          if (base && !manifest) base.hash = "";
-          const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
+          const routes = root.LedgerBoardDiagramAssets.navigation(standalone);
+          const { base, entryHashes: ENTRY_HASHES, isDiagramPath, locationFor, initialView } = routes;
           let accepted = null;
           let navigation = 0;
           let resolving = false;
@@ -52854,39 +52962,6 @@
 
           function routeOf(id) {
             return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
-          }
-
-          function isDiagramPath() {
-            if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
-              diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
-            return Boolean(base) && ENTRY_HASHES.has(root.location.hash)
-              || Boolean(base) && root.location.hash.startsWith("#d=");
-          }
-
-          function locationFor(view) {
-            if (!base) return null;
-            const url = new URL(base);
-            if (view === "diagrams") {
-              if (diagramUrl) return new URL(diagramUrl);
-              url.hash = "diagrams";
-            } else if (["board", "settings", "analytics"].includes(view)) {
-              url.hash = view;
-            } else if (view === "home" && root.location.hash === "#home") {
-              url.hash = "home";
-            }
-            return url;
-          }
-
-          function initialView() {
-            if (!standalone) return "board";
-            if (isDiagramPath()) return "diagrams";
-            if (ENTRY_HASHES.has(root.location.hash)) return "diagrams";
-            if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
-            if (base && manifest) {
-              const relative = root.location.pathname.slice(base.pathname.length);
-              if (relative === "draw" || relative.startsWith("draw/")) return "board";
-            }
-            return "home";
           }
 
           function writeLocation(view, { replace = false } = {}) {
@@ -52999,10 +53074,10 @@
             }
           }
 
-          function start() {
+          function start({ followInitial = true } = {}) {
             if (!base) return;
-            accepted = { index: 0, url: root.location.href };
-            root.history.replaceState({ diagramIndex: 0 }, "", accepted.url);
+            routes.start();
+            accepted = { index: root.history.state?.diagramIndex ?? 0, url: root.location.href };
             const onPop = () => {
               if (followedUrl !== root.location.href) void followLocation();
             };
@@ -53010,7 +53085,7 @@
             root.addEventListener("hashchange", onPop);
             cleanups.push(() => root.removeEventListener("popstate", onPop));
             cleanups.push(() => root.removeEventListener("hashchange", onPop));
-            if (isDiagramPath() || root.location.hash) void followLocation();
+            if (followInitial && (isDiagramPath() || root.location.hash)) void followLocation();
           }
 
           // ---- Wiring ----
@@ -53069,179 +53144,6 @@
         }
 
         root.LedgerBoardDiagramGallery = Object.freeze({ create });
-      })(window);
-    </script>
-    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-drive-panel">
-      (function defineDiagramDrivePanel(root) {
-        "use strict";
-
-        function create(editor) {
-          const get = (name) => document.getElementById(`diagramDrive${name}`);
-          const panel = get("Versions");
-          const status = get("Status");
-          const connect = get("Connect");
-          const disconnect = get("Disconnect");
-          const chooseFolder = get("Folder");
-          const openPicked = get("OpenPicked");
-          const folderStatus = get("FolderStatus");
-          const createVersion = get("Create");
-          const refresh = get("Refresh");
-          const reconcile = get("Reconcile");
-          const retry = get("Retry");
-          const open = get("Open");
-          const compare = get("Compare");
-          const choices = get("Selection");
-          const primary = get("Primary");
-          const secondary = get("Secondary");
-          const comparison = get("Comparison");
-          let connected = false;
-          let pending = false;
-          let revokePending = false;
-          let busy = false;
-          let versions = [];
-          let folder = null;
-
-          function render() {
-            connect.hidden = connected || revokePending;
-            disconnect.hidden = !connected && !revokePending;
-            disconnect.textContent = revokePending ? "Retry broker revocation" : "Disconnect Google Drive";
-            createVersion.hidden = refresh.hidden = !connected;
-            chooseFolder.hidden = openPicked.hidden = folderStatus.hidden = !connected;
-            folderStatus.textContent = folder ? `Selected folder: ${folder.name}` : "New versions will be saved in My Drive at the root.";
-            reconcile.hidden = retry.hidden = !(connected && pending);
-            choices.hidden = !connected || !versions.length;
-            createVersion.disabled = busy || pending;
-            for (const control of [connect, disconnect, refresh, reconcile, retry, primary, secondary, chooseFolder, openPicked]) control.disabled = busy;
-            open.disabled = busy || !primary.value;
-            compare.disabled = busy || !secondary.value;
-          }
-
-          function fill(select, options, placeholder, preferred = select.value) {
-            select.replaceChildren(new Option(placeholder, ""), ...options.map(({ id, name }) => new Option(name, id)));
-            if (options.some(({ id }) => id === preferred)) select.value = preferred;
-          }
-
-          function selectSiblings() {
-            const selected = versions.find(({ id }) => id === primary.value);
-            fill(secondary, versions.filter(({ id, documentId }) => selected && id !== selected.id
-              && documentId === selected.documentId), "Choose a sibling…");
-            render();
-          }
-
-          function setVersions(next, preferred) {
-            versions = next;
-            fill(primary, versions, "Choose a version…", preferred);
-            selectSiblings();
-          }
-
-          function clearComparison() {
-            comparison.textContent = "";
-            comparison.hidden = true;
-          }
-
-          async function run(action, payload, onSuccess) {
-            if (busy) return;
-            const focused = document.activeElement;
-            busy = true;
-            render();
-            status.textContent = "Working with Google Drive…";
-            const result = await editor.request(`diagramDrive${action}`, payload);
-            busy = false;
-            if (typeof result.connected === "boolean") {
-              connected = result.connected;
-              pending = result.pending;
-              revokePending = result.revokePending;
-              if ("folder" in result) folder = result.folder;
-              if (!connected) {
-                folder = null;
-                setVersions([]);
-                clearComparison();
-              }
-            }
-            render();
-            status.textContent = result.ok ? onSuccess(result) : result.message;
-            if (focused && panel.contains(focused) && (document.activeElement === document.body || document.activeElement === focused)
-              && (focused.hidden || focused.disabled || document.activeElement === document.body)) {
-              const fallback = revokePending ? disconnect : pending && connected ? reconcile : connected ? refresh : connect;
-              (!focused.hidden && !focused.disabled ? focused : fallback).focus();
-            }
-            return result;
-          }
-
-          function keepVersion({ version }) {
-            setVersions([version, ...versions.filter(({ id }) => id !== version.id)], version.id);
-            return `Verified ${version.name} in Google Drive. Your local diagram is unchanged.`;
-          }
-
-          connect.addEventListener("click", () => void run("Connect", {}, () => "Connected for diagram versions only."));
-          disconnect.addEventListener("click", () => void run("Disconnect", {}, () => "Disconnected and revoked broker access. Drive files were kept."));
-          chooseFolder.addEventListener("click", () => {
-            void run("PickFolder", {}, () => {
-              setVersions([]);
-              void run("List", {}, (result) => result.truncated ? "Selected folder; showing the first 100 versions."
-                : `Selected ${folder.name}. ${versions.length} Drive diagram versions.`);
-              return `Selected ${folder.name}.`;
-            });
-          });
-          openPicked.addEventListener("click", () => {
-            const { sequence } = editor.current();
-            void run("OpenPicked", {}, ({ file }) => editor.openVersion(file, sequence)
-              ? `Opened ${file.name} as a local copy.`
-              : "Did not open the version. Your current diagram is unchanged.");
-          });
-          refresh.addEventListener("click", () => void run("List", {}, (result) => {
-            setVersions(result.versions);
-            clearComparison();
-            return result.truncated ? "Showing the first 100 Drive diagram versions." : `${versions.length} Drive diagram versions.`;
-          }));
-          createVersion.addEventListener("click", () => {
-            const source = editor.versionSnapshot();
-            if (source === null) {
-              status.textContent = "Open a diagram and finish the current edit before creating a version.";
-              return;
-            }
-            void run("Create", { source }, keepVersion);
-          });
-          reconcile.addEventListener("click", () => void run("Reconcile", {}, keepVersion));
-          retry.addEventListener("click", () => void run("Retry", {}, keepVersion));
-          primary.addEventListener("change", () => {
-            clearComparison();
-            selectSiblings();
-          });
-          secondary.addEventListener("change", () => {
-            clearComparison();
-            render();
-          });
-          open.addEventListener("click", () => {
-            const { sequence } = editor.current();
-            void run("Open", { id: primary.value }, ({ file }) => editor.openVersion(file, sequence)
-              ? `Opened ${file.name} as a local copy.`
-              : "Did not open the version. Your current diagram is unchanged.");
-          });
-          compare.addEventListener("click", () => {
-            clearComparison();
-            void run("Compare", { id: primary.value, otherId: secondary.value }, ({ diff }) => {
-              const lines = [];
-              for (const [section, entries] of Object.entries(diff)) {
-                if (!entries.length) continue;
-                lines.push(`${section}: ${entries.length}`);
-                for (const entry of entries.slice(0, 10)) {
-                  const label = [entry.page, entry.id, entry.field].filter(Boolean).join(" / ");
-                  const value = (part) => JSON.stringify(part).slice(0, 140);
-                  lines.push(`${label}: ${entry.action || `${value(entry.before)} → ${value(entry.after)}`}`);
-                }
-              }
-              comparison.textContent = lines.join("\n") || "The verified versions have the same content.";
-              comparison.hidden = false;
-              comparison.focus();
-              return "Compared two verified Drive versions. Your local diagram is unchanged.";
-            });
-          });
-
-          void editor.request("diagramDriveStatus").then(({ available }) => { panel.hidden = !available; });
-        }
-
-        root.LedgerBoardDiagramDrivePanel = Object.freeze({ create });
       })(window);
     </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-versions">
@@ -53726,6 +53628,180 @@
       return Object.freeze({ createOneDriveDiagramTransport });
       });
     </script>
+    </template>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-drive-panel">
+      (function defineDiagramDrivePanel(root) {
+        "use strict";
+
+        function create(editor) {
+          const get = (name) => document.getElementById(`diagramDrive${name}`);
+          const panel = get("Versions");
+          const status = get("Status");
+          const connect = get("Connect");
+          const disconnect = get("Disconnect");
+          const chooseFolder = get("Folder");
+          const openPicked = get("OpenPicked");
+          const folderStatus = get("FolderStatus");
+          const createVersion = get("Create");
+          const refresh = get("Refresh");
+          const reconcile = get("Reconcile");
+          const retry = get("Retry");
+          const open = get("Open");
+          const compare = get("Compare");
+          const choices = get("Selection");
+          const primary = get("Primary");
+          const secondary = get("Secondary");
+          const comparison = get("Comparison");
+          let connected = false;
+          let pending = false;
+          let revokePending = false;
+          let busy = false;
+          let versions = [];
+          let folder = null;
+
+          function render() {
+            connect.hidden = connected || revokePending;
+            disconnect.hidden = !connected && !revokePending;
+            disconnect.textContent = revokePending ? "Retry broker revocation" : "Disconnect Google Drive";
+            createVersion.hidden = refresh.hidden = !connected;
+            chooseFolder.hidden = openPicked.hidden = folderStatus.hidden = !connected;
+            folderStatus.textContent = folder ? `Selected folder: ${folder.name}` : "New versions will be saved in My Drive at the root.";
+            reconcile.hidden = retry.hidden = !(connected && pending);
+            choices.hidden = !connected || !versions.length;
+            createVersion.disabled = busy || pending;
+            for (const control of [connect, disconnect, refresh, reconcile, retry, primary, secondary, chooseFolder, openPicked]) control.disabled = busy;
+            open.disabled = busy || !primary.value;
+            compare.disabled = busy || !secondary.value;
+          }
+
+          function fill(select, options, placeholder, preferred = select.value) {
+            select.replaceChildren(new Option(placeholder, ""), ...options.map(({ id, name }) => new Option(name, id)));
+            if (options.some(({ id }) => id === preferred)) select.value = preferred;
+          }
+
+          function selectSiblings() {
+            const selected = versions.find(({ id }) => id === primary.value);
+            fill(secondary, versions.filter(({ id, documentId }) => selected && id !== selected.id
+              && documentId === selected.documentId), "Choose a sibling…");
+            render();
+          }
+
+          function setVersions(next, preferred) {
+            versions = next;
+            fill(primary, versions, "Choose a version…", preferred);
+            selectSiblings();
+          }
+
+          function clearComparison() {
+            comparison.textContent = "";
+            comparison.hidden = true;
+          }
+
+          async function run(action, payload, onSuccess) {
+            if (busy) return;
+            const focused = document.activeElement;
+            busy = true;
+            render();
+            status.textContent = "Working with Google Drive…";
+            const result = await editor.request(`diagramDrive${action}`, payload);
+            busy = false;
+            if (typeof result.connected === "boolean") {
+              connected = result.connected;
+              pending = result.pending;
+              revokePending = result.revokePending;
+              if ("folder" in result) folder = result.folder;
+              if (!connected) {
+                folder = null;
+                setVersions([]);
+                clearComparison();
+              }
+            }
+            render();
+            status.textContent = result.ok ? onSuccess(result) : result.message;
+            if (focused && panel.contains(focused) && (document.activeElement === document.body || document.activeElement === focused)
+              && (focused.hidden || focused.disabled || document.activeElement === document.body)) {
+              const fallback = revokePending ? disconnect : pending && connected ? reconcile : connected ? refresh : connect;
+              (!focused.hidden && !focused.disabled ? focused : fallback).focus();
+            }
+            return result;
+          }
+
+          function keepVersion({ version }) {
+            setVersions([version, ...versions.filter(({ id }) => id !== version.id)], version.id);
+            return `Verified ${version.name} in Google Drive. Your local diagram is unchanged.`;
+          }
+
+          connect.addEventListener("click", () => void run("Connect", {}, () => "Connected for diagram versions only."));
+          disconnect.addEventListener("click", () => void run("Disconnect", {}, () => "Disconnected and revoked broker access. Drive files were kept."));
+          chooseFolder.addEventListener("click", () => {
+            void run("PickFolder", {}, () => {
+              setVersions([]);
+              void run("List", {}, (result) => result.truncated ? "Selected folder; showing the first 100 versions."
+                : `Selected ${folder.name}. ${versions.length} Drive diagram versions.`);
+              return `Selected ${folder.name}.`;
+            });
+          });
+          openPicked.addEventListener("click", () => {
+            const { sequence } = editor.current();
+            void run("OpenPicked", {}, ({ file }) => editor.openVersion(file, sequence)
+              ? `Opened ${file.name} as a local copy.`
+              : "Did not open the version. Your current diagram is unchanged.");
+          });
+          refresh.addEventListener("click", () => void run("List", {}, (result) => {
+            setVersions(result.versions);
+            clearComparison();
+            return result.truncated ? "Showing the first 100 Drive diagram versions." : `${versions.length} Drive diagram versions.`;
+          }));
+          createVersion.addEventListener("click", () => {
+            const source = editor.versionSnapshot();
+            if (source === null) {
+              status.textContent = "Open a diagram and finish the current edit before creating a version.";
+              return;
+            }
+            void run("Create", { source }, keepVersion);
+          });
+          reconcile.addEventListener("click", () => void run("Reconcile", {}, keepVersion));
+          retry.addEventListener("click", () => void run("Retry", {}, keepVersion));
+          primary.addEventListener("change", () => {
+            clearComparison();
+            selectSiblings();
+          });
+          secondary.addEventListener("change", () => {
+            clearComparison();
+            render();
+          });
+          open.addEventListener("click", () => {
+            const { sequence } = editor.current();
+            void run("Open", { id: primary.value }, ({ file }) => editor.openVersion(file, sequence)
+              ? `Opened ${file.name} as a local copy.`
+              : "Did not open the version. Your current diagram is unchanged.");
+          });
+          compare.addEventListener("click", () => {
+            clearComparison();
+            void run("Compare", { id: primary.value, otherId: secondary.value }, ({ diff }) => {
+              const lines = [];
+              for (const [section, entries] of Object.entries(diff)) {
+                if (!entries.length) continue;
+                lines.push(`${section}: ${entries.length}`);
+                for (const entry of entries.slice(0, 10)) {
+                  const label = [entry.page, entry.id, entry.field].filter(Boolean).join(" / ");
+                  const value = (part) => JSON.stringify(part).slice(0, 140);
+                  lines.push(`${label}: ${entry.action || `${value(entry.before)} → ${value(entry.after)}`}`);
+                }
+              }
+              comparison.textContent = lines.join("\n") || "The verified versions have the same content.";
+              comparison.hidden = false;
+              comparison.focus();
+              return "Compared two verified Drive versions. Your local diagram is unchanged.";
+            });
+          });
+
+          void editor.request("diagramDriveStatus").then(({ available }) => { panel.hidden = !available; });
+        }
+
+        root.LedgerBoardDiagramDrivePanel = Object.freeze({ create });
+      })(window);
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="diagram-onedrive-panel">
       (function defineOneDriveDiagramPanel(root) {
         "use strict";
@@ -54152,9 +54228,13 @@
         const model = window.LedgerBoardModel;
         const menuPosition = window.LedgerBoardMenuPosition;
         const vscode = acquireVsCodeApi();
+        const startupProfile = window.ledgerboardStartupProfile === true || document.body.dataset.ledgerboardProfile === "true";
+        const startupMarks = new Set();
         const standalone = vscode.mode === "standalone";
+        const navigation = window.LedgerBoardDiagramAssets.navigation(standalone);
         const oneDriveAvailable = standalone && Boolean(window.LedgerBoardOneDrive) && document.body.dataset.boardCloud !== "false";
         const googleDriveAvailable = standalone && Boolean(window.LedgerBoardGoogleDrive) && document.body.dataset.boardCloud !== "false";
+        startupMark("webview-start");
         const BOARD_FILE = "BOARD.md";
         const AUTOSAVE_DELAY_MS = 1000;
         const ORDINARY_AUTOSAVE_DELAY_MS = 1500;
@@ -54211,6 +54291,7 @@
           currentView: standalone ? "home" : "board",
           mobileColumn: "doing",
           editingCardId: null,
+          pendingNewCard: false,
           editingColumnId: null,
           editingColumnValue: "",
           editingColumnError: "",
@@ -54245,34 +54326,52 @@
 
         const elements = collectElements();
         let startScreen;
+        let diagramEditor;
         let diagramGallery;
         let diagramOneDrive;
-        const diagramEditor = window.LedgerBoardDiagramEditor.create({
-          postMessage: (message) => vscode.postMessage(message),
-          standalone,
-          showToast: (message, tone) => showToast(message, tone),
-          onStateChange: () => {
-            diagramGallery?.onDocumentChange(state.currentView === "diagrams");
-            diagramOneDrive?.update();
-            startScreen?.updateContinue();
-            scheduleUpdateSafetyCheck();
-          },
-        });
-        diagramGallery = window.LedgerBoardDiagramGallery.create({
-          editor: diagramEditor,
-          standalone,
-          findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
-          openTicket: (id) => {
-            setView("board");
-            openCardDialog(id);
-          },
-          showView: (view) => setView(view, { fromLocation: true }),
-          showToast,
-        });
-        diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
-
         initialize();
-        window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
+
+        function ensureDiagrams() {
+          if (diagramEditor) return { editor: diagramEditor, gallery: diagramGallery };
+          startupMark("diagrams-start");
+          window.LedgerBoardDiagramAssets.load();
+          diagramEditor = window.LedgerBoardDiagramEditor.create({
+            postMessage: (message) => vscode.postMessage(message),
+            standalone,
+            showToast: (message, tone) => showToast(message, tone),
+            onStateChange: () => {
+              diagramGallery?.onDocumentChange(state.currentView === "diagrams");
+              diagramOneDrive?.update();
+              startScreen?.updateContinue();
+              scheduleUpdateSafetyCheck();
+            },
+          });
+          diagramGallery = window.LedgerBoardDiagramGallery.create({
+            editor: diagramEditor,
+            standalone,
+            findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
+            openTicket: (id) => {
+              setView("board");
+              openCardDialog(id);
+            },
+            showView: (view) => setView(view, { fromLocation: true }),
+            showToast,
+          });
+          diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
+          if (standalone) diagramGallery.start({ followInitial: navigation.isDiagramPath() });
+          diagramOneDrive?.start();
+          window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
+          startupMark("diagrams-ready");
+          return { editor: diagramEditor, gallery: diagramGallery };
+        }
+
+        function startupMark(name, { once = false } = {}) {
+          if (!startupProfile || (once && startupMarks.has(name))) return;
+          startupMarks.add(name);
+          const at = performance.timeOrigin + performance.now();
+          performance.mark(`ledgerboard:${name}`);
+          vscode.postMessage({ type: "startupTiming", name, at });
+        }
 
         function collectElements() {
           const ids = [
@@ -54344,12 +54443,12 @@
             startScreen = window.LedgerBoardStart.create({
               setView,
               getView: () => state.currentView,
-              gallery: diagramGallery,
+              gallery: navigation,
               getBoard: () => state.board ? {
                 title: state.config.workspace?.boardTitle || state.rootName || "Board",
               } : null,
               getDiagram: () => {
-                const document = diagramEditor.store.getState().document;
+                const document = diagramEditor?.store.getState().document;
                 return document ? { title: document.title || "Untitled diagram" } : null;
               },
               newBoard: requestNewBoard,
@@ -54360,25 +54459,31 @@
                 else elements.importBoardFilesInput.click();
               },
               importFolder: () => elements.importBoardFolderInput.click(),
-              newDiagram: () => diagramGallery.newFromStart(),
-              openDiagram: () => diagramEditor.openFromDevice(),
+              newDiagram: () => ensureDiagrams().gallery.newFromStart(),
+              openDiagram: () => ensureDiagrams().editor.openFromDevice(),
               about: openAbout,
             });
-            setView(diagramGallery.initialView(), { fromLocation: true });
+            navigation.start();
+            window.addEventListener("popstate", followStandaloneLocation);
+            window.addEventListener("hashchange", followStandaloneLocation);
+            setView(navigation.initialView(), { fromLocation: true });
           }
           bindEvents();
           restoreAnalyticsPreset({ render: false });
           updateAnalyticsRangeVisibility();
           populateColumnSelect();
           applyConfig();
-          renderSettings();
           configureHostCopy();
           renderAbout();
           exposeUpdateSafety();
           window.addEventListener("message", handleExtensionMessage);
-          diagramGallery.start();
-          diagramOneDrive?.start();
+          startupMark("webview-ready");
           vscode.postMessage({ type: "ready" });
+        }
+
+        function followStandaloneLocation() {
+          if (diagramGallery) return;
+          setView(navigation.initialView(), { fromLocation: true });
         }
 
         function configureHostCopy() {
@@ -54604,7 +54709,7 @@
           elements.diagramCardActionButton.addEventListener("click", () => {
             const id = state.actionMenuCardId;
             closeCardActionMenu();
-            if (id) diagramGallery.showForTicket(id);
+            if (id) ensureDiagrams().gallery.showForTicket(id);
           });
           elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
           elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
@@ -54658,7 +54763,7 @@
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
               event.preventDefault();
               if (state.currentView === "diagrams") {
-                void diagramEditor.save();
+                void diagramEditor?.save();
                 return;
               }
               if (state.dirtyBoard || state.dirtyConfig) {
@@ -55117,6 +55222,7 @@
         }
 
         function loadRepository(payload) {
+          startupMark("board-load-start", { once: true });
           elements.folderRecoveryPanel.hidden = true;
           const externalRefresh = state.externalReloadPending;
           state.externalReloadPending = null;
@@ -55156,6 +55262,7 @@
           const config = model.parseConfig(configSource);
           const board = model.parseBoard(boardSource);
           const history = model.parseHistory(historySource);
+          startupMark("board-parsed", { once: true });
 
           state.rootName = rootName;
           state.boardSource = boardSource;
@@ -55335,8 +55442,10 @@
 
           applyConfig();
           renderAll();
+          startupMark("board-rendered", { once: true });
           updateDirtyState();
           updateDraftControls();
+          startupMark("first-action-ready", { once: true });
           const compatibilityWarnings = warnings.filter((warning) => [
             "bundle-migration-available",
             "unknown-config-field",
@@ -55411,6 +55520,10 @@
             elements.draftBoardTitle.focus();
           }
           startScreen?.updateContinue();
+          if (state.pendingNewCard) {
+            state.pendingNewCard = false;
+            openCardDialog(null, firstColumnId());
+          }
         }
 
         function createBoldText(value) {
@@ -55424,7 +55537,7 @@
           if (message.type === "load") {
             try {
               loadRepository(message.bundle);
-              diagramGallery.refreshContext();
+              diagramGallery?.refreshContext();
             } catch (error) {
               showError(error);
             }
@@ -55442,8 +55555,9 @@
             showToast(message.message, message.tone);
           } else if (message.type === "externalChange") {
             handleExternalChange(message);
-          } else if (message.type === "openNewCard" && state.board) {
-            openCardDialog(null, firstColumnId());
+          } else if (message.type === "openNewCard") {
+            if (state.board) openCardDialog(null, firstColumnId());
+            else state.pendingNewCard = true;
           } else if (message.type === "directoryState") {
             updateDirectoryState(message);
           } else if (message.type === "draftFolderSaved") {
@@ -55467,17 +55581,17 @@
             handleGoogleDriveError(message);
           } else if (message.type === "disconnected") {
             showDisconnectedBoard();
-            diagramGallery.refreshContext();
+            diagramGallery?.refreshContext();
           } else if (message.type === "exportBundle") {
             downloadBundle(message);
           } else if (message.type === "diagramResult" || message.type === "diagramChanged") {
-            diagramEditor.handleHostMessage(message);
+            diagramEditor?.handleHostMessage(message);
           } else if (message.type === "diagramTreeChanged") {
-            diagramGallery.handleHostMessage(message);
-            diagramEditor.handleHostMessage(message);
+            diagramGallery?.handleHostMessage(message);
+            diagramEditor?.handleHostMessage(message);
           } else if (message.type === "showDiagrams") {
             setView("diagrams");
-            void diagramGallery.reveal(message.file);
+            void diagramGallery?.reveal(message.file);
           }
         }
 
@@ -56371,7 +56485,7 @@
         // Unsaved work anywhere in this tab: the board bundle or the open diagram.
         // Page reloads and updates check this; board refreshes check only the board.
         function hasUnsavedLocalWork() {
-          return hasUnsavedBoardWork() || diagramEditor.hasUnsavedWork();
+          return hasUnsavedBoardWork() || Boolean(diagramEditor?.hasUnsavedWork());
         }
 
         function hasUnsavedBoardWork() {
@@ -56549,7 +56663,7 @@
         }
 
         function renderAll() {
-          renderSettings();
+          if (state.currentView === "settings") renderSettings();
           populateColumnSelect();
           populateAreaFilter();
           populateAssigneeFilter();
@@ -57485,6 +57599,7 @@
         }
 
         function openCardDialog(cardId, defaultColumn) {
+          startupMark("first-action", { once: true });
           if (!state.board) {
             return;
           }
@@ -58354,9 +58469,13 @@
             renderAnalytics();
           }
           if (view === "diagrams") {
-            diagramEditor.show();
+            const diagrams = ensureDiagrams();
+            diagrams.editor.show();
           }
-          if (!fromLocation) diagramGallery.updateView(view);
+          if (!fromLocation) {
+            if (diagramGallery) diagramGallery.updateView(view);
+            else navigation.write(view);
+          }
         }
 
         // Diagrams save themselves, so beside the diagram's own save chip the board's status and
@@ -58370,10 +58489,11 @@
         }
 
         function renderAnalytics() {
-          if (!state.board) {
+          if (!state.board || state.currentView !== "analytics") {
             return;
           }
 
+          startupMark("analytics-start");
           syncAnalyticsFilterOptions();
           const analytics = model.buildAnalytics(state.board, analyticsHistoryEvents(), analyticsOptions());
           state.analytics = analytics;
@@ -58417,6 +58537,7 @@
           renderForecast(analytics);
           renderRecentActivity(analytics);
           renderAnalyticsContext(analytics);
+          startupMark("analytics-ready");
         }
 
         function analyticsOptions() {
@@ -60139,8 +60260,8 @@
           if (hasOpenEdit()) {
             return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
           }
-          const diagram = diagramEditor.updateSafety();
-          if (diagram.status !== "clean") return diagram;
+          const diagram = diagramEditor?.updateSafety();
+          if (diagram && diagram.status !== "clean") return diagram;
           const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
             || Boolean(state.pendingSave);
           if (state.board && ["draft", "imported"].includes(state.storageMode) && (changesInTab || state.needsExport)) {

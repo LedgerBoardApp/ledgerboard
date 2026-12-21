@@ -1,0 +1,36 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const vm = require('node:vm');
+const { buildWebviewHtml } = require('../../scripts/build-webview.js');
+
+function scripts(html) {
+  return [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="([^"]+)")?>([\s\S]*?)<\/script>/g)]
+    .map((match) => ({ name: match[1] ?? 'inline', source: match[2] }));
+}
+
+test('cold board startup compiles only critical scripts and keeps the complete Studio in the offline file', () => {
+  const html = buildWebviewHtml();
+  const template = html.match(/<template id="ledgerboardDiagramScripts">([\s\S]*?)<\/template>/)?.[1];
+  assert.ok(template, 'Diagram scripts must remain in the single offline file but must not execute for a cold board.');
+  const deferred = scripts(template);
+  assert.ok(deferred.some(({ name }) => name === 'diagram-modules'));
+  assert.ok(deferred.some(({ name }) => name === 'studio-canvas'));
+  assert.ok(deferred.some(({ name }) => name === 'diagram-editor'));
+  assert.ok(deferred.some(({ name }) => name === 'diagram-gallery'));
+  assert.ok(deferred.reduce((total, { source }) => total + Buffer.byteLength(source), 0) > 1_000_000);
+  const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
+  assert.ok(styles, 'Optional Studio styles must also stay inert until the view opens.');
+  assert.equal([...styles.matchAll(/<style nonce="[^"]+">/g)].length, 3);
+  assert.ok(Buffer.byteLength(styles) > 100_000);
+  const critical = scripts(html.replace(template, ''));
+  const bytes = critical.reduce((total, { source }) => total + Buffer.byteLength(source), 0);
+  assert.ok(bytes < 750_000, `Cold board scripts are ${bytes} bytes; budget is 750000 bytes.`);
+  assert.ok(!critical.some(({ name }) => ['diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery'].includes(name)));
+  assert.ok(critical.some(({ source }) => source.includes('function startKanbanApp')));
+  assert.ok(critical.some(({ source }) => source.includes('function initBoardModel')));
+  for (const { name, source } of critical) {
+    assert.doesNotThrow(() => new vm.Script(source), `${name} must remain valid classic-script JavaScript`);
+  }
+});

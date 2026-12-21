@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { discoverBoardRepositories } from '../boardDiscovery';
+import { BoardPanel } from '../boardPanel';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { diagramDriveReply } from '../diagramDriveBridge';
@@ -13,6 +14,7 @@ import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
 import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
+import { StartupProfile } from '../startupProfile';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
 
 const { LEGACY_CONFIG, card } = require('../../test/fixtures/board-fixtures.js') as {
@@ -76,6 +78,98 @@ suite('Extension Test Suite', function () {
 		assert.ok(commands.includes('ledgerBoard.restoreRepairBackup'));
 		assert.ok(commands.includes('ledgerBoard.openStandard'));
 		assert.ok(commands.includes('ledgerBoard.openDiagrams'));
+	});
+
+	test('startup profiling is disabled by default and records timing without board content', () => {
+		const lines: string[] = [];
+		let now = 100;
+		const profile = new StartupProfile({ enabled: true, now: () => now, write: (line) => lines.push(line) });
+		profile.begin('open-board');
+		now = 123.4;
+		profile.mark('data-read');
+		assert.deepEqual(lines, ['open-board: 0.0ms', 'data-read: 23.4ms']);
+		assert.equal(profile.stamp('<body data-board-cloud="true">'), '<body data-ledgerboard-profile="true" data-board-cloud="true">');
+		const disabled = new StartupProfile({ enabled: false, write: (line) => lines.push(line) });
+		disabled.begin('disabled');
+		disabled.mark('disabled');
+		assert.equal(disabled.stamp('<body data-board-cloud="true">'), '<body data-board-cloud="true">');
+		assert.equal(lines.length, 2);
+	});
+
+	test('reopening a board reads current files and validates only once for the first action', async () => {
+		await withWorkspace('cold-first-use', async (root) => {
+			const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+			assert.ok(extension);
+			const context = {
+				extensionUri: extension.extensionUri,
+				extension: { packageJSON: extension.packageJSON },
+				extensionMode: vscode.ExtensionMode.Test,
+			} as unknown as vscode.ExtensionContext;
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const initialValidate = repository.validate.bind(repository);
+			let initialValidations = 0;
+			repository.validate = (bundle) => {
+				initialValidations += 1;
+				return initialValidate(bundle);
+			};
+			const panel = BoardPanel.show(context, repository);
+			try {
+				await waitForDiagramEvent(() => Reflect.get(panel, 'ready') === true && initialValidations > 0,
+					'The first board webview did not load its current bundle.');
+				assert.equal(initialValidations, 1, 'The first board load must validate the current bundle once.');
+				const base = await repository.readFromDisk();
+				const source = base.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title: 'Current disk ticket', area: 'meta' }));
+				await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(source));
+				await waitForDiagramEvent(() => vscode.workspace.textDocuments
+					.find((document) => document.uri.toString() === repository.uri(BOARD_FILE).toString())
+					?.getText().includes('Current disk ticket') === true, 'VS Code did not synchronize the changed board file.');
+
+				const reopened = new BoardRepository(root);
+				const validate = reopened.validate.bind(reopened);
+				const validated: BoardBundle[] = [];
+				reopened.validate = (bundle) => {
+					validated.push(bundle);
+					return validate(bundle);
+				};
+				await panel.setRepository(reopened);
+				assert.equal(validated.length, 1, 'The same current bundle must not be validated twice before it is posted.');
+				assert.match(validated[0].boardSource, /Current disk ticket/);
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
+	test('a first ticket request waits for an in-flight board read instead of using the previous bundle', async () => {
+		await withWorkspace('cold-ticket-race', async (root) => {
+			const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
+			assert.ok(extension);
+			const context = {
+				extensionUri: extension.extensionUri,
+				extension: { packageJSON: extension.packageJSON },
+				extensionMode: vscode.ExtensionMode.Test,
+			} as unknown as vscode.ExtensionContext;
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const panel = BoardPanel.show(context, repository);
+			try {
+				await waitForDiagramEvent(() => Reflect.get(panel, 'ready') === true, 'The first board webview did not become ready.');
+				const base = await repository.readFromDisk();
+				const reopened = new BoardRepository(root);
+				let release: (() => void) | undefined;
+				reopened.read = () => new Promise((resolve) => { release = () => resolve(base); });
+				const refresh = panel.setRepository(reopened);
+				await waitForDiagramEvent(() => Boolean(release), 'The board refresh did not start.');
+				panel.openNewCard();
+				assert.equal(Reflect.get(panel, 'openNewCardWhenReady'), true, 'The ticket request must wait for current board data.');
+				release?.();
+				await refresh;
+				assert.equal(Reflect.get(panel, 'openNewCardWhenReady'), false, 'The queued ticket request must be released after loading.');
+			} finally {
+				panel.dispose();
+			}
+		});
 	});
 
 	test('diagram OneDrive requests have a separate, disposable host connection and never receive board sources', async () => {

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { SCENARIOS, createBundle } from './bundle.mjs';
 import { mockDiagramDrive } from '../../fixtures/diagram-drive-fixture.mjs';
+import { diagramDriveKind } from '../../../src/webview/diagram-drive-versions.mjs';
 
 const harnessRoot = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = join(harnessRoot, '..', '..', '..');
@@ -101,16 +102,26 @@ function selectSwapBuild(url) {
 const NONCE = 'ledgerboard-webview-harness';
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 
-function renderHtml(scenario, { installedExtension = false, driveVersions = false } = {}) {
+function renderHtml(scenario, { installedExtension = false, driveVersions = false, cardCount = 0 } = {}) {
   let template = readFileSync(join(mediaRoot, 'index.html'), 'utf8');
   if (driveVersions) {
     const markup = buildWebviewHtml({ mockDiagramDrive: true });
     const broker = `<script nonce="${INLINE_NONCE}">
       (() => {
-        const { DiagramDriveError, diagramDriveKind, createDiagramDriveHost } = window.LedgerBoardDiagram;
+        const diagramDriveKind = ${JSON.stringify(diagramDriveKind)};
+        class DiagramDriveError {
+          constructor(code) { return new window.LedgerBoardDiagram.DiagramDriveError(code); }
+        }
         const mock = (${mockDiagramDrive.toString()})();
         window.ledgerboardDriveHarness = mock;
-        window.LedgerBoardDiagramDriveHost = createDiagramDriveHost(mock.broker);
+        let host;
+        Object.defineProperty(window, 'LedgerBoardDiagramDriveHost', {
+          configurable: true,
+          get() {
+            if (!window.LedgerBoardDiagram) return undefined;
+            return host ??= window.LedgerBoardDiagram.createDiagramDriveHost(mock.broker);
+          },
+        });
       })();
     </script>`;
     template = markup.replace(/(<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">)/, `${broker}$1`);
@@ -118,7 +129,7 @@ function renderHtml(scenario, { installedExtension = false, driveVersions = fals
   if (scenario === 'standalone') {
     return template;
   }
-  const bundle = createBundle(model, scenario);
+  const bundle = createBundle(model, scenario, { cardCount });
   const bundleTag = `<script type="application/json" id="harnessBundle" nonce="${NONCE}">`
     + `${JSON.stringify(bundle).replaceAll('<', '\\u003c')}</script>`;
   const clientSource = readFileSync(join(harnessRoot, 'client.js'), 'utf8')
@@ -193,9 +204,14 @@ function handleRequest(req, res) {
         ? 'standalone'
         : (url.searchParams.get('scenario') ?? 'default');
       const scenario = SCENARIOS.includes(requested) ? requested : 'default';
+      const cardCount = Number(url.searchParams.get('cards') ?? 0);
+      if (!Number.isInteger(cardCount) || cardCount < 0 || cardCount > 10_000) {
+        send(res, 400, 'text/plain; charset=utf-8', 'Choose a card count between 0 and 10000');
+        return;
+      }
       send(res, 200, 'text/html; charset=utf-8', renderHtml(
         requested === 'standalone' ? requested : scenario,
-        { installedExtension: url.searchParams.has('installedExtension'), driveVersions: url.searchParams.has('driveVersions') },
+        { installedExtension: url.searchParams.has('installedExtension'), driveVersions: url.searchParams.has('driveVersions'), cardCount },
       ));
       return;
     }

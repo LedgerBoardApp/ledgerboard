@@ -16,8 +16,8 @@ or proprietary export.
 - Exact, line-numbered diagnostics for card separators, malformed description continuations, mixed line endings,
   missing labels, malformed checkboxes, and first source/serialized differences.
 - Guided **Repair Board Bundle** workflow that previews safe changes, validates the result, and keeps a restore point.
-- Faster initialization and multi-root discovery with parallel direct file reads, bounded probes,
-  active-board reuse, and visible progress.
+- Faster cold starts and multi-root discovery: board actions no longer wait for hidden Diagram
+  Studio assets or analytics, and file discovery uses parallel reads, bounded probes, and visible progress.
 
 ## Why LedgerBoard
 

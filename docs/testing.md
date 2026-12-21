@@ -18,6 +18,8 @@ changes.** If a change genuinely cannot be tested, the pull request has to say w
 | Performance | Board operations stay inside their budgets as boards grow | `test/performance/` | `npm run test:performance` | `performance` |
 
 Run everything with `npm run test:all`, or `npm run preflight` to include the static checks.
+For cold-start measurements and the opt-in local VS Code trace, see
+[startup performance](startup-performance.md).
 
 ## Choosing the right layer
 

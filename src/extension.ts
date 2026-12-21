@@ -8,10 +8,12 @@ import {
   type BundleFileName,
 } from './boardRepository';
 import { boardModel } from './model';
+import { startupProfile } from './startupProfile';
 
 let recentRepository: BoardRepository | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
+  startupProfile.activate(context);
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
   status.name = 'LedgerBoard';
   status.text = '$(project) LedgerBoard';
@@ -31,6 +33,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('ledgerBoard.openStandard', () => openStandard(context)),
     vscode.commands.registerCommand('ledgerBoard.openDiagrams', (uri?: vscode.Uri) => openDiagrams(context, uri)),
   );
+  startupProfile.mark('activation-ready');
 }
 
 async function initializeBoard(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<void> {
@@ -55,6 +58,7 @@ async function initializeBoard(context: vscode.ExtensionContext, uri?: vscode.Ur
 }
 
 async function openBoard(context: vscode.ExtensionContext): Promise<void> {
+  startupProfile.begin('open-board');
   try {
     const repository = await chooseExistingBoard(context);
     if (!repository) {return;}
@@ -76,6 +80,7 @@ async function openDiagrams(context: vscode.ExtensionContext, uri?: vscode.Uri):
 }
 
 async function addTicket(context: vscode.ExtensionContext): Promise<void> {
+  startupProfile.begin('add-ticket');
   try {
     const repository = await recentOrChooseExistingBoard(context);
     if (!repository) {return;}
