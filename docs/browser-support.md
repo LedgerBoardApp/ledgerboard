@@ -32,9 +32,9 @@ picker and permission prompt. **Forget board folder** removes the saved referenc
 ## New board and explicit folder save
 
 **New board** starts an editable **Untitled board** in current-tab memory without a folder prompt.
-It uses the default Inbox, Next, Doing, Blocked, and Done columns, has no people or tickets, and
-is a valid bundle of the same three Markdown files. The toolbar reports **Draft in this tab** or
-**Saved in this tab**; refreshing or closing the tab discards an unexported draft.
+It uses the default Inbox, Next, Doing, Review / Blocked, and Done columns, has no people or
+tickets, and is a valid bundle of the same three Markdown files. The toolbar reports **Draft in
+this tab** or **Saved in this tab**; refreshing or closing the tab discards an unexported draft.
 
 **Save to folder** first explains that permission covers the folder and its subfolders. The
 separate **Choose folder** action opens the browser picker; choose a dedicated folder that contains

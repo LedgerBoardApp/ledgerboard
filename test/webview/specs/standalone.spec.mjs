@@ -118,23 +118,59 @@ async function installDraftFolder(page, existing = {}) {
     const getFile = window.FileSystemFileHandle.prototype.getFile;
     window.__draftPickerCalls = 0;
     window.__draftWrites = [];
+    window.__draftWriteModes = [];
     window.__draftCreates = [];
     window.__draftWritten = new Set();
     window.__draftReadCounts = {};
+    window.__draftBoardReads = 0;
+    window.__draftIdentityGeneration = 0;
     window.__draftFolderName = 'draft-folder';
-    window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+    window.FileSystemDirectoryHandle.prototype.getFileHandle = async function (name, options) {
       if (this.name === window.__draftFolderName) {
         if (options?.create) window.__draftCreates.push(name);
+        if (options?.create && name === 'KANBAN-HISTORY.md' && window.__draftRace && !window.__draftRaceInjected) {
+          const board = await getFileHandle.call(this, 'BOARD.md');
+          if (window.__draftRace.kind === 'identity' || window.__draftRace.kind === 'stamp') {
+            await this.removeEntry('BOARD.md');
+            await getFileHandle.call(this, 'BOARD.md', { create: true });
+            if (window.__draftRace.kind === 'identity') window.__draftIdentityGeneration += 1;
+          } else {
+            const writable = await createWritable.call(board);
+            await writable.write(window.__draftRace.source);
+            await writable.close();
+          }
+          window.__draftRaceInjected = true;
+        }
         if (window.__draftPostReadbackFailure && window.__draftWritten.size === 3 && name === 'BOARD.md') {
           window.__draftReadCounts[name] = (window.__draftReadCounts[name] || 0) + 1;
           if (window.__draftReadCounts[name] === 2) throw new window.DOMException('Second load failed', 'NotAllowedError');
         }
       }
-      return getFileHandle.call(this, name, options);
+      const handle = await getFileHandle.call(this, name, options);
+      if (this.name === window.__draftFolderName && name === 'BOARD.md'
+          && (window.__draftRace?.kind === 'identity' || window.__draftRace?.kind === 'stamp')) {
+        const generation = window.__draftIdentityGeneration;
+        return {
+          name: handle.name,
+          kind: handle.kind,
+          getFile: (...args) => handle.getFile(...args),
+          createWritable: (...args) => handle.createWritable(...args),
+          isSameEntry: async (other) => window.__draftRace.kind === 'stamp' || other?.draftGeneration === generation,
+          draftGeneration: generation,
+        };
+      }
+      return handle;
     };
     window.FileSystemFileHandle.prototype.createWritable = async function (...args) {
       window.__draftWrites.push(this.name);
+      window.__draftWriteModes.push(args[0]?.mode);
       if (window.__draftFailure === this.name) throw new window.DOMException('Write denied', 'NotAllowedError');
+      if (this.name === 'BOARD.md' && window.__draftWriterRace && !window.__draftRaceInjected) {
+        const external = await createWritable.call(this);
+        await external.write(window.__draftWriterRace);
+        await external.close();
+        window.__draftRaceInjected = true;
+      }
       const writable = await createWritable.apply(this, args);
       const write = writable.write.bind(writable);
       writable.write = async (...values) => {
@@ -144,10 +180,29 @@ async function installDraftFolder(page, existing = {}) {
       return writable;
     };
     window.FileSystemFileHandle.prototype.getFile = async function (...args) {
+      if (this.name === 'BOARD.md' && window.__draftSecondReadTitle && window.__draftWritten.size === 3) {
+        window.__draftBoardReads += 1;
+        if (window.__draftBoardReads === 2) {
+          const file = await getFile.apply(this, args);
+          const board = window.LedgerBoardModel.parseBoard(await file.text());
+          const card = board.columns.flatMap((column) => column.cards).find((item) => item.id === 'AO-001');
+          if (!card) throw new Error('The second-read fixture requires AO-001.');
+          card.title = window.__draftSecondReadTitle;
+          const source = window.LedgerBoardModel.serializeBoard(board);
+          const writable = await createWritable.call(this);
+          await writable.write(source);
+          await writable.close();
+          window.__draftSecondReadSource = source;
+        }
+      }
       if (window.__draftReadbackFailure === this.name && window.__draftWritten.has(this.name)) {
         return { text: async () => 'readback mismatch' };
       }
-      return getFile.apply(this, args);
+      const file = await getFile.apply(this, args);
+      if (this.name === 'BOARD.md' && window.__draftRace?.kind === 'stamp' && window.__draftRaceInjected) {
+        return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified + 1 });
+      }
+      return file;
     };
     window.showDirectoryPicker = async () => {
       window.__draftPickerCalls += 1;
@@ -164,6 +219,12 @@ async function installDraftFolder(page, existing = {}) {
       return directory;
     };
   }, { existing });
+}
+
+function draftBoardWithTicket(title) {
+  const board = model.parseBoard(model.createDraftBundle().boardSource);
+  board.columns[0].cards.push(model.createCard(board, { title, area: 'general' }));
+  return model.serializeBoard(board);
 }
 
 async function draftFiles(page) {
@@ -594,6 +655,7 @@ test('explains dedicated folder access, then saves and reads back the complete d
   expect(model.validateBundleSources(files['BOARD.md'], files['KANBAN-CONFIG.md'], files['KANBAN-HISTORY.md']).cardCount).toBe(1);
   expect(await page.evaluate(() => window.__draftWrites))
     .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+  expect(await page.evaluate(() => window.__draftWriteModes)).toEqual(['exclusive', 'exclusive', 'exclusive']);
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
   await page.reload();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved to an explicit folder');
@@ -622,6 +684,80 @@ test('refuses any existing board file without overwriting and keeps the draft ex
   expect(archive.get('BOARD.md')).toContain('Kept after a folder conflict');
 });
 
+for (const race of ['content', 'writer', 'identity', 'stamp']) {
+  test(`does not overwrite a draft file after the ${race} race`, async ({ page }) => {
+    await installDraftFolder(page);
+    await page.goto('/?standalone=1');
+    await page.locator('#welcomeNewBoardButton').click();
+    await openCardDialog(page, null);
+    await page.locator('#cardTitle').fill('Draft kept after a file race');
+    await page.locator('#submitCardButton').click();
+    await waitForSaved(page);
+    const external = draftBoardWithTicket('External board edit');
+    await page.evaluate(({ race, external }) => {
+      if (race === 'writer') window.__draftWriterRace = external;
+      else window.__draftRace = { kind: race, source: external };
+    }, { race, external });
+    await page.locator('#draftSaveButton').click();
+    await page.locator('#draftChooseFolderButton').click();
+    await expect.poll(() => page.evaluate(() => window.__draftRaceInjected)).toBe(true);
+    await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md');
+    await expect(page.locator('#draftSaveMessage')).toContainText(/changed|replaced/);
+    await expect(page.locator('#draftSaveMessage')).toContainText('not overwritten');
+    await expect(page.locator('#draftSaveDialog')).toBeVisible();
+    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    expect(await page.evaluate(() => [...window.__draftWritten])).toEqual([]);
+    const files = await draftFiles(page);
+    if (race === 'identity' || race === 'stamp') expect(files['BOARD.md']).toBe('');
+    else expect(files['BOARD.md']).toBe(external);
+    await page.locator('#draftSaveCancelButton').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#exportBundleButton').click();
+    const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
+    expect(archive.get('BOARD.md')).toContain('Draft kept after a file race');
+    expect(archive.get('BOARD.md')).not.toContain('External board edit');
+    expect(model.validateBundleSources(archive.get('BOARD.md'), archive.get('KANBAN-CONFIG.md'), archive.get('KANBAN-HISTORY.md')).cardCount).toBe(1);
+  });
+}
+
+test('does not adopt a changed bundle on the second folder read', async ({ page }) => {
+  await installDraftFolder(page);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeNewBoardButton').click();
+  await openCardDialog(page, null);
+  await page.locator('#cardTitle').fill('Original draft title');
+  await page.locator('#submitCardButton').click();
+  await waitForSaved(page);
+  await page.evaluate(() => {
+    window.__draftSecondReadTitle = 'External title after verification';
+    window.__draftDirectLoads = 0;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'load' && event.data.bundle?.storageMode === 'direct') window.__draftDirectLoads += 1;
+    });
+  });
+  await page.locator('#draftSaveButton').click();
+  await page.locator('#draftChooseFolderButton').click();
+  await expect.poll(() => page.evaluate(() => window.__draftSecondReadSource)).toBeTruthy();
+  await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md did not match after readback');
+  await expect(page.locator('#draftSaveDialog')).toBeVisible();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#connectionLabel')).toHaveText('Draft in this tab');
+  await expect(page.locator('#connectButton')).toHaveText('Open board folder');
+  await expect(page.locator('#toastRegion')).not.toContainText('Draft saved to the selected folder');
+  expect(await page.evaluate(() => window.__draftDirectLoads)).toBe(0);
+  expect(await page.evaluate(() => window.__draftBoardReads)).toBe(2);
+  const files = await draftFiles(page);
+  expect(files['BOARD.md']).toContain('External title after verification');
+  expect(model.validateBundleSources(files['BOARD.md'], files['KANBAN-CONFIG.md'], files['KANBAN-HISTORY.md']).cardCount).toBe(1);
+  await page.locator('#draftSaveCancelButton').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Original draft title');
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#exportBundleButton').click();
+  const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
+  expect(archive.get('BOARD.md')).toContain('Original draft title');
+  expect(archive.get('BOARD.md')).not.toContain('External title after verification');
+});
+
 for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', 'postreadback']) {
   test(`keeps a draft recoverable after ${failure} while saving to a folder`, async ({ page }) => {
     await installDraftFolder(page);
@@ -641,6 +777,13 @@ for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', '
     await expect(page.locator('#draftSaveMessage')).toContainText(
       failure === 'AbortError' ? 'not saved' : failure === 'NotAllowedError' ? 'not granted' : 'could not be saved',
     );
+    if (failure === 'partial') {
+      await expect(page.locator('#draftSaveMessage')).toContainText('Files already created were left in the folder.');
+      await expect(page.locator('#draftSaveMessage')).toContainText('Completed writes: BOARD.md.');
+    } else if (failure === 'readback' || failure === 'postreadback') {
+      await expect(page.locator('#draftSaveMessage')).toContainText('Files already created were left in the folder.');
+      await expect(page.locator('#draftSaveMessage')).toContainText('Completed writes: BOARD.md, KANBAN-CONFIG.md, KANBAN-HISTORY.md.');
+    }
     await expect(page.locator('#draftSaveDialog')).toBeVisible();
     await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
     await page.locator('#draftSaveCancelButton').click();
@@ -756,6 +899,48 @@ test('a new draft confirms before discarding unsaved work from an existing folde
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).not.toContain('Unsaved folder edit');
+});
+
+test('clears ticket filters only when a fresh draft actually starts', async ({ page }) => {
+  await installDraftFolder(page);
+  await page.goto('/?standalone=1');
+  await page.locator('#welcomeNewBoardButton').click();
+  const filters = () => page.evaluate(() => ({
+    search: document.querySelector('#searchInput').value,
+    area: document.querySelector('#areaFilter').value,
+    assignee: document.querySelector('#assigneeFilter').value,
+    priority: document.querySelector('#priorityFilter').value,
+  }));
+  const setFilters = async () => {
+    await page.locator('#searchInput').fill('Keep');
+    await page.locator('#areaFilter').selectOption('general');
+    await page.locator('#assigneeFilter').selectOption('__unassigned__');
+    await page.locator('#priorityFilter').selectOption('P1');
+  };
+  await setFilters();
+  await page.locator('#newBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeHidden();
+  expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
+  await openCardDialog(page, null);
+  await page.locator('#cardTitle').fill('Keep existing draft');
+  await page.locator('#submitCardButton').click();
+  await waitForSaved(page);
+  await setFilters();
+  await page.locator('#newBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeVisible();
+  await page.locator('#continueDraftButton').click();
+  expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
+  await page.locator('#newBoardButton').click();
+  await page.locator('#startFreshBoardButton').click();
+  await expect(page.locator('.kanban-card')).toHaveCount(0);
+  expect(await filters()).toEqual({ search: '', area: '', assignee: '', priority: '' });
+  await expect(page.locator('#draftHint')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add first ticket' }).click();
+  await page.locator('#cardTitle').fill('Future ticket');
+  await page.locator('#submitCardButton').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).not.toHaveClass(/is-filtered-out/);
 });
 
 for (const provider of ['OneDrive', 'Google Drive']) {

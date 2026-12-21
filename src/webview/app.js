@@ -559,6 +559,7 @@
     state.pendingSave = null;
     state.exportPending = false;
     state.draftHintDismissed = false;
+    clearTicketFilters();
     vscode.postMessage({ type: "newBoard" });
   }
 
@@ -636,6 +637,13 @@
   function boardHasFilters() {
     return Boolean(elements.searchInput.value || elements.areaFilter.value
       || elements.assigneeFilter.value || elements.priorityFilter.value);
+  }
+
+  function clearTicketFilters() {
+    elements.searchInput.value = "";
+    elements.areaFilter.value = "";
+    elements.assigneeFilter.value = "";
+    elements.priorityFilter.value = "";
   }
 
   function connectRepository() {
@@ -1902,10 +1910,7 @@
         .find((item) => item.dataset.cardId === change.ticketId);
       if (card) {
         if (card.classList.contains("is-filtered-out")) {
-          elements.searchInput.value = "";
-          elements.areaFilter.value = "";
-          elements.assigneeFilter.value = "";
-          elements.priorityFilter.value = "";
+          clearTicketFilters();
           renderBoard();
         }
         const target = [...elements.kanbanBoard.querySelectorAll(".kanban-card")]

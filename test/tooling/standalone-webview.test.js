@@ -77,7 +77,6 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /planBundleSave/);
   assert.match(standalone, /commitReviewedBundle/);
   assert.match(standalone, /serializeError/);
-  assert.match(standalone, /storageMode: (?:draftBundle \? "draft" : )?"imported"/);
   assert.match(standalone, /storageMode: draftBundle \? "draft" : "imported"/);
   assert.match(standalone, /case "saveDraftToFolder":/);
   assert.match(standalone, /did not match after readback/);

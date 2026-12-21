@@ -19597,9 +19597,10 @@
           }
         }
 
-        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false) {
+        async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle } = {}) {
           const loaded = await readBundle(directory);
           if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+          if (expectedBundle) assertDraftFolderReadback(loaded.bundle, expectedBundle);
           let validation;
           try {
             validation = window.LedgerBoardModel.validateBundleSources(
@@ -19786,11 +19787,48 @@
           await reportDirectoryState();
         }
 
-        function draftFolderFailure(error, created) {
-          const remaining = created
-            ? " Files already created were left in the folder. Choose another folder or export a ZIP; your draft is still in this tab."
+        function draftFolderFailure(error, created, written) {
+          const remaining = created.size
+            ? ` Files already created were left in the folder.${written.size ? ` Completed writes: ${[...written].join(", ")}.` : ""} Choose another folder or export a ZIP; your draft is still in this tab.`
             : " Your draft is still in this tab.";
-          return new Error(`The draft could not be saved: ${errorMessage(error)}.${remaining}`);
+          return new Error(`The draft could not be saved: ${errorMessage(error).replace(/\.$/, "")}.${remaining}`);
+        }
+
+        function assertDraftSaveCurrent(attempt) {
+          if (attempt !== connectionAttempt || !draftBundle) {
+            throw new DOMException("The draft folder save was superseded.", "AbortError");
+          }
+        }
+
+        async function assertDraftFileEmpty(directory, name, handle, attempt, expectedStamp) {
+          assertDraftSaveCurrent(attempt);
+          const latest = await directory.getFileHandle(name);
+          assertDraftSaveCurrent(attempt);
+          if (latest !== handle) {
+            if (typeof handle.isSameEntry !== "function") {
+              throw new Error(`${name} changed or could not be confirmed as the same file; it was not overwritten.`);
+            }
+            if (!await handle.isSameEntry(latest)) {
+              throw new Error(`${name} was replaced while the draft was being saved; it was not overwritten.`);
+            }
+          }
+          assertDraftSaveCurrent(attempt);
+          const file = await latest.getFile();
+          const stamp = typeof file.lastModified === "number" ? file.lastModified : null;
+          if (file.size > 0 || (await file.text()) !== ""
+              || (expectedStamp !== undefined && expectedStamp !== stamp)) {
+            throw new Error(`${name} changed while the draft was being saved; it was not overwritten.`);
+          }
+          assertDraftSaveCurrent(attempt);
+          return stamp;
+        }
+
+        function assertDraftFolderReadback(bundle, expected) {
+          for (const name of Object.values(FILES)) {
+            if (storage.bundleSource(bundle, name) !== storage.bundleSource(expected, name)) {
+              throw new Error(`${name} did not match after readback; it changed while the draft was being saved.`);
+            }
+          }
         }
 
         async function saveDraftToFolder(bundle) {
@@ -19829,43 +19867,49 @@
           const conflict = existing.find(Boolean);
           if (conflict) throw new Error(`${conflict} already exists. Choose a different folder; nothing was overwritten.`);
           const handles = new Map();
-          let created = false;
+          const created = new Map();
+          const written = new Set();
           try {
             for (const name of names) {
               const handle = await directory.getFileHandle(name, { create: true });
+              const stamp = await assertDraftFileEmpty(directory, name, handle, attempt);
               handles.set(name, handle);
-              created = true;
-              const file = await handle.getFile();
-              if (file.size > 0 || (await file.text()) !== "") {
-                throw new Error(`${name} already exists. Choose a different folder; nothing was overwritten.`);
-              }
+              created.set(name, stamp);
             }
-            if (attempt !== connectionAttempt || !draftBundle) return;
             for (const name of names) {
-              await writeText(handles.get(name), storage.bundleSource(next, name));
+              assertDraftSaveCurrent(attempt);
+              const handle = handles.get(name);
+              const stamp = created.get(name);
+              await assertDraftFileEmpty(directory, name, handle, attempt, stamp);
+              await writeText(handle, storage.bundleSource(next, name), {
+                writableOptions: { mode: "exclusive" },
+                beforeWrite: () => assertDraftFileEmpty(directory, name, handle, attempt, stamp),
+              });
+              written.add(name);
             }
+            assertDraftSaveCurrent(attempt);
             const loaded = await readBundle(directory);
-            for (const name of names) {
-              if (storage.bundleSource(loaded.bundle, name) !== storage.bundleSource(next, name)) {
-                throw new Error(`${name} did not match after readback.`);
-              }
-            }
+            assertDraftSaveCurrent(attempt);
+            assertDraftFolderReadback(loaded.bundle, next);
             model.validateBundleSources(
               loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource,
             );
           } catch (error) {
-            if (error?.message?.includes("already exists")) throw error;
-            throw draftFolderFailure(error, created);
+            if (attempt !== connectionAttempt || !draftBundle) return;
+            throw draftFolderFailure(error, created, written);
           }
           if (attempt !== connectionAttempt || !draftBundle) return;
-          directoryHandle = directory;
           try {
-            await load(directory);
+            if (!await load(directory, attempt, false, { expectedBundle: next })) return;
           } catch (error) {
-            directoryHandle = null;
-            stopFolderWatch();
-            throw draftFolderFailure(error, created);
+            if (attempt !== connectionAttempt || !draftBundle) return;
+            if (directoryHandle === directory) {
+              directoryHandle = null;
+              stopFolderWatch();
+            }
+            throw draftFolderFailure(error, created, written);
           }
+          if (attempt !== connectionAttempt || !draftBundle) return;
           draftBundle = null;
           importedBundle = null;
           normalizationDirectory = null;
@@ -53927,6 +53971,7 @@
           state.pendingSave = null;
           state.exportPending = false;
           state.draftHintDismissed = false;
+          clearTicketFilters();
           vscode.postMessage({ type: "newBoard" });
         }
 
@@ -54004,6 +54049,13 @@
         function boardHasFilters() {
           return Boolean(elements.searchInput.value || elements.areaFilter.value
             || elements.assigneeFilter.value || elements.priorityFilter.value);
+        }
+
+        function clearTicketFilters() {
+          elements.searchInput.value = "";
+          elements.areaFilter.value = "";
+          elements.assigneeFilter.value = "";
+          elements.priorityFilter.value = "";
         }
 
         function connectRepository() {
@@ -55270,10 +55322,7 @@
               .find((item) => item.dataset.cardId === change.ticketId);
             if (card) {
               if (card.classList.contains("is-filtered-out")) {
-                elements.searchInput.value = "";
-                elements.areaFilter.value = "";
-                elements.assigneeFilter.value = "";
-                elements.priorityFilter.value = "";
+                clearTicketFilters();
                 renderBoard();
               }
               const target = [...elements.kanbanBoard.querySelectorAll(".kanban-card")]
