@@ -116,6 +116,7 @@ function buildWebviewHtml(_options = {}) {
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_START_STYLES -->', inlineStyle(readSource('start.css'))],
+    ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'))],
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],

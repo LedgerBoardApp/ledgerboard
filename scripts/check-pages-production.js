@@ -410,6 +410,10 @@ async function smokeFallbackContext(browser, url) {
       const label = globalThis.document.querySelector('#saveStateLabel');
       return label?.textContent === 'Saved in this tab';
     });
+    if (await page.locator('#boardActionsToggle').count()) {
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#boardActionsMenu').waitFor({ state: 'visible' });
+    }
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#exportBundleButton').click();
     const download = await downloadPromise;

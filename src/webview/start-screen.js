@@ -218,7 +218,7 @@
 
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, closeGuide });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });

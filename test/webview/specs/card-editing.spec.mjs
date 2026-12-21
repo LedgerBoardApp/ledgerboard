@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, historySource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
+import { boardAction, boardSource, columnCardIds, historySource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('card editing', () => {
   test('places the first pointer-invoked action menu beside the pointer', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
     await openBoard(page);
     const scrollLeft = await page.locator('#boardCanvas').evaluate((canvas) => {
       canvas.scrollLeft = canvas.scrollWidth;
@@ -45,7 +46,15 @@ test.describe('card editing', () => {
   test('places an action menu in the visible area after a viewport resize', async ({ page }) => {
     await openBoard(page);
     await page.setViewportSize({ width: 320, height: 400 });
+    await expect(page.locator('.kanban-column[data-column="doing"]')).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => {
+      const canvas = document.getElementById('boardCanvas').getBoundingClientRect();
+      const lane = document.querySelector('.kanban-column[data-column="doing"]').getBoundingClientRect();
+      return Math.abs(lane.left - canvas.left);
+    })).toBeLessThan(2);
     const card = page.locator('[data-card-id="AO-004"]');
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport({ ratio: 1 });
     const cardBounds = await card.boundingBox();
     if (!cardBounds) {
       throw new Error('AO-004 was not rendered for the viewport resize positioning test.');
@@ -113,7 +122,7 @@ test.describe('card editing', () => {
     expect(history).toContain('"duplicatedFrom":"AO-001"');
 
     await page.keyboard.press('Escape');
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Confirm research themes (Copy)');
   });
 
@@ -167,7 +176,7 @@ test.describe('card editing', () => {
       '    - **Description:** Record the decision.\n      Keep the supporting evidence.',
     );
 
-    await page.locator('#reloadButton').click();
+    await boardAction(page, '#reloadButton');
     await openCardDialog(page, 'AO-007');
     await expect(page.locator('#cardDescription')).toHaveValue(
       'Record the decision.\nKeep the supporting evidence.',

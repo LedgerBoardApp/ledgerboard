@@ -34,6 +34,8 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
   ];
   if (home) {
     homeSelectors.forEach((selector) => exists.add(selector));
+    exists.add('#boardActionsToggle');
+    exists.add('#boardActionsMenu');
     visible.add('#startHome');
     visible.add('#startNewBoardButton');
     visible.add('#startOpenFolderButton');
@@ -139,6 +141,9 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           visible.add('#startFolderPane');
           visible.add('#startFolderUnavailable');
           visible.add('#startImportFilesButton');
+        } else if (selector === '#boardActionsToggle') {
+          visible.add('#boardActionsMenu');
+          visible.add('#exportBundleButton');
         } else if (['#startImportFilesButton', '#importBoardFilesButton'].includes(selector)) {
           const resolve = events.get('filechooser');
           assert.ok(resolve, 'The explicit import action must open a file chooser.');
@@ -155,7 +160,8 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
             visible.add('#boardView');
             visible.add(card);
             visible.add('#saveButton');
-            visible.add('#exportBundleButton');
+            if (home) visible.add('#boardActionsToggle');
+            else visible.add('#exportBundleButton');
           } });
         } else if (selector === card) {
           visible.add('#cardDialog');
@@ -172,6 +178,7 @@ function fakeSmoke({ home = true, diagramEntry = true } = {}) {
           visible.delete('#saveReviewDialog');
         } else if (selector === '#exportBundleButton') {
           assert.equal(saved, true);
+          if (home) assert.ok(visible.has('#boardActionsMenu'), 'Export must be opened from the board actions menu.');
           events.get('download')({ suggestedFilename: () => 'ledgerboard-board-bundle.zip', failure: async () => null });
         }
       },
@@ -425,6 +432,9 @@ test('production fallback imports through the visible current or legacy action a
       assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startOpenFolderButton'));
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startFolderUnavailable' && state === 'visible'));
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startHome' && state === 'hidden'));
+      const actions = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#boardActionsToggle');
+      const exportIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#exportBundleButton');
+      assert.ok(actions >= 0 && exportIndex > actions);
     } else {
       assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
     }

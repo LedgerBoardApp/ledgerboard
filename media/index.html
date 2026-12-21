@@ -4062,6 +4062,365 @@
         .start *, .start *::before, .start *::after, .start-dialog *, .start-dialog *::before, .start-dialog *::after { transition: none !important; }
       }
     </style>
+    <style nonce="bGVkZ2VyYm9hcmQ">
+      .app-shell {
+        --board-pad: clamp(24px, 3.2vw, 64px);
+        --board-paper: var(--paper);
+        --board-card: var(--surface);
+        --board-ink: var(--ink);
+        --board-muted: var(--ink-soft);
+        --board-quiet: var(--ink-faint);
+        --board-edge: var(--line);
+        --board-line: var(--line-strong);
+        --board-soft: var(--surface-muted);
+        --board-lane: var(--surface-muted);
+        --board-violet: var(--focus);
+        --board-button: #1e2027;
+        --board-button-text: #fff;
+        --board-shadow: 0 1px 2px #30282609, 0 4px 8px -4px #3028260b;
+        --column-width: 218px;
+      }
+
+      body[data-start-host="true"] .app-shell {
+        --board-paper: var(--start-paper);
+        --board-card: var(--start-card);
+        --board-ink: var(--start-ink);
+        --board-muted: var(--start-ink-soft);
+        --board-quiet: var(--start-ink-faint);
+        --board-edge: var(--start-edge);
+        --board-line: var(--start-line-strong);
+        --board-soft: var(--start-soft);
+        --board-lane: #efefeb;
+        --board-violet: var(--start-violet);
+        --board-button: var(--button);
+        --board-button-text: var(--button-text);
+      }
+
+      body[data-start-host="true"].vscode-dark .app-shell { --board-lane: #1c1d22; --board-shadow: 0 1px 3px #0003; }
+
+      .board-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+      .board-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar {
+        min-height: 66px;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 16px;
+        padding: 9px var(--board-pad);
+        position: static;
+        background: var(--board-card);
+        border-color: var(--board-edge);
+        backdrop-filter: none;
+      }
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .brand-mark { width: 33px; height: 33px; flex-basis: 33px; }
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .brand-title { color: var(--board-ink); font: 740 20px/1.2 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: -.043em; }
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .view-switcher { grid-column: 2; grid-row: 1; width: auto; border: 0; background: none; padding: 0; }
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .view-tab { min-height: 34px; padding: 6px 13px; color: var(--board-muted); }
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .topbar-actions { grid-column: 3; grid-row: 1; }
+      body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) { min-height: 0; grid-template-rows: auto auto; }
+      body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar { display: none; }
+
+      body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-top {
+        height: 66px; padding-inline: clamp(24px, 3.2vw, 64px); background: var(--start-card);
+      }
+      body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-brand { font-size: 20px; gap: 9px; }
+      body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-brand svg { width: 33px; height: 33px; }
+
+      .board-workspace, .board-view {
+        font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+        color: var(--board-ink);
+        background: var(--board-paper);
+      }
+      .board-workspace { width: min(100%, 2060px); margin-inline: auto; padding: 29px var(--board-pad) 0; }
+      .board-heading, .board-identity, .board-title-row, .board-meta, .board-people-tools, .board-view-tabs, .board-tool-group, .board-filter-summary { display: flex; align-items: center; }
+      .board-heading { justify-content: space-between; gap: 14px; }
+      .board-identity { min-width: 0; gap: 15px; }
+      .board-project-mark { width: 54px; height: 54px; flex: none; }
+      .board-name-wrap { min-width: 0; }
+      .board-title-row { min-width: 0; }
+      .board-title-row h1, .draft-title-row h1 { min-width: 0; margin: 0; overflow: hidden; color: var(--board-ink); font: 710 clamp(27px, 2.1vw, 36px)/1.2 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; letter-spacing: -.047em; white-space: nowrap; text-overflow: ellipsis; }
+      .board-title-row h1:focus, .draft-title-row h1:focus { outline: none; }
+      .board-title-row .draft-icon-button { margin-left: 6px; }
+      .board-meta { gap: 9px; margin-top: 3px; color: var(--board-muted); font-size: 13px; flex-wrap: wrap; }
+      .board-meta > button:not(.primary-button):not(.secondary-button), .board-meta .save-state { padding: 0; color: inherit; background: none; border: 0; }
+      .board-meta > button:not(.primary-button):not(.secondary-button) { display: inline-flex; align-items: center; gap: 6px; min-height: 0; color: var(--board-ink); border-radius: 4px; font-size: inherit; font-weight: 600; max-width: min(48vw, 260px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .board-meta #connectButton { display: inline-flex; min-height: 0; padding: 0; color: var(--board-ink); background: none; border: 0; border-radius: 4px; box-shadow: none; font-size: inherit; font-weight: 600; }
+      .board-meta #connectButton .board-icon { display: block; }
+      #connectButton .board-icon { display: none; }
+      .board-meta > button:not(.primary-button):not(.secondary-button):hover { text-decoration: underline; text-underline-offset: 3px; }
+      .board-meta .board-icon { width: 15px; height: 15px; }
+      .board-meta .save-state { min-width: 0; gap: 5px; }
+      .board-meta .save-state-icon { width: 14px; height: 14px; flex-basis: 14px; font-size: 10px; background: transparent; color: var(--board-muted); }
+      .board-meta .save-state[data-state="saved"] .save-state-icon { color: #1e8668; background: transparent; }
+      .board-meta .save-state[data-state="pending"] .save-state-icon { color: var(--warning); background: transparent; }
+      .board-meta .save-state[data-state="error"] .save-state-icon { color: var(--danger); background: transparent; }
+      .board-meta .save-state[data-state="saving"] .save-state-icon { color: transparent; border-width: 1px; }
+      .board-meta .save-state-copy { display: grid; gap: 0; }
+      .board-meta .save-state-copy strong { color: inherit; font-size: inherit; font-weight: 400; }
+      .board-meta .save-state-copy small { display: none; }
+      .board-meta .save-state[data-state="error"] .save-state-copy small { display: block; max-width: min(42vw, 260px); color: var(--board-muted); font-size: 11px; }
+      .board-meta .connection-state { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      .board-meta .primary-button, .board-meta .secondary-button { min-height: 27px; padding: 2px 8px; border-radius: 6px; font-size: 11px; }
+      .board-meta .primary-button { color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); box-shadow: none; }
+      .board-meta #saveButton:disabled { display: none; }
+      .app-shell[data-draft="true"] .board-meta #saveState { display: none; }
+      .app-shell[data-draft="true"] .board-meta #saveState[data-state="pending"],
+      .app-shell[data-draft="true"] .board-meta #saveState[data-state="saving"],
+      .app-shell[data-draft="true"] .board-meta #saveState[data-state="error"] { display: flex; }
+      .app-shell[data-draft="true"] .board-meta #saveButton:not(:disabled) { color: var(--board-button-text); background: var(--board-button); }
+      .board-people-tools { gap: 20px; flex-shrink: 0; }
+      .board-members { display: flex; align-items: center; padding: 0 0 0 7px; border: 0; border-radius: 18px; color: var(--board-ink); background: transparent; }
+      .board-members .person-avatar { width: 34px; height: 34px; flex-basis: 34px; margin-left: -7px; border: 2px solid var(--board-paper); color: var(--board-ink); background: color-mix(in srgb, var(--person-color) 25%, var(--board-card)); font: 680 12px/1 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+      .board-members:hover .person-avatar { border-color: var(--board-card); }
+      .board-member-more { width: 29px; height: 29px; margin-left: -5px; display: grid; place-items: center; color: var(--board-muted); background: var(--board-soft); border: 2px solid var(--board-paper); border-radius: 50%; font-size: 10px; font-weight: 650; }
+      .board-people-tools .view-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 13px; color: var(--board-ink); background: transparent; border: 1px solid var(--board-edge); border-radius: 10px; box-shadow: none; font-size: 14px; font-weight: 600; }
+      .board-people-tools .view-tab:hover, .board-people-tools .view-tab.is-active { background: var(--board-soft); }
+      .board-people-tools .view-tab .board-icon { width: 18px; height: 18px; }
+      .board-menu-wrap { position: relative; }
+      .board-icon-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--board-muted); background: transparent; border: 1px solid transparent; border-radius: 9px; }
+      .board-icon-button:hover, .board-icon-button[aria-expanded="true"] { color: var(--board-ink); background: var(--board-soft); border-color: var(--board-edge); }
+      .board-icon-button[data-update-available]::after { content: ""; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--orange, #d64722); }
+      .board-actions-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 32; display: grid; gap: 3px; min-width: 210px; width: max-content; max-width: min(310px, calc(100vw - 28px)); padding: 7px; color: var(--board-ink); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 13px; box-shadow: 0 13px 50px #1d18331f; }
+      .board-actions-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 37px; padding: 6px 9px; color: var(--board-ink); background: transparent; border: 0; border-radius: 7px; font: 550 13px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; text-align: left; }
+      .board-actions-menu > button:hover, .board-actions-menu > button:focus-visible { color: var(--board-ink); background: var(--board-soft); }
+      .board-actions-menu #reloadButton { display: flex; font-size: 19px; }
+      .board-actions-menu #reloadButton::after { content: "Reload Markdown files"; font-size: 13px; }
+      .board-actions-menu #aboutButton::after { content: "About LedgerBoard"; }
+      .board-actions-menu #aboutButton > span { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 700; }
+
+      .board-workspace .command-strip { display: flex; align-items: center; justify-content: space-between; gap: 14px; position: relative; top: auto; margin: 23px 0 20px; padding: 0; border-bottom: 1px solid var(--board-edge); background: transparent; }
+      .board-view-tabs { align-self: stretch; gap: 28px; flex-shrink: 0; }
+      .board-view-tabs .view-tab { display: flex; align-items: center; gap: 8px; min-height: 54px; position: relative; padding: 0 1px 9px; color: var(--board-muted); background: transparent; border: 0; border-radius: 0; box-shadow: none; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+      .board-view-tabs .view-tab[aria-pressed="true"], .board-view-tabs .view-tab:hover { color: var(--board-ink); }
+      .board-view-tabs .view-tab[aria-pressed="true"]::after { content: ""; height: 3px; position: absolute; bottom: -1px; left: 0; right: 0; border-radius: 3px; background: var(--accent); }
+      .board-view-tabs .board-icon { width: 18px; height: 18px; stroke-width: 2; }
+      .board-tool-group { position: relative; gap: 10px; padding-bottom: 13px; margin-left: auto; }
+      .board-tool-button, .board-tool-group .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid var(--board-edge); border-radius: 10px; color: var(--board-ink); background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
+      .board-tool-button:hover { background: var(--board-soft); }
+      .board-tool-group .primary-button { position: static; width: auto; color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); }
+      .board-tool-group .primary-button:hover:not(:disabled) { color: var(--board-button-text); background: color-mix(in srgb, var(--board-button) 85%, var(--board-card)); border-color: var(--board-button); }
+      .board-tool-group .primary-button::after { display: none; }
+      .board-tool-group .primary-button .board-icon { position: static; display: block; width: 19px; height: 19px; color: inherit; }
+      .board-tool-group .search-control { width: clamp(212px, 18vw, 300px); height: 40px; gap: 9px; padding: 0 10px 0 12px; color: var(--board-muted); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 10px; }
+      .board-tool-group .search-control:focus-within { outline: 2px solid var(--board-violet); outline-offset: 1px; }
+      .board-tool-group .search-control > span:not(.visually-hidden) { transform: none; }
+      .board-tool-group .search-control input { min-height: 38px; color: var(--board-ink); font-size: 14px; outline: 0; }
+      .board-tool-group .search-control input::placeholder { color: var(--board-quiet); }
+      .board-tool-group .search-control kbd { height: 21px; min-width: 20px; border: 1px solid var(--board-edge); border-radius: 5px; color: var(--board-muted); font-family: inherit; font-size: 12px; line-height: 19px; text-align: center; }
+      .board-tool-group .search-control input:not(:placeholder-shown) + kbd { display: none; }
+      .board-tool-group .mobile-search { display: none; }
+      .filter-toggle[aria-expanded="true"], .filter-toggle.is-applied { background: var(--board-soft); box-shadow: inset 0 0 0 1px var(--board-ink); }
+      #filterCount { font-size: 11px; padding: 2px 5px; color: var(--board-button-text); background: var(--board-button); border-radius: 6px; }
+      .filters-popover { position: absolute; top: calc(100% - 5px); right: 126px; z-index: 35; width: min(310px, calc(100vw - 32px)); padding: 19px; color: var(--board-ink); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 17px; box-shadow: 0 13px 50px #1d18331f; }
+      .filter-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+      .filter-heading h2 { margin: 0; color: var(--board-ink); font-family: inherit; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: -.035em; }
+      .filter-heading button, .filter-clear { padding: 0; color: var(--board-ink); background: transparent; border: 0; font-size: 13px; font-weight: 600; }
+      .filter-heading button:hover, .filter-clear:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .filters-popover .select-control { display: block; margin: 11px 0; color: var(--board-muted); font-family: inherit; font-size: 13px; font-weight: 550; line-height: 1.4; text-transform: none; }
+      .filters-popover .select-control > span { display: block; margin-bottom: 5px; }
+      .filters-popover .select-control select { display: block; min-height: 40px; color: var(--board-ink); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 10px; font-size: 14px; }
+      .filters-popover .primary-button { width: 100%; min-height: 40px; margin-top: 17px; color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); border-radius: 10px; box-shadow: none; font-size: 14px; }
+      .board-filter-summary { flex-wrap: wrap; gap: 9px; margin: -4px 0 15px; color: var(--board-muted); font-size: 13px; }
+      .filter-pill { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 8px; color: var(--board-ink); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+      .filter-pill .board-icon { width: 14px; height: 14px; }
+
+      .board-view { min-height: 0; max-width: 2060px; margin-inline: auto; padding: 0 var(--board-pad) 24px; }
+      body[data-start-host="true"] .board-view { padding-bottom: 0; }
+      .board-view > .draft-hint { margin: 0 auto 22px; max-width: 1932px; }
+      .draft-board-heading { padding: 0; }
+      .draft-title-row h1 { color: var(--board-ink); }
+      .draft-icon-button { color: var(--board-muted); }
+      .draft-icon-button:hover { background: var(--board-soft); }
+      .draft-hint { color: var(--board-ink); background: linear-gradient(105deg, #ffebdc 0%, #fff3e8 35%, #fffbf6 68%, #f4efff); }
+      .draft-hint h2 { color: var(--board-ink); }
+      .draft-hint p { color: var(--board-muted); }
+      .draft-hint .draft-icon-button { margin-left: 0; }
+      .board-guide-button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; margin-left: auto; padding: 0 14px; color: var(--board-ink); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 10px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+      .board-guide-button:hover { background: var(--board-soft); }
+      .board-guide-button .board-icon { width: 17px; height: 17px; }
+      body[data-start-host="true"].vscode-dark .draft-hint { background: linear-gradient(105deg, #3a2c26, #2b2626 58%, #292438); }
+
+      .board-canvas { min-height: 0; margin: -4px -4px 0; padding: 4px 4px 13px; overflow-x: auto; overflow-y: visible; scrollbar-color: var(--board-line) transparent; overscroll-behavior-x: contain; }
+      .kanban-board { min-width: 100%; display: grid; grid-template-columns: repeat(var(--column-count, 5), minmax(var(--column-width), 1fr)); align-items: start; gap: clamp(12px, 1.15vw, 22px); }
+      .kanban-column { --column-tone: var(--column-color); height: auto; min-width: 0; min-height: clamp(390px, calc(100svh - 316px), 920px); display: grid; grid-template-rows: auto 1fr; padding: 0 11px 14px; background-color: var(--board-lane); background-image: linear-gradient(to bottom, color-mix(in srgb, var(--column-tone) 5%, var(--board-lane)), var(--board-lane) 140px, color-mix(in srgb, var(--board-lane) 62%, var(--board-paper))); border: 0; border-radius: 16px; }
+      .kanban-board[data-empty="true"] .kanban-column { min-height: clamp(228px, calc(100svh - 454px), 670px); }
+      .kanban-column[data-column="inbox"] { --column-color: #647081; }
+      .kanban-column[data-column="next"] { --column-color: #3570c8; }
+      .kanban-column[data-column="doing"] { --column-color: var(--accent); }
+      .kanban-column[data-column="blocked"] { --column-color: #7857c7; }
+      .kanban-column[data-column="done"] { --column-color: #1e8668; }
+      body[data-start-host="true"].vscode-dark .kanban-column[data-column="inbox"], body[data-start-host="true"].vscode-dark .mobile-column-tab[data-column="inbox"] { --column-tone: #a3b3ca; }
+      body[data-start-host="true"].vscode-dark .kanban-column[data-column="next"], body[data-start-host="true"].vscode-dark .mobile-column-tab[data-column="next"] { --column-tone: #89b6ff; }
+      body[data-start-host="true"].vscode-dark .kanban-column[data-column="blocked"], body[data-start-host="true"].vscode-dark .mobile-column-tab[data-column="blocked"] { --column-tone: #b69bff; }
+      body[data-start-host="true"].vscode-dark .kanban-column[data-column="done"], body[data-start-host="true"].vscode-dark .mobile-column-tab[data-column="done"] { --column-tone: #5ed4ac; }
+      .kanban-column.is-drag-target { background: color-mix(in srgb, var(--column-tone) 9%, var(--board-paper)); outline: 2px dashed var(--column-tone); outline-offset: -2px; box-shadow: none; }
+      .column-header { min-height: 51px; align-items: center; gap: 7px; padding: 9px 1px 9px 6px; background: transparent; border: 0; }
+      .column-header:hover { background: transparent; border: 0; }
+      .column-header[data-editing="true"] { background: transparent; border-bottom: 1px solid color-mix(in srgb, var(--column-tone) 62%, var(--board-edge)); box-shadow: none; }
+      .column-status { width: 18px; height: 18px; flex: none; color: var(--column-tone); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .column-title-block h2 { display: flex; align-items: center; min-width: 0; margin: 0; color: var(--board-ink); font: 645 15px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: -.022em; }
+      .column-title-edit { position: relative; display: inline-flex; max-width: 100%; padding: 0; color: inherit; border: 0; border-radius: 3px; font: inherit; }
+      .column-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .column-edit-cue { position: absolute; right: -18px; width: 17px; height: 17px; opacity: 0; border: 0; background: var(--board-card); color: var(--column-tone); box-shadow: none; }
+      .column-title-edit:hover .column-edit-cue, .column-title-edit:focus-visible .column-edit-cue { opacity: 1; color: var(--board-ink); background: var(--board-card); box-shadow: none; transform: none; }
+      .column-title-edit:hover .column-title-text, .column-title-edit:focus-visible .column-title-text { text-decoration: none; }
+      .column-title-block p { display: none; }
+      .column-count { min-width: 20px; height: 20px; padding: 1px 6px; color: var(--board-muted); background: color-mix(in srgb, var(--board-ink) 5%, transparent); border: 0; border-radius: 6px; font: 580 12px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+      .column-add-button { width: 32px; height: 33px; margin-left: auto; color: var(--board-muted); border: 0; border-radius: 8px; font-size: 22px; }
+      .column-add-button:hover { color: var(--board-ink); background: var(--board-card); border: 0; }
+      .column-edit-shortcut { margin-left: 0; color: var(--board-muted); font: 600 8px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+      .column-header-edit { color: var(--board-ink); background: var(--board-card); border-color: var(--column-tone); }
+      .card-list { min-height: 180px; gap: 10px; padding: 0; overflow: visible; }
+      .kanban-card { display: grid; gap: 0; padding: 15px; color: var(--board-ink); background: var(--board-card); border: 1px solid color-mix(in srgb, var(--board-edge) 80%, transparent); border-radius: 13px; box-shadow: var(--board-shadow); transition: border-color 160ms ease, box-shadow 160ms ease; }
+      .kanban-card::before { display: none; }
+      .kanban-card:hover { color: var(--board-ink); background: color-mix(in srgb, var(--board-card) 98%, var(--column-tone)); border-color: color-mix(in srgb, var(--board-line) 74%, var(--board-quiet)); box-shadow: 0 12px 32px -12px #38291a13, 0 3px 5px -2px #38291a09; transform: none; }
+      body[data-start-host="true"] .kanban-card:hover { background: var(--board-card); }
+      .kanban-card:focus-visible { outline: 3px solid var(--board-violet); outline-offset: 2px; border-color: var(--board-violet); }
+      .kanban-card.is-dragging { opacity: .4; transform: none; }
+      .card-topline { gap: 6px; justify-content: space-between; }
+      .card-entity { gap: 5px; padding: 3px 8px; color: color-mix(in srgb, var(--entity-color) var(--entity-mix, 67%), var(--board-ink)); background: color-mix(in srgb, var(--entity-color) 12%, var(--board-card)); border-radius: 6px; font-size: 11.5px; font-weight: 620; line-height: 1.4; }
+      .entity-swatch { width: 6px; height: 6px; flex-basis: 6px; border-radius: 50%; }
+      .card-id { color: var(--board-muted); font: 12px/1.4 "Cascadia Mono", Consolas, monospace; }
+      body[data-start-host="true"] .card-id { color: var(--board-quiet); }
+      .kanban-card h3 { margin: 12px 0 0; color: var(--board-ink); font: 640 16px/1.35 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: -.019em; overflow-wrap: anywhere; }
+      .kanban-card.is-complete h3 { color: var(--board-muted); text-decoration: line-through; text-decoration-color: var(--board-quiet); }
+      .card-description { margin: 5px 0 0; color: var(--board-muted); font-size: 13.5px; line-height: 1.45; -webkit-line-clamp: 2; }
+      .card-footer { min-height: 25px; gap: 6px; margin-top: 15px; padding-top: 0; justify-content: space-between; color: var(--board-muted); font-size: 12px; font-weight: 520; }
+      .card-priority { min-width: 0; height: auto; gap: 6px; padding: 0; color: var(--board-muted); background: transparent; border: 0; border-radius: 0; font: inherit; }
+      .card-priority[data-priority="P1"] { --priority-color: #d65330; }
+      .card-priority[data-priority="P2"] { --priority-color: #c57820; }
+      .card-priority[data-priority="P3"] { --priority-color: #647081; }
+      .card-priority[data-priority="P4"] { --priority-color: #3570c8; }
+      .priority-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+      .priority-bars i { width: 3px; border-radius: 1px; background: var(--board-line); }
+      .priority-bars i.on { background: var(--priority-color); }
+      .card-assignee { min-width: 0; gap: 7px; color: var(--board-muted); font-size: 12px; font-weight: 520; }
+      .card-assignee .person-avatar { order: 2; width: 26px; height: 26px; flex-basis: 26px; font: 680 11px/1 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+      body[data-start-host="true"] .card-assignee .person-avatar { color: var(--board-ink); background: color-mix(in srgb, var(--person-color) 25%, var(--board-card)); }
+      .card-assignee .person-name { order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .card-custom-detail { margin-left: 0; font-size: 10px; }
+      .empty-column { min-height: 76px; padding: 28px 9px; color: var(--board-muted); background: transparent; border: 1px dashed var(--board-line); border-radius: 12px; font-size: 13px; line-height: 1.4; }
+      .empty-column strong { color: var(--board-ink); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
+      .draft-first-ticket { width: 100%; min-height: 76px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 28px 9px; color: var(--board-ink); background: color-mix(in srgb, var(--board-card) 70%, transparent); border-color: var(--board-quiet); font-size: 13px; font-weight: 600; }
+      .draft-first-ticket:hover { color: var(--board-ink); background: var(--board-card); border-color: var(--board-ink); }
+      .draft-first-ticket span { font-size: 18px; font-weight: 400; line-height: 1; }
+      .empty-column.is-drop-target { color: var(--board-ink); background: color-mix(in srgb, var(--column-tone) 14%, var(--board-card)); border-color: var(--column-tone); box-shadow: none; }
+      .drop-indicator::before, .drop-indicator::after { background: color-mix(in srgb, var(--column-tone) 72%, var(--board-line)); box-shadow: none; }
+      .drop-indicator-label { color: color-mix(in srgb, var(--column-tone) 70%, var(--board-ink)); background: color-mix(in srgb, var(--column-tone) 14%, var(--board-card)); border-color: color-mix(in srgb, var(--column-tone) 70%, var(--board-line)); }
+      .app-shell[data-density="compact"] .kanban-card { padding: 11px 13px; }
+      .app-shell[data-density="compact"] .card-description { display: none; }
+      .app-shell[data-density="compact"] .kanban-card h3, .app-shell[data-density="compact"] .card-footer { margin-top: 8px; }
+
+      .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .statusbar { color: var(--board-muted); background: var(--board-paper); border-top: 0; font-size: 12px; padding: 6px var(--board-pad) 12px; }
+      body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .statusbar { justify-content: center; }
+      body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .statusbar > span:first-child { flex: 0 1 auto; text-align: center; }
+      body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .statusbar #lastLoadedLabel { display: none; }
+
+      @media (max-width: 1290px) {
+        .app-shell { --board-pad: 24px; }
+        .kanban-column { padding-inline: 8px; }
+        .column-header { gap: 5px; }
+        .column-title-block h2 { font-size: 14px; }
+        .kanban-card { padding: 12px; }
+        .kanban-card h3 { font-size: 15px; }
+      }
+
+      @media (max-width: 1199px) {
+        .app-shell { --column-width: 240px; }
+        .board-canvas { scroll-snap-type: x proximity; }
+        .kanban-board { display: grid; grid-template-columns: repeat(var(--column-count, 5), minmax(240px, 1fr)); }
+        .kanban-column { display: grid; scroll-snap-align: start; }
+        .kanban-board[data-empty="true"] .kanban-column { min-height: clamp(204px, calc(100svh - 510px), 580px); }
+        .mobile-column-tabs { display: flex; gap: 6px; justify-content: space-between; max-width: 1932px; margin: 0 auto 14px; padding: 0; overflow-x: auto; scrollbar-width: none; contain: none; }
+        .mobile-column-tab { --column-tone: var(--column-color); min-width: 0; min-height: 34px; flex: 1; justify-content: center; gap: 5px; padding: 7px 4px; color: var(--board-muted); background: transparent; border: 0; border-bottom: 2px solid var(--column-tone); border-radius: 0; font-size: 13px; font-weight: 600; line-height: 1.5; }
+        .mobile-column-tab.is-active { color: var(--board-ink); background: color-mix(in srgb, var(--column-tone) 10%, transparent); border-radius: 7px 7px 0 0; }
+        .mobile-column-tab .mobile-column-label { display: block; min-width: 0; height: auto; padding: 0; color: inherit; background: transparent; border-radius: 0; font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mobile-column-tab .mobile-column-count { display: none; }
+      }
+
+      @media (max-width: 900px) {
+        .app-shell { --board-pad: 18px; }
+        .board-workspace { padding-top: 24px; }
+        .board-people-tools { gap: 12px; }
+        .board-people-tools .view-tab { min-width: 40px; padding: 0; justify-content: center; background: var(--board-card); }
+        .board-people-tools .view-tab .view-tab-label { display: none; }
+        .board-view-tabs { gap: 17px; }
+        .board-view-tabs .view-tab { font-size: 14px; gap: 6px; }
+        .board-tool-group { gap: 7px; }
+        .board-tool-group .board-tool-button, .board-tool-group .primary-button { padding-inline: 11px; }
+        .board-tool-group .search-control { width: 175px; }
+        .board-tool-group .search-control kbd { display: none; }
+        .draft-hint { padding-left: 115px; gap: 9px; }
+        .draft-papers { width: 98px; left: 9px; }
+        .draft-hint p { font-size: 14px; }
+        .board-guide-button { font-size: 13px; }
+      }
+
+      @media (max-width: 720px) {
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-top { display: flex; justify-content: space-between; height: 61px; padding: 0 14px; gap: 8px; }
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-brand span,
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) #startGuideButton { display: none; }
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-nav { flex-shrink: 0; }
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-nav a { font-size: 13px; padding: 6px clamp(8px, 2.6vw, 16px); }
+        .app-shell { --board-pad: 16px; }
+        .board-workspace { padding-top: 20px; }
+        .board-project-mark { width: 42px; height: 42px; }
+        .board-identity { gap: 10px; }
+        .board-title-row h1, .draft-title-row h1 { font-size: 24px; }
+        .board-meta { gap: 6px; margin-top: 1px; font-size: 12px; }
+        .board-heading { gap: 7px; }
+        .board-title-row .draft-icon-button, .draft-title-row .draft-icon-button { width: 28px; margin: 0; }
+        .board-members { display: none; }
+        .board-workspace .command-strip { position: relative; flex-wrap: wrap; gap: 6px; margin: 19px 0 14px; }
+        .board-view-tabs { gap: 15px; }
+        .board-view-tabs .board-icon { display: none; }
+        .board-view-tabs .view-tab { min-height: 49px; }
+        .board-tool-group { position: static; gap: 5px; padding-bottom: 9px; }
+        .board-tool-group .board-tool-button, .board-tool-group .primary-button { min-height: 37px; padding-inline: 9px; gap: 4px; font-size: 13px; }
+        .board-tool-group .board-tool-button .board-icon, .board-tool-group .primary-button .board-icon { width: 17px; height: 17px; }
+        .filter-toggle .filter-text, .filter-toggle #filterCount { display: none; }
+        .board-tool-group .mobile-search { display: inline-flex; }
+        .filters-popover { right: 0; top: calc(100% + 5px); }
+        .board-tool-group .search-control { display: none; }
+        .board-tool-group .search-control.is-mobile-open { display: flex; position: absolute; top: 0; right: 42px; left: 0; width: auto; z-index: 7; }
+        .board-tool-group:has(.search-control.is-mobile-open) .board-tool-button:not(.mobile-search), .board-tool-group:has(.search-control.is-mobile-open) .primary-button { visibility: hidden; }
+        .board-tool-group:has(.search-control.is-mobile-open) .mobile-search { position: absolute; right: 0; }
+        .draft-hint { align-items: start; flex-direction: column; min-height: 0; margin: 0 0 15px; padding: 17px 28px 17px 103px; gap: 9px; }
+        .board-view > .draft-hint { margin-bottom: 15px; }
+        .draft-papers { width: 88px; left: 7px; }
+        .draft-hint h2 { font-size: 18px; }
+        .draft-hint p { font-size: 13px; line-height: 1.42; }
+        .draft-hint .draft-icon-button { position: absolute; right: 1px; top: 2px; width: 32px; min-height: 32px; }
+        .draft-hint .draft-icon-button svg { width: 17px; height: 17px; }
+        .board-guide-button { min-height: 40px; margin: 0; padding: 0 10px; font-size: 13px; }
+        .mobile-column-tabs { gap: 4px; }
+        .mobile-column-tab { font-size: 12.5px; }
+        .board-canvas { scroll-snap-type: x mandatory; }
+        .kanban-board { grid-template-columns: repeat(var(--column-count, 5), min(91%, 375px)); }
+        .kanban-column { min-height: 40vh; padding-inline: 11px; }
+        .kanban-board[data-empty="true"] .kanban-column { min-height: clamp(160px, calc(100svh - 552px), 350px); }
+        .column-title-block h2 { font-size: 15px; }
+        .kanban-card { padding: 15px; }
+        .kanban-card h3 { font-size: 16px; }
+      }
+
+      @media (max-width: 378px) {
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-top { padding-inline: 10px; gap: 3px; }
+        body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="diagrams"]) .start-nav a { padding-inline: 7px; }
+        .board-project-mark { display: none; }
+        .board-view-tabs { gap: 11px; }
+        .board-view-tabs .view-tab { font-size: 13px; }
+        .board-tool-group .board-tool-button, .board-tool-group .primary-button { padding-inline: 8px; }
+        .board-tool-group .primary-button .board-icon { display: none; }
+        .draft-hint { padding-left: 81px; }
+        .draft-papers { width: 68px; }
+      }
+
+      @media (forced-colors: active) {
+        .kanban-column, .kanban-card, .board-actions-menu, .filters-popover, .board-tool-button, .board-people-tools .view-tab { border: 1px solid CanvasText; }
+        .column-status, .priority-bars i.on, .entity-swatch { forced-color-adjust: none; }
+        .kanban-card:focus-visible, .board-view-tabs .view-tab[aria-pressed="true"]::after { outline-color: Highlight; }
+      }
+    </style>
     <template id="ledgerboardDiagramStyles">
     <style nonce="bGVkZ2VyYm9hcmQ">
       /* Studio layout. Components style themselves in studio-canvas.css (canvas, dock,
@@ -11100,31 +11459,48 @@
       <section id="startTogetherPane" hidden><h2 id="startTogetherTitle">How they work together</h2><h3 class="coral">Plan the work</h3><p>Use a board to organize tickets, assign people, and track progress in plain Markdown files.</p><h3 class="purple">Draw the thinking</h3><p>Open a ticket&rsquo;s <strong>Linked diagrams</strong> action to find or create a linked diagram. A diagram can be linked to more than one ticket; use its linked-ticket control to return to the board without losing your place.</p><p>You can also open Diagram Studio without a board. A new diagram starts on a blank canvas; save it when you are ready.</p><button class="start-btn primary" id="startTogetherDiagramsButton" type="button">Open Diagram Studio<svg class="start-icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></button></section>
     </dialog>
     <div class="app-shell" id="appShell" data-density="comfortable">
+      <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M4 9h16v10H4zM4 9l3-5h10l3 5M4 14h5l1 3h4l1-3h5"/></symbol>
+          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m10 8 4 4-4 4"/></symbol>
+          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 8v8m6-8v8"/></symbol>
+          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" stroke="none"/><path d="m8 12 2.5 2.5L16 9" stroke="var(--board-card)" stroke-width="2"/></symbol>
+          <symbol id="board-custom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
+          <symbol id="board-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></symbol>
+          <symbol id="board-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-6 6h2"/><circle cx="8" cy="6" r="1.6" fill="var(--board-card)"/><circle cx="15" cy="12" r="1.6" fill="var(--board-card)"/></symbol>
+          <symbol id="board-chart" viewBox="0 0 24 24"><path d="M3 3v17h18M7 15v-4m5 4V6m5 9V9"/></symbol>
+          <symbol id="board-settings" viewBox="0 0 24 24"><path d="m9.2 3-.7 2.5-2 .9-2.3-.8-2 3.4 1.7 1.8v2.4L2.2 15l2 3.4 2.3-.8 2 .9.7 2.5h4l.7-2.5 2-.9 2.3.8 2-3.4-1.7-1.8v-2.4l1.7-1.8-2-3.4-2.3.8-2-.9L13.2 3Z"/><circle cx="11.2" cy="12" r="3.1"/></symbol>
+          <symbol id="board-menu" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></symbol>
+          <symbol id="board-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+          <symbol id="board-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
+          <symbol id="board-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+          <symbol id="board-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+        </defs>
+      </svg>
       <header class="topbar">
         <div class="brand-block">
           <div class="brand-mark" aria-hidden="true"><span>AO</span><svg class="draft-brand-mark" viewBox="0 0 38 38"><rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff35"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg></div>
-          <div>
-            <p class="eyebrow" id="workspaceName">Workspace</p>
-            <h1 id="boardTitle">LedgerBoard</h1>
-          </div>
+          <span class="brand-title">LedgerBoard</span>
         </div>
 
-        <nav class="view-switcher" aria-label="Application views">
-          <button class="view-tab is-active" type="button" data-view="board" aria-pressed="true">
-            Board
+        <nav class="view-switcher" id="globalViewTabs" aria-label="Application views">
+          <button class="view-tab is-active" id="boardTab" type="button" data-view="board" aria-pressed="true">
+            <svg class="board-icon" aria-hidden="true"><use href="#start-board-icon"/></svg><span class="view-tab-label">Board</span>
           </button>
-          <button class="view-tab" type="button" data-view="settings" aria-pressed="false">
-            People &amp; labels
+          <button class="view-tab" id="boardSettingsButton" type="button" data-view="settings" aria-pressed="false">
+            <svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span class="view-tab-label">People &amp; labels</span>
           </button>
-          <button class="view-tab" type="button" data-view="analytics" aria-pressed="false">
-            Analytics
+          <button class="view-tab" id="analyticsTab" type="button" data-view="analytics" aria-pressed="false">
+            <svg class="board-icon" aria-hidden="true"><use href="#board-chart"/></svg><span class="view-tab-label">Analytics</span>
           </button>
-          <button class="view-tab" type="button" data-view="diagrams" aria-pressed="false">
+          <button class="view-tab" id="diagramsTab" type="button" data-view="diagrams" aria-pressed="false">
             Diagrams
           </button>
         </nav>
 
-        <div class="topbar-actions">
+        <div class="topbar-actions" id="globalBoardActions">
           <div class="save-state" id="saveState" data-state="idle" aria-live="polite">
             <span class="save-state-icon" id="saveStateIcon" aria-hidden="true">•</span>
             <span class="save-state-copy">
@@ -11149,7 +11525,7 @@
             Review repair
           </button>
           <button class="secondary-button" id="connectButton" type="button">
-            Switch board
+            <svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span id="connectButtonLabel">Switch board</span>
           </button>
           <button class="secondary-button" id="newBoardButton" type="button" hidden>
             New board
@@ -11167,6 +11543,67 @@
       </header>
 
       <main>
+        <section class="board-workspace" id="boardWorkspace" aria-label="Board workspace" hidden>
+          <div class="board-heading">
+            <div class="board-identity">
+              <svg class="board-project-mark" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#ffe1ce"/><g stroke="#41261f" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 18 22-5 6 26-22 5Z" fill="#fd7950"/><rect x="20" y="14" width="21" height="27" rx="3" transform="rotate(8 31 28)" fill="#fffdf6"/><path d="m26 22 10 1.5M25 28l7 1" fill="none"/></g></svg>
+              <div class="board-name-wrap">
+                <p class="visually-hidden" id="workspaceName">Workspace</p>
+                <div class="board-title-row" id="connectedBoardHeading">
+                  <h1 id="boardTitle" tabindex="-1">LedgerBoard</h1>
+                  <button class="draft-icon-button" id="boardRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg></button>
+                </div>
+                <div class="draft-board-heading" id="draftBoardHeading" hidden>
+                  <div class="draft-title-row">
+                    <h1 id="draftBoardTitle" tabindex="-1">Untitled board</h1>
+                    <button class="draft-icon-button" id="draftRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg></button>
+                  </div>
+                </div>
+                <div class="board-meta" id="boardMeta">
+                  <span id="draftBoardStatus" hidden>Draft in this tab</span>
+                  <span id="draftMetaDivider" aria-hidden="true" hidden>·</span>
+                  <button id="draftSaveButton" type="button" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>Save to folder</button>
+                </div>
+              </div>
+            </div>
+            <div class="board-people-tools" id="boardPeopleTools">
+              <button class="board-members" id="boardMembers" type="button" aria-label="People and labels" title="People and labels" hidden></button>
+              <div class="board-menu-wrap">
+                <button class="board-icon-button" id="boardActionsToggle" type="button" aria-label="Board actions" title="Board actions" aria-haspopup="menu" aria-expanded="false" aria-controls="boardActionsMenu"><svg class="board-icon" aria-hidden="true"><use href="#board-menu"/></svg></button>
+                <div class="board-actions-menu" id="boardActionsMenu" role="menu" aria-label="Board actions" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="command-strip" id="boardToolbar">
+            <div class="board-view-tabs" id="boardViewTabs" role="group" aria-label="Board view"></div>
+            <div class="board-tool-group" id="boardToolGroup">
+              <label class="search-control" id="boardSearchControl">
+                <svg class="board-icon" aria-hidden="true"><use href="#board-search"/></svg>
+                <span class="visually-hidden">Search cards</span>
+                <input id="searchInput" type="search" placeholder="Search tickets" aria-label="Search tickets" aria-keyshortcuts="/" autocomplete="off">
+                <kbd aria-hidden="true">/</kbd>
+              </label>
+              <button class="board-tool-button mobile-search" id="showSearchButton" type="button" aria-label="Show search" aria-expanded="false" aria-controls="searchInput"><svg class="board-icon" aria-hidden="true"><use href="#board-search"/></svg></button>
+              <button class="board-tool-button filter-toggle" id="filtersToggle" type="button" aria-label="Filters" aria-expanded="false" aria-controls="filtersPopover"><svg class="board-icon" aria-hidden="true"><use href="#board-filter"/></svg><span class="filter-text">Filters</span><span id="filterCount" hidden></span></button>
+              <button class="primary-button add-outcome-button" id="addCardButton" type="button" aria-keyshortcuts="n" disabled>
+                <svg class="board-icon" aria-hidden="true"><use href="#board-plus"/></svg>New ticket
+              </button>
+              <div class="filters-popover" id="filtersPopover" role="group" aria-labelledby="filtersTitle" hidden>
+                <div class="filter-heading"><h2 id="filtersTitle">Filter tickets</h2><button id="filterReset" type="button">Reset</button></div>
+                <label class="select-control"><span>Label</span><select id="areaFilter"><option value="">All labels</option></select></label>
+                <label class="select-control"><span>Assignee</span><select id="assigneeFilter"><option value="">Anyone</option><option value="__unassigned__">Unassigned</option></select></label>
+                <label class="select-control compact-select"><span>Priority</span><select id="priorityFilter"><option value="">All priorities</option><option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option></select></label>
+                <button class="primary-button" id="filterApply" type="button">Show tickets</button>
+              </div>
+            </div>
+            <div class="board-stats" aria-label="Board summary" hidden>
+              <div><strong id="activeCount">0</strong><span>active</span></div>
+              <div><strong id="blockedCount">0</strong><span>waiting</span></div>
+              <div><strong id="doingCount">0</strong><span>in progress</span></div>
+            </div>
+          </div>
+          <div class="board-filter-summary" id="filterSummary" aria-live="polite" hidden></div>
+        </section>
         <div class="external-change-notice" id="externalChangeNotice" role="alert" hidden>
           <p id="externalChangeMessage"></p>
           <div class="external-change-actions">
@@ -11202,69 +11639,13 @@
           </details>
         </aside>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
-          <div class="draft-board-heading" id="draftBoardHeading" hidden>
-            <div class="draft-identity">
-              <svg class="draft-project-mark" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="15" fill="#ffe1ce"/><g stroke="#41261f" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m12 18 22-5 6 26-22 5Z" fill="#fd7950"/><rect x="20" y="14" width="21" height="27" rx="3" transform="rotate(8 31 28)" fill="#fffdf6"/><path d="m26 22 10 1.5M25 28l7 1" fill="none"/></g></svg>
-              <div>
-                <div class="draft-title-row">
-                  <h2 id="draftBoardTitle" tabindex="-1">Untitled board</h2>
-                  <button class="draft-icon-button" id="draftRenameButton" type="button" aria-label="Rename board" title="Rename board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></svg></button>
-                </div>
-                <div class="draft-meta"><span id="draftBoardStatus">Draft in this tab</span><span aria-hidden="true">·</span><button id="draftSaveButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></svg>Save to folder</button></div>
-              </div>
-            </div>
-          </div>
-          <div class="command-strip">
-            <div class="search-control">
-              <span aria-hidden="true">⌕</span>
-              <label class="visually-hidden" for="searchInput">Search cards</label>
-              <input id="searchInput" type="search" placeholder="Search tickets, details, or IDs" autocomplete="off">
-            </div>
-
-            <label class="select-control">
-              <span>Label</span>
-              <select id="areaFilter">
-                <option value="">All labels</option>
-              </select>
-            </label>
-
-            <label class="select-control">
-              <span>Assignee</span>
-              <select id="assigneeFilter">
-                <option value="">Anyone</option>
-                <option value="__unassigned__">Unassigned</option>
-              </select>
-            </label>
-
-            <label class="select-control compact-select">
-              <span>Priority</span>
-              <select id="priorityFilter">
-                <option value="">All</option>
-                <option value="P1">P1</option>
-                <option value="P2">P2</option>
-                <option value="P3">P3</option>
-                <option value="P4">P4</option>
-              </select>
-            </label>
-
-            <div class="board-stats" aria-label="Board summary">
-              <div><strong id="activeCount">0</strong><span>active</span></div>
-              <div><strong id="blockedCount">0</strong><span>waiting</span></div>
-              <div><strong id="doingCount">0</strong><span>in progress</span></div>
-            </div>
-
-            <button class="primary-button add-outcome-button" id="addCardButton" type="button" disabled>
-              <span aria-hidden="true">+</span>
-              New ticket
-            </button>
-          </div>
-
           <div class="draft-hint" id="draftHint" hidden>
             <svg class="draft-papers" viewBox="0 0 132 108" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round"><g stroke="#312b37" stroke-width="1.9"><rect transform="rotate(-15 53 53)" x="25" y="26" width="56" height="59" rx="6" fill="#bbaeef"/><rect transform="rotate(12 75 52)" x="46" y="23" width="55" height="64" rx="6" fill="#fd875f"/><g transform="rotate(-5 63 52)"><rect x="36" y="18" width="54" height="68" rx="6" fill="#fffefc"/><path d="M47 44h31M47 52h23M47 60h15" stroke="#928d96" stroke-width="2.5"/><path d="M49 32h16" stroke="#fa744e" stroke-width="6"/></g></g><path d="M18 41 7 35M23 31l-6-11m12 6-1-11" stroke="#ef794c" stroke-width="3" fill="none"/><path d="m76 61 8 33 6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z" fill="#704dcc" stroke="#fff" stroke-width="2.5"/></svg>
-            <div><h2>Start with a ticket</h2><p>Add it to Inbox, then move it across the board as work progresses.</p></div>
+            <div><h2>Start with a ticket</h2><p id="draftHintCopy">Add it to Inbox, then move it across the board as work progresses.</p></div>
+            <button class="board-guide-button" id="boardGuideButton" type="button" aria-haspopup="dialog">How they work together<svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
             <button class="draft-icon-button" id="draftHintDismissButton" type="button" aria-label="Dismiss tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
           </div>
-          <div class="mobile-column-tabs" id="mobileColumnTabs" aria-label="Board columns"></div>
+          <div class="mobile-column-tabs" id="mobileColumnTabs" role="group" aria-label="Jump to column"></div>
           <p class="column-edit-validation-message" id="columnEditValidationMessage" role="alert" hidden></p>
 
           <div class="board-canvas" id="boardCanvas">
@@ -54213,7 +54594,7 @@
 
           updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
           show(getView());
-          return Object.freeze({ show, updateContinue, updateDirectory, closeGuide });
+          return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide });
         }
 
         root.LedgerBoardStart = Object.freeze({ create });
@@ -54242,7 +54623,10 @@
         const SAVE_WRITE_TIMEOUT_MS = 30_000;
         const SAVE_STAGE_RETRY_LIMIT = 2;
         const SAVE_STAGE_RETRY_DELAY_MS = 500;
-        const COLUMN_COLORS = ["#7d8890", "#2e6ea6", "#e24a35", "#a96912", "#167d74", "#7a5ca8"];
+        const COLUMN_COLORS = ["#647081", "#3570c8", "#d65330", "#7857c7", "#1e8668", "#7a5ca8"];
+        const COLUMN_SYMBOLS = { inbox: "board-inbox", next: "board-next", doing: "board-doing", blocked: "board-blocked", done: "board-done" };
+        const DEFAULT_COLUMN_COLORS = { inbox: "#647081", next: "#3570c8", blocked: "#7857c7", done: "#1e8668" };
+        const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Completed work" };
         const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
         const MERGE_RETRY_LIMIT = 2;
         const updateSafetyWaiters = new Set();
@@ -54375,12 +54759,17 @@
 
         function collectElements() {
           const ids = [
-            "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
+            "appShell", "workspaceName", "boardTitle", "boardWorkspace", "connectedBoardHeading", "boardMeta",
+            "globalViewTabs", "globalBoardActions", "boardViewTabs", "boardPeopleTools", "boardToolGroup",
+            "boardTab", "boardSettingsButton", "analyticsTab", "diagramsTab", "boardRenameButton", "boardMembers",
+            "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
+            "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
+            "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel",
             "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
-            "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
+            "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
             "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
-            "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftSaveButton", "draftRenameButton",
-            "draftHint", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
+            "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftMetaDivider", "draftSaveButton", "draftRenameButton",
+            "draftHint", "draftHintCopy", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
             "startFreshBoardButton", "draftSaveDialog", "draftSaveCloseButton", "draftSaveCancelButton",
             "draftChooseFolderButton", "draftExportButton", "draftFolderUnavailable", "draftSaveMessage",
             "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
@@ -54474,6 +54863,7 @@
           populateColumnSelect();
           applyConfig();
           configureHostCopy();
+          placeWorkspaceControls();
           renderAbout();
           exposeUpdateSafety();
           window.addEventListener("message", handleExtensionMessage);
@@ -54490,7 +54880,7 @@
           if (!standalone) return;
           elements.saveStateDetail.textContent = "Choose a local board folder";
           elements.connectionLabel.textContent = "Folder not selected";
-          elements.connectButton.textContent = "Open board folder";
+          elements.connectButtonLabel.textContent = "Open board folder";
           elements.welcomeTitle.textContent = "Open a local Markdown board.";
           elements.welcomeNewBoardButton.hidden = false;
           elements.welcomeConnectButton.classList.replace("primary-button", "secondary-button");
@@ -54533,6 +54923,38 @@
             setView("settings");
             elements.configBoardTitle.focus();
             elements.configBoardTitle.select();
+          });
+          elements.boardRenameButton.addEventListener("click", () => {
+            setView("settings");
+            elements.configBoardTitle.focus();
+            elements.configBoardTitle.select();
+          });
+          elements.boardMembers.addEventListener("click", () => {
+            setView("settings");
+            document.getElementById("peopleSettingsTitle")?.scrollIntoView({ block: "nearest" });
+            elements.addPersonButton.focus();
+          });
+          elements.boardGuideButton.addEventListener("click", openBoardGuide);
+          elements.boardActionsToggle.addEventListener("click", () => {
+            if (elements.boardActionsMenu.hidden) openBoardActions();
+            else closeBoardActions({ restoreFocus: true });
+          });
+          elements.boardActionsMenu.addEventListener("keydown", handleBoardActionsKeydown);
+          elements.filtersToggle.addEventListener("click", () => {
+            if (elements.filtersPopover.hidden) openFilters();
+            else closeFilters({ restoreFocus: true });
+          });
+          elements.filterReset.addEventListener("click", () => {
+            resetTicketFilters();
+            elements.filtersToggle.focus();
+          });
+          elements.filterApply.addEventListener("click", () => {
+            closeFilters({ restoreFocus: true });
+            revealFirstFilteredColumn();
+          });
+          elements.showSearchButton.addEventListener("click", () => {
+            if (elements.boardSearchControl.classList.contains("is-mobile-open")) hideMobileSearch({ restoreFocus: true });
+            else showMobileSearch();
           });
           elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
           elements.folderRecoveryKeepButton.addEventListener("click", () => {
@@ -54644,10 +55066,14 @@
             elements.draftSaveDialog,
           ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
           elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
-          elements.searchInput.addEventListener("input", renderBoard);
+          elements.searchInput.addEventListener("input", () => {
+            renderBoard();
+            if (elements.searchInput.value.trim()) revealFirstFilteredColumn();
+          });
           elements.areaFilter.addEventListener("change", renderBoard);
           elements.assigneeFilter.addEventListener("change", renderBoard);
           elements.priorityFilter.addEventListener("change", renderBoard);
+          elements.boardCanvas.addEventListener("scroll", syncMobileColumnFromScroll, { passive: true });
           [
             elements.analyticsRange,
             elements.analyticsStartDate,
@@ -54714,6 +55140,8 @@
           elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
           elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
           document.addEventListener("pointerdown", dismissCardActionMenuOnOutsideClick);
+          document.addEventListener("pointerdown", dismissBoardTools);
+          document.addEventListener("focusin", dismissBoardTools);
           document.addEventListener("dragend", finishCardDrag);
           window.addEventListener("blur", finishCardDrag);
           document.querySelectorAll("[data-close-dialog]").forEach((button) => {
@@ -54751,6 +55179,24 @@
           });
 
           document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !elements.filtersPopover.hidden) {
+              event.preventDefault();
+              closeFilters({ restoreFocus: true });
+              return;
+            }
+            if (event.key === "Escape" && !elements.boardActionsMenu.hidden) {
+              event.preventDefault();
+              closeBoardActions({ restoreFocus: true });
+              return;
+            }
+            if (event.key === "Escape" && event.target === elements.searchInput
+                && elements.boardSearchControl.classList.contains("is-mobile-open")) {
+              event.preventDefault();
+              elements.searchInput.value = "";
+              renderBoard();
+              hideMobileSearch({ restoreFocus: true });
+              return;
+            }
             if (event.key === "Escape" && !elements.cardActionMenu.hidden) {
               event.preventDefault();
               closeCardActionMenu({ restoreFocus: true });
@@ -54786,12 +55232,21 @@
               event.returnValue = "";
             }
           });
-          window.addEventListener("resize", closeCardActionMenu);
+          window.addEventListener("resize", () => {
+            const selected = state.mobileColumn;
+            closeCardActionMenu();
+            revealMobileColumn({ instant: true });
+            window.requestAnimationFrame(() => {
+              if (window.innerWidth <= 1199 && state.board?.columns.some((column) => column.id === selected)) {
+                selectMobileColumn(selected);
+              }
+            });
+          });
           document.addEventListener("scroll", handleCardActionMenuScroll, true);
         }
 
         function handleBoardShortcut(event) {
-          if (!standalone || state.currentView !== "board" || !state.board || elements.boardView.hidden
+          if (state.currentView !== "board" || !state.board || elements.boardView.hidden
               || event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
           const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
           if (key !== "n" && key !== "/") return;
@@ -54806,8 +55261,168 @@
             openCardDialog(null, firstColumnId());
           } else if (!elements.searchInput.disabled) {
             event.preventDefault();
-            elements.searchInput.focus();
+            showMobileSearch();
           }
+        }
+
+        function placeWorkspaceControls() {
+          const workspace = Boolean(state.board) && ["board", "settings", "analytics"].includes(state.currentView);
+          const active = document.activeElement;
+          elements.appShell.dataset.boardLoaded = String(Boolean(state.board));
+          elements.appShell.dataset.view = state.currentView;
+          elements.boardWorkspace.hidden = !workspace;
+          elements.boardToolbar.dataset.view = state.currentView;
+          elements.boardToolGroup.hidden = state.currentView !== "board";
+          elements.filterSummary.hidden = state.currentView !== "board" || !boardHasFilters();
+          const move = (element, parent, before = null) => {
+            if (element.parentElement !== parent || (before && element.nextElementSibling !== before)) {
+              parent.insertBefore(element, before?.parentElement === parent ? before : null);
+            }
+          };
+          if (workspace) {
+            for (const element of [elements.boardTab, elements.analyticsTab]) elements.boardViewTabs.append(element);
+            move(elements.boardSettingsButton, elements.boardPeopleTools, elements.boardPeopleTools.querySelector(".board-menu-wrap"));
+            const meta = [elements.saveState];
+            if (!isDraft()) meta.push(elements.connectButton);
+            meta.push(elements.saveButton, elements.connectionState, elements.mergeConflictIndicator, elements.repairButton);
+            for (const element of meta) elements.boardMeta.append(element);
+            const menu = [elements.reloadButton, elements.newBoardButton, elements.disconnectBoardButton, elements.exportBundleButton];
+            if (isDraft()) menu.push(elements.connectButton);
+            if (standalone) menu.push(elements.aboutButton);
+            for (const element of menu) {
+              element.setAttribute("role", "menuitem");
+              elements.boardActionsMenu.append(element);
+            }
+            if (!standalone) {
+              elements.aboutButton.removeAttribute("role");
+              elements.globalBoardActions.append(elements.aboutButton);
+            }
+            elements.boardTab.querySelector(".view-tab-label").textContent = "Tickets";
+            elements.boardTab.setAttribute("aria-label", "Tickets");
+            elements.boardSettingsButton.querySelector(".view-tab-label").textContent = "Board settings";
+            elements.boardSettingsButton.setAttribute("aria-label", "Board settings");
+            elements.boardSettingsButton.title = "Board settings";
+          } else {
+            const tabs = [elements.boardTab, elements.boardSettingsButton, elements.analyticsTab, elements.diagramsTab];
+            tabs.forEach((element) => elements.globalViewTabs.append(element));
+            const controls = [
+              elements.saveState, elements.mergeConflictIndicator, elements.connectionState, elements.aboutButton,
+              elements.reloadButton, elements.repairButton, elements.connectButton, elements.newBoardButton,
+              elements.disconnectBoardButton, elements.exportBundleButton, elements.saveButton,
+            ];
+            for (const element of controls) {
+              element.removeAttribute("role");
+              elements.globalBoardActions.append(element);
+            }
+            elements.boardTab.querySelector(".view-tab-label").textContent = "Board";
+            elements.boardTab.removeAttribute("aria-label");
+            elements.boardSettingsButton.querySelector(".view-tab-label").textContent = "People & labels";
+            elements.boardSettingsButton.removeAttribute("aria-label");
+            elements.boardSettingsButton.removeAttribute("title");
+            closeBoardActions();
+            closeFilters();
+          }
+          if (active instanceof HTMLElement && active.isConnected && active !== document.body
+              && active.getClientRects().length && document.activeElement !== active) active.focus({ preventScroll: true });
+        }
+
+        function openBoardActions() {
+          closeFilters();
+          elements.boardActionsMenu.hidden = false;
+          elements.boardActionsToggle.setAttribute("aria-expanded", "true");
+          boardActionItems()[0]?.focus();
+        }
+
+        function closeBoardActions({ restoreFocus = false } = {}) {
+          if (elements.boardActionsMenu.hidden) return;
+          elements.boardActionsMenu.hidden = true;
+          elements.boardActionsToggle.setAttribute("aria-expanded", "false");
+          if (restoreFocus) elements.boardActionsToggle.focus();
+        }
+
+        function boardActionItems() {
+          return [...elements.boardActionsMenu.querySelectorAll("button:not([hidden]):not(:disabled)")];
+        }
+
+        function handleBoardActionsKeydown(event) {
+          const items = boardActionItems();
+          const current = items.indexOf(document.activeElement);
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const direction = event.key === "ArrowDown" ? 1 : -1;
+            items[(current + direction + items.length) % items.length]?.focus();
+          } else if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            (event.key === "Home" ? items[0] : items.at(-1))?.focus();
+          } else if (event.key === "Tab") {
+            closeBoardActions({ restoreFocus: true });
+          }
+        }
+
+        function openFilters() {
+          closeBoardActions();
+          hideMobileSearch();
+          elements.filtersPopover.hidden = false;
+          elements.filtersToggle.setAttribute("aria-expanded", "true");
+          elements.areaFilter.focus();
+        }
+
+        function closeFilters({ restoreFocus = false } = {}) {
+          if (elements.filtersPopover.hidden) return;
+          elements.filtersPopover.hidden = true;
+          elements.filtersToggle.setAttribute("aria-expanded", "false");
+          if (restoreFocus) elements.filtersToggle.focus();
+        }
+
+        function dismissBoardTools(event) {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          if (!target.closest("#filtersPopover, #filtersToggle")) closeFilters();
+          if (!target.closest("#boardActionsMenu, #boardActionsToggle, dialog")) closeBoardActions();
+          if (!target.closest("#boardSearchControl, #showSearchButton, #filtersPopover, #filtersToggle")) hideMobileSearch();
+        }
+
+        function showMobileSearch() {
+          closeFilters();
+          closeBoardActions();
+          elements.boardSearchControl.classList.add("is-mobile-open");
+          elements.showSearchButton.setAttribute("aria-expanded", "true");
+          elements.showSearchButton.setAttribute("aria-label", "Close search");
+          elements.showSearchButton.querySelector("use").setAttribute("href", "#board-close");
+          elements.searchInput.focus();
+        }
+
+        function hideMobileSearch({ restoreFocus = false } = {}) {
+          elements.boardSearchControl.classList.remove("is-mobile-open");
+          elements.showSearchButton.setAttribute("aria-expanded", "false");
+          elements.showSearchButton.setAttribute("aria-label", "Show search");
+          elements.showSearchButton.querySelector("use").setAttribute("href", "#board-search");
+          if (restoreFocus) elements.showSearchButton.focus();
+        }
+
+        function openBoardGuide(event) {
+          if (startScreen) {
+            startScreen.openGuide("together", event.currentTarget);
+            return;
+          }
+          const opener = event.currentTarget;
+          const dialog = document.getElementById("startGuideDialog");
+          const close = document.getElementById("startGuideClose");
+          const pane = document.getElementById("startTogetherPane");
+          for (const section of dialog.querySelectorAll(":scope > section")) section.hidden = section !== pane;
+          dialog.setAttribute("aria-labelledby", "startTogetherTitle");
+          dialog.showModal();
+          close.focus();
+          const restore = () => {
+            opener.focus();
+            dialog.removeEventListener("close", restore);
+          };
+          dialog.addEventListener("close", restore);
+          close.onclick = () => dialog.close();
+          document.getElementById("startTogetherDiagramsButton").onclick = () => {
+            dialog.close();
+            setView("diagrams");
+          };
         }
 
         function populateColumnSelect() {
@@ -54922,6 +55537,10 @@
           const draft = isDraft();
           elements.appShell.dataset.draft = String(draft);
           elements.draftBoardHeading.hidden = !draft;
+          elements.connectedBoardHeading.hidden = draft;
+          elements.draftBoardStatus.hidden = !draft;
+          elements.draftMetaDivider.hidden = !draft;
+          elements.draftSaveButton.hidden = !draft;
           elements.boardView.setAttribute("aria-labelledby", draft ? "draftBoardTitle" : "boardTitle");
           elements.newBoardButton.hidden = !standalone || !state.board;
           elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
@@ -54935,19 +55554,22 @@
             elements.draftSaveCancelButton.disabled = state.draftFolderSaving;
             elements.draftSaveCloseButton.disabled = state.draftFolderSaving;
             if (state.board) {
-              elements.connectButton.textContent = draft
+              elements.connectButtonLabel.textContent = draft
                 ? state.directoryCanChoose ? "Open board folder" : "Import board files"
-                : state.storageMode === "imported" ? "Import another bundle" : elements.connectButton.textContent;
+                : state.storageMode === "imported" ? "Import another bundle" : elements.connectButtonLabel.textContent;
               elements.reloadButton.disabled = draft;
               elements.disconnectBoardButton.textContent = draft ? "Close draft" : elements.disconnectBoardButton.textContent;
             }
           }
           updateDraftHint();
+          placeWorkspaceControls();
         }
 
         function updateDraftHint() {
           const empty = state.board?.columns.every((column) => column.cards.length === 0);
-          elements.draftHint.hidden = !isDraft() || !empty || state.draftHintDismissed || boardHasFilters();
+          const first = state.board?.columns[0];
+          if (first) elements.draftHintCopy.textContent = `Add it to ${first.label}, then move it across the board as work progresses.`;
+          elements.draftHint.hidden = !empty || state.draftHintDismissed || boardHasFilters();
         }
 
         function boardHasFilters() {
@@ -54960,6 +55582,86 @@
           elements.areaFilter.value = "";
           elements.assigneeFilter.value = "";
           elements.priorityFilter.value = "";
+        }
+
+        function resetTicketFilters() {
+          clearTicketFilters();
+          renderBoard();
+          closeFilters({ restoreFocus: true });
+        }
+
+        function renderFilterSummary(total = 0, visible = 0) {
+          const filters = [];
+          const query = elements.searchInput.value.trim();
+          if (query) filters.push({ key: "search", label: `Search: ${query}` });
+          if (elements.areaFilter.value) filters.push({ key: "area", label: `Label: ${getEntity(elements.areaFilter.value).name}` });
+          if (elements.assigneeFilter.value) filters.push({
+            key: "assignee",
+            label: `Assignee: ${elements.assigneeFilter.value === "__unassigned__" ? "Unassigned" : getPerson(elements.assigneeFilter.value).name}`,
+          });
+          if (elements.priorityFilter.value) filters.push({ key: "priority", label: elements.priorityFilter.value });
+          const selected = filters.filter((filter) => filter.key !== "search").length;
+          elements.filterCount.textContent = String(selected);
+          elements.filterCount.hidden = selected === 0;
+          elements.filtersToggle.classList.toggle("is-applied", selected > 0);
+          elements.filterSummary.hidden = state.currentView !== "board" || filters.length === 0;
+          elements.filterSummary.replaceChildren();
+          if (!filters.length) return;
+          const copy = document.createElement("span");
+          copy.textContent = `${visible} of ${total} ${total === 1 ? "ticket" : "tickets"}`;
+          elements.filterSummary.append(copy);
+          filters.forEach((filter) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "filter-pill";
+            chip.setAttribute("aria-label", `Remove filter: ${filter.label}`);
+            const text = document.createElement("span");
+            text.textContent = filter.label;
+            chip.append(text, createBoardIcon("board-close"));
+            chip.addEventListener("click", () => {
+              const input = { search: elements.searchInput, area: elements.areaFilter, assignee: elements.assigneeFilter, priority: elements.priorityFilter }[filter.key];
+              input.value = "";
+              renderBoard();
+              (elements.filterSummary.querySelector("button") || elements.filtersToggle).focus();
+            });
+            elements.filterSummary.append(chip);
+          });
+          const clear = document.createElement("button");
+          clear.type = "button";
+          clear.className = "filter-clear";
+          clear.textContent = "Clear all";
+          clear.addEventListener("click", resetTicketFilters);
+          elements.filterSummary.append(clear);
+        }
+
+        function revealFirstFilteredColumn() {
+          const card = elements.kanbanBoard.querySelector(".kanban-card:not(.is-filtered-out)");
+          if (card) selectMobileColumn(card.closest(".kanban-column").dataset.column);
+        }
+
+        function renderBoardMembers() {
+          elements.boardMembers.replaceChildren();
+          const people = state.config.people;
+          elements.boardMembers.hidden = !state.board || people.length === 0;
+          if (!state.board || !people.length) return;
+          people.slice(0, 4).forEach((person) => {
+            const avatar = document.createElement("span");
+            avatar.className = "person-avatar";
+            avatar.style.setProperty("--person-color", person.color);
+            avatar.style.setProperty("--person-ink", avatarTextColor(person.color));
+            avatar.textContent = initials(person.name);
+            avatar.title = person.name;
+            avatar.setAttribute("aria-hidden", "true");
+            elements.boardMembers.append(avatar);
+          });
+          if (people.length > 4) {
+            const more = document.createElement("span");
+            more.className = "board-member-more";
+            more.textContent = `+${people.length - 4}`;
+            more.setAttribute("aria-hidden", "true");
+            elements.boardMembers.append(more);
+          }
+          elements.boardMembers.title = `People and labels: ${people.map((person) => person.name).join(", ")}`;
         }
 
         function connectRepository() {
@@ -55397,7 +56099,7 @@
             : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
           elements.browserNote.textContent = `${storageName}. ${externalChanges} `
             + "No credentials enter the board model, and local mode makes no network requests.";
-          elements.connectButton.textContent = storageMode === "draft"
+          elements.connectButtonLabel.textContent = storageMode === "draft"
             ? state.directoryCanChoose ? "Open board folder" : "Import board files"
             : storageMode === "imported"
             ? "Import another bundle"
@@ -55441,6 +56143,7 @@
           }
 
           applyConfig();
+          placeWorkspaceControls();
           renderAll();
           startupMark("board-rendered", { once: true });
           updateDirtyState();
@@ -55645,7 +56348,7 @@
 
         function handleOneDriveState(message) {
           if (!standalone) return;
-          elements.connectButton.textContent = "Reconnect OneDrive";
+          elements.connectButtonLabel.textContent = "Reconnect OneDrive";
           elements.connectButton.hidden = false;
           elements.connectionState.dataset.state = "online";
           elements.connectionLabel.textContent = "OneDrive app folder connected";
@@ -55702,7 +56405,7 @@
             : failure?.code === "offline-pending"
               ? "OneDrive offline"
               : "OneDrive needs review";
-          if (state.storageMode === "onedrive") elements.connectButton.textContent = "Reconnect OneDrive";
+          if (state.storageMode === "onedrive") elements.connectButtonLabel.textContent = "Reconnect OneDrive";
           setStatus(failure?.message || "The OneDrive operation did not complete.", "warning");
           showToast(failure?.message || "The OneDrive operation did not complete.", "error");
           if (!state.board) {
@@ -55718,7 +56421,7 @@
 
         function handleGoogleDriveState(message) {
           if (!standalone) return;
-          elements.connectButton.textContent = "Reconnect Google Drive";
+          elements.connectButtonLabel.textContent = "Reconnect Google Drive";
           elements.connectButton.hidden = false;
           elements.connectionState.dataset.state = "online";
           elements.connectionLabel.textContent = "Google Drive app data connected";
@@ -55769,7 +56472,7 @@
               ? "Google Drive offline"
               : "Google Drive needs review";
           if (state.storageMode === "google-drive") {
-            elements.connectButton.textContent = "Reconnect Google Drive";
+            elements.connectButtonLabel.textContent = "Reconnect Google Drive";
           }
           setStatus(failure?.message || "The Google Drive operation did not complete.", "warning");
           showToast(failure?.message || "The Google Drive operation did not complete.", "error");
@@ -55822,7 +56525,7 @@
           elements.addCardButton.disabled = true;
           elements.saveButton.disabled = true;
           elements.settingsSaveButton.disabled = true;
-          elements.connectButton.textContent = "Open board folder";
+          elements.connectButtonLabel.textContent = "Open board folder";
           elements.connectionState.dataset.state = "offline";
           elements.connectionLabel.textContent = "Folder not selected";
           elements.lastLoadedLabel.textContent = "";
@@ -56669,6 +57372,7 @@
           populateAssigneeFilter();
           populateEntityOptions();
           populatePersonOptions();
+          renderBoardMembers();
           renderBoard();
           if (state.currentView === "analytics" || state.analytics) renderAnalytics();
           else updateAnalyticsSummary();
@@ -56682,21 +57386,26 @@
             elements.kanbanBoard.replaceChildren();
             elements.mobileColumnTabs.replaceChildren();
             updateStats();
+            renderFilterSummary();
             return;
           }
 
+          const scroll = elements.boardCanvas.scrollLeft;
           elements.kanbanBoard.replaceChildren();
           elements.mobileColumnTabs.replaceChildren();
-          elements.kanbanBoard.style.gridTemplateColumns = `repeat(${state.board.columns.length}, minmax(var(--column-width), 1fr))`;
+          elements.kanbanBoard.style.setProperty("--column-count", state.board.columns.length);
+          elements.kanbanBoard.dataset.empty = String(state.board.columns.every((column) => column.cards.length === 0));
           const query = elements.searchInput.value.trim().toLowerCase();
           const area = elements.areaFilter.value;
           const assignee = elements.assigneeFilter.value;
           const priority = elements.priorityFilter.value;
+          let visibleTotal = 0;
 
           state.board.columns.forEach((column, columnIndex) => {
             const columnElement = document.createElement("section");
             columnElement.className = "kanban-column";
             columnElement.dataset.column = column.id;
+            columnElement.id = `column-${column.id}`;
             columnElement.style.setProperty("--column-color", columnColor(column.id, columnIndex));
             if (column.id === state.mobileColumn) {
               columnElement.classList.add("is-mobile-active");
@@ -56705,9 +57414,7 @@
             const header = document.createElement("header");
             header.className = "column-header";
             header.dataset.editing = String(state.editingColumnId === column.id);
-            const index = document.createElement("span");
-            index.className = "column-index";
-            index.textContent = String(columnIndex + 1).padStart(2, "0");
+            const status = createBoardIcon(COLUMN_SYMBOLS[column.id] || "board-custom", "column-status");
             const titleBlock = document.createElement("div");
             titleBlock.className = "column-title-block";
             const title = document.createElement("h2");
@@ -56781,9 +57488,7 @@
               editButton.append(label, cue);
               title.append(editButton);
             }
-            const description = document.createElement("p");
-            description.textContent = `Workflow stage ${columnIndex + 1} of ${state.board.columns.length}`;
-            titleBlock.append(title, description);
+            if (!title.parentElement) titleBlock.append(title);
             const count = document.createElement("span");
             count.className = "column-count";
             count.textContent = String(column.cards.length);
@@ -56794,7 +57499,7 @@
             addButton.title = `Add ticket to ${column.label}`;
             addButton.setAttribute("aria-label", `Add ticket to ${column.label}`);
             addButton.addEventListener("click", () => openCardDialog(null, column.id));
-            header.append(index, titleBlock, count, addButton);
+            header.append(status, titleBlock, count, addButton);
 
             const cardList = document.createElement("div");
             cardList.className = "card-list";
@@ -56809,6 +57514,7 @@
                 cardElement.classList.add("is-filtered-out");
               } else {
                 visibleCount += 1;
+                visibleTotal += 1;
               }
               cardList.append(cardElement);
             });
@@ -56832,6 +57538,22 @@
           });
 
           updateStats();
+          renderFilterSummary(state.board.columns.reduce((sum, column) => sum + column.cards.length, 0), visibleTotal);
+          if (scroll > 0 && elements.boardCanvas.scrollWidth > elements.boardCanvas.clientWidth) {
+            elements.boardCanvas.scrollLeft = scroll;
+          } else {
+            revealMobileColumn({ instant: true });
+          }
+        }
+
+        function createBoardIcon(symbol, className = "board-icon") {
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("class", className);
+          svg.setAttribute("aria-hidden", "true");
+          const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+          use.setAttribute("href", `#${symbol}`);
+          svg.append(use);
+          return svg;
         }
 
         function startColumnHeaderEdit(columnId) {
@@ -56986,12 +57708,14 @@
           const button = document.createElement("button");
           button.type = "button";
           button.className = "kanban-card";
+          button.classList.toggle("is-complete", card.checked || card.columnId === "done");
           button.draggable = true;
           button.dataset.cardId = card.id;
           button.setAttribute("aria-haspopup", "menu");
           button.setAttribute("aria-controls", "cardActionMenu");
           button.setAttribute("aria-expanded", "false");
           button.style.setProperty("--entity-color", entity.color);
+          button.style.setProperty("--entity-mix", entityTextMix(entity.color));
           button.setAttribute(
             "aria-label",
             `${card.id}, ${card.title}, ${entity.name}, ${person ? `assigned to ${person.name}` : "unassigned"}, ${card.priority}`,
@@ -57027,21 +57751,43 @@
           const priority = document.createElement("span");
           priority.className = "card-priority";
           priority.dataset.priority = card.priority;
-          priority.textContent = card.priority;
+          const bars = document.createElement("span");
+          bars.className = "priority-bars";
+          bars.setAttribute("aria-hidden", "true");
+          for (let index = 0; index < 4; index += 1) {
+            const bar = document.createElement("i");
+            bar.classList.toggle("on", index < 5 - Number(card.priority.slice(1)));
+            bar.style.height = `${4 + index * 3}px`;
+            bars.append(bar);
+          }
+          const priorityLabel = document.createElement("span");
+          priorityLabel.textContent = card.priority;
+          priority.append(bars, priorityLabel);
           footer.append(priority);
+          const assignee = document.createElement("span");
+          assignee.className = "card-assignee";
           if (person) {
-            const assignee = document.createElement("span");
-            assignee.className = "card-assignee";
             assignee.style.setProperty("--person-color", person.color);
             assignee.style.setProperty("--person-ink", avatarTextColor(person.color));
             const avatar = document.createElement("span");
             avatar.className = "person-avatar";
             avatar.textContent = initials(person.name);
+            avatar.setAttribute("aria-hidden", "true");
             const name = document.createElement("span");
-            name.textContent = person.name;
+            name.className = "person-name";
+            const short = document.createElement("span");
+            short.className = "person-short-name";
+            short.textContent = person.name.split(/\s+/)[0];
+            const full = document.createElement("span");
+            full.className = "visually-hidden";
+            full.textContent = person.name;
+            name.append(short, full);
+            name.title = person.name;
             assignee.append(avatar, name);
-            footer.append(assignee);
+          } else {
+            assignee.textContent = "Unassigned";
           }
+          footer.append(assignee);
           const customDetailCount = card.rawDetailLines.filter((line) => {
             const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
             return match && !["description", "assignee"].includes(match[1].trim().toLowerCase());
@@ -57118,11 +57864,21 @@
         }
 
         function avatarTextColor(color) {
+          const luminance = colorLuminance(color);
+          // The black/white crossover keeps initials at least 4.5:1 on any configured color.
+          return luminance > 0.179 ? "#000" : "#fff";
+        }
+
+        function colorLuminance(color) {
           const [red, green, blue] = [1, 3, 5]
             .map((index) => parseInt(color.slice(index, index + 2), 16) / 255)
             .map((channel) => channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-          // The black/white crossover keeps initials at least 4.5:1 on any configured color.
-          return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? "#000" : "#fff";
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        }
+
+        function entityTextMix(color) {
+          const luminance = colorLuminance(color);
+          return luminance < 0.08 || luminance > 0.65 ? "35%" : standalone ? "67%" : "55%";
         }
 
         function openCardActionMenu(card, trigger, pointer = null) {
@@ -57305,7 +58061,7 @@
         }
 
         function createEmptyColumn(column) {
-          if (isDraft() && state.board.columns[0].id === column.id
+          if (state.board.columns[0].id === column.id
               && state.board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
             const button = document.createElement("button");
             button.type = "button";
@@ -57319,6 +58075,14 @@
           }
           const empty = document.createElement("div");
           empty.className = "empty-column";
+          if (state.board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
+            empty.textContent = EMPTY_COLUMN_COPY[column.id] || "No tickets yet";
+            return empty;
+          }
+          if (boardHasFilters()) {
+            empty.textContent = "No matching tickets";
+            return empty;
+          }
           const copy = document.createElement("div");
           const strong = document.createElement("strong");
           strong.textContent = `${column.label} is clear`;
@@ -57331,18 +58095,74 @@
           const button = document.createElement("button");
           button.type = "button";
           button.className = "mobile-column-tab";
+          button.dataset.column = column.id;
+          button.style.setProperty("--column-color", columnColor(column.id, state.board.columns.indexOf(column)));
+          button.setAttribute("aria-pressed", String(column.id === state.mobileColumn));
+          button.setAttribute("aria-controls", `column-${column.id}`);
+          button.setAttribute("aria-label", `${column.label}, ${column.cards.length} ${column.cards.length === 1 ? "ticket" : "tickets"}`);
           if (column.id === state.mobileColumn) {
             button.classList.add("is-active");
           }
-          button.append(document.createTextNode(column.label));
+          const label = document.createElement("span");
+          label.className = "mobile-column-label";
+          label.textContent = column.id === "blocked" && column.label === "Review / Blocked" ? "Review" : column.label;
+          label.title = column.label;
           const count = document.createElement("span");
+          count.className = "mobile-column-count";
           count.textContent = String(column.cards.length);
-          button.append(count);
+          button.append(label, count);
           button.addEventListener("click", () => {
-            state.mobileColumn = column.id;
-            renderBoard();
+            selectMobileColumn(column.id);
           });
           return button;
+        }
+
+        function selectMobileColumn(columnId) {
+          if (!state.board?.columns.some((column) => column.id === columnId)) return;
+          state.mobileColumn = columnId;
+          elements.kanbanBoard.querySelectorAll(".kanban-column").forEach((column) => {
+            column.classList.toggle("is-mobile-active", column.dataset.column === columnId);
+          });
+          elements.mobileColumnTabs.querySelectorAll(".mobile-column-tab").forEach((tab) => {
+            const active = tab.dataset.column === columnId;
+            tab.classList.toggle("is-active", active);
+            tab.setAttribute("aria-pressed", String(active));
+          });
+          revealMobileColumn({ instant: true });
+        }
+
+        function revealMobileColumn({ instant = false } = {}) {
+          if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
+          const lane = [...elements.kanbanBoard.querySelectorAll(".kanban-column")]
+            .find((column) => column.dataset.column === state.mobileColumn);
+          if (!lane) return;
+          const left = lane.getBoundingClientRect().left - elements.kanbanBoard.getBoundingClientRect().left;
+          if (Math.abs(elements.boardCanvas.scrollLeft - left) < 2) return;
+          const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          elements.boardCanvas.scrollTo({ left, behavior: instant || reduced ? "instant" : "smooth" });
+        }
+
+        function syncMobileColumnFromScroll() {
+          if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
+          const lanes = [...elements.kanbanBoard.querySelectorAll(".kanban-column")];
+          const base = elements.kanbanBoard.getBoundingClientRect().left;
+          const left = elements.boardCanvas.getBoundingClientRect().left + 4;
+          const closest = lanes.reduce((best, lane) => {
+            const distance = Math.abs(lane.getBoundingClientRect().left - left);
+            return !best || distance < best.distance ? { lane, distance } : best;
+          }, null);
+          if (closest && closest.lane.dataset.column !== state.mobileColumn) {
+            state.mobileColumn = closest.lane.dataset.column;
+            lanes.forEach((lane) => lane.classList.toggle("is-mobile-active", lane === closest.lane));
+            elements.mobileColumnTabs.querySelectorAll(".mobile-column-tab").forEach((tab) => {
+              const active = tab.dataset.column === state.mobileColumn;
+              tab.classList.toggle("is-active", active);
+              tab.setAttribute("aria-pressed", String(active));
+              if (active && tab.getBoundingClientRect().left < base) {
+                tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }
+            });
+          }
         }
 
         function bindDropZone(cardList, column) {
@@ -57476,7 +58296,7 @@
 
         function columnColor(columnId, index) {
           if (columnId === "doing") return state.config.appearance.accent;
-          return COLUMN_COLORS[index % COLUMN_COLORS.length];
+          return DEFAULT_COLUMN_COLORS[columnId] || COLUMN_COLORS[index % COLUMN_COLORS.length];
         }
 
         function populateAreaFilter() {
@@ -57794,6 +58614,7 @@
 
           renderDirectory(elements.peopleList, config.people, "person");
           renderDirectory(elements.entityList, config.entities, "entity");
+          renderBoardMembers();
           renderColumns();
         }
 
@@ -58429,9 +59250,12 @@
           document.documentElement.style.setProperty("--accent", accent);
           document.documentElement.style.setProperty("--accent-dark", shadeColor(accent, -24));
           elements.appShell.dataset.density = density;
+          elements.kanbanBoard.querySelectorAll('[data-column="doing"]').forEach((column) => column.style.setProperty("--column-color", accent));
+          elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent));
           elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
           elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
           elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+          renderBoardMembers();
           document.title = standalone && state.currentView === "home"
             ? "LedgerBoard · Start"
             : isDraft()
@@ -58450,10 +59274,16 @@
         function setView(view, { fromLocation = false } = {}) {
           const previous = state.currentView;
           state.currentView = view;
+          if (previous !== view) {
+            closeBoardActions();
+            closeFilters();
+            hideMobileSearch();
+          }
           elements.boardView.hidden = view !== "board";
           elements.settingsView.hidden = view !== "settings";
           elements.analyticsView.hidden = view !== "analytics";
           elements.diagramsView.hidden = view !== "diagrams";
+          placeWorkspaceControls();
           startScreen?.show(view, { fromLocation });
           if (standalone && view === "home") document.title = "LedgerBoard · Start";
           else if (standalone && previous === "home") applyConfig();
@@ -58473,6 +59303,7 @@
             const diagrams = ensureDiagrams();
             diagrams.editor.show();
           }
+          if (view === "board" && state.board) revealMobileColumn({ instant: true });
           if (!fromLocation) {
             if (diagramGallery) diagramGallery.updateView(view);
             else navigation.write(view);
@@ -59981,7 +60812,7 @@
               : offline
                 ? `${providerName()} needs network or retry`
                 : `${providerName()} needs review`;
-            elements.connectButton.textContent = `Reconnect ${providerName()}`;
+            elements.connectButtonLabel.textContent = `Reconnect ${providerName()}`;
           }
           if ((state.storageRecovery || state.saveOutcomeUnknown) && state.saveReview) {
             showSaveReview(state.saveReview, state.recoveryFailure);

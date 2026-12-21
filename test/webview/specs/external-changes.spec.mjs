@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   boardSource, columnCardIds, dragCardTo, finishDrag,
-  holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, startDrag, waitForSaved,
+  holdOrdinaryAutosave, openBoard, openCardDialog, saveNow, selectFilter, startDrag, waitForSaved,
 } from './helpers.mjs';
 
 function externalWrite(page, edit) {
@@ -123,7 +123,7 @@ test.describe('external Markdown changes', () => {
 
   test('refreshes a clean board in place and keeps filters and focus', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#priorityFilter').selectOption('P2');
+    await selectFilter(page, '#priorityFilter', 'P2');
     await page.locator('[data-card-id="AO-003"]').focus();
 
     await externalWrite(page, { board: RENAME_AO_002 });

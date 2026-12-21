@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { columnCardIds, openBoard } from './helpers.mjs';
+import { columnCardIds, openBoard, selectFilter } from './helpers.mjs';
 
 const visibleCards = (page) =>
   page.locator('.kanban-card:not(.is-filtered-out)');
@@ -24,7 +24,7 @@ test.describe('filtering and search', () => {
 
   test('filters by label', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#areaFilter').selectOption('northstar');
+    await selectFilter(page, '#areaFilter', 'northstar');
 
     await expect(visibleCards(page)).toHaveCount(3);
     await expect(page.locator('[data-card-id="AO-004"]')).toHaveClass(/is-filtered-out/);
@@ -32,14 +32,14 @@ test.describe('filtering and search', () => {
 
   test('filters by assignee', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#assigneeFilter').selectOption('jordan-lee');
+    await selectFilter(page, '#assigneeFilter', 'jordan-lee');
 
     await expect(visibleCards(page)).toHaveCount(2);
   });
 
   test('filters by priority', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#priorityFilter').selectOption('P1');
+    await selectFilter(page, '#priorityFilter', 'P1');
 
     await expect(visibleCards(page)).toHaveCount(1);
     await expect(visibleCards(page)).toHaveAttribute('data-card-id', 'AO-004');
@@ -47,8 +47,8 @@ test.describe('filtering and search', () => {
 
   test('combines filters and shows nothing when they do not intersect', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#areaFilter').selectOption('northstar');
-    await page.locator('#priorityFilter').selectOption('P1');
+    await selectFilter(page, '#areaFilter', 'northstar');
+    await selectFilter(page, '#priorityFilter', 'P1');
 
     await expect(visibleCards(page)).toHaveCount(0);
     await expect(page.locator('.kanban-card')).toHaveCount(6);

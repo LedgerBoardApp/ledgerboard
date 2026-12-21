@@ -95,8 +95,10 @@
     if (header && !header.hidden) {
       const why = document.getElementById('startWhyButton');
       const guide = document.getElementById('startGuideButton');
+      const boardActions = document.getElementById('boardActionsToggle');
       if (why?.getClientRects().length) return why;
       if (aboutButton?.getClientRects().length) return aboutButton;
+      if (boardActions?.getClientRects().length) return boardActions;
       if (guide?.getClientRects().length) return guide;
     }
     return aboutButton;
@@ -237,7 +239,7 @@
     }
     noticeControls.root.hidden = !update.available || update.deferred;
     if (aboutSection) aboutSection.hidden = !update.available;
-    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide']]) {
+    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Board actions']]) {
       const button = document.getElementById(id);
       if (!button) continue;
       if (update.available) button.dataset.updateAvailable = 'true';

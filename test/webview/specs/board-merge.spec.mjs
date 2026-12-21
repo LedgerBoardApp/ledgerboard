@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, startDrag, waitForSaved } from './helpers.mjs';
+import { boardSource, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
 
 function external(page, edits) {
   return page.evaluate((edits) => {
@@ -27,7 +27,7 @@ test.describe('semantic board changes', () => {
 
   test('merges disjoint edits without a dialog and shows a quiet clickable external summary', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#priorityFilter').selectOption('P2');
+    await selectFilter(page, '#priorityFilter', 'P2');
     await page.locator('[data-card-id="AO-003"]').focus();
     await external(page, { board: ['Define reporting signal', 'Define reporting signal externally'] });
 

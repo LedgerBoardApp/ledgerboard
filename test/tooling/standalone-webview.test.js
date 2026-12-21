@@ -72,6 +72,19 @@ test('the standalone build includes the shared start shell before the host app',
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });
 
+test('the generated board bundles its scoped styles and real workspace controls', () => {
+  const html = buildWebviewHtml();
+  const boardStyles = html.indexOf('--board-paper: var(--paper)');
+  const studioStyles = html.indexOf('/* Studio layout.');
+  assert.ok(boardStyles > 0 && studioStyles > boardStyles);
+  for (const id of ['boardWorkspace', 'boardActionsMenu', 'filtersPopover', 'boardMembers', 'boardGuideButton']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /id="board-inbox"/);
+  assert.match(html, /id="board-done"/);
+  assert.doesNotMatch(html, /id="(?:sampleBanner|tryExampleButton)"/);
+});
+
 test('standalone storage never serializes board content for permission recovery', () => {
   const standalone = fs.readFileSync(
     repositoryPath('src', 'webview', 'standalone.js'),

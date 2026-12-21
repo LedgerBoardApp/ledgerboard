@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { dragCardTo, holdOrdinaryAutosave, openCardDialog, waitForSaved } from './helpers.mjs';
+import { boardAction, dragCardTo, holdOrdinaryAutosave, openCardDialog, selectFilter, showBoardAction, waitForSaved } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -679,7 +679,7 @@ test('refuses any existing board file without overwriting and keeps the draft ex
   await page.locator('#draftSaveCancelButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept after a folder conflict');
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
   expect(archive.get('BOARD.md')).toContain('Kept after a folder conflict');
 });
@@ -712,7 +712,7 @@ for (const race of ['content', 'writer', 'identity', 'stamp']) {
     else expect(files['BOARD.md']).toBe(external);
     await page.locator('#draftSaveCancelButton').click();
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#exportBundleButton').click();
+    await boardAction(page, '#exportBundleButton');
     const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
     expect(archive.get('BOARD.md')).toContain('Draft kept after a file race');
     expect(archive.get('BOARD.md')).not.toContain('External board edit');
@@ -752,7 +752,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
   await page.locator('#draftSaveCancelButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Original draft title');
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
   expect(archive.get('BOARD.md')).toContain('Original draft title');
   expect(archive.get('BOARD.md')).not.toContain('External title after verification');
@@ -789,7 +789,7 @@ for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', '
     await page.locator('#draftSaveCancelButton').click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText(`Kept after ${failure}`);
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#exportBundleButton').click();
+    await boardAction(page, '#exportBundleButton');
     const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
     expect(archive.get('BOARD.md')).toContain(`Kept after ${failure}`);
     expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
@@ -812,7 +812,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   await page.locator('#cardTitle').fill('Exported without folder access');
   await page.locator('#submitCardButton').click();
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
   const files = readStoredZip(await readFile(await download.path()));
@@ -855,23 +855,23 @@ test('a new draft confirms before replacing work and an old reconnect cannot rep
   }));
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   await expect(page.locator('.kanban-card')).toHaveCount(0);
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await openCardDialog(page, null);
   await page.locator('#cardTitle').fill('Keep this draft');
   await page.locator('#submitCardButton').click();
   await waitForSaved(page);
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeVisible();
   await expect(page.locator('#freshBoardDialog')).toContainText('Save it to a folder or export a ZIP');
   await page.locator('#continueDraftButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Keep this draft');
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await page.locator('#startFreshBoardButton').click();
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#openSavedBoardButton')).toBeVisible();
   await page.locator('#openSavedBoardButton').click();
@@ -889,12 +889,12 @@ test('a new draft confirms before discarding unsaved work from an existing folde
   await page.locator('#cardTitle').fill('Unsaved folder edit');
   await page.locator('#submitCardButton').click();
   await expect(page.locator('#unsavedIndicator')).toBeVisible();
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeVisible();
   await expect(page.locator('#freshBoardCopy')).toContainText('Save any unsaved changes first');
   await page.locator('#continueDraftButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Unsaved folder edit');
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await page.locator('#startFreshBoardButton').click();
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   await expect(page.locator('.kanban-card')).toHaveCount(0);
@@ -913,12 +913,12 @@ test('clears ticket filters only when a fresh draft actually starts', async ({ p
   }));
   const setFilters = async () => {
     await page.locator('#searchInput').fill('Keep');
-    await page.locator('#areaFilter').selectOption('general');
-    await page.locator('#assigneeFilter').selectOption('__unassigned__');
-    await page.locator('#priorityFilter').selectOption('P1');
+    await selectFilter(page, '#areaFilter', 'general');
+    await selectFilter(page, '#assigneeFilter', '__unassigned__');
+    await selectFilter(page, '#priorityFilter', 'P1');
   };
   await setFilters();
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeHidden();
   expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
   await openCardDialog(page, null);
@@ -926,11 +926,11 @@ test('clears ticket filters only when a fresh draft actually starts', async ({ p
   await page.locator('#submitCardButton').click();
   await waitForSaved(page);
   await setFilters();
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeVisible();
   await page.locator('#continueDraftButton').click();
   expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await page.locator('#startFreshBoardButton').click();
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   expect(await filters()).toEqual({ search: '', area: '', assignee: '', priority: '' });
@@ -964,7 +964,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     await page.locator('#connectButton').click();
     await page.locator(oneDrive ? '#submitOneDriveButton' : '#submitGoogleDriveButton').click();
     await expect.poll(() => page.evaluate(() => window.__providerReconnectStarted)).toBe(true);
-    await page.locator('#newBoardButton').click();
+    await boardAction(page, '#newBoardButton');
     await expect(page.locator('#draftBoardHeading')).toBeVisible();
     await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
     await page.evaluate(() => new Promise((resolve) => {
@@ -981,7 +981,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     await waitForSaved(page);
     await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#exportBundleButton').click();
+    await boardAction(page, '#exportBundleButton');
     const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
     expect(archive.get('BOARD.md')).toContain('Kept after a stale provider reconnect');
   });
@@ -994,7 +994,7 @@ test('a draft starts even when revoking the previous Google Drive session fails'
   await page.locator('#submitGoogleDriveButton').click();
   await expect(page.locator('#connectButton')).toHaveText('Reconnect Google Drive');
   await page.evaluate(() => { window.__googleDriveDisconnectFailure = true; });
-  await page.locator('#newBoardButton').click();
+  await boardAction(page, '#newBoardButton');
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   await expect(page.locator('#toastRegion')).toContainText('revocation could not be confirmed');
@@ -1004,7 +1004,7 @@ test('a draft starts even when revoking the previous Google Drive session fails'
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
   expect(archive.get('BOARD.md')).toContain('Kept after a provider revocation failure');
 });
@@ -1292,6 +1292,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   await expect(page.locator('#connectButton')).toHaveText('Reconnect OneDrive');
   await expect(page.locator('#disconnectBoardButton')).toHaveText('Disconnect OneDrive');
   await expect(page.locator('#statusMessage')).toContainText('OneDrive app-folder adapter');
+  await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   expect(await page.evaluate(() => window.__oneDriveConfig)).toEqual({
     clientId: '11111111-2222-3333-4444-555555555555',
@@ -1310,11 +1311,11 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   expect(saved.historySource).toContain('"event":"updated"');
 
   const download = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   await expect.poll(async () => (await download).suggestedFilename()).toBe('onedrive-export.zip');
   await expect(page.locator('#directoryPermissionNote')).toContainText('provider bundle');
 
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   expect(await page.evaluate(() => window.__oneDriveDisconnected)).toBe(true);
 });
@@ -1336,6 +1337,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   await expect(page.locator('#connectButton')).toHaveText('Reconnect Google Drive');
   await expect(page.locator('#disconnectBoardButton')).toHaveText('Disconnect Google Drive');
   await expect(page.locator('#statusMessage')).toContainText('Google Drive app-data adapter');
+  await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
 
   await openCardDialog(page, 'AO-001');
@@ -1356,7 +1358,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
 
   await expect(page.locator('#exportBundleButton')).toBeEnabled();
   const pendingDownloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const pendingDownload = await pendingDownloadPromise;
   expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-bundle.zip');
   const archive = await readFile(await pendingDownload.path());
@@ -1367,13 +1369,13 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive bundle');
 
   page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('#reloadButton').click();
+  await boardAction(page, '#reloadButton');
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
   await expect(page.locator('[data-card-id="AO-001"]')).not.toContainText(
     'Pending local Google Drive export',
   );
 
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   expect(await page.evaluate(() => window.__googleDriveDisconnected)).toBe(true);
 });
@@ -1463,7 +1465,7 @@ test('clears the local Google Drive connection when broker revocation fails', as
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await page.evaluate(() => { window.__googleDriveDisconnectFailure = true; });
 
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
 
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#directoryPermissionNote')).toContainText(
@@ -1592,7 +1594,7 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
 
   await expect(page.locator('#exportBundleButton')).toBeEnabled();
   const pendingDownloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const pendingDownload = await pendingDownloadPromise;
   expect(pendingDownload.suggestedFilename()).toBe('ledgerboard-pending-bundle.zip');
   const pendingArchive = await readFile(await pendingDownload.path());
@@ -1649,7 +1651,7 @@ test('keeps OneDrive partial-write recovery actionable after reload', async ({ p
 
   await page.locator('#keepLocalButton').click();
   const recoveryDownloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const recoveryDownload = await recoveryDownloadPromise;
   const recoveryFiles = readStoredZip(
     await readFile(await recoveryDownload.path()),
@@ -1709,7 +1711,7 @@ test('disconnecting OneDrive preserves a remembered local board handle', async (
   await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
   await page.locator('#submitOneDriveButton').click();
   await expect(page.locator('#disconnectBoardButton')).toHaveText('Disconnect OneDrive');
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
 
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#openSavedBoardButton')).toBeVisible();
@@ -1834,7 +1836,7 @@ test('reconnects after a partial save without claiming the bundle was saved', as
 
   await page.locator('#keepLocalButton').click();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await page.locator('#welcomeConnectButton').click();
 
@@ -1864,7 +1866,7 @@ test('duplicates a ticket and records its source in a local Markdown bundle', as
   expect(saved['BOARD.md']).toContain('AO-007 — Confirm research themes (Copy)');
   expect(saved['KANBAN-HISTORY.md']).toContain('"duplicatedFrom":"AO-001"');
 
-  await page.locator('#reloadButton').click();
+  await boardAction(page, '#reloadButton');
   await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Confirm research themes (Copy)');
 });
 
@@ -1915,6 +1917,7 @@ test('remembers only the selected directory handle and disconnects without delet
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await showBoardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#disconnectBoardButton')).toBeVisible();
 
   const stored = await page.evaluate(() => new Promise((resolve, reject) => {
@@ -1942,7 +1945,7 @@ test('remembers only the selected directory handle and disconnects without delet
     writes: window.__standaloneWriteCalls,
   }))).toEqual({ pickers: 0, prompts: 0, writes: 0 });
 
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
   const filesRemain = await page.evaluate(async () => {
@@ -2376,6 +2379,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await expect(page.locator('#fallbackImportActions')).toBeHidden();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
+  await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
 
@@ -2385,11 +2389,11 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   page.once('dialog', (dialog) => dialog.dismiss());
-  await page.locator('#disconnectBoardButton').click();
+  await boardAction(page, '#disconnectBoardButton');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#exportBundleButton').click();
+  await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
   const archive = await readFile(await download.path());
@@ -2753,6 +2757,22 @@ test('Home keeps Pages update controls and focus reachable in dark mode', async 
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#startWhyButton')).toBeFocused();
   await page.locator('#startWhyButton').click();
+  await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
+  await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
+});
+
+test('a connected board keeps app updates discoverable in Board actions', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  const id = await openSwapScope(page, 'release-9.8.7');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await deployReplacement(page, id, 'release-9.9.0');
+  await page.locator('#ledgerboardUpdateLaterButton').click();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toHaveAttribute('aria-label', 'Board actions (update available)');
+  await page.locator('#boardActionsToggle').click();
+  await expect(page.locator('#aboutButton')).toBeVisible();
+  await page.locator('#aboutButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
 });
