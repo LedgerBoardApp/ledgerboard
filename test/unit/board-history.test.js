@@ -317,6 +317,24 @@ test('reorder metadata is validated and cannot be sent for a configuration-only 
   }), /requires a board save/);
 });
 
+test('a local board draft can reorder tickets without losing its default bundle behavior', () => {
+  const draft = model.createDraftBundle();
+  const board = model.parseBoard(draft.boardSource);
+  board.columns[0].cards.push(model.createCard(board, { title: 'First', area: 'general' }));
+  board.columns[0].cards.push(model.createCard(board, { title: 'Second', area: 'general' }));
+  const before = model.parseBoard(model.serializeBoard(board));
+  const after = model.parseBoard(model.serializeBoard(board));
+  model.moveCard(after, 'AO-002', 'inbox', 0);
+
+  const events = model.diffBoardEvents(before, after, AT);
+  assert.deepEqual(events.map((event) => [event.card, event.event, event.from, event.to]),
+    [['AO-002', 'moved', 'inbox', 'inbox']]);
+  assert.doesNotThrow(() => model.validateBundleSources(
+    model.serializeBoard(after), draft.configSource, model.appendHistory(draft.historySource, events),
+  ));
+  assert.equal(model.parseConfig(draft.configSource).entities[0].id, 'general');
+});
+
 test('parseConfig requires a fenced JSON block', () => {
   assert.throws(() => model.parseConfig('# No config here'), /must contain one fenced JSON block/);
   assert.throws(() => model.parseConfig(undefined), TypeError);
