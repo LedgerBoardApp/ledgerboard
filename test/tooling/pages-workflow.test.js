@@ -123,9 +123,9 @@ test('Pages promotes only release tags and isolates untagged previews', () => {
   assert.match(workflow, /\^\[0-9a-f\]\{40\}\$/);
 
   for (const [action, sha] of [
-    ['actions/configure-pages', '983d7736d9b0ae728b81ab479565c72886d7745b'],
+    ['actions/configure-pages', '45bfe0192ca1faeb007ade9deae92b16b8254a0d'],
     ['actions/upload-artifact', 'cf430e030ddbb5b0abf93d22962f4752f3646cd9'],
-    ['actions/deploy-pages', 'd6db90164ac5ed86f2b6aed7e0febac5b3c0c03e'],
+    ['actions/deploy-pages', '368f82528645a54fb793d4d04e342629a3f51346'],
   ]) {
     assert.match(workflow, new RegExp(`${action}@${sha}`));
   }
