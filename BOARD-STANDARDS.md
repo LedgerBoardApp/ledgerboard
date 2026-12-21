@@ -16,9 +16,15 @@ browser permission covers the selected directory and its subdirectories. Support
 remember only the directory handle; a later visit offers an explicit reconnect or forget action and
 never copies board content into browser storage.
 
-When direct directory access is unavailable, import the complete three-file bundle and edit it in
-browser memory. Export the validated ZIP before closing; replace the original files deliberately.
-That fallback is not live filesystem synchronization.
+**New board** starts an editable tab-local draft immediately without opening a folder picker.
+It uses the default five workflow columns, no people or tickets, and the same three-file Markdown
+contract. **Save to folder** explains folder-wide access, opens the picker only after a separate
+gesture, and creates the canonical files in a dedicated folder only when none already exist.
+It validates and reads back the complete bundle before switching to direct folder editing.
+A canceled or failed save leaves the draft available for retry or ZIP export. Existing files are
+never overwritten. When direct directory access is unavailable, import a complete three-file bundle
+or start a new draft and edit it in browser memory. Export the validated ZIP before closing;
+replace any original files deliberately. That fallback is not live filesystem synchronization.
 
 The selected folder can be any workspace folder, but it must contain these exact filenames at its root:
 

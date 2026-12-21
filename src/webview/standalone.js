@@ -23,9 +23,14 @@
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
   const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
+  const CONNECTION_MESSAGES = new Set([
+    "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
+    "closeDraftBoard", "disconnectBoard", "connectOneDrive", "connectGoogleDrive",
+  ]);
   let directoryHandle = null;
   let normalizationDirectory = null;
   let importedBundle = null;
+  let draftBundle = null;
   let providerAdapter = null;
   let providerConnected = false;
   let rememberedHandle = null;
@@ -40,13 +45,22 @@
   let folderWatch = null;
   const FOLDER_POLL_INTERVAL_MS = 1000;
 
-  function storageDescriptor(imported = Boolean(importedBundle)) {
+  function memoryBundle() {
+    return draftBundle || importedBundle;
+  }
+
+  function currentStorageMode() {
+    return providerAdapter ? providerStorageMode() : draftBundle ? "draft" : importedBundle ? "imported" : "direct";
+  }
+
+  function storageDescriptor(mode = currentStorageMode()) {
     if (providerAdapter) return providerAdapter.descriptor;
+    const inMemory = mode === "draft" || mode === "imported";
     return storage.createDescriptor(
-      imported ? "browser-import" : "browser-folder",
+      mode === "draft" ? "browser-draft" : inMemory ? "browser-import" : "browser-folder",
       {
-        directoryPersistence: !imported && directoryPersistenceAvailable,
-        externalChangeDetection: !imported,
+        directoryPersistence: !inMemory && directoryPersistenceAvailable,
+        externalChangeDetection: !inMemory,
         revisions: false,
         offlineQueueing: false,
         deletion: false,
@@ -84,6 +98,19 @@
         providerAdapter = null;
         providerConnected = false;
       }
+    }
+  }
+
+  async function discardStaleProvider(adapter) {
+    if (!adapter || providerAdapter === adapter) return;
+    try {
+      await adapter.disconnect();
+    } catch (error) {
+      dispatch({
+        type: "notice",
+        tone: "warning",
+        message: `The previous provider connection could not be fully cleared: ${errorMessage(error)}`,
+      });
     }
   }
 
@@ -222,7 +249,7 @@
       type: "directoryState",
       canChoose: canChooseDirectories(),
       canPersist,
-      storageMode: providerAdapter ? providerStorageMode() : importedBundle ? "imported" : "direct",
+      storageMode: currentStorageMode(),
       hasSavedBoard: Boolean(rememberedHandle),
       folderName: rememberedHandle?.name || "",
       permission,
@@ -260,16 +287,17 @@
         },
       };
     }
-    if (!directory && importedBundle) {
+    if (!directory && memoryBundle()) {
+      const bundle = memoryBundle();
       return {
         handles: null,
         bundle: {
-          rootName: importedBundle.rootName,
-          boardSource: importedBundle.boardSource,
-          configSource: importedBundle.configSource,
-          historySource: importedBundle.historySource,
-          storageMode: "imported",
-          needsExport: importedBundle.needsExport,
+          rootName: bundle.rootName,
+          boardSource: bundle.boardSource,
+          configSource: bundle.configSource,
+          historySource: bundle.historySource,
+          storageMode: draftBundle ? "draft" : "imported",
+          needsExport: bundle.needsExport,
         },
       };
     }
@@ -441,7 +469,7 @@
         loaded.bundle.historySource,
       );
     } catch (error) {
-      if (error.canNormalize && !directoryHandle && !importedBundle && !providerAdapter) {
+      if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) {
         normalizationDirectory = directory;
       }
       throw error;
@@ -512,7 +540,7 @@
       type: "load",
       bundle: {
         ...displayedBundle,
-        storage: storageDescriptor(!directory && Boolean(importedBundle)),
+        storage: storageDescriptor(loaded.bundle.storageMode),
         bundleVersion: validation.bundleVersion,
         declaredBundleVersion: validation.declaredBundleVersion,
         requiresMigration: validation.requiresMigration,
@@ -533,11 +561,12 @@
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
     if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
     importedBundle = null;
+    draftBundle = null;
     await rememberLoadedDirectory();
   }
 
   async function rememberLoadedDirectory() {
-    if (importedBundle) {
+    if (memoryBundle()) {
       await reportDirectoryState();
       return;
     }
@@ -575,6 +604,7 @@
     }
     if (!await load(rememberedHandle, attempt, true)) return;
     importedBundle = null;
+    draftBundle = null;
     await reportDirectoryState();
   }
 
@@ -590,7 +620,125 @@
     await reportDirectoryState();
   }
 
+  async function startNewBoard() {
+    const attempt = connectionAttempt;
+    activeSaveOperation?.controller.abort();
+    activeSaveOperation = null;
+    if (providerAdapter) {
+      const previousProvider = providerAdapter;
+      providerAdapter = null;
+      providerConnected = false;
+      void discardStaleProvider(previousProvider);
+    }
+    if (attempt !== connectionAttempt) return;
+    stopFolderWatch();
+    directoryHandle = null;
+    importedBundle = null;
+    normalizationDirectory = null;
+    pendingSaveRecovery = null;
+    stagedSave = null;
+    stagedRecovery = null;
+    draftBundle = {
+      ...window.LedgerBoardModel.createDraftBundle(),
+      rootName: "Untitled board",
+      needsExport: true,
+    };
+    await load();
+    await reportDirectoryState();
+  }
+
+  function draftFolderFailure(error, created) {
+    const remaining = created
+      ? " Files already created were left in the folder. Choose another folder or export a ZIP; your draft is still in this tab."
+      : " Your draft is still in this tab.";
+    return new Error(`The draft could not be saved: ${errorMessage(error)}.${remaining}`);
+  }
+
+  async function saveDraftToFolder(bundle) {
+    if (!draftBundle) throw new Error("No draft is open in this tab.");
+    if (!canChooseDirectories()) throw new Error("This browser cannot open local folders. Export the draft ZIP instead.");
+    const attempt = connectionAttempt;
+    const directory = await window.showDirectoryPicker({ mode: "readwrite" });
+    if (attempt !== connectionAttempt || !draftBundle) return;
+    const model = window.LedgerBoardModel;
+    const current = {
+      boardSource: draftBundle.boardSource,
+      configSource: draftBundle.configSource,
+      historySource: draftBundle.historySource,
+    };
+    const next = model.planBundleSave({
+      base: current,
+      current,
+      nextBoardSource: bundle.boardSource,
+      nextConfigSource: bundle.configSource,
+      saveBoard: current.boardSource !== bundle.boardSource,
+      saveConfig: current.configSource !== bundle.configSource,
+      duplicateSources: current.boardSource !== bundle.boardSource ? bundle.duplicateSources : undefined,
+      at: new Date().toISOString(),
+    }).bundle;
+    const names = Object.values(FILES);
+    const existing = await Promise.all(names.map(async (name) => {
+      try {
+        await directory.getFileHandle(name);
+        return name;
+      } catch (error) {
+        if (error?.name === "NotFoundError") return null;
+        throw error;
+      }
+    }));
+    if (attempt !== connectionAttempt || !draftBundle) return;
+    const conflict = existing.find(Boolean);
+    if (conflict) throw new Error(`${conflict} already exists. Choose a different folder; nothing was overwritten.`);
+    const handles = new Map();
+    let created = false;
+    try {
+      for (const name of names) {
+        const handle = await directory.getFileHandle(name, { create: true });
+        handles.set(name, handle);
+        created = true;
+        const file = await handle.getFile();
+        if (file.size > 0 || (await file.text()) !== "") {
+          throw new Error(`${name} already exists. Choose a different folder; nothing was overwritten.`);
+        }
+      }
+      if (attempt !== connectionAttempt || !draftBundle) return;
+      for (const name of names) {
+        await writeText(handles.get(name), storage.bundleSource(next, name));
+      }
+      const loaded = await readBundle(directory);
+      for (const name of names) {
+        if (storage.bundleSource(loaded.bundle, name) !== storage.bundleSource(next, name)) {
+          throw new Error(`${name} did not match after readback.`);
+        }
+      }
+      model.validateBundleSources(
+        loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource,
+      );
+    } catch (error) {
+      if (error?.message?.includes("already exists")) throw error;
+      throw draftFolderFailure(error, created);
+    }
+    if (attempt !== connectionAttempt || !draftBundle) return;
+    directoryHandle = directory;
+    try {
+      await load(directory);
+    } catch (error) {
+      directoryHandle = null;
+      stopFolderWatch();
+      throw draftFolderFailure(error, created);
+    }
+    draftBundle = null;
+    importedBundle = null;
+    normalizationDirectory = null;
+    stagedSave = null;
+    stagedRecovery = null;
+    pendingSaveRecovery = null;
+    dispatch({ type: "draftFolderSaved" });
+    await rememberLoadedDirectory();
+  }
+
   async function importBoardFiles(files) {
+    const attempt = connectionAttempt;
     const candidates = Array.from(files || []);
     if (candidates.length === 0) {
       throw new Error("No Markdown files were selected for import.");
@@ -614,13 +762,16 @@
       selectedFiles.get(FILES.config).text(),
       selectedFiles.get(FILES.history).text(),
     ]);
+    if (attempt !== connectionAttempt) return;
     if (providerAdapter) {
       await disconnectProviderAdapter();
       pendingSaveRecovery = null;
     }
+    if (attempt !== connectionAttempt) return;
     window.LedgerBoardModel.validateBundleSources(boardSource, configSource, historySource);
     const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
     directoryHandle = null;
+    draftBundle = null;
     importedBundle = {
       rootName: folderName || "Imported board bundle",
       boardSource,
@@ -642,6 +793,14 @@
     await reportDirectoryState({
       message: "The imported bundle was closed without changing the original files.",
     });
+  }
+
+  async function closeDraftBoard() {
+    stopFolderWatch();
+    draftBundle = null;
+    directoryHandle = null;
+    dispatch({ type: "disconnected" });
+    await reportDirectoryState({ message: "The draft was closed. No local files were changed." });
   }
 
   async function disconnectBoard() {
@@ -768,18 +927,19 @@
   }
 
   function createBundleArchive() {
-    if (!importedBundle) {
-      throw new Error("Only an imported in-memory bundle can be exported here.");
+    const bundle = memoryBundle();
+    if (!bundle) {
+      throw new Error("Only an in-memory bundle can be exported here.");
     }
     window.LedgerBoardModel.validateBundleSources(
-      importedBundle.boardSource,
-      importedBundle.configSource,
-      importedBundle.historySource,
+      bundle.boardSource,
+      bundle.configSource,
+      bundle.historySource,
     );
     return createStoredZip([
-      { name: FILES.board, source: importedBundle.boardSource },
-      { name: FILES.config, source: importedBundle.configSource },
-      { name: FILES.history, source: importedBundle.historySource },
+      { name: FILES.board, source: bundle.boardSource },
+      { name: FILES.config, source: bundle.configSource },
+      { name: FILES.history, source: bundle.historySource },
     ]);
   }
 
@@ -817,14 +977,17 @@
       return;
     }
     const archive = createBundleArchive();
-    importedBundle.needsExport = false;
+    const bundle = memoryBundle();
+    bundle.needsExport = false;
     dispatch({
       type: "exportBundle",
       archive,
       fileName: "ledgerboard-board-bundle.zip",
     });
     await reportDirectoryState({
-      message: "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
+      message: draftBundle
+        ? "A complete draft ZIP was exported. Keep the downloaded archive; no folder was changed."
+        : "A complete bundle was exported. The downloaded archive must replace the original files deliberately.",
     });
   }
 
@@ -947,11 +1110,12 @@
           return loaded.bundle;
         },
         writeFile: async (fileName, source) => {
-          if (importedBundle) {
-            if (fileName === FILES.board) importedBundle.boardSource = source;
-            if (fileName === FILES.config) importedBundle.configSource = source;
-            if (fileName === FILES.history) importedBundle.historySource = source;
-            importedBundle.needsExport = true;
+          const bundle = memoryBundle();
+          if (bundle) {
+            if (fileName === FILES.board) bundle.boardSource = source;
+            if (fileName === FILES.config) bundle.configSource = source;
+            if (fileName === FILES.history) bundle.historySource = source;
+            bundle.needsExport = true;
             return;
           }
           const fileHandles = {
@@ -979,8 +1143,8 @@
     return {
       ...stage.next,
       events: stage.events,
-      storageMode: importedBundle ? "imported" : "direct",
-      needsExport: Boolean(importedBundle?.needsExport),
+      storageMode: currentStorageMode(),
+      needsExport: Boolean(memoryBundle()?.needsExport),
       storage: storageDescriptor(),
     };
   }
@@ -993,9 +1157,10 @@
     await withFolderWatchHeld(async () => {
       const current = await readBundle(target);
       const normalized = window.LedgerBoardModel.normalizeBoardSource(current.bundle.boardSource);
-      if (normalized.changed && importedBundle) {
-        importedBundle.boardSource = normalized.source;
-        importedBundle.needsExport = true;
+      const bundle = memoryBundle();
+      if (normalized.changed && bundle) {
+        bundle.boardSource = normalized.source;
+        bundle.needsExport = true;
       } else if (normalized.changed) {
         await writeText(current.handles.boardHandle, normalized.source);
       }
@@ -1962,10 +2127,7 @@
       await handleDiagramMessage(message);
       return;
     }
-    if (["selectBoard", "openSavedBoard", "importBoardFiles", "disconnectBoard",
-      "connectOneDrive", "connectGoogleDrive"].includes(message.type)) {
-      connectionAttempt += 1;
-    }
+    if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
     switch (message.type) {
       case "ready":
         await resumeRememberedBoard();
@@ -1975,6 +2137,12 @@
         return;
       case "openSavedBoard":
         await openRememberedBoard();
+        return;
+      case "newBoard":
+        await startNewBoard();
+        return;
+      case "saveDraftToFolder":
+        await saveDraftToFolder(message.bundle);
         return;
       case "connectOneDrive":
         await connectOneDrive(message.config);
@@ -1988,6 +2156,9 @@
         return;
       case "closeImportedBoard":
         await closeImportedBoard();
+        return;
+      case "closeDraftBoard":
+        await closeDraftBoard();
         return;
       case "importBoardFiles":
         await importBoardFiles(message.files);
@@ -2055,9 +2226,11 @@
   async function connectOneDrive(config) {
     if (document.body.dataset.boardCloud === "false") throw new Error("Board cloud storage is unavailable in this build.");
     if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
+    const attempt = connectionAttempt;
     if (providerAdapter
         && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
       await disconnectProviderAdapter();
+      if (attempt !== connectionAttempt) return;
       pendingSaveRecovery = null;
     }
     const reconnecting = providerConnected;
@@ -2088,17 +2261,37 @@
         });
       }
     }
+    if (attempt !== connectionAttempt) {
+      await discardStaleProvider(adapter);
+      return;
+    }
     try {
       await adapter.connect(config);
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
+      }
       let snapshot;
       try {
         snapshot = await adapter.open();
       } catch (error) {
+        if (attempt !== connectionAttempt) {
+          await discardStaleProvider(adapter);
+          return;
+        }
         if (!(error instanceof storage.MissingBundleFileError) || !config?.create) {
           throw error;
         }
         await adapter.create();
+        if (attempt !== connectionAttempt) {
+          await discardStaleProvider(adapter);
+          return;
+        }
         snapshot = await adapter.open();
+      }
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
       }
       window.LedgerBoardModel.validateBundleSources(
         snapshot.boardSource,
@@ -2106,6 +2299,10 @@
         snapshot.historySource,
       );
     } catch (error) {
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
+      }
       if (!reconnecting && (
         error?.recovery?.kind === "incomplete-create"
         || retainedIncompleteAdapter
@@ -2121,7 +2318,6 @@
     providerAdapter = adapter;
     providerConnected = true;
     directoryHandle = null;
-    importedBundle = null;
     if (reconnecting) {
       dispatch({
         type: "oneDriveState",
@@ -2131,8 +2327,11 @@
     } else {
       stagedSave = null;
       stagedRecovery = null;
-      await load();
+      if (!await load(undefined, attempt)) return;
+      importedBundle = null;
+      draftBundle = null;
     }
+    if (attempt !== connectionAttempt) return;
     await reportDirectoryState({
       message: reconnecting
         ? "OneDrive was reconnected after explicit Microsoft consent."
@@ -2142,9 +2341,11 @@
 
   async function connectGoogleDrive(config) {
     if (!googleDrive) throw new Error("The Google Drive connector is unavailable in this build.");
+    const attempt = connectionAttempt;
     if (providerAdapter
         && providerAdapter.descriptor.adapterId !== googleDrive.ADAPTER_ID) {
       await disconnectProviderAdapter();
+      if (attempt !== connectionAttempt) return;
       pendingSaveRecovery = null;
     }
     const reconnecting = providerConnected;
@@ -2172,15 +2373,35 @@
         });
       }
     }
+    if (attempt !== connectionAttempt) {
+      await discardStaleProvider(adapter);
+      return;
+    }
     try {
       await adapter.connect(config);
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
+      }
       let snapshot;
       try {
         snapshot = await adapter.open();
       } catch (error) {
+        if (attempt !== connectionAttempt) {
+          await discardStaleProvider(adapter);
+          return;
+        }
         if (!(error instanceof storage.MissingBundleFileError) || !config?.create) throw error;
         await adapter.create();
+        if (attempt !== connectionAttempt) {
+          await discardStaleProvider(adapter);
+          return;
+        }
         snapshot = await adapter.open();
+      }
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
       }
       window.LedgerBoardModel.validateBundleSources(
         snapshot.boardSource,
@@ -2188,6 +2409,10 @@
         snapshot.historySource,
       );
     } catch (error) {
+      if (attempt !== connectionAttempt) {
+        await discardStaleProvider(adapter);
+        return;
+      }
       if (!reconnecting && (
         error?.recovery?.kind === "incomplete-create"
         || retainedIncompleteAdapter
@@ -2203,7 +2428,6 @@
     providerAdapter = adapter;
     providerConnected = true;
     directoryHandle = null;
-    importedBundle = null;
     if (reconnecting) {
       dispatch({
         type: "googleDriveState",
@@ -2213,8 +2437,11 @@
     } else {
       stagedSave = null;
       stagedRecovery = null;
-      await load();
+      if (!await load(undefined, attempt)) return;
+      importedBundle = null;
+      draftBundle = null;
     }
+    if (attempt !== connectionAttempt) return;
     await reportDirectoryState({
       message: reconnecting
         ? "Google Drive was reconnected through the reviewed token broker."
@@ -2229,7 +2456,7 @@
       viewState = nextState;
     },
     postMessage: (message) => {
-      const attempt = ["selectBoard", "openSavedBoard", "ready"].includes(message.type)
+      const attempt = CONNECTION_MESSAGES.has(message.type) || message.type === "ready"
         ? connectionAttempt + (message.type === "ready" ? 0 : 1)
         : null;
       void handleMessage(message).catch(async (error) => {
@@ -2241,6 +2468,15 @@
           return;
         }
         const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+        if (message.type === "saveDraftToFolder") {
+          const copy = error?.name === "AbortError"
+            ? "The draft was not saved. Choose a folder again when ready; no existing files were overwritten."
+            : error?.name === "NotAllowedError"
+              ? "Folder access was not granted. Your draft is still in this tab."
+              : errorMessage(error);
+          dispatch({ type: "draftFolderError", message: copy });
+          return;
+        }
         if (openingDirectory && error?.folderFiles) {
           normalizationDirectory = null;
           dispatch({

@@ -29,6 +29,25 @@ Before **Choose board folder**, the **What happens next** panel explains the fol
 why saving needs write access, and that board content is not uploaded. The browser controls its own
 picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
 
+## New board and explicit folder save
+
+**New board** starts an editable **Untitled board** in current-tab memory without a folder prompt.
+It uses the default Inbox, Next, Doing, Blocked, and Done columns, has no people or tickets, and
+is a valid bundle of the same three Markdown files. The toolbar reports **Draft in this tab** or
+**Saved in this tab**; refreshing or closing the tab discards an unexported draft.
+
+**Save to folder** first explains that permission covers the folder and its subfolders. The
+separate **Choose folder** action opens the browser picker; choose a dedicated folder that contains
+no existing board files. LedgerBoard validates the draft, checks all three names before creating
+files, writes the three canonical filenames, and verifies exact content and complete-bundle
+validity on readback before switching to direct editing. It does not overwrite an existing board
+file. Canceling the picker or denying permission leaves the draft in the tab. A partial write or
+readback failure reports that created files were left in place; the draft remains available for a
+different folder or ZIP export. A successful save can remember only the selected directory handle.
+
+Browsers without direct folder support still offer **New board** and **Export ZIP**. That ZIP
+contains the same three canonical files and does not claim to write to a folder.
+
 ## Fallback import mode
 
 Without direct folder support, LedgerBoard accepts:

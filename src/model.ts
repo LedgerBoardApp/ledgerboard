@@ -196,6 +196,7 @@ interface BoardModelApi {
   createCard(document: BoardDocument, values?: Partial<Card> & { historyEvents?: HistoryEvent[] }): Card;
   createBaselineEvents(document: BoardDocument, at: string): HistoryEvent[];
   createDefaultConfig(): KanbanConfig;
+  createDraftBundle(): { boardSource: string; configSource: string; historySource: string };
   diffBoardEvents(
     before: BoardDocument,
     after: BoardDocument,

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const { repositoryPath } = require('../helpers/repository.js');
 const { buildWebviewHtml } = require('../../scripts/build-webview.js');
@@ -25,6 +26,9 @@ test('media contains one self-contained offline HTML application', () => {
   assert.match(html, /id="importBoardFolderInput"[^>]*webkitdirectory/);
   assert.match(html, /id="welcomeDropzone"/);
   assert.match(html, /id="exportBundleButton"/);
+  assert.match(html, /id="welcomeNewBoardButton"/);
+  assert.match(html, /id="draftSaveDialog"/);
+  assert.match(html, /id="freshBoardDialog"/);
   assert.match(html, /id="connectOneDriveButton"/);
   assert.match(html, /id="connectGoogleDriveButton"/);
   assert.match(html, /LedgerBoardOneDrive/);
@@ -73,7 +77,29 @@ test('standalone storage never serializes board content for permission recovery'
   assert.match(standalone, /planBundleSave/);
   assert.match(standalone, /commitReviewedBundle/);
   assert.match(standalone, /serializeError/);
-  assert.match(standalone, /storageMode: "imported"/);
+  assert.match(standalone, /storageMode: (?:draftBundle \? "draft" : )?"imported"/);
+  assert.match(standalone, /storageMode: draftBundle \? "draft" : "imported"/);
+  assert.match(standalone, /case "saveDraftToFolder":/);
+  assert.match(standalone, /did not match after readback/);
+});
+
+test('the generated webview model creates a valid standalone draft', () => {
+  const html = buildWebviewHtml();
+  const scripts = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  const storage = scripts.find((source) => source.includes('function initStorageContract'));
+  const model = scripts.find((source) => source.includes('function initBoardModel'));
+  assert.ok(storage);
+  assert.ok(model);
+  const context = {};
+  context.window = context;
+  vm.runInNewContext(storage, context);
+  vm.runInNewContext(model, context);
+  const bundle = context.LedgerBoardModel.createDraftBundle();
+  const validation = context.LedgerBoardModel.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+  assert.equal(validation.cardCount, 0);
+  assert.deepEqual(Array.from(validation.board.columns, (column) => column.id), ['inbox', 'next', 'doing', 'blocked', 'done']);
+  assert.equal(validation.config.workspace.boardTitle, 'Untitled board');
+  assert.equal(validation.historyEvents.length, 0);
 });
 
 test('the host-neutral storage contract owns capabilities and save recovery', () => {
@@ -116,6 +142,7 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
   assert.match(typeContract, /observationUnavailable/);
   assert.match(documentation, /vscode-workspace/);
   assert.match(documentation, /browser-folder/);
+  assert.match(documentation, /browser-draft/);
   assert.match(documentation, /browser-import/);
   assert.match(documentation, /onedrive-app-folder/);
 });

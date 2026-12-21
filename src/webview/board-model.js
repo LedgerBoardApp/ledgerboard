@@ -73,6 +73,61 @@
     "noncanonical-formatting",
   ]);
   const REPAIR_ENTRY_COLOR = "#64748b";
+  const BOARD_TEMPLATE = [
+    "# Kanban Board",
+    "",
+    "> Markdown is the source of truth. Status is the column. Description and Assignee are optional detail fields.",
+    "> **Card format:** `AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>`",
+    "",
+    "---",
+    "",
+    "## Inbox <!-- ledgerboard-column:inbox -->",
+    "_Captured tickets awaiting triage and commitment._",
+    "",
+    "<!-- empty -->",
+    "",
+    "---",
+    "",
+    "## Next <!-- ledgerboard-column:next -->",
+    "_Accepted and ready to pull._",
+    "",
+    "<!-- empty -->",
+    "",
+    "---",
+    "",
+    "## Doing <!-- ledgerboard-column:doing -->",
+    "_Actively receiving attention._",
+    "",
+    "<!-- empty -->",
+    "",
+    "---",
+    "",
+    "## Review / Blocked <!-- ledgerboard-column:blocked -->",
+    "_Waiting for review or an external dependency._",
+    "",
+    "<!-- empty -->",
+    "",
+    "---",
+    "",
+    "## Done <!-- ledgerboard-column:done -->",
+    "_Delivered or conclusively closed._",
+    "",
+    "<!-- empty -->",
+    "",
+  ].join("\n");
+  const HISTORY_TEMPLATE = [
+    "# Kanban History",
+    "",
+    "Append-only semantic event ledger for LedgerBoard.",
+    "",
+    "- Events use the actual ISO timestamp at which a change is saved.",
+    "- Existing event rows must never be edited, reordered, or deleted.",
+    "- A baseline means “observed in this state,” not created at that time.",
+    "- Assignment updates record previous and new person IDs. Actor is included only when available.",
+    "",
+    "## Events",
+    "",
+  ].join("\n");
 
   function parseBoard(markdown) {
     if (typeof markdown !== "string") {
@@ -2950,6 +3005,23 @@
     };
   }
 
+  function createDraftBundle() {
+    const config = createDefaultConfig();
+    config.workspace.boardTitle = "Untitled board";
+    config.appearance.accent = "#f56843";
+    config.entities = [
+      { id: "general", name: "General", color: "#d65330" },
+      { id: "design", name: "Design", color: "#7857c7" },
+      { id: "engineering", name: "Engineering", color: "#3570c8" },
+      { id: "content", name: "Content", color: "#1e8668" },
+    ];
+    return {
+      boardSource: BOARD_TEMPLATE,
+      configSource: serializeConfig("", config),
+      historySource: HISTORY_TEMPLATE,
+    };
+  }
+
   function planBundleMigration(boardSource, configSource, historySource) {
     const configAnalysis = analyzeConfigSource(configSource);
     const migratedConfigSource = configAnalysis.migrations.length > 0
@@ -2984,6 +3056,7 @@
     createCard,
     createBaselineEvents,
     createDefaultConfig,
+    createDraftBundle,
     diffBoardEvents,
     describeBundleChanges,
     duplicateCard,

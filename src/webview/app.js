@@ -69,6 +69,8 @@
     draggedCardId: null,
     storageMode: "direct",
     needsExport: false,
+    draftHintDismissed: false,
+    draftFolderSaving: false,
     storage: null,
     providerFailure: null,
     oneDriveFocusTarget: null,
@@ -79,7 +81,7 @@
     baseRevision: null,
     requiresMigration: false,
     exportPending: false,
-    directoryCanChoose: true,
+    directoryCanChoose: !standalone || (Boolean(window.isSecureContext) && typeof window.showDirectoryPicker === "function"),
     suppressCardClick: false,
     analytics: null,
     analyticsPendingPreset: vscode.getState()?.analytics || null,
@@ -126,7 +128,11 @@
       "appShell", "workspaceName", "boardTitle", "connectionState", "connectionLabel",
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "disconnectBoardButton", "exportBundleButton",
-      "saveButton", "boardView", "settingsView", "diagramsView",
+      "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
+      "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftSaveButton", "draftRenameButton",
+      "draftHint", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
+      "startFreshBoardButton", "draftSaveDialog", "draftSaveCloseButton", "draftSaveCancelButton",
+      "draftChooseFolderButton", "draftExportButton", "draftFolderUnavailable", "draftSaveMessage",
       "connectOneDriveButton", "oneDriveConnectDialog", "oneDriveConnectForm",
       "oneDriveClientId", "oneDriveTenant", "oneDriveCreateBundle", "cancelOneDriveButton",
       "submitOneDriveButton",
@@ -149,7 +155,7 @@
       "searchInput", "areaFilter", "assigneeFilter", "priorityFilter", "activeCount", "blockedCount",
       "doingCount", "addCardButton", "mobileColumnTabs", "boardCanvas", "welcomePanel",
       "welcomeTitle", "welcomeCopy",
-      "welcomeConnectButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
+      "welcomeConnectButton", "welcomeNewBoardButton", "openSavedBoardButton", "welcomeNormalizeButton", "welcomeRepairButton",
       "fallbackImportActions", "importBoardFilesButton", "importBoardFolderButton",
       "importBoardFilesInput", "importBoardFolderInput", "welcomeDropzone",
       "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard", "settingsSaveButton",
@@ -203,15 +209,43 @@
     elements.connectionLabel.textContent = "Folder not selected";
     elements.connectButton.textContent = "Open board folder";
     elements.welcomeTitle.textContent = "Open a local Markdown board.";
+    elements.welcomeNewBoardButton.hidden = false;
+    elements.welcomeConnectButton.classList.replace("primary-button", "secondary-button");
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
     elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
+    updateDraftControls();
   }
 
   function bindEvents() {
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
+    elements.newBoardButton.addEventListener("click", requestNewBoard);
+    elements.welcomeNewBoardButton.addEventListener("click", requestNewBoard);
+    elements.continueDraftButton.addEventListener("click", () => elements.freshBoardDialog.close());
+    elements.startFreshBoardButton.addEventListener("click", startNewBoard);
+    elements.draftSaveButton.addEventListener("click", openDraftSave);
+    elements.draftChooseFolderButton.addEventListener("click", saveDraftToFolder);
+    elements.draftExportButton.addEventListener("click", () => {
+      elements.draftSaveDialog.close();
+      exportBundle();
+    });
+    elements.draftSaveCloseButton.addEventListener("click", () => elements.draftSaveDialog.close());
+    elements.draftSaveCancelButton.addEventListener("click", () => elements.draftSaveDialog.close());
+    elements.draftSaveDialog.addEventListener("cancel", (event) => {
+      if (state.draftFolderSaving) event.preventDefault();
+    });
+    elements.draftHintDismissButton.addEventListener("click", () => {
+      state.draftHintDismissed = true;
+      updateDraftHint();
+      elements.addCardButton.focus();
+    });
+    elements.draftRenameButton.addEventListener("click", () => {
+      setView("settings");
+      elements.configBoardTitle.focus();
+      elements.configBoardTitle.select();
+    });
     elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
     elements.folderRecoveryKeepButton.addEventListener("click", () => {
       elements.folderRecoveryPanel.hidden = true;
@@ -318,6 +352,8 @@
       elements.columnRemovalDialog,
       elements.labelRemovalDialog,
       elements.saveReviewDialog,
+      elements.freshBoardDialog,
+      elements.draftSaveDialog,
     ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
     elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
     elements.searchInput.addEventListener("input", renderBoard);
@@ -448,7 +484,7 @@
 
     window.addEventListener("beforeunload", (event) => {
       if (hasUnsavedLocalWork() || elements.cardDialog.open || state.editingColumnId
-          || (state.storageMode === "imported" && state.needsExport)) {
+          || (["draft", "imported"].includes(state.storageMode) && state.needsExport)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -478,6 +514,129 @@
     return currentColumns()[0]?.id || "";
   }
 
+  function isDraft() {
+    return standalone && state.storageMode === "draft";
+  }
+
+  function draftHasContent() {
+    if (!isDraft() || !state.board) return false;
+    const initial = model.createDraftBundle();
+    return model.serializeBoard(state.board) !== initial.boardSource
+      || JSON.stringify(state.config) !== JSON.stringify(model.parseConfig(initial.configSource))
+      || state.historySource !== initial.historySource;
+  }
+
+  function requestNewBoard() {
+    if (!standalone) return;
+    if (isDraft() && !draftHasContent() && !hasPendingBoardChanges()) {
+      setView("board");
+      elements.draftBoardTitle.focus();
+      return;
+    }
+    if (state.board && (hasPendingBoardChanges() || (isDraft() && draftHasContent()))) {
+      elements.freshBoardCopy.textContent = isDraft()
+        ? "This tab keeps one draft at a time. Starting fresh replaces the current draft. Save it to a folder or export a ZIP to keep it."
+        : state.storageMode === "imported"
+          ? "Starting fresh replaces the imported bundle in this tab. Export a ZIP to keep its changes."
+          : hasProviderStorage()
+            ? "Starting fresh replaces the connected board in this tab. Save or export any unsaved work first."
+            : "Starting fresh replaces the board in this tab. Save any unsaved changes first, or discard them to continue.";
+      elements.continueDraftButton.textContent = isDraft() ? "Continue my draft" : "Keep current board";
+      elements.freshBoardDialog.showModal();
+      return;
+    }
+    startNewBoard();
+  }
+
+  function startNewBoard() {
+    if (!standalone) return;
+    if (elements.freshBoardDialog.open) elements.freshBoardDialog.close();
+    clearAutosaveTimer();
+    abandonSaveOperation({ notifyHost: true });
+    state.saveInFlight = false;
+    state.saveQueued = false;
+    state.pendingSave = null;
+    state.exportPending = false;
+    state.draftHintDismissed = false;
+    vscode.postMessage({ type: "newBoard" });
+  }
+
+  function openDraftSave() {
+    if (!isDraft()) return;
+    elements.draftSaveMessage.hidden = true;
+    elements.draftSaveMessage.textContent = "";
+    updateDraftControls();
+    elements.draftSaveDialog.showModal();
+    if (state.directoryCanChoose) elements.draftChooseFolderButton.focus();
+    else elements.draftExportButton.focus();
+  }
+
+  function saveDraftToFolder() {
+    if (!isDraft() || state.draftFolderSaving) return;
+    clearAutosaveTimer();
+    abandonSaveOperation({ notifyHost: true });
+    state.saveInFlight = false;
+    state.saveQueued = false;
+    state.pendingSave = null;
+    state.draftFolderSaving = true;
+    elements.draftSaveMessage.hidden = true;
+    updateDraftControls();
+    try {
+      const bundle = localBundle();
+      model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+      vscode.postMessage({
+        type: "saveDraftToFolder",
+        bundle: {
+          boardSource: bundle.boardSource,
+          configSource: bundle.configSource,
+          duplicateSources: { ...state.duplicateSources },
+        },
+      });
+    } catch (error) {
+      state.draftFolderSaving = false;
+      updateDraftControls();
+      elements.draftSaveMessage.textContent = error.message || String(error);
+      elements.draftSaveMessage.hidden = false;
+    }
+  }
+
+  function updateDraftControls() {
+    const draft = isDraft();
+    elements.appShell.dataset.draft = String(draft);
+    elements.draftBoardHeading.hidden = !draft;
+    elements.boardView.setAttribute("aria-labelledby", draft ? "draftBoardTitle" : "boardTitle");
+    elements.newBoardButton.hidden = !standalone || !state.board;
+    elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
+    if (standalone) {
+      labelBoardSaveControls(state.currentView === "diagrams");
+      elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+      elements.draftChooseFolderButton.hidden = !state.directoryCanChoose;
+      elements.draftFolderUnavailable.hidden = state.directoryCanChoose;
+      elements.draftChooseFolderButton.disabled = state.draftFolderSaving;
+      elements.draftExportButton.disabled = state.draftFolderSaving;
+      elements.draftSaveCancelButton.disabled = state.draftFolderSaving;
+      elements.draftSaveCloseButton.disabled = state.draftFolderSaving;
+      if (state.board) {
+        elements.connectButton.textContent = draft
+          ? state.directoryCanChoose ? "Open board folder" : "Import board files"
+          : state.storageMode === "imported" ? "Import another bundle" : elements.connectButton.textContent;
+        elements.reloadButton.disabled = draft;
+        elements.disconnectBoardButton.textContent = draft ? "Close draft" : elements.disconnectBoardButton.textContent;
+      }
+    }
+    updateDraftHint();
+  }
+
+  function updateDraftHint() {
+    const empty = state.board?.columns.every((column) => column.cards.length === 0);
+    elements.draftHint.hidden = !isDraft() || !empty || state.draftHintDismissed || boardHasFilters();
+  }
+
+  function boardHasFilters() {
+    return Boolean(elements.searchInput.value || elements.areaFilter.value
+      || elements.assigneeFilter.value || elements.priorityFilter.value);
+  }
+
   function connectRepository() {
     if (state.storageMode === "onedrive") {
       openOneDriveConnection();
@@ -499,6 +658,8 @@
   }
 
   function openSavedRepository() {
+    if (hasPendingBoardChanges()
+        && !window.confirm("Discard unsaved or unexported board changes?")) return;
     vscode.postMessage({ type: "openSavedBoard" });
   }
 
@@ -584,7 +745,9 @@
   }
 
   function disconnectRepository() {
-    const message = hasProviderStorage() && state.storageRecovery
+    const message = isDraft()
+      ? "Close this draft after discarding unsaved or unexported changes?"
+      : hasProviderStorage() && state.storageRecovery
       ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
       : state.storageRecovery
         ? "Close this board and retain the unfinished storage recovery in this tab?"
@@ -593,7 +756,7 @@
       return;
     }
     vscode.postMessage({
-      type: state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
+      type: isDraft() ? "closeDraftBoard" : state.storageMode === "imported" ? "closeImportedBoard" : "disconnectBoard",
       discardRecovery: !state.storageRecovery,
     });
   }
@@ -615,12 +778,13 @@
 
   function hasPendingBoardChanges() {
     return state.dirtyBoard || state.dirtyConfig
-      || (state.storageMode === "imported" && state.needsExport);
+      || (state.storageMode === "imported" && state.needsExport)
+      || (isDraft() && state.needsExport && draftHasContent());
   }
 
   function hasProviderStorage() {
     return Boolean(state.storage?.adapterId)
-      && !["vscode-workspace", "browser-folder", "browser-import"].includes(
+      && !["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(
         state.storage.adapterId,
       );
   }
@@ -680,8 +844,8 @@
   }
 
   function exportBundle() {
-    if (!["imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
-        || state.saveInFlight) return;
+    if (!["draft", "imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
+        || (state.saveInFlight && !isDraft())) return;
     if (hasProviderStorage()
         && (state.dirtyBoard || state.dirtyConfig || state.storageRecovery)) {
       try {
@@ -696,7 +860,11 @@
     }
     if (state.dirtyBoard || state.dirtyConfig) {
       state.exportPending = true;
-      persistChanges({ manual: true });
+      if (state.saveInFlight && isDraft()) {
+        state.saveQueued = true;
+      } else {
+        persistChanges({ manual: !isDraft() });
+      }
       return;
     }
     vscode.postMessage({ type: "exportBundle" });
@@ -776,6 +944,7 @@
     state.historyEvents = history.events;
     state.storageMode = storageMode;
     state.needsExport = needsExport;
+    state.draftFolderSaving = false;
     state.storage = payload.storage || null;
     state.providerFailure = null;
     state.storageRecovery = payload.recovery || null;
@@ -853,9 +1022,11 @@
     state.pendingColumnRemoval = null;
     state.pendingLabelRemovalId = null;
     state.labelRemovalFocusTarget = null;
-    state.mobileColumn = board.columns.some((column) => column.id === state.mobileColumn)
-      ? state.mobileColumn
-      : board.columns[0].id;
+    state.mobileColumn = storageMode === "draft"
+      ? board.columns[0].id
+      : board.columns.some((column) => column.id === state.mobileColumn)
+        ? state.mobileColumn
+        : board.columns[0].id;
 
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
@@ -872,6 +1043,7 @@
       document.createTextNode("."),
     );
     elements.welcomeConnectButton.textContent = "Choose board folder";
+    elements.welcomeNewBoardButton.hidden = !standalone;
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.welcomeNormalizeButton.hidden = true;
@@ -885,35 +1057,43 @@
           ? "Connected provider adapter"
           : state.storage?.adapterId === "browser-import"
             ? "Imported-bundle adapter"
-            : state.storage?.adapterId === "browser-folder"
-              ? "Browser-folder adapter"
-              : "VS Code workspace adapter";
+            : state.storage?.adapterId === "browser-draft"
+              ? "Browser-draft adapter"
+              : state.storage?.adapterId === "browser-folder"
+                ? "Browser-folder adapter"
+                : "VS Code workspace adapter";
     const externalChanges = state.storage?.capabilities?.externalChangeDetection
       ? "Live external-change detection is available."
       : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
     elements.browserNote.textContent = `${storageName}. ${externalChanges} `
       + "No credentials enter the board model, and local mode makes no network requests.";
-    elements.connectButton.textContent = storageMode === "imported"
+    elements.connectButton.textContent = storageMode === "draft"
+      ? state.directoryCanChoose ? "Open board folder" : "Import board files"
+      : storageMode === "imported"
       ? "Import another bundle"
       : hasProviderStorage()
         ? `Reconnect ${providerName()}`
         : rootName;
     elements.connectButton.hidden = false;
     elements.connectionState.dataset.state = "online";
-    elements.connectionLabel.textContent = hasProviderStorage()
+    elements.connectionLabel.textContent = storageMode === "draft"
+      ? "Draft in this tab"
+      : hasProviderStorage()
       ? state.storage?.adapterId === "google-drive-appdata"
         ? "Google Drive app data connected"
         : `${providerName()} app folder connected`
       : `${BOARD_FILE} connected`;
-    elements.reloadButton.disabled = false;
+    elements.reloadButton.disabled = storageMode === "draft";
     elements.addCardButton.disabled = false;
     elements.settingsSaveButton.disabled = true;
     elements.lastLoadedLabel.textContent = `Loaded ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
     elements.openSavedBoardButton.hidden = true;
     elements.exportBundleButton.hidden = ![
-      "imported", "onedrive", "google-drive", "provider",
+      "draft", "imported", "onedrive", "google-drive", "provider",
     ].includes(storageMode);
-    elements.disconnectBoardButton.textContent = storageMode === "imported"
+    elements.disconnectBoardButton.textContent = storageMode === "draft"
+      ? "Close draft"
+      : storageMode === "imported"
       ? "Close imported board"
       : hasProviderStorage()
         ? `Disconnect ${providerName()}`
@@ -927,12 +1107,13 @@
         : hasProviderStorage()
           ? `This session owns the ${providerName()} token in memory. Disconnect clears the connector token.`
           : "The remembered permission covers this entire folder and its subdirectories.";
-      elements.directoryPermissionNote.hidden = false;
+      elements.directoryPermissionNote.hidden = storageMode === "draft";
     }
 
     applyConfig();
     renderAll();
     updateDirtyState();
+    updateDraftControls();
     const compatibilityWarnings = warnings.filter((warning) => [
       "bundle-migration-available",
       "unknown-config-field",
@@ -954,8 +1135,8 @@
     } else {
       updateSaveState(
         "saved",
-        compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
-        `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
+        storageMode === "draft" ? "Draft in this tab" : compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
+        storageMode === "draft" ? "Save to a folder or export a ZIP to keep it" : `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
       );
     }
     const hasUnknownFields = compatibilityWarnings.some((warning) => [
@@ -984,7 +1165,9 @@
       restoreViewState(externalRefresh.view);
     } else {
       setStatus(
-        `${compatibilityMessage || (storageMode === "imported"
+        `${compatibilityMessage || (storageMode === "draft"
+          ? "Draft in this tab. Save to a folder or export the complete ZIP to keep it."
+          : storageMode === "imported"
           ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
           : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
           + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
@@ -993,12 +1176,16 @@
       showToast(
         state.storageRecovery
           ? "An unfinished storage operation was restored for review."
-          : compatibilityMessage || "Markdown files loaded.",
+          : compatibilityMessage || (storageMode === "draft" ? "New board ready in this tab." : "Markdown files loaded."),
         state.storageRecovery || compatibilityWarnings.length > 0 ? "warning" : "success",
       );
     }
     if (state.saveReview && state.recoveryFailure) {
       showSaveReview(state.saveReview, state.recoveryFailure);
+    }
+    if (isDraft()) {
+      setView("board");
+      elements.draftBoardTitle.focus();
     }
   }
 
@@ -1027,12 +1214,25 @@
       showFolderRecovery(message);
     } else if (message.type === "loadError") {
       showLoadError(message.message, message.canNormalize);
+    } else if (message.type === "notice") {
+      showToast(message.message, message.tone);
     } else if (message.type === "externalChange") {
       handleExternalChange(message);
     } else if (message.type === "openNewCard" && state.board) {
       openCardDialog(null, firstColumnId());
     } else if (message.type === "directoryState") {
       updateDirectoryState(message);
+    } else if (message.type === "draftFolderSaved") {
+      state.draftFolderSaving = false;
+      if (elements.draftSaveDialog.open) elements.draftSaveDialog.close();
+      elements.connectButton.focus();
+      showToast("Draft saved to the selected folder after readback.", "success");
+    } else if (message.type === "draftFolderError") {
+      state.draftFolderSaving = false;
+      updateDraftControls();
+      elements.draftSaveMessage.textContent = message.message;
+      elements.draftSaveMessage.hidden = false;
+      if (elements.draftSaveDialog.open) elements.draftChooseFolderButton.focus();
     } else if (message.type === "oneDriveState") {
       handleOneDriveState(message);
     } else if (message.type === "oneDriveError") {
@@ -1073,6 +1273,7 @@
           + "No credentials enter the board model, and local mode makes no network requests.";
       }
     }
+    updateDraftControls();
     const hasSavedBoard = Boolean(message.hasSavedBoard);
     elements.folderPermissionGuide.hidden = !message.canChoose;
     elements.welcomeConnectButton.hidden = !message.canChoose;
@@ -1100,7 +1301,7 @@
       copy = "Choose a dedicated folder. The permission covers that folder and its subdirectories.";
     }
     elements.directoryPermissionNote.textContent = copy;
-    elements.directoryPermissionNote.hidden = false;
+    elements.directoryPermissionNote.hidden = isDraft();
   }
 
   function handleOneDriveState(message) {
@@ -1247,6 +1448,7 @@
     elements.folderRecoveryPanel.hidden = true;
     const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
     const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
+    const closedDraft = isDraft();
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: false });
     state.rootName = "";
@@ -1287,23 +1489,31 @@
     elements.exportBundleButton.hidden = true;
     state.storageMode = "direct";
     state.needsExport = false;
+    state.draftHintDismissed = false;
+    state.draftFolderSaving = false;
     state.storage = null;
     state.providerFailure = null;
     state.storageRecovery = null;
     state.baseRevision = null;
     state.requiresMigration = false;
     state.exportPending = false;
+    updateDraftControls();
+    if (closedDraft) applyConfig();
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
     setStatus(
-      disconnectedProvider
+      closedDraft
+        ? "The draft was closed. No local files were changed."
+        : disconnectedProvider
         ? `${disconnectedName} was disconnected. Provider files and the remembered local folder were not deleted.`
         : "The remembered folder was disconnected. Local files were not deleted.",
       "offline",
     );
     if (state.currentView !== "diagrams") setView("board");
     showToast(
-      disconnectedProvider
+      closedDraft
+        ? "Draft closed. No local files were changed."
+        : disconnectedProvider
         ? `${disconnectedName} disconnected. Provider files were not deleted.`
         : "Board folder disconnected. Local files were not deleted.",
       "success",
@@ -1322,7 +1532,9 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
     state.needsExport = false;
     updateDirtyState();
-    showToast("Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
+    showToast(isDraft()
+      ? "Complete draft ZIP download started. Keep it before closing this tab."
+      : "Complete LedgerBoard bundle exported. Replace the original files deliberately.", "success");
   }
 
   function showFolderRecovery(message) {
@@ -1949,6 +2161,8 @@
         elements.columnRemovalDialog,
         elements.labelRemovalDialog,
         elements.saveReviewDialog,
+        elements.freshBoardDialog,
+        elements.draftSaveDialog,
       ].some((dialog) => dialog.open);
   }
 
@@ -2120,6 +2334,7 @@
 
   function renderBoard() {
     closeCardActionMenu();
+    updateDraftHint();
     if (!state.board) {
       elements.kanbanBoard.replaceChildren();
       elements.mobileColumnTabs.replaceChildren();
@@ -2659,6 +2874,18 @@
   }
 
   function createEmptyColumn(column) {
+    if (isDraft() && state.board.columns[0].id === column.id
+        && state.board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "empty-column draft-first-ticket";
+      const icon = document.createElement("span");
+      icon.textContent = "+";
+      icon.setAttribute("aria-hidden", "true");
+      button.append(icon, document.createTextNode("Add first ticket"));
+      button.addEventListener("click", () => openCardDialog(null, column.id));
+      return button;
+    }
     const empty = document.createElement("div");
     empty.className = "empty-column";
     const copy = document.createElement("div");
@@ -3716,8 +3943,11 @@
     document.documentElement.style.setProperty("--accent-dark", shadeColor(accent, -24));
     elements.appShell.dataset.density = density;
     elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
-    elements.boardTitle.textContent = state.config.workspace?.boardTitle || "LedgerBoard";
-    document.title = `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+    elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
+    elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+    document.title = isDraft()
+      ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
+      : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
   }
 
   function shadeColor(hex, amount) {
@@ -3756,7 +3986,8 @@
   // manual save button are named for the board to avoid two competing "saved" signals.
   function labelBoardSaveControls(diagrams) {
     elements.saveStateScope.hidden = !diagrams;
-    elements.saveButton.textContent = diagrams ? "Save board" : "Save now";
+    elements.saveButton.textContent = diagrams ? "Save board" : isDraft() ? "Save in tab" : "Save now";
+    elements.settingsSaveButton.textContent = isDraft() ? "Save in tab" : "Save now";
     if (diagrams) elements.saveButton.title = "Save the board's Markdown files now. Diagrams save on their own.";
     else elements.saveButton.removeAttribute("title");
   }
@@ -4627,13 +4858,13 @@
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.exportBundleButton.hidden = ![
-      "imported", "onedrive", "google-drive", "provider",
+      "draft", "imported", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode);
     elements.exportBundleButton.disabled = ![
-      "imported", "onedrive", "google-drive", "provider",
+      "draft", "imported", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode)
-      || (dirty && !hasProviderStorage())
-      || state.saveInFlight;
+      || (dirty && !hasProviderStorage() && !isDraft())
+      || (state.saveInFlight && !isDraft());
     elements.unsavedIndicator.hidden = !dirty;
     if (state.board) {
       const providerFailure = state.providerFailure?.code;
@@ -4644,7 +4875,9 @@
       } else {
         elements.connectionState.dataset.state = offline ? "offline" : "warning";
       }
-      elements.connectionLabel.textContent = state.storageMode === "imported"
+      elements.connectionLabel.textContent = isDraft()
+        ? "Draft in this tab"
+        : state.storageMode === "imported"
         ? "Imported bundle in this tab"
         : hasProviderStorage()
           ? reconnect
@@ -4750,12 +4983,12 @@
 
   function canAutosaveMove() {
     return state.autoSaveEligible
-      && ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId)
+      && ["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(state.storage?.adapterId)
       && !state.externalReloadPending && !state.externalChange;
   }
 
   function usesSemanticMerge() {
-    return ["vscode-workspace", "browser-folder", "browser-import"].includes(state.storage?.adapterId);
+    return ["vscode-workspace", "browser-folder", "browser-import", "browser-draft"].includes(state.storage?.adapterId);
   }
 
   function scheduleAutosave() {
@@ -4931,7 +5164,7 @@
       writeReviewedSave(review);
       return;
     }
-    if (review.semantic && (pending.automatic
+    if (review.semantic && (pending.automatic || (isDraft() && !conflicts.length)
       || (!reviewedBundleMatchesBase(review) && review.changes?.length && !conflicts.length))) {
       if (conflicts.length && !review.safeChanges) {
         state.pendingSave = null;
@@ -5010,7 +5243,9 @@
     const savedAt = new Date();
     elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
     setStatus(
-      state.storageMode === "imported"
+      isDraft()
+        ? "Changes saved in this tab. Save to a folder or export the ZIP to keep them."
+        : state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
           ? `The complete bundle was saved to ${providerName()} after review and readback.`
@@ -5024,15 +5259,19 @@
     } else if (!state.dirtyBoard && !state.dirtyConfig) {
       updateSaveState(
         "saved",
-        state.storageMode === "imported" ? "Saved in this tab" : "Saved",
-        state.storageMode === "imported"
+        ["draft", "imported"].includes(state.storageMode) ? "Saved in this tab" : "Saved",
+        isDraft()
+          ? "Save to a folder or export a ZIP to keep it"
+          : state.storageMode === "imported"
           ? `Export required · ${formatTime(savedAt)}`
           : `Last saved ${formatTime(savedAt)}`,
       );
     }
     if (pending.manual) {
       showToast(
-        state.storageMode === "imported"
+        isDraft()
+          ? "Changes saved in this tab. Save to a folder or export the ZIP before closing."
+          : state.storageMode === "imported"
           ? "Changes saved in this tab. Export the bundle before closing."
           : hasProviderStorage()
             ? `The ${providerName()} bundle was saved after review and readback.`
@@ -5474,6 +5713,8 @@
         elements.labelRemovalDialog,
         elements.oneDriveConnectDialog,
         elements.googleDriveConnectDialog,
+        elements.freshBoardDialog,
+        elements.draftSaveDialog,
       ].some((dialog) => dialog?.open);
   }
 
@@ -5494,10 +5735,12 @@
     if (diagram.status !== "clean") return diagram;
     const changesInTab = state.dirtyBoard || state.dirtyConfig || state.saveInFlight
       || Boolean(state.pendingSave);
-    if (state.board && state.storageMode === "imported" && (changesInTab || state.needsExport)) {
+    if (state.board && ["draft", "imported"].includes(state.storageMode) && (changesInTab || state.needsExport)) {
       return {
         status: "unexported",
-        message: "This imported board exists only in this tab. Export the complete bundle before reloading.",
+        message: isDraft()
+          ? "This draft exists only in this tab. Save it to a folder or export the complete ZIP before reloading."
+          : "This imported board exists only in this tab. Export the complete bundle before reloading.",
       };
     }
     if (state.board && changesInTab) {
