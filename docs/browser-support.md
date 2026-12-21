@@ -16,9 +16,11 @@ whole selected directory and its subdirectories. Use a dedicated board folder. S
 may remember only the `FileSystemDirectoryHandle`. On refresh or a later visit in the same browser
 profile, LedgerBoard checks read/write permission without prompting and automatically opens and
 validates the current files if access is granted. The application root still shows **Home**; choose
-**Continue** to return to the restored board. Otherwise, **Reauthorize previous board** requests
-access to the saved folder from a user gesture. A canceled or invalid selection does not replace the
-last successfully opened folder. LedgerBoard never stores board text for reconnect.
+**Continue** to return to the restored board. Direct product-tour or sample entry, including a
+reload, defers file reads; return to **Home > Open folder > Open previous board** to open them
+explicitly. Otherwise, **Reauthorize previous board** requests access to the saved folder from a
+user gesture. A canceled or invalid selection does not replace the last successfully opened folder.
+LedgerBoard never stores board text for reconnect.
 
 While the tab is visible, direct folder mode checks file metadata about once per second and again
 on focus. It rereads stable content, preserves filters, scroll and focus, and can merge disjoint

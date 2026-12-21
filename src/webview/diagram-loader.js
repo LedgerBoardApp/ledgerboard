@@ -9,6 +9,7 @@
     if (navigations.has(standalone)) return navigations.get(standalone);
     const entryHashes = new Set(["#diagrams", "#diagram"]);
     const manifest = document.querySelector('link[rel="manifest"]');
+    const icon = document.querySelector('link[rel="apple-touch-icon"]');
     const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
     const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
     if (base && !manifest) base.hash = "";
@@ -16,7 +17,21 @@
     const aboutUrl = base && manifest ? new URL("about/", base) : null;
     const canonical = document.querySelector('link[rel="canonical"]');
 
+    function syncPwaLinks() {
+      if (!manifest || !base) return;
+      const current = new URL(".", root.location.href).pathname.split("/").filter(Boolean);
+      const install = base.pathname.split("/").filter(Boolean);
+      let shared = 0;
+      while (shared < current.length && shared < install.length && current[shared] === install[shared]) shared += 1;
+      const path = [...current.slice(shared).map(() => ".."), ...install.slice(shared)].join("/");
+      const prefix = path ? `${path}/` : "./";
+      for (const [link, name] of [[manifest, "manifest.webmanifest"], [icon, "icon-192.png"]]) {
+        if (link && link.getAttribute("href") !== `${prefix}${name}`) link.setAttribute("href", `${prefix}${name}`);
+      }
+    }
+
     function syncCanonical() {
+      syncPwaLinks();
       if (!manifest || !canonical) return;
       const route = isDiagramPath() ? "diagram/" : aboutAnchor() !== null ? "about/" : "";
       canonical.href = new URL(route, new URL("/", canonical.href)).href;

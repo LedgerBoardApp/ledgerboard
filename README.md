@@ -149,9 +149,10 @@ Use a dedicated folder for each board. The permission covers that directory and 
 subdirectories, not only the three expected filenames. Supported browsers may remember the
 directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
 reopens and validates the current files when read/write access is still granted; Home stays visible
-and **Continue** returns to that board. If permission needs review, choose **Reauthorize previous
-board** without selecting the folder again. Permission
-requests only start from a click. A different folder is remembered only after it opens successfully.
+and **Continue** returns to that board. Direct product-tour and sample entry, including reload,
+leave those files untouched; **Home > Open folder > Open previous board** opens them explicitly.
+If permission needs review, choose **Reauthorize previous board** without selecting the folder again.
+Permission requests only start from a click. A different folder is remembered only after it opens successfully.
 **Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
 
 If a chosen folder is empty or incomplete, LedgerBoard lists all three required filenames

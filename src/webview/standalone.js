@@ -484,9 +484,10 @@
     }
   }
 
-  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle } = {}) {
+  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnTour = false } = {}) {
     const loaded = await readBundle(directory);
     if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+    if (deferOnTour && productTourEntry()) return false;
     if (expectedBundle) assertDraftFolderReadback(loaded.bundle, expectedBundle);
     let validation;
     try {
@@ -638,13 +639,18 @@
   async function resumeRememberedBoard() {
     const attempt = connectionAttempt;
     const permission = await reportDirectoryState({ refresh: true });
-    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted") return;
+    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || productTourEntry()) return;
     try {
-      await load(rememberedHandle, attempt);
+      await load(rememberedHandle, attempt, false, { deferOnTour: true });
     } catch (error) {
-      if (attempt === connectionAttempt) throw error;
+      if (attempt === connectionAttempt && !productTourEntry()) throw error;
     }
     await reportDirectoryState();
+  }
+
+  function productTourEntry() {
+    const navigation = window.LedgerBoardDiagramAssets?.navigation?.(true);
+    return Boolean(navigation && (navigation.aboutAnchor() !== null || navigation.sampleRoute()));
   }
 
   async function startNewBoard() {
@@ -2203,13 +2209,16 @@
     }
     if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
     switch (message.type) {
-      case "ready":
-        if (window.LedgerBoardDiagramAssets?.navigation?.(true).sampleRoute()) {
+      case "ready": {
+        const navigation = window.LedgerBoardDiagramAssets?.navigation?.(true);
+        if (navigation?.sampleRoute()) {
           setSampleMode(true);
           await reportDirectoryState({ refresh: false });
-        }
-        else await resumeRememberedBoard();
+        } else if (navigation?.aboutAnchor() != null) {
+          await reportDirectoryState({ refresh: true });
+        } else await resumeRememberedBoard();
         return;
+      }
       case "sampleMode":
         setSampleMode(message.active);
         return;

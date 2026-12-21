@@ -63,6 +63,58 @@ test('Home opens the hosted tour, its real sample routes and accessible build in
   await expect(page).toHaveURL(/\/pwa\/$/);
 });
 
+test('a fresh legacy about anchor keeps PWA assets and registration at the original install directory', async ({ page, context }) => {
+  const requests = [];
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.endsWith('/manifest.webmanifest') || url.pathname.endsWith('/sw.js')) {
+      requests.push({ path: url.pathname, status: response.status() });
+    }
+  });
+  await page.addInitScript(() => { window.__tourInitialController = Boolean(navigator.serviceWorker.controller); });
+  await page.goto('/pwa/#about');
+  await expect(tour(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/pwa\/about\/$/);
+  expect(await page.evaluate(() => window.__tourInitialController)).toBe(false);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/icon-192.png');
+  await expect.poll(() => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return registration?.active?.scriptURL || registration?.installing?.scriptURL || registration?.waiting?.scriptURL;
+  })).toBe(new URL('/pwa/sw.js', page.url()).href);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  expect(await page.evaluate(() => new URL(navigator.serviceWorker.controller.scriptURL).pathname)).toBe('/pwa/sw.js');
+  expect(requests.some(({ path }) => path === '/pwa/about/sw.js' || path === '/pwa/about/manifest.webmanifest')).toBe(false);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(tour(page)).toBeVisible();
+  await expect(page.locator('#site-title')).toBeFocused();
+  await expect(page.locator('#ledgerboardOfflineNotice')).toBeVisible();
+});
+
+test('Home keeps manifest and icon paths rooted when entering and leaving Why', async ({ page }) => {
+  await page.goto('/pwa/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
+  await page.locator('#startWhyButton').click();
+  await expect(tour(page)).toBeVisible();
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/icon-192.png');
+  await page.locator('#tourFooterHome').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/manifest.webmanifest');
+  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
+    .toBe('/pwa/icon-192.png');
+});
+
 test('the offline tour and anchor aliases retain real board and Studio drafts through Back and Forward', async ({ page }) => {
   await page.goto('/?standalone');
   await enterDraft(page);
@@ -102,6 +154,27 @@ test('the offline tour and anchor aliases retain real board and Studio drafts th
   await fresh.close();
 });
 
+test('standalone Back to top keeps the about address after Studio and reloads the tour', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?standalone');
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startWhyButton').click();
+  await expect(page).toHaveURL(/\?standalone#about$/);
+  for (let index = 0; index < 2; index += 1) {
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+    await page.locator('.site-footer a[data-tour-view="about"]').click();
+    await expect(page).toHaveURL(/\?standalone#about$/);
+    await expect(page.locator('#site-title')).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  }
+  await page.reload();
+  await expect(tour(page)).toBeVisible();
+  await expect(page.locator('#site-title')).toBeFocused();
+  await expect(page).toHaveURL(/\?standalone#about$/);
+});
+
 test('the Markdown move demo toggles its own ticket without changing the editable sample', async ({ page }) => {
   await page.goto('/?standalone#about');
   const markdown = await page.locator('.md-card pre').textContent();
@@ -131,6 +204,46 @@ test('the Markdown move demo toggles its own ticket without changing the editabl
   await expect(tour(page)).toBeVisible();
   await expect(page.locator('#md-check')).toHaveText('[x]');
 });
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`scrolled tour calls open at the workspace top with reachable focus at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/pwa/about/');
+    await expect(tour(page)).toBeVisible();
+    for (const [mode, target] of [['card', '#boardView'], ['flow', '#studioCanvas'], ['stats', '#analyticsView']]) {
+      await page.locator(`[data-demo="${mode}"]`).click();
+      await page.locator('#tour-action').scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+      await page.locator('#tour-action').click();
+      await expect(page.locator(target)).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      const focus = await page.evaluate(() => {
+        const element = document.activeElement;
+        const rect = element.getBoundingClientRect();
+        return {
+          inPage: element !== document.body && Boolean(element.getClientRects().length),
+          top: rect.top,
+          bottom: rect.bottom,
+          viewport: window.innerHeight,
+        };
+      });
+      expect(focus.inPage).toBe(true);
+      expect(focus.top).toBeGreaterThanOrEqual(0);
+      expect(focus.bottom).toBeLessThanOrEqual(focus.viewport);
+      const header = await page.locator('#startHeader').boundingBox();
+      expect(header.y).toBe(0);
+      await page.goBack();
+      await expect(tour(page)).toBeVisible();
+    }
+    await page.locator('[data-demo="card"]').click();
+    await page.locator('#tour-action').scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    await page.locator('#startOpenApp').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await expect(page.locator('#startWelcome')).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+}
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   test(`the tour preserves the reference layout and artwork at ${width}x${height} in both themes`, async ({ page }) => {

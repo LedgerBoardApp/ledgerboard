@@ -79,6 +79,7 @@
 
     function show(view, { fromLocation = false, anchor } = {}) {
       const active = root.document.activeElement;
+      const leavingTour = body.dataset.startView === "about" && view !== "about";
       body.dataset.startView = view;
       home.hidden = view !== "home";
       marketing.hidden = view !== "about";
@@ -96,7 +97,11 @@
       }
       updateLinks();
       updateContinue();
-      if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
+      if (leavingTour) {
+        root.scrollTo({ top: 0, behavior: "instant" });
+        const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
+        target?.focus({ preventScroll: true });
+      } else if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
         const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }

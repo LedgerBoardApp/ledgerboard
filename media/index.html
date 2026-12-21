@@ -20595,6 +20595,7 @@
           if (navigations.has(standalone)) return navigations.get(standalone);
           const entryHashes = new Set(["#diagrams", "#diagram"]);
           const manifest = document.querySelector('link[rel="manifest"]');
+          const icon = document.querySelector('link[rel="apple-touch-icon"]');
           const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
           const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
           if (base && !manifest) base.hash = "";
@@ -20602,7 +20603,21 @@
           const aboutUrl = base && manifest ? new URL("about/", base) : null;
           const canonical = document.querySelector('link[rel="canonical"]');
 
+          function syncPwaLinks() {
+            if (!manifest || !base) return;
+            const current = new URL(".", root.location.href).pathname.split("/").filter(Boolean);
+            const install = base.pathname.split("/").filter(Boolean);
+            let shared = 0;
+            while (shared < current.length && shared < install.length && current[shared] === install[shared]) shared += 1;
+            const path = [...current.slice(shared).map(() => ".."), ...install.slice(shared)].join("/");
+            const prefix = path ? `${path}/` : "./";
+            for (const [link, name] of [[manifest, "manifest.webmanifest"], [icon, "icon-192.png"]]) {
+              if (link && link.getAttribute("href") !== `${prefix}${name}`) link.setAttribute("href", `${prefix}${name}`);
+            }
+          }
+
           function syncCanonical() {
+            syncPwaLinks();
             if (!manifest || !canonical) return;
             const route = isDiagramPath() ? "diagram/" : aboutAnchor() !== null ? "about/" : "";
             canonical.href = new URL(route, new URL("/", canonical.href)).href;
@@ -21237,9 +21252,10 @@
     }
   }
 
-  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle } = {}) {
+  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnTour = false } = {}) {
     const loaded = await readBundle(directory);
     if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
+    if (deferOnTour && productTourEntry()) return false;
     if (expectedBundle) assertDraftFolderReadback(loaded.bundle, expectedBundle);
     let validation;
     try {
@@ -21391,13 +21407,18 @@
   async function resumeRememberedBoard() {
     const attempt = connectionAttempt;
     const permission = await reportDirectoryState({ refresh: true });
-    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted") return;
+    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || productTourEntry()) return;
     try {
-      await load(rememberedHandle, attempt);
+      await load(rememberedHandle, attempt, false, { deferOnTour: true });
     } catch (error) {
-      if (attempt === connectionAttempt) throw error;
+      if (attempt === connectionAttempt && !productTourEntry()) throw error;
     }
     await reportDirectoryState();
+  }
+
+  function productTourEntry() {
+    const navigation = window.LedgerBoardDiagramAssets?.navigation?.(true);
+    return Boolean(navigation && (navigation.aboutAnchor() !== null || navigation.sampleRoute()));
   }
 
   async function startNewBoard() {
@@ -22956,13 +22977,16 @@
     }
     if (CONNECTION_MESSAGES.has(message.type)) connectionAttempt += 1;
     switch (message.type) {
-      case "ready":
-        if (window.LedgerBoardDiagramAssets?.navigation?.(true).sampleRoute()) {
+      case "ready": {
+        const navigation = window.LedgerBoardDiagramAssets?.navigation?.(true);
+        if (navigation?.sampleRoute()) {
           setSampleMode(true);
           await reportDirectoryState({ refresh: false });
-        }
-        else await resumeRememberedBoard();
+        } else if (navigation?.aboutAnchor() != null) {
+          await reportDirectoryState({ refresh: true });
+        } else await resumeRememberedBoard();
         return;
+      }
       case "sampleMode":
         setSampleMode(message.active);
         return;
@@ -54602,7 +54626,6 @@
           function writeLocation(view, { replace = false, anchor } = {}) {
             if (!base) return;
             const url = locationFor(view === "about" ? (anchor === undefined ? routes.aboutAnchor() || "about" : anchor || "about") : view);
-            if (view === "about" && anchor === "") url.hash = "";
             if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
             if (url.href === root.location.href) return;
             const index = (accepted?.index ?? 0) + Number(!replace);
@@ -55750,6 +55773,7 @@
 
     function show(view, { fromLocation = false, anchor } = {}) {
       const active = root.document.activeElement;
+      const leavingTour = body.dataset.startView === "about" && view !== "about";
       body.dataset.startView = view;
       home.hidden = view !== "home";
       marketing.hidden = view !== "about";
@@ -55767,7 +55791,11 @@
       }
       updateLinks();
       updateContinue();
-      if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
+      if (leavingTour) {
+        root.scrollTo({ top: 0, behavior: "instant" });
+        const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
+        target?.focus({ preventScroll: true });
+      } else if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
         const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }

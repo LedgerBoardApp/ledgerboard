@@ -265,10 +265,17 @@ test('the service worker caches no Draw page and serves the board shell to an ol
   let installing;
   handlers.install({ waitUntil: (promise) => { installing = promise; } });
   await installing;
-  assert.ok(cached.includes('https://ledgerboard.app/index.html'));
-  assert.ok(cached.includes('https://ledgerboard.app/about/'));
-  assert.ok(cached.includes('https://ledgerboard.app/about/index.html'));
-  assert.deepEqual(cached.filter((url) => /draw/i.test(url)), []);
+  assert.deepEqual(cached, [
+    'https://ledgerboard.app/',
+    'https://ledgerboard.app/index.html',
+    'https://ledgerboard.app/diagram/',
+    'https://ledgerboard.app/diagram/index.html',
+    'https://ledgerboard.app/about/',
+    'https://ledgerboard.app/about/index.html',
+    'https://ledgerboard.app/manifest.webmanifest',
+    'https://ledgerboard.app/icon-192.png',
+    'https://ledgerboard.app/icon-512.png',
+  ]);
 
   for (const url of ['https://ledgerboard.app/draw', 'https://ledgerboard.app/draw/', 'https://ledgerboard.app/draw/index.html']) {
     let response;
@@ -287,9 +294,6 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     });
     assert.equal(await response, 'diagram shell');
   }
-  assert.deepEqual(cached.filter((url) => url.includes('/diagram/')), [
-    'https://ledgerboard.app/diagram/', 'https://ledgerboard.app/diagram/index.html',
-  ]);
   for (const path of ['about', 'about/', 'about/index.html']) {
     let response;
     handlers.fetch({
@@ -298,7 +302,11 @@ test('the service worker caches no Draw page and serves the board shell to an ol
     });
     assert.equal(await response, 'about shell');
   }
-  assert.ok(matched.includes('https://ledgerboard.app/about/index.html'));
+  assert.deepEqual([...new Set(matched)], [
+    'https://ledgerboard.app/index.html',
+    'https://ledgerboard.app/diagram/index.html',
+    'https://ledgerboard.app/about/index.html',
+  ]);
 });
 
 test('Pages build defaults to the exact current commit when no rollback is supplied', () => {
