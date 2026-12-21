@@ -62,6 +62,8 @@ test('the standalone shell loads optional Studio assets once when Diagrams opens
   await expect(page.locator('#startHome')).toBeVisible();
   await expect(page.locator('#appShell')).toBeHidden();
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  await expect(page.locator('#startBoardLink')).toHaveAttribute('href', /\?standalone#board$/);
+  await expect(page.locator('#startDiagramsLink')).toHaveAttribute('href', /\?standalone#diagrams$/);
   const initialStyles = await page.locator('head style').count();
 
   await page.locator('#startTogetherLink').click();

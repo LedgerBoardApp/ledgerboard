@@ -19,6 +19,7 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   assert.ok(deferred.some(({ name }) => name === 'studio-canvas'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-editor'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-gallery'));
+  assert.ok(deferred.some(({ name }) => name === 'diagram-onedrive-panel'));
   assert.ok(deferred.reduce((total, { source }) => total + Buffer.byteLength(source), 0) > 1_000_000);
   const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(styles, 'Optional Studio styles must also stay inert until the view opens.');

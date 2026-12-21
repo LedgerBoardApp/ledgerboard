@@ -5,7 +5,8 @@ analytics, or settings. The three board Markdown files are still read from the c
 and validated before the first ticket action; a request arriving during that read is queued.
 Overlapping selections and refreshes use the latest request only; a superseded read cannot
 publish stale data or release a queued ticket.
-The standalone app keeps the same one-file offline contract.
+The standalone app keeps the same one-file offline contract; Home and workspace navigation remain
+available before the optional Studio assets load.
 
 ## Baseline and bottleneck
 
