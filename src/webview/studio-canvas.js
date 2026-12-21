@@ -286,6 +286,7 @@
     let sceneTheme = null;
     let sceneVersion = null;
     let scenePage = null;
+    let packsVersion = m.packRegistryVersion?.();
     const marks = { editing: null, erasing: new Set() };
     const fallbacks = { scope: null, ids: new Set() };
     let membershipAnnouncement = false;
@@ -4775,7 +4776,11 @@
       stopAnimation();
       view = m.canvasNormalView(state.view);
       schedule("view");
-      schedule("scene");
+      if (payload?.preserveDrafts && payload.fitView === false) {
+        // Restored sample contexts must show their objects in the same turn as the return action.
+        dirty.scene = false;
+        renderScene();
+      } else schedule("scene");
       schedule("minimap");
       releaseOpeningFit();
       if (payload?.fitView !== false) fitWhenSized();
@@ -4895,13 +4900,17 @@
     cleanups.push(store.subscribe(onState));
     cleanups.push(store.on("loaded", onLoaded));
     cleanups.push(store.on("packs", () => {
-      previews.clear();
-      cache.clear();
-      scene.replaceChildren();
-      scenePage = null;
-      labelBoxes = new WeakMap();
-      labelHints = new Map();
-      schedule("scene");
+      const next = m.packRegistryVersion?.();
+      if (next === undefined || next !== packsVersion) {
+        packsVersion = next;
+        previews.clear();
+        cache.clear();
+        scene.replaceChildren();
+        scenePage = null;
+        labelBoxes = new WeakMap();
+        labelHints = new Map();
+        schedule("scene");
+      }
       schedule("overlay");
       schedule("minimap");
       if (find.open) refreshFind({ select: false });

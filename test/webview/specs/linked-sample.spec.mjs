@@ -448,6 +448,32 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted real title');
 });
 
+test('a fresh standalone diagram draft is restored from its first linked sample opening', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await drawRectangle(page, [0, 0], [120, 70], 'Real draft');
+  expect(await beforeUnload(page)).toBe(true);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await linked(page).click();
+  await expect(page.locator('#studioScene')).toContainText('Ready?');
+  expect(await beforeUnload(page)).toBe(true);
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  const recovered = await page.evaluate(() => {
+    const state = window.LedgerBoardStudio.store.getState();
+    return {
+      objects: Object.values(state.page.objects).map((object) => object.text ?? ''),
+      scene: document.getElementById('studioScene').textContent,
+    };
+  });
+  expect(recovered.objects).toContain('Real draft');
+  expect(recovered.scene).toMatch(/Real\s*draft/);
+  await expect(page.locator('#studioScene')).toContainText(/Real\s*draft/);
+});
+
 test('sample detailed analytics never reads or overwrites real presets, even on direct entry', async ({ page }) => {
   await realDraft(page);
   await page.locator('#analyticsTab').click();
