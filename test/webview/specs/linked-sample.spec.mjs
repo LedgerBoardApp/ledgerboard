@@ -241,6 +241,38 @@ test('linked flow opens genuine Studio, keeps edits and returns keyboard focus t
   await expect(page.locator('#studioScene')).toContainText(/Sample-only\s*edit/);
 });
 
+test('middle-dragging the linked flow does not paste native selection into the sample', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSample(page);
+  await linked(page).click();
+  await expect(studio(page)).toBeVisible();
+  await expect(page.locator('#studioScene')).toContainText('Ready?');
+  const canvas = page.locator('#studioCanvas');
+  const bounds = await canvas.boundingBox();
+  const x = bounds.x + bounds.width * 0.45;
+  const y = bounds.y + bounds.height * 0.55;
+  const state = () => page.evaluate(() => {
+    const state = window.LedgerBoardStudio.store.getState();
+    return { order: state.page.order, selection: state.selection };
+  });
+  const before = await state();
+  expect(before.order).toHaveLength(8);
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(x - 50, y - 20, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  const paste = await canvas.evaluate((canvas) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Previous selection');
+    const event = new window.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(event);
+    return { text: data.getData('text/plain'), prevented: event.defaultPrevented };
+  });
+  expect(paste).toEqual({ text: 'Previous selection', prevented: true });
+  expect(await state()).toEqual(before);
+  await expect(page.locator('#studioScene')).not.toContainText('Previous selection');
+});
+
 test('direct sample routes never resume a real folder and analytics opens without loading Studio', async ({ page }) => {
   await page.addInitScript(() => {
     window.__sampleReads = 0;

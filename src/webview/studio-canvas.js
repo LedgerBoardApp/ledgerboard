@@ -2535,6 +2535,11 @@
       if (destroyed || !state.document) return;
       releaseOpeningFit();
       lastPointer = { client: [event.clientX, event.clientY], local: localPoint(event.clientX, event.clientY) };
+      if (event.button === 0 || event.button === 2) middlePan = false;
+      if (event.button === 1) {
+        middlePan = true;
+        cancelPendingPaste();
+      }
       if (event.pointerType === "touch") {
         touches.set(event.pointerId, [event.clientX, event.clientY]);
         if (touches.size === 2) {
@@ -2572,6 +2577,8 @@
         }
       }
       const local = localPoint(event.clientX, event.clientY);
+      if (middlePan && !gesture && event.buttons === 0 && lastPointer
+          && (lastPointer.client[0] !== event.clientX || lastPointer.client[1] !== event.clientY)) middlePan = false;
       lastPointer = { client: [event.clientX, event.clientY], local };
       pointerOver = event.pointerType !== "touch";
       pasteMoved = true;
@@ -2612,9 +2619,17 @@
     function onPointerLeave(event) {
       pointerOver = false;
       if (event.pointerType !== "touch" && !gesture) {
+        middlePan = false;
         pendingMove = null;
         setHover(null);
       }
+    }
+
+    function onSurfaceMouse(event) {
+      if (event.button === 1) {
+        event.preventDefault();
+        middlePan = true;
+      } else if (event.button === 0 && event.type === "mousedown") middlePan = false;
     }
 
     function onDoubleClick(event) {
@@ -3661,6 +3676,8 @@
     const clip = { copied: null, pending: null, timer: 0, fallbackAt: -Infinity };
     let pasteMoved = true;
     let pasteAnchor = null;
+    // Linux can send a primary-selection paste after the middle-button pan's mouse events.
+    let middlePan = false;
 
     function isTextField(target) {
       return Boolean(target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']") || target?.isContentEditable);
@@ -3721,6 +3738,7 @@
     }
 
     function pasteKey() {
+      middlePan = false;
       cancelPendingPaste();
       clip.pending = { at: pastePoint() };
       clip.timer = root.setTimeout(() => {
@@ -3736,6 +3754,7 @@
       const pending = clip.pending;
       if (!pending && doc.activeElement !== svg) return;
       event.preventDefault();
+      if (middlePan && !pending) return;
       if (!pending && clock() - clip.fallbackAt < CLIP_WINDOW_MS) return;
       cancelPendingPaste();
       const data = event.clipboardData;
@@ -3748,6 +3767,7 @@
     }
 
     function pasteFromMenu(at) {
+      middlePan = false;
       cancelPendingPaste();
       pasteMoved = true;
       pasteAnchor = { point: at, count: 0 };
@@ -4351,6 +4371,7 @@
     }
 
     function onWindowBlur() {
+      middlePan = false;
       spaceHeld = false;
       delete host.dataset.space;
       if (gesture) cancelGesture();
@@ -4941,6 +4962,8 @@
     listen(svg, "pointercancel", onPointerCancel);
     listen(svg, "lostpointercapture", onLostCapture);
     listen(svg, "pointerleave", onPointerLeave);
+    listen(svg, "blur", () => { middlePan = false; });
+    for (const type of ["mousedown", "mouseup", "auxclick"]) listen(svg, type, onSurfaceMouse);
     listen(svg, "dblclick", onDoubleClick);
     listen(svg, "wheel", onWheel, { passive: false });
     // A zoom out scales the canvas below the size of its host for a moment. The host's uncovered edge
@@ -4955,6 +4978,7 @@
     listen(host, "pointerup", onSurface(onPointerUp));
     listen(host, "pointercancel", onSurface(onPointerCancel));
     listen(host, "pointerleave", onPointerLeave);
+    for (const type of ["mousedown", "mouseup", "auxclick"]) listen(host, type, onSurface(onSurfaceMouse));
     listen(host, "dblclick", onSurface(onDoubleClick));
     listen(host, "wheel", onSurface(onWheel), { passive: false });
     listen(host, "contextmenu", onSurface(onContextMenu));

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { test, expect } from '@playwright/test';
 
 import {
-  HOME_VIEW, VIEWPORT, canUndo, clickWorld, focusCanvas, openCanvas, pageOrder, selection, studioObject, toClient, waitForAdded,
+  HOME_VIEW, VIEWPORT, canUndo, canvasView, clickWorld, focusCanvas, openCanvas, pageOrder, selection, studioObject, toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
 
 const { crossingDiagram } = createRequire(import.meta.url)('../../fixtures/diagram-fixtures.js');
@@ -129,6 +129,44 @@ test.describe('Studio canvas keyboard', () => {
     await paste('file');
     await expect(page.locator('#studioAnnouncer')).toHaveText(/Only shapes and text can be pasted/);
     expect(await pageOrder(page)).toHaveLength(before.length + 1);
+  });
+
+  test('middle-drag ignores native selection paste without touching clipboard contents or normal paste', async ({ page }) => {
+    await openCanvas(page, { view: HOME_VIEW });
+    await focusCanvas(page);
+    const before = await pageOrder(page);
+    const paste = (text, shortcut = false) => page.evaluate(({ value, shortcut }) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', value);
+      const canvas = document.getElementById('studioCanvas');
+      // Keep the explicit shortcut and its paste in one task without reading the system clipboard.
+      if (shortcut) canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+      const event = new window.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      canvas.dispatchEvent(event);
+      return { text: data.getData('text/plain'), prevented: event.defaultPrevented };
+    }, { value: text, shortcut });
+    const start = await toClient(page, 60, 30);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(start.x - 50, start.y - 20, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+    await expect.poll(() => canvasView(page)).toEqual({ x: -150, y: -180, zoom: 1 });
+    expect(await paste('Native selection')).toEqual({ text: 'Native selection', prevented: true });
+    expect(await pageOrder(page)).toEqual(before);
+    expect(await selection(page)).toEqual([]);
+    const compatibility = await page.evaluate(() => ['studioCanvas', 'studioCanvasHost'].flatMap((id) => {
+      const target = document.getElementById(id);
+      return ['mousedown', 'mouseup', 'auxclick'].map((type) => {
+        const event = new window.MouseEvent(type, { button: 1, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    }));
+    expect(compatibility).toEqual([true, true, true, true, true, true]);
+    expect(await paste('Normal paste', true)).toEqual({ text: 'Normal paste', prevented: true });
+    const [added] = await waitForAdded(page, before);
+    expect(added.text).toBe('Normal paste');
+    expect(await selection(page)).toEqual([added.id]);
   });
 
   test('select all, group, ungroup and lock from the keyboard', async ({ page }) => {

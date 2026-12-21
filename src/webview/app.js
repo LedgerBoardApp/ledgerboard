@@ -38,6 +38,7 @@
     configSource: "",
     historySource: "",
     board: null,
+    boardIdentity: null,
     config: model.createDefaultConfig(),
     historyEvents: [],
     dirtyBoard: false,
@@ -294,9 +295,9 @@
         openSavedFolder: openSavedRepository,
         importFiles: (files) => {
           if (Array.isArray(files)) importFiles(files);
-          else elements.importBoardFilesInput.click();
+          else chooseImportFiles(elements.importBoardFilesInput);
         },
-        importFolder: () => elements.importBoardFolderInput.click(),
+        importFolder: () => chooseImportFiles(elements.importBoardFolderInput),
         newDiagram: () => ensureDiagrams().gallery.newFromStart(),
         openDiagram: () => ensureDiagrams().editor.openFromDevice(),
         about: openAbout,
@@ -395,13 +396,15 @@
 
   function restoreSuspendedCard() {
     const saved = state.sampleCard;
-    if (!saved) return;
+    if (!saved || !state.board || saved.boardIdentity !== state.boardIdentity) return;
+    if (saved.id && !model.findCard(state.board, saved.id)) return;
     openCardDialog(saved.id);
     const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
     fields.forEach((field, index) => { field.value = saved.values[index] ?? field.value; });
     elements.cardDialog.draft = saved.draft;
     elements.cardDraftNotice.hidden = saved.draftNotice;
     elements.cardExternalNotice.hidden = saved.externalNotice;
+    if (saved.externalText) elements.cardExternalNotice.textContent = saved.externalText;
     delete state.sampleCard;
   }
 
@@ -451,8 +454,9 @@
       if (elements.cardDialog.open) {
         realState.sampleCard = {
           values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
-          title: elements.cardDialogTitle.textContent,
+          title: elements.cardDialogTitle.textContent, boardIdentity: state.boardIdentity,
           draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
+          externalText: elements.cardExternalNotice.textContent,
         };
         closeCardDialog({ restore: false });
       }
@@ -720,15 +724,15 @@
         closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") });
       }
     });
-    elements.importBoardFilesButton.addEventListener("click", () => elements.importBoardFilesInput.click());
-    elements.importBoardFolderButton.addEventListener("click", () => elements.importBoardFolderInput.click());
+    elements.importBoardFilesButton.addEventListener("click", () => chooseImportFiles(elements.importBoardFilesInput));
+    elements.importBoardFolderButton.addEventListener("click", () => chooseImportFiles(elements.importBoardFolderInput));
     elements.importBoardFilesInput.addEventListener("change", importSelectedFiles);
     elements.importBoardFolderInput.addEventListener("change", importSelectedFiles);
-    elements.welcomeDropzone.addEventListener("click", () => elements.importBoardFilesInput.click());
+    elements.welcomeDropzone.addEventListener("click", () => chooseImportFiles(elements.importBoardFilesInput));
     elements.welcomeDropzone.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        elements.importBoardFilesInput.click();
+        chooseImportFiles(elements.importBoardFilesInput);
       }
     });
     elements.welcomeDropzone.addEventListener("dragover", (event) => {
@@ -1053,7 +1057,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || state.editingColumnId
+      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || state.sampleCard || state.editingColumnId
           || (["draft", "imported"].includes(state.storageMode) && state.needsExport))) {
         event.preventDefault();
         event.returnValue = "";
@@ -1268,6 +1272,7 @@
 
   function requestNewBoard() {
     if (!standalone) return;
+    if (keepUnfinishedCard()) return;
     if (isDraft() && !draftHasContent() && !hasPendingBoardChanges()) {
       setView("board");
       elements.draftBoardTitle.focus();
@@ -1290,6 +1295,7 @@
 
   function startNewBoard() {
     if (!standalone) return;
+    if (keepUnfinishedCard()) return;
     if (elements.freshBoardDialog.open) elements.freshBoardDialog.close();
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: true });
@@ -1499,6 +1505,7 @@
   }
 
   function connectRepository() {
+    if (keepUnfinishedCard()) return;
     if (state.storageMode === "onedrive") {
       openOneDriveConnection();
       return;
@@ -1519,6 +1526,7 @@
   }
 
   function openSavedRepository() {
+    if (keepUnfinishedCard()) return;
     if (hasPendingBoardChanges()
         && !window.confirm("Discard unsaved or unexported board changes?")) return;
     vscode.postMessage({ type: "openSavedBoard" });
@@ -1526,6 +1534,7 @@
 
   function openOneDriveConnection() {
     if (!oneDriveAvailable) return;
+    if (keepUnfinishedCard()) return;
     if (state.storageMode !== "onedrive"
         && hasPendingBoardChanges()
         && !window.confirm("Discard unsaved or unexported board changes before connecting OneDrive?")) {
@@ -1567,6 +1576,7 @@
 
   function openGoogleDriveConnection() {
     if (!googleDriveAvailable) return;
+    if (keepUnfinishedCard()) return;
     if (state.storageMode !== "google-drive"
         && hasPendingBoardChanges()
         && !window.confirm("Discard unsaved or unexported board changes before connecting Google Drive?")) {
@@ -1606,6 +1616,7 @@
   }
 
   function disconnectRepository() {
+    if (keepUnfinishedCard()) return;
     const message = isDraft()
       ? "Close this draft after discarding unsaved or unexported changes?"
       : hasProviderStorage() && state.storageRecovery
@@ -1628,7 +1639,12 @@
     importFiles(files);
   }
 
+  function chooseImportFiles(input) {
+    if (!keepUnfinishedCard()) input.click();
+  }
+
   function importFiles(files) {
+    if (keepUnfinishedCard()) return;
     if (hasPendingBoardChanges()
         && !window.confirm("Discard unsaved changes before importing another board bundle?")) {
       return;
@@ -1734,6 +1750,7 @@
   }
 
   function reloadRepository() {
+    if (keepUnfinishedCard()) return;
     if (state.recoveryFailure?.documentDiskDivergence) {
       updateSaveState(
         "error",
@@ -1759,6 +1776,10 @@
 
   function loadRepository(payload) {
     startupMark("board-load-start", { once: true });
+    if (state.board && !sameBoardOrigin(payload) && hasUnfinishedCardEdit()) {
+      keepUnfinishedCard();
+      return;
+    }
     elements.folderRecoveryPanel.hidden = true;
     const externalRefresh = state.externalReloadPending;
     state.externalReloadPending = null;
@@ -1809,6 +1830,7 @@
       state.ticketColumnFilter = null;
       state.ticketOpenFilter = false;
     }
+    if (!state.boardIdentity || !sameBoardOrigin(payload)) state.boardIdentity = {};
     state.rootName = rootName;
     state.boardSource = boardSource;
     state.configSource = configSource;
@@ -2355,6 +2377,7 @@
 
   function showDisconnectedBoard() {
     if (!standalone) return;
+    if (keepUnfinishedCard()) return;
     elements.folderRecoveryPanel.hidden = true;
     const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
     const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
@@ -2366,6 +2389,7 @@
     state.configSource = "";
     state.historySource = "";
     state.board = null;
+    state.boardIdentity = null;
     state.config = model.createDefaultConfig();
     state.historyEvents = [];
     clearAnalyticsDrilldown();
@@ -2564,6 +2588,9 @@
       if (elements.cardDialog.open) {
         elements.cardExternalNotice.textContent = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
         elements.cardExternalNotice.hidden = false;
+      } else if (state.sampleCard) {
+        state.sampleCard.externalText = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
+        state.sampleCard.externalNotice = false;
       }
       const result = inspectSemanticExternal(message.bundle);
       if (result?.conflicts.some((conflict) => ["history-rewrite", "bundle-invalid", "reference"].includes(conflict.kind))
@@ -3073,7 +3100,7 @@
   }
 
   function hasEditInProgress() {
-    return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return Boolean(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || !elements.cardActionMenu.hidden
       || [
         elements.cardDialog,
@@ -4492,6 +4519,28 @@
   function cardDirty() {
     const current = cardValues();
     return elements.cardDialog.draft?.some((value, index) => value !== current[index]) ?? false;
+  }
+
+  function hasUnfinishedCardEdit() {
+    if (sampleActive()) return false;
+    if (elements.cardDialog.open && cardDirty()) return true;
+    const saved = state.sampleCard;
+    return Boolean(saved?.draft?.some((value, index) => value !== saved.values[index]));
+  }
+
+  function sameBoardOrigin(payload) {
+    return state.rootName === payload.rootName
+      && state.storageMode === (payload.storageMode || "direct")
+      && (state.storage?.adapterId || "") === (payload.storage?.adapterId || "");
+  }
+
+  function keepUnfinishedCard() {
+    if (!hasUnfinishedCardEdit()) return false;
+    if (state.currentView !== "board") setView("board");
+    if (!elements.cardDialog.open) restoreSuspendedCard();
+    if (elements.cardDialog.open) elements.cardTitle.focus({ preventScroll: true });
+    showToast("Save changes or Cancel before replacing or reloading this board.", "warning");
+    return true;
   }
 
   function restoreCardFocus() {
@@ -7428,7 +7477,7 @@
   }
 
   function hasOpenEdit() {
-    return Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return Boolean(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || [
         elements.cardDialog,
         elements.deleteConfirmationDialog,

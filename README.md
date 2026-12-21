@@ -110,8 +110,9 @@ same action in **Quick guide** for the editable `Website launch` sample. Its `Ma
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
 network requests, and are reset on reload. **Return** restores the board or draft that was open
-before trying it. For direct entry, use `#example` for the board, `#flow` for the linked diagram,
-and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
+before trying it. **Continue** also restores unfinished ticket edits; save or cancel them before
+switching boards or reloading. For direct entry, use `#example` for the board, `#flow` for the
+linked diagram, and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
 `/#flow`, and `/#example/analytics`). The standalone `#together` address opens the guide.
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
