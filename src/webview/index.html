@@ -39,6 +39,7 @@
           <symbol id="board-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
           <symbol id="board-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
           <symbol id="board-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+          <symbol id="board-chevron" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
         </defs>
       </svg>
       <header class="topbar">
@@ -293,47 +294,55 @@
           </div>
         </section>
 
-        <section class="settings-view" id="settingsView" hidden aria-labelledby="settingsTitle">
+        <dialog class="settings-view board-drawer" id="settingsView" hidden aria-labelledby="settingsTitle">
           <div class="settings-heading">
-            <div>
-              <p class="eyebrow">Board configuration</p>
-              <h2 id="settingsTitle">People, labels, columns &amp; appearance</h2>
-              <p>People, label identity, column workflow, and board presentation are persisted in KANBAN-CONFIG.md.</p>
-            </div>
-            <button class="primary-button" id="settingsSaveButton" type="button" disabled>
-              Save now
-            </button>
+            <h2 id="settingsTitle">Board settings</h2>
+            <button class="icon-button close-dialog-button" id="settingsCloseIcon" type="button" aria-label="Close" title="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
           </div>
 
-          <div class="settings-layout" id="settingsContent">
-            <section class="settings-section" aria-labelledby="workspaceSettingsTitle">
-              <div class="section-number" aria-hidden="true">01</div>
-              <div class="settings-section-content">
-                <h3 id="workspaceSettingsTitle">Workspace identity</h3>
-                <p>These labels appear in the board header and browser title.</p>
-                <div class="field-grid">
+          <div class="settings-drawer-content">
+            <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+              <button class="settings-tab" id="settingsGeneralTab" type="button" role="tab" aria-controls="settingsGeneralPane" aria-selected="true" data-settings-pane="general">General</button>
+              <button class="settings-tab" id="settingsPeopleTab" type="button" role="tab" aria-controls="settingsPeoplePane" aria-selected="false" tabindex="-1" data-settings-pane="people">People &amp; labels</button>
+              <button class="settings-tab" id="settingsColumnsTab" type="button" role="tab" aria-controls="settingsColumnsPane" aria-selected="false" tabindex="-1" data-settings-pane="columns">Columns</button>
+            </div>
+            <div class="settings-layout" id="settingsContent">
+              <div id="settingsNoticeSlot"></div>
+              <div class="settings-pane" id="settingsGeneralPane" role="tabpanel" aria-labelledby="settingsGeneralTab">
+                <section class="settings-section" aria-labelledby="workspaceSettingsTitle">
+                  <div class="settings-section-content">
+                    <h3 class="visually-hidden" id="workspaceSettingsTitle">Workspace identity</h3>
+                    <label class="field">
+                      <span>Board name</span>
+                      <input id="configBoardTitle" type="text" maxlength="80" autocomplete="off">
+                    </label>
+                  </div>
+                </section>
+                <section class="settings-section" aria-labelledby="appearanceSettingsTitle">
+                  <div class="settings-section-content">
+                    <h3 class="visually-hidden" id="appearanceSettingsTitle">Appearance</h3>
+                    <fieldset class="field density-field">
+                      <legend>Card density</legend>
+                      <div class="segmented-control">
+                        <label><input type="radio" name="density" value="comfortable"><span>Comfortable <span class="density-description">· Show ticket descriptions</span></span></label>
+                        <label><input type="radio" name="density" value="compact"><span>Compact <span class="density-description">· Fit more tickets on screen</span></span></label>
+                      </div>
+                    </fieldset>
+                  </div>
+                </section>
+                <div class="settings-file-detail">
+                  <h3>Local to this board</h3>
+                  <p>Board settings, people, labels and columns are stored in <code>KANBAN-CONFIG.md</code>. Changes save automatically.</p>
+                </div>
+                <div class="settings-extra-fields">
                   <label class="field">
                     <span>Workspace name</span>
                     <input id="configWorkspaceName" type="text" maxlength="60">
                   </label>
                   <label class="field">
-                    <span>Board title</span>
-                    <input id="configBoardTitle" type="text" maxlength="80">
-                  </label>
-                  <label class="field">
                     <span>Timezone</span>
                     <input id="configTimezone" type="text" maxlength="60">
                   </label>
-                </div>
-              </div>
-            </section>
-
-            <section class="settings-section" aria-labelledby="appearanceSettingsTitle">
-              <div class="section-number" aria-hidden="true">02</div>
-              <div class="settings-section-content">
-                <h3 id="appearanceSettingsTitle">Appearance</h3>
-                <p>Keep the board quiet, legible, and quick to scan.</p>
-                <div class="field-grid appearance-fields">
                   <label class="field color-field">
                     <span>Action color</span>
                     <span class="color-input-wrap">
@@ -341,82 +350,61 @@
                       <output id="configAccentValue">#e24a35</output>
                     </span>
                   </label>
-                  <fieldset class="field density-field">
-                    <legend>Card density</legend>
-                    <div class="segmented-control">
-                      <label><input type="radio" name="density" value="comfortable"><span>Comfortable</span></label>
-                      <label><input type="radio" name="density" value="compact"><span>Compact</span></label>
+                </div>
+              </div>
+
+              <div class="settings-pane" id="settingsPeoplePane" role="tabpanel" aria-labelledby="settingsPeopleTab" hidden>
+                <section class="settings-section people-settings-section" aria-labelledby="peopleSettingsTitle">
+                  <div class="settings-section-content">
+                    <div class="people-heading-row">
+                      <h3 id="peopleSettingsTitle">People</h3>
+                      <button class="link-button" id="addPersonButton" type="button"><span aria-hidden="true">+ </span>Add person</button>
                     </div>
-                  </fieldset>
-                </div>
-              </div>
-            </section>
+                    <p class="settings-hint">Names for assigning tickets. No invitations are sent.</p>
+                    <div class="people-list-header" aria-hidden="true">
+                      <span>Color</span><span>Person name</span><span>Person ID</span><span></span>
+                    </div>
+                    <div class="people-list" id="peopleList"></div>
+                  </div>
+                </section>
 
-            <section class="settings-section people-settings-section" aria-labelledby="peopleSettingsTitle">
-              <div class="section-number" aria-hidden="true">03</div>
-              <div class="settings-section-content">
-                <div class="people-heading-row">
-                  <div>
-                    <h3 id="peopleSettingsTitle">People</h3>
-                    <p>Add the names that can own work. Assignments stay optional for every ticket.</p>
+                <section class="settings-section entity-settings-section" aria-labelledby="entitySettingsTitle">
+                  <div class="settings-section-content">
+                    <div class="entity-heading-row">
+                      <h3 id="entitySettingsTitle">Labels</h3>
+                      <button class="link-button" id="addEntityButton" type="button"><span aria-hidden="true">+ </span>Add label</button>
+                    </div>
+                    <p class="settings-hint">Group tickets by type of work, project or client.</p>
+                    <div class="entity-list-header" aria-hidden="true">
+                      <span>Color</span><span>Label name</span><span>Label ID</span><span></span>
+                    </div>
+                    <div class="entity-list" id="entityList"></div>
                   </div>
-                  <button class="secondary-button" id="addPersonButton" type="button">
-                    <span aria-hidden="true">+</span>
-                    Add person
-                  </button>
-                </div>
-                <div class="people-list-header" aria-hidden="true">
-                  <span>Color</span><span>Person name</span><span>Person ID</span><span></span>
-                </div>
-                <div class="people-list" id="peopleList"></div>
+                </section>
               </div>
-            </section>
 
-            <section class="settings-section entity-settings-section" aria-labelledby="entitySettingsTitle">
-              <div class="section-number" aria-hidden="true">04</div>
-              <div class="settings-section-content">
-                <div class="entity-heading-row">
-                  <div>
-                    <h3 id="entitySettingsTitle">Labels</h3>
-                    <p>Every card uses its `area` value to pick up a label name and color.</p>
+              <div class="settings-pane" id="settingsColumnsPane" role="tabpanel" aria-labelledby="settingsColumnsTab" hidden>
+                <section class="settings-section column-settings-section" aria-labelledby="columnSettingsTitle">
+                  <div class="settings-section-content">
+                    <div class="column-heading-row">
+                      <h3 id="columnSettingsTitle">Workflow</h3>
+                      <button class="link-button" id="addColumnButton" type="button"><span aria-hidden="true">+ </span>Add column</button>
+                    </div>
+                    <p class="settings-hint">Configure between 1 and 10 workflow columns. Renaming and reordering preserve each column's tickets.</p>
+                    <p class="column-limit-message" id="columnsLimitMessage" role="status" hidden></p>
+                    <p class="column-validation-message" id="columnValidationMessage" role="alert" hidden></p>
+                    <div class="column-list" id="columnList" aria-label="Board columns"></div>
+                    <button class="link-button column-discard" id="discardColumnChangesButton" type="button" disabled>Discard column changes</button>
                   </div>
-                  <button class="secondary-button" id="addEntityButton" type="button">
-                    <span aria-hidden="true">+</span>
-                    Add label
-                  </button>
-                </div>
-                <div class="entity-list-header" aria-hidden="true">
-                  <span>Color</span><span>Label name</span><span>Label ID</span><span></span>
-                </div>
-                <div class="entity-list" id="entityList"></div>
+                </section>
               </div>
-            </section>
-
-            <section class="settings-section column-settings-section" aria-labelledby="columnSettingsTitle">
-              <div class="section-number" aria-hidden="true">05</div>
-              <div class="settings-section-content">
-                <div class="column-heading-row">
-                  <div>
-                    <h3 id="columnSettingsTitle">Columns</h3>
-                    <p>Configure between 1 and 10 workflow columns. Renaming and reordering preserve each column's tickets.</p>
-                  </div>
-                  <div class="column-heading-actions">
-                    <button class="secondary-button" id="discardColumnChangesButton" type="button" disabled>
-                      Discard column changes
-                    </button>
-                    <button class="secondary-button" id="addColumnButton" type="button">
-                      <span aria-hidden="true">+</span>
-                      Add column
-                    </button>
-                  </div>
-                </div>
-                <p class="column-limit-message" id="columnsLimitMessage" role="status" hidden></p>
-                <p class="column-validation-message" id="columnValidationMessage" role="alert" hidden></p>
-                <div class="column-list" id="columnList" aria-label="Board columns"></div>
-              </div>
-            </section>
+            </div>
+            <div class="dialog-footer">
+              <button class="secondary-button" id="settingsCloseButton" type="button">Close</button>
+              <button class="primary-button" id="settingsSaveButton" type="button" title="No unsaved changes" disabled>Save now</button>
+            </div>
           </div>
-        </section>
+        </dialog>
 
         <section class="analytics-view" id="analyticsView" hidden aria-labelledby="analyticsTitle">
           <div class="analytics-heading">
@@ -830,37 +818,30 @@
       </div>
     </dialog>
 
-    <dialog class="card-dialog" id="cardDialog">
-      <form method="dialog" id="cardForm">
-        <div class="dialog-header">
-          <div>
-            <p class="eyebrow" id="cardDialogEyebrow">New ticket</p>
-            <h2 id="cardDialogTitle">Add a ticket</h2>
-          </div>
-          <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
+    <dialog class="card-dialog board-drawer" id="cardDialog" aria-labelledby="cardDialogTitle">
+      <div class="dialog-header">
+        <div>
+          <p class="visually-hidden" id="cardDialogEyebrow">New ticket</p>
+          <h2 id="cardDialogTitle">New ticket</h2>
         </div>
+        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
+      </div>
 
+      <form method="dialog" id="cardForm">
         <div class="dialog-body">
+          <div id="cardNoticeSlot"></div>
           <p class="card-external-notice" id="cardExternalNotice" role="status" hidden></p>
           <input id="cardId" type="hidden">
           <label class="field full-field">
             <span>Ticket title</span>
-            <input id="cardTitle" type="text" maxlength="140" required autofocus>
+            <input id="cardTitle" type="text" maxlength="140" placeholder="What needs doing?" autocomplete="off" required autofocus>
           </label>
           <label class="field full-field">
-            <span>Brief description</span>
-            <textarea id="cardDescription" rows="3" maxlength="360" placeholder="What does done look like, and why does this matter?"></textarea>
+            <span>Description <span class="drawer-optional">· Optional</span></span>
+            <textarea id="cardDescription" rows="4" maxlength="360" placeholder="Describe the work and what done looks like."></textarea>
           </label>
 
           <div class="dialog-field-grid">
-            <label class="field">
-              <span>Label</span>
-              <select id="cardArea" required></select>
-            </label>
-            <label class="field">
-              <span>Assignee</span>
-              <select id="cardAssignee"></select>
-            </label>
             <label class="field">
               <span>Status</span>
               <select id="cardColumn"></select>
@@ -874,14 +855,28 @@
                 <option value="P4">P4 · Someday</option>
               </select>
             </label>
+            <label class="field">
+              <span>Label</span>
+              <select id="cardArea" required></select>
+            </label>
+            <label class="field">
+              <span>Assignee</span>
+              <select id="cardAssignee"></select>
+            </label>
           </div>
+          <div class="field full-field drawer-linked-field">
+            <span id="cardLinkedLabel">Linked diagram</span>
+            <button class="drawer-linked-button" id="cardLinkedDiagrams" type="button" aria-labelledby="cardLinkedLabel cardLinkedText" disabled><span id="cardLinkedText">No diagram</span><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
+          </div>
+          <p class="card-external-notice" id="cardDraftNotice" role="alert" hidden>Save changes or Cancel before opening linked diagrams.</p>
+          <p class="drawer-hint" id="cardSaveHint">Changes are saved when you create or update the ticket.</p>
         </div>
 
         <div class="dialog-footer">
           <button class="danger-button" id="deleteCardButton" type="button" hidden>Delete</button>
           <span class="dialog-spacer"></span>
           <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
-          <button class="primary-button" id="submitCardButton" type="submit">Add ticket</button>
+          <button class="primary-button" id="submitCardButton" type="submit">Create ticket</button>
         </div>
       </form>
     </dialog>

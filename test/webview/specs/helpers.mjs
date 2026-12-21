@@ -75,6 +75,20 @@ export async function openCardDialog(page, cardId) {
   await expect(page.locator('#cardDialog')).toBeVisible();
 }
 
+export async function openSettings(page, pane = 'general') {
+  const drawer = page.locator('#settingsView');
+  if (await drawer.isHidden()) await page.locator('#boardSettingsButton').click();
+  const tab = page.locator(`#settings${pane[0].toUpperCase()}${pane.slice(1)}Tab`);
+  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  await expect(drawer).toBeVisible();
+}
+
+export async function closeSettings(page) {
+  const drawer = page.locator('#settingsView');
+  if (await drawer.isVisible()) await page.locator('#settingsCloseButton').click();
+  await expect(drawer).toBeHidden();
+}
+
 export async function showBoardAction(page, selector) {
   const action = page.locator(selector);
   const toggle = page.locator('#boardActionsToggle');
