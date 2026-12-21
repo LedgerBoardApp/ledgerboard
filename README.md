@@ -179,6 +179,8 @@ remain available independently, including before a hosted deployment.
 Add people by name in the **People & labels** view, then optionally assign a ticket in its editor.
 Assigned people appear on cards with compact avatars and can be used to filter the board. Assigning,
 reassigning, and clearing an assignee writes the previous and new person IDs to the history ledger.
+While entering people or labels, Tab moves from the name to the ID. Automatic saves keep the active
+field and any unfinished text in place.
 
 Every card has an `area` linked to a label. A label can represent a project, account, product,
 team, department, or any grouping that makes the board useful. Names and colors live in
