@@ -57,6 +57,7 @@
     saveFailureCount: 0,
     aboutOpener: null,
     duplicateSources: {},
+    reorderedCardIds: new Set(),
     pendingDeletionCardId: null,
     deleteConfirmationFocusTarget: null,
     actionMenuCardId: null,
@@ -176,6 +177,7 @@
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
       "duplicateCardActionButton", "deleteCardActionButton", "editCardActionButton", "diagramCardActionButton",
+      "moveCardTopActionButton", "moveCardBottomActionButton",
       "externalChangeNotice", "externalChangeMessage", "externalCompareButton", "externalLoadButton",
       "externalRepairButton", "externalDismissButton",
       "externalChangeSummary", "externalChangeSummaryText", "externalChangeViewButton", "externalChangeDismissButton",
@@ -417,6 +419,8 @@
     });
     elements.editCardActionButton.addEventListener("click", editCardFromActionMenu);
     elements.duplicateCardActionButton.addEventListener("click", duplicateCardFromActionMenu);
+    elements.moveCardTopActionButton.addEventListener("click", () => moveCardFromActionMenu("top"));
+    elements.moveCardBottomActionButton.addEventListener("click", () => moveCardFromActionMenu("bottom"));
     elements.diagramCardActionButton.addEventListener("click", () => {
       const id = state.actionMenuCardId;
       closeCardActionMenu();
@@ -491,7 +495,7 @@
       }
     });
     window.addEventListener("resize", closeCardActionMenu);
-    document.addEventListener("scroll", closeCardActionMenu, true);
+    document.addEventListener("scroll", handleCardActionMenuScroll, true);
   }
 
   function populateColumnSelect() {
@@ -828,6 +832,7 @@
         saveBoard: currentBoardSource !== reviewedIntent.boardSource,
         saveConfig: currentConfigSource !== reviewedIntent.configSource,
         duplicateSources: state.duplicateSources,
+        reorderedCardIds: pendingReorderedCardIds(),
         at: new Date().toISOString(),
       }).bundle;
     }
@@ -847,6 +852,7 @@
       saveBoard,
       saveConfig,
       duplicateSources: state.retryPending?.duplicateSources || state.duplicateSources,
+      reorderedCardIds: pendingReorderedCardIds(),
       at: review?.eventTimestamp || recovery?.eventTimestamp || new Date().toISOString(),
     });
     return plan.bundle;
@@ -1023,6 +1029,7 @@
     state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
+    state.reorderedCardIds.clear();
     state.editingColumnId = null;
     state.editingColumnValue = "";
     state.editingColumnError = "";
@@ -1342,6 +1349,7 @@
   function handleOneDriveError(failure) {
     if (!standalone) return;
     state.saveInFlight = false;
+    restoreReorderedCardIds(state.pendingSave);
     state.pendingSave = null;
     state.providerFailure = failure;
     updateDirtyState();
@@ -1410,6 +1418,7 @@
   function handleGoogleDriveError(failure) {
     if (!standalone) return;
     state.saveInFlight = false;
+    restoreReorderedCardIds(state.pendingSave);
     state.pendingSave = null;
     state.providerFailure = failure;
     updateDirtyState();
@@ -1474,6 +1483,7 @@
     state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
+    state.reorderedCardIds.clear();
     state.storageRecovery = null;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "ready";
@@ -1590,6 +1600,7 @@
     state.saveOutcomeUnknown = false;
     state.pendingSave = null;
     state.duplicateSources = {};
+    state.reorderedCardIds.clear();
     state.storageRecovery = null;
     state.baseRevision = null;
     state.editingColumnId = null;
@@ -2784,6 +2795,13 @@
   function populateCardActionMenuContext(card) {
     const entity = getEntity(card.area);
     const person = card.detailValues.assignee ? getPerson(card.detailValues.assignee) : null;
+    const found = model.findCard(state.board, card.id);
+    const atTop = !found || found.cardIndex === 0;
+    const atBottom = !found || found.cardIndex === found.column.cards.length - 1;
+    elements.moveCardTopActionButton.disabled = atTop;
+    elements.moveCardTopActionButton.setAttribute("aria-disabled", String(atTop));
+    elements.moveCardBottomActionButton.disabled = atBottom;
+    elements.moveCardBottomActionButton.setAttribute("aria-disabled", String(atBottom));
     elements.cardActionMenu.style.setProperty("--menu-entity-color", entity.color);
     elements.cardActionMenu.style.setProperty("--menu-person-color", person?.color || "");
     elements.cardActionMenu.setAttribute("aria-label", `Actions for ${card.id}: ${card.title}`);
@@ -2820,13 +2838,32 @@
     }
   }
 
+  function handleCardActionMenuScroll(event) {
+    if (elements.cardActionMenu.hidden) return;
+    const trigger = state.actionMenuTrigger;
+    const list = trigger?.closest(".card-list");
+    if (!trigger?.isConnected || !(event.target instanceof Node) || !event.target.contains(trigger)) {
+      closeCardActionMenu();
+      return;
+    }
+    const bounds = trigger.getBoundingClientRect();
+    const listBounds = list?.getBoundingClientRect();
+    // Revealing a ticket in a long column can queue a scroll event just before its menu opens.
+    if (bounds.bottom <= Math.max(12, listBounds?.top ?? 0)
+        || bounds.top >= Math.min(window.innerHeight - 12, listBounds?.bottom ?? window.innerHeight)) {
+      closeCardActionMenu();
+    }
+  }
+
   function handleCardActionMenuKeydown(event) {
     const actions = [
       elements.editCardActionButton,
       elements.duplicateCardActionButton,
+      elements.moveCardTopActionButton,
+      elements.moveCardBottomActionButton,
       elements.diagramCardActionButton,
       elements.deleteCardActionButton,
-    ];
+    ].filter((button) => !button.disabled);
     const current = actions.indexOf(document.activeElement);
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
@@ -2836,7 +2873,8 @@
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      const next = current === -1 ? 0 : (current + direction + actions.length) % actions.length;
+      const next = current === -1 ? (direction === 1 ? 0 : actions.length - 1)
+        : (current + direction + actions.length) % actions.length;
       actions[next].focus();
     }
   }
@@ -2867,6 +2905,26 @@
       elements.cardTitle.focus();
       elements.cardTitle.select();
       showToast(`${duplicate.id} duplicated.`, "success");
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function moveCardFromActionMenu(position) {
+    const cardId = state.actionMenuCardId;
+    closeCardActionMenu({ restoreFocus: true });
+    if (!cardId) return;
+    const found = model.findCard(state.board, cardId);
+    if (!found) {
+      showError(new Error(`Could not find ${cardId}. Reload the board and try again.`));
+      return;
+    }
+    const targetIndex = position === "top" ? 0 : found.column.cards.length;
+    if (position === "top" ? found.cardIndex === 0 : found.cardIndex === found.column.cards.length - 1) return;
+    try {
+      if (moveTicket(cardId, found.column.id, targetIndex)) {
+        document.querySelector(`[data-card-id="${cardId}"]`)?.focus();
+      }
     } catch (error) {
       showError(error);
     }
@@ -2939,19 +2997,27 @@
       const cardId = event.dataTransfer.getData("text/plain") || state.draggedCardId;
       const targetIndex = updateDropFeedback(cardList, column, event.clientY);
       try {
-        const source = model.findCard(state.board, cardId);
-        model.moveCard(state.board, cardId, column.id, targetIndex);
-        const destination = model.findCard(state.board, cardId);
-        clearDropFeedback();
-        if (source.column.id !== destination.column.id || source.cardIndex !== destination.cardIndex) {
-          markDirty("board", { ticketMove: true });
-        }
-        renderBoard();
+        moveTicket(cardId, column.id, targetIndex);
       } catch (error) {
         clearDropFeedback();
         showError(error);
       }
     });
+  }
+
+  function moveTicket(cardId, columnId, targetIndex) {
+    const source = model.findCard(state.board, cardId);
+    if (!source) throw new Error("Card or target column was not found.");
+    model.moveCard(state.board, cardId, columnId, targetIndex);
+    const destination = model.findCard(state.board, cardId);
+    clearDropFeedback();
+    const changed = source.column.id !== destination.column.id || source.cardIndex !== destination.cardIndex;
+    if (changed) {
+      if (source.column.id === destination.column.id) state.reorderedCardIds.add(cardId);
+      markDirty("board", { ticketMove: true });
+    }
+    renderBoard();
+    return changed;
   }
 
   function updateDropFeedback(cardList, column, clientY) {
@@ -4124,8 +4190,22 @@
       state.board,
       new Date().toISOString(),
       state.duplicateSources,
+      undefined,
+      pendingReorderedCardIds(),
     );
     return [...state.historyEvents, ...pendingEvents];
+  }
+
+  function pendingReorderedCardIds() {
+    return [...new Set([
+      ...state.reorderedCardIds,
+      ...(state.pendingSave?.reorderedCardIds || []),
+      ...(state.retryPending?.reorderedCardIds || []),
+    ])];
+  }
+
+  function restoreReorderedCardIds(pending) {
+    pending?.reorderedCardIds?.forEach((id) => state.reorderedCardIds.add(id));
   }
 
   function syncAnalyticsFilterOptions() {
@@ -4806,7 +4886,11 @@
     const entity = getEntity(event.area).name;
     let description;
     if (event.event === "created") description = `Created in ${statusLabel(event.to)} · ${entity} · ${event.priority}`;
-    if (event.event === "moved") description = `Moved ${statusLabel(event.from)} → ${statusLabel(event.to)} · ${entity}`;
+    if (event.event === "moved") {
+      description = event.from === event.to
+        ? `Reordered in ${statusLabel(event.to)} · ${entity}`
+        : `Moved ${statusLabel(event.from)} → ${statusLabel(event.to)} · ${entity}`;
+    }
     if (event.event === "updated" && event.changes.includes("assignee")) {
       const previous = event.previousAssignee ? getPerson(event.previousAssignee).name : "Unassigned";
       const current = event.assignee ? getPerson(event.assignee).name : "Unassigned";
@@ -5132,6 +5216,9 @@
       const duplicateSources = saveBoard && Object.keys(state.duplicateSources).length > 0
         ? { ...state.duplicateSources }
         : undefined;
+      const reorderedCardIds = saveBoard && state.reorderedCardIds.size > 0
+        ? [...state.reorderedCardIds]
+        : undefined;
       state.pendingSave = {
         saveBoard,
         saveConfig,
@@ -5142,6 +5229,7 @@
         automaticMove: state.autoSaveMove && canAutosaveMove(),
         resolved,
         duplicateSources,
+        reorderedCardIds,
         retryCount: 0,
         mergeConflicts: [...state.mergeConflicts],
         mergeExternal: state.mergeExternal,
@@ -5158,6 +5246,7 @@
           saveBoard,
           saveConfig,
           duplicateSources,
+          reorderedCardIds,
           ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions } } : {}),
           recovery: state.storageRecovery || undefined,
         },
@@ -5165,6 +5254,7 @@
       if (duplicateSources) {
         state.duplicateSources = {};
       }
+      if (reorderedCardIds) state.reorderedCardIds.clear();
       stagePendingSave();
     } catch (error) {
       failSave({ message: error.message || String(error) });
@@ -5201,6 +5291,7 @@
       setMergeConflicts(conflicts);
     }
     if (review.semantic && conflicts.length && !review.safeChanges && !pending.resolved) {
+      restoreReorderedCardIds(pending);
       state.pendingSave = null;
       state.saveInFlight = false;
       state.mergeAutoBlocked = true;
@@ -5218,6 +5309,7 @@
     if (review.semantic && (pending.automatic || (isDraft() && !conflicts.length)
       || (!reviewedBundleMatchesBase(review) && review.changes?.length && !conflicts.length))) {
       if (conflicts.length && !review.safeChanges) {
+        restoreReorderedCardIds(pending);
         state.pendingSave = null;
         state.saveInFlight = false;
         state.mergeAutoBlocked = true;
@@ -5417,6 +5509,7 @@
         const result = inspectSemanticExternal(failure.current);
         if (result?.conflicts.length) setMergeConflicts(result.conflicts);
       }
+      restoreReorderedCardIds(pending);
       state.pendingSave = null;
       state.saveInFlight = false;
       state.saveQueued = false;
@@ -5451,6 +5544,7 @@
     if (pending?.duplicateSources && !failure?.recovery) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
+    if (!failure?.recovery) restoreReorderedCardIds(pending);
     state.pendingSave = null;
     state.saveInFlight = false;
     state.autoSaveMove = false;
@@ -5565,6 +5659,7 @@
     if (pending?.duplicateSources) {
       state.duplicateSources = { ...pending.duplicateSources, ...state.duplicateSources };
     }
+    restoreReorderedCardIds(pending);
     state.pendingSave = null;
     state.saveInFlight = false;
     state.autoSaveMove = false;

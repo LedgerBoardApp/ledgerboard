@@ -97,6 +97,40 @@ test('merges disjoint same-column reorders by stable neighbors without using num
   assert.deepEqual(ids(result.bundle.boardSource), ['AO-002', 'AO-001', 'AO-004', 'AO-003']);
 });
 
+test('save plans retain the explicitly reordered ticket through disjoint external edits', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [b(), a(), c(), d()] }));
+  const external = bundle(board({ Inbox: [a(), b(), c(), d('External title')] }));
+  const request = {
+    base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource,
+    saveBoard: true, saveConfig: false, merge: true, reorderedCardIds: ['AO-002'],
+  };
+  const staged = model.planBundleMergeSave({ request, current: external, at });
+  assert.deepEqual(staged.conflicts, []);
+  assert.deepEqual(ids(staged.bundle.boardSource), ['AO-002', 'AO-001', 'AO-003', 'AO-004']);
+  assert.deepEqual(staged.events.map((event) => [event.card, event.event, event.from, event.to]),
+    [['AO-002', 'moved', 'inbox', 'inbox']]);
+  assert.equal(model.findCard(model.parseBoard(staged.bundle.boardSource), 'AO-004').card.title, 'External title');
+  assert.equal(model.parseHistory(staged.bundle.historySource).events.at(-1).card, 'AO-002');
+});
+
+test('competing same-ticket reorders stay explicit and do not record the external placement as local', () => {
+  const base = bundle();
+  const local = bundle(board({ Inbox: [d(), a(), b(), c()] }));
+  const external = bundle(board({ Inbox: [a(), d(), b(), c()] }));
+  const staged = model.planBundleMergeSave({
+    request: {
+      base, nextBoardSource: local.boardSource, nextConfigSource: local.configSource,
+      saveBoard: true, saveConfig: false, merge: true, reorderedCardIds: ['AO-004'],
+    },
+    current: external,
+    at,
+  });
+  assert.equal(staged.conflicts[0].id, 'ticket:AO-004:order');
+  assert.deepEqual(staged.events, []);
+  assert.deepEqual(ids(staged.bundle.boardSource), ['AO-001', 'AO-004', 'AO-002', 'AO-003']);
+});
+
 test('reports competing moves and competing placements of the same ticket', () => {
   const base = bundle();
   const local = bundle(board({ Inbox: [b(), c(), d()], Doing: [a()] }));

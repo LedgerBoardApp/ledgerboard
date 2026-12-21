@@ -203,11 +203,13 @@ interface BoardModelApi {
     at: string,
     duplicateSources?: Record<string, string>,
     sourceCards?: Map<string, { card: Card; columnId: ColumnId }>,
+    reorderedCardIds?: string[],
   ): HistoryEvent[];
   describeBundleChanges(base: { boardSource: string; configSource: string; historySource: string },
     external: { boardSource: string; configSource: string; historySource: string }): BundleMergeChange[];
   duplicateCard(document: BoardDocument, cardId: string, historyEvents?: HistoryEvent[]): Card;
   findCard(document: BoardDocument, cardId: string): { column: BoardColumn; card: Card; cardIndex: number } | null;
+  moveCard(document: BoardDocument, cardId: string, targetColumnId: ColumnId, targetIndex?: number): Card;
   mergeBoardBundles(request: {
     base: { boardSource: string; configSource: string; historySource: string };
     local: { boardSource: string; configSource: string; historySource: string };
@@ -239,6 +241,7 @@ interface BoardModelApi {
     saveBoard: boolean;
     saveConfig: boolean;
     duplicateSources?: Record<string, string>;
+    reorderedCardIds?: string[];
     recovery?: {
       adapterId: string;
       base: {
@@ -286,6 +289,7 @@ interface BoardModelApi {
       saveBoard: boolean;
       saveConfig: boolean;
       duplicateSources?: Record<string, string>;
+      reorderedCardIds?: string[];
       resolutions?: Record<string, MergeResolution>;
     };
     current: { boardSource: string; configSource: string; historySource: string };

@@ -15,8 +15,9 @@ import { boardModel } from '../model';
 import { storageContract } from '../storageAdapter';
 import { BOARD_FILE, BUNDLE_FILES, CONFIG_FILE, HISTORY_FILE } from '../templates';
 
-const { LEGACY_CONFIG } = require('../../test/fixtures/board-fixtures.js') as {
+const { LEGACY_CONFIG, card } = require('../../test/fixtures/board-fixtures.js') as {
 	LEGACY_CONFIG: string;
+	card(options: { id: string; title: string; area?: string }): string;
 };
 const { shapePackFixture } = require('../../test/fixtures/diagram-fixtures.js') as {
 	shapePackFixture(id?: string, overrides?: Record<string, unknown>): Record<string, unknown>;
@@ -537,6 +538,49 @@ suite('Extension Test Suite', function () {
 			assert.equal(saved.events[0].duplicatedFrom, 'AO-001');
 			assert.equal(saved.events[0].card, duplicate.id);
 			assert.equal(boardModel.parseHistory(saved.historySource).events.at(-1)?.duplicatedFrom, 'AO-001');
+		});
+	});
+
+	test('persists same-column ticket reorders through the workspace save path', async () => {
+		await withWorkspace('ticket-order-history', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const empty = await repository.read();
+			const base = await saveReviewed(repository, {
+				base: empty,
+				nextBoardSource: empty.boardSource.replace('<!-- empty -->', [
+					card({ id: 'AO-001', title: 'First', area: 'meta' }),
+					card({ id: 'AO-002', title: 'Second', area: 'meta' }),
+				].join('\n\n')),
+				nextConfigSource: empty.configSource,
+				saveBoard: true,
+				saveConfig: false,
+			});
+			for (const [index, expected] of [[0, ['AO-002', 'AO-001']], [2, ['AO-001', 'AO-002']]] as const) {
+				const board = boardModel.parseBoard((await repository.read()).boardSource);
+				boardModel.moveCard(board, 'AO-002', 'inbox', index);
+				const current = await repository.read();
+				const staged = await repository.stageSave({
+					base: current,
+					nextBoardSource: boardModel.serializeBoard(board),
+					nextConfigSource: current.configSource,
+					saveBoard: true,
+					saveConfig: false,
+					merge: true,
+					reorderedCardIds: ['AO-002'],
+				});
+				assert.deepEqual(staged.events.map((event) => [event.card, event.from, event.to]),
+					[['AO-002', 'inbox', 'inbox']]);
+				const saved = await repository.saveReviewed(staged.operationId);
+				assert.deepEqual(boardModel.parseBoard(saved.boardSource).columns[0].cards.map((ticket) => ticket.id), expected);
+			}
+			const disk = await repository.readFromDisk();
+			assert.equal(disk.historySource.startsWith(base.historySource), true);
+			assert.deepEqual(boardModel.parseHistory(disk.historySource).events.filter((event) => event.event === 'moved')
+				.map((event) => [event.card, event.from, event.to]), [
+				['AO-002', 'inbox', 'inbox'],
+				['AO-002', 'inbox', 'inbox'],
+			]);
 		});
 	});
 

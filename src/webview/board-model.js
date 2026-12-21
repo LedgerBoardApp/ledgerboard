@@ -128,6 +128,7 @@
     "## Events",
     "",
   ].join("\n");
+  const reorderedByDocument = new WeakMap();
 
   function parseBoard(markdown) {
     if (typeof markdown !== "string") {
@@ -259,6 +260,7 @@
     saveBoard,
     saveConfig,
     duplicateSources,
+    reorderedCardIds,
     recovery = null,
     at,
   }) {
@@ -269,6 +271,9 @@
     storage.assertSaveBase(current, base, recovery);
     if (!saveBoard && duplicateSources && Object.keys(duplicateSources).length > 0) {
       throw new Error("Duplicate source metadata requires a board save.");
+    }
+    if (!saveBoard && reorderedCardIds?.length) {
+      throw new Error("Reordered ticket metadata requires a board save.");
     }
 
     const baseValidation = validateBundleSources(
@@ -291,6 +296,8 @@
         parseBoard(boardSource),
         eventTimestamp,
         duplicateSources,
+        undefined,
+        reorderedCardIds,
       )
       : [];
     const historySource = appendHistory(base.historySource, events);
@@ -844,7 +851,8 @@
       && (modelCardExists(currentBoard, source) || modelCardExists(nextBoard, source)
         || modelCardExists(parseBoard(request.base.boardSource), source))));
     const events = !blocked && currentBoard && nextBoard
-      ? diffBoardEvents(currentBoard, nextBoard, at, duplicateSources, boardCardMap(parseBoard(request.base.boardSource))) : [];
+      ? diffBoardEvents(currentBoard, nextBoard, at, duplicateSources,
+        boardCardMap(parseBoard(request.base.boardSource)), request.reorderedCardIds) : [];
     const bundle = blocked ? { ...current } : {
       ...result.bundle,
       historySource: appendHistory(result.bundle.historySource, events),
@@ -1671,6 +1679,11 @@
     }
     insertionIndex = Math.min(insertionIndex, target.cards.length);
     target.cards.splice(insertionIndex, 0, source.card);
+    if (isReorder && source.cardIndex !== insertionIndex) {
+      const ids = reorderedByDocument.get(document) || new Set();
+      ids.add(cardId);
+      reorderedByDocument.set(document, ids);
+    }
     validateBoard(document);
     return source.card;
   }
@@ -1785,13 +1798,14 @@
     )));
   }
 
-  function diffBoardEvents(before, after, at, duplicateSources = undefined, sourceCards = new Map()) {
+  function diffBoardEvents(before, after, at, duplicateSources = undefined, sourceCards = new Map(), reorderedCardIds = []) {
     validateBoard(before);
     validateBoard(after);
     const events = [];
     const beforeCards = boardCardMap(before);
     const afterCards = boardCardMap(after);
     const sourcesByDuplicate = normalizeDuplicateSources(duplicateSources, beforeCards, afterCards, sourceCards);
+    const reordered = findReorderedCards(before, after, reorderedCardIds);
 
     afterCards.forEach((current, cardId) => {
       const previous = beforeCards.get(cardId);
@@ -1805,6 +1819,11 @@
       }
 
       if (previous.columnId !== current.columnId) {
+        events.push(historyEvent(at, current.card, "moved", {
+          from: previous.columnId,
+          to: current.columnId,
+        }));
+      } else if (reordered.has(cardId)) {
         events.push(historyEvent(at, current.card, "moved", {
           from: previous.columnId,
           to: current.columnId,
@@ -1835,6 +1854,34 @@
     });
 
     return events;
+  }
+
+  function findReorderedCards(before, after, explicitIds) {
+    if (!Array.isArray(explicitIds) || explicitIds.some((id) => typeof id !== "string" || !/^AO-\d{3,}$/.test(id))) {
+      throw new Error("Reordered ticket metadata must contain valid card IDs.");
+    }
+    const known = new Set([...explicitIds, ...(reorderedByDocument.get(after) || [])]);
+    const moved = new Set();
+    for (const column of before.columns) {
+      const next = after.columns.find((item) => item.id === column.id);
+      if (!next) continue;
+      const nextIds = new Set(next.cards.map((card) => card.id));
+      const beforeIds = column.cards.map((card) => card.id).filter((id) => nextIds.has(id));
+      const beforeSet = new Set(beforeIds);
+      const afterIds = next.cards.map((card) => card.id).filter((id) => beforeSet.has(id));
+      if (sameMergeValue(beforeIds, afterIds)) continue;
+      const marked = [...known].filter((id) => beforeSet.has(id));
+      if (marked.length) {
+        // Adjacent swaps cannot reveal which ticket moved; the UI and model carry that identity.
+        const beforeIndexes = new Map(beforeIds.map((id, index) => [id, index]));
+        const afterIndexes = new Map(afterIds.map((id, index) => [id, index]));
+        marked.filter((id) => beforeIndexes.get(id) !== afterIndexes.get(id)).forEach((id) => moved.add(id));
+      } else {
+        const stable = stableMergeIds(beforeIds, afterIds);
+        afterIds.filter((id) => !stable.has(id)).forEach((id) => moved.add(id));
+      }
+    }
+    return moved;
   }
 
   function boardCardMap(document) {
@@ -2023,7 +2070,7 @@
       ),
       activeLabels: new Set(activeCards.map((card) => card.area)).size,
       activeEntities: new Set(activeCards.map((card) => card.area)).size,
-      transitions: rangeEvents.filter((item) => item.record.event === "moved").length,
+      transitions: rangeEvents.filter((item) => item.record.event === "moved" && !isSameColumnMove(item.record)).length,
       completedInRange,
       createdInRange,
       activityInRange,
@@ -2237,10 +2284,15 @@
     return event.event === "created";
   }
 
+  function isSameColumnMove(event) {
+    return event.event === "moved" && event.from !== undefined && event.from === event.to;
+  }
+
   function isCompletion(event, doneColumnId) {
     return Boolean(doneColumnId)
       && (event.event === "created" || event.event === "moved")
-      && event.to === doneColumnId;
+      && event.to === doneColumnId
+      && !isSameColumnMove(event);
   }
 
   function isReopen(event, doneColumnId) {
@@ -2273,6 +2325,7 @@
         if (event.event !== "baseline") {
           lastMeaningfulEventByCard.set(cardId, item);
         }
+        if (isSameColumnMove(event)) return;
         if (event.from && state && event.from !== state) {
           issues.push({
             card: cardId,
@@ -2328,7 +2381,7 @@
         if (event.event === "created" && !createdAt) {
           createdAt = item.timestamp;
         }
-        if (event.to === "doing" && event.event !== "baseline" && !doingAt) {
+        if (event.to === "doing" && event.event !== "baseline" && !isSameColumnMove(event) && !doingAt) {
           doingAt = item.timestamp;
         }
         if (!completed && isCompletion(event, doneColumnId)) {
@@ -2486,7 +2539,9 @@
   }
 
   function applyStateEvent(states, event, columnIds) {
-    if (event.event === "deleted") {
+    if (isSameColumnMove(event)) {
+      return;
+    } else if (event.event === "deleted") {
       states.delete(event.card);
     } else if (event.to && columnIds.has(event.to)) {
       states.set(event.card, event.to);

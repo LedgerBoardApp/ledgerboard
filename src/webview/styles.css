@@ -2898,7 +2898,7 @@ dialog::backdrop {
   stroke-width: 1.8;
 }
 
-.card-action-menu-item:hover,
+.card-action-menu-item:hover:not(:disabled),
 .card-action-menu-item:focus-visible {
   background: var(--surface-raised);
   border-color: var(--line);

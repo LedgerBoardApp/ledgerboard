@@ -162,6 +162,7 @@ const HISTORY_HEADER = '# Kanban History\n\nAppend-only fixture ledger.\n\n## Ev
 export const SCENARIOS = [
   'default',
   'empty',
+  'long-column',
   'invalid',
   'label-id-collision',
   'duplicate-labels',
@@ -230,7 +231,16 @@ ${JSON.stringify(config, null, 2)}
     };
   }
 
-  const boardSource = scenario === 'empty' ? EMPTY_BOARD_SOURCE : BOARD_SOURCE;
+  let boardSource = scenario === 'empty' ? EMPTY_BOARD_SOURCE : BOARD_SOURCE;
+  if (scenario === 'long-column') {
+    const board = model.parseBoard(boardSource);
+    const next = board.columns.find((column) => column.id === 'next');
+    for (let index = 0; index < 39; index += 1) {
+      const ticket = model.createCard(board, { title: `Long-column ticket ${index + 1}`, area: 'ledgerboard' });
+      next.cards.push(ticket);
+    }
+    boardSource = model.serializeBoard(board);
+  }
   const events = structuredClone(EVENTS);
   if (scenario === 'future-fields') {
     events[0].futureEventField = 'preserve';

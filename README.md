@@ -181,7 +181,10 @@ remain available independently, including before a hosted deployment.
 - Clear destination and insertion indicators while dragging tickets
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
-- Left-click card editing and a right-click action menu for contextual edit and confirmed delete actions
+- Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
+  and confirmed deletion. Choose **Move to top** or **Move to bottom** to reprioritize the ticket
+  in its current column without dragging. Focus a ticket and press <kbd>Shift</kbd>+<kbd>F10</kbd>
+  or the <kbd>ContextMenu</kbd> key for the same actions.
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 
 ### People, labels, and appearance

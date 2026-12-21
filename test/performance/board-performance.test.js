@@ -130,6 +130,22 @@ test('merges disjoint 1,000-card reorders within the performance budget', () => 
   assert.ok(durationMs < 2_000, `1,000-card semantic merge took ${Math.round(durationMs)}ms; budget is 2000ms.`);
 });
 
+test('identifies a 1,000-card boundary reorder for history with or without explicit ticket metadata', () => {
+  const source = createBoard(1_000);
+  const before = model.parseBoard(source);
+  const after = model.parseBoard(source);
+  model.moveCard(after, 'AO-1000', 'inbox', 0);
+  const reparsed = model.parseBoard(model.serializeBoard(after));
+  const started = performance.now();
+  const explicit = model.diffBoardEvents(before, reparsed, '2026-04-03T12:00:00.000Z', undefined, undefined, ['AO-1000']);
+  const inferred = model.diffBoardEvents(before, reparsed, '2026-04-03T12:00:00.000Z');
+  const durationMs = performance.now() - started;
+
+  assert.deepEqual(explicit.map((event) => event.card), ['AO-1000']);
+  assert.deepEqual(inferred.map((event) => event.card), ['AO-1000']);
+  assert.ok(durationMs < 2_000, `1,000-card reorder history took ${Math.round(durationMs)}ms; budget is 2000ms.`);
+});
+
 test('streams a large OneDrive board through bounded upload fragments', async () => {
   const stored = {
     boardSource: createBoard(10_000),

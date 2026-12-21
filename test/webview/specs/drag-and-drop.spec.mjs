@@ -170,6 +170,8 @@ test.describe('drag and drop', () => {
     await waitForSaved(page);
     const markdown = await boardSource(page);
     expect(markdown.indexOf('AO-002')).toBeLessThan(markdown.indexOf('AO-001'));
+    const history = await historySource(page);
+    expect(history).toContain('"card":"AO-001","event":"moved","from":"inbox","to":"inbox"');
   });
 
   test('drops a card onto an empty column', async ({ page }) => {
