@@ -601,7 +601,7 @@ function zipCrc32(bytes) {
 
 test('starts an editable standalone draft immediately without prompting or writing', async ({ page }) => {
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await expect(page.locator('#welcomeNewBoardButton')).toHaveText('New board');
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
@@ -629,7 +629,7 @@ test('starts an editable standalone draft immediately without prompting or writi
 
 test('explains dedicated folder access, then saves and reads back the complete draft', async ({ page }) => {
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await openCardDialog(page, null);
   await page.locator('#cardTitle').fill('Saved to an explicit folder');
@@ -663,7 +663,7 @@ test('explains dedicated folder access, then saves and reads back the complete d
 
 test('refuses any existing board file without overwriting and keeps the draft exportable', async ({ page }) => {
   await installDraftFolder(page, { 'KANBAN-CONFIG.md': 'existing configuration' });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await openCardDialog(page, null);
   await page.locator('#cardTitle').fill('Kept after a folder conflict');
@@ -687,7 +687,7 @@ test('refuses any existing board file without overwriting and keeps the draft ex
 for (const race of ['content', 'writer', 'identity', 'stamp']) {
   test(`does not overwrite a draft file after the ${race} race`, async ({ page }) => {
     await installDraftFolder(page);
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     await page.locator('#welcomeNewBoardButton').click();
     await openCardDialog(page, null);
     await page.locator('#cardTitle').fill('Draft kept after a file race');
@@ -722,7 +722,7 @@ for (const race of ['content', 'writer', 'identity', 'stamp']) {
 
 test('does not adopt a changed bundle on the second folder read', async ({ page }) => {
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await openCardDialog(page, null);
   await page.locator('#cardTitle').fill('Original draft title');
@@ -761,7 +761,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
 for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', 'postreadback']) {
   test(`keeps a draft recoverable after ${failure} while saving to a folder`, async ({ page }) => {
     await installDraftFolder(page);
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     await page.locator('#welcomeNewBoardButton').click();
     await openCardDialog(page, null);
     await page.locator('#cardTitle').fill(`Kept after ${failure}`);
@@ -800,7 +800,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('#draftSaveButton')).toHaveText('Save to folder');
   await page.locator('#draftSaveButton').click();
@@ -826,7 +826,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
 
 test('a new draft confirms before replacing work and an old reconnect cannot replace it', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.addInitScript(() => {
@@ -881,7 +881,7 @@ test('a new draft confirms before replacing work and an old reconnect cannot rep
 
 test('a new draft confirms before discarding unsaved work from an existing folder', async ({ page }) => {
   await installStandaloneFolder(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
   await holdOrdinaryAutosave(page);
@@ -903,7 +903,7 @@ test('a new draft confirms before discarding unsaved work from an existing folde
 
 test('clears ticket filters only when a fresh draft actually starts', async ({ page }) => {
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   const filters = () => page.evaluate(() => ({
     search: document.querySelector('#searchInput').value,
@@ -948,7 +948,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     const oneDrive = provider === 'OneDrive';
     if (oneDrive) await installOneDriveProvider(page, createBundle(model));
     else await installGoogleDriveProvider(page, createBundle(model));
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     if (oneDrive) {
       await page.locator('#connectOneDriveButton').click();
       await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
@@ -989,7 +989,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
 
 test('a draft starts even when revoking the previous Google Drive session fails', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#connectGoogleDriveButton').click();
   await page.locator('#submitGoogleDriveButton').click();
   await expect(page.locator('#connectButton')).toHaveText('Reconnect Google Drive');
@@ -1012,7 +1012,7 @@ test('a draft starts even when revoking the previous Google Drive session fails'
 test('draft actions and empty-board guidance stay accessible on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('.kanban-column.is-mobile-active')).toHaveAttribute('data-column', 'inbox');
   await expect(page.locator('#draftHint')).toBeVisible();
@@ -1024,7 +1024,7 @@ test('draft actions and empty-board guidance stay accessible on a narrow viewpor
   await page.locator('#draftRenameButton').click();
   await expect(page.locator('#configBoardTitle')).toBeFocused();
   await page.locator('#configBoardTitle').fill('Mobile draft');
-  await page.locator('[data-view="board"]').click();
+  await page.locator('#startBoardLink').click();
   await expect(page.locator('#draftBoardTitle')).toHaveText('Mobile draft');
   await page.locator('#draftSaveButton').click();
   await expect(page.locator('#draftChooseFolderButton')).toBeVisible();
@@ -1033,7 +1033,7 @@ test('draft actions and empty-board guidance stay accessible on a narrow viewpor
 
 test('a draft folder save preserves already autosaved history and pending edits', async ({ page }) => {
   await installDraftFolder(page);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await page.getByRole('button', { name: 'Add first ticket' }).click();
   await page.locator('#cardTitle').fill('Already autosaved');
@@ -1056,7 +1056,7 @@ test('a draft folder save preserves already autosaved history and pending edits'
 });
 
 test('uses Microsoft download URLs without bearer headers in a browser', async ({ page }) => {
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   const result = await page.evaluate(async () => {
     const names = [...window.LedgerBoardOneDrive.FILE_NAMES];
     const sources = {
@@ -1124,7 +1124,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
     if (request.resourceType() !== 'document') assetRequests.push(request.url());
   });
   await installStandaloneFolder(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
   const presentation = await page.locator('#appShell').evaluate((element) => {
@@ -1162,7 +1162,7 @@ async function openStandaloneFolder(page) {
       if (event.data?.type === 'externalChange') window.__externalChangeMessages.push(event.data);
     });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 }
@@ -1273,7 +1273,7 @@ test('keeps the last valid browser-folder board when a file becomes malformed or
 
 test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await expect(page.locator('#connectOneDriveButton')).toBeVisible();
   await page.locator('#connectOneDriveButton').click();
@@ -1321,7 +1321,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
 
 test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive app data', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await expect(page.locator('#connectGoogleDriveButton')).toBeVisible();
   await page.locator('#connectGoogleDriveButton').click();
@@ -1380,7 +1380,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
 
 test('sanitizes provider metadata from Google Drive recovery downloads', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#connectGoogleDriveButton').click();
   await page.locator('#submitGoogleDriveButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -1457,7 +1457,7 @@ test('sanitizes provider metadata from Google Drive recovery downloads', async (
 
 test('clears the local Google Drive connection when broker revocation fails', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#connectGoogleDriveButton').click();
   await page.locator('#submitGoogleDriveButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -1474,7 +1474,7 @@ test('clears the local Google Drive connection when broker revocation fails', as
 
 test('reuses the incomplete Google Drive adapter when creation can resume', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.evaluate(() => {
     window.__googleDriveMissing = true;
     window.__googleDriveCreateFailure = 'The first app-data file was not created.';
@@ -1502,7 +1502,7 @@ test('reuses the incomplete Google Drive adapter when creation can resume', asyn
 
 test('retains ambiguous Google Drive creation on the same adapter without another popup', async ({ page }) => {
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.evaluate(() => {
     window.__googleDriveMissing = true;
     window.__googleDriveCreateFailure = 'The app-data creation result is unknown.';
@@ -1527,7 +1527,7 @@ test('retains ambiguous Google Drive creation on the same adapter without anothe
 test('disconnects a replaced provider adapter before switching connector modes', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
   await installGoogleDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await page.evaluate(() => {
     window.acquireVsCodeApi().postMessage({
@@ -1571,7 +1571,7 @@ test('disconnects a replaced provider adapter before switching connector modes',
 
 test('keeps a OneDrive board pending through offline and reconnect states', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#connectOneDriveButton').click();
   await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
   await page.locator('#submitOneDriveButton').click();
@@ -1624,7 +1624,7 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
 
 test('keeps OneDrive partial-write recovery actionable after reload', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#connectOneDriveButton').click();
   await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
   await page.locator('#submitOneDriveButton').click();
@@ -1668,7 +1668,7 @@ test('keeps OneDrive partial-write recovery actionable after reload', async ({ p
 
 test('reuses an incomplete OneDrive adapter and disconnects a replaced provider', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.evaluate(() => { window.__oneDriveAdapterId = 'future-provider'; });
   await page.locator('#connectOneDriveButton').click();
   await page.locator('#oneDriveClientId').fill('11111111-2222-3333-4444-555555555555');
@@ -1697,7 +1697,7 @@ test('disconnecting OneDrive preserves a remembered local board handle', async (
   const bundle = createBundle(model);
   await installStandaloneOpfs(page, bundle, 'remembered-local-board');
   await installOneDriveProvider(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-local-board');
@@ -1718,7 +1718,7 @@ test('disconnecting OneDrive preserves a remembered local board handle', async (
 
 test('resumes a recoverable OneDrive app-folder initialization without losing the adapter', async ({ page }) => {
   await installOneDriveProvider(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.evaluate(() => {
     window.__oneDriveMissing = true;
     window.__oneDriveCreateFailure = 'The connection ended before BOARD.md was created.';
@@ -1744,7 +1744,7 @@ test('resumes a recoverable OneDrive app-folder initialization without losing th
 test('preserves an ambiguous partial folder save and forbids an unsafe retry', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle, 'recoverable-board', ['KANBAN-HISTORY.md'], ['KANBAN-HISTORY.md']);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await holdOrdinaryAutosave(page);
 
@@ -1775,7 +1775,7 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
 test('blocks a reviewed save when a required file disappears', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
@@ -1796,7 +1796,7 @@ test('blocks a reviewed save when a required file disappears', async ({ page }) 
 test('blocks a reviewed folder write when multiple files change after review', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
@@ -1821,7 +1821,7 @@ test('blocks a reviewed folder write when multiple files change after review', a
 test('reconnects after a partial save without claiming the bundle was saved', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle, 'reconnect-board', ['KANBAN-HISTORY.md']);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await holdOrdinaryAutosave(page);
 
@@ -1851,7 +1851,7 @@ test('reconnects after a partial save without claiming the bundle was saved', as
 test('duplicates a ticket and records its source in a local Markdown bundle', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneFolder(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
 
   await page.locator('[data-card-id="AO-001"]').click({ button: 'right' });
@@ -1876,7 +1876,7 @@ test('normalizes a repairable board in the selected standalone folder', async ({
   );
   await installStandaloneFolder(page, bundle, 'repairable-board');
 
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
   await expect(page.locator('#welcomeNormalizeButton')).toBeVisible();
@@ -1900,7 +1900,7 @@ test('renders injection-shaped board content as inert text', async ({ page }) =>
     payload,
   );
   await installStandaloneFolder(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText(payload);
@@ -1912,7 +1912,7 @@ test('renders injection-shaped board content as inert text', async ({ page }) =>
 test('remembers only the selected directory handle and disconnects without deleting files', async ({ page }) => {
   const bundle = createBundle(model);
   await installStandaloneOpfs(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#disconnectBoardButton')).toBeVisible();
@@ -1976,7 +1976,7 @@ test('remembers a repairable folder after normalization succeeds', async ({ page
     '    - **Assignee:** maya-chen\n- [ ] AO-002',
   );
   await installStandaloneOpfs(page, bundle, 'repaired-remembered-board');
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#welcomeNormalizeButton')).toBeVisible();
   await page.locator('#welcomeNormalizeButton').click();
@@ -1993,7 +1993,7 @@ test('remembers a repairable folder after normalization succeeds', async ({ page
 test('explains the folder grant before any prompt and fits a narrow welcome screen', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   const guidance = page.getByRole('region', { name: 'What happens next' });
   await expect(guidance).toBeVisible();
   await expect(guidance.getByRole('listitem')).toHaveCount(3);
@@ -2018,7 +2018,7 @@ test('does not show browser folder permission guidance in the VS Code panel', as
 
 test('leaves a neutral retry path when the folder picker is dismissed or access is not granted', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   for (const name of ['AbortError', 'NotAllowedError']) {
     await page.evaluate((name) => {
       window.showDirectoryPicker = async () => {
@@ -2043,7 +2043,7 @@ test('leaves a neutral retry path when the folder picker is dismissed or access 
 test('automatically resumes current disk files in a new page without prompting or writing', async ({ page, context }) => {
   const bundle = createBundle(model);
   await installStandaloneOpfs(page, bundle);
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(async () => {
@@ -2057,7 +2057,9 @@ test('automatically resumes current disk files in a new page without prompting o
   await installStandaloneOpfs(returning, bundle);
   await page.close();
   await returning.goto('/?standalone=1');
+  await expect(returning.locator('#startHome')).toBeVisible();
   await expect(returning.locator('.kanban-column')).toHaveCount(5);
+  await returning.locator('#startContinue').click();
   await expect(returning.locator('.kanban-card').filter({ hasText: 'Updated while the app was closed' })).toBeVisible();
   expect(await returning.evaluate(() => ({
     pickers: window.__standalonePickerCalls,
@@ -2068,7 +2070,7 @@ test('automatically resumes current disk files in a new page without prompting o
 
 test('does not replace a user-selected board with a late automatic resume', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(async () => {
@@ -2116,7 +2118,7 @@ test('does not replace a user-selected board with a late automatic resume', asyn
 for (const permission of ['prompt', 'denied', 'unknown']) {
   test(`retains the saved folder with ${permission} access and reauthorizes only on demand`, async ({ page }) => {
     await installStandaloneOpfs(page, createBundle(model));
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     await page.locator('#welcomeConnectButton').click();
     await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
     await page.evaluate((permission) => localStorage.setItem('test-directory-permission', permission), permission);
@@ -2145,7 +2147,7 @@ for (const missing of [
 ]) {
   test(`lists all missing root files and retries a complete folder (${missing.length} missing)`, async ({ page }) => {
     await installStandaloneFolder(page, createBundle(model));
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     await page.evaluate((missing) => {
       window.__standaloneMissing = new Set(missing);
       const getFileHandle = window.__standaloneDirectory.getFileHandle;
@@ -2180,7 +2182,7 @@ for (const missing of [
 
 test('preserves edits and the save target after rejecting an incomplete replacement', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await openCardDialog(page, 'AO-001');
@@ -2218,7 +2220,7 @@ test('preserves edits and the save target after rejecting an incomplete replacem
 for (const failure of ['permission', 'invalid Markdown']) {
   test(`keeps ${failure} distinct from missing files and preserves the active save target`, async ({ page }) => {
     await installStandaloneFolder(page, createBundle(model));
-    await page.goto('/?standalone=1');
+    await page.goto('/?standalone=1#board');
     await page.locator('#welcomeConnectButton').click();
     await expect(page.locator('.kanban-column')).toHaveCount(5);
     await openCardDialog(page, 'AO-001');
@@ -2263,7 +2265,7 @@ for (const failure of ['permission', 'invalid Markdown']) {
 
 test('only replaces the saved folder after a valid open, not cancellation or an invalid bundle', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(() => {
@@ -2303,7 +2305,7 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
 
 test('validates a saved folder again on startup and keeps an unavailable folder retryable', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(async () => {
@@ -2318,7 +2320,7 @@ test('validates a saved folder again on startup and keeps an unavailable folder 
 
 test('presents revoked, prompt, and persistence-failure states explicitly', async ({ page }) => {
   await installStandaloneFolder(page, createBundle(model));
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await expect(page.locator('#directoryPermissionNote')).toContainText('dedicated folder');
 
   for (const permission of ['prompt', 'denied']) {
@@ -2362,7 +2364,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await expect(page.locator('#welcomeConnectButton')).toBeHidden();
   await expect(page.getByRole('region', { name: 'What happens next' })).toBeHidden();
@@ -2402,7 +2404,7 @@ test('switches from an imported bundle to the browser-folder adapter when a fold
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
   await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
 
@@ -2452,7 +2454,7 @@ test('rejects missing, duplicate, and malformed imported bundles', async ({ page
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
 
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle).slice(0, 2));
   await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
@@ -2475,7 +2477,7 @@ test('imports a complete bundle by drag and drop in an unsupported browser', asy
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
-  await page.goto('/?standalone=1');
+  await page.goto('/?standalone=1#board');
   await expect(page.locator('#welcomeDropzone')).toBeVisible();
 
   await page.evaluate((sources) => {
@@ -2530,6 +2532,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
 
   await context.setOffline(true);
   await page.reload();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.evaluate(() => { window.location.hash = 'board'; });
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose board folder');
   await context.setOffline(false);
@@ -2603,7 +2607,7 @@ async function waitForController(page) {
 
 async function openSwapScope(page, build, id = swapScope()) {
   await serveSwapBuild(page, id, build);
-  await page.goto(`/pwa-swap/${id}/`);
+  await page.goto(`/pwa-swap/${id}/#board`);
   await waitForController(page);
   return id;
 }
@@ -2709,17 +2713,35 @@ test('the updated confirmation omits unavailable release notes and keeps dismiss
 
 test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
   await page.goto('/pwa-release/');
-  await page.locator('#aboutButton').click();
+  await page.locator('#startWhyButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
   await expect(page.locator('#aboutChannel')).toContainText('published LedgerBoard 9.8.7 release');
   await expect(page.getByRole('link', { name: "What's new in this version" }))
     .toHaveAttribute('href', releaseNotes('9.8.7'));
 
   await page.goto('/pwa/');
-  await page.locator('#aboutButton').click();
+  await page.locator('#startWhyButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText(/^LedgerBoard preview [0-9a-f]{7}$/);
   await expect(page.locator('#aboutChannel')).toContainText('not a published LedgerBoard release');
   await expect(page.locator('#aboutWhatsNewLink')).toBeHidden();
+});
+
+test('Home keeps Pages update controls and focus reachable in dark mode', async ({ page }) => {
+  const id = swapScope();
+  await serveSwapBuild(page, id, 'release-9.8.7');
+  await page.goto(`/pwa-swap/${id}/`);
+  await waitForController(page);
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.locator('#startThemeButton').click();
+  await deployReplacement(page, id, 'release-9.9.0');
+  await expect(page.locator('#startWhyButton')).toHaveAttribute('aria-label', 'Why LedgerBoard (update available)');
+  const notice = page.locator('#ledgerboardUpdateNotice');
+  expect(await notice.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(32, 33, 38)');
+  await page.locator('#ledgerboardUpdateLaterButton').click();
+  await expect(page.locator('#startWhyButton')).toBeFocused();
+  await page.locator('#startWhyButton').click();
+  await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
+  await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
 });
 
 test('installs a real replacement build, defers it with Later, and resumes it from About', async ({ page, context }) => {
@@ -2819,7 +2841,7 @@ test('a download-only update waits for the diagram copy and the separate board b
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
 
-  const diagramsTab = page.getByRole('button', { name: 'Diagrams', exact: true });
+  const diagramsTab = page.locator('#startDiagramsLink');
   await expect(diagramsTab).toBeInViewport({ ratio: 1 });
   await diagramsTab.click();
   // Without a diagrams folder a new drawing is a draft that exists only in this tab.
@@ -2837,7 +2859,7 @@ test('a download-only update waits for the diagram copy and the separate board b
   expect(Object.values(diagram.document.pages.p1.objects).map(({ text }) => text)).toEqual(['Kept separately from the board']);
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Save the diagram first');
   await page.locator('#studioBanners [data-banner="download"]').getByRole('button', { name: 'I kept the file' }).click();
-  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.locator('#startBoardLink').click();
   // Saved in this tab is not a disk save, so the update offers an export.
   await expect(page.locator('#ledgerboardUpdateButton')).toHaveText('Export before reloading');
   const downloadPromise = page.waitForEvent('download');

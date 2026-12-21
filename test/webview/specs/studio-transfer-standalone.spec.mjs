@@ -320,11 +320,11 @@ test('an installed app update waits until the drawing is downloaded and the copy
   });
   await serveSwapBuild(page, id, releaseBuild('9.8.7'));
   await page.setViewportSize(STUDIO_VIEWPORT);
-  await page.goto(`/pwa-swap/${id}/`);
+  await page.goto(`/pwa-swap/${id}/diagram/`);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 
-  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.locator('#startDiagramsLink').click();
   await tryDraft(page);
   await drawRectangle(page, [0, 0], [160, 60], 'Not saved yet');
   await serveSwapBuild(page, id, releaseBuild('9.9.0'));

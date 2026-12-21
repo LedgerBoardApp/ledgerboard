@@ -171,8 +171,8 @@ test.describe('Studio top bar', () => {
 
   test('says a web draft was downloaded once the copy is kept, until the next change', async ({ page }) => {
     const errors = watchErrors(page);
-    await page.goto('/?standalone');
-    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await page.goto('/?standalone#diagrams');
+    await page.locator('#startDiagramsLink').click();
     await page.locator('#studioHome [data-testid="home-try-draft"]').click();
     await expect(chip(page)).toHaveText('Draft — not saved yet');
     await drawRectangle(page, [0, 0], [160, 90]);

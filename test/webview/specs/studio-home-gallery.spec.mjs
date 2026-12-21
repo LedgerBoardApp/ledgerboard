@@ -366,8 +366,8 @@ test.describe('Studio Home in the web app', () => {
         return root;
       };
     }, diagramSource('roadmap', 'Roadmap'));
-    await page.goto('/?standalone');
-    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await page.goto('/?standalone#diagrams');
+    await page.locator('#startDiagramsLink').click();
     await expect(home(page).locator('#studioHomeTitle')).toHaveText('Draw it out, right beside your board');
     await expect(home(page).locator('[data-testid="home-try-draft"]')).toBeVisible();
     // Choosing a folder is the one primary action; the only "not saved" statement is the draft button.

@@ -255,8 +255,8 @@
     const toast = (message, tone = "info") => {
       if (message) showToast?.(message, tone);
     };
-    const show = (view) => {
-      showView?.(view);
+    const show = (view, options) => {
+      showView?.(view, options);
       if (view === "diagrams") void ensureStarted();
     };
     const tickets = {
@@ -279,6 +279,7 @@
     const mounted = {};
     const cleanups = [];
     let started = false;
+    let starting = null;
     let tabs = [];
     let resizeHandle = null;
     let wasOpen = null;
@@ -286,9 +287,11 @@
     // ---- Directory start (lazy: the folder is read the first time Diagrams shows) ----
 
     function ensureStarted() {
-      if (started || !directory) return Promise.resolve();
+      if (started) return starting ?? Promise.resolve();
+      if (!directory) return Promise.resolve();
       started = true;
-      return directory.refresh();
+      starting = directory.refresh();
+      return starting;
     }
 
     async function refreshNow() {
@@ -330,6 +333,11 @@
       void ensureStarted();
       if (directory?.newDiagram) return directory.newDiagram(options);
       return editor?.createNew?.(options);
+    }
+
+    async function newFromStart() {
+      await ensureStarted();
+      return newDiagram({ draft: !directory?.state.rootAvailable });
     }
 
     // ---- Shapes on Home ----
@@ -626,7 +634,7 @@
     // ---- Tickets ----
 
     async function showForTicket(ticketId) {
-      show("diagrams");
+      show("diagrams", { fromLocation: true });
       await ensureStarted();
       layout.showTab("diagrams");
       layout.setSidebar(true, { quiet: true });
@@ -680,31 +688,62 @@
 
     const manifest = root.document.querySelector('link[rel="manifest"]');
     const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
-    const base = standalone && manifest ? new URL("./", workerUrl || manifest.href) : null;
-    const diagramUrl = base && new URL("diagram/", base);
+    const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
+    if (base && !manifest) base.hash = "";
+    const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
     let accepted = null;
     let navigation = 0;
     let resolving = false;
     let documentRoute = null;
+    let followedUrl = null;
 
     function routeOf(id) {
       return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
     }
 
     function isDiagramPath() {
-      return Boolean(diagramUrl) && [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
+      if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
         diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
+      return Boolean(base) && ["#diagrams", "#diagram"].includes(root.location.hash)
+        || Boolean(base) && root.location.hash.startsWith("#d=");
+    }
+
+    function locationFor(view) {
+      if (!base) return null;
+      const url = new URL(base);
+      if (view === "diagrams") {
+        if (diagramUrl) return new URL(diagramUrl);
+        url.hash = "diagrams";
+      } else if (["board", "settings", "analytics"].includes(view)) {
+        url.hash = view;
+      } else if (view === "home" && root.location.hash === "#home") {
+        url.hash = "home";
+      }
+      return url;
+    }
+
+    function initialView() {
+      if (!standalone) return "board";
+      if (isDiagramPath()) return "diagrams";
+      if (root.location.hash === "#diagrams" || root.location.hash === "#diagram") return "diagrams";
+      if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
+      if (base && manifest) {
+        const relative = root.location.pathname.slice(base.pathname.length);
+        if (relative === "draw" || relative.startsWith("draw/")) return "board";
+      }
+      return "home";
     }
 
     function writeLocation(view, { replace = false } = {}) {
       if (!base) return;
-      const url = new URL(view === "diagrams" ? diagramUrl : base);
+      const url = locationFor(view);
       if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
-      if (url.pathname === root.location.pathname && url.hash === root.location.hash) return;
+      if (url.href === root.location.href) return;
       const index = (accepted?.index ?? 0) + Number(!replace);
       if (replace) root.history.replaceState({ diagramIndex: index }, "", url);
       else root.history.pushState({ diagramIndex: index }, "", url);
       accepted = { index, url: url.href };
+      followedUrl = url.href;
     }
 
     function restoreLocation(index) {
@@ -718,7 +757,7 @@
       navigation += 1;
       resolving = false;
       if (view === "diagrams") void ensureStarted();
-      if (view === "diagrams" || isDiagramPath()) writeLocation(view);
+      if (standalone) writeLocation(view);
     }
 
     function onDocumentChange(visible) {
@@ -775,6 +814,7 @@
       const turn = ++navigation;
       const index = root.history.state?.diagramIndex;
       const url = root.location.href;
+      followedUrl = url;
       const target = isDiagramPath() ? model.diagramRouteId?.(root.location.hash) ?? null : null;
       resolving = true;
       try {
@@ -792,7 +832,7 @@
           accepted = { index: index ?? accepted.index, url };
           return;
         }
-        show(isDiagramPath() ? "diagrams" : "board");
+        show(initialView(), { fromLocation: true });
         if (isDiagramPath() && root.location.hash && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }
@@ -806,10 +846,14 @@
       if (!base) return;
       accepted = { index: 0, url: root.location.href };
       root.history.replaceState({ diagramIndex: 0 }, "", accepted.url);
-      const onPop = () => void followLocation();
+      const onPop = () => {
+        if (followedUrl !== root.location.href) void followLocation();
+      };
       root.addEventListener("popstate", onPop);
+      root.addEventListener("hashchange", onPop);
       cleanups.push(() => root.removeEventListener("popstate", onPop));
-      if (isDiagramPath()) void followLocation();
+      cleanups.push(() => root.removeEventListener("hashchange", onPop));
+      if (isDiagramPath() || root.location.hash) void followLocation();
     }
 
     // ---- Wiring ----
@@ -853,6 +897,9 @@
       handleHostMessage,
       reveal,
       newDiagram,
+      newFromStart,
+      initialView,
+      locationFor,
       directory,
       layout,
       destroy() {

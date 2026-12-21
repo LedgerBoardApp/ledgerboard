@@ -27,13 +27,14 @@ export function parse(source) {
 /** Opens the harness and the Diagrams view; `standalone` loads the web app host instead of the fake VS Code host. */
 export async function openStudio(page, { standalone = false } = {}) {
   await page.setViewportSize(STUDIO_VIEWPORT);
-  await page.goto(standalone ? '/?standalone' : '/');
+  await page.goto(standalone ? '/?standalone#diagrams' : '/');
   if (!standalone) await expect(page.locator('#welcomePanel')).toBeHidden();
   await showDiagrams(page);
 }
 
 export async function showDiagrams(page) {
-  await page.locator('.view-tab[data-view="diagrams"]').click();
+  const standalone = await page.locator('#startHeader').isVisible();
+  await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
 }
 

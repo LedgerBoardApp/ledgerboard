@@ -55,6 +55,23 @@ test('media contains one self-contained offline HTML application', () => {
   );
 });
 
+test('the standalone build includes the shared start shell before the host app', () => {
+  const html = buildWebviewHtml();
+  const shell = html.indexOf('id="startHome"');
+  const styles = html.indexOf('--start-paper: #faf9f6');
+  const controller = html.indexOf('data-ledgerboard-module="start-screen"');
+  const app = html.indexOf('function hasUnsavedLocalWork');
+  assert.ok(styles > 0 && shell > styles && controller > shell && app > controller);
+  assert.match(html, /id="startHeader" hidden/);
+  assert.match(html, /id="startHome" aria-labelledby="startWelcome" hidden/);
+  assert.match(html, /id="startNewBoardButton" type="button"/);
+  assert.match(html, /id="startNewDiagramButton" type="button"/);
+  assert.match(html, /id="startOpenFileButton" type="button"/);
+  assert.match(html, /id="startTogetherLink" aria-haspopup="dialog"/);
+  assert.match(html, /id="start-flow-art"/);
+  assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
+});
+
 test('standalone storage never serializes board content for permission recovery', () => {
   const standalone = fs.readFileSync(
     repositoryPath('src', 'webview', 'standalone.js'),

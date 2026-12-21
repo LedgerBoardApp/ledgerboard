@@ -299,11 +299,12 @@ test.describe('Studio shape pack manager', () => {
     await page.goto('/?standalone');
     await authorizeDiagramFolder(page);
     await seedDiagramFolder(page, [{ path: 'packs/sample.ledgerpack.json', source: source() }]);
-    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await page.locator('#startTogetherLink').click();
+    await page.locator('#startTogetherDiagramsButton').click();
     await shapes(page);
     await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
     await page.reload();
-    await page.locator('.view-tab[data-view="diagrams"]').click();
+    await page.locator('#startDiagramsLink').click();
     await shapes(page);
     await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
     await expect.poll(() => page.evaluate(() => window.LedgerBoardDiagram.resolveShape('sample.box')?.name)).toBe('Box');

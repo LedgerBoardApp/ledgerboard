@@ -8,9 +8,9 @@ async function openWebHome(page, viewport, names = ['Checkout']) {
   const errors = watchErrors(page);
   await page.setViewportSize(viewport);
   await installDiagramFolder(page);
-  await page.goto('/?standalone');
+  await page.goto('/?standalone#diagrams');
   await seedDiagramFolder(page, names.map((name) => ({ path: `${name}.ledgerdraw`, source: diagramSource(name.toLowerCase(), name) })));
-  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.locator('#startDiagramsLink').click();
   await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
   await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(names.length);
   return errors;

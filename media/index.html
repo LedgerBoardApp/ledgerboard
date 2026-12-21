@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light">
-    <meta name="theme-color" content="#f4f5f2">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#faf9f6">
     <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
     <link rel="canonical" href="https://ledgerboard.app/">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
@@ -3771,6 +3771,294 @@
         border-color: var(--focus);
         background: var(--surface-muted);
         font-weight: 650;
+      }
+    </style>
+    <style nonce="bGVkZ2VyYm9hcmQ">
+      :root:has(body[data-start-host="true"]) {
+        color-scheme: light;
+        --start-paper: #faf9f6;
+        --start-card: #fff;
+        --start-soft: #f5f4f0;
+        --start-ink: #1b1d23;
+        --start-ink-soft: #5f636b;
+        --start-ink-faint: #73757d;
+        --start-edge: #e3e2dd;
+        --start-line-strong: #d2d2ce;
+        --start-violet: #6a4cd1;
+        --paper: var(--start-paper);
+        --card: var(--start-card);
+        --surface: var(--card);
+        --surface-muted: var(--start-soft);
+        --surface-raised: var(--card);
+        --ink: var(--start-ink);
+        --ink-soft: var(--start-ink-soft);
+        --ink-faint: var(--start-ink-faint);
+        --edge: var(--start-edge);
+        --line: var(--edge);
+        --line-strong: var(--start-line-strong);
+        --soft: var(--start-soft);
+        --button: #1e2027;
+        --button-text: #fff;
+        --orange: #d64722;
+        --violet: var(--start-violet);
+        --focus: var(--violet);
+        --shadow: 0 12px 32px -12px #38291a13, 0 3px 5px -2px #38291a09;
+        --shadow-small: var(--shadow);
+        --shadow-dialog: 0 26px 80px #0f111b30;
+        --head: 80px;
+        font: 16px/1.5 Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      }
+
+      :root.dark:has(body[data-start-host="true"]) {
+        color-scheme: dark;
+        --start-paper: #141519;
+        --start-card: #202126;
+        --start-ink: #f8f7f3;
+        --start-ink-soft: #b3b4bf;
+        --start-ink-faint: #adafbb;
+        --start-edge: #34353e;
+        --start-line-strong: #4c4c57;
+        --start-soft: #2a2b32;
+        --start-violet: #b19cff;
+        --surface-muted: var(--soft);
+        --button: #f5f4f1;
+        --button-text: #18191e;
+        --orange: #ff906f;
+        --shadow: 0 15px 32px -15px #0006;
+        --shadow-dialog: 0 26px 80px #0008;
+      }
+
+      body[data-start-host="true"] {
+        --paper: var(--start-paper);
+        --surface: var(--start-card);
+        --surface-muted: var(--start-soft);
+        --surface-raised: var(--start-card);
+        --ink: var(--start-ink);
+        --ink-soft: var(--start-ink-soft);
+        --ink-faint: var(--start-ink-faint);
+        --line: var(--start-edge);
+        --line-strong: var(--start-line-strong);
+        --focus: var(--start-violet);
+        background: var(--paper);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body[data-start-host="true"]:has(.app-shell[data-draft="true"]) { background: var(--paper); }
+      body[data-start-host="true"] .app-shell[data-draft="true"] {
+        --paper: var(--start-paper);
+        --surface: var(--start-card);
+        --ink: var(--start-ink);
+        --ink-soft: var(--start-ink-soft);
+        --line: var(--start-edge);
+        --focus: var(--start-violet);
+      }
+      body[data-start-view="home"] .app-shell { display: none; }
+      body[data-start-host="true"][data-start-view="diagrams"] { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+      body[data-start-view="diagrams"] .start-top { flex: none; }
+      body[data-start-host="true"][data-start-view="diagrams"] #appShell { flex: 1; min-height: 0; height: auto; grid-template-rows: minmax(0, 1fr); }
+      body[data-start-view="diagrams"] .app-shell > .topbar,
+      body[data-start-view="diagrams"] .app-shell > .statusbar { display: none; }
+      body[data-start-view="diagrams"] .app-shell > main { grid-row: 1; }
+
+      body[data-start-host="true"] .topbar { position: static; background: var(--card); border-color: var(--edge); backdrop-filter: none; }
+      body[data-start-host="true"] .topbar .brand-mark { display: none; }
+      body[data-start-host="true"] .topbar .brand-block h1 { color: var(--ink); }
+      body[data-start-host="true"] .topbar .view-tab[data-view="board"],
+      body[data-start-host="true"] .topbar .view-tab[data-view="diagrams"] { display: none; }
+      body[data-start-host="true"] .topbar .view-switcher { border-color: var(--edge); }
+      body[data-start-host="true"] .topbar .view-tab { font-family: inherit; }
+      body[data-start-host="true"] .command-strip { top: 0; background: var(--paper); }
+      body[data-start-host="true"] .statusbar { background: var(--card); }
+      body[data-start-host="true"] .studio { --studio-accent-ink: var(--orange); }
+      body[data-start-host="true"].vscode-dark .studio { --studio-accent-ink: var(--orange); }
+
+      .start-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+      .start-top, .start-brand, .start-link, .start-btn, .start-icon-btn, .start-nav, .start-utilities, .start .heading, .start .bridge, .start .actions, .start-resume { display: flex; align-items: center; }
+      .start-top {
+        height: var(--head); margin: auto; padding: 0 clamp(24px, 4.6vw, 88px);
+        display: grid; grid-template-columns: 1fr auto 1fr; border-bottom: 1px solid var(--edge);
+      }
+      .start-brand { gap: 11px; width: fit-content; font-size: 22px; font-weight: 740; letter-spacing: -.043em; border-radius: 6px; text-decoration: none; color: var(--ink); }
+      .start-brand svg { width: 37px; height: 37px; }
+      .start-utilities { grid-column: 3; gap: 17px; justify-self: end; }
+      .start-separator { height: 20px; border-left: 1px solid var(--line-strong); }
+      .start-link, .start-icon-btn { gap: 8px; border-radius: 9px; font-size: 14px; font-weight: 570; min-height: 38px; color: var(--ink); }
+      .start-link { text-decoration: none; }
+      .start-utilities .start-link { color: var(--ink-soft); }
+      .start-utilities .start-link:hover { color: var(--ink); }
+      .start-icon-btn { width: 38px; justify-content: center; }
+      .start-icon-btn:hover, .start-nav a:hover { background: var(--soft); }
+      .start-icon-btn .start-icon { width: 21px; height: 21px; }
+      .start-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .start-why { margin-right: 7px; }
+      .start-why-short { display: none; }
+      .start-top [data-update-available] { position: relative; }
+      .start-top [data-update-available]::after { content: ""; position: absolute; width: 6px; height: 6px; right: -3px; top: 1px; border-radius: 50%; background: var(--orange); }
+      .start-top button, .start button, .start-dialog button { border: 0; padding: 0; background: none; cursor: pointer; color: inherit; }
+      .start-top a, .start a, .start button, .start-top button, .start-dialog button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+      .start-top :focus-visible, .start :focus-visible, .start-dialog :focus-visible { outline: 3px solid var(--violet); outline-offset: 4px; }
+      .start h1:focus { outline: none; }
+      .dark .start-moon, :root:not(.dark) .start-sun { display: none; }
+      .start-nav { gap: 3px; background: var(--soft); padding: 4px; border-radius: 12px; border: 1px solid var(--edge); }
+      .start-nav a { padding: 6px 16px; font-size: 14px; font-weight: 590; border-radius: 8px; color: var(--ink-soft); text-decoration: none; }
+      .start-nav [aria-current] { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px #0002; }
+      body[data-start-view]:not([data-start-view="home"]) .start-why { display: none; }
+
+      .start {
+        width: min(1096px, 100% - 64px); min-height: calc(100svh - var(--head)); margin: auto;
+        padding: 34px 0 26px; display: flex; flex-direction: column; justify-content: center;
+      }
+      .start .intro { text-align: center; margin-bottom: clamp(36px, 5.2vh, 60px); }
+      .start .headline { font-family: inherit; font-size: clamp(60px, 6.15vw, 84px); line-height: 1.06; letter-spacing: -.056em; font-weight: 720; margin: 0; }
+      .start .headline span, .start .headline em { display: inline-block; position: relative; }
+      .start .headline em { font: italic 1.08em/1 Georgia, "Times New Roman", serif; letter-spacing: -.05em; margin-left: .06em; -webkit-text-stroke: .009em; }
+      .start .rays, .start .swoop { position: absolute; pointer-events: none; }
+      .start .rays { width: .56em; left: -.57em; top: -.05em; transform: rotate(-4deg); }
+      .start .swoop { width: 103%; height: .19em; bottom: -.109em; left: 1%; }
+      .start .intro p, .start-resume { color: var(--ink-soft); margin: 24px 0 0; font-size: 18px; line-height: 1.5; letter-spacing: -.015em; }
+      .start-resume { justify-content: center; gap: 10px; flex-wrap: wrap; }
+      .start-resume a { color: var(--ink); display: inline-flex; align-items: center; gap: 7px; font-weight: 620; text-decoration: none; }
+      .start-resume a span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(52vw,390px); }
+      .start-resume a:hover { text-decoration: underline; text-underline-offset: 4px; }
+      .start .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+      .start .choice { position: relative; isolation: isolate; display: flex; flex-direction: column; min-width: 0; background: var(--card); padding: 10px; border: 1px solid var(--edge); border-radius: 24px; box-shadow: var(--shadow); }
+      .start .art { border-radius: 15px; overflow: hidden; isolation: isolate; aspect-ratio: 520 / 244; font-synthesis: weight style small-caps; }
+      .start .art > svg { display: block; width: 100%; height: 100%; }
+      .start .peach { background-color: #ffdfcd; background-image: linear-gradient(#b85c3612 1px, transparent 1px), linear-gradient(90deg,#b85c3612 1px,transparent 1px), linear-gradient(125deg,#ffead9,#ffcfb8); background-size: 24px 24px, 24px 24px, cover; background-position: center; }
+      .start .lilac { background-color: #e6e0ff; background-image: radial-gradient(#7061ba48 .95px,transparent 1.15px),linear-gradient(125deg,#eee9ff,#ddd5ff); background-size: 17px 17px,cover; background-position: center; }
+      .dark .start .art { filter: brightness(.93) saturate(1.1); }
+      .start .lift, .start .pointer { transition: transform .32s cubic-bezier(.15,.72,.3,1); }
+      .start .copy { padding: 25px 19px 19px; display: flex; flex-direction: column; flex: 1; }
+      .start .heading { gap: 11px; font-family: inherit; font-size: 29px; font-weight: 690; letter-spacing: -.035em; line-height: 1.25; margin: 0; }
+      .start .heading .start-icon { width: 27px; height: 27px; stroke-width: 2; }
+      .start .coral, .start-dialog .coral, .start-resume .coral { color: var(--orange); }
+      .start .purple, .start-dialog .purple, .start-resume .purple { color: var(--violet); }
+      .start .copy p { font-size: 16px; color: var(--ink-soft); line-height: 1.54; letter-spacing: -.012em; margin: 9px 0 25px; max-width: 44ch; text-wrap: balance; }
+      .start .short { display: none; }
+      .start .actions { gap: 12px; margin-top: auto; }
+      .start .actions > * { flex: 1; }
+      .start .actions .primary::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: 24px; }
+      .start .actions .primary:active { transform: none; }
+      .start .actions button { position: relative; z-index: 2; }
+      .start-btn { justify-content: center; gap: 9px; padding: 0 17px !important; border-radius: 11px; min-height: 48px; font-size: 15px; line-height: 1.25; font-weight: 620; letter-spacing: -.013em; border: 1px solid var(--line-strong) !important; background: var(--card) !important; white-space: nowrap; box-shadow: 0 2px 2px #24232a05; transition: background .18s, color .18s, transform .18s; }
+      .start-btn:hover { background: var(--soft) !important; }
+      .start-btn:active { transform: translateY(1px); }
+      .start-btn.primary { background: var(--button) !important; color: var(--button-text); border-color: transparent !important; }
+      .start-btn.primary:hover { background: color-mix(in srgb,var(--button),var(--paper) 14%) !important; }
+      .start-btn.primary .start-icon { stroke-width: 2; }
+      .start .bridge { height: 86px; justify-content: center; gap: 19px; }
+      .start .bridge .start-link { font-size: 15px; gap: 10px; font-weight: 600; letter-spacing: -.015em; }
+      .start .thread { position: relative; align-self: start; height: 50%; width: min(13%, 141px); border: 1.5px dashed; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 20px; color: #eab499; }
+      .start .thread::before { content: ""; position: absolute; top: -4px; left: -5px; width: 7px; height: 7px; background: var(--card); border: 1.5px solid; border-radius: 100%; }
+      .start .thread:last-child { color: #b9a9ea; transform: scaleX(-1); }
+      .start .chain { width: 28px; height: 24px; }
+      .start .arrow, .start-dialog .arrow { transition: transform .2s; }
+      .start-link:hover .arrow, .start-btn:hover .arrow { transform: translateX(3px); }
+      @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+        .start .choice:hover .lift { transform: translate(5px,-6px); }
+        .start .choice:hover .pointer { transform: translate(-7px,-5px); }
+      }
+
+      .start-dialog { width: min(460px,100% - 30px); max-height: 90svh; background: var(--card); border: 1px solid var(--edge); border-radius: 22px; color: var(--ink); padding: 32px; box-shadow: var(--shadow-dialog); font-family: inherit; }
+      .start-dialog::backdrop { background: #15142155; backdrop-filter: blur(4px); }
+      .start-dialog .start-close { position: absolute; right: 13px; top: 13px; }
+      .start-dialog h2 { font-family: inherit; font-size: 25px; letter-spacing: -.04em; padding-right: 24px; line-height: 1.25; margin: 0; }
+      .start-dialog h3 { font-family: inherit; font-size: 16px; margin: 20px 0 0; }
+      .start-dialog p { display: block; color: var(--ink-soft); font-size: 15px; margin: 9px 0 18px; }
+      .start-dialog .start-btn { width: 100%; margin-top: 18px; }
+      .start-dialog code { font-size: 13px; overflow-wrap: anywhere; }
+      .start-dialog kbd { font: inherit; font-size: 12px; padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 4px; }
+      .about-explanation h3 { margin: 0 0 6px; font: inherit; font-size: 17px; font-weight: 700; }
+      .about-explanation p { margin: 0 0 10px; color: var(--ink-soft); font-size: 14px; line-height: 1.5; }
+      body[data-start-host="true"] .about-dialog { border-color: var(--edge); border-radius: 18px; }
+
+      @media (min-width: 721px) and (max-height: 895px) {
+        :root:has(body[data-start-host="true"]) { --head: 66px; }
+        .start { max-width: 1020px; padding-block: 24px 15px; }
+        .start .headline { font-size: clamp(55px,8.5vh,72px); }
+        .start .intro { margin-bottom: 30px; }
+        .start .intro p, .start-resume { margin-top: 17px; font-size: 17px; }
+        .start .copy { padding: 20px 16px 15px; }
+        .start .copy p { margin: 7px 0 20px; line-height: 1.45; }
+        .start .bridge { height: 72px; }
+      }
+      @media (min-width: 721px) and (max-height: 755px) {
+        .start { max-width: 970px; padding-block: 21px 5px; }
+        .start .intro { margin-bottom: 23px; }
+        .start .copy { padding-top: 15px; }
+        .start .bridge { height: 60px; }
+      }
+      @media (max-width: 940px) {
+        :root:has(body[data-start-host="true"]) { --head: 68px; }
+        .start-top { padding-inline: 22px; }
+        .start { width: calc(100% - 36px); }
+        .start .choices { gap: 16px; }
+        .start .copy { padding: 18px 11px 12px; }
+        .start .copy p { font-size: 15px; margin-bottom: 19px; }
+        .start .heading { font-size: 25px; gap: 9px; }
+        .start .heading .start-icon { width: 23px; height: 23px; }
+        .start-btn { font-size: 14px; gap: 7px; padding-inline: 10px !important; min-height: 45px; }
+        .start .actions { gap: 8px; }
+        .start-nav a { padding-inline: 10px; }
+      }
+      @media (max-width: 720px) {
+        :root:has(body[data-start-host="true"]) { --head: 61px; }
+        .start-top { padding: 0 15px 0 19px; }
+        .start-brand { font-size: 19px; gap: 8px; }
+        .start-brand svg { width: 31px; height: 31px; }
+        .start-utilities { gap: 5px; }
+        .start-utilities > span, .start-utilities .start-link > span { display: none; }
+        .start-utilities .start-link { width: 38px; justify-content: center; color: var(--ink); }
+        .start-top .start-utilities .start-why { width: auto; font-size: 13px; }
+        .start-top .start-utilities .start-why-full { display: inline; }
+        .start-top:has(.start-nav:not([hidden])) { height: auto; padding-block: 10px 13px; row-gap: 8px; }
+        .start-nav { grid-row: 2; grid-column: 1/-1; justify-self: center; }
+        .start-nav a { padding-inline: 18px; }
+        .start { width: min(470px,100% - 30px); padding: 22px 0 8px; }
+        .start .intro { margin-bottom: 22px; }
+        .start .headline { font-size: clamp(36px,10.8vw,53px); }
+        .start .intro p, .start-resume { margin: 14px auto 0; font-size: 14px; line-height: 1.43; text-wrap: balance; }
+        .start .choices { grid-template-columns: 1fr; gap: 15px; }
+        .start .choice { padding: 7px; border-radius: 18px; }
+        .start .art { height: clamp(106px,15.5svh,167px); aspect-ratio: auto; border-radius: 12px; }
+        .start .copy { padding: 13px 10px 10px; }
+        .start .heading { font-size: 22px; gap: 8px; }
+        .start .heading .start-icon { width: 21px; height: 21px; }
+        .start .copy p { font-size: 14px; margin: 4px 0 13px; line-height: 1.4; }
+        .start .long { display: none; }
+        .start .short { display: inline; }
+        .start-btn { min-height: 43px; font-size: 14px; padding-inline: 6px !important; border-radius: 9px; }
+        .start .bridge { height: 62px; }
+        .start .bridge .start-link { font-size: 14px; gap: 7px; }
+        .start .thread { display: none; }
+        .start-dialog { padding: 26px 22px; }
+      }
+      @media (max-width: 490px) {
+        .start-top .start-utilities .start-why-full { display: none; }
+        .start-top .start-utilities .start-why-short { display: inline; }
+      }
+      @media (max-width: 378px) {
+        .start-top .start-utilities { gap: 0; }
+        .start-top .start-utilities .start-why { margin-right: 1px; }
+      }
+      @media (max-width: 370px) {
+        .start .actions .start-btn { font-size: 13px; gap: 4px; }
+        .start .actions .start-icon { width: 16px; }
+        .start .copy p, .start .intro p { font-size: 13px; }
+      }
+      @media (max-width: 720px) and (max-height: 760px) {
+        .start { padding-block: 14px 0; }
+        .start .intro { margin-bottom: 15px; }
+        .start .copy { padding-top: 9px; }
+        .start .copy p { margin-bottom: 10px; }
+        .start .art { height: clamp(80px,14svh,106px); }
+        .start .bridge { height: 52px; }
+      }
+      @media (max-width: 720px) and (max-height: 700px) {
+        .start .art { height: clamp(70px,12svh,84px); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .start *, .start *::before, .start *::after, .start-dialog *, .start-dialog *::before, .start-dialog *::after { transition: none !important; }
       }
     </style>
     <style nonce="bGVkZ2VyYm9hcmQ">
@@ -10723,6 +11011,91 @@
     </style>
   </head>
   <body data-board-cloud="true">
+    <svg class="start-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="start-brand" viewBox="0 0 38 38"><rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff35"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></symbol>
+        <symbol id="start-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="start-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
+        <symbol id="start-file" viewBox="0 0 24 24"><path d="M13.5 2.5H6.8a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10.5a2 2 0 0 0 2-2V8.3Zm0 0v4.3A1.5 1.5 0 0 0 15 8.3h4.3M9 13h6m-6 3.8h4.5"/></symbol>
+        <symbol id="start-board-icon" viewBox="0 0 24 24"><rect x="2.7" y="3" width="18.6" height="18" rx="3.2"/><path d="M7.5 7.5v6M12 7.5v9m4.5-9V11"/></symbol>
+        <symbol id="start-diagram-icon" viewBox="0 0 24 24"><rect x="7.7" y="2.6" width="8.6" height="5.5" rx="1.5"/><rect x="2" y="15.7" width="7" height="5.6" rx="1.5"/><rect x="15" y="15.7" width="7" height="5.6" rx="1.5"/><path d="M12 8.1v3.6m-6.5 4v-2.5A1.5 1.5 0 0 1 7 11.7h10a1.5 1.5 0 0 1 1.5 1.5v2.5"/></symbol>
+        <symbol id="start-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.15 9.2a2.92 2.92 0 1 1 4.4 2.55C12.5 12.4 12 12.8 12 14m0 2.9h.01" stroke-width="2"/></symbol>
+        <symbol id="start-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+        <symbol id="start-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+        <symbol id="start-moon" viewBox="0 0 24 24"><path d="M20.9 14.6A9.15 9.15 0 0 1 9.4 3.1a9.15 9.15 0 1 0 11.5 11.5Z"/></symbol>
+        <symbol id="start-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+        <filter id="start-low-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#63311f" flood-opacity=".11"/></filter>
+        <filter id="start-high-shadow" x="-30%" y="-40%" width="180%" height="210%"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#8d462c" flood-opacity=".2"/><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-opacity=".08"/></filter>
+        <g id="start-cursor" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" filter="url(#start-low-shadow)"><path d="M0 0 8 33l6.7-10.6 8.3 11.7 6.6-4.7-8.4-11.6 12-2.8Z"/></g>
+        <g id="start-dots" fill="#a99c98"><circle r="1.3"/><circle cx="5" r="1.3"/><circle cx="10" r="1.3"/></g>
+        <g id="start-check"><circle r="8" fill="#ccf1e6"/><path d="m-3 0 2 2 4-4.3" fill="none" stroke="#23846a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
+        <g id="start-person"><circle r="9.5" fill="currentColor" stroke="white" stroke-width="1.4"/><circle cy="-1.6" r="3" fill="#fff" opacity=".92"/><path d="M-5.1 5.5a5.28 5.28 0 0 1 10.2 0 7.5 7.5 0 0 1-10.2 0" fill="white" opacity=".92"/></g>
+        <g id="start-paper"><rect width="126" height="63" rx="8" fill="#fff" stroke="#f0dfd4" filter="url(#start-low-shadow)"/></g>
+        <g id="start-flow-art" stroke="#2c2941" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+          <g fill="none"><path d="M141 86h42m-8-5 8 5-8 5m143-5h53m-8-5 8 5-8 5M251 143v28m-5-8 5 8 5-8"/><path d="M187 197h-76q-22 0-22-22v-58m-5 8 5-8 5 8"/></g>
+          <rect x="37" y="60" width="104" height="52" rx="26" fill="#fff"/><path d="M245 33q6-5 12 0l57 48q6 5 0 10l-57 48q-6 5-12 0l-56-48q-6-5 0-10Z" fill="#ffe298"/><rect x="376" y="59" width="106" height="54" rx="13" fill="#b6efd9"/><rect x="191" y="175" width="121" height="44" rx="9" fill="#fdfcff"/>
+          <g fill="#272437" stroke="none" text-anchor="middle" font-size="17.5" font-weight="630" letter-spacing="-.35"><text x="89" y="92">Start</text><text x="251" y="92">Ready?</text><text x="429" y="92">Launch</text><text x="251" y="203">Refine</text><g font-size="14" font-family="Segoe Print, Comic Sans MS, sans-serif" font-style="italic" font-weight="500"><text x="345" y="75">Yes</text><text x="269" y="161">No</text></g></g>
+          <path d="m465 47 2-12m9 15 9-10m-2 19 13-3" stroke="#6e50d2" stroke-width="3" fill="none"/>
+        </g>
+      </defs>
+    </svg>
+
+    <header class="start-top" id="startHeader" hidden>
+      <a class="start-brand" id="startBrand" href="#home" aria-label="LedgerBoard home"><svg aria-hidden="true" viewBox="0 0 38 38"><use href="#start-brand"/></svg><span>LedgerBoard</span></a>
+      <nav class="start-nav" id="startNav" aria-label="Workspace" hidden>
+        <a id="startHomeLink" href="#home" data-start-view="home">Home</a><a id="startBoardLink" href="#board" data-start-view="board">Board</a><a id="startDiagramsLink" href="#diagrams" data-start-view="diagrams">Diagrams</a>
+      </nav>
+      <div class="start-utilities">
+        <a class="start-link start-why" id="startWhyButton" href="#about" aria-label="Why LedgerBoard"><span class="start-why-full">Why LedgerBoard</span><span class="start-why-short">About</span></a>
+        <button class="start-link" id="startGuideButton" type="button" aria-label="Quick guide" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>
+        <span class="start-separator"></span>
+        <button class="start-icon-btn" id="startThemeButton" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode"><svg class="start-icon start-moon" aria-hidden="true"><use href="#start-moon"/></svg><svg class="start-icon start-sun" aria-hidden="true"><use href="#start-sun"/></svg></button>
+      </div>
+    </header>
+
+    <main class="start" id="startHome" aria-labelledby="startWelcome" hidden>
+      <div class="intro">
+        <h1 class="headline" id="startWelcome" tabindex="-1"><span><svg class="rays" viewBox="0 0 50 51" aria-hidden="true"><path d="M39 24Q36 12 35 5M27 31 10 15M21 44Q13 42 4 42" fill="none" stroke="#fa7047" stroke-linecap="round" stroke-width="5"/></svg>Plan it.</span> <em>Draw it.<svg class="swoop" viewBox="0 0 295 19" preserveAspectRatio="none" aria-hidden="true"><path d="M3 13Q110-5 285 8Q297 10 288 13Q158 5 56 14L7 18Q0 18 3 13Z" fill="#9577f3"/></svg></em></h1>
+        <p>Work offline with local files. No account needed.</p>
+        <div class="start-resume" id="startResume" hidden>Continue <a id="startContinue" href="#board"><svg class="start-icon" aria-hidden="true"><use/></svg><span></span><svg class="start-icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></a></div>
+      </div>
+      <div class="choices">
+        <article class="choice">
+          <div class="art peach" aria-hidden="true">
+            <svg viewBox="0 0 520 244">
+              <g fill="#292b34" font-size="12.5" font-weight="600">
+                <g filter="url(#start-low-shadow)" fill="#fff7f1" fill-opacity=".87" stroke="#fff" stroke-opacity=".88"><rect x="36" y="32" width="142" height="180" rx="12"/><rect x="189" y="32" width="142" height="180" rx="12"/><rect x="342" y="32" width="142" height="180" rx="12"/></g>
+                <g font-size="13" font-weight="650"><circle cx="54" cy="50" r="4.5" fill="#9399a5"/><text x="65" y="55">To do</text><use href="#start-dots" x="151" y="50"/><circle cx="207" cy="50" r="4.5" fill="#ff8256"/><text x="218" y="55">In progress</text><use href="#start-dots" x="304" y="50"/><circle cx="360" cy="50" r="4.5" fill="#3eb68b"/><text x="371" y="55">Done</text><use href="#start-dots" x="457" y="50"/></g>
+                <use href="#start-paper" x="44" y="67"/><use href="#start-paper" x="44" y="139"/><rect x="197" y="67" width="126" height="63" rx="8" fill="#ffe6d6" stroke="#e9a580" stroke-dasharray="4 4" stroke-width="1.5"/><use href="#start-paper" x="197" y="139"/><use href="#start-paper" x="350" y="67"/>
+                <g stroke-width="5" stroke-linecap="round"><path d="M57 80h25" stroke="#aa90ef"/><path d="M57 152h20" stroke="#ffba70"/><path d="M210 152h24" stroke="#87baf7"/><path d="M363 80h23" stroke="#66ceae"/></g>
+                <text x="55" y="99">Write copy</text><text x="55" y="171">Design icons</text><text x="208" y="171">Wireframes</text><text x="361" y="99" fill="#757980" text-decoration="line-through">Project kickoff</text>
+                <g stroke-linecap="round" stroke="#dedee5" stroke-width="4.3"><path d="M57 115h41m-41 72h51m102 0h34m119-72h46"/></g>
+                <use href="#start-person" x="151" y="114" color="#9980d3"/><use href="#start-person" x="151" y="186" color="#ea855f"/><use href="#start-person" x="304" y="186" color="#6c9bd4"/><use href="#start-check" x="457" y="114"/>
+                <g class="lift"><g transform="rotate(-6 251 111)"><rect x="170" y="72" width="156" height="79" rx="10" fill="white" stroke="#f39266" stroke-width="1.4" filter="url(#start-high-shadow)"/><rect x="184" y="85" width="35" height="6" rx="3" fill="#ff7955"/><text x="184" y="112" font-size="15" font-weight="670">Map launch flow</text><path d="M186 131h45m9 0h14" stroke-linecap="round" stroke="#dcdce3" stroke-width="5"/><use href="#start-person" x="299" y="132" color="#8a71dc"/></g><use href="#start-cursor" x="270" y="129" fill="#f56334"/></g>
+                <path d="m156 84-12-3m16-5-9-10m14 4-2-11" stroke="#f36b3d" stroke-width="3.1" fill="none" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+          <div class="copy"><h2 class="heading"><svg class="start-icon coral" aria-hidden="true"><use href="#start-board-icon"/></svg>Kanban board</h2><p><span class="long">Organize tickets, assign people and track progress in plain Markdown files.</span><span class="short">Track tickets in local Markdown files.</span></p>
+            <div class="actions"><button class="start-btn primary" id="startNewBoardButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-plus"/></svg>New board</button><button class="start-btn" id="startOpenFolderButton" type="button" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Open folder</button></div>
+          </div>
+        </article>
+        <article class="choice">
+          <div class="art lilac" aria-hidden="true"><svg viewBox="0 9 520 244"><use href="#start-flow-art"/><g fill="#fff" stroke="#7951d8" stroke-width="1.8"><rect x="184" y="168" width="135" height="58" rx="1" fill="none"/><rect x="180" y="164" width="8" height="8" rx="1"/><rect x="315" y="164" width="8" height="8" rx="1"/><rect x="180" y="222" width="8" height="8" rx="1"/><rect x="315" y="222" width="8" height="8" rx="1"/></g><g class="pointer"><use href="#start-cursor" x="310" y="201" fill="#7852d9"/></g></svg></div>
+          <div class="copy"><h2 class="heading"><svg class="start-icon purple" aria-hidden="true"><use href="#start-diagram-icon"/></svg>Diagram studio</h2><p><span class="long">Sketch flowcharts and system diagrams on a freeform canvas. No board required.</span><span class="short">Sketch ideas on a canvas. No board needed.</span></p>
+            <div class="actions"><button class="start-btn primary" id="startNewDiagramButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-plus"/></svg>New diagram</button><button class="start-btn" id="startOpenFileButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>Open file</button></div>
+          </div>
+        </article>
+      </div>
+      <div class="bridge"><span class="thread" aria-hidden="true"></span><a href="#together" class="start-link" id="startTogetherLink" aria-haspopup="dialog"><svg class="chain" viewBox="0 0 30 24" fill="none" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3" stroke="#9371ee"/><path d="M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3" stroke="#f77747"/></svg>See how they work together<svg class="start-icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></a><span class="thread" aria-hidden="true"></span></div>
+    </main>
+
+    <dialog class="start-dialog" id="startGuideDialog" aria-labelledby="startGuideTitle">
+      <button class="start-icon-btn start-close" id="startGuideClose" type="button" aria-label="Close"><svg class="start-icon" aria-hidden="true"><use href="#start-close"/></svg></button>
+      <section id="startGuidePane" hidden><h2 id="startGuideTitle">Quick guide</h2><h3 class="coral">Plan with a board</h3><p>Start a board or open a dedicated Markdown folder. Press <kbd>N</kbd> for a ticket or <kbd>/</kbd> to search. Drag a ticket or edit its status to move it.</p><h3 class="purple">Draw without a board</h3><p>Go straight to a blank canvas or open a diagram. Choose where to save when you&rsquo;re ready.</p><h3>Folder permission</h3><p>When opening a board folder, browser permission covers the folder and its subfolders, not just the three Markdown files. Choose a dedicated folder; files stay on your device.</p><button class="start-btn" id="startBuildButton" type="button">About this build</button></section>
+      <section id="startFolderPane" hidden><h2 id="startFolderTitle">Open a board folder</h2><p>Choose a dedicated folder containing <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code>, and <code>KANBAN-HISTORY.md</code> at its root.</p><p>Your browser may ask to view and edit the folder and its subfolders, not just those three files. LedgerBoard uses this access to save locally; it does not upload board content.</p><p id="startFolderUnavailable" hidden>This browser cannot open local folders directly. Use a current Chrome or Edge, or import the three Markdown files to edit and export a complete bundle.</p><button class="start-btn primary" id="startChooseFolderButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Choose board folder</button><button class="start-btn" id="startSavedBoardButton" type="button" hidden>Open previous board</button><button class="start-btn" id="startImportFilesButton" type="button" hidden>Import board files</button><button class="start-btn" id="startImportFolderButton" type="button" hidden>Import board folder</button></section>
+      <section id="startTogetherPane" hidden><h2 id="startTogetherTitle">How they work together</h2><h3 class="coral">Plan the work</h3><p>Use a board to organize tickets, assign people, and track progress in plain Markdown files.</p><h3 class="purple">Draw the thinking</h3><p>Open a ticket&rsquo;s <strong>Linked diagrams</strong> action to find or create a linked diagram. A diagram can be linked to more than one ticket; use its linked-ticket control to return to the board without losing your place.</p><p>You can also open Diagram Studio without a board. A new diagram starts on a blank canvas; save it when you are ready.</p><button class="start-btn primary" id="startTogetherDiagramsButton" type="button">Open Diagram Studio<svg class="start-icon arrow" aria-hidden="true"><use href="#start-arrow"/></svg></button></section>
+    </dialog>
     <div class="app-shell" id="appShell" data-density="comfortable">
       <header class="topbar">
         <div class="brand-block">
@@ -11780,6 +12153,11 @@
         <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
       </div>
       <div class="dialog-body about-body">
+        <section class="about-explanation" aria-label="Why LedgerBoard">
+          <h3>Your work. Your files.</h3>
+          <p>Plan tickets in readable Markdown and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
+          <p>There is no account to create and no automatic cloud sync. Local files stay on your device; optional diagram cloud storage is separate and asks for consent.</p>
+        </section>
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>
         <p class="about-revision" id="aboutRevision" hidden></p>
@@ -52030,8 +52408,8 @@
           const toast = (message, tone = "info") => {
             if (message) showToast?.(message, tone);
           };
-          const show = (view) => {
-            showView?.(view);
+          const show = (view, options) => {
+            showView?.(view, options);
             if (view === "diagrams") void ensureStarted();
           };
           const tickets = {
@@ -52054,6 +52432,7 @@
           const mounted = {};
           const cleanups = [];
           let started = false;
+          let starting = null;
           let tabs = [];
           let resizeHandle = null;
           let wasOpen = null;
@@ -52061,9 +52440,11 @@
           // ---- Directory start (lazy: the folder is read the first time Diagrams shows) ----
 
           function ensureStarted() {
-            if (started || !directory) return Promise.resolve();
+            if (started) return starting ?? Promise.resolve();
+            if (!directory) return Promise.resolve();
             started = true;
-            return directory.refresh();
+            starting = directory.refresh();
+            return starting;
           }
 
           async function refreshNow() {
@@ -52105,6 +52486,11 @@
             void ensureStarted();
             if (directory?.newDiagram) return directory.newDiagram(options);
             return editor?.createNew?.(options);
+          }
+
+          async function newFromStart() {
+            await ensureStarted();
+            return newDiagram({ draft: !directory?.state.rootAvailable });
           }
 
           // ---- Shapes on Home ----
@@ -52401,7 +52787,7 @@
           // ---- Tickets ----
 
           async function showForTicket(ticketId) {
-            show("diagrams");
+            show("diagrams", { fromLocation: true });
             await ensureStarted();
             layout.showTab("diagrams");
             layout.setSidebar(true, { quiet: true });
@@ -52455,31 +52841,62 @@
 
           const manifest = root.document.querySelector('link[rel="manifest"]');
           const workerUrl = standalone && root.navigator?.serviceWorker?.controller?.scriptURL;
-          const base = standalone && manifest ? new URL("./", workerUrl || manifest.href) : null;
-          const diagramUrl = base && new URL("diagram/", base);
+          const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
+          if (base && !manifest) base.hash = "";
+          const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
           let accepted = null;
           let navigation = 0;
           let resolving = false;
           let documentRoute = null;
+          let followedUrl = null;
 
           function routeOf(id) {
             return id && model.diagramRouteId ? model.diagramRouteId(`#d=${id}`) : null;
           }
 
           function isDiagramPath() {
-            return Boolean(diagramUrl) && [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
+            if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
               diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
+            return Boolean(base) && ["#diagrams", "#diagram"].includes(root.location.hash)
+              || Boolean(base) && root.location.hash.startsWith("#d=");
+          }
+
+          function locationFor(view) {
+            if (!base) return null;
+            const url = new URL(base);
+            if (view === "diagrams") {
+              if (diagramUrl) return new URL(diagramUrl);
+              url.hash = "diagrams";
+            } else if (["board", "settings", "analytics"].includes(view)) {
+              url.hash = view;
+            } else if (view === "home" && root.location.hash === "#home") {
+              url.hash = "home";
+            }
+            return url;
+          }
+
+          function initialView() {
+            if (!standalone) return "board";
+            if (isDiagramPath()) return "diagrams";
+            if (root.location.hash === "#diagrams" || root.location.hash === "#diagram") return "diagrams";
+            if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
+            if (base && manifest) {
+              const relative = root.location.pathname.slice(base.pathname.length);
+              if (relative === "draw" || relative.startsWith("draw/")) return "board";
+            }
+            return "home";
           }
 
           function writeLocation(view, { replace = false } = {}) {
             if (!base) return;
-            const url = new URL(view === "diagrams" ? diagramUrl : base);
+            const url = locationFor(view);
             if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
-            if (url.pathname === root.location.pathname && url.hash === root.location.hash) return;
+            if (url.href === root.location.href) return;
             const index = (accepted?.index ?? 0) + Number(!replace);
             if (replace) root.history.replaceState({ diagramIndex: index }, "", url);
             else root.history.pushState({ diagramIndex: index }, "", url);
             accepted = { index, url: url.href };
+            followedUrl = url.href;
           }
 
           function restoreLocation(index) {
@@ -52493,7 +52910,7 @@
             navigation += 1;
             resolving = false;
             if (view === "diagrams") void ensureStarted();
-            if (view === "diagrams" || isDiagramPath()) writeLocation(view);
+            if (standalone) writeLocation(view);
           }
 
           function onDocumentChange(visible) {
@@ -52550,6 +52967,7 @@
             const turn = ++navigation;
             const index = root.history.state?.diagramIndex;
             const url = root.location.href;
+            followedUrl = url;
             const target = isDiagramPath() ? model.diagramRouteId?.(root.location.hash) ?? null : null;
             resolving = true;
             try {
@@ -52567,7 +52985,7 @@
                 accepted = { index: index ?? accepted.index, url };
                 return;
               }
-              show(isDiagramPath() ? "diagrams" : "board");
+              show(initialView(), { fromLocation: true });
               if (isDiagramPath() && root.location.hash && !target) {
                 toast("This diagram address is not valid. Open a file from the gallery.", "warning");
               }
@@ -52581,10 +52999,14 @@
             if (!base) return;
             accepted = { index: 0, url: root.location.href };
             root.history.replaceState({ diagramIndex: 0 }, "", accepted.url);
-            const onPop = () => void followLocation();
+            const onPop = () => {
+              if (followedUrl !== root.location.href) void followLocation();
+            };
             root.addEventListener("popstate", onPop);
+            root.addEventListener("hashchange", onPop);
             cleanups.push(() => root.removeEventListener("popstate", onPop));
-            if (isDiagramPath()) void followLocation();
+            cleanups.push(() => root.removeEventListener("hashchange", onPop));
+            if (isDiagramPath() || root.location.hash) void followLocation();
           }
 
           // ---- Wiring ----
@@ -52628,6 +53050,9 @@
             handleHostMessage,
             reveal,
             newDiagram,
+            newFromStart,
+            initialView,
+            locationFor,
             directory,
             layout,
             destroy() {
@@ -53487,6 +53912,233 @@
         root.LedgerBoardDiagramOneDrivePanel = Object.freeze({ create });
       })(window);
     </script>
+    <script nonce="bGVkZ2VyYm9hcmQ" data-ledgerboard-module="start-screen">
+      (function defineStartScreen(root) {
+        "use strict";
+
+        const THEME_KEY = "ledgerboard.start.theme";
+
+        function readTheme() {
+          try {
+            return root.localStorage?.getItem(THEME_KEY);
+          } catch {
+            return null;
+          }
+        }
+
+        function rememberTheme(dark) {
+          try {
+            root.localStorage?.setItem(THEME_KEY, dark ? "dark" : "light");
+          } catch {
+            // The in-tab choice still works when storage is disabled.
+          }
+        }
+
+        function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, about }) {
+          const byId = (id) => root.document.getElementById(id);
+          const body = root.document.body;
+          const header = byId("startHeader");
+          const home = byId("startHome");
+          const nav = byId("startNav");
+          const dialog = byId("startGuideDialog");
+          const resume = byId("startResume");
+          const continueLink = byId("startContinue");
+          const themeButton = byId("startThemeButton");
+          const folderButton = byId("startChooseFolderButton");
+          const savedButton = byId("startSavedBoardButton");
+          let lastWorkspace = null;
+          let continueView = null;
+          let directory = { canChoose: true, hasSavedBoard: false, permission: "" };
+          let guideOpener = null;
+
+          function setTheme(dark, persist = false) {
+            root.document.documentElement.classList.toggle("dark", dark);
+            body.classList.toggle("vscode-dark", dark);
+            body.classList.toggle("vscode-light", !dark);
+            themeButton.setAttribute("aria-pressed", String(dark));
+            themeButton.setAttribute("aria-label", dark ? "Light mode" : "Dark mode");
+            themeButton.title = dark ? "Light mode" : "Dark mode";
+            if (persist) rememberTheme(dark);
+          }
+
+          function navigate(event, view) {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            setView(view);
+          }
+
+          function updateLinks() {
+            for (const link of [byId("startBrand"), ...nav.querySelectorAll("[data-start-view]"), continueLink]) {
+              const view = link === byId("startBrand") ? "home" : link === continueLink ? continueView : link.dataset.startView;
+              const url = view && gallery.locationFor?.(view);
+              if (url) link.href = url.href;
+            }
+          }
+
+          function show(view, { fromLocation = false } = {}) {
+            const active = root.document.activeElement;
+            body.dataset.startView = view;
+            home.hidden = view !== "home";
+            nav.hidden = view === "home";
+            if (view === "home") byId("startBrand").setAttribute("aria-current", "page");
+            else byId("startBrand").removeAttribute("aria-current");
+            if (view === "board" || view === "diagrams") lastWorkspace = view;
+            for (const link of nav.querySelectorAll("[data-start-view]")) {
+              const selected = link.dataset.startView === (["settings", "analytics"].includes(view) ? "board" : view);
+              if (selected) link.setAttribute("aria-current", "page");
+              else link.removeAttribute("aria-current");
+            }
+            updateLinks();
+            updateContinue();
+            if (active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
+              const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
+              target?.focus({ preventScroll: true });
+            }
+            if (fromLocation && view === "home") {
+              if (root.location.hash === "#together") openGuide("together", byId("startTogetherLink"));
+              if (root.location.hash === "#about") {
+                closeGuide();
+                about({ currentTarget: byId("startWhyButton") });
+              }
+            }
+          }
+
+          function updateContinue() {
+            const board = getBoard();
+            const diagram = getDiagram();
+            let view = lastWorkspace;
+            if (view === "diagrams" && !diagram) view = board ? "board" : null;
+            if (view === "board" && !board) view = diagram ? "diagrams" : null;
+            if (!view && board) view = "board";
+            if (!view && diagram) view = "diagrams";
+            const title = view === "board" ? board?.title : diagram?.title;
+            resume.hidden = !title;
+            continueView = title ? view : null;
+            if (!title) return;
+            const icon = continueLink.querySelector("use");
+            icon.setAttribute("href", view === "board" ? "#start-board-icon" : "#start-diagram-icon");
+            icon.parentElement.classList.toggle("coral", view === "board");
+            icon.parentElement.classList.toggle("purple", view === "diagrams");
+            continueLink.querySelector("span").textContent = title;
+            continueLink.setAttribute("aria-label", `Continue ${title}`);
+            updateLinks();
+          }
+
+          function updateDirectory(next) {
+            directory = { ...directory, ...next };
+            folderButton.hidden = !directory.canChoose;
+            byId("startFolderUnavailable").hidden = directory.canChoose;
+            byId("startImportFilesButton").hidden = directory.canChoose;
+            byId("startImportFolderButton").hidden = directory.canChoose;
+            savedButton.hidden = !directory.canChoose || !directory.hasSavedBoard;
+            savedButton.textContent = directory.permission === "granted" ? "Open previous board" : "Reauthorize previous board";
+          }
+
+          function openGuide(pane = "guide", opener = root.document.activeElement) {
+            if (dialog.open) return;
+            guideOpener = opener instanceof HTMLElement ? opener : null;
+            const section = byId(`start${pane[0].toUpperCase()}${pane.slice(1)}Pane`);
+            if (!section) return;
+            for (const item of dialog.querySelectorAll(":scope > section")) item.hidden = item !== section;
+            dialog.setAttribute("aria-labelledby", section.querySelector("h2").id);
+            dialog.showModal();
+            dialog.scrollTop = 0;
+            byId("startGuideClose").focus();
+          }
+
+          function closeGuide() {
+            if (dialog.open) dialog.close();
+          }
+
+          function enterBoard() {
+            closeGuide();
+            setView("board");
+          }
+
+          body.dataset.startHost = "true";
+          header.hidden = false;
+          setTheme(readTheme() === "dark");
+          themeButton.addEventListener("click", () => setTheme(!root.document.documentElement.classList.contains("dark"), true));
+          byId("startBrand").addEventListener("click", (event) => navigate(event, "home"));
+          for (const link of nav.querySelectorAll("[data-start-view]")) {
+            link.addEventListener("click", (event) => navigate(event, link.dataset.startView));
+          }
+          continueLink.addEventListener("click", (event) => {
+            if (continueView) navigate(event, continueView);
+          });
+          byId("startNewBoardButton").addEventListener("click", () => {
+            if (!getBoard()) setView("board");
+            newBoard();
+          });
+          byId("startOpenFolderButton").addEventListener("click", (event) => openGuide("folder", event.currentTarget));
+          byId("startNewDiagramButton").addEventListener("click", () => {
+            setView("diagrams");
+            void newDiagram();
+          });
+          byId("startOpenFileButton").addEventListener("click", () => {
+            setView("diagrams");
+            void openDiagram();
+          });
+          byId("startGuideButton").addEventListener("click", (event) => openGuide("guide", event.currentTarget));
+          byId("startTogetherLink").addEventListener("click", (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openGuide("together", event.currentTarget);
+          });
+          byId("startWhyButton").addEventListener("click", (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            about(event);
+          });
+          byId("startGuideClose").addEventListener("click", closeGuide);
+          dialog.addEventListener("close", () => {
+            const opener = guideOpener;
+            guideOpener = null;
+            if (opener?.isConnected && opener.getClientRects().length) opener.focus();
+          });
+          byId("startBuildButton").addEventListener("click", () => {
+            closeGuide();
+            about({ currentTarget: byId("startGuideButton") });
+          });
+          folderButton.addEventListener("click", () => {
+            enterBoard();
+            openFolder();
+          });
+          savedButton.addEventListener("click", () => {
+            enterBoard();
+            openSavedFolder();
+          });
+          byId("startImportFilesButton").addEventListener("click", () => {
+            enterBoard();
+            importFiles();
+          });
+          byId("startImportFolderButton").addEventListener("click", () => {
+            enterBoard();
+            importFolder();
+          });
+          byId("startTogetherDiagramsButton").addEventListener("click", () => {
+            closeGuide();
+            setView("diagrams");
+          });
+          home.addEventListener("dragover", (event) => {
+            if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) event.preventDefault();
+          });
+          home.addEventListener("drop", (event) => {
+            const files = Array.from(event.dataTransfer?.files ?? []);
+            if (!files.length) return;
+            event.preventDefault();
+            enterBoard();
+            importFiles(files);
+          });
+
+          updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
+          show(getView());
+          return Object.freeze({ show, updateContinue, updateDirectory, closeGuide });
+        }
+
+        root.LedgerBoardStart = Object.freeze({ create });
+      })(window);
+    </script>
     <script nonce="bGVkZ2VyYm9hcmQ">
       (function startKanbanApp() {
         "use strict";
@@ -53552,7 +54204,7 @@
           deleteConfirmationFocusTarget: null,
           actionMenuCardId: null,
           actionMenuTrigger: null,
-          currentView: "board",
+          currentView: standalone ? "home" : "board",
           mobileColumn: "doing",
           editingCardId: null,
           editingColumnId: null,
@@ -53588,6 +54240,7 @@
         };
 
         const elements = collectElements();
+        let startScreen;
         let diagramGallery;
         let diagramOneDrive;
         const diagramEditor = window.LedgerBoardDiagramEditor.create({
@@ -53597,6 +54250,7 @@
           onStateChange: () => {
             diagramGallery?.onDocumentChange(state.currentView === "diagrams");
             diagramOneDrive?.update();
+            startScreen?.updateContinue();
             scheduleUpdateSafetyCheck();
           },
         });
@@ -53682,6 +54336,32 @@
         }
 
         function initialize() {
+          if (standalone) {
+            startScreen = window.LedgerBoardStart.create({
+              setView,
+              getView: () => state.currentView,
+              gallery: diagramGallery,
+              getBoard: () => state.board ? {
+                title: state.config.workspace?.boardTitle || state.rootName || "Board",
+              } : null,
+              getDiagram: () => {
+                const document = diagramEditor.store.getState().document;
+                return document ? { title: document.title || "Untitled diagram" } : null;
+              },
+              newBoard: requestNewBoard,
+              openFolder: connectRepository,
+              openSavedFolder: openSavedRepository,
+              importFiles: (files) => {
+                if (Array.isArray(files)) importFiles(files);
+                else elements.importBoardFilesInput.click();
+              },
+              importFolder: () => elements.importBoardFolderInput.click(),
+              newDiagram: () => diagramGallery.newFromStart(),
+              openDiagram: () => diagramEditor.openFromDevice(),
+              about: openAbout,
+            });
+            setView(diagramGallery.initialView(), { fromLocation: true });
+          }
           bindEvents();
           restoreAnalyticsPreset({ render: false });
           updateAnalyticsRangeVisibility();
@@ -53717,7 +54397,10 @@
           elements.welcomeConnectButton.addEventListener("click", connectRepository);
           elements.newBoardButton.addEventListener("click", requestNewBoard);
           elements.welcomeNewBoardButton.addEventListener("click", requestNewBoard);
-          elements.continueDraftButton.addEventListener("click", () => elements.freshBoardDialog.close());
+          elements.continueDraftButton.addEventListener("click", () => {
+            elements.freshBoardDialog.close();
+            if (standalone) setView("board");
+          });
           elements.startFreshBoardButton.addEventListener("click", startNewBoard);
           elements.draftSaveButton.addEventListener("click", openDraftSave);
           elements.draftChooseFolderButton.addEventListener("click", saveDraftToFolder);
@@ -54700,6 +55383,7 @@
             setView("board");
             elements.draftBoardTitle.focus();
           }
+          startScreen?.updateContinue();
         }
 
         function createBoldText(value) {
@@ -54773,6 +55457,7 @@
         function updateDirectoryState(message) {
           if (!standalone) return;
           state.directoryCanChoose = Boolean(message.canChoose);
+          startScreen?.updateDirectory(message);
           if (message.storage) {
             state.storage = message.storage;
             if (state.board) {
@@ -55014,6 +55699,7 @@
           state.requiresMigration = false;
           state.exportPending = false;
           updateDraftControls();
+          startScreen?.updateContinue();
           if (closedDraft) applyConfig();
           updateStats();
           updateSaveState("idle", "Not connected", "Choose a local board folder");
@@ -57603,9 +58289,11 @@
           elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
           elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
           elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
-          document.title = isDraft()
-            ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
-            : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+          document.title = standalone && state.currentView === "home"
+            ? "LedgerBoard · Start"
+            : isDraft()
+              ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
+              : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
         }
 
         function shadeColor(hex, amount) {
@@ -57617,11 +58305,15 @@
         }
 
         function setView(view, { fromLocation = false } = {}) {
+          const previous = state.currentView;
           state.currentView = view;
           elements.boardView.hidden = view !== "board";
           elements.settingsView.hidden = view !== "settings";
           elements.analyticsView.hidden = view !== "analytics";
           elements.diagramsView.hidden = view !== "diagrams";
+          startScreen?.show(view, { fromLocation });
+          if (standalone && view === "home") document.title = "LedgerBoard · Start";
+          else if (standalone && previous === "home") applyConfig();
           labelBoardSaveControls(view === "diagrams");
           document.querySelectorAll(".view-tab").forEach((button) => {
             const active = button.dataset.view === view;
@@ -59377,7 +60069,9 @@
           state.aboutOpener = null;
           const target = opener?.isConnected && opener.getClientRects().length > 0
             ? opener
-            : elements.aboutButton;
+            : standalone
+              ? document.getElementById(state.currentView === "home" ? "startWhyButton" : "startGuideButton")
+              : elements.aboutButton;
           target.focus();
         }
 

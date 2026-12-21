@@ -92,9 +92,18 @@ were editing there. A note that existed only in that tab is not kept after the u
 ### Standalone browser app
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped
-environment, open it in a current Chrome or Edge browser, and choose the folder containing
-`BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`. The app reads and writes those files
-directly, includes all styles and scripts inside the HTML file, and makes no network requests.
+environment and open it in a current Chrome or Edge browser. The start screen lets you create a
+board, choose the folder containing `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`,
+or go straight to a new diagram or an existing diagram file without a board. The app reads and
+writes local files directly, includes all styles and scripts inside the HTML file, and makes no
+network requests.
+
+Use **Home**, **Board**, and **Diagrams** in the workspace header to switch without losing work
+in the current tab. Home offers **Continue** for the board or diagram you last used; a draft or
+imported file still needs to be saved or exported before closing or reloading. The **Quick guide**
+explains folder permissions and keyboard shortcuts, and **Why LedgerBoard** opens the product
+explanation and build information. The theme button switches between light and dark mode; the
+choice stays in this browser. The hosted app also opens directly to Diagram Studio at `/diagram/`.
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it. Browsers without that API can instead
@@ -116,8 +125,9 @@ live filesystem synchronization.
 Use a dedicated folder for each board. The permission covers that directory and its
 subdirectories, not only the three expected filenames. Supported browsers may remember the
 directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
-reopens and validates the current files when read/write access is still granted. If permission needs
-review, choose **Reauthorize previous board** without selecting the folder again. Permission
+reopens and validates the current files when read/write access is still granted; Home stays visible
+and **Continue** returns to that board. If permission needs review, choose **Reauthorize previous
+board** without selecting the folder again. Permission
 requests only start from a click. A different folder is remembered only after it opens successfully.
 **Forget board folder** clears only LedgerBoard's saved handle and never deletes the Markdown files.
 

@@ -62,7 +62,7 @@
     deleteConfirmationFocusTarget: null,
     actionMenuCardId: null,
     actionMenuTrigger: null,
-    currentView: "board",
+    currentView: standalone ? "home" : "board",
     mobileColumn: "doing",
     editingCardId: null,
     editingColumnId: null,
@@ -98,6 +98,7 @@
   };
 
   const elements = collectElements();
+  let startScreen;
   let diagramGallery;
   let diagramOneDrive;
   const diagramEditor = window.LedgerBoardDiagramEditor.create({
@@ -107,6 +108,7 @@
     onStateChange: () => {
       diagramGallery?.onDocumentChange(state.currentView === "diagrams");
       diagramOneDrive?.update();
+      startScreen?.updateContinue();
       scheduleUpdateSafetyCheck();
     },
   });
@@ -192,6 +194,32 @@
   }
 
   function initialize() {
+    if (standalone) {
+      startScreen = window.LedgerBoardStart.create({
+        setView,
+        getView: () => state.currentView,
+        gallery: diagramGallery,
+        getBoard: () => state.board ? {
+          title: state.config.workspace?.boardTitle || state.rootName || "Board",
+        } : null,
+        getDiagram: () => {
+          const document = diagramEditor.store.getState().document;
+          return document ? { title: document.title || "Untitled diagram" } : null;
+        },
+        newBoard: requestNewBoard,
+        openFolder: connectRepository,
+        openSavedFolder: openSavedRepository,
+        importFiles: (files) => {
+          if (Array.isArray(files)) importFiles(files);
+          else elements.importBoardFilesInput.click();
+        },
+        importFolder: () => elements.importBoardFolderInput.click(),
+        newDiagram: () => diagramGallery.newFromStart(),
+        openDiagram: () => diagramEditor.openFromDevice(),
+        about: openAbout,
+      });
+      setView(diagramGallery.initialView(), { fromLocation: true });
+    }
     bindEvents();
     restoreAnalyticsPreset({ render: false });
     updateAnalyticsRangeVisibility();
@@ -227,7 +255,10 @@
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
     elements.newBoardButton.addEventListener("click", requestNewBoard);
     elements.welcomeNewBoardButton.addEventListener("click", requestNewBoard);
-    elements.continueDraftButton.addEventListener("click", () => elements.freshBoardDialog.close());
+    elements.continueDraftButton.addEventListener("click", () => {
+      elements.freshBoardDialog.close();
+      if (standalone) setView("board");
+    });
     elements.startFreshBoardButton.addEventListener("click", startNewBoard);
     elements.draftSaveButton.addEventListener("click", openDraftSave);
     elements.draftChooseFolderButton.addEventListener("click", saveDraftToFolder);
@@ -1210,6 +1241,7 @@
       setView("board");
       elements.draftBoardTitle.focus();
     }
+    startScreen?.updateContinue();
   }
 
   function createBoldText(value) {
@@ -1283,6 +1315,7 @@
   function updateDirectoryState(message) {
     if (!standalone) return;
     state.directoryCanChoose = Boolean(message.canChoose);
+    startScreen?.updateDirectory(message);
     if (message.storage) {
       state.storage = message.storage;
       if (state.board) {
@@ -1524,6 +1557,7 @@
     state.requiresMigration = false;
     state.exportPending = false;
     updateDraftControls();
+    startScreen?.updateContinue();
     if (closedDraft) applyConfig();
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
@@ -4113,9 +4147,11 @@
     elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
-    document.title = isDraft()
-      ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
-      : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+    document.title = standalone && state.currentView === "home"
+      ? "LedgerBoard · Start"
+      : isDraft()
+        ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
+        : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
   }
 
   function shadeColor(hex, amount) {
@@ -4127,11 +4163,15 @@
   }
 
   function setView(view, { fromLocation = false } = {}) {
+    const previous = state.currentView;
     state.currentView = view;
     elements.boardView.hidden = view !== "board";
     elements.settingsView.hidden = view !== "settings";
     elements.analyticsView.hidden = view !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
+    startScreen?.show(view, { fromLocation });
+    if (standalone && view === "home") document.title = "LedgerBoard · Start";
+    else if (standalone && previous === "home") applyConfig();
     labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view;
@@ -5887,7 +5927,9 @@
     state.aboutOpener = null;
     const target = opener?.isConnected && opener.getClientRects().length > 0
       ? opener
-      : elements.aboutButton;
+      : standalone
+        ? document.getElementById(state.currentView === "home" ? "startWhyButton" : "startGuideButton")
+        : elements.aboutButton;
     target.focus();
   }
 

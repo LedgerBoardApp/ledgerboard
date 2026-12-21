@@ -115,7 +115,9 @@ function buildWebviewHtml(_options = {}) {
   const diagramModules = DIAGRAM_MODULES;
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
+    ['    <!-- LEDGERBOARD_START_STYLES -->', inlineStyle(readSource('start.css'))],
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
+    ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineScript(readSource('board-model.js'))],
@@ -136,6 +138,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineScript(readSource('diagram-onedrive-transport.js'), 'diagram-onedrive-transport')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
+    ['    <!-- LEDGERBOARD_START_SCRIPT -->', inlineScript(readSource('start-screen.js'), 'start-screen')],
     ['    <!-- LEDGERBOARD_APP -->', inlineScript(readSource('app.js'))],
   ]);
   let html = readSource('index.html');

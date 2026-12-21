@@ -15,7 +15,8 @@ The direct workflow requires a secure context and `showDirectoryPicker`. Permiss
 whole selected directory and its subdirectories. Use a dedicated board folder. Supported browsers
 may remember only the `FileSystemDirectoryHandle`. On refresh or a later visit in the same browser
 profile, LedgerBoard checks read/write permission without prompting and automatically opens and
-validates the current files if access is granted. Otherwise, **Reauthorize previous board** requests
+validates the current files if access is granted. The application root still shows **Home**; choose
+**Continue** to return to the restored board. Otherwise, **Reauthorize previous board** requests
 access to the saved folder from a user gesture. A canceled or invalid selection does not replace the
 last successfully opened folder. LedgerBoard never stores board text for reconnect.
 
@@ -28,6 +29,11 @@ filesystem detection, not an instant cross-device synchronization service.
 Before **Choose board folder**, the **What happens next** panel explains the folder-wide grant,
 why saving needs write access, and that board content is not uploaded. The browser controls its own
 picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
+
+The workspace header switches between **Home**, **Board**, and **Diagrams** without reloading.
+The standalone file uses `#board` and `#diagrams`; the hosted application also opens Diagram Studio
+directly at `/diagram/`. A draft or imported file remains in the current tab until it is saved or
+exported, even when Home or the other workspace is visible.
 
 ## New board and explicit folder save
 

@@ -45,7 +45,7 @@ test('opens About from an open board, closes with Escape, and restores focus', a
 });
 
 test('opens About from the welcome screen and returns focus there', async ({ page }) => {
-  await page.goto('/?standalone');
+  await page.goto('/?standalone#board');
   await expect(page.locator('#welcomePanel')).toBeVisible();
 
   await page.locator('#welcomeAboutButton').focus();
@@ -54,6 +54,14 @@ test('opens About from the welcome screen and returns focus there', async ({ pag
   await page.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(page.locator('#aboutDialog')).toBeHidden();
   await expect(page.locator('#welcomeAboutButton')).toBeFocused();
+});
+
+test('opens About from standalone Home and returns focus to Why LedgerBoard', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startWhyButton').click();
+  await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#startWhyButton')).toBeFocused();
 });
 
 test('the installed VS Code extension shows its own version without a web reload action', async ({ page }) => {
