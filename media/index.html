@@ -1511,20 +1511,23 @@
       .draft-action-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
       #welcomeNewBoardButton { gap: 9px; background: #1e2027; color: #fff; border-color: transparent; }
       #welcomeNewBoardButton:hover { background: #32343a; }
-      .app-shell[data-draft="true"] #addCardButton, .app-shell[data-draft="true"] #saveButton:not(:disabled) { color: #fff; background: #1e2027; border-color: transparent; box-shadow: none; }
-      .app-shell[data-draft="true"] #addCardButton:hover, .app-shell[data-draft="true"] #saveButton:hover:not(:disabled) { background: #32343a; }
+      .app-shell[data-draft="true"] #saveButton:not(:disabled) { color: var(--board-button-text, #fff); background: var(--board-button, #1e2027); border-color: transparent; box-shadow: none; }
+      .app-shell[data-draft="true"] #saveButton:hover:not(:disabled) { background: color-mix(in srgb, var(--board-button, #1e2027) 86%, var(--board-paper, #faf9f6)); }
 
       .draft-board-heading,
       .draft-hint,
       .draft-dialog {
-        --draft-paper: #faf9f6;
-        --draft-card: #fff;
-        --draft-ink: #1b1d23;
-        --draft-muted: #5f636b;
-        --draft-edge: #e3e2dd;
-        --draft-soft: #f5f4f0;
-        --draft-line: #d2d2ce;
-        --draft-violet: #6a4cd1;
+        --draft-paper: var(--start-paper, #faf9f6);
+        --draft-card: var(--start-card, #fff);
+        --draft-ink: var(--start-ink, #1b1d23);
+        --draft-muted: var(--start-ink-soft, #5f636b);
+        --draft-edge: var(--start-edge, #e3e2dd);
+        --draft-soft: var(--start-soft, #f5f4f0);
+        --draft-line: var(--start-line-strong, #d2d2ce);
+        --draft-violet: var(--start-violet, #6a4cd1);
+        --draft-button: var(--button, #1e2027);
+        --draft-button-text: var(--button-text, #fff);
+        --draft-danger: var(--start-danger, #b52f42);
         font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
         color: var(--draft-ink);
       }
@@ -1560,14 +1563,14 @@
       .draft-dialog .dialog-body { padding: 0 28px; }
       .draft-dialog .dialog-footer { flex-wrap: wrap; padding: 0 28px 28px; gap: 8px; }
       .draft-dialog .dialog-footer button { min-height: 42px; padding-inline: 14px; border-radius: 10px; font-size: 14px; font-weight: 620; }
-      .draft-dialog .primary-button { color: #fff; background: #1e2027; border-color: transparent; }
-      .draft-dialog .primary-button:hover { background: #32343a; }
+      .draft-dialog .primary-button { color: var(--draft-button-text); background: var(--draft-button); border-color: transparent; }
+      .draft-dialog .primary-button:hover { background: color-mix(in srgb, var(--draft-button) 86%, var(--draft-paper)); }
       .draft-dialog .secondary-button { color: var(--draft-ink); background: var(--draft-card); border-color: var(--draft-line); }
       .draft-dialog .secondary-button:hover { background: var(--draft-soft); }
       .draft-dialog .close-dialog-button { color: var(--draft-ink); }
       .draft-file-detail { margin: 0 0 18px; padding: 18px; border: 1px solid var(--draft-edge); border-radius: 13px; background: var(--draft-soft); font-size: 15px; line-height: 1.8; }
       .draft-file-detail code { font-size: 13px; }
-      .draft-dialog .draft-save-message { color: #b52f42; font-weight: 600; }
+      .draft-dialog .draft-save-message { color: var(--draft-danger); font-weight: 600; }
 
       .browser-note {
         margin: 13px 0 0;
@@ -2787,7 +2790,7 @@
       }
 
       .confirmation-body p:last-child {
-        color: var(--ink-faint);
+        color: var(--draft-muted, var(--ink-faint));
         line-height: 1.5;
       }
 
@@ -3018,6 +3021,10 @@
         font-size: 13px;
         line-height: 1.5;
       }
+
+      .about-storage { margin-top: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+      .about-storage summary { cursor: pointer; }
+      .about-storage p { margin-top: 6px; }
 
       .about-whats-new,
       .about-update a,
@@ -3785,6 +3792,7 @@
         --start-edge: #e3e2dd;
         --start-line-strong: #d2d2ce;
         --start-violet: #6a4cd1;
+        --start-danger: #b52f42;
         --paper: var(--start-paper);
         --card: var(--start-card);
         --surface: var(--card);
@@ -3820,6 +3828,7 @@
         --start-line-strong: #4c4c57;
         --start-soft: #2a2b32;
         --start-violet: #b19cff;
+        --start-danger: #ff8c99;
         --surface-muted: var(--soft);
         --button: #f5f4f1;
         --button-text: #18191e;
@@ -4197,7 +4206,7 @@
       .board-tool-button, .board-tool-group .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid var(--board-edge); border-radius: 10px; color: var(--board-ink); background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
       .board-tool-button:hover { background: var(--board-soft); }
       .board-tool-group .primary-button { position: static; width: auto; color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); }
-      .board-tool-group .primary-button:hover:not(:disabled) { color: var(--board-button-text); background: color-mix(in srgb, var(--board-button) 85%, var(--board-card)); border-color: var(--board-button); }
+      .board-tool-group .primary-button:hover:not(:disabled) { color: var(--board-button-text); background: color-mix(in srgb, var(--board-button) 86%, var(--board-paper)); border-color: var(--board-button); }
       .board-tool-group .primary-button::after { display: none; }
       .board-tool-group .primary-button .board-icon { position: static; display: block; width: 19px; height: 19px; color: inherit; }
       .board-tool-group .search-control { width: clamp(212px, 18vw, 300px); height: 40px; gap: 9px; padding: 0 10px 0 12px; color: var(--board-muted); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 10px; }
@@ -4256,15 +4265,16 @@
       .column-header { min-height: 51px; align-items: center; gap: 7px; padding: 9px 1px 9px 6px; background: transparent; border: 0; }
       .column-header:hover { background: transparent; border: 0; }
       .column-header[data-editing="true"] { background: transparent; border-bottom: 1px solid color-mix(in srgb, var(--column-tone) 62%, var(--board-edge)); box-shadow: none; }
-      .column-status { width: 18px; height: 18px; flex: none; color: var(--column-tone); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .column-status { width: 18px; height: 18px; flex: none; margin-right: 1px; color: var(--column-tone); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .column-title-block { flex: 0 1 auto; }
       .column-title-block h2 { display: flex; align-items: center; min-width: 0; margin: 0; color: var(--board-ink); font: 645 15px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: -.022em; }
       .column-title-edit { position: relative; display: inline-flex; max-width: 100%; padding: 0; color: inherit; border: 0; border-radius: 3px; font: inherit; }
       .column-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .column-edit-cue { position: absolute; right: -18px; width: 17px; height: 17px; opacity: 0; border: 0; background: var(--board-card); color: var(--column-tone); box-shadow: none; }
+      .column-edit-cue { position: absolute; right: 0; width: 17px; height: 17px; opacity: 0; border: 0; background: var(--board-card); color: var(--column-tone); box-shadow: none; }
       .column-title-edit:hover .column-edit-cue, .column-title-edit:focus-visible .column-edit-cue { opacity: 1; color: var(--board-ink); background: var(--board-card); box-shadow: none; transform: none; }
-      .column-title-edit:hover .column-title-text, .column-title-edit:focus-visible .column-title-text { text-decoration: none; }
+      .column-title-edit:hover .column-title-text, .column-title-edit:focus-visible .column-title-text { padding-right: 21px; text-decoration: none; }
       .column-title-block p { display: none; }
-      .column-count { min-width: 20px; height: 20px; padding: 1px 6px; color: var(--board-muted); background: color-mix(in srgb, var(--board-ink) 5%, transparent); border: 0; border-radius: 6px; font: 580 12px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+      .column-count { min-width: 20px; height: 20px; flex: none; padding: 1px 6px; color: var(--board-muted); background: color-mix(in srgb, var(--board-ink) 5%, transparent); border: 0; border-radius: 6px; font: 580 12px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
       .column-add-button { width: 32px; height: 33px; margin-left: auto; color: var(--board-muted); border: 0; border-radius: 8px; font-size: 22px; }
       .column-add-button:hover { color: var(--board-ink); background: var(--board-card); border: 0; }
       .column-edit-shortcut { margin-left: 0; color: var(--board-muted); font: 600 8px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
@@ -11461,11 +11471,11 @@
     <div class="app-shell" id="appShell" data-density="comfortable">
       <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M4 9h16v10H4zM4 9l3-5h10l3 5M4 14h5l1 3h4l1-3h5"/></symbol>
-          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m10 8 4 4-4 4"/></symbol>
-          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/></symbol>
-          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 8v8m6-8v8"/></symbol>
-          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" stroke="none"/><path d="m8 12 2.5 2.5L16 9" stroke="var(--board-card)" stroke-width="2"/></symbol>
+          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M3 13 6.5 5h11l3.5 8v6H3zm0 0h5l1.7 2.5h4.6L16 13h5"/></symbol>
+          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-3.5-3.5L16 12l-3.5 3.5"/></symbol>
+          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></symbol>
+          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m8 12 2.6 2.6L16 9.4" stroke="#fff"/></symbol>
           <symbol id="board-custom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
           <symbol id="board-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></symbol>
           <symbol id="board-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-6 6h2"/><circle cx="8" cy="6" r="1.6" fill="var(--board-card)"/><circle cx="15" cy="12" r="1.6" fill="var(--board-card)"/></symbol>
@@ -12545,6 +12555,10 @@
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>
         <p class="about-revision" id="aboutRevision" hidden></p>
+        <details class="about-storage" id="aboutStorageDetails" hidden>
+          <summary>Storage details</summary>
+          <p id="aboutStorageNote"></p>
+        </details>
         <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
           What's new in this version
         </a>
@@ -54674,6 +54688,7 @@
     actionMenuTrigger: null,
     currentView: standalone ? "home" : "board",
     mobileColumn: "doing",
+    mobileColumnIntent: null,
     editingCardId: null,
     pendingNewCard: false,
     editingColumnId: null,
@@ -54821,7 +54836,7 @@
       "mergeConflictIndicator", "mergeConflictPanel", "mergeConflictSummary", "mergeConflictDismiss",
       "mergeConflictList", "mergeConflictExport", "mergeConflictReview", "mergeConflictMarkdown", "cardExternalNotice",
       "toastRegion",
-      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
+      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel", "aboutStorageDetails", "aboutStorageNote",
       "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
     ];
     return Object.assign(Object.fromEntries(ids.map((id) => [id, document.getElementById(id)])), {
@@ -54983,7 +54998,13 @@
     }
     elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
     elements.disconnectBoardButton.addEventListener("click", disconnectRepository);
-    elements.exportBundleButton.addEventListener("click", exportBundle);
+    elements.exportBundleButton.addEventListener("click", () => {
+      try {
+        exportBundle();
+      } finally {
+        closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") });
+      }
+    });
     elements.importBoardFilesButton.addEventListener("click", () => elements.importBoardFilesInput.click());
     elements.importBoardFolderButton.addEventListener("click", () => elements.importBoardFolderInput.click());
     elements.importBoardFilesInput.addEventListener("change", importSelectedFiles);
@@ -55076,6 +55097,14 @@
     elements.assigneeFilter.addEventListener("change", renderBoard);
     elements.priorityFilter.addEventListener("change", renderBoard);
     elements.boardCanvas.addEventListener("scroll", syncMobileColumnFromScroll, { passive: true });
+    elements.boardCanvas.addEventListener("pointerdown", clearMobileColumnIntent, { passive: true });
+    elements.boardCanvas.addEventListener("touchstart", clearMobileColumnIntent, { passive: true });
+    elements.boardCanvas.addEventListener("wheel", (event) => {
+      if (event.deltaX || (event.shiftKey && event.deltaY)) clearMobileColumnIntent();
+    }, { passive: true });
+    elements.boardCanvas.addEventListener("keydown", (event) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) clearMobileColumnIntent();
+    });
     [
       elements.analyticsRange,
       elements.analyticsStartDate,
@@ -55975,6 +56004,7 @@
     state.board = board;
     state.config = config;
     state.historyEvents = history.events;
+    if (!externalRefresh) state.mobileColumnIntent = null;
     state.storageMode = storageMode;
     state.needsExport = needsExport;
     state.draftFolderSaving = false;
@@ -56083,24 +56113,9 @@
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = standalone || !requiresMigration;
-    const storageName = state.storage?.adapterId === "onedrive-app-folder"
-      ? "OneDrive app-folder adapter"
-      : state.storage?.adapterId === "google-drive-appdata"
-        ? "Google Drive app-data adapter"
-        : hasProviderStorage()
-          ? "Connected provider adapter"
-          : state.storage?.adapterId === "browser-import"
-            ? "Imported-bundle adapter"
-            : state.storage?.adapterId === "browser-draft"
-              ? "Browser-draft adapter"
-              : state.storage?.adapterId === "browser-folder"
-                ? "Browser-folder adapter"
-                : "VS Code workspace adapter";
-    const externalChanges = state.storage?.capabilities?.externalChangeDetection
-      ? "Live external-change detection is available."
-      : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
-    elements.browserNote.textContent = `${storageName}. ${externalChanges} `
-      + "No credentials enter the board model, and local mode makes no network requests.";
+    const storageName = storageAdapterName();
+    const externalChanges = storageExternalChanges();
+    updateStorageDiagnostics();
     elements.connectButtonLabel.textContent = storageMode === "draft"
       ? state.directoryCanChoose ? "Open board folder" : "Import board files"
       : storageMode === "imported"
@@ -56201,13 +56216,13 @@
       if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
       restoreViewState(externalRefresh.view);
     } else {
-      setStatus(
-        `${compatibilityMessage || (storageMode === "draft"
-          ? "Draft in this tab. Save to a folder or export the complete ZIP to keep it."
-          : storageMode === "imported"
+      const status = storageMode === "draft"
+        ? `${compatibilityMessage ? `${compatibilityMessage} ` : ""}Draft in this tab. Save to a folder or export a ZIP before reloading or closing.`
+        : `${compatibilityMessage || (storageMode === "imported"
           ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
-          + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
+          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`;
+      setStatus(
+        status + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
         compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
       );
       showToast(
@@ -56306,16 +56321,7 @@
     startScreen?.updateDirectory(message);
     if (message.storage) {
       state.storage = message.storage;
-      if (state.board) {
-        const externalChanges = state.storage.capabilities.externalChangeDetection
-          ? "Live external-change detection is available."
-          : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
-        const persistence = state.storage.capabilities.directoryPersistence
-          ? "Folder persistence is available."
-          : "Folder persistence is unavailable for this session.";
-        elements.browserNote.textContent = `${persistence} ${externalChanges} `
-          + "No credentials enter the board model, and local mode makes no network requests.";
-      }
+      if (state.board) updateStorageDiagnostics();
     }
     updateDraftControls();
     const hasSavedBoard = Boolean(message.hasSavedBoard);
@@ -56346,6 +56352,39 @@
     }
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
+  }
+
+  function storageAdapterName() {
+    if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive app-folder adapter";
+    if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive app-data adapter";
+    if (hasProviderStorage()) return "Connected provider adapter";
+    if (state.storage?.adapterId === "browser-import") return "Imported-bundle adapter";
+    if (state.storage?.adapterId === "browser-draft") return "Browser-draft adapter";
+    if (state.storage?.adapterId === "browser-folder") return "Browser-folder adapter";
+    return "VS Code workspace adapter";
+  }
+
+  function storageExternalChanges() {
+    if (state.storage?.capabilities?.externalChangeDetection) return "Live external-change detection is available.";
+    if (isDraft()) return "This draft exists only in this tab; live external-change detection is unavailable.";
+    return "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+  }
+
+  function updateStorageDiagnostics() {
+    if (!state.board) {
+      elements.aboutStorageDetails.hidden = true;
+      return;
+    }
+    const persistence = state.storage?.capabilities?.directoryPersistence
+      ? "Folder persistence is available."
+      : isDraft()
+        ? "No folder is connected."
+        : "Folder persistence is unavailable for this session.";
+    const external = storageExternalChanges();
+    const privacy = "No credentials enter the board model, and local mode makes no network requests.";
+    elements.browserNote.textContent = `${persistence} ${external} ${privacy}`;
+    elements.aboutStorageDetails.hidden = !standalone || !state.storage;
+    elements.aboutStorageNote.textContent = `${storageAdapterName()}. ${persistence} ${external} ${privacy}`;
   }
 
   function handleOneDriveState(message) {
@@ -56539,11 +56578,13 @@
     state.draftHintDismissed = false;
     state.draftFolderSaving = false;
     state.storage = null;
+    state.mobileColumnIntent = null;
     state.providerFailure = null;
     state.storageRecovery = null;
     state.baseRevision = null;
     state.requiresMigration = false;
     state.exportPending = false;
+    elements.aboutStorageDetails.hidden = true;
     updateDraftControls();
     startScreen?.updateContinue();
     if (closedDraft) applyConfig();
@@ -56639,6 +56680,8 @@
     elements.kanbanBoard.replaceChildren();
     elements.mobileColumnTabs.replaceChildren();
     elements.kanbanBoard.style.removeProperty("grid-template-columns");
+    clearMobileColumnIntent();
+    elements.aboutStorageDetails.hidden = true;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "error";
     elements.welcomeTitle.textContent = "This board could not be loaded.";
@@ -58133,22 +58176,37 @@
     revealMobileColumn({ instant: true });
   }
 
+  function clearMobileColumnIntent() {
+    state.mobileColumnIntent = null;
+  }
+
   function revealMobileColumn({ instant = false } = {}) {
     if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
     const lane = [...elements.kanbanBoard.querySelectorAll(".kanban-column")]
       .find((column) => column.dataset.column === state.mobileColumn);
     if (!lane) return;
     const left = lane.getBoundingClientRect().left - elements.kanbanBoard.getBoundingClientRect().left;
-    if (Math.abs(elements.boardCanvas.scrollLeft - left) < 2) return;
+    const max = Math.max(0, elements.boardCanvas.scrollWidth - elements.boardCanvas.clientWidth);
+    const target = Math.max(0, Math.min(left, max));
+    state.mobileColumnIntent = { columnId: state.mobileColumn, left: target };
+    if (Math.abs(elements.boardCanvas.scrollLeft - target) < 2) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    elements.boardCanvas.scrollTo({ left, behavior: instant || reduced ? "instant" : "smooth" });
+    elements.boardCanvas.scrollTo({ left: target, behavior: instant || reduced ? "instant" : "smooth" });
   }
 
   function syncMobileColumnFromScroll() {
     if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
     const lanes = [...elements.kanbanBoard.querySelectorAll(".kanban-column")];
-    const base = elements.kanbanBoard.getBoundingClientRect().left;
-    const left = elements.boardCanvas.getBoundingClientRect().left + 4;
+    const canvas = elements.boardCanvas.getBoundingClientRect();
+    const left = canvas.left + 4;
+    const intent = state.mobileColumnIntent;
+    if (intent?.columnId === state.mobileColumn && Math.abs(elements.boardCanvas.scrollLeft - intent.left) <= 8) {
+      const lane = lanes.find((item) => item.dataset.column === intent.columnId)?.getBoundingClientRect();
+      if (lane && Math.min(lane.right, canvas.right) - Math.max(lane.left, canvas.left) > 1) {
+        return;
+      }
+    }
+    if (intent) clearMobileColumnIntent();
     const closest = lanes.reduce((best, lane) => {
       const distance = Math.abs(lane.getBoundingClientRect().left - left);
       return !best || distance < best.distance ? { lane, distance } : best;
@@ -58160,7 +58218,9 @@
         const active = tab.dataset.column === state.mobileColumn;
         tab.classList.toggle("is-active", active);
         tab.setAttribute("aria-pressed", String(active));
-        if (active && tab.getBoundingClientRect().left < base) {
+        const tabs = elements.mobileColumnTabs.getBoundingClientRect();
+        const bounds = tab.getBoundingClientRect();
+        if (active && (bounds.left < tabs.left || bounds.right > tabs.right)) {
           tab.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
       });
@@ -58886,6 +58946,7 @@
       state.board = model.reconfigureColumns(state.board, state.config.columns);
       if (!state.board.columns.some((column) => column.id === state.mobileColumn)) {
         state.mobileColumn = state.board.columns[0].id;
+        clearMobileColumnIntent();
       }
       clearColumnValidation();
       markDirty("board", { autosave: false });
@@ -58913,6 +58974,7 @@
     state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
       ? state.mobileColumn
       : state.board.columns[0].id;
+    if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
     clearColumnValidation();
     renderAll();
     updateDirtyState();
@@ -60609,7 +60671,7 @@
     elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
     setStatus(
       isDraft()
-        ? "Changes saved in this tab. Save to a folder or export the ZIP to keep them."
+        ? "Changes saved in this tab. Save or export before reloading or closing to keep them."
         : state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
@@ -60700,6 +60762,7 @@
       }
       state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
         ? state.mobileColumn : state.board.columns[0].id;
+      if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
       if (hasEditInProgress()) {
         state.mergeRenderPending = true;
       } else {
@@ -61015,6 +61078,7 @@
   }
 
   function renderAbout() {
+    updateStorageDiagnostics();
     const contract = window.LedgerBoardBuildInfo;
     const build = contract?.current ?? null;
     const version = build?.version ?? null;

@@ -71,6 +71,7 @@
     actionMenuTrigger: null,
     currentView: standalone ? "home" : "board",
     mobileColumn: "doing",
+    mobileColumnIntent: null,
     editingCardId: null,
     pendingNewCard: false,
     editingColumnId: null,
@@ -218,7 +219,7 @@
       "mergeConflictIndicator", "mergeConflictPanel", "mergeConflictSummary", "mergeConflictDismiss",
       "mergeConflictList", "mergeConflictExport", "mergeConflictReview", "mergeConflictMarkdown", "cardExternalNotice",
       "toastRegion",
-      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel",
+      "aboutButton", "welcomeAboutButton", "aboutDialog", "aboutVersion", "aboutChannel", "aboutStorageDetails", "aboutStorageNote",
       "aboutRevision", "aboutWhatsNewLink", "closeAboutButton",
     ];
     return Object.assign(Object.fromEntries(ids.map((id) => [id, document.getElementById(id)])), {
@@ -380,7 +381,13 @@
     }
     elements.openSavedBoardButton.addEventListener("click", openSavedRepository);
     elements.disconnectBoardButton.addEventListener("click", disconnectRepository);
-    elements.exportBundleButton.addEventListener("click", exportBundle);
+    elements.exportBundleButton.addEventListener("click", () => {
+      try {
+        exportBundle();
+      } finally {
+        closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") });
+      }
+    });
     elements.importBoardFilesButton.addEventListener("click", () => elements.importBoardFilesInput.click());
     elements.importBoardFolderButton.addEventListener("click", () => elements.importBoardFolderInput.click());
     elements.importBoardFilesInput.addEventListener("change", importSelectedFiles);
@@ -473,6 +480,14 @@
     elements.assigneeFilter.addEventListener("change", renderBoard);
     elements.priorityFilter.addEventListener("change", renderBoard);
     elements.boardCanvas.addEventListener("scroll", syncMobileColumnFromScroll, { passive: true });
+    elements.boardCanvas.addEventListener("pointerdown", clearMobileColumnIntent, { passive: true });
+    elements.boardCanvas.addEventListener("touchstart", clearMobileColumnIntent, { passive: true });
+    elements.boardCanvas.addEventListener("wheel", (event) => {
+      if (event.deltaX || (event.shiftKey && event.deltaY)) clearMobileColumnIntent();
+    }, { passive: true });
+    elements.boardCanvas.addEventListener("keydown", (event) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) clearMobileColumnIntent();
+    });
     [
       elements.analyticsRange,
       elements.analyticsStartDate,
@@ -1372,6 +1387,7 @@
     state.board = board;
     state.config = config;
     state.historyEvents = history.events;
+    if (!externalRefresh) state.mobileColumnIntent = null;
     state.storageMode = storageMode;
     state.needsExport = needsExport;
     state.draftFolderSaving = false;
@@ -1480,24 +1496,9 @@
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = standalone || !requiresMigration;
-    const storageName = state.storage?.adapterId === "onedrive-app-folder"
-      ? "OneDrive app-folder adapter"
-      : state.storage?.adapterId === "google-drive-appdata"
-        ? "Google Drive app-data adapter"
-        : hasProviderStorage()
-          ? "Connected provider adapter"
-          : state.storage?.adapterId === "browser-import"
-            ? "Imported-bundle adapter"
-            : state.storage?.adapterId === "browser-draft"
-              ? "Browser-draft adapter"
-              : state.storage?.adapterId === "browser-folder"
-                ? "Browser-folder adapter"
-                : "VS Code workspace adapter";
-    const externalChanges = state.storage?.capabilities?.externalChangeDetection
-      ? "Live external-change detection is available."
-      : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
-    elements.browserNote.textContent = `${storageName}. ${externalChanges} `
-      + "No credentials enter the board model, and local mode makes no network requests.";
+    const storageName = storageAdapterName();
+    const externalChanges = storageExternalChanges();
+    updateStorageDiagnostics();
     elements.connectButtonLabel.textContent = storageMode === "draft"
       ? state.directoryCanChoose ? "Open board folder" : "Import board files"
       : storageMode === "imported"
@@ -1598,13 +1599,13 @@
       if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
       restoreViewState(externalRefresh.view);
     } else {
-      setStatus(
-        `${compatibilityMessage || (storageMode === "draft"
-          ? "Draft in this tab. Save to a folder or export the complete ZIP to keep it."
-          : storageMode === "imported"
+      const status = storageMode === "draft"
+        ? `${compatibilityMessage ? `${compatibilityMessage} ` : ""}Draft in this tab. Save to a folder or export a ZIP before reloading or closing.`
+        : `${compatibilityMessage || (storageMode === "imported"
           ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`
-          + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
+          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`;
+      setStatus(
+        status + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
         compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
       );
       showToast(
@@ -1703,16 +1704,7 @@
     startScreen?.updateDirectory(message);
     if (message.storage) {
       state.storage = message.storage;
-      if (state.board) {
-        const externalChanges = state.storage.capabilities.externalChangeDetection
-          ? "Live external-change detection is available."
-          : "Reload rechecks the complete bundle because live external-change detection is unavailable.";
-        const persistence = state.storage.capabilities.directoryPersistence
-          ? "Folder persistence is available."
-          : "Folder persistence is unavailable for this session.";
-        elements.browserNote.textContent = `${persistence} ${externalChanges} `
-          + "No credentials enter the board model, and local mode makes no network requests.";
-      }
+      if (state.board) updateStorageDiagnostics();
     }
     updateDraftControls();
     const hasSavedBoard = Boolean(message.hasSavedBoard);
@@ -1743,6 +1735,39 @@
     }
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
+  }
+
+  function storageAdapterName() {
+    if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive app-folder adapter";
+    if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive app-data adapter";
+    if (hasProviderStorage()) return "Connected provider adapter";
+    if (state.storage?.adapterId === "browser-import") return "Imported-bundle adapter";
+    if (state.storage?.adapterId === "browser-draft") return "Browser-draft adapter";
+    if (state.storage?.adapterId === "browser-folder") return "Browser-folder adapter";
+    return "VS Code workspace adapter";
+  }
+
+  function storageExternalChanges() {
+    if (state.storage?.capabilities?.externalChangeDetection) return "Live external-change detection is available.";
+    if (isDraft()) return "This draft exists only in this tab; live external-change detection is unavailable.";
+    return "Reload rechecks the complete bundle because live external-change detection is unavailable.";
+  }
+
+  function updateStorageDiagnostics() {
+    if (!state.board) {
+      elements.aboutStorageDetails.hidden = true;
+      return;
+    }
+    const persistence = state.storage?.capabilities?.directoryPersistence
+      ? "Folder persistence is available."
+      : isDraft()
+        ? "No folder is connected."
+        : "Folder persistence is unavailable for this session.";
+    const external = storageExternalChanges();
+    const privacy = "No credentials enter the board model, and local mode makes no network requests.";
+    elements.browserNote.textContent = `${persistence} ${external} ${privacy}`;
+    elements.aboutStorageDetails.hidden = !standalone || !state.storage;
+    elements.aboutStorageNote.textContent = `${storageAdapterName()}. ${persistence} ${external} ${privacy}`;
   }
 
   function handleOneDriveState(message) {
@@ -1936,11 +1961,13 @@
     state.draftHintDismissed = false;
     state.draftFolderSaving = false;
     state.storage = null;
+    state.mobileColumnIntent = null;
     state.providerFailure = null;
     state.storageRecovery = null;
     state.baseRevision = null;
     state.requiresMigration = false;
     state.exportPending = false;
+    elements.aboutStorageDetails.hidden = true;
     updateDraftControls();
     startScreen?.updateContinue();
     if (closedDraft) applyConfig();
@@ -2036,6 +2063,8 @@
     elements.kanbanBoard.replaceChildren();
     elements.mobileColumnTabs.replaceChildren();
     elements.kanbanBoard.style.removeProperty("grid-template-columns");
+    clearMobileColumnIntent();
+    elements.aboutStorageDetails.hidden = true;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "error";
     elements.welcomeTitle.textContent = "This board could not be loaded.";
@@ -3530,22 +3559,37 @@
     revealMobileColumn({ instant: true });
   }
 
+  function clearMobileColumnIntent() {
+    state.mobileColumnIntent = null;
+  }
+
   function revealMobileColumn({ instant = false } = {}) {
     if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
     const lane = [...elements.kanbanBoard.querySelectorAll(".kanban-column")]
       .find((column) => column.dataset.column === state.mobileColumn);
     if (!lane) return;
     const left = lane.getBoundingClientRect().left - elements.kanbanBoard.getBoundingClientRect().left;
-    if (Math.abs(elements.boardCanvas.scrollLeft - left) < 2) return;
+    const max = Math.max(0, elements.boardCanvas.scrollWidth - elements.boardCanvas.clientWidth);
+    const target = Math.max(0, Math.min(left, max));
+    state.mobileColumnIntent = { columnId: state.mobileColumn, left: target };
+    if (Math.abs(elements.boardCanvas.scrollLeft - target) < 2) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    elements.boardCanvas.scrollTo({ left, behavior: instant || reduced ? "instant" : "smooth" });
+    elements.boardCanvas.scrollTo({ left: target, behavior: instant || reduced ? "instant" : "smooth" });
   }
 
   function syncMobileColumnFromScroll() {
     if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
     const lanes = [...elements.kanbanBoard.querySelectorAll(".kanban-column")];
-    const base = elements.kanbanBoard.getBoundingClientRect().left;
-    const left = elements.boardCanvas.getBoundingClientRect().left + 4;
+    const canvas = elements.boardCanvas.getBoundingClientRect();
+    const left = canvas.left + 4;
+    const intent = state.mobileColumnIntent;
+    if (intent?.columnId === state.mobileColumn && Math.abs(elements.boardCanvas.scrollLeft - intent.left) <= 8) {
+      const lane = lanes.find((item) => item.dataset.column === intent.columnId)?.getBoundingClientRect();
+      if (lane && Math.min(lane.right, canvas.right) - Math.max(lane.left, canvas.left) > 1) {
+        return;
+      }
+    }
+    if (intent) clearMobileColumnIntent();
     const closest = lanes.reduce((best, lane) => {
       const distance = Math.abs(lane.getBoundingClientRect().left - left);
       return !best || distance < best.distance ? { lane, distance } : best;
@@ -3557,7 +3601,9 @@
         const active = tab.dataset.column === state.mobileColumn;
         tab.classList.toggle("is-active", active);
         tab.setAttribute("aria-pressed", String(active));
-        if (active && tab.getBoundingClientRect().left < base) {
+        const tabs = elements.mobileColumnTabs.getBoundingClientRect();
+        const bounds = tab.getBoundingClientRect();
+        if (active && (bounds.left < tabs.left || bounds.right > tabs.right)) {
           tab.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
       });
@@ -4283,6 +4329,7 @@
       state.board = model.reconfigureColumns(state.board, state.config.columns);
       if (!state.board.columns.some((column) => column.id === state.mobileColumn)) {
         state.mobileColumn = state.board.columns[0].id;
+        clearMobileColumnIntent();
       }
       clearColumnValidation();
       markDirty("board", { autosave: false });
@@ -4310,6 +4357,7 @@
     state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
       ? state.mobileColumn
       : state.board.columns[0].id;
+    if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
     clearColumnValidation();
     renderAll();
     updateDirtyState();
@@ -6006,7 +6054,7 @@
     elements.lastLoadedLabel.textContent = `Saved ${formatTime(savedAt)}`;
     setStatus(
       isDraft()
-        ? "Changes saved in this tab. Save to a folder or export the ZIP to keep them."
+        ? "Changes saved in this tab. Save or export before reloading or closing to keep them."
         : state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
@@ -6097,6 +6145,7 @@
       }
       state.mobileColumn = state.board.columns.some((column) => column.id === state.mobileColumn)
         ? state.mobileColumn : state.board.columns[0].id;
+      if (state.mobileColumnIntent?.columnId !== state.mobileColumn) clearMobileColumnIntent();
       if (hasEditInProgress()) {
         state.mergeRenderPending = true;
       } else {
@@ -6412,6 +6461,7 @@
   }
 
   function renderAbout() {
+    updateStorageDiagnostics();
     const contract = window.LedgerBoardBuildInfo;
     const build = contract?.current ?? null;
     const version = build?.version ?? null;

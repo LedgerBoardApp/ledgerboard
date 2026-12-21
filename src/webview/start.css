@@ -9,6 +9,7 @@
   --start-edge: #e3e2dd;
   --start-line-strong: #d2d2ce;
   --start-violet: #6a4cd1;
+  --start-danger: #b52f42;
   --paper: var(--start-paper);
   --card: var(--start-card);
   --surface: var(--card);
@@ -44,6 +45,7 @@
   --start-line-strong: #4c4c57;
   --start-soft: #2a2b32;
   --start-violet: #b19cff;
+  --start-danger: #ff8c99;
   --surface-muted: var(--soft);
   --button: #f5f4f1;
   --button-text: #18191e;

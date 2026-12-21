@@ -23,11 +23,11 @@
     <div class="app-shell" id="appShell" data-density="comfortable">
       <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M4 9h16v10H4zM4 9l3-5h10l3 5M4 14h5l1 3h4l1-3h5"/></symbol>
-          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m10 8 4 4-4 4"/></symbol>
-          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/></symbol>
-          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 8v8m6-8v8"/></symbol>
-          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" stroke="none"/><path d="m8 12 2.5 2.5L16 9" stroke="var(--board-card)" stroke-width="2"/></symbol>
+          <symbol id="board-inbox" viewBox="0 0 24 24"><path d="M3 13 6.5 5h11l3.5 8v6H3zm0 0h5l1.7 2.5h4.6L16 13h5"/></symbol>
+          <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-3.5-3.5L16 12l-3.5 3.5"/></symbol>
+          <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z" fill="currentColor" stroke="none"/></symbol>
+          <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></symbol>
+          <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m8 12 2.6 2.6L16 9.4" stroke="#fff"/></symbol>
           <symbol id="board-custom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
           <symbol id="board-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></symbol>
           <symbol id="board-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-6 6h2"/><circle cx="8" cy="6" r="1.6" fill="var(--board-card)"/><circle cx="15" cy="12" r="1.6" fill="var(--board-card)"/></symbol>
@@ -1085,6 +1085,10 @@
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>
         <p class="about-revision" id="aboutRevision" hidden></p>
+        <details class="about-storage" id="aboutStorageDetails" hidden>
+          <summary>Storage details</summary>
+          <p id="aboutStorageNote"></p>
+        </details>
         <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
           What's new in this version
         </a>

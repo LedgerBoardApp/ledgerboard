@@ -132,7 +132,7 @@ body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view=
 .board-tool-button, .board-tool-group .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid var(--board-edge); border-radius: 10px; color: var(--board-ink); background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .board-tool-button:hover { background: var(--board-soft); }
 .board-tool-group .primary-button { position: static; width: auto; color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); }
-.board-tool-group .primary-button:hover:not(:disabled) { color: var(--board-button-text); background: color-mix(in srgb, var(--board-button) 85%, var(--board-card)); border-color: var(--board-button); }
+.board-tool-group .primary-button:hover:not(:disabled) { color: var(--board-button-text); background: color-mix(in srgb, var(--board-button) 86%, var(--board-paper)); border-color: var(--board-button); }
 .board-tool-group .primary-button::after { display: none; }
 .board-tool-group .primary-button .board-icon { position: static; display: block; width: 19px; height: 19px; color: inherit; }
 .board-tool-group .search-control { width: clamp(212px, 18vw, 300px); height: 40px; gap: 9px; padding: 0 10px 0 12px; color: var(--board-muted); background: var(--board-card); border: 1px solid var(--board-edge); border-radius: 10px; }
@@ -191,15 +191,16 @@ body[data-start-host="true"].vscode-dark .kanban-column[data-column="done"], bod
 .column-header { min-height: 51px; align-items: center; gap: 7px; padding: 9px 1px 9px 6px; background: transparent; border: 0; }
 .column-header:hover { background: transparent; border: 0; }
 .column-header[data-editing="true"] { background: transparent; border-bottom: 1px solid color-mix(in srgb, var(--column-tone) 62%, var(--board-edge)); box-shadow: none; }
-.column-status { width: 18px; height: 18px; flex: none; color: var(--column-tone); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.column-status { width: 18px; height: 18px; flex: none; margin-right: 1px; color: var(--column-tone); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.column-title-block { flex: 0 1 auto; }
 .column-title-block h2 { display: flex; align-items: center; min-width: 0; margin: 0; color: var(--board-ink); font: 645 15px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; letter-spacing: -.022em; }
 .column-title-edit { position: relative; display: inline-flex; max-width: 100%; padding: 0; color: inherit; border: 0; border-radius: 3px; font: inherit; }
 .column-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.column-edit-cue { position: absolute; right: -18px; width: 17px; height: 17px; opacity: 0; border: 0; background: var(--board-card); color: var(--column-tone); box-shadow: none; }
+.column-edit-cue { position: absolute; right: 0; width: 17px; height: 17px; opacity: 0; border: 0; background: var(--board-card); color: var(--column-tone); box-shadow: none; }
 .column-title-edit:hover .column-edit-cue, .column-title-edit:focus-visible .column-edit-cue { opacity: 1; color: var(--board-ink); background: var(--board-card); box-shadow: none; transform: none; }
-.column-title-edit:hover .column-title-text, .column-title-edit:focus-visible .column-title-text { text-decoration: none; }
+.column-title-edit:hover .column-title-text, .column-title-edit:focus-visible .column-title-text { padding-right: 21px; text-decoration: none; }
 .column-title-block p { display: none; }
-.column-count { min-width: 20px; height: 20px; padding: 1px 6px; color: var(--board-muted); background: color-mix(in srgb, var(--board-ink) 5%, transparent); border: 0; border-radius: 6px; font: 580 12px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+.column-count { min-width: 20px; height: 20px; flex: none; padding: 1px 6px; color: var(--board-muted); background: color-mix(in srgb, var(--board-ink) 5%, transparent); border: 0; border-radius: 6px; font: 580 12px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 .column-add-button { width: 32px; height: 33px; margin-left: auto; color: var(--board-muted); border: 0; border-radius: 8px; font-size: 22px; }
 .column-add-button:hover { color: var(--board-ink); background: var(--board-card); border: 0; }
 .column-edit-shortcut { margin-left: 0; color: var(--board-muted); font: 600 8px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
