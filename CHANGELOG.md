@@ -2,6 +2,50 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.2.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.1.0...v1.2.0) (2026-12-22)
+
+
+### Added
+
+* add a board-scoped analytics overview ([#295](https://github.com/LedgerBoardApp/ledgerboard/issues/295)) ([b37c3f1](https://github.com/LedgerBoardApp/ledgerboard/commit/b37c3f112b772ea60226c02b0c84fac0e2419af1))
+* add a keyboard-operable diagram mini-map ([cb8888f](https://github.com/LedgerBoardApp/ledgerboard/commit/cb8888f79b0e62a5f944e5d5076407535226a7b1))
+* add a shared start screen, theme and workspace navigation ([#290](https://github.com/LedgerBoardApp/ledgerboard/issues/290)) ([3a0c2f7](https://github.com/LedgerBoardApp/ledgerboard/commit/3a0c2f72bada71c7a558b677a2197b383dce7645))
+* add an interactive linked board sample ([#296](https://github.com/LedgerBoardApp/ledgerboard/issues/296)) ([f1a24ad](https://github.com/LedgerBoardApp/ledgerboard/commit/f1a24ad92bf9ce841aca7ec1b0be6abe80bd6ae5))
+* add automatic diagram layout with preview ([#275](https://github.com/LedgerBoardApp/ledgerboard/issues/275)) ([0fa03b0](https://github.com/LedgerBoardApp/ledgerboard/commit/0fa03b0eb462972f47f4307b86b00dbce29fac17))
+* add AWS diagram groups and pack import guide ([#280](https://github.com/LedgerBoardApp/ledgerboard/issues/280)) ([58aaec8](https://github.com/LedgerBoardApp/ledgerboard/commit/58aaec80f7a1b249fb57559d0b2e3922441320d8)), closes [#270](https://github.com/LedgerBoardApp/ledgerboard/issues/270)
+* add Azure diagram boundaries and pack import guide ([#279](https://github.com/LedgerBoardApp/ledgerboard/issues/279)) ([3832062](https://github.com/LedgerBoardApp/ledgerboard/commit/3832062e6b1633803382a14b8cbfe83f52ea4cc2)), closes [#272](https://github.com/LedgerBoardApp/ledgerboard/issues/272)
+* add containers that fit and move with their shapes ([#274](https://github.com/LedgerBoardApp/ledgerboard/issues/274)) ([c9c4808](https://github.com/LedgerBoardApp/ledgerboard/commit/c9c480870c257ae0f731daf0b05399871731c6bb))
+* add reference templates as diagram pages ([6f2be0b](https://github.com/LedgerBoardApp/ledgerboard/commit/6f2be0b16bbf53afca61e3010711a20b8dfa7275))
+* add the LedgerBoard product tour ([#297](https://github.com/LedgerBoardApp/ledgerboard/issues/297)) ([53b7025](https://github.com/LedgerBoardApp/ledgerboard/commit/53b70257365eb00ac9dbc43c04e237fda6f0dc96))
+* add ticket and board settings drawers ([#294](https://github.com/LedgerBoardApp/ledgerboard/issues/294)) ([0140c22](https://github.com/LedgerBoardApp/ledgerboard/commit/0140c220eca3818076142c095664116f31f80c5d))
+* build diagram shape packs from SVG icon sets ([#278](https://github.com/LedgerBoardApp/ledgerboard/issues/278)) ([bb54efc](https://github.com/LedgerBoardApp/ledgerboard/commit/bb54efcbd7abb5c9c4d312a89e063123157c7415))
+* find objects across diagram pages ([#281](https://github.com/LedgerBoardApp/ledgerboard/issues/281)) ([cb8888f](https://github.com/LedgerBoardApp/ledgerboard/commit/cb8888f79b0e62a5f944e5d5076407535226a7b1)), closes [#269](https://github.com/LedgerBoardApp/ledgerboard/issues/269)
+* guide users to Azure icon imports in the pack manager ([3832062](https://github.com/LedgerBoardApp/ledgerboard/commit/3832062e6b1633803382a14b8cbfe83f52ea4cc2))
+* install and manage diagram shape packs ([#277](https://github.com/LedgerBoardApp/ledgerboard/issues/277)) ([2238dde](https://github.com/LedgerBoardApp/ledgerboard/commit/2238dde847430910ce6784b45e06768bd9b41633)), closes [#268](https://github.com/LedgerBoardApp/ledgerboard/issues/268)
+* move tickets to the top or bottom of a column ([#287](https://github.com/LedgerBoardApp/ledgerboard/issues/287)) ([fbd0ae9](https://github.com/LedgerBoardApp/ledgerboard/commit/fbd0ae9ab9757a1f4d75182dc49cb2bd591a467f))
+* open linked diagrams from board tickets ([f1a24ad](https://github.com/LedgerBoardApp/ledgerboard/commit/f1a24ad92bf9ce841aca7ec1b0be6abe80bd6ae5))
+* open linked diagrams from ticket editing ([0140c22](https://github.com/LedgerBoardApp/ledgerboard/commit/0140c220eca3818076142c095664116f31f80c5d))
+* preserve SVG holes in diagram shape packs ([bb54efc](https://github.com/LedgerBoardApp/ledgerboard/commit/bb54efcbd7abb5c9c4d312a89e063123157c7415))
+* print complete diagrams from the Studio ([#262](https://github.com/LedgerBoardApp/ledgerboard/issues/262)) ([e4f22dc](https://github.com/LedgerBoardApp/ledgerboard/commit/e4f22dc72c078da350fe04e0a3e088cfda2015b2)), closes [#253](https://github.com/LedgerBoardApp/ledgerboard/issues/253)
+* redesign the Kanban board workspace ([#292](https://github.com/LedgerBoardApp/ledgerboard/issues/292)) ([aa804a1](https://github.com/LedgerBoardApp/ledgerboard/commit/aa804a1d70447d1772ec016efb283dc16d40d42f))
+* start and save a local board draft ([#288](https://github.com/LedgerBoardApp/ledgerboard/issues/288)) ([0fda1de](https://github.com/LedgerBoardApp/ledgerboard/commit/0fda1de24108fbd4e9d5208462f8df9049cd3aa5))
+* start diagrams from reference templates ([#282](https://github.com/LedgerBoardApp/ledgerboard/issues/282)) ([6f2be0b](https://github.com/LedgerBoardApp/ledgerboard/commit/6f2be0b16bbf53afca61e3010711a20b8dfa7275)), closes [#273](https://github.com/LedgerBoardApp/ledgerboard/issues/273)
+* tidy diagram selections and clean up connectors ([#276](https://github.com/LedgerBoardApp/ledgerboard/issues/276)) ([7d91743](https://github.com/LedgerBoardApp/ledgerboard/commit/7d9174375acc340d4b7d91569e079029aef8ef98)), closes [#264](https://github.com/LedgerBoardApp/ledgerboard/issues/264)
+* tidy diagrams with Copilot layout plans ([#283](https://github.com/LedgerBoardApp/ledgerboard/issues/283)) ([d83a826](https://github.com/LedgerBoardApp/ledgerboard/commit/d83a8261a4a66c41aa37a9979721fca4cf1de60f)), closes [#271](https://github.com/LedgerBoardApp/ledgerboard/issues/271)
+* try a Markdown ticket move in the product tour ([53b7025](https://github.com/LedgerBoardApp/ledgerboard/commit/53b70257365eb00ac9dbc43c04e237fda6f0dc96))
+
+
+### Fixed
+
+* keep connector labels steady during drags ([#260](https://github.com/LedgerBoardApp/ledgerboard/issues/260)) ([6033af2](https://github.com/LedgerBoardApp/ledgerboard/commit/6033af24bf3f65842bc02cfe8be774ccba9b1115)), closes [#255](https://github.com/LedgerBoardApp/ledgerboard/issues/255)
+* keep crossing connector labels on their own lines ([#257](https://github.com/LedgerBoardApp/ledgerboard/issues/257)) ([257c43b](https://github.com/LedgerBoardApp/ledgerboard/commit/257c43b552617466f818bdfd3e7ac0787ef73d92)), closes [#254](https://github.com/LedgerBoardApp/ledgerboard/issues/254)
+* keep displaced connector labels close to their arrows ([#261](https://github.com/LedgerBoardApp/ledgerboard/issues/261)) ([abf81b6](https://github.com/LedgerBoardApp/ledgerboard/commit/abf81b6abce12ece5a4ee840007b3a027899e562)), closes [#256](https://github.com/LedgerBoardApp/ledgerboard/issues/256)
+* keep focus while editing people and labels ([#286](https://github.com/LedgerBoardApp/ledgerboard/issues/286)) ([4cadbd9](https://github.com/LedgerBoardApp/ledgerboard/commit/4cadbd947b7235bd4e584329a7c5a34a024bf4ab)), closes [#103](https://github.com/LedgerBoardApp/ledgerboard/issues/103)
+* keep middle-button panning from pasting text into diagrams ([f1a24ad](https://github.com/LedgerBoardApp/ledgerboard/commit/f1a24ad92bf9ce841aca7ec1b0be6abe80bd6ae5))
+* reduce cold-start delay before the first board action ([#291](https://github.com/LedgerBoardApp/ledgerboard/issues/291)) ([21a09d2](https://github.com/LedgerBoardApp/ledgerboard/commit/21a09d265fbc9681e517de9a993a5d4a0ca00750))
+* restore ticket styling after moves ([#289](https://github.com/LedgerBoardApp/ledgerboard/issues/289)) ([0ce1446](https://github.com/LedgerBoardApp/ledgerboard/commit/0ce1446d61d501dccdc52bcbe51e867e27ceee64)), closes [#25](https://github.com/LedgerBoardApp/ledgerboard/issues/25)
+* wait for current board data before opening the first ticket ([21a09d2](https://github.com/LedgerBoardApp/ledgerboard/commit/21a09d265fbc9681e517de9a993a5d4a0ca00750))
+
 ## [1.1.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.0.1...v1.1.0) (2026-12-19)
 
 
