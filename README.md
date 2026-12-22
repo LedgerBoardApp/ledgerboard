@@ -101,7 +101,8 @@ network requests.
 Use **Home**, **Board**, and **Diagrams** in the workspace header to switch without losing work
 in the current tab. Home offers **Continue** for the board or diagram you last used; a draft or
 imported file still needs to be saved or exported before closing or reloading. The **Quick guide**
-explains folder permissions and keyboard shortcuts. **Why LedgerBoard** opens the product tour:
+explains folder permissions and keyboard shortcuts; on narrow screens it is the question-mark
+icon in the shared workspace header. **Why LedgerBoard** opens the product tour:
 explore the board, linked diagram and sample analytics, or move a sample ticket in the Markdown
 example. **About this build** in the tour footer and **Quick guide** still open build information.
 The theme button switches between light and dark mode; the choice stays in this browser. The
