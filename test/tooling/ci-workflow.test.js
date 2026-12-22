@@ -217,6 +217,9 @@ test('the UI smoke job installs the packaging artifact and runs the explicit ExT
     assert.match(job, new RegExp(`^ {6}${name}:`, 'm'));
   }
   assert.match(job, /CODE_VERSION: \$\{\{ matrix\.vscode == 'stable' && 'latest' \|\| matrix\.vscode \}\}/);
+  const jobEnvironment = job.match(/^ {4}env:\n([\s\S]*?)(?=\n {4}steps:)/m)?.[1] ?? '';
+  assert.doesNotMatch(jobEnvironment, /runner\./, 'The runner context is unavailable in job-level env.');
+  assert.match(jobEnvironment, /TEST_RESOURCES: \$\{\{ github\.workspace \}\}/);
   const commands = [...job.matchAll(/npx --no-install extest (get-vscode|get-chromedriver|install-vsix|run-tests)/g)]
     .map(([, step]) => step);
   assert.deepEqual([...new Set(commands)], ['get-vscode', 'get-chromedriver', 'install-vsix', 'run-tests']);
@@ -230,6 +233,7 @@ test('the UI smoke job installs the packaging artifact and runs the explicit ExT
   assert.match(job, /name: vscode-ui-smoke-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.vscode \}\}/);
   assert.match(job, /if: \$\{\{ failure\(\) \}\}/);
   assert.match(job, /screenshots\/[\s\S]*reports\/[\s\S]*settings\/logs\/[\s\S]*crashes\/[\s\S]*\*\.log/);
+  assert.match(job, /include-hidden-files: true/);
 });
 
 test('extension host integration also enforces stable and minimum VS Code on distinct artifacts', () => {

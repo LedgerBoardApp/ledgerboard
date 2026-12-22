@@ -214,9 +214,9 @@ jobs:
     env:
       # ExTester calls the current stable build `latest`; keep the matrix label stable.
       CODE_VERSION: ${{ matrix.vscode == 'stable' && 'latest' || matrix.vscode }}
-      TEST_RESOURCES: ${{ runner.temp }}/ledgerboard-ui
-      EXTENSIONS_FOLDER: ${{ runner.temp }}/ledgerboard-ui/extensions
-      LEDGERBOARD_UI_WORKSPACE: ${{ runner.temp }}/ledgerboard-ui/workspace
+      TEST_RESOURCES: ${{ github.workspace }}/.vscode-ui-test
+      EXTENSIONS_FOLDER: ${{ github.workspace }}/.vscode-ui-test/extensions
+      LEDGERBOARD_UI_WORKSPACE: ${{ github.workspace }}/.vscode-ui-test/workspace
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,6 +267,7 @@ jobs:
             ${{ env.TEST_RESOURCES }}/crashes/
             ${{ env.TEST_RESOURCES }}/*.log
             ${{ env.LEDGERBOARD_UI_WORKSPACE }}/
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
