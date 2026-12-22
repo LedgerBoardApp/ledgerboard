@@ -1,5 +1,18 @@
 import { expect } from '@playwright/test';
 
+/** Mirror the host theme that the standalone harness cannot set itself. */
+export async function setHarnessTheme(page, colorScheme) {
+  await page.emulateMedia({ colorScheme });
+  await page.addInitScript((scheme) => {
+    const applyTheme = () => {
+      document.body.classList.remove('vscode-light', 'vscode-dark');
+      document.body.classList.add(`vscode-${scheme}`);
+    };
+    if (document.body) applyTheme();
+    else document.addEventListener('DOMContentLoaded', applyTheme, { once: true });
+  }, colorScheme);
+}
+
 /** Navigate to the harness and wait for the board to finish its first render. */
 export async function openBoard(page, { scenario = 'default' } = {}) {
   const query = scenario === 'default' ? '' : `?scenario=${scenario}`;

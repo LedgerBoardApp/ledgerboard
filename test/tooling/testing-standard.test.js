@@ -18,6 +18,7 @@ test('every test layer has a documented, runnable npm script', () => {
     'test:integration': 'src/test',
     'test:packaging': 'test/packaging',
     'test:performance': 'test/performance',
+    'test:vscode-ui': 'src/ui-test',
   };
 
   const standard = read('docs', 'testing.md');
@@ -46,12 +47,26 @@ test('preflight runs every layer so one command matches CI', () => {
     'test:webview',
     'test:integration',
     'test:packaging',
+    'test:vscode-ui',
   ]) {
     assert.ok(
       packageJson.scripts['test:all'].includes(layer),
       `test:all must include ${layer} so preflight matches what CI enforces.`,
     );
   }
+  assert.ok(packageJson.scripts['test:all'].indexOf('test:packaging') < packageJson.scripts['test:all'].indexOf('test:vscode-ui'));
+  assert.equal(packageJson.scripts['pretest:vscode-ui'], 'npm run compile-tests');
+});
+
+test('browser compatibility is opt-in to raw Playwright but part of preflight', () => {
+  assert.equal(packageJson.scripts['test:browser-compatibility'],
+    'playwright test --project=firefox-smoke --project=webkit-smoke');
+  assert.equal(packageJson.scripts['pretest:browser-compatibility'],
+    'playwright install --with-deps firefox webkit');
+  assert.ok(packageJson.scripts['test:all'].includes('test:browser-compatibility'));
+  const standard = read('docs', 'testing.md');
+  assert.ok(standard.includes('npm run test:browser-compatibility'));
+  assert.ok(standard.includes('npx playwright test --project=firefox-smoke --project=webkit-smoke'));
 });
 
 test('the coverage ratchet is configured and enforced', () => {

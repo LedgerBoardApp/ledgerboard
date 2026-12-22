@@ -122,6 +122,9 @@ body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view=
 .board-members .person-avatar { width: 34px; height: 34px; flex-basis: 34px; margin-left: -7px; border: 2px solid var(--board-paper); color: var(--board-ink); background: color-mix(in srgb, var(--person-color) 25%, var(--board-card)); font: 680 12px/1 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 .board-members:hover .person-avatar { border-color: var(--board-card); }
 .board-member-more { width: 29px; height: 29px; margin-left: -5px; display: grid; place-items: center; color: var(--board-muted); background: var(--board-soft); border: 2px solid var(--board-paper); border-radius: 50%; font-size: 10px; font-weight: 650; }
+/* Decorative initials stay visual; the control supplies the full accessible name. */
+.person-avatar[data-initials]::before, .overview-avatar[data-initials]::before { content: attr(data-initials); }
+.board-member-more[data-count]::before { content: attr(data-count); }
 .board-people-tools .view-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 13px; color: var(--board-ink); background: transparent; border: 1px solid var(--board-edge); border-radius: 10px; box-shadow: none; font-size: 14px; font-weight: 600; }
 .board-people-tools .view-tab:hover, .board-people-tools .view-tab.is-active { background: var(--board-soft); }
 .board-people-tools .view-tab .board-icon { width: 18px; height: 18px; }
@@ -211,7 +214,7 @@ body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view=
 .overview-card .card-priority[data-priority="P1"] { --priority-color: var(--overview-warm); }
 .overview-card .person-avatar { letter-spacing: normal; }
 .overview-empty { margin: 0; color: var(--board-muted); font-size: 14px; }
-.analytics-details { padding-top: 10px; }
+.analytics-details { --ink-faint: var(--ink-soft); padding-top: 10px; }
 .analytics-details .analytics-heading h2:focus, .analytics-details .analytics-drilldown h3:focus { outline: 2px solid var(--board-violet); outline-offset: 3px; }
 
 .board-view { min-height: 0; max-width: 2060px; margin-inline: auto; padding: 0 var(--board-pad) 24px; }

@@ -297,6 +297,7 @@ test('excludes the test artifacts produced by the other layers', () => {
     name.includes('/coverage/')
     || name.includes('/playwright-report/')
     || name.includes('/test-results/')
+    || name.includes('/.vscode-ui-test/')
     || name.includes('playwright.config')
   ));
   assert.deepEqual(artifacts, [], `The VSIX contains test artifacts: ${artifacts}`);

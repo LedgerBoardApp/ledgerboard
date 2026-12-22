@@ -12,14 +12,107 @@ changes.** If a change genuinely cannot be tested, the pull request has to say w
 | --- | --- | --- | --- | --- |
 | Unit | The Markdown domain model: parsing, serializing, validation, moves, history, analytics | `test/unit/` | `npm run test:unit` | `unit-tests` |
 | Tooling | The repository's own automation cannot silently regress: workflows, scripts, exception registers | `test/tooling/` | `npm run test:tooling` | `unit-tests` |
-| Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
+| Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness and Linux visual baselines | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
+| Browser compatibility | The standalone board smoke journeys in Playwright-patched Firefox and WebKit; not VS Code Electron | `test/webview/specs/smoke.spec.mjs` | `npm run test:browser-compatibility` | `browser-compatibility` |
 | Integration | The extension inside a real VS Code host: activation, commands, the file system, watchers, stale-write rejection | `src/test/` | `npm run test:integration` | `integration-tests` |
 | Packaging | The VSIX a user installs contains exactly what it should | `test/packaging/` | `npm run test:packaging` | `packaging` |
+| VS Code UI smoke | The exact installed packaging-job VSIX works through the editor UI, with real disk writes and watcher refreshes | `src/ui-test/` | `npm run test:vscode-ui` | `vscode-ui-smoke` |
 | Performance | Board operations stay inside their budgets as boards grow | `test/performance/` | `npm run test:performance` | `performance` |
 
 Run everything with `npm run test:all`, or `npm run preflight` to include the static checks.
 For cold-start measurements and the opt-in local VS Code trace, see
 [startup performance](startup-performance.md).
+
+## Chromium board smoke matrix
+
+The existing `webview-tests` job runs `npx playwright test` with no project filter, so it includes
+the full default suite and these dedicated Chromium projects:
+
+| Project | Viewport | Theme |
+| --- | --- | --- |
+| `chromium-smoke-390-light` | 390x844 | Light |
+| `chromium-smoke-390-dark` | 390x844 | Dark |
+| `chromium-smoke-768-light` | 768x1024 | Light |
+| `chromium-smoke-768-dark` | 768x1024 | Dark |
+| `chromium-smoke-1280-light` | 1280x720 | Light |
+| `chromium-smoke-1280-dark` | 1280x720 | Dark |
+| `chromium-smoke-1920-light` | 1920x1080 | Light |
+| `chromium-smoke-1920-dark` | 1920x1080 | Dark |
+
+Each project runs only `test/webview/specs/smoke.spec.mjs`. It loads the deterministic harness
+board; creates, edits and moves a ticket; checks saved `BOARD.md` and `KANBAN-HISTORY.md`; reloads
+the board through its action menu and reopens the ticket; and exercises search, combined filters
+and analytics overview/detail drilldowns without changing persisted files. The matrix uses the
+Desktop Chrome device with explicit viewport sizes, not mobile emulation; the responsive board UI
+still adapts to narrow widths. The harness mirrors the VS Code host's light/dark body classes so
+the board's theme styles are exercised, not only the browser media preference.
+
+`chromium-dark` runs the other specs except responsive and visual baselines; `chromium-light`
+still runs only rendering and label colors; `chromium-narrow` still runs only responsive at
+620x900; `chromium-visual` runs only the Linux visual baselines. The default suite does not run
+Firefox or WebKit. Run `npx playwright test --project='chromium-smoke-*'` for just the Chromium
+matrix, or `npx playwright test --project='chromium-smoke-*' --repeat-each=3` to repeat it.
+Run `npx playwright test --repeat-each=3` to verify all webview specs, including the matrix.
+The smoke spec explicitly disables retries in every environment; the rest of the suite retains
+the general policy of one retry in CI and none locally. A first-attempt smoke failure is never
+silently accepted.
+
+## Standalone browser compatibility and accessibility
+
+`firefox-smoke` (Desktop Firefox) and `webkit-smoke` (Desktop Safari) are opt-in Playwright
+projects; they run only `test/webview/specs/smoke.spec.mjs`, once per engine at 1280x720 with
+the light theme. They are Playwright-patched engines, not an installed Firefox or branded Safari,
+and they exercise the standalone harness rather than VS Code Electron. The separate Ubuntu
+`browser-compatibility` job installs both engines and their system dependencies; if hosted setup
+fails, it retries the same smoke selection in the matching
+`mcr.microsoft.com/playwright:v1.66.0-noble` image as a non-root user with Node 22. It never runs
+the full Chromium suite or the Linux visual baselines.
+
+```sh
+npx playwright install --with-deps firefox webkit
+npx playwright test --project=firefox-smoke --project=webkit-smoke
+npm run test:browser-compatibility
+npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium-dark
+```
+
+`npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
+It is part of `test:all` and `preflight`; the raw default `npx playwright test` remains
+Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the rendered board,
+ticket dialog, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
+A/AA in both light and dark host themes. The existing keyboard, focus restoration, and
+accessible-name tests remain enabled.
+
+## Linux Chromium visual baselines
+
+`test/webview/specs/visual-baselines.spec.mjs` captures only `#appShell > main` at 1280x720 and 620x900
+and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
+the caret and disables animations; it explicitly uses Liberation Sans and Liberation Mono
+from Ubuntu's `fonts-liberation` package. Board captures wait for the initial load toast to
+disappear; no fixed sleep or masked overlay is used. The baselines are stored next to the spec,
+without a project name, as `*-linux.png`. The spec skips non-Chromium engines and non-Linux
+hosts; it is not a cross-platform screenshot contract.
+
+```sh
+npx playwright install chromium
+npx playwright test --project=chromium-visual
+npx playwright test --project=chromium-visual --update-snapshots
+```
+
+Generate and compare baselines on GitHub's public `ubuntu-latest` runner, which is the
+reference environment. To refresh them there, dispatch the branch containing the change:
+
+```sh
+gh workflow run ci.yml --ref <branch> -f update-visual-baselines=true
+gh run list --workflow ci.yml --branch <branch>
+gh run download <run-id> -n visual-baselines -D test/webview/specs/visual-baselines.spec.mjs-snapshots
+```
+
+Review and commit the three PNGs in that directory. The opt-in generation runs three repetitions
+with one worker to avoid concurrent writes to the same snapshot. The regular `webview-tests`
+job compares the committed baselines with the same Chromium project; generating them is opt-in
+and never silently updates snapshots in a normal run. On a local Linux machine, install `fonts-liberation`
+and verify `fc-match 'Liberation Sans'` and `fc-match 'Liberation Mono'` before generating
+snapshots. Local non-Linux runs may skip this project without hiding the scans or smoke tests.
 
 ## Choosing the right layer
 
@@ -35,6 +128,8 @@ Pick the cheapest layer that can actually fail when the behavior breaks.
   against a fixed fixture, so a spec failure means a user-visible regression.
 - Changing activation, a command, file reading or writing, or the watcher? **Integration.**
 - Changing `.vscodeignore`, `package.json` contributions, or the build output? **Packaging.**
+- Changing the installed-extension or editor UI workflow? **VS Code UI smoke.** It installs an
+  existing VSIX, not the checkout, and drives the command palette and board webview in a real editor.
 - Changing an algorithm whose cost grows with board size? **Performance**, plus unit tests for
   correctness.
 
@@ -82,6 +177,33 @@ A flaky test is worse than a missing test, because it teaches the team to ignore
 - If a test must be quarantined, mark it with `test.fixme` and open an issue with an owner and a
   date. A quarantined test that outlives its issue gets deleted, not ignored: an always-skipped
   test is dead code that implies coverage it does not provide.
+
+## Installed VS Code UI smoke
+
+Run `npm run test:packaging` first to produce the exact current-version VSIX, then
+`npm run test:vscode-ui`. The latter compiles `src/ui-test/board.spec.ts` to
+`out/ui-test/board.spec.js` and drives ExTester through `get-vscode`, `get-chromedriver`,
+`install-vsix -f <VSIX>`, and `run-tests`; it does not repackage or load source. To use a different
+artifact, set `LEDGERBOARD_UI_VSIX` to its single literal path. `CODE_VERSION` defaults to
+`latest` (the stable stream); set it to `1.103.0` to pilot the declared minimum. Linux
+automatically wraps the UI runner in `xvfb-run -a` with a 1024x768 screen when no display is set.
+Windows and macOS run directly. The runner keeps downloads in an OS temporary directory and creates a disposable,
+single-folder empty workspace for each run.
+
+CI downloads `ledgerboard-vsix` from `packaging` and runs the same explicit ExTester commands on
+Ubuntu, Windows and macOS with stable VS Code, plus Ubuntu with `1.103.0`. The minimum is a
+best-effort ExTester pilot outside its latest-three guarantee; `integration-tests` independently
+requires that same minimum with `@vscode/test-electron`. Each matrix cell uploads failure
+screenshots, JSON reports, editor/ChromeDriver logs and the disposable workspace separately.
+To reproduce CI's individual commands locally, set `TEST_RESOURCES`, `EXTENSIONS_FOLDER`,
+`LEDGERBOARD_UI_WORKSPACE` and `LEDGERBOARD_UI_VSIX`; `npm run test:vscode-ui -- prepare` checks
+the explicit VSIX and prepares the empty workspace without downloading or installing anything.
+
+The smoke test checks the installed identity and packaged entry point before any command. It
+opens the empty folder, runs `LedgerBoard: Initialize Board in Folder` through the command
+palette, creates, edits and moves a ticket in the HTML dialogs, and checks `BOARD.md` and
+`KANBAN-HISTORY.md` on disk. It reloads/reopens the board to check persistence, then changes a
+file externally and waits for the open UI to refresh through the watcher without clicking reload.
 
 ## Coverage
 

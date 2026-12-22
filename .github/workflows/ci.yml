@@ -9,6 +9,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      update-visual-baselines:
+        description: Generate and upload the Linux Chromium visual baselines
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -108,6 +113,21 @@ jobs:
         # The hosted Ubuntu image already provides Chromium's system libraries.
         # Avoid apt-based dependency installation, which can hang on a mirror.
         run: npx playwright install chromium
+      - name: Verify the Ubuntu visual baseline fonts
+        run: |
+          fc-match -f '%{family}\n' 'Liberation Sans' | grep -Fx 'Liberation Sans'
+          fc-match -f '%{family}\n' 'Liberation Mono' | grep -Fx 'Liberation Mono'
+      - name: Generate Linux visual baselines (manual only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.update-visual-baselines }}
+        run: npx playwright test --project=chromium-visual --update-snapshots --workers=1 --repeat-each=3
+      - name: Upload generated Linux visual baselines
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update-visual-baselines }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: visual-baselines
+          path: test/webview/specs/visual-baselines.spec.mjs-snapshots/
+          if-no-files-found: error
+          retention-days: 7
       - name: Run the webview suite
         run: npx playwright test
       - name: Upload the Playwright report
@@ -121,10 +141,58 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  browser-compatibility:
+    name: browser-compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VALIDATED_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install the Firefox and WebKit builds Playwright expects
+        id: browser-install
+        continue-on-error: true
+        timeout-minutes: 8
+        run: npx playwright install --with-deps firefox webkit
+      - name: Run the standalone Firefox and WebKit smoke suite
+        if: steps.browser-install.outcome == 'success'
+        run: npx playwright test --project=firefox-smoke --project=webkit-smoke
+      - name: Run in the matching Playwright image if hosted browser setup failed
+        if: steps.browser-install.outcome == 'failure'
+        run: |
+          node_home=$(dirname "$(dirname "$(command -v node)")")
+          docker run --rm --ipc=host --user "$(id -u):$(id -g)" \
+            -e CI=true -e GITHUB_ACTIONS=true -e HOME=/home/pwuser -v "$node_home:/opt/node22:ro" \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            mcr.microsoft.com/playwright:v1.66.0-noble \
+            bash -c 'export PATH="/opt/node22/bin:$PATH"; node --version; npm ci && npx playwright test --project=firefox-smoke --project=webkit-smoke'
+      - name: Upload the browser compatibility report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: browser-compatibility-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   integration-tests:
     name: integration-tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: [stable, 1.103.0]
+    env:
+      LEDGERBOARD_VSCODE_VERSION: ${{ matrix.vscode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,7 +209,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: integration-diagnostics
+          name: integration-diagnostics-${{ matrix.vscode }}
           path: |
             .vscode-test/user-data/logs/
             /tmp/ledgerboard-vscode-*/user-data/logs/
@@ -189,6 +257,82 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  vscode-ui-smoke:
+    name: vscode-ui-smoke
+    needs: packaging
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        vscode: [stable]
+        include:
+          - os: ubuntu-latest
+            vscode: 1.103.0
+    defaults:
+      run:
+        shell: bash
+    env:
+      # ExTester calls the current stable build `latest`; keep the matrix label stable.
+      CODE_VERSION: ${{ matrix.vscode == 'stable' && 'latest' || matrix.vscode }}
+      TEST_RESOURCES: ${{ github.workspace }}/../ledgerboard-ui
+      EXTENSIONS_FOLDER: ${{ github.workspace }}/../ledgerboard-ui/extensions
+      LEDGERBOARD_UI_WORKSPACE: ${{ github.workspace }}/../ledgerboard-ui/workspace
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VALIDATED_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Download the packaging job's VSIX
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ledgerboard-vsix
+          path: artifacts/
+      - name: Resolve the single downloaded VSIX
+        run: |
+          shopt -s nullglob
+          vsix=(artifacts/*.vsix)
+          if [ "${#vsix[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one packaging VSIX, found ${#vsix[@]}."
+            exit 1
+          fi
+          echo "LEDGERBOARD_UI_VSIX=${vsix[0]}" >> "$GITHUB_ENV"
+      - name: Compile the UI suite and prepare the empty workspace
+        run: npm run test:vscode-ui -- prepare
+      - name: Download the selected VS Code
+        run: npx --no-install extest get-vscode --storage "$TEST_RESOURCES" --code_version "$CODE_VERSION"
+      - name: Download the matching ChromeDriver
+        run: npx --no-install extest get-chromedriver --storage "$TEST_RESOURCES" --code_version "$CODE_VERSION"
+      - name: Install only the downloaded VSIX
+        run: npx --no-install extest install-vsix -f "$LEDGERBOARD_UI_VSIX" --storage "$TEST_RESOURCES" --extensions_dir "$EXTENSIONS_FOLDER"
+      - name: Run the installed extension in VS Code (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1024x768x24' npx --no-install extest run-tests 'out/ui-test/board.spec.js' --storage "$TEST_RESOURCES" --extensions_dir "$EXTENSIONS_FOLDER" --code_version "$CODE_VERSION" --open_resource "$LEDGERBOARD_UI_WORKSPACE"
+      - name: Run the installed extension in VS Code (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: npx --no-install extest run-tests 'out/ui-test/board.spec.js' --storage "$TEST_RESOURCES" --extensions_dir "$EXTENSIONS_FOLDER" --code_version "$CODE_VERSION" --open_resource "$LEDGERBOARD_UI_WORKSPACE"
+      - name: Upload failure screenshots, reports and logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vscode-ui-smoke-${{ matrix.os }}-${{ matrix.vscode }}
+          path: |
+            ${{ env.TEST_RESOURCES }}/screenshots/
+            ${{ env.TEST_RESOURCES }}/reports/
+            ${{ env.TEST_RESOURCES }}/settings/logs/
+            ${{ env.TEST_RESOURCES }}/crashes/
+            ${{ env.TEST_RESOURCES }}/*.log
+            ${{ env.LEDGERBOARD_UI_WORKSPACE }}/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   quality:
     # This is the required status check. It stays green only when every test
     # layer above succeeded, so branch protection needs exactly one entry and
@@ -201,18 +345,22 @@ jobs:
       - static-checks
       - unit-tests
       - webview-tests
+      - browser-compatibility
       - integration-tests
       - performance
       - packaging
+      - vscode-ui-smoke
     steps:
       - name: Publish the quality summary
         env:
           STATIC_CHECKS: ${{ needs.static-checks.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           WEBVIEW_TESTS: ${{ needs.webview-tests.result }}
+          BROWSER_COMPATIBILITY: ${{ needs.browser-compatibility.result }}
           INTEGRATION_TESTS: ${{ needs.integration-tests.result }}
           PERFORMANCE: ${{ needs.performance.result }}
           PACKAGING: ${{ needs.packaging.result }}
+          VSCODE_UI_SMOKE: ${{ needs.vscode-ui-smoke.result }}
         run: |
           {
             echo "## Quality gate"
@@ -222,9 +370,11 @@ jobs:
             echo "| Static checks | $STATIC_CHECKS |"
             echo "| Unit and tooling tests | $UNIT_TESTS |"
             echo "| Webview tests | $WEBVIEW_TESTS |"
+            echo "| Browser compatibility | $BROWSER_COMPATIBILITY |"
             echo "| Extension host integration tests | $INTEGRATION_TESTS |"
             echo "| Performance budgets | $PERFORMANCE |"
             echo "| Packaging | $PACKAGING |"
+            echo "| Installed VS Code UI smoke | $VSCODE_UI_SMOKE |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           FAILED=""
@@ -232,9 +382,11 @@ jobs:
             "static-checks:$STATIC_CHECKS" \
             "unit-tests:$UNIT_TESTS" \
             "webview-tests:$WEBVIEW_TESTS" \
+            "browser-compatibility:$BROWSER_COMPATIBILITY" \
             "integration-tests:$INTEGRATION_TESTS" \
             "performance:$PERFORMANCE" \
-            "packaging:$PACKAGING"
+            "packaging:$PACKAGING" \
+            "vscode-ui-smoke:$VSCODE_UI_SMOKE"
           do
             case "${LAYER##*:}" in
               success) ;;
