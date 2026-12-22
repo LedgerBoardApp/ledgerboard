@@ -119,6 +119,7 @@ test('CI runs each test layer as an independent job', () => {
     'integration-tests',
     'performance',
     'packaging',
+    'vscode-ui-smoke',
   ]) {
     assert.match(
       ciWorkflow,
@@ -141,12 +142,15 @@ test('the aggregate quality gate depends on every test layer', () => {
     'performance',
     'static-checks',
     'unit-tests',
+    'vscode-ui-smoke',
     'webview-tests',
   ]);
   // `if: always()` makes the job run even when a layer failed, so the gate must
   // inspect each result explicitly rather than relying on job dependencies.
   assert.match(quality, /if: \$\{\{ always\(\) \}\}/);
   assert.match(quality, /The quality gate failed because these layers did not succeed/);
+  assert.match(quality, /VSCODE_UI_SMOKE: \$\{\{ needs\.vscode-ui-smoke\.result \}\}/);
+  assert.match(quality, /"vscode-ui-smoke:\$VSCODE_UI_SMOKE"/);
 });
 
 test('the pull request body reaches the release notes check without shell interpolation', () => {
@@ -180,12 +184,64 @@ test('CI validates the exact commit that landed on the protected branch', () => 
     ciWorkflow,
     /VALIDATED_REF: \$\{\{ github\.event_name == 'push' && github\.sha \|\| '' \}\}/,
   );
-  const checkouts = ciWorkflow.match(/uses: actions\/checkout@[^\n]*\n\s*with:\n\s*ref: \$\{\{ env\.VALIDATED_REF \}\}/g);
-  assert.equal(
-    checkouts?.length,
-    6,
-    'Every CI job must check out the validated ref so the layers agree on one tree.',
-  );
+  const jobs = ciWorkflow.match(/^jobs:\n([\s\S]*)$/m)[1].split(/^ {2}([a-z][a-z-]*):$/m);
+  const checkoutJobs = [];
+  for (let index = 1; index < jobs.length; index += 2) {
+    const name = jobs[index];
+    if (name === 'quality') {
+      continue;
+    }
+    assert.match(
+      jobs[index + 1],
+      /uses: actions\/checkout@[^\n]*\n\s*with:\n\s*ref: \$\{\{ env\.VALIDATED_REF \}\}/,
+      `${name} must check out the validated ref so every layer agrees on one tree.`,
+    );
+    checkoutJobs.push(name);
+  }
+  assert.ok(checkoutJobs.includes('vscode-ui-smoke'));
+});
+
+test('the UI smoke job installs the packaging artifact and runs the explicit ExTester steps', () => {
+  const job = ciWorkflow.match(/^ {2}vscode-ui-smoke:\n([\s\S]*?)(?=\n {2}quality:)/m)?.[1] ?? '';
+  assert.match(job, /needs: packaging/);
+  assert.match(job, /fail-fast: false/);
+  assert.match(job, /os: \[ubuntu-latest, windows-latest, macos-latest\]/);
+  assert.match(job, /vscode: \[stable\]/);
+  assert.match(job, /- os: ubuntu-latest\n\s+vscode: 1\.103\.0/);
+  assert.match(job, /uses: actions\/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7/);
+  assert.match(job, /name: ledgerboard-vsix\n\s+path: artifacts/);
+  assert.match(job, /vsix=\(artifacts\/\*\.vsix\)/);
+  assert.match(job, /"\$\{#vsix\[@\]\}" -ne 1/);
+  assert.match(job, /LEDGERBOARD_UI_VSIX=\$\{vsix\[0\]\}/);
+  for (const name of ['CODE_VERSION', 'TEST_RESOURCES', 'EXTENSIONS_FOLDER']) {
+    assert.match(job, new RegExp(`^ {6}${name}:`, 'm'));
+  }
+  assert.match(job, /CODE_VERSION: \$\{\{ matrix\.vscode == 'stable' && 'latest' \|\| matrix\.vscode \}\}/);
+  const jobEnvironment = job.match(/^ {4}env:\n([\s\S]*?)(?=\n {4}steps:)/m)?.[1] ?? '';
+  assert.doesNotMatch(jobEnvironment, /runner\./, 'The runner context is unavailable in job-level env.');
+  assert.match(jobEnvironment, /TEST_RESOURCES: \$\{\{ github\.workspace \}\}\/\.\.\/ledgerboard-ui/);
+  assert.match(jobEnvironment, /EXTENSIONS_FOLDER: \$\{\{ github\.workspace \}\}\/\.\.\/ledgerboard-ui\/extensions/);
+  const commands = [...job.matchAll(/npx --no-install extest (get-vscode|get-chromedriver|install-vsix|run-tests)/g)]
+    .map(([, step]) => step);
+  assert.deepEqual([...new Set(commands)], ['get-vscode', 'get-chromedriver', 'install-vsix', 'run-tests']);
+  assert.equal(commands.filter((step) => step === 'run-tests').length, 2);
+  assert.match(job, /install-vsix -f "\$LEDGERBOARD_UI_VSIX"/);
+  assert.match(job, /xvfb-run -a/);
+  assert.match(job, /xvfb-run -a -s '-screen 0 1024x768x24' npx --no-install extest run-tests/);
+  assert.match(job, /if: runner\.os == 'Linux'/);
+  assert.match(job, /if: runner\.os != 'Linux'/);
+  assert.doesNotMatch(job, /setup-and-run|EXTENSION_DEV_PATH/);
+  assert.match(job, /name: vscode-ui-smoke-\$\{\{ matrix\.os \}\}-\$\{\{ matrix\.vscode \}\}/);
+  assert.match(job, /if: \$\{\{ failure\(\) \}\}/);
+  assert.match(job, /screenshots\/[\s\S]*reports\/[\s\S]*settings\/logs\/[\s\S]*crashes\/[\s\S]*\*\.log/);
+  assert.match(job, /include-hidden-files: true/);
+});
+
+test('extension host integration also enforces stable and minimum VS Code on distinct artifacts', () => {
+  const job = ciWorkflow.match(/^ {2}integration-tests:\n([\s\S]*?)(?=\n {2}performance:)/m)?.[1] ?? '';
+  assert.match(job, /strategy:\n\s+fail-fast: false\n\s+matrix:\n\s+vscode: \[stable, 1\.103\.0\]/);
+  assert.match(job, /LEDGERBOARD_VSCODE_VERSION: \$\{\{ matrix\.vscode \}\}/);
+  assert.match(job, /name: integration-diagnostics-\$\{\{ matrix\.vscode \}\}/);
 });
 
 test('the webview job installs only the browser binary on the hosted runner', () => {

@@ -15,6 +15,7 @@ changes.** If a change genuinely cannot be tested, the pull request has to say w
 | Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
 | Integration | The extension inside a real VS Code host: activation, commands, the file system, watchers, stale-write rejection | `src/test/` | `npm run test:integration` | `integration-tests` |
 | Packaging | The VSIX a user installs contains exactly what it should | `test/packaging/` | `npm run test:packaging` | `packaging` |
+| VS Code UI smoke | The exact installed packaging-job VSIX works through the editor UI, with real disk writes and watcher refreshes | `src/ui-test/` | `npm run test:vscode-ui` | `vscode-ui-smoke` |
 | Performance | Board operations stay inside their budgets as boards grow | `test/performance/` | `npm run test:performance` | `performance` |
 
 Run everything with `npm run test:all`, or `npm run preflight` to include the static checks.
@@ -35,6 +36,8 @@ Pick the cheapest layer that can actually fail when the behavior breaks.
   against a fixed fixture, so a spec failure means a user-visible regression.
 - Changing activation, a command, file reading or writing, or the watcher? **Integration.**
 - Changing `.vscodeignore`, `package.json` contributions, or the build output? **Packaging.**
+- Changing the installed-extension or editor UI workflow? **VS Code UI smoke.** It installs an
+  existing VSIX, not the checkout, and drives the command palette and board webview in a real editor.
 - Changing an algorithm whose cost grows with board size? **Performance**, plus unit tests for
   correctness.
 
@@ -82,6 +85,33 @@ A flaky test is worse than a missing test, because it teaches the team to ignore
 - If a test must be quarantined, mark it with `test.fixme` and open an issue with an owner and a
   date. A quarantined test that outlives its issue gets deleted, not ignored: an always-skipped
   test is dead code that implies coverage it does not provide.
+
+## Installed VS Code UI smoke
+
+Run `npm run test:packaging` first to produce the exact current-version VSIX, then
+`npm run test:vscode-ui`. The latter compiles `src/ui-test/board.spec.ts` to
+`out/ui-test/board.spec.js` and drives ExTester through `get-vscode`, `get-chromedriver`,
+`install-vsix -f <VSIX>`, and `run-tests`; it does not repackage or load source. To use a different
+artifact, set `LEDGERBOARD_UI_VSIX` to its single literal path. `CODE_VERSION` defaults to
+`latest` (the stable stream); set it to `1.103.0` to pilot the declared minimum. Linux
+automatically wraps the UI runner in `xvfb-run -a` with a 1024x768 screen when no display is set.
+Windows and macOS run directly. The runner keeps downloads in an OS temporary directory and creates a disposable,
+single-folder empty workspace for each run.
+
+CI downloads `ledgerboard-vsix` from `packaging` and runs the same explicit ExTester commands on
+Ubuntu, Windows and macOS with stable VS Code, plus Ubuntu with `1.103.0`. The minimum is a
+best-effort ExTester pilot outside its latest-three guarantee; `integration-tests` independently
+requires that same minimum with `@vscode/test-electron`. Each matrix cell uploads failure
+screenshots, JSON reports, editor/ChromeDriver logs and the disposable workspace separately.
+To reproduce CI's individual commands locally, set `TEST_RESOURCES`, `EXTENSIONS_FOLDER`,
+`LEDGERBOARD_UI_WORKSPACE` and `LEDGERBOARD_UI_VSIX`; `npm run test:vscode-ui -- prepare` checks
+the explicit VSIX and prepares the empty workspace without downloading or installing anything.
+
+The smoke test checks the installed identity and packaged entry point before any command. It
+opens the empty folder, runs `LedgerBoard: Initialize Board in Folder` through the command
+palette, creates, edits and moves a ticket in the HTML dialogs, and checks `BOARD.md` and
+`KANBAN-HISTORY.md` on disk. It reloads/reopens the board to check persistence, then changes a
+file externally and waits for the open UI to refresh through the watcher without clicking reload.
 
 ## Coverage
 

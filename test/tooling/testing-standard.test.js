@@ -18,6 +18,7 @@ test('every test layer has a documented, runnable npm script', () => {
     'test:integration': 'src/test',
     'test:packaging': 'test/packaging',
     'test:performance': 'test/performance',
+    'test:vscode-ui': 'src/ui-test',
   };
 
   const standard = read('docs', 'testing.md');
@@ -46,12 +47,15 @@ test('preflight runs every layer so one command matches CI', () => {
     'test:webview',
     'test:integration',
     'test:packaging',
+    'test:vscode-ui',
   ]) {
     assert.ok(
       packageJson.scripts['test:all'].includes(layer),
       `test:all must include ${layer} so preflight matches what CI enforces.`,
     );
   }
+  assert.ok(packageJson.scripts['test:all'].indexOf('test:packaging') < packageJson.scripts['test:all'].indexOf('test:vscode-ui'));
+  assert.equal(packageJson.scripts['pretest:vscode-ui'], 'npm run compile-tests');
 });
 
 test('the coverage ratchet is configured and enforced', () => {
