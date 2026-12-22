@@ -219,7 +219,8 @@ test('the UI smoke job installs the packaging artifact and runs the explicit ExT
   assert.match(job, /CODE_VERSION: \$\{\{ matrix\.vscode == 'stable' && 'latest' \|\| matrix\.vscode \}\}/);
   const jobEnvironment = job.match(/^ {4}env:\n([\s\S]*?)(?=\n {4}steps:)/m)?.[1] ?? '';
   assert.doesNotMatch(jobEnvironment, /runner\./, 'The runner context is unavailable in job-level env.');
-  assert.match(jobEnvironment, /TEST_RESOURCES: \$\{\{ github\.workspace \}\}/);
+  assert.match(jobEnvironment, /TEST_RESOURCES: \$\{\{ github\.workspace \}\}\/\.\.\/ledgerboard-ui/);
+  assert.match(jobEnvironment, /EXTENSIONS_FOLDER: \$\{\{ github\.workspace \}\}\/\.\.\/ledgerboard-ui\/extensions/);
   const commands = [...job.matchAll(/npx --no-install extest (get-vscode|get-chromedriver|install-vsix|run-tests)/g)]
     .map(([, step]) => step);
   assert.deepEqual([...new Set(commands)], ['get-vscode', 'get-chromedriver', 'install-vsix', 'run-tests']);
