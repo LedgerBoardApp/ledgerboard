@@ -93,11 +93,14 @@ sessionStorage, a service-worker cache, or a network request. Export produces a 
 the browser does not update or watch the original folder, and the user must replace files
 deliberately.
 
-The Pages service worker uses a cache name tied to the deployed commit and caches only `/`,
-`index.html`, the web manifest, and the two product icons. It does not cache arbitrary requests.
-An update removes the retired `/draw/` page from the cache of an earlier release, and a navigation
-to that address opens the board application shell instead. When a replacement shell is ready, each tab shows a non-blocking **Update
-available** notice naming the incoming build when its worker reports one, with **Later** and an
+The Pages service worker uses a cache name tied to the deployed commit and caches only the Home,
+Studio, and product-tour shells (including their index aliases), the web manifest, and the two
+product icons. The apple-touch icon embeds the same 192px PNG bytes in each shell so route changes
+never mutate an external image URL under `img-src data:`; the real icon files remain available to
+the manifest and service worker. The worker does not cache arbitrary requests. An update removes
+the retired `/draw/` page from the cache of an earlier release, and a navigation to that address
+opens the board application shell instead. When a replacement shell is ready, each tab shows a
+non-blocking **Update available** notice naming the incoming build when its worker reports one, with **Later** and an
 explicit reload action; **About LedgerBoard** keeps the deferred update available. The worker
 activates only after the user opts in from a tab with no pending work: **Save and reload** waits
 for a confirmed save, including edits made while it runs, and an imported bundle must be exported

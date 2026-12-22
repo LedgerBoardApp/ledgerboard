@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 
+import { startHarness } from '../harness/server.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const tour = (page) => page.locator('#marketing');
 const workspace = (page) => page.getByRole('navigation', { name: 'Workspace' });
+const touchIcon = (page) => page.locator('link[rel="apple-touch-icon"]');
 
 async function enterDraft(page) {
   await page.locator('#startNewBoardButton').click();
@@ -79,8 +81,7 @@ test('a fresh legacy about anchor keeps PWA assets and registration at the origi
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
   await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
     .toBe('/pwa/manifest.webmanifest');
-  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
-    .toBe('/pwa/icon-192.png');
+  await expect(touchIcon(page)).toHaveAttribute('href', /^data:image\/png;base64,/);
   await expect.poll(() => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     return registration?.active?.scriptURL || registration?.installing?.scriptURL || registration?.waiting?.scriptURL;
@@ -96,7 +97,7 @@ test('a fresh legacy about anchor keeps PWA assets and registration at the origi
   await expect(page.locator('#ledgerboardOfflineNotice')).toBeVisible();
 });
 
-test('Home keeps manifest and icon paths rooted when entering and leaving Why', async ({ page }) => {
+test('Home keeps the manifest rooted and the touch icon stable when entering and leaving Why', async ({ page }) => {
   await page.goto('/pwa/');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
   await page.locator('#startWhyButton').click();
@@ -104,16 +105,77 @@ test('Home keeps manifest and icon paths rooted when entering and leaving Why', 
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
   await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
     .toBe('/pwa/manifest.webmanifest');
-  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
-    .toBe('/pwa/icon-192.png');
+  await expect(touchIcon(page)).toHaveAttribute('href', /^data:image\/png;base64,/);
   await page.locator('#tourFooterHome').click();
   await expect(page.locator('#startHome')).toBeVisible();
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
   await expect.poll(() => page.locator('link[rel="manifest"]').evaluate((link) => new URL(link.href).pathname))
     .toBe('/pwa/manifest.webmanifest');
-  await expect.poll(() => page.locator('link[rel="apple-touch-icon"]').evaluate((link) => new URL(link.href).pathname))
-    .toBe('/pwa/icon-192.png');
+  await expect(touchIcon(page)).toHaveAttribute('href', /^data:image\/png;base64,/);
 });
+
+for (const [entry, prefix] of [['root', '/'], ['prefixed', '/pwa/']]) {
+  test(`fresh ${entry} hosted routes keep the touch icon stable without CSP violations`, async ({ page }) => {
+    const hosted = entry === 'root' ? await startHarness(0, { pagesRoot: true }) : null;
+    try {
+      const base = hosted?.url ?? prefix;
+      await page.addInitScript(() => {
+        window.__tourCspViolations = [];
+        document.addEventListener('securitypolicyviolation', (event) => {
+          window.__tourCspViolations.push({
+            blockedURI: event.blockedURI,
+            directive: event.effectiveDirective,
+            violatedDirective: event.violatedDirective,
+            disposition: event.disposition,
+          });
+        });
+      });
+      await page.goto(`${base}#about`);
+      await expect(tour(page)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${prefix}about/$`));
+      await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
+      const icon = await touchIcon(page).getAttribute('href');
+      await page.locator('#startOpenApp').click();
+      await expect(page.locator('#startHome')).toBeVisible();
+      await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
+      await page.locator('#startWhyButton').click();
+      await expect(tour(page)).toBeVisible();
+      await page.locator('#startOpenApp').click();
+      await expect(page.locator('#startHome')).toBeVisible();
+      await page.locator('#startNewDiagramButton').click();
+      await expect(page.locator('#studioCanvas')).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${prefix}diagram/$`));
+      await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
+      await workspace(page).getByRole('link', { name: 'Home' }).click();
+      await expect(page.locator('#startHome')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#studioCanvas')).toBeVisible();
+      await page.goForward();
+      await expect(page.locator('#startHome')).toBeVisible();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await page.evaluate(() => window.__tourCspViolations)).toEqual([]);
+      expect(icon).toMatch(/^data:image\/png;base64,/);
+      await expect(touchIcon(page)).toHaveAttribute('href', icon);
+      await expect(page.locator('meta[http-equiv="Content-Security-Policy"]'))
+        .toHaveAttribute('content', /img-src data:; manifest-src 'self'; worker-src 'self';/);
+      await expect.poll(() => page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return registration?.active?.scriptURL || registration?.installing?.scriptURL || registration?.waiting?.scriptURL;
+      })).toBe(new URL(`${prefix}sw.js`, page.url()).href);
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+      await page.context().setOffline(true);
+      await page.reload();
+      await expect(page.locator('#startHome')).toBeVisible();
+      await expect(page.locator('#ledgerboardOfflineNotice')).toBeVisible();
+      expect(await page.evaluate(() => window.__tourCspViolations)).toEqual([]);
+      await expect(touchIcon(page)).toHaveAttribute('href', icon);
+    } finally {
+      await page.context().setOffline(false);
+      await hosted?.close();
+    }
+  });
+}
 
 test('the offline tour and anchor aliases retain real board and Studio drafts through Back and Forward', async ({ page }) => {
   await page.goto('/?standalone');

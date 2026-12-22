@@ -35,6 +35,14 @@ function artifactFiles(options) {
   return new Map(createPagesArtifact(options).map((file) => [file.name, file.content.toString('utf8')]));
 }
 
+function assertTouchIcon(html, icon) {
+  const href = html.match(/<link rel="apple-touch-icon"[^>]+href="([^"]+)"/)?.[1];
+  assert.match(href ?? '', /^data:image\/png;base64,/);
+  assert.ok(href === `data:image/png;base64,${icon.toString('base64')}`, 'The inline icon must contain every byte of the real 192px PNG.');
+  assert.ok(html.indexOf('rel="apple-touch-icon"') < html.indexOf('http-equiv="Content-Security-Policy"'));
+  assert.match(html, /img-src data:; manifest-src 'self'; worker-src 'self';/);
+}
+
 // Loads the built service worker with only the registration surface it needs at
 // startup, then asks it to describe itself the way a page asks an active or
 // waiting worker.
@@ -177,6 +185,9 @@ test('Pages artifact contains only the validated self-contained application', (t
     'sw.js',
   ]);
   const html = fs.readFileSync(path.join(outputDirectory, 'index.html'), 'utf8');
+  const icon = fs.readFileSync(path.join(outputDirectory, 'icon-192.png'));
+  assert.deepEqual(icon, fs.readFileSync(repositoryPath('.github', 'pages', 'icon-192.png')));
+  assertTouchIcon(html, icon);
   assert.doesNotMatch(html, /LedgerBoardDraw|href="\.\/draw\/"/);
   const baseHtml = fs.readFileSync(path.join(REPOSITORY_ROOT, 'media', 'index.html'), 'utf8');
   assert.notEqual(html, baseHtml);
@@ -200,12 +211,12 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(diagramHtml, /id="diagramOneDriveVersions"/);
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
-  assert.match(diagramHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
+  assertTouchIcon(diagramHtml, icon);
   assert.match(diagramHtml, new RegExp(HEAD));
   const aboutHtml = fs.readFileSync(path.join(outputDirectory, 'about', 'index.html'), 'utf8');
   assert.deepEqual(validatePagesHtml(aboutHtml, 'https://ledgerboard.app/about/'), []);
   assert.match(aboutHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
-  assert.match(aboutHtml, /rel="apple-touch-icon"[^>]+href="\.\.\/icon-192\.png"/);
+  assertTouchIcon(aboutHtml, icon);
   assert.match(aboutHtml, /id="marketing"/);
   assert.match(aboutHtml, new RegExp(HEAD));
 
@@ -216,6 +227,8 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
   assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
+  assert.deepEqual(manifest.icons.map((icon) => icon.src), ['./icon-192.png', './icon-512.png']);
+  assert.deepEqual(fs.readFileSync(path.join(outputDirectory, 'icon-512.png')), fs.readFileSync(repositoryPath('.github', 'pages', 'icon-512.png')));
   const serviceWorker = fs.readFileSync(path.join(outputDirectory, 'sw.js'), 'utf8');
   assert.match(serviceWorker, new RegExp(`CACHE_NAME = 'ledgerboard-app-v1-${HEAD}'`));
   assert.doesNotMatch(serviceWorker, /__LEDGERBOARD_[A-Z_]+__/);
@@ -231,12 +244,22 @@ test('Pages builds from a committed source ref even when the application documen
     encoding: 'utf8',
   });
   assert.ok(Number(committed) > 1024 * 1024, 'The generated application document must exceed the default 1 MiB subprocess buffer.');
-  const files = artifactFiles({
+  const files = new Map(createPagesArtifact({
     sourceRef: HEAD,
     buildInfo: buildInfo.createPreviewBuildInfo({ revision: HEAD }),
-  });
-  assert.ok(files.get('index.html').length > 1024 * 1024);
-  assert.match(files.get('index.html'), /id="diagramDriveVersions"/);
+  }).map((file) => [file.name, file.content]));
+  const html = files.get('index.html').toString('utf8');
+  assert.ok(html.length > 1024 * 1024);
+  assert.match(html, /id="diagramDriveVersions"/);
+  for (const name of ['icon-192.png', 'icon-512.png']) {
+    const committedIcon = childProcess.execFileSync('git', ['show', `${HEAD}:.github/pages/${name}`], { cwd: REPOSITORY_ROOT });
+    assert.deepEqual(files.get(name), committedIcon);
+    if (name === 'icon-192.png') {
+      for (const shell of ['index.html', 'diagram/index.html', 'about/index.html']) {
+        if (files.has(shell)) assertTouchIcon(files.get(shell).toString('utf8'), committedIcon);
+      }
+    }
+  }
 });
 
 test('the service worker caches no Draw page and serves the board shell to an old Draw URL', async () => {
