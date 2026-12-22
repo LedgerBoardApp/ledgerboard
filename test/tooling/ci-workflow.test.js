@@ -132,7 +132,7 @@ test('CI runs each test layer as an independent job', () => {
 
 test('the VS Code smoke matrix keeps macOS coverage on a supported pinned runner', () => {
   const smoke = ciWorkflow.match(/^ {2}vscode-ui-smoke:\n([\s\S]*?)(?=\n {2}quality:)/m)[1];
-  assert.match(smoke, /os: \[ubuntu-latest, windows-latest, macos-15\]/);
+  assert.match(smoke, /os: \[ubuntu-latest, windows-latest, macos-15-intel\]/);
   assert.doesNotMatch(smoke, /macos-latest/);
 });
 
@@ -216,7 +216,7 @@ test('the UI smoke job installs the packaging artifact and runs the explicit ExT
   const job = ciWorkflow.match(/^ {2}vscode-ui-smoke:\n([\s\S]*?)(?=\n {2}quality:)/m)?.[1] ?? '';
   assert.match(job, /needs: packaging/);
   assert.match(job, /fail-fast: false/);
-  assert.match(job, /os: \[ubuntu-latest, windows-latest, macos-15\]/);
+  assert.match(job, /os: \[ubuntu-latest, windows-latest, macos-15-intel\]/);
   assert.match(job, /vscode: \[stable\]/);
   assert.match(job, /- os: ubuntu-latest\n\s+vscode: 1\.103\.0/);
   assert.match(job, /uses: actions\/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7/);
