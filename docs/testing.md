@@ -84,7 +84,7 @@ accessible-name tests remain enabled.
 
 ## Linux Chromium visual baselines
 
-`test/webview/specs/visual-baselines.spec.mjs` captures only `main` at 1280x720 and 620x900
+`test/webview/specs/visual-baselines.spec.mjs` captures only `#appShell > main` at 1280x720 and 620x900
 and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
 the caret and disables animations; it explicitly uses Liberation Sans and Liberation Mono
 from Ubuntu's `fonts-liberation` package. The baselines are stored next to the spec, without

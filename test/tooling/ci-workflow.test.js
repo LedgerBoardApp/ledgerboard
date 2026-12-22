@@ -339,6 +339,7 @@ test('visual baselines are Chromium-only, Linux-only and project independent', a
   assert.match(spec, /animations: 'disabled'/);
   assert.match(spec, /caret: 'hide'/);
   assert.match(spec, /Liberation Sans/);
+  assert.match(spec, /page\.locator\('#appShell > main'\)/);
   for (const surface of ['board-desktop', 'board-narrow', 'ticket-dialog']) {
     assert.ok(spec.includes(`${surface}-linux.png`), `Missing ${surface} snapshot.`);
   }
