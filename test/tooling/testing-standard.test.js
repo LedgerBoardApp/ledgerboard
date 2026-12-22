@@ -58,6 +58,17 @@ test('preflight runs every layer so one command matches CI', () => {
   assert.equal(packageJson.scripts['pretest:vscode-ui'], 'npm run compile-tests');
 });
 
+test('browser compatibility is opt-in to raw Playwright but part of preflight', () => {
+  assert.equal(packageJson.scripts['test:browser-compatibility'],
+    'playwright test --project=firefox-smoke --project=webkit-smoke');
+  assert.equal(packageJson.scripts['pretest:browser-compatibility'],
+    'playwright install --with-deps firefox webkit');
+  assert.ok(packageJson.scripts['test:all'].includes('test:browser-compatibility'));
+  const standard = read('docs', 'testing.md');
+  assert.ok(standard.includes('npm run test:browser-compatibility'));
+  assert.ok(standard.includes('npx playwright test --project=firefox-smoke --project=webkit-smoke'));
+});
+
 test('the coverage ratchet is configured and enforced', () => {
   const policy = JSON.parse(read('scripts', 'coverage-policy.json'));
   assert.equal(policy.thresholds.lines, 99.58, 'Line coverage must retain the measured baseline.');

@@ -188,7 +188,9 @@
     "test:vscode-ui": "node scripts/run-vscode-ui.mjs",
     "pretest:webview": "playwright install --with-deps chromium",
     "test:webview": "playwright test",
-    "test:all": "npm-run-all2 -s test:coverage test:performance test:webview test:integration test:packaging test:vscode-ui",
+    "pretest:browser-compatibility": "playwright install --with-deps firefox webkit",
+    "test:browser-compatibility": "playwright test --project=firefox-smoke --project=webkit-smoke",
+    "test:all": "npm-run-all2 -s test:coverage test:performance test:webview test:browser-compatibility test:integration test:packaging test:vscode-ui",
     "preflight": "npm-run-all2 -s static test:all",
     "validate:board": "node scripts/validate-board.js",
     "diagram": "node scripts/diagram.js",
@@ -197,6 +199,7 @@
     "publish:marketplace": "vsce publish --no-dependencies"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.0",
     "@types/vscode": "^1.103.0",
     "@types/mocha": "^10.0.10",

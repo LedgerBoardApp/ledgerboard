@@ -12,7 +12,8 @@ changes.** If a change genuinely cannot be tested, the pull request has to say w
 | --- | --- | --- | --- | --- |
 | Unit | The Markdown domain model: parsing, serializing, validation, moves, history, analytics | `test/unit/` | `npm run test:unit` | `unit-tests` |
 | Tooling | The repository's own automation cannot silently regress: workflows, scripts, exception registers | `test/tooling/` | `npm run test:tooling` | `unit-tests` |
-| Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
+| Webview | The rendered board a user actually clicks: rendering, editing, drag and drop, filtering, error recovery, accessibility, responsiveness and Linux visual baselines | `test/webview/specs/` | `npm run test:webview` | `webview-tests` |
+| Browser compatibility | The standalone board smoke journeys in Playwright-patched Firefox and WebKit; not VS Code Electron | `test/webview/specs/smoke.spec.mjs` | `npm run test:browser-compatibility` | `browser-compatibility` |
 | Integration | The extension inside a real VS Code host: activation, commands, the file system, watchers, stale-write rejection | `src/test/` | `npm run test:integration` | `integration-tests` |
 | Packaging | The VSIX a user installs contains exactly what it should | `test/packaging/` | `npm run test:packaging` | `packaging` |
 | VS Code UI smoke | The exact installed packaging-job VSIX works through the editor UI, with real disk writes and watcher refreshes | `src/ui-test/` | `npm run test:vscode-ui` | `vscode-ui-smoke` |
@@ -46,14 +47,72 @@ Desktop Chrome device with explicit viewport sizes, not mobile emulation; the re
 still adapts to narrow widths. The harness mirrors the VS Code host's light/dark body classes so
 the board's theme styles are exercised, not only the browser media preference.
 
-`chromium-dark` runs all other specs except responsive; `chromium-light` still runs only rendering
-and label colors; `chromium-narrow` still runs only responsive at 620x900. No other project runs
-the dedicated smoke spec. Run `npx playwright test --project='chromium-smoke-*'` for just the
+`chromium-dark` runs the other specs except responsive and visual baselines; `chromium-light`
+still runs only rendering and label colors; `chromium-narrow` still runs only responsive at
+620x900; `chromium-visual` runs only the Linux visual baselines. The default suite does not run
+Firefox or WebKit. Run `npx playwright test --project='chromium-smoke-*'` for just the Chromium
 matrix, or `npx playwright test --project='chromium-smoke-*' --repeat-each=3` to repeat it.
 Run `npx playwright test --repeat-each=3` to verify all webview specs, including the matrix.
 The smoke spec explicitly disables retries in every environment; the rest of the suite retains
 the general policy of one retry in CI and none locally. A first-attempt smoke failure is never
 silently accepted.
+
+## Standalone browser compatibility and accessibility
+
+`firefox-smoke` (Desktop Firefox) and `webkit-smoke` (Desktop Safari) are opt-in Playwright
+projects; they run only `test/webview/specs/smoke.spec.mjs`, once per engine at 1280x720 with
+the light theme. They are Playwright-patched engines, not an installed Firefox or branded Safari,
+and they exercise the standalone harness rather than VS Code Electron. The separate Ubuntu
+`browser-compatibility` job installs both engines and their system dependencies; if hosted setup
+fails, it retries the same smoke selection in the matching
+`mcr.microsoft.com/playwright:v1.66.0-noble` image as a non-root user with Node 22. It never runs
+the full Chromium suite or the Linux visual baselines.
+
+```sh
+npx playwright install --with-deps firefox webkit
+npx playwright test --project=firefox-smoke --project=webkit-smoke
+npm run test:browser-compatibility
+npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium-dark
+```
+
+`npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
+It is part of `test:all` and `preflight`; the raw default `npx playwright test` remains
+Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the rendered board,
+ticket dialog, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
+A/AA in both light and dark host themes. The existing keyboard, focus restoration, and
+accessible-name tests remain enabled.
+
+## Linux Chromium visual baselines
+
+`test/webview/specs/visual-baselines.spec.mjs` captures only `#appShell > main` at 1280x720 and 620x900
+and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
+the caret and disables animations; it explicitly uses Liberation Sans and Liberation Mono
+from Ubuntu's `fonts-liberation` package. Board captures wait for the initial load toast to
+disappear; no fixed sleep or masked overlay is used. The baselines are stored next to the spec,
+without a project name, as `*-linux.png`. The spec skips non-Chromium engines and non-Linux
+hosts; it is not a cross-platform screenshot contract.
+
+```sh
+npx playwright install chromium
+npx playwright test --project=chromium-visual
+npx playwright test --project=chromium-visual --update-snapshots
+```
+
+Generate and compare baselines on GitHub's public `ubuntu-latest` runner, which is the
+reference environment. To refresh them there, dispatch the branch containing the change:
+
+```sh
+gh workflow run ci.yml --ref <branch> -f update-visual-baselines=true
+gh run list --workflow ci.yml --branch <branch>
+gh run download <run-id> -n visual-baselines -D test/webview/specs/visual-baselines.spec.mjs-snapshots
+```
+
+Review and commit the three PNGs in that directory. The opt-in generation runs three repetitions
+with one worker to avoid concurrent writes to the same snapshot. The regular `webview-tests`
+job compares the committed baselines with the same Chromium project; generating them is opt-in
+and never silently updates snapshots in a normal run. On a local Linux machine, install `fonts-liberation`
+and verify `fc-match 'Liberation Sans'` and `fc-match 'Liberation Mono'` before generating
+snapshots. Local non-Linux runs may skip this project without hiding the scans or smoke tests.
 
 ## Choosing the right layer
 

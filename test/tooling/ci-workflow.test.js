@@ -116,6 +116,7 @@ test('CI runs each test layer as an independent job', () => {
     'static-checks',
     'unit-tests',
     'webview-tests',
+    'browser-compatibility',
     'integration-tests',
     'performance',
     'packaging',
@@ -137,6 +138,7 @@ test('the aggregate quality gate depends on every test layer', () => {
     .filter(Boolean);
 
   assert.deepEqual(needs.sort(), [
+    'browser-compatibility',
     'integration-tests',
     'packaging',
     'performance',
@@ -149,6 +151,9 @@ test('the aggregate quality gate depends on every test layer', () => {
   // inspect each result explicitly rather than relying on job dependencies.
   assert.match(quality, /if: \$\{\{ always\(\) \}\}/);
   assert.match(quality, /The quality gate failed because these layers did not succeed/);
+  assert.match(quality, /BROWSER_COMPATIBILITY: \$\{\{ needs\.browser-compatibility\.result \}\}/);
+  assert.match(quality, /\| Browser compatibility \| \$BROWSER_COMPATIBILITY \|/);
+  assert.match(quality, /"browser-compatibility:\$BROWSER_COMPATIBILITY"/);
   assert.match(quality, /VSCODE_UI_SMOKE: \$\{\{ needs\.vscode-ui-smoke\.result \}\}/);
   assert.match(quality, /"vscode-ui-smoke:\$VSCODE_UI_SMOKE"/);
 });
@@ -245,7 +250,7 @@ test('extension host integration also enforces stable and minimum VS Code on dis
 });
 
 test('the webview job installs only the browser binary on the hosted runner', () => {
-  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}integration-tests:)/m)[1];
+  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}browser-compatibility:)/m)[1];
 
   assert.match(webview, /run: npx playwright install chromium/);
   assert.doesNotMatch(
@@ -257,11 +262,101 @@ test('the webview job installs only the browser binary on the hosted runner', ()
 });
 
 test('the existing webview job runs the default suite and no extra browser engines', () => {
-  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}integration-tests:)/m)[1];
+  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}browser-compatibility:)/m)[1];
 
   assert.match(webview, /run: npx playwright test\s*$/m);
   assert.match(webview, /run: npx playwright install chromium\s*$/m);
-  assert.doesNotMatch(webview, /playwright (?:install|test)[^\n]*(?:firefox|webkit|--project)/i);
+  assert.doesNotMatch(webview, /playwright (?:install|test)[^\n]*(?:firefox|webkit|--project=(?!chromium-visual(?:\s|$)))/i);
+  assert.match(webview, /if: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.update-visual-baselines \}\}\n\s+run: npx playwright test --project=chromium-visual --update-snapshots/);
+});
+
+test('the browser compatibility job installs and runs only the two opt-in engines', () => {
+  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}browser-compatibility:)/m)?.[1] ?? '';
+  const browser = ciWorkflow.match(/^ {2}browser-compatibility:\n([\s\S]*?)(?=\n {2}integration-tests:)/m)?.[1] ?? '';
+  assert.match(webview, /run: npx playwright install chromium\s*$/m);
+  assert.match(webview, /run: npx playwright test\s*$/m);
+  assert.doesNotMatch(webview, /playwright (?:install|test)[^\n]*(?:firefox|webkit|--project=(?!chromium-visual(?:\s|$)))/i);
+  assert.match(browser, /runs-on: ubuntu-latest/);
+  assert.match(browser, /run: npx playwright install --with-deps firefox webkit\s*$/m);
+  assert.match(browser, /run: npx playwright test --project=firefox-smoke --project=webkit-smoke\s*$/m);
+  assert.doesNotMatch(browser, /playwright (?:install|test)[^\n]*chromium/i);
+  assert.match(browser, /name: browser-compatibility-report/);
+  assert.match(browser, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(browser, /playwright-report\/[\s\S]*test-results\//);
+  assert.match(browser, /continue-on-error: true/);
+  assert.match(browser, /if: steps\.browser-install\.outcome == 'failure'/);
+  assert.match(browser, /--user "\$\(id -u\):\$\(id -g\)"/);
+  assert.match(browser, /-e CI=true -e GITHUB_ACTIONS=true/);
+  assert.match(browser, /mcr\.microsoft\.com\/playwright:v1\.66\.0-noble/);
+  assert.match(browser, /npm ci && npx playwright test --project=firefox-smoke --project=webkit-smoke/);
+  const lock = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, 'package-lock.json'), 'utf8'));
+  const version = lock.packages['node_modules/@playwright/test'].version;
+  assert.ok(browser.includes(`mcr.microsoft.com/playwright:v${version}-noble`));
+});
+
+test('Firefox and WebKit target only smoke and cannot leak into the default Chromium suite', async () => {
+  const { default: config } = await import('../../playwright.config.mjs');
+  const projects = new Map(config.projects.map((project) => [project.name, project]));
+  for (const [name, engine, descriptor] of [
+    ['firefox-smoke', 'firefox', 'Desktop Firefox'],
+    ['webkit-smoke', 'webkit', 'Desktop Safari'],
+  ]) {
+    const project = projects.get(name);
+    assert.ok(project, `Missing ${name}`);
+    const { devices } = await import('@playwright/test');
+    assert.equal(project.default, false);
+    assert.equal(project.testMatch, '**/smoke.spec.mjs');
+    assert.equal(project.testIgnore, undefined);
+    assert.equal(project.use.browserName, engine);
+    assert.equal(project.use.defaultBrowserType, devices[descriptor].defaultBrowserType);
+    assert.equal(project.use.userAgent, devices[descriptor].userAgent);
+    assert.equal(project.use.isMobile, false);
+    assert.equal(project.use.hasTouch, false);
+    assert.deepEqual(project.use.viewport, { width: 1280, height: 720 });
+  }
+  const smoke = fs.readFileSync(path.join(REPOSITORY_ROOT, 'test/webview/specs/smoke.spec.mjs'), 'utf8');
+  assert.doesNotMatch(smoke, /newCDPSession|CDPSession|connectOverCDP|chromium/i);
+});
+
+test('visual baselines are Chromium-only, Linux-only and project independent', async () => {
+  const { default: config } = await import('../../playwright.config.mjs');
+  const projects = new Map(config.projects.map((project) => [project.name, project]));
+  const visual = projects.get('chromium-visual');
+  assert.ok(visual, 'Missing the dedicated visual project.');
+  assert.notEqual(visual.default, false);
+  assert.equal(visual.testMatch, '**/visual-baselines.spec.mjs');
+  assert.equal(visual.use.browserName, 'chromium');
+  assert.equal(visual.use.colorScheme, 'light');
+  assert.deepEqual(visual.use.viewport, { width: 1280, height: 720 });
+  assert.equal(visual.snapshotPathTemplate, '{testDir}/{testFileDir}/{testFileName}-snapshots/{arg}{ext}');
+  const dark = projects.get('chromium-dark');
+  assert.ok(dark.testIgnore.includes('**/visual-baselines.spec.mjs'));
+  for (const name of ['firefox-smoke', 'webkit-smoke']) {
+    assert.equal(projects.get(name)?.testMatch, '**/smoke.spec.mjs');
+  }
+  const spec = fs.readFileSync(path.join(REPOSITORY_ROOT, 'test/webview/specs/visual-baselines.spec.mjs'), 'utf8');
+  assert.match(spec, /process\.platform !== 'linux'/);
+  assert.match(spec, /browserName !== 'chromium'/);
+  assert.match(spec, /animations: 'disabled'/);
+  assert.match(spec, /caret: 'hide'/);
+  assert.match(spec, /Liberation Sans/);
+  assert.match(spec, /page\.locator\('#appShell > main'\)/);
+  for (const surface of ['board-desktop', 'board-narrow', 'ticket-dialog']) {
+    assert.ok(spec.includes(`${surface}-linux.png`), `Missing ${surface} snapshot.`);
+  }
+  const snapshots = path.join(REPOSITORY_ROOT, 'test/webview/specs/visual-baselines.spec.mjs-snapshots');
+  for (const surface of ['board-desktop', 'board-narrow', 'ticket-dialog']) {
+    const snapshot = fs.readFileSync(path.join(snapshots, `${surface}-linux.png`));
+    assert.equal(snapshot.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
+  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}browser-compatibility:)/m)?.[1] ?? '';
+  assert.match(webview, /run: npx playwright test\s*$/m);
+  assert.match(webview, /fc-match -f '%\{family\}\\n' 'Liberation Sans'/);
+  assert.match(webview, /fc-match -f '%\{family\}\\n' 'Liberation Mono'/);
+  assert.match(webview, /name: visual-baselines/);
+  assert.match(webview, /test\/webview\/specs\/visual-baselines\.spec\.mjs-snapshots\//);
+  assert.match(webview, /npx playwright test --project=chromium-visual --update-snapshots --workers=1 --repeat-each=3/);
+  assert.match(ciWorkflow, /update-visual-baselines:/);
 });
 
 test('the dedicated Chromium smoke matrix is isolated from the existing projects', async () => {
@@ -286,7 +381,7 @@ test('the dedicated Chromium smoke matrix is isolated from the existing projects
   assert.equal(projects.get('chromium-dark').use.colorScheme, 'dark');
   assert.equal(projects.get('chromium-dark').testMatch, undefined);
   assert.deepEqual(projects.get('chromium-dark').testIgnore, [
-    '**/responsive.spec.mjs', '**/smoke.spec.mjs',
+    '**/responsive.spec.mjs', '**/smoke.spec.mjs', '**/visual-baselines.spec.mjs',
   ]);
   assert.deepEqual(projects.get('chromium-light').testMatch, [
     '**/rendering.spec.mjs', '**/label-colors.spec.mjs',
@@ -309,7 +404,7 @@ test('the dedicated Chromium smoke matrix is isolated from the existing projects
     }
   }
   for (const [name, project] of projects) {
-    if (smokeNames.includes(name)) continue;
+    if (smokeNames.includes(name) || name === 'firefox-smoke' || name === 'webkit-smoke') continue;
     assert.ok(matches(project.testIgnore) || !matches(project.testMatch ?? config.testMatch),
       `${name} must not duplicate the dedicated smoke spec`);
   }

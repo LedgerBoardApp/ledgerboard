@@ -1,19 +1,33 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { openBoard } from './helpers.mjs';
+import { openBoard, openCardDialog, openSettings, setHarnessTheme } from './helpers.mjs';
+
+const wcag = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+async function expectAccessible(page, selector) {
+  const builder = new AxeBuilder({ page }).withTags(wcag);
+  if (selector) builder.include(selector);
+  const { violations } = await builder.analyze();
+  expect(violations.map(({ id, description, nodes }) => ({
+    id,
+    description,
+    nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+  }))).toEqual([]);
+}
 
 test.describe('accessibility and keyboard use', () => {
   test('gives every card a descriptive accessible name', async ({ page }) => {
     await openBoard(page);
 
-    await expect(page.locator('[data-card-id="AO-004"]')).toHaveAttribute(
-      'aria-label',
-      'AO-004, Ship assignment history, LedgerBoard, assigned to Alex Smith, P1',
+    await expect(page.locator('[data-card-id="AO-004"]')).toHaveAccessibleName(
+      'LedgerBoard, AO-004, Ship assignment history, Add people, assignment controls, and audit values., P1, Alex Smith',
     );
-    await expect(page.locator('[data-card-id="AO-002"]')).toHaveAttribute(
-      'aria-label',
-      'AO-002, Define reporting signal, LedgerBoard, unassigned, P3',
+    await expect(page.locator('[data-card-id="AO-002"]')).toHaveAccessibleName(
+      'LedgerBoard, AO-002, Define reporting signal, Decide which assignee metrics belong in analytics., P3, Unassigned',
     );
+    await expect(page.locator('#boardMembers')).toHaveAccessibleName('People and labels');
+    await expect(page.locator('#boardMembers')).toHaveAccessibleDescription('Alex Smith, Maya Chen, Jordan Lee, Priya Shah');
   });
 
   test('exposes exactly one main landmark and a labelled board region', async ({ page }) => {
@@ -135,4 +149,46 @@ test.describe('accessibility and keyboard use', () => {
         .every((element) => element.tabIndex >= 0 && !element.hasAttribute('aria-hidden')));
     expect(reachable).toBe(true);
   });
+
+  for (const theme of ['light', 'dark']) {
+    test.describe(`${theme} WCAG A/AA scans`, () => {
+      test.beforeEach(async ({ page }) => {
+        await setHarnessTheme(page, theme);
+      });
+
+      test('renders the board without violations', async ({ page }) => {
+        await openBoard(page);
+        await expectAccessible(page);
+      });
+
+      test('renders the ticket dialog without violations', async ({ page }) => {
+        await openBoard(page);
+        await openCardDialog(page, 'AO-004');
+        await expectAccessible(page, '#cardDialog');
+      });
+
+      for (const pane of ['general', 'people', 'columns']) {
+        test(`renders the ${pane} settings pane without violations`, async ({ page }) => {
+          await openBoard(page);
+          await openSettings(page, pane);
+          await expectAccessible(page, '#settingsView');
+        });
+      }
+
+      test('renders the analytics overview without violations', async ({ page }) => {
+        await openBoard(page);
+        await page.locator('#analyticsTab').click();
+        await expect(page.locator('#analyticsOverview')).toBeVisible();
+        await expectAccessible(page, '#analyticsView');
+      });
+
+      test('renders detailed analytics without violations', async ({ page }) => {
+        await openBoard(page);
+        await page.locator('#analyticsTab').click();
+        await page.locator('#analyticsDetailedToggle').click();
+        await expect(page.locator('#analyticsDetails')).toBeVisible();
+        await expectAccessible(page, '#analyticsView');
+      });
+    });
+  }
 });

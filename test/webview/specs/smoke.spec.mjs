@@ -11,6 +11,7 @@ import {
   openCardDialog,
   saveNow,
   selectFilter,
+  setHarnessTheme,
   waitForSaved,
 } from './helpers.mjs';
 
@@ -44,12 +45,7 @@ test.describe('board journeys across viewports and themes', () => {
   test.describe.configure({ retries: 0 });
 
   test.beforeEach(async ({ page, colorScheme }) => {
-    // The harness has no VS Code host to add these theme classes; mirror them before the board renders.
-    await page.addInitScript((scheme) => {
-      const applyTheme = () => document.body.classList.add(`vscode-${scheme}`);
-      if (document.body) applyTheme();
-      else document.addEventListener('DOMContentLoaded', applyTheme, { once: true });
-    }, colorScheme);
+    await setHarnessTheme(page, colorScheme);
   });
 
   test('loads the fixture board and applies the configured viewport and host theme', async ({ page, colorScheme }, testInfo) => {

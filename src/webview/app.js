@@ -1499,7 +1499,7 @@
       avatar.className = "person-avatar";
       avatar.style.setProperty("--person-color", sampleColor(person.color, person.id));
       avatar.style.setProperty("--person-ink", avatarTextColor(person.color));
-      avatar.textContent = initials(person.name);
+      avatar.dataset.initials = initials(person.name);
       avatar.title = person.name;
       avatar.setAttribute("aria-hidden", "true");
       elements.boardMembers.append(avatar);
@@ -1507,11 +1507,12 @@
     if (people.length > 4) {
       const more = document.createElement("span");
       more.className = "board-member-more";
-      more.textContent = `+${people.length - 4}`;
+      more.dataset.count = `+${people.length - 4}`;
       more.setAttribute("aria-hidden", "true");
       elements.boardMembers.append(more);
     }
     elements.boardMembers.title = `People and labels: ${people.map((person) => person.name).join(", ")}`;
+    elements.boardMembers.setAttribute("aria-description", people.map((person) => person.name).join(", "));
   }
 
   function connectRepository() {
@@ -3660,10 +3661,6 @@
     if (!overview) button.setAttribute("aria-expanded", "false");
     button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
     button.style.setProperty("--entity-mix", entityTextMix(entity.color));
-    button.setAttribute(
-      "aria-label",
-      `${card.id}, ${card.title}, ${entity.name}, ${person ? `assigned to ${person.name}` : "unassigned"}, ${card.priority}`,
-    );
 
     const topline = document.createElement("div");
     topline.className = "card-topline";
@@ -3677,17 +3674,17 @@
     const id = document.createElement("span");
     id.className = "card-id";
     id.textContent = card.id;
-    topline.append(entityLabel, id);
+    topline.append(entityLabel, " ", id);
 
     const title = document.createElement("h3");
     title.textContent = card.title;
-    button.append(topline, title);
+    button.append(topline, " ", title);
 
     if (card.detailValues.description) {
       const description = document.createElement("p");
       description.className = "card-description";
       description.textContent = card.detailValues.description;
-      button.append(description);
+      button.append(" ", description);
     }
 
     const linked = !overview && (sampleActive() ? card.id === sample.ticketId : linkedTickets.has(card.id));
@@ -3723,7 +3720,7 @@
       assignee.style.setProperty("--person-ink", avatarTextColor(person.color));
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
-      avatar.textContent = initials(person.name);
+      avatar.dataset.initials = initials(person.name);
       avatar.setAttribute("aria-hidden", "true");
       const name = document.createElement("span");
       name.className = "person-name";
@@ -3733,13 +3730,13 @@
       const full = document.createElement("span");
       full.className = "visually-hidden";
       full.textContent = person.name;
-      name.append(short, full);
+      name.append(short, " ", full);
       name.title = person.name;
       assignee.append(avatar, name);
     } else {
       assignee.textContent = "Unassigned";
     }
-    footer.append(assignee);
+    footer.append(" ", assignee);
     const customDetailCount = card.rawDetailLines.filter((line) => {
       const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
       return match && !["description", "assignee"].includes(match[1].trim().toLowerCase());
@@ -3749,9 +3746,13 @@
       custom.className = "card-custom-detail";
       custom.textContent = `${customDetailCount} custom`;
       custom.title = `${customDetailCount} custom detail field(s) are preserved in Markdown but not editable here.`;
-      footer.append(custom);
+      footer.append(" ", custom);
     }
-    button.append(footer);
+    button.append(" ", footer);
+    button.setAttribute("aria-label", [
+      entity.name, card.id, card.title, card.detailValues.description, card.priority,
+      person?.name || "Unassigned", customDetailCount ? `${customDetailCount} custom` : "",
+    ].filter(Boolean).join(", "));
 
     button.addEventListener("pointerdown", () => {
       if (!state.draggedCardId) {
@@ -5731,7 +5732,7 @@
       const avatar = document.createElement("span");
       avatar.className = "overview-avatar";
       avatar.setAttribute("aria-hidden", "true");
-      avatar.textContent = initials(person.name);
+      avatar.dataset.initials = initials(person.name);
       avatar.title = person.name;
       label.append(avatar);
     }
@@ -5739,7 +5740,7 @@
     title.textContent = name;
     const value = document.createElement("strong");
     value.textContent = String(count);
-    label.append(title, value);
+    label.append(title, " ", value);
     const track = document.createElement("span");
     track.className = "overview-bar";
     const fill = document.createElement("i");
@@ -6038,6 +6039,7 @@
       segment.style.setProperty("--status-color", columnColor(column.id, index));
       segment.style.flexBasis = `${(count / Math.max(1, wip.total)) * 100}%`;
       segment.textContent = count;
+      if (segment instanceof HTMLButtonElement) segment.setAttribute("aria-label", `${column.label}: ${count} tickets`);
       track.append(segment);
     });
 
@@ -6056,7 +6058,7 @@
       label.textContent = column.label;
       const count = document.createElement("strong");
       count.textContent = String(wip.status[column.id]);
-      item.append(swatch, label, count);
+      item.append(swatch, label, " ", count);
       legend.append(item);
     });
     elements.statusChart.append(track, legend);
@@ -6119,7 +6121,7 @@
     track.append(fill);
     const count = document.createElement("strong");
     count.textContent = String(value);
-    row.append(label, track, count);
+    row.append(label, " ", track, " ", count);
     return row;
   }
 
@@ -6134,7 +6136,6 @@
     button.type = "button";
     button.className = className;
     button.title = `View supporting work: ${label}`;
-    button.setAttribute("aria-label", `View supporting work: ${label}`);
     button.addEventListener("click", () => showAnalyticsDrilldown(label, cardIds));
     return button;
   }
@@ -6214,7 +6215,7 @@
       const detail = document.createElement("span");
       detail.textContent = `${statusLabel(item.columnId)} - ${item.priority} - ${item.area} - `
         + `${item.ageDays} recorded days${item.lowerBound ? " minimum" : ""}`;
-      row.append(heading, detail);
+      row.append(heading, " ", detail);
       elements.agingWork.append(row);
     });
     if (analytics.aging.unknown.length > 0) {
@@ -6318,7 +6319,7 @@
       title.textContent = check.label;
       const detail = document.createElement("span");
       detail.textContent = `${check.items.length} item${check.items.length === 1 ? "" : "s"} to review`;
-      row.append(title, detail);
+      row.append(title, " ", detail);
       elements.qualityChecks.append(row);
     });
   }
@@ -6338,7 +6339,7 @@
       detail.textContent = insight.detail;
       const action = document.createElement("small");
       action.textContent = insight.action;
-      row.append(title, detail, action);
+      row.append(title, " ", detail, " ", action);
       elements.insights.append(row);
     });
   }
