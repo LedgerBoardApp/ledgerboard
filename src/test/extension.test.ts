@@ -8,7 +8,8 @@ import { BoardPanel } from '../boardPanel';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { diagramDriveReply } from '../diagramDriveBridge';
-import { createVsCodeDiagramDriveHost, createVsCodeDiagramOneDriveConnect } from '../diagramCloudHosts';
+import { diagramGithubReply } from '../diagramGithubBridge';
+import { createVsCodeDiagramDriveHost, createVsCodeDiagramGithubHost, createVsCodeDiagramOneDriveConnect } from '../diagramCloudHosts';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
@@ -1052,6 +1053,28 @@ suite('Extension Test Suite', function () {
 		assert.equal(status.folder, null);
 		assert.equal(typeof createVsCodeDiagramOneDriveConnect(), 'function');
 		assert.equal((await drive.dispose()).ok, true);
+		const github = createVsCodeDiagramGithubHost();
+		const githubStatus = await github.handle({ type: 'diagramGithubStatus' });
+		assert.equal(githubStatus.available, true);
+		assert.equal(githubStatus.connected, false);
+		await github.dispose();
+	});
+
+	test('the GitHub diagram bridge forwards only explicit repository operations and request IDs', async () => {
+		const request = { type: 'diagramGithubSave', requestId: 'diagram-2', repository: 'fixture/project',
+			path: 'diagrams', branch: 'main', name: 'flow.ledgerdraw', source: 'diagram source', expectedSha: 'fixture-sha', boardSource: '# Board' };
+		const disabled = await diagramGithubReply(request);
+		assert.equal(disabled.available, false);
+		assert.equal(disabled.requestId, request.requestId);
+		const reply = await diagramGithubReply(request, {
+			async handle(message) {
+				assert.deepEqual(message, { type: request.type, repository: request.repository, path: request.path,
+					branch: request.branch, name: request.name, source: request.source, expectedSha: request.expectedSha });
+				return { ok: true, requestId: 'not-forwarded', sha: 'fixture-sha' };
+			},
+			async dispose() {},
+		});
+		assert.deepEqual(reply, { type: 'diagramResult', requestId: request.requestId, ok: true, sha: 'fixture-sha' });
 	});
 
 	test('diagram saves re-read the file and refuse to overwrite a changed or missing file', async () => {

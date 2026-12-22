@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { type DiagramDriveHost } from './diagramDriveBridge';
+import { type DiagramGithubHost } from './diagramGithubBridge';
 import { type ConnectDiagramOneDrive, type DiagramOneDriveTransport } from './diagramOneDriveHost';
 
 interface GoogleAuthModule {
@@ -23,6 +24,19 @@ interface OneDriveTransportModule {
     signal: AbortSignal;
     mode: 'app-folder' | 'my-drive';
   }): DiagramOneDriveTransport;
+}
+
+interface GithubAuthModule {
+  createDiagramGithubBroker(options: {
+    origin: string;
+    brokerUrl?: string;
+    allowCustom?: boolean;
+    open: () => { navigate(url: string): Promise<void> };
+  }): unknown;
+}
+
+interface GithubVersionModule {
+  createDiagramGithubHost(broker: unknown): DiagramGithubHost;
 }
 
 export function createVsCodeDiagramDriveHost(): DiagramDriveHost {
@@ -53,6 +67,7 @@ export function createVsCodeDiagramOneDriveConnect(): ConnectDiagramOneDrive {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId)) {
         throw Object.assign(new Error(), { code: 'configuration-error' });
       }
+
       scopes.push(`VSCODE_CLIENT_ID:${clientId}`);
     }
     const session = await vscode.authentication.getSession('microsoft', scopes, { createIfNone: true });
@@ -69,4 +84,23 @@ export function createVsCodeDiagramOneDriveConnect(): ConnectDiagramOneDrive {
       disconnect: async () => {},
     });
   };
+}
+
+export function createVsCodeDiagramGithubHost(): DiagramGithubHost {
+  const auth = require('./webview/diagram-github-auth.js') as GithubAuthModule;
+  const versions = require('./webview/diagram-github.mjs') as GithubVersionModule;
+  const brokerUrl = vscode.workspace.getConfiguration('ledgerBoard').get<string>('githubBrokerUrl');
+  const broker = auth.createDiagramGithubBroker({
+    origin: 'vscode',
+    brokerUrl,
+    allowCustom: Boolean(brokerUrl),
+    open: () => ({
+      async navigate(url) {
+        if (!await vscode.env.openExternal(vscode.Uri.parse(url))) {
+          throw Object.assign(new Error(), { code: 'reconnect' });
+        }
+      },
+    }),
+  });
+  return versions.createDiagramGithubHost(broker);
 }

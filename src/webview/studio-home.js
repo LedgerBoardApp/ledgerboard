@@ -218,6 +218,18 @@
       title: "Open a .ledgerdraw file from this device",
       "data-testid": "home-open-file",
     }, icon("home-open-file", { size: 16 }), el("span", { text: "Open a file…" }));
+    const oneDriveButton = el("button", {
+      type: "button",
+      class: "studio-btn studio-btn--ghost studio-home__open-file",
+      title: "Connect to Microsoft and choose a diagram in your own OneDrive",
+      "data-testid": "home-open-onedrive",
+    }, icon("bar-cloud", { size: 16 }), el("span", { text: "Open from OneDrive…" }));
+    const githubButton = el("button", {
+      type: "button",
+      class: "studio-btn studio-btn--ghost studio-home__open-file",
+      title: "Connect to GitHub and choose a diagram in an installed repository",
+      "data-testid": "home-open-github",
+    }, icon("bar-code", { size: 16 }), el("span", { text: "Open from GitHub…" }));
     const mermaidButton = el("button", {
       type: "button",
       class: "studio-btn studio-btn--ghost studio-home__import-mermaid",
@@ -227,7 +239,7 @@
     const eyebrow = el("p", { class: "studio-home__eyebrow", "data-testid": "home-root" });
     const title = el("h1", { class: "studio-home__title", id: "studioHomeTitle" });
     const lede = el("p", { class: "studio-home__lede" });
-    const quietActions = el("div", { class: "studio-home__actions-quiet" }, openFileButton, mermaidButton);
+    const quietActions = el("div", { class: "studio-home__actions-quiet" }, openFileButton, oneDriveButton, githubButton, mermaidButton);
     const actions = el("div", { class: "studio-home__actions" }, newGroup, folderButton, draftButton, quietActions);
     const art = el("div", { class: "studio-home__art" }, illustration());
     const hero = el("header", { class: "studio-home__hero", "data-testid": "home-hero" },
@@ -272,6 +284,8 @@
     openFileButton.addEventListener("click", () => {
       Promise.resolve(editor.openFromDevice?.()).catch((error) => toast(error?.message || "That file could not be opened.", "error"));
     });
+    oneDriveButton.addEventListener("click", () => void ctx.openOneDrive?.("open", oneDriveButton));
+    githubButton.addEventListener("click", () => void ctx.openGithub?.("open", githubButton));
     mermaidButton.addEventListener("click", () => {
       Promise.resolve(editor.importMermaid?.()).catch((error) => toast(error?.message || "Mermaid import is not available.", "error"));
     });
@@ -614,8 +628,10 @@
       draftButton.hidden = rooted;
       setButton(draftButton, { label: "Try without saving", iconName: "tree-draft", testid: "home-try-draft", primary: !rooted && !standalone });
       openFileButton.hidden = !canOpenFile();
+      oneDriveButton.hidden = !standalone || typeof ctx.openOneDrive !== "function";
+      githubButton.hidden = typeof ctx.openGithub !== "function" || ctx.githubAvailable?.() === false;
       mermaidButton.hidden = !rooted || !canImportMermaid();
-      quietActions.hidden = openFileButton.hidden && mermaidButton.hidden;
+      quietActions.hidden = openFileButton.hidden && oneDriveButton.hidden && githubButton.hidden && mermaidButton.hidden;
     }
 
     function renderTicket(current) {

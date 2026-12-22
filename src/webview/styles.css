@@ -3697,6 +3697,13 @@ body.vscode-high-contrast .toast {
   gap: 8px;
 }
 
+.diagram-file-actions a.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  text-decoration: none;
+}
+
 .diagram-panel {
   padding: 12px 14px;
   border: 1px solid var(--line);
@@ -3729,6 +3736,41 @@ body.vscode-high-contrast .toast {
 .diagram-cloud-folder input,
 .diagram-cloud-config input[type="text"] {
   width: 100%;
+}
+
+.diagram-cloud-picker {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.diagram-cloud-picker[hidden] {
+  display: none;
+}
+
+.diagram-cloud-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.diagram-cloud-breadcrumbs .diagram-outline-item {
+  width: auto;
+}
+
+.diagram-cloud-breadcrumbs .diagram-outline-item + .diagram-outline-item::before {
+  content: "/";
+  margin-right: 6px;
+  color: var(--ink-soft);
+}
+
+.diagram-cloud-breadcrumbs .diagram-outline-item[aria-current="location"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.diagram-cloud-picker > .secondary-button {
+  justify-self: start;
 }
 
 .diagram-panel-note {

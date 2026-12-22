@@ -171,8 +171,9 @@ fallback import/export and PWA installation support.
 
 An optional OneDrive proof-of-concept artifact uses a separate reviewed browser origin, delegated
 `Files.ReadWrite.AppFolder`, explicit consent, per-file revision review and readback, and the same
-conflict/recovery workflow. Tokens stay in current-tab memory. The board connector is disabled
-until the user connects and its UI is disabled in public Pages; diagram cloud opt-in is separate. See the
+conflict/recovery workflow. Tokens stay in current-tab memory. The legacy automatic board
+connector is disabled in public Pages; explicit board copies and diagram cloud opt-in are
+separate. See the
 [OneDrive storage proof of concept](docs/onedrive-storage.md) for authentication, hosting, privacy,
 revision, Files On-Demand, and disconnect details.
 
@@ -183,12 +184,18 @@ tokens; this static app keeps only a short-lived current-tab access token. See t
 revision/review behavior, privacy, and disconnect details. The public Pages build strips this mode
 along with its network code.
 
-Diagrams also offer separate, opt-in **OneDrive** and **Google Drive** controls in the public web
-app and VS Code. Choose a folder, save a new verified version, or open an existing `.ledger.json`
-file as a local copy. The default OneDrive scope is limited to its app folder; access to other
-OneDrive folders requires separate consent. Google uses per-file access and its native picker.
+Diagrams also offer separate, opt-in **OneDrive**, **Google Drive** and **GitHub** controls in the public web
+app and VS Code. Choose a folder, save a new verified version, or open an existing diagram as a
+local copy. The default OneDrive scope is limited to its app folder; access to other OneDrive
+folders requires separate consent. Google uses per-file access and its native picker. GitHub
+lets users choose an installed repository, branch and folder.
 Diagram cloud operations never upload the three board Markdown files. See
 [diagram cloud storage](docs/diagram-cloud-storage.md) for setup and recovery.
+
+The public web app also offers **Cloud storage…** for the board itself. Choose **Open from** or
+**Save to** OneDrive or GitHub, then select a folder. Only the three board Markdown files are
+copied; local edits are not automatically synchronized. GitHub saves the bundle in one commit,
+and OneDrive reports any incomplete save without claiming success.
 
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and

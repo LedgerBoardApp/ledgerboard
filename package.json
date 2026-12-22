@@ -148,6 +148,11 @@
           "type": "string",
           "default": "https://api.ledgerboard.app/google-drive",
           "description": "Reviewed HTTPS Google Drive diagram token broker. Only configure a service you trust."
+        },
+        "ledgerBoard.githubBrokerUrl": {
+          "type": "string",
+          "default": "https://api.ledgerboard.app/github",
+          "description": "Reviewed HTTPS GitHub diagram broker. Only configure a service you trust."
         }
       }
     }
@@ -191,6 +196,7 @@
     "validate:board": "node scripts/validate-board.js",
     "diagram": "node scripts/diagram.js",
     "broker:google-drive": "node scripts/diagram-drive-broker.js",
+    "broker:github": "node scripts/diagram-github-server.mjs",
     "vsix": "vsce package --no-dependencies",
     "publish:marketplace": "vsce publish --no-dependencies"
   },

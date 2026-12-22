@@ -15,10 +15,11 @@ The LedgerBoard web application has two distinct pieces of data flow:
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
 The production Pages document permits only reviewed Microsoft identity/Graph origins, the Google
-APIs origin, and the LedgerBoard token broker for explicit diagram cloud actions. No request is
-made until the user chooses to connect, select a folder, save, or reopen. The board cloud
-connectors remain disabled in Pages; their separate proof-of-concept behavior is documented
-below. The `media/index.html` artifact has the same reviewed origin allowlist.
+APIs origin, and the LedgerBoard broker for explicit diagram cloud actions. GitHub uses the same
+reviewed broker origin; GitHub user tokens stay on that broker, never in browser storage. No request is
+made until the user chooses to connect, select a folder, save, or reopen. Public Pages offers
+explicit board copies to OneDrive and GitHub; legacy automatic board cloud connectors remain
+disabled. The `media/index.html` artifact has the same reviewed origin allowlist.
 Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
 A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
 it requires a separately reviewed mode, origin, scope, credential boundary, disclosure, and user

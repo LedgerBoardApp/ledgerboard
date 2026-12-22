@@ -578,7 +578,7 @@
 
     function versionPanels() {
       const host = ctx.versionHost ?? document.getElementById("studioVersionPanels");
-      const panels = ["diagramOneDriveVersions", "diagramDriveVersions"]
+      const panels = ["diagramOneDriveVersions", "diagramDriveVersions", "diagramGithubVersions"]
         .map((id) => document.getElementById(id))
         .filter((panel) => panel && !panel.hidden);
       return { host, panels };
@@ -658,6 +658,12 @@
       if (available("openFile", "openFromDevice")) {
         items.push({ label: "Open a file…", icon: "bar-open-file", onSelect: run("openFromDevice") });
       }
+      if (ctx.openOneDrive) {
+        items.push({ label: "Open from OneDrive…", icon: "bar-cloud", onSelect: () => ctx.openOneDrive("open", moreButton) });
+      }
+      if (ctx.openGithub && ctx.githubAvailable?.() !== false) {
+        items.push({ label: "Open from GitHub…", icon: "bar-code", onSelect: () => ctx.openGithub("open", moreButton) });
+      }
       return items;
     }
 
@@ -708,6 +714,12 @@
         });
       }
       items.push({ label: "Save a copy as…", icon: "bar-saveas", disabled: !available("saveAs", "saveAs"), onSelect: run("saveAs") });
+      if (ctx.openOneDrive) {
+        items.push({ label: "Save to OneDrive…", icon: "bar-cloud", onSelect: () => ctx.openOneDrive("save", moreButton) });
+      }
+      if (ctx.openGithub && ctx.githubAvailable?.() !== false) {
+        items.push({ label: "Save to GitHub…", icon: "bar-code", onSelect: () => ctx.openGithub("save", moreButton) });
+      }
       if (versionPanels().panels.length) {
         items.push({ label: "Version history…", icon: "bar-history", onSelect: () => openVersionHistory() });
       }
@@ -748,6 +760,8 @@
         openMenu(saveButton, [
           { label: "Save a copy as…", icon: "bar-saveas", disabled: !available("saveAs", "saveAs"), onSelect: run("saveAs") },
           { label: "Download .ledgerdraw copy", icon: "bar-download", disabled: !available("download", "downloadCopy"), onSelect: run("downloadCopy") },
+          ...(ctx.openOneDrive ? [{ label: "Save to OneDrive…", icon: "bar-cloud", onSelect: () => ctx.openOneDrive("save", saveButton) }] : []),
+          ...(ctx.openGithub && ctx.githubAvailable?.() !== false ? [{ label: "Save to GitHub…", icon: "bar-code", onSelect: () => ctx.openGithub("save", saveButton) }] : []),
         ], "Keep this draft");
       } else if (chip.status === "dirty" || chip.status === "attention") {
         void Promise.resolve(editor.flush?.() ?? editor.save?.()).then(() => announce(saveChip(state()).tip));

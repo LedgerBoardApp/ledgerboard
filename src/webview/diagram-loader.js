@@ -145,6 +145,22 @@
     }
   }
 
+  function activate(source) {
+    const script = document.createElement("script");
+    script.nonce = nonce;
+    script.textContent = source.textContent;
+    document.body.append(script);
+    script.remove();
+  }
+
+  function loadTreeRules() {
+    if (root.LedgerBoardDiagramTreeRules) return root.LedgerBoardDiagramTreeRules;
+    const source = document.getElementById("ledgerboardDiagramScripts")?.content.querySelector('script[data-ledgerboard-module="diagram-tree-rules"]');
+    if (!source || !nonce) throw new Error("The diagram folder rules could not be loaded. Reload LedgerBoard and try again.");
+    activate(source);
+    return root.LedgerBoardDiagramTreeRules;
+  }
+
   function load() {
     if (loaded) return root.LedgerBoardDiagram;
     const styles = document.getElementById("ledgerboardDiagramStyles");
@@ -160,11 +176,8 @@
       styles.before(style);
     }
     for (const source of sources) {
-      const script = document.createElement("script");
-      script.nonce = nonce;
-      script.textContent = source.textContent;
-      document.body.append(script);
-      script.remove();
+      if (source.dataset.ledgerboardModule === "diagram-tree-rules" && root.LedgerBoardDiagramTreeRules) continue;
+      activate(source);
     }
     if (!root.LedgerBoardDiagram || !root.LedgerBoardDiagramEditor || !root.LedgerBoardDiagramGallery) {
       throw new Error("Diagram Studio did not initialize. Reload LedgerBoard and try again.");
@@ -174,5 +187,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadTreeRules, navigation });
 })(window);

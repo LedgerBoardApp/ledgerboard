@@ -270,7 +270,7 @@ test.describe('Studio in the web app', () => {
     const saveVersion = history.getByRole('button', { name: 'Save OneDrive version…' });
     await expect(saveVersion).toBeHidden();
     expect(await page.evaluate(() => window.__oneDriveDiagramConnectCalls)).toBe(0);
-    await history.getByRole('button', { name: 'Connect for diagram versions' }).click();
+    await history.getByRole('button', { name: 'Connect to OneDrive' }).click();
     await expect(status).toContainText('No OneDrive diagram versions');
 
     const confirmation = page.getByRole('dialog', { name: 'Save a OneDrive version?' });
