@@ -2,6 +2,22 @@
 
 All notable changes to LedgerBoard are documented here.
 
+## [1.3.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.2.0...v1.3.0) (2026-12-22)
+
+
+### Added
+
+* add GitHub and OneDrive cloud storage ([#305](https://github.com/LedgerBoardApp/ledgerboard/issues/305)) ([57dfd5e](https://github.com/LedgerBoardApp/ledgerboard/commit/57dfd5e6e45a38e28660ffb9f90d64a9e9ecfe7d))
+* choose folders when opening or saving OneDrive diagrams ([57dfd5e](https://github.com/LedgerBoardApp/ledgerboard/commit/57dfd5e6e45a38e28660ffb9f90d64a9e9ecfe7d))
+* save and open board copies in GitHub and OneDrive ([57dfd5e](https://github.com/LedgerBoardApp/ledgerboard/commit/57dfd5e6e45a38e28660ffb9f90d64a9e9ecfe7d))
+
+
+### Fixed
+
+* improve board accessibility in light and dark themes ([#303](https://github.com/LedgerBoardApp/ledgerboard/issues/303)) ([0128b3a](https://github.com/LedgerBoardApp/ledgerboard/commit/0128b3aed47c95946cbedfa8ae4bb89249ae6d3a))
+* keep Quick guide available on narrow screens ([03f4622](https://github.com/LedgerBoardApp/ledgerboard/commit/03f4622537a49275d151bb815fd2bfc6554c2128))
+* keep the diagram header aligned with the board ([#300](https://github.com/LedgerBoardApp/ledgerboard/issues/300)) ([03f4622](https://github.com/LedgerBoardApp/ledgerboard/commit/03f4622537a49275d151bb815fd2bfc6554c2128))
+
 ## [1.2.0](https://github.com/LedgerBoardApp/ledgerboard/compare/v1.1.0...v1.2.0) (2026-12-22)
 
 

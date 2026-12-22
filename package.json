@@ -2,7 +2,7 @@
   "name": "ledgerboard",
   "displayName": "LedgerBoard",
   "description": "Local-first Markdown Kanban with reviewed saves, actionable validation, safe formatting repair, and append-only analytics.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": "ricky-g",
   "license": "MIT",
   "icon": "images/icon.png",
