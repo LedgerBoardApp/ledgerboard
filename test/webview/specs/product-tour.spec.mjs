@@ -182,6 +182,8 @@ test('the offline tour and anchor aliases retain real board and Studio drafts th
   await enterDraft(page);
   await workspace(page).getByRole('link', { name: 'Home' }).click();
   await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Array.isArray(window.LedgerBoardStudio?.store?.getState()?.page?.order))).toBe(true);
   await drawRectangle(page, [0, 0], [120, 60], 'Real diagram draft');
   await workspace(page).getByRole('link', { name: 'Home' }).click();
   await page.locator('#startWhyButton').click();
