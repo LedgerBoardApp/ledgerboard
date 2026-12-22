@@ -13,12 +13,46 @@
     const base = standalone ? (manifest ? new URL("./", workerUrl || manifest.href) : new URL(root.location.href)) : null;
     if (base && !manifest) base.hash = "";
     const diagramUrl = base && manifest ? new URL("diagram/", base) : null;
+    const aboutUrl = base && manifest ? new URL("about/", base) : null;
+    const canonical = document.querySelector('link[rel="canonical"]');
+
+    function syncManifest() {
+      if (!manifest || !base) return;
+      const current = new URL(".", root.location.href).pathname.split("/").filter(Boolean);
+      const install = base.pathname.split("/").filter(Boolean);
+      let shared = 0;
+      while (shared < current.length && shared < install.length && current[shared] === install[shared]) shared += 1;
+      const path = [...current.slice(shared).map(() => ".."), ...install.slice(shared)].join("/");
+      const prefix = path ? `${path}/` : "./";
+      const href = `${prefix}manifest.webmanifest`;
+      if (manifest.getAttribute("href") !== href) manifest.setAttribute("href", href);
+    }
+
+    function syncCanonical() {
+      syncManifest();
+      if (!manifest || !canonical) return;
+      const route = isDiagramPath() ? "diagram/" : aboutAnchor() !== null ? "about/" : "";
+      canonical.href = new URL(route, new URL("/", canonical.href)).href;
+    }
 
     function isDiagramPath() {
       if (diagramUrl) return [diagramUrl.pathname, `${diagramUrl.pathname}index.html`,
         diagramUrl.pathname.slice(0, -1)].includes(root.location.pathname);
       return Boolean(base) && entryHashes.has(root.location.hash)
         || Boolean(base) && root.location.hash.startsWith("#d=");
+    }
+
+    function isAboutPath() {
+      return Boolean(aboutUrl) && [aboutUrl.pathname, aboutUrl.pathname.slice(0, -1),
+        new URL("index.html", aboutUrl).pathname].includes(root.location.pathname);
+    }
+
+    function aboutAnchor() {
+      if (!standalone) return null;
+      const hash = root.location.hash.slice(1);
+      if (hash === "about") return "";
+      if (["tour", "files", "faq"].includes(hash)) return hash;
+      return isAboutPath() ? "" : null;
     }
 
     function sampleRoute() {
@@ -44,7 +78,14 @@
         return null;
       }
       const url = new URL(base);
-      if (view === "example" || view === "flow" || view === "example/analytics") {
+      if (["about", "tour", "files", "faq"].includes(view)) {
+        if (aboutUrl) {
+          const target = new URL(aboutUrl);
+          if (view !== "about") target.hash = view;
+          return target;
+        }
+        url.hash = view;
+      } else if (view === "example" || view === "flow" || view === "example/analytics") {
         url.hash = view;
       } else if (view === "diagrams") {
         if (diagramUrl) return new URL(diagramUrl);
@@ -61,6 +102,7 @@
       if (!standalone) return "board";
       if (sampleRoute()) return sampleRoute() === "diagram" ? "diagrams" : "board";
       if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
+      if (aboutAnchor() !== null) return "about";
       if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
       if (base && manifest) {
         const relative = root.location.pathname.slice(base.pathname.length);
@@ -73,6 +115,15 @@
       if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
         root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
       }
+      if (aboutUrl && aboutAnchor() !== null) {
+        const target = locationFor(aboutAnchor() || "about");
+        if (target.href !== root.location.href) root.history.replaceState(root.history.state, "", target);
+      }
+      if (manifest) {
+        syncCanonical();
+        root.addEventListener("popstate", syncCanonical);
+        root.addEventListener("hashchange", syncCanonical);
+      }
     }
 
     function write(view) {
@@ -80,9 +131,10 @@
       if (!url || url.href === root.location.href) return;
       const index = (root.history.state?.diagramIndex ?? 0) + 1;
       root.history.pushState({ diagramIndex: index }, "", url);
+      syncCanonical();
     }
 
-    const api = Object.freeze({ base, diagramUrl, entryHashes, isDiagramPath, locationFor, initialView, sampleRoute, start, write });
+    const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, start, write, syncCanonical });
     navigations.set(standalone, api);
     return api;
   }

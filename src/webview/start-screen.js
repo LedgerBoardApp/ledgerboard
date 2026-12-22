@@ -31,10 +31,17 @@
     const themeButton = byId("startThemeButton");
     const folderButton = byId("startChooseFolderButton");
     const savedButton = byId("startSavedBoardButton");
+    const marketing = byId("marketing");
+    const siteLinks = byId("site-links");
+    const openApp = byId("startOpenApp");
+    const tourAction = byId("tour-action");
+    const mdMove = byId("md-move");
     let lastWorkspace = null;
     let continueView = null;
     let directory = { canChoose: true, hasSavedBoard: false, permission: "" };
     let guideOpener = null;
+    let tourMode = "card";
+    let markdownDone = false;
 
     function setTheme(dark, persist = false) {
       root.document.documentElement.classList.toggle("dark", dark);
@@ -58,13 +65,28 @@
         const url = view && gallery.locationFor?.(view);
         if (url) link.href = url.href;
       }
+      for (const link of root.document.querySelectorAll("[data-tour-anchor], [data-tour-view], [data-tour-sample]")) {
+        const view = link.dataset.tourAnchor || link.dataset.tourView
+          || (link.dataset.tourSample === "diagram" ? "flow" : "example");
+        if (link === tourAction) continue;
+        const url = gallery.locationFor?.(view);
+        if (url) link.href = url.href;
+      }
+      const why = byId("startWhyButton");
+      const whyUrl = gallery.locationFor?.("about");
+      if (whyUrl) why.href = whyUrl.href;
     }
 
-    function show(view, { fromLocation = false } = {}) {
+    function show(view, { fromLocation = false, anchor } = {}) {
       const active = root.document.activeElement;
+      const leavingTour = body.dataset.startView === "about" && view !== "about";
       body.dataset.startView = view;
       home.hidden = view !== "home";
-      nav.hidden = view === "home";
+      marketing.hidden = view !== "about";
+      marketing.setAttribute("aria-hidden", String(view !== "about"));
+      nav.hidden = view === "home" || view === "about";
+      siteLinks.hidden = view !== "about";
+      openApp.hidden = view !== "about";
       if (view === "home") byId("startBrand").setAttribute("aria-current", "page");
       else byId("startBrand").removeAttribute("aria-current");
       if (view === "board" || view === "diagrams") lastWorkspace = view;
@@ -75,17 +97,110 @@
       }
       updateLinks();
       updateContinue();
-      if (active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
+      if (leavingTour) {
+        root.scrollTo({ top: 0, behavior: "instant" });
+        const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
+        target?.focus({ preventScroll: true });
+      } else if (view !== "about" && active instanceof HTMLElement && active !== body && active !== root.document.documentElement && !active.getClientRects().length) {
         const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }
+      if (view === "about" && !root.document.querySelector("dialog[open]")) focusTour(anchor ?? gallery.aboutAnchor?.() ?? "");
       if (fromLocation && view === "home") {
         if (root.location.hash === "#together") openGuide("together", byId("startTogetherLink"));
-        if (root.location.hash === "#about") {
-          closeGuide();
-          about({ currentTarget: byId("startWhyButton") });
-        }
       }
+    }
+
+    function focusTour(anchor) {
+      root.requestAnimationFrame(() => {
+        if (getView() !== "about") return;
+        const target = anchor ? byId(anchor) : byId("site-title");
+        if (!target) return;
+        const top = anchor ? target.getBoundingClientRect().top + root.scrollY - (root.innerWidth <= 795 ? 64 : 74) : 0;
+        root.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+        target.focus({ preventScroll: true });
+      });
+    }
+
+    function moveTour(target) {
+      const anchor = target.dataset.tourAnchor || target.dataset.tourView;
+      if (["about", "tour", "files", "faq"].includes(anchor)) {
+        setView("about", { anchor: anchor === "about" ? "" : anchor });
+        focusTour(anchor === "about" ? "" : anchor);
+      } else if (anchor === "home" || anchor === "diagrams") setView(anchor);
+    }
+
+    function updateTour(mode) {
+      tourMode = mode;
+      for (const button of root.document.querySelectorAll("[data-demo]")) button.setAttribute("aria-pressed", String(button.dataset.demo === mode));
+      for (const id of ["card", "flow", "stats"]) byId(`demo-${id}`).hidden = id !== mode;
+      const stage = root.document.querySelector(".tour-stage");
+      stage.classList.toggle("peach", mode === "card");
+      stage.classList.toggle("lilac", mode === "flow");
+      stage.classList.toggle("stats-bg", mode === "stats");
+      tourAction.querySelector("span").textContent = mode === "card" ? "Open the sample board" : mode === "flow" ? "Explore the linked diagram" : "Open board analytics";
+      tourAction.dataset.tourSample = mode === "flow" ? "diagram" : "board";
+      const url = gallery.locationFor?.(mode === "stats" ? "example/analytics" : mode === "flow" ? "flow" : "example");
+      if (url) tourAction.href = url.href;
+    }
+
+    function updateMarkdown() {
+      const line = byId("md-line");
+      const check = byId("md-check");
+      const status = byId("md-status");
+      const empty = byId("md-empty");
+      byId("md-doing").replaceChildren(markdownDone ? empty : line);
+      byId("md-done").replaceChildren(markdownDone ? line : empty);
+      check.textContent = markdownDone ? "[x]" : "[ ]";
+      check.classList.toggle("complete", markdownDone);
+      status.textContent = markdownDone ? "Ticket in Done" : "Ticket in Doing";
+      mdMove.querySelector("span").textContent = markdownDone ? "Move back to Doing" : "Move to Done";
+      mdMove.querySelector("use").setAttribute("href", markdownDone ? "#start-doing" : "#start-tick");
+    }
+
+    function setupTour() {
+      const bars = byId("demo-bars");
+      for (const [name, count, tone] of [["Inbox", 2, "var(--slate)"], ["Next", 3, "var(--blue)"], ["Doing", 2, "var(--warm)"], ["Review / Blocked", 2, "var(--purple)"], ["Done", 3, "var(--green)"]]) {
+        const row = root.document.createElement("div");
+        row.className = "row";
+        const label = root.document.createElement("span");
+        label.textContent = name;
+        const value = root.document.createElement("b");
+        value.textContent = String(count);
+        row.append(label, value);
+        const bar = root.document.createElement("span");
+        bar.className = "bar";
+        bar.style.setProperty("--pct", `${count / 12 * 100}%`);
+        bar.style.setProperty("--tone", tone);
+        bar.append(root.document.createElement("i"));
+        bars.append(row, bar);
+      }
+      for (const button of root.document.querySelectorAll("[data-demo]")) button.addEventListener("click", () => updateTour(button.dataset.demo));
+      mdMove.addEventListener("click", () => {
+        markdownDone = !markdownDone;
+        updateMarkdown();
+      });
+      marketing.addEventListener("click", (event) => {
+        const target = event.target.closest("[data-tour-anchor], [data-tour-view], [data-tour-sample]");
+        if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (target.dataset.tourSample) {
+          if (target === tourAction && tourMode === "stats") sample("analytics");
+          else if (target.dataset.tourSample === "diagram") sample("diagram");
+          else sample("board");
+          event.preventDefault();
+        } else if (target.dataset.tourAnchor || target.dataset.tourView) {
+          event.preventDefault();
+          moveTour(target);
+        }
+      });
+      for (const container of [siteLinks, openApp]) container.addEventListener("click", (event) => {
+        const target = container === openApp ? container : event.target.closest("[data-tour-anchor]");
+        if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        moveTour(target);
+      });
+      byId("tourBuildButton").addEventListener("click", (event) => about(event));
+      updateTour(tourMode);
     }
 
     function updateContinue() {
@@ -181,7 +296,7 @@
     byId("startWhyButton").addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      about(event);
+      setView("about");
     });
     byId("startGuideClose").addEventListener("click", closeGuide);
     dialog.addEventListener("close", () => {
@@ -228,8 +343,9 @@
     });
 
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
+    setupTour();
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, workspace: () => lastWorkspace });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });

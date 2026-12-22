@@ -104,7 +104,9 @@
       const why = document.getElementById('startWhyButton');
       const guide = document.getElementById('startGuideButton');
       const boardActions = document.getElementById('boardActionsToggle');
+      const tourBuild = document.getElementById('tourBuildButton');
       if (why?.getClientRects().length) return why;
+      if (tourBuild?.getClientRects().length) return tourBuild;
       if (aboutButton?.getClientRects().length) return aboutButton;
       if (boardActions?.getClientRects().length) return boardActions;
       if (guide?.getClientRects().length) return guide;
@@ -153,9 +155,11 @@
 
   window.addEventListener('online', () => {
     offlineNotice.hidden = true;
+    updateNoticeSpace();
   });
   window.addEventListener('offline', () => {
     offlineNotice.hidden = false;
+    updateNoticeSpace();
   });
 
   window.addEventListener('ledgerboard:update-safety', render);
@@ -247,13 +251,14 @@
     }
     noticeControls.root.hidden = !update.available || update.deferred;
     if (aboutSection) aboutSection.hidden = !update.available;
-    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Board actions']]) {
+    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Board actions'], ['tourBuildButton', 'About this build']]) {
       const button = document.getElementById(id);
       if (!button) continue;
       if (update.available) button.dataset.updateAvailable = 'true';
       else delete button.dataset.updateAvailable;
       button.setAttribute('aria-label', update.available ? `${label} (update available)` : label);
     }
+    updateNoticeSpace();
   }
 
   function setStatus(message, tone = 'info') {

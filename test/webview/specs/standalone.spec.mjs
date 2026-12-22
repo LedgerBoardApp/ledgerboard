@@ -2246,6 +2246,100 @@ test('direct samples leave a remembered OPFS folder untouched and offer it after
   await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
 });
 
+for (const [entry, address] of [['standalone', '/?standalone=1#about'], ['hosted', '/pwa/about/']]) {
+  test(`direct ${entry} tour entry and reload defer a valid remembered folder until explicitly opened`, async ({ page }) => {
+    await installStandaloneOpfs(page, createBundle(model));
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    await page.goto(address);
+    await expect(page.locator('#marketing')).toBeVisible();
+    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+    await page.reload();
+    await expect(page.locator('#marketing')).toBeVisible();
+    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+    await page.locator('#startOpenApp').click();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await page.locator('#startOpenFolderButton').click();
+    await expect(page.locator('#startSavedBoardButton')).toBeVisible();
+    await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
+    await page.locator('#startSavedBoardButton').click();
+    await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+    expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+    expect(await page.evaluate(() => [...new Set(window.__standaloneFileReads)])).toEqual([
+      'BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md',
+    ]);
+  });
+}
+
+test('an invalid remembered folder stays untouched on tour reload and sample selection until explicitly opened', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => { await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md'); });
+  await page.goto('/pwa/about/');
+  await expect(page.locator('#marketing')).toBeVisible();
+  await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+  await expect(page).toHaveURL(/\/pwa\/about\/$/);
+  await page.reload();
+  await expect(page.locator('#marketing')).toBeVisible();
+  await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('#tourHeroSample').click();
+  await expect(page.locator('#sampleMeta')).toBeVisible();
+  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+  await page.locator('#sampleReturn').click();
+  await expect(page.locator('#marketing')).toBeVisible();
+  await page.locator('#startOpenApp').click();
+  await page.locator('#startOpenFolderButton').click();
+  await page.locator('#startSavedBoardButton').click();
+  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
+  await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
+  await expect(page).toHaveURL(/\/pwa\/#board$/);
+});
+
+test('an in-flight normal resume cannot redirect an opened tour when the remembered folder is invalid', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model));
+  await page.goto('/?standalone#board');
+  await page.locator('#welcomeConnectButton').click();
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await page.evaluate(async () => {
+    await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
+    localStorage.setItem('test-tour-resume-gate', 'yes');
+  });
+  await page.addInitScript(() => {
+    const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+    window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+      if (this.name === 'remembered-board' && name === 'KANBAN-HISTORY.md'
+          && localStorage.getItem('test-tour-resume-gate') === 'yes') {
+        window.__tourResumeStarted = true;
+        return new Promise((resolve, reject) => {
+          window.__tourResumeRelease = () => getFileHandle.call(this, name, options).then(resolve, reject);
+        });
+      }
+      return getFileHandle.call(this, name, options);
+    };
+  });
+  await page.goto('/?standalone=1');
+  await expect.poll(() => page.evaluate(() => window.__tourResumeStarted)).toBe(true);
+  await page.locator('#startWhyButton').click();
+  await expect(page.locator('#marketing')).toBeVisible();
+  await page.evaluate(() => window.__tourResumeRelease());
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('#marketing')).toBeVisible();
+  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+  await expect(page).toHaveURL(/\?standalone=1#about$/);
+});
+
 test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
   const bundle = createBundle(model);
   bundle.boardSource = bundle.boardSource.replace(
@@ -2804,6 +2898,8 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
     }),
   ).toEqual([
     '/pwa/',
+    '/pwa/about/',
+    '/pwa/about/index.html',
     '/pwa/diagram/',
     '/pwa/diagram/index.html',
     '/pwa/icon-192.png',
@@ -3045,6 +3141,7 @@ test('the updated confirmation omits unavailable release notes and keeps dismiss
 test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
   await page.goto('/pwa-release/');
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
   await expect(page.locator('#aboutChannel')).toContainText('published LedgerBoard 9.8.7 release');
   await expect(page.getByRole('link', { name: "What's new in this version" }))
@@ -3052,6 +3149,7 @@ test('About on the Pages shell names the running build and links only a release 
 
   await page.goto('/pwa/');
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.locator('#aboutVersion')).toHaveText(/^LedgerBoard preview [0-9a-f]{7}$/);
   await expect(page.locator('#aboutChannel')).toContainText('not a published LedgerBoard release');
   await expect(page.locator('#aboutWhatsNewLink')).toBeHidden();
@@ -3071,6 +3169,7 @@ test('Home keeps Pages update controls and focus reachable in dark mode', async 
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#startWhyButton')).toBeFocused();
   await page.locator('#startWhyButton').click();
+  await page.locator('#tourBuildButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
 });
@@ -3240,6 +3339,8 @@ test('an update from a Draw-era worker drops its cached Draw page and opens the 
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
   await expect.poll(cachedPaths).toEqual([
     `/pwa-swap/${id}/`,
+    `/pwa-swap/${id}/about/`,
+    `/pwa-swap/${id}/about/index.html`,
     `/pwa-swap/${id}/diagram/`,
     `/pwa-swap/${id}/diagram/index.html`,
     `/pwa-swap/${id}/icon-192.png`,

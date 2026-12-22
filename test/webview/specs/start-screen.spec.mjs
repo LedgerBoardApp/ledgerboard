@@ -50,7 +50,7 @@ test('the standalone entry shows only the approved choices and a working guide',
   await expect(page).toHaveURL(/#together$/);
   await page.keyboard.press('Escape');
   await page.goto('/?standalone#about');
-  await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
+  await expect(page.locator('#marketing')).toBeVisible();
   await expect(page).toHaveURL(/#about$/);
 });
 

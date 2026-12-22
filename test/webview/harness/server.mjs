@@ -173,9 +173,14 @@ function sendPagesArtifact(res, artifacts, prefix, pathname) {
   send(res, 200, contentTypes.get(requested) ?? (html ? 'text/html; charset=utf-8' : 'application/octet-stream'), content);
 }
 
-function handleRequest(req, res) {
+function handleRequest(req, res, pagesRoot = false) {
   try {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (pagesRoot) {
+      const pathname = ['/about', '/diagram'].includes(url.pathname) ? `${url.pathname}/` : url.pathname;
+      sendPagesArtifact(res, pagesArtifacts.get('/pwa/'), '/', pathname);
+      return;
+    }
     if (url.pathname === '/__harness/pwa-swap') {
       if (req.method !== 'POST' || !selectSwapBuild(url)) {
         send(res, 400, 'text/plain; charset=utf-8', 'Choose a known swap id and build');
@@ -223,8 +228,8 @@ function handleRequest(req, res) {
 }
 
 /** Start the harness on `port` (0 picks a free port) and resolve its base URL. */
-export async function startHarness(port = 0) {
-  const server = createServer(handleRequest);
+export async function startHarness(port = 0, { pagesRoot = false } = {}) {
+  const server = createServer((request, response) => handleRequest(request, response, pagesRoot));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);

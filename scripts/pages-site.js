@@ -205,9 +205,10 @@ function buildPagesHtml(sourceRef, buildInfo) {
   }
   const pwaCss = readPagesAsset('pwa.css', sourceRef).toString('utf8');
   const pwaScript = readPagesAsset('pwa.js', sourceRef).toString('utf8');
+  const icon = readPagesAsset('icon-192.png', sourceRef).toString('base64');
   const tags = [
     '    <link rel="manifest" href="./manifest.webmanifest">',
-    '    <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">',
+    `    <link rel="apple-touch-icon" sizes="192x192" href="data:image/png;base64,${icon}">`,
     '    <meta name="mobile-web-app-capable" content="yes">',
     '    <meta name="apple-mobile-web-app-capable" content="yes">',
   ].join('\n');
@@ -246,11 +247,19 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     const diagramCanonical = `${CANONICAL_URL}diagram/`;
     const diagramHtml = html
       .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${diagramCanonical}"`)
-      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
-      .replace('href="./icon-192.png"', 'href="../icon-192.png"');
+      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"');
     const findings = validatePagesHtml(diagramHtml, diagramCanonical);
     if (findings.length) throw new Error(`Diagram Pages document validation failed:\n- ${findings.join('\n- ')}`);
     files.push({ name: 'diagram/index.html', content: Buffer.from(diagramHtml, 'utf8') });
+  }
+  if (serviceWorker.includes("'./about/index.html'")) {
+    const aboutCanonical = `${CANONICAL_URL}about/`;
+    const aboutHtml = html
+      .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${aboutCanonical}"`)
+      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"');
+    const findings = validatePagesHtml(aboutHtml, aboutCanonical);
+    if (findings.length) throw new Error(`About Pages document validation failed:\n- ${findings.join('\n- ')}`);
+    files.push({ name: 'about/index.html', content: Buffer.from(aboutHtml, 'utf8') });
   }
   if (!serviceWorker.includes('__LEDGERBOARD_CACHE_VERSION__')) {
     throw new Error('The service worker has no cache version placeholder to stamp.');
