@@ -470,7 +470,7 @@ body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view
 
 @media (max-width: 378px) {
   body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-top { padding-inline: 10px; gap: 3px; }
-  body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-nav a { padding-inline: 7px; }
+  body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-nav a { padding-inline: 5px; }
   .board-project-mark { display: none; }
   .board-view-tabs { gap: 6px; }
   .board-view-tabs .view-tab { padding-inline: 0; font-size: 13px; }

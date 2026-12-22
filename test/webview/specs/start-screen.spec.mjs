@@ -555,3 +555,22 @@ for (const viewport of [
     await expect(page.locator('#startGuideButton')).toBeFocused();
   });
 }
+
+test('the narrow workspace header fits when Arial is the fallback font', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/?standalone');
+  await start(page).getByRole('button', { name: 'New board' }).click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await page.evaluate(() => {
+    for (const link of document.querySelectorAll('#startNav a')) link.style.fontFamily = 'Arial, sans-serif';
+  });
+  await expect(page.locator('#startNav a').first()).toHaveCSS('font-family', 'Arial, sans-serif');
+  const board = await workspaceHeader(page);
+  expect(board.mode.x + board.mode.width).toBeCloseTo(310, 0);
+  expect(board.logo.x + board.logo.width).toBeLessThan(board.links.x);
+  expect(board.links.x + board.links.width).toBeLessThan(board.help.x);
+
+  await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  expect(await workspaceHeader(page)).toEqual(board);
+});
