@@ -19,6 +19,7 @@ test-results/**
 .yarnrc
 esbuild.js
 playwright.config.mjs
+wrangler.github.jsonc
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/eslint.config.mjs

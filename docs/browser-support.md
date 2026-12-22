@@ -86,9 +86,11 @@ behavior. Firefox and WebKit runs exercise the capability-free fallback using th
 validation, edit, and ZIP export path. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
 
-The optional OneDrive board proof of concept is tested only when served from a separately
-registered connector origin. Public Pages disables board cloud storage but offers opt-in
-OneDrive diagram versions with a public application ID and an exact SPA redirect URI.
+The optional automatic OneDrive board proof of concept is tested only when served from a
+separately registered connector origin. Public Pages keeps that automatic connector disabled
+but offers explicit board copies to OneDrive and GitHub, plus opt-in OneDrive diagram versions.
+The browser uses LedgerBoard's public application ID and an exact SPA redirect URI; users sign
+in to their own account and are never asked for an application ID.
 
 The optional Google Drive board proof of concept additionally requires the reviewed token-broker
 origin and a browser popup. Public Pages removes that board module. Diagram versions use the

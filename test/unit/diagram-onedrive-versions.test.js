@@ -207,3 +207,66 @@ test('Graph transport rejects an unsafe upload endpoint before sending diagram b
   await assert.rejects(transport.upload(version, new TextEncoder().encode(source)), { code: 'not-started' });
   assert.equal(contactedUntrustedHost, false);
 });
+
+test('Graph browses only folders across pages and opens ordinary current-format diagrams', async () => {
+  const { writeDiagram, upgradeDocument } = await import('../../src/webview/diagram-codec.mjs');
+  const source = writeDiagram(upgradeDocument(checkoutDiagram()));
+  const bytes = new TextEncoder().encode(source);
+  const calls = [];
+  const download = 'https://download.example.1drv.com/current';
+  const next = 'https://graph.microsoft.com/v1.0/me/drive/items/root-id/children?$skiptoken=next';
+  const transport = createOneDriveDiagramTransport({
+    mode: 'my-drive',
+    getAccessToken: async () => 'synthetic-token',
+    disconnect: async () => {},
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith('/me/drive/root')) return Response.json({ id: 'root-id', folder: {} });
+      if (url.endsWith('/root-id/children?$select=id,name,folder')) {
+        return Response.json({
+          value: [{ id: 'projects', name: 'Projects', folder: {} }, { id: 'private', name: 'Private.txt', file: {} }],
+          '@odata.nextLink': next,
+        });
+      }
+      if (url === next) return Response.json({ value: [{ id: 'documents', name: 'Documents', folder: {} }] });
+      if (url.includes('/root-id:/Projects?')) return Response.json({ id: 'projects', name: 'Projects', folder: {} });
+      if (url.endsWith('/projects/children?$select=id,name,folder')) return Response.json({ value: [{ id: 'diagrams', name: 'Diagrams', folder: {} }] });
+      if (url.includes('/projects:/current.ledgerdraw?')) {
+        return Response.json({
+          id: 'current', name: 'current.ledgerdraw', eTag: '"1"', size: bytes.length, file: {}, '@microsoft.graph.downloadUrl': download,
+        });
+      }
+      if (url === download) return new Response(bytes);
+      throw new Error(`Unexpected mock request: ${url}`);
+    },
+  });
+  assert.deepEqual(await transport.folders(), [{ id: 'projects', name: 'Projects' }, { id: 'documents', name: 'Documents' }]);
+  assert.deepEqual(await transport.folders('Projects'), [{ id: 'diagrams', name: 'Diagrams' }]);
+  assert.deepEqual(await transport.read(await transport.find('current.ledgerdraw', 'Projects')), bytes);
+  assert.equal(calls.find(({ url }) => url === download).options.headers.Authorization, undefined);
+  assert.equal(calls.find(({ url }) => url.endsWith('/root-id/children?$select=id,name,folder')).options.headers.Authorization, 'Bearer synthetic-token');
+  assert.ok(calls.every(({ options }) => options.credentials === 'omit' && options.redirect === 'error'));
+});
+
+test('folder browsing is separate from selection and ordinary current-format files can be opened', async () => {
+  const { request, files } = await setup();
+  const { readDiagram, writeDiagram, upgradeDocument } = await import('../../src/webview/diagram-codec.mjs');
+  const source = writeDiagram(upgradeDocument(checkoutDiagram()));
+  const bytes = new TextEncoder().encode(source);
+  files.set('current.ledgerdraw', { id: 'current', name: 'current.ledgerdraw', eTag: '"1"', bytes });
+  await request('Connect');
+  assert.equal((await request('OpenFile', { name: 'current.ledgerdraw' })).source, source);
+  assert.deepEqual((await request('List')).versions.map(({ name }) => name), ['current.ledgerdraw']);
+  const session = createOneDriveDiagramSession({
+    readDiagram,
+    connect: async () => ({
+      folders: async (path) => path === 'Projects' ? [{ id: 'diagrams', name: 'Diagrams' }] : [],
+      disconnect: async () => {},
+    }),
+  });
+  await session.request({ type: 'diagramOneDriveConnect', mode: 'my-drive' });
+  const folders = await session.request({ type: 'diagramOneDriveFolders', path: 'Projects' });
+  assert.deepEqual(folders.folders, [{ id: 'diagrams', name: 'Diagrams' }]);
+  assert.equal(folders.folder, '');
+  assert.equal(folders.mode, 'my-drive');
+});

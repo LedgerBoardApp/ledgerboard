@@ -242,7 +242,7 @@
     },
   });
 
-  function create({ editor, standalone = false, findTicket, openTicket, showView, showToast, sample, onLinkedTickets } = {}) {
+  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, showView, showToast, sample, onLinkedTickets } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon } = studio.dom ?? {};
@@ -449,7 +449,8 @@
 
     function mountAll() {
       if (!section || !store) return;
-      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample };
+      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample,
+        openOneDrive: standalone ? openOneDrive : undefined, openGithub, githubAvailable };
       mounted.tree = directory ? mountPart("tree", "studioTreePanel", base) : null;
       mounted.topbar = mountPart("topbar", "studioTopbar", {
         ...base,
@@ -915,6 +916,7 @@
       updateView,
       onDocumentChange,
       onSampleChange,
+      refreshCloud() { mounted.home?.render?.(); mounted.topbar?.render?.(); },
       handleHostMessage,
       reveal,
       newDiagram,

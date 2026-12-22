@@ -97,7 +97,7 @@ test('optional Studio scripts and styles remain inert in the offline shell until
   const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(scripts);
   assert.ok(styles);
-  for (const name of ['diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel', 'diagram-onedrive-panel']) {
+  for (const name of ['diagram-tree-rules', 'diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel', 'diagram-onedrive-panel', 'diagram-github-auth', 'diagram-github-panel']) {
     assert.match(scripts, new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">`));
   }
   assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-modules"') < scripts.indexOf('data-ledgerboard-module="diagram-editor"'));
@@ -107,6 +107,7 @@ test('optional Studio scripts and styles remain inert in the offline shell until
   assert.match(loader, /document\.currentScript\?\.nonce/);
   assert.match(loader, /script\.nonce = nonce/);
   assert.match(loader, /style\.nonce = nonce/);
+  assert.match(loader, /loadTreeRules/);
   assert.doesNotMatch(loader, /\beval\s*\(|new Function\b|\bfetch\s*\(/);
   assert.ok(html.indexOf('function defineDiagramAssets') < html.indexOf('function startKanbanApp'));
 });
@@ -147,6 +148,8 @@ test('the Pages app ships opt-in diagram cloud controls without enabling board c
   assert.match(html, /data-board-cloud="false"/);
   assert.match(html, /id="diagramDriveVersions"/);
   assert.match(html, /id="diagramOneDriveVersions"/);
+  assert.match(html, /id="diagramGithubVersions"/);
+  assert.match(html, /id="boardCloudDialog"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="google-drive-storage"/);
 });
 

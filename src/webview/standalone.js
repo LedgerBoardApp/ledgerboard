@@ -25,7 +25,7 @@
   const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
   const CONNECTION_MESSAGES = new Set([
     "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
-    "closeDraftBoard", "disconnectBoard", "connectOneDrive", "connectGoogleDrive",
+    "closeDraftBoard", "disconnectBoard", "connectOneDrive", "connectGoogleDrive", "boardCloudOpen",
   ]);
   let directoryHandle = null;
   let normalizationDirectory = null;
@@ -1272,6 +1272,7 @@
   }
 
   function diagramTreeRules() {
+    if (!window.LedgerBoardDiagramTreeRules) window.LedgerBoardDiagramAssets?.loadTreeRules();
     const rules = window.LedgerBoardDiagramTreeRules;
     if (!rules) throw new DiagramFileError("The diagram folder rules did not load. Reload LedgerBoard.", "error");
     return rules;
@@ -2137,6 +2138,7 @@
 
   let diagramOneDriveSession;
   let diagramDriveSession;
+  let diagramGithubSession;
 
   function diagramDriveHost() {
     if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
@@ -2146,6 +2148,15 @@
       diagramDriveSession = window.LedgerBoardDiagram.createDiagramDriveHost(window.LedgerBoardDiagramDriveAuth.createDiagramDriveBroker());
     }
     return diagramDriveSession;
+  }
+
+  function diagramGithubHost() {
+    window.LedgerBoardDiagramAssets.load();
+    if (!diagramGithubSession && window.LedgerBoardDiagram?.createDiagramGithubHost) {
+      const broker = window.__ledgerboardDiagramGithubBroker ?? window.LedgerBoardDiagramGithubAuth?.createDiagramGithubBroker();
+      diagramGithubSession = window.LedgerBoardDiagram.createDiagramGithubHost(broker);
+    }
+    return diagramGithubSession;
   }
 
   async function connectDiagramOneDrive({ signal, mode = "app-folder", config }) {
@@ -2168,6 +2179,13 @@
   }
 
   async function handleDiagramMessage(message) {
+    if (message.type.startsWith("diagramGithub")) {
+      const host = diagramGithubHost();
+      const state = host ? await host.handle(message)
+        : { ok: message.type === "diagramGithubStatus", available: false };
+      dispatch({ ...state, type: "diagramResult", requestId: message.requestId });
+      return;
+    }
     if (message.type.startsWith("diagramOneDrive")) {
       window.LedgerBoardDiagramAssets.load();
       if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
@@ -2194,6 +2212,23 @@
   }
 
   async function handleMessage(message) {
+    if (message.type === "boardCloudOpen") {
+      connectionAttempt += 1;
+      try {
+        const bundle = message.bundle;
+        window.LedgerBoardModel.validateBundleSources(bundle?.boardSource, bundle?.configSource, bundle?.historySource);
+        if (providerAdapter) await disconnectProviderAdapter();
+        directoryHandle = null;
+        draftBundle = null;
+        importedBundle = { ...bundle, rootName: `${message.provider || "Cloud"} board`, needsExport: false };
+        await load();
+        await reportDirectoryState({ message: "Opened a cloud board copy in this tab. Save to cloud explicitly to update it." });
+        dispatch({ type: "diagramResult", requestId: message.requestId, ok: true });
+      } catch (error) {
+        dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, message: errorMessage(error) });
+      }
+      return;
+    }
     if (typeof message.type === "string" && message.type.startsWith("diagramDrive")) {
       const { type, requestId, source, id, otherId } = message;
       const host = diagramDriveHost();

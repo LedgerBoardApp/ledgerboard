@@ -34,6 +34,31 @@ async function closeVersions(page) {
   await expect(page.locator('[data-testid="topbar-versions"]')).toBeHidden();
 }
 
+async function mockOneDriveFolders(page) {
+  await page.addInitScript(() => {
+    const files = new Map();
+    const folders = new Map([
+      ['', ['Projects', 'Documents']],
+      ['Projects', ['Diagrams']],
+      ['Projects/Diagrams', []],
+      ['Documents', []],
+    ]);
+    const mock = window.__diagramOneDriveMock = { files, folders, connections: [], disconnects: 0 };
+    window.__ledgerboardDiagramOneDriveConnect = async ({ mode, config }) => {
+      mock.connections.push({ mode, config });
+      return {
+        folders: async (path) => (folders.get(path) ?? []).map((name) => ({ id: `${path}/${name}`, name })),
+        folder: async (path, _create) => folders.has(path) ? { id: path, name: path.split('/').at(-1) } : null,
+        list: async (path) => [...files.values()].filter((file) => file.path === path),
+        find: async (name, path) => [...files.values()].find((file) => file.name === name && file.path === path) ?? null,
+        read: async (item) => item.bytes,
+        upload: async (name, bytes, path) => files.set(name, { id: name, name, path, eTag: '"1"', bytes }),
+        disconnect: async () => { mock.disconnects += 1; },
+      };
+    };
+  });
+}
+
 for (const host of ['web app', 'VS Code']) {
   test(`${host}: explicitly saves, reconciles, compares and reopens Drive copies`, async ({ page }) => {
     const standalone = host === 'web app';
@@ -121,6 +146,73 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
   await expect(page.locator('#connectGoogleDriveButton')).toBeHidden();
 });
 
+test('public web users connect to their own OneDrive and browse folders without entering a client ID', async ({ page }) => {
+  await mockOneDriveFolders(page);
+  await page.goto('/?driveVersions&standalone#diagrams');
+  await page.locator('#startDiagramsLink').click();
+  await expect(page.locator('[data-testid="home-choose-folder"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__diagramOneDriveMock.connections.length)).toBe(0);
+  await page.getByRole('button', { name: 'Open from OneDrive…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Open from OneDrive' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Public Microsoft app client ID')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__diagramOneDriveMock.connections)).toEqual([{
+    mode: 'my-drive', config: { clientId: '803d089f-40cb-4624-a7a7-0aa57ae720db', tenant: 'common' },
+  }]);
+  await expect(dialog.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Open folder Documents' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Open folder Projects' }).click();
+  await dialog.getByRole('button', { name: 'Open folder Diagrams' }).click();
+  await expect(dialog.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Use this folder' }).click();
+  await expect(dialog.getByText('Selected folder: Projects/Diagrams')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open from OneDrive…' })).toBeFocused();
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(0);
+});
+
+test('the public toolbar saves to a browsed OneDrive folder and opens current-format files there', async ({ page }) => {
+  await mockOneDriveFolders(page);
+  await page.goto('/?driveVersions&standalone#diagrams');
+  await startDiagram(page, { standalone: true });
+  await rename(page, 'Cloud diagram');
+  await page.locator('[data-testid="topbar-more"]').click();
+  await menuItem(page, 'Save to OneDrive…').click();
+  const dialog = page.getByRole('dialog', { name: 'Save to OneDrive' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Open folder Projects' }).click();
+  await dialog.getByRole('button', { name: 'Use this folder and save' }).click();
+  const confirm = page.locator('dialog.studio-dialog[open]').last();
+  await confirm.getByRole('button', { name: 'Save version' }).click();
+  await expect(dialog.getByRole('status').first()).toContainText('saved and verified');
+  expect(await page.evaluate(() => [...window.__diagramOneDriveMock.files.values()].map(({ path }) => path))).toEqual(['Projects']);
+  await page.evaluate(() => {
+    const source = '["ledgerdraw",2,{"id":"cloud-current","title":"Cloud current","tickets":[]}]\n["page","p1","Page 1"]\n';
+    window.__diagramOneDriveMock.files.set('current.ledgerdraw', { id: 'current', name: 'current.ledgerdraw',
+      path: 'Projects', eTag: '"1"', bytes: new TextEncoder().encode(source) });
+  });
+  await dialog.getByRole('button', { name: 'Refresh versions' }).click();
+  page.once('dialog', (native) => native.accept());
+  await dialog.getByRole('button', { name: 'Open file current.ledgerdraw' }).click();
+  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('current');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#studioCanvas')).toBeFocused();
+});
+
+test('choosing a folder upgrades a connected OneDrive app folder to separate user-folder consent', async ({ page }) => {
+  await mockOneDriveFolders(page);
+  await page.goto('/?driveVersions&standalone#diagrams');
+  await startDiagram(page, { standalone: true });
+  const versions = await openVersions(page);
+  const panel = versions.locator('#diagramOneDriveVersions');
+  await panel.getByRole('button', { name: 'Connect to OneDrive' }).click();
+  await expect.poll(() => page.evaluate(() => window.__diagramOneDriveMock.connections.map(({ mode }) => mode))).toEqual(['app-folder']);
+  await panel.getByRole('button', { name: 'Choose a folder in my OneDrive…' }).click();
+  await expect(panel.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.connections.map(({ mode }) => mode))).toEqual(['app-folder', 'my-drive']);
+  expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(1);
+});
+
 test('denied diagram scope leaves local editing available', async ({ page }) => {
   await page.goto('/?driveVersions&standalone#diagrams');
   await page.evaluate(() => { window.ledgerboardDriveHarness.state.access = 'app-data'; });
@@ -197,7 +289,7 @@ test('Google Drive and OneDrive opt-ins, versions and disconnects stay independe
   await expect(drive.getByRole('status')).toContainText('Verified');
   expect(await page.evaluate(() => window.__diagramOneDriveMock.files.size)).toBe(0);
 
-  await oneDrive.getByRole('button', { name: 'Connect for diagram versions' }).click();
+  await oneDrive.getByRole('button', { name: 'Connect to OneDrive' }).click();
   await expect(oneDrive.getByRole('status')).toContainText('No OneDrive diagram versions');
   await oneDrive.locator('#diagramOneDriveSave').click();
   const confirm = page.locator('dialog.studio-dialog[open]').last();
@@ -267,7 +359,7 @@ for (const host of ['web app', 'VS Code']) {
     await startDiagram(page, { standalone });
     const versions = await openVersions(page);
     const panel = versions.locator('#diagramOneDriveVersions');
-    await panel.getByRole('button', { name: 'Connect for diagram versions' }).click();
+    await panel.getByRole('button', { name: 'Connect to OneDrive' }).click();
     await expect(panel.getByRole('status').first()).toContainText('No OneDrive diagram versions');
     await panel.getByRole('textbox', { name: 'Folder path (empty for root)' }).fill('Projects');
     await panel.getByRole('button', { name: 'Use folder' }).click();

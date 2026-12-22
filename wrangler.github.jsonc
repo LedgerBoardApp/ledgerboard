@@ -1,0 +1,26 @@
+{
+  "name": "ledgerboard-github",
+  "main": "scripts/diagram-github-worker.mjs",
+  "compatibility_date": "2026-08-04",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "api.ledgerboard.app/github/*", "zone_name": "ledgerboard.app" }
+  ],
+  "vars": {
+    "LEDGERBOARD_GITHUB_CLIENT_ID": "Iv23li8uvqIhLuNYvYJ6",
+    "LEDGERBOARD_GITHUB_REDIRECT_URI": "https://api.ledgerboard.app/github/callback",
+    "LEDGERBOARD_GITHUB_ORIGINS": "https://ledgerboard.app"
+  },
+  "observability": {
+    "enabled": false,
+    "redact_query_string": true
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "GITHUB_SESSIONS", "class_name": "GithubSessions" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GithubSessions"] }
+  ]
+}

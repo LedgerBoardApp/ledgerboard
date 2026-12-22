@@ -4,8 +4,8 @@
 
 Diagram versions are separate from the board connector below and are available in the browser
 and VS Code. The default scope is the dedicated app folder; an optional separate consent allows
-the user's own OneDrive folders. The public Pages build offers diagram opt-in but disables board
-cloud storage. See [diagram cloud storage](diagram-cloud-storage.md) for folder selection,
+the user's own OneDrive folders. The public Pages build offers diagram opt-in and explicit board
+copies, while keeping the legacy automatic board connector disabled. See [diagram cloud storage](diagram-cloud-storage.md) for folder selection,
 authentication setup, and recovery.
 
 After separate opt-in, an explicit save uploads only the open diagram, including its own ticket
@@ -48,9 +48,10 @@ separate reviewed origin before use as a connector, and that exact HTTPS origin 
 as a Single-page application redirect URI. Opening the module does not request a token or contact
 OneDrive until the explicit connect action.
 
-The public GitHub Pages build disables the board connector UI. It retains the shared public
-authentication helper for the separate diagram opt-in and allows only reviewed provider origins;
-local mode makes no request. VS Code webviews also keep board storage in local workspace mode.
+The public GitHub Pages build disables the legacy automatic board connector UI. It retains the
+shared public authentication helper for separate diagram opt-in and explicit board copies, and
+allows only reviewed provider origins; local mode makes no request. VS Code webviews also keep
+board storage in local workspace mode.
 
 ## App registration and public configuration
 

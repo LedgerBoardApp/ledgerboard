@@ -16,6 +16,9 @@
     "consent-denied": "Microsoft consent was not granted. OneDrive remains disconnected.",
     "reconnect-required": "Reconnect OneDrive diagram versions to continue.",
     "offline-pending": "OneDrive is unavailable. Your local diagram is unchanged. Try again when online.",
+    "missing-board": "This OneDrive folder does not contain a complete LedgerBoard board.",
+    "invalid-board": "Choose a complete, valid LedgerBoard board bundle.",
+    partial: "Some board files were saved. Check the folder before retrying; no complete save was reported.",
   };
 
   function folderPath(value) {
@@ -29,8 +32,8 @@
   }
 
   function ordinaryName(name) {
-    if (typeof name !== "string" || name.length > 120 || !/^[^/\\\u0000-\u001f]+\.ledger\.json$/i.test(name)
-      || /[<>:"|?*#%]/.test(name)) throw new VersionError("Choose a .ledger.json file from the selected folder.", "invalid");
+    if (typeof name !== "string" || name.length > 120 || !/^[^/\\\u0000-\u001f]+\.(?:ledgerdraw|ledger\.json)$/i.test(name)
+      || /[<>:"|?*#%]/.test(name)) throw new VersionError("Choose a .ledgerdraw or .ledger.json file from the selected folder.", "invalid");
     return name;
   }
 
@@ -56,6 +59,7 @@
     let disposed = false;
     let pending = null;
     let folder = "";
+    let mode = "app-folder";
 
     async function hash(bytes) {
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -103,11 +107,11 @@
       return source;
     }
 
-    async function list() {
-      const versions = (await activeTransport().list(folder)).flatMap((item) => {
+    async function list(path = folder) {
+      const versions = (await activeTransport().list(path)).flatMap((item) => {
         const version = parseVersionName(item.name);
         if (version) return [{ ...version, created: item.createdDateTime ?? null }];
-        if (typeof item.name === "string" && /\.ledger\.json$/i.test(item.name)) {
+        if (typeof item.name === "string" && /\.(?:ledgerdraw|ledger\.json)$/i.test(item.name)) {
           return [{ name: ordinaryName(item.name), ordinary: true, created: item.createdDateTime ?? null }];
         }
         return [];
@@ -178,11 +182,12 @@
       transport = undefined;
       pending = null;
       folder = "";
+      mode = "app-folder";
       await provider?.disconnect();
     }
 
     function state() {
-      return { available, connected: Boolean(transport), pending: Boolean(pending), folder };
+      return { available, connected: Boolean(transport), pending: Boolean(pending), folder, mode };
     }
 
     async function request(message) {
@@ -196,13 +201,15 @@
           case "diagramOneDriveConnect": {
             if (transport) throw new VersionError("OneDrive diagram versions are already connected.");
             controller = new AbortController();
-            const provider = await connect({ signal: controller.signal, mode: message.mode === "my-drive" ? "my-drive" : "app-folder",
+            const requestedMode = message.mode === "my-drive" ? "my-drive" : "app-folder";
+            const provider = await connect({ signal: controller.signal, mode: requestedMode,
               config: message.config });
             if (disposed) {
               await provider.disconnect();
               throw new VersionError("The diagram session closed before connecting.");
             }
             transport = provider;
+            mode = requestedMode;
             break;
           }
           case "diagramOneDriveDisconnect": await disconnect(); break;
@@ -214,10 +221,21 @@
             }
             if (pending) throw new VersionError("Check the interrupted OneDrive save before switching folders.", "pending");
             folder = path;
-            result = await list();
+            result = message.board ? { versions: [] } : await list();
             break;
           }
-          case "diagramOneDriveList": result = await list(); break;
+          case "diagramOneDriveFolders": {
+            activeTransport();
+            if (typeof transport.folders !== "function") throw new VersionError("Folder browsing is unavailable. Reconnect and try again.");
+            const path = folderPath(message.path ?? folder);
+            const folders = await transport.folders(path);
+            if (!Array.isArray(folders) || folders.some((item) => typeof item?.name !== "string" || !item.name)) {
+              throw new VersionError("OneDrive returned an invalid folder listing.");
+            }
+            result = { folders };
+            break;
+          }
+          case "diagramOneDriveList": result = await list(message.path === undefined ? folder : folderPath(message.path)); break;
           case "diagramOneDriveSave": result = await save(message.source, message.parent); break;
           case "diagramOneDriveReconcile":
             activeTransport();
@@ -238,6 +256,18 @@
             result = { source, title: documentFor(source).title };
             break;
           }
+          case "diagramOneDriveBoardRead": {
+            activeTransport();
+            if (!transport.boardRead) throw new VersionError("Board storage is unavailable in this OneDrive connector.", "invalid-board");
+            result = await transport.boardRead(folderPath(message.path ?? folder));
+            break;
+          }
+          case "diagramOneDriveBoardSave": {
+            activeTransport();
+            if (!transport.boardSave) throw new VersionError("Board storage is unavailable in this OneDrive connector.", "invalid-board");
+            result = await transport.boardSave(folderPath(message.path ?? folder), message.bundle, message.expected);
+            break;
+          }
           default: throw new VersionError("Unknown OneDrive diagram request.");
         }
         return { ok: true, ...state(), ...result };
@@ -245,7 +275,9 @@
         const message = error instanceof VersionError ? error.message
           : Object.hasOwn(safeErrors, error?.code) ? safeErrors[error.code]
             : "The OneDrive diagram operation failed. Your local diagram is unchanged.";
-        return { ok: false, ...state(), message };
+        return { ok: false, ...state(), message, code: error?.code,
+          ...(error?.revisions ? { revisions: error.revisions } : {}), ...(error?.missing ? { missing: error.missing } : {}),
+          ...(error?.persisted ? { persisted: error.persisted } : {}) };
       } finally {
         busy = false;
       }

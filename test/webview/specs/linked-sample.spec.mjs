@@ -96,6 +96,7 @@ test('the linked preview keeps the approved lilac and geometry at narrow widths 
   await openSample(page);
   const preview = linked(page).locator('svg[viewBox]');
   const card = page.locator('[data-card-id="AO-007"]');
+  await expect(page.locator('#boardCloudButton')).toBeHidden();
   const bounds = await card.boundingBox();
   expect(bounds.x).toBeGreaterThan(15);
   expect(bounds.x).toBeLessThan(30);

@@ -15,6 +15,7 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   const template = html.match(/<template id="ledgerboardDiagramScripts">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(template, 'Diagram scripts must remain in the single offline file but must not execute for a cold board.');
   const deferred = scripts(template);
+  assert.ok(deferred.some(({ name }) => name === 'diagram-tree-rules'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-modules'));
   assert.ok(deferred.some(({ name }) => name === 'studio-canvas'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-editor'));
@@ -30,7 +31,7 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   const critical = scripts(html.replace(template, ''));
   const bytes = critical.reduce((total, { source }) => total + Buffer.byteLength(source), 0);
   assert.ok(bytes < 750_000, `Cold board scripts are ${bytes} bytes; budget is 750000 bytes.`);
-  assert.ok(!critical.some(({ name }) => ['diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
+  assert.ok(!critical.some(({ name }) => ['diagram-tree-rules', 'diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
   assert.ok(critical.some(({ source }) => source.includes('function startKanbanApp')));
   assert.ok(critical.some(({ source }) => source.includes('function initBoardModel')));
   assert.ok(critical.some(({ name }) => name === 'sample'), 'The board preview must not need optional Studio assets.');

@@ -130,6 +130,7 @@
                   <span id="draftBoardStatus" hidden>Draft in this tab</span>
                   <span id="draftMetaDivider" aria-hidden="true" hidden>·</span>
                   <button id="draftSaveButton" type="button" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>Save to folder</button>
+                  <button class="secondary-button" id="boardCloudButton" type="button" aria-haspopup="dialog" hidden>Cloud storage…</button>
                   <span id="sampleMeta" hidden>Sample board</span>
                   <span id="sampleMetaDivider" aria-hidden="true" hidden>·</span>
                   <button id="sampleFilesButton" type="button" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg>View files</button>
@@ -764,23 +765,31 @@
           <p class="visually-hidden" id="studioAnnouncer" role="status" aria-live="polite"></p>
           <div class="studio-version-panels" id="studioVersionPanels" hidden>
           <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->
+          <!-- LEDGERBOARD_DIAGRAM_GITHUB_PANEL -->
           <details class="diagram-panel" id="diagramOneDriveVersions" hidden>
             <summary>OneDrive diagram versions</summary>
-            <p>Save only the open diagram. The default is your OneDrive app folder; you can choose a folder there or explicitly grant access to your own OneDrive folders. Existing versions are never replaced.</p>
+            <p>Connect with your Microsoft account. Save only the open diagram; existing versions are never replaced. Choose a folder in your own OneDrive or use LedgerBoard's app folder.</p>
             <p id="diagramOneDriveStatus" role="status"></p>
             <div class="diagram-cloud-config" id="diagramOneDriveConfig">
               <div class="field" id="diagramOneDriveClientField" hidden>
                 <label for="diagramOneDriveClient">Public Microsoft app client ID</label>
                 <input id="diagramOneDriveClient" type="text" autocomplete="off" spellcheck="false" placeholder="Registered application ID">
               </div>
-              <label class="diagram-check"><input id="diagramOneDriveMyDrive" type="checkbox"> Access folders anywhere in my OneDrive (separate Files.ReadWrite consent)</label>
+              <label class="diagram-check"><input id="diagramOneDriveMyDrive" type="checkbox"> Access folders anywhere in my OneDrive (separate Microsoft consent)</label>
             </div>
             <div class="diagram-file-actions">
-              <button class="secondary-button" id="diagramOneDriveConnect" type="button">Connect for diagram versions</button>
+              <button class="secondary-button" id="diagramOneDriveConnect" type="button">Connect to OneDrive</button>
+              <button class="secondary-button" id="diagramOneDriveChoose" type="button">Choose a folder in my OneDrive…</button>
               <button class="secondary-button" id="diagramOneDriveSave" type="button" hidden>Save OneDrive version…</button>
               <button class="secondary-button" id="diagramOneDriveList" type="button" hidden>Refresh versions</button>
               <button class="secondary-button" id="diagramOneDriveReconcile" type="button" hidden>Check interrupted save</button>
               <button class="secondary-button" id="diagramOneDriveDisconnect" type="button" hidden>Disconnect diagram versions</button>
+            </div>
+            <div class="diagram-cloud-picker" id="diagramOneDrivePicker" hidden>
+              <nav class="diagram-cloud-breadcrumbs" id="diagramOneDriveBreadcrumbs" aria-label="OneDrive folders"></nav>
+              <p id="diagramOneDrivePickerStatus" class="diagram-panel-note" role="status"></p>
+              <ul class="diagram-outline" id="diagramOneDriveFolderList" aria-label="Folders in OneDrive"></ul>
+              <button class="secondary-button" id="diagramOneDriveUseCurrent" type="button">Use this folder</button>
             </div>
             <div class="diagram-cloud-folder" id="diagramOneDriveFolderControls" hidden>
               <label class="field"><span>Folder path (empty for root)</span><input id="diagramOneDrivePath" type="text" maxlength="512" placeholder="Projects/Design"></label>
@@ -976,6 +985,17 @@
         <button class="secondary-button" id="draftSaveCancelButton" type="button">Cancel</button>
         <button class="secondary-button" id="draftExportButton" type="button">Export ZIP</button>
         <button class="primary-button" id="draftChooseFolderButton" type="button">Choose folder</button>
+      </div>
+    </dialog>
+
+    <dialog class="confirmation-dialog" id="boardCloudDialog" aria-labelledby="boardCloudTitle">
+      <div class="dialog-header"><h2 id="boardCloudTitle">Board cloud storage</h2><button id="boardCloudClose" type="button" aria-label="Close">×</button></div>
+      <p>Save or open the three board Markdown files in your own cloud folder. Local board files are never changed by a cloud copy.</p>
+      <div class="diagram-file-actions">
+        <button class="secondary-button" id="boardCloudOpenOneDrive" type="button">Open from OneDrive</button>
+        <button class="secondary-button" id="boardCloudSaveOneDrive" type="button">Save to OneDrive</button>
+        <button class="secondary-button" id="boardCloudOpenGithub" type="button">Open from GitHub</button>
+        <button class="secondary-button" id="boardCloudSaveGithub" type="button">Save to GitHub</button>
       </div>
     </dialog>
 
@@ -1202,12 +1222,13 @@
     <!-- LEDGERBOARD_SAMPLE -->
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
-    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->
     <!-- LEDGERBOARD_DIAGRAM_LOADER -->
     <!-- LEDGERBOARD_STANDALONE -->
     <!-- LEDGERBOARD_MENU_POSITION -->
     <template id="ledgerboardDiagramScripts">
+    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->
+    <!-- LEDGERBOARD_DIAGRAM_GITHUB_AUTH -->
     <!-- LEDGERBOARD_DIAGRAM_MODULES -->
     <!-- LEDGERBOARD_STUDIO_BASE -->
     <!-- LEDGERBOARD_STUDIO_CANVAS -->
@@ -1218,6 +1239,7 @@
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->
+    <!-- LEDGERBOARD_DIAGRAM_GITHUB_UI -->
     </template>
     <!-- LEDGERBOARD_START_SCRIPT -->
     <!-- LEDGERBOARD_APP -->

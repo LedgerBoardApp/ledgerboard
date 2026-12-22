@@ -1,0 +1,21 @@
+          <details class="diagram-panel" id="diagramGithubVersions" hidden>
+            <summary>GitHub diagrams</summary>
+            <p>Open or save diagrams in a GitHub repository you choose. Only diagram files are read or written; board Markdown is never sent.</p>
+            <p id="diagramGithubStatus" role="status"></p>
+            <div class="diagram-file-actions">
+              <button class="secondary-button" id="diagramGithubConnect" type="button">Connect GitHub</button>
+              <a class="secondary-button" id="diagramGithubInstall" href="https://github.com/apps/ledgerboard-diagrams/installations/new" target="_blank" rel="noopener noreferrer">Install GitHub App…</a>
+              <button class="secondary-button" id="diagramGithubDisconnect" type="button" hidden>Disconnect GitHub</button>
+            </div>
+            <div id="diagramGithubSelection" class="diagram-cloud-folder" hidden>
+              <label class="field"><span>Repository</span><select id="diagramGithubRepository" aria-label="Repository"><option value="">Choose a repository…</option></select></label>
+              <label class="field"><span>Branch</span><select id="diagramGithubBranch" aria-label="Branch"><option value="">Choose a branch…</option></select></label>
+              <nav class="diagram-cloud-breadcrumbs" id="diagramGithubBreadcrumbs" aria-label="GitHub folders"></nav>
+              <ul class="diagram-outline" id="diagramGithubEntries" aria-label="GitHub folders and diagrams"></ul>
+            </div>
+            <div id="diagramGithubSaveControls" class="diagram-cloud-folder" hidden>
+              <label class="field"><span>File name</span><input id="diagramGithubName" type="text" maxlength="120" autocomplete="off" spellcheck="false"></label>
+              <button class="secondary-button" id="diagramGithubSave" type="button">Save diagram</button>
+            </div>
+            <button class="secondary-button" id="diagramGithubUseFolder" type="button" hidden>Use this folder</button>
+          </details>

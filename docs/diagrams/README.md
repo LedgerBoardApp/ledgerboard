@@ -24,7 +24,7 @@ easy to review, diff and merge in Git.
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
-  you choose an explicit cloud action: [Google Drive or OneDrive versions](#google-drive-and-onedrive-versions).
+  you choose an explicit cloud action: [GitHub, Google Drive or OneDrive versions](#github-google-drive-and-onedrive-versions).
   The optional [VS Code model requests](#propose-changes-with-the-vs-code-model) can also share
   diagram content, and only after you approve the exact text.
 
@@ -70,7 +70,7 @@ Related references:
   - [Tidy with Copilot](#tidy-with-copilot)
   - [Link diagrams to tickets](#link-diagrams-to-tickets)
   - [Older `.ledger.json` diagrams](#older-ledgerjson-diagrams)
-  - [Google Drive and OneDrive versions](#google-drive-and-onedrive-versions)
+  - [GitHub, Google Drive and OneDrive versions](#github-google-drive-and-onedrive-versions)
   - [Autosave and the save status](#autosave-and-the-save-status)
   - [Changes made outside the Studio](#changes-made-outside-the-studio)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -707,7 +707,9 @@ unsaved changes, the web app asks before the page is closed or reloaded, and an 
 waits until the diagram is saved. Closing a diagram whose changes could not be saved asks whether to
 discard them or keep editing.
 
-### Google Drive and OneDrive versions
+<a id="google-drive-and-onedrive-versions"></a>
+
+### GitHub, Google Drive and OneDrive versions
 
 Choose **More actions** > **Version history…** to save the open diagram to Google Drive or OneDrive
 and to reopen saved versions. These are explicit actions: ordinary editing and autosave stay local,
@@ -718,6 +720,16 @@ replaces an earlier one. A version is named and typed by the format of its conte
 `.ledger.json` file (`application/json`) for an older one. A version whose name does not match its
 content is refused. Opening a version verifies it and produces an unsaved local copy, never a
 remote editing target; <kbd>Save</kbd> writes to a local destination, not back to the cloud.
+
+**GitHub.** Choose **Open from GitHub…** on Home or **More actions → Save to GitHub…** while a
+diagram is open. Connect with your own GitHub account, install LedgerBoard Diagrams on selected
+repositories, and choose a repository, branch and folder. Existing filenames are not replaced
+without confirmation; GitHub retains the previous file in commit history. Only `.ledgerdraw` and
+`.ledger.json` files are shown and ticket links are removed from saved copies.
+
+The public web app also has **Cloud storage…** beside the board for explicit board copies. It
+opens or saves exactly the three board Markdown files to OneDrive or GitHub without turning on
+automatic synchronization.
 
 **Google Drive.** The connector is separate from the hidden board app-data connector and uses only
 the `drive.file` scope. **Review consent & connect** opens Google's native authorization and
@@ -734,8 +746,9 @@ tries to revoke the broker grant without deleting files.
 **OneDrive.** **OneDrive diagram versions** uses the dedicated app folder by default. Enter a
 relative path such as `Projects/Design`, then choose **Use folder** to reopen it or **Create folder
 if missing** to create only missing segments. The root is the app folder when the path is empty.
-The browser asks for a public Microsoft application ID; VS Code uses its Microsoft authentication
-provider and can use a public application ID from settings. **Access folders anywhere in my
+The public browser uses LedgerBoard's registration; visitors do not enter a Microsoft application
+ID. VS Code uses its Microsoft authentication provider and can use a public application ID from
+settings. **Access folders anywhere in my
 OneDrive** is a separate opt-in for delegated `Files.ReadWrite`, not `Files.ReadWrite.All`. It lets
 you choose folders in your own OneDrive; the default `Files.ReadWrite.AppFolder` remains narrower.
 **Save OneDrive version…** creates a new immutable version. **Refresh versions** lists versions and

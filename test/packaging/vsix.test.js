@@ -142,6 +142,28 @@ test('packages the OneDrive diagram bridge and live Graph transport without runt
   assert.equal(manifest.contributes.configuration.properties['ledgerBoard.oneDriveClientId'].type, 'string');
 });
 
+test('packages GitHub diagram storage without shipping its broker credentials', () => {
+  const html = readEntry('extension/media/index.html');
+  assert.match(html, /id="diagramGithubVersions" hidden/);
+  for (const module of ['diagram-github-auth', 'diagram-github-panel']) {
+    assert.ok(html.includes(`data-ledgerboard-module="${module}"`));
+  }
+  const bundle = readEntry('extension/dist/extension.js');
+  assert.ok(bundle.includes('diagramGithubStatus'));
+  assert.match(bundle, /api\.ledgerboard\.app[^;]{0,40}\/github/);
+  const installation = bundle.split(/["']/).find((part) => part.endsWith('/installations/new'));
+  assert.ok(installation, 'The VSIX must include the public GitHub App installation URL.');
+  const installationUrl = new URL(installation);
+  assert.equal(installationUrl.origin, 'https://github.com');
+  assert.equal(installationUrl.pathname, '/apps/ledgerboard-diagrams/installations/new');
+  assert.equal(installationUrl.search, '');
+  assert.equal(installationUrl.hash, '');
+  assert.equal(manifest.contributes.configuration.properties['ledgerBoard.githubBrokerUrl'].type, 'string');
+  assert.doesNotMatch(bundle, /LEDGERBOARD_GITHUB_CLIENT_SECRET|synthetic-test-value/);
+  assert.ok(![...names].some((name) => name.includes('diagram-github-broker')));
+  assert.ok(!names.has('extension/wrangler.github.jsonc'));
+});
+
 test('ships the diagram editor inside the one webview file and contributes Open Diagrams', () => {
   const html = readEntry('extension/media/index.html');
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);

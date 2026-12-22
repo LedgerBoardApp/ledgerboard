@@ -201,11 +201,16 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(html, /id="diagramOneDriveVersions"/);
   assert.match(html, /id="diagramDriveVersions"/);
   assert.match(html, /data-ledgerboard-module="diagram-drive-panel"/);
+  assert.match(html, /data-ledgerboard-module="diagram-github-panel"/);
   assert.match(html, /ledgerboard-diagram-version-v1/);
   assert.deepEqual(validatePagesHtml(html), []);
   const missingDrivePanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">[\s\S]*?<\/script>/, '');
   assert.deepEqual(validatePagesHtml(missingDrivePanel), [
     'Pages artifact is missing the opt-in diagram cloud controls.',
+  ]);
+  const missingGithubPanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-github-panel">[\s\S]*?<\/script>/, '');
+  assert.deepEqual(validatePagesHtml(missingGithubPanel), [
+    'Pages artifact is missing the opt-in GitHub diagram controls.',
   ]);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
   assert.match(diagramHtml, /id="diagramOneDriveVersions"/);

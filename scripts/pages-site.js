@@ -63,6 +63,9 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
       || !/data-ledgerboard-module=["']diagram-onedrive-panel["']/.test(html)) {
       findings.push('Pages artifact is missing the opt-in diagram cloud controls.');
     }
+    if (/id="diagramGithubVersions"/.test(html) && !/data-ledgerboard-module=["']diagram-github-panel["']/.test(html)) {
+      findings.push('Pages artifact is missing the opt-in GitHub diagram controls.');
+    }
   } else if (/data-ledgerboard-module=["'](?:onedrive-storage|diagram-drive-panel|diagram-onedrive-panel)["']/.test(html)) {
     findings.push('Legacy local-only Pages artifact contains a cloud connector.');
   }

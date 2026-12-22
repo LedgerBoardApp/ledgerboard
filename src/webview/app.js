@@ -137,6 +137,8 @@
   let diagramEditor;
   let diagramGallery;
   let diagramOneDrive;
+  let diagramGithub;
+  let boardCloudFocus;
   initialize();
 
   function ensureDiagrams() {
@@ -150,6 +152,7 @@
       onStateChange: () => {
         diagramGallery?.onDocumentChange(state.currentView === "diagrams");
         diagramOneDrive?.update();
+        diagramGithub?.update();
         startScreen?.updateContinue();
         scheduleUpdateSafetyCheck();
       },
@@ -157,6 +160,9 @@
     diagramGallery = window.LedgerBoardDiagramGallery.create({
       editor: diagramEditor,
       standalone,
+      openOneDrive: (action, returnTo) => diagramOneDrive?.open(action, returnTo),
+      openGithub: (action, returnTo) => diagramGithub?.open(action, returnTo),
+      githubAvailable: () => diagramGithub?.available() === true,
       findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
       openTicket: (id) => {
         if (sampleActive()) {
@@ -182,9 +188,25 @@
         else if (focusedCard) findVisibleCard(focusedCard)?.focus({ preventScroll: true });
       },
     });
-    diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone });
+    const boardCloud = standalone ? {
+      bundle() {
+        if (!state.board) return null;
+        const bundle = localBundle();
+        model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+        return bundle;
+      },
+      async open(bundle, provider) {
+        model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
+        if (hasPendingBoardChanges() && !window.confirm("Discard unsaved or unexported board changes before opening the cloud copy?")) return false;
+        const result = await diagramEditor.request("boardCloudOpen", { bundle, provider });
+        return result.ok;
+      },
+    } : undefined;
+    diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor, { standalone, board: boardCloud });
+    diagramGithub = window.LedgerBoardDiagramGithubPanel?.create(diagramEditor, { board: boardCloud });
     if (standalone) diagramGallery.start({ followInitial: navigation.isDiagramPath() });
     diagramOneDrive?.start();
+    void diagramGithub?.start().then(() => diagramGallery?.refreshCloud());
     window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
     startupMark("diagrams-ready");
     return { editor: diagramEditor, gallery: diagramGallery };
@@ -209,6 +231,8 @@
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
       "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
+      "boardCloudButton", "startCloudButton", "boardCloudDialog", "boardCloudClose",
+      "boardCloudOpenOneDrive", "boardCloudSaveOneDrive", "boardCloudOpenGithub", "boardCloudSaveGithub",
       "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftMetaDivider", "draftSaveButton", "draftRenameButton",
       "draftHint", "draftHintCopy", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
       "startFreshBoardButton", "draftSaveDialog", "draftSaveCloseButton", "draftSaveCancelButton",
@@ -586,6 +610,7 @@
   function updateSampleFooter() {
     const active = sampleActive();
     elements.sampleFooter.hidden = !active;
+    elements.boardCloudButton.hidden = !standalone || active;
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
     elements.sampleFilesButton.hidden = !active;
@@ -635,6 +660,16 @@
   }
 
   function bindEvents() {
+    elements.boardCloudButton.hidden = !standalone || sampleActive();
+    elements.startCloudButton.hidden = !standalone;
+    elements.boardCloudButton.addEventListener("click", openBoardCloud);
+    elements.startCloudButton.addEventListener("click", openBoardCloud);
+    elements.boardCloudClose.addEventListener("click", closeBoardCloud);
+    elements.boardCloudDialog.addEventListener("cancel", (event) => { event.preventDefault(); closeBoardCloud(); });
+    elements.boardCloudOpenOneDrive.addEventListener("click", () => chooseBoardCloud("onedrive", "open"));
+    elements.boardCloudSaveOneDrive.addEventListener("click", () => chooseBoardCloud("onedrive", "save"));
+    elements.boardCloudOpenGithub.addEventListener("click", () => chooseBoardCloud("github", "open"));
+    elements.boardCloudSaveGithub.addEventListener("click", () => chooseBoardCloud("github", "save"));
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
     elements.newBoardButton.addEventListener("click", requestNewBoard);
@@ -1521,6 +1556,7 @@
       openOneDriveConnection();
       return;
     }
+
     if (state.storageMode === "google-drive") {
       openGoogleDriveConnection();
       return;
@@ -1534,6 +1570,27 @@
       return;
     }
     vscode.postMessage({ type: "selectBoard" });
+  }
+
+  function openBoardCloud(event) {
+    if (!standalone || sampleActive()) return;
+    boardCloudFocus = event.currentTarget;
+    elements.boardCloudSaveOneDrive.disabled = elements.boardCloudSaveGithub.disabled = !state.board;
+    elements.boardCloudDialog.showModal();
+  }
+
+  function closeBoardCloud() {
+    if (elements.boardCloudDialog.open) elements.boardCloudDialog.close();
+    boardCloudFocus?.focus?.();
+  }
+
+  function chooseBoardCloud(provider, action) {
+    if (action === "save" && !state.board) return;
+    const returnTo = boardCloudFocus;
+    elements.boardCloudDialog.close();
+    ensureDiagrams();
+    const panel = provider === "github" ? diagramGithub : diagramOneDrive;
+    panel?.open(`board-${action}`, returnTo);
   }
 
   function openSavedRepository() {
