@@ -22,6 +22,39 @@ Run everything with `npm run test:all`, or `npm run preflight` to include the st
 For cold-start measurements and the opt-in local VS Code trace, see
 [startup performance](startup-performance.md).
 
+## Chromium board smoke matrix
+
+The existing `webview-tests` job runs `npx playwright test` with no project filter, so it includes
+the full default suite and these dedicated Chromium projects:
+
+| Project | Viewport | Theme |
+| --- | --- | --- |
+| `chromium-smoke-390-light` | 390x844 | Light |
+| `chromium-smoke-390-dark` | 390x844 | Dark |
+| `chromium-smoke-768-light` | 768x1024 | Light |
+| `chromium-smoke-768-dark` | 768x1024 | Dark |
+| `chromium-smoke-1280-light` | 1280x720 | Light |
+| `chromium-smoke-1280-dark` | 1280x720 | Dark |
+| `chromium-smoke-1920-light` | 1920x1080 | Light |
+| `chromium-smoke-1920-dark` | 1920x1080 | Dark |
+
+Each project runs only `test/webview/specs/smoke.spec.mjs`. It loads the deterministic harness
+board; creates, edits and moves a ticket; checks saved `BOARD.md` and `KANBAN-HISTORY.md`; reloads
+the board through its action menu and reopens the ticket; and exercises search, combined filters
+and analytics overview/detail drilldowns without changing persisted files. The matrix uses the
+Desktop Chrome device with explicit viewport sizes, not mobile emulation; the responsive board UI
+still adapts to narrow widths. The harness mirrors the VS Code host's light/dark body classes so
+the board's theme styles are exercised, not only the browser media preference.
+
+`chromium-dark` runs all other specs except responsive; `chromium-light` still runs only rendering
+and label colors; `chromium-narrow` still runs only responsive at 620x900. No other project runs
+the dedicated smoke spec. Run `npx playwright test --project='chromium-smoke-*'` for just the
+matrix, or `npx playwright test --project='chromium-smoke-*' --repeat-each=3` to repeat it.
+Run `npx playwright test --repeat-each=3` to verify all webview specs, including the matrix.
+The smoke spec explicitly disables retries in every environment; the rest of the suite retains
+the general policy of one retry in CI and none locally. A first-attempt smoke failure is never
+silently accepted.
+
 ## Choosing the right layer
 
 Pick the cheapest layer that can actually fail when the behavior breaks.

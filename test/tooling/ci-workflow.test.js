@@ -256,6 +256,67 @@ test('the webview job installs only the browser binary on the hosted runner', ()
   );
 });
 
+test('the existing webview job runs the default suite and no extra browser engines', () => {
+  const webview = ciWorkflow.match(/^ {2}webview-tests:\n([\s\S]*?)(?=\n {2}integration-tests:)/m)[1];
+
+  assert.match(webview, /run: npx playwright test\s*$/m);
+  assert.match(webview, /run: npx playwright install chromium\s*$/m);
+  assert.doesNotMatch(webview, /playwright (?:install|test)[^\n]*(?:firefox|webkit|--project)/i);
+});
+
+test('the dedicated Chromium smoke matrix is isolated from the existing projects', async () => {
+  const { default: config } = await import('../../playwright.config.mjs');
+  const projects = new Map(config.projects.map((project) => [project.name, project]));
+  const sizes = [
+    [390, 844],
+    [768, 1024],
+    [1280, 720],
+    [1920, 1080],
+  ];
+  const smokeNames = sizes.flatMap(([width]) => (
+    ['light', 'dark'].map((theme) => `chromium-smoke-${width}-${theme}`)
+  ));
+  const smokeFile = 'test/webview/specs/smoke.spec.mjs';
+  const matches = (patterns) => (Array.isArray(patterns) ? patterns : [patterns])
+    .filter(Boolean).some((pattern) => path.matchesGlob(smokeFile, pattern));
+
+  assert.deepEqual([...projects.keys()].filter((name) => name.startsWith('chromium-smoke-')), smokeNames);
+  assert.equal(config.testMatch, '**/*.spec.mjs');
+  assert.equal(config.retries, process.env.CI ? 1 : 0);
+  assert.equal(projects.get('chromium-dark').use.colorScheme, 'dark');
+  assert.equal(projects.get('chromium-dark').testMatch, undefined);
+  assert.deepEqual(projects.get('chromium-dark').testIgnore, [
+    '**/responsive.spec.mjs', '**/smoke.spec.mjs',
+  ]);
+  assert.deepEqual(projects.get('chromium-light').testMatch, [
+    '**/rendering.spec.mjs', '**/label-colors.spec.mjs',
+  ]);
+  assert.equal(projects.get('chromium-light').use.colorScheme, 'light');
+  assert.equal(projects.get('chromium-narrow').testMatch, '**/responsive.spec.mjs');
+  assert.deepEqual(projects.get('chromium-narrow').use.viewport, { width: 620, height: 900 });
+
+  for (const [width, height] of sizes) {
+    for (const colorScheme of ['light', 'dark']) {
+      const project = projects.get(`chromium-smoke-${width}-${colorScheme}`);
+      assert.equal(project.testMatch, '**/smoke.spec.mjs');
+      assert.equal(project.testIgnore, undefined);
+      assert.equal(project.use.browserName, 'chromium');
+      assert.equal(project.use.defaultBrowserType, 'chromium');
+      assert.deepEqual(project.use.viewport, { width, height });
+      assert.equal(project.use.colorScheme, colorScheme);
+      assert.equal(project.use.isMobile, false);
+      assert.equal(project.use.hasTouch, false);
+    }
+  }
+  for (const [name, project] of projects) {
+    if (smokeNames.includes(name)) continue;
+    assert.ok(matches(project.testIgnore) || !matches(project.testMatch ?? config.testMatch),
+      `${name} must not duplicate the dedicated smoke spec`);
+  }
+  const smokeSource = fs.readFileSync(path.join(REPOSITORY_ROOT, smokeFile), 'utf8');
+  assert.match(smokeSource, /test\.describe\.configure\(\{\s*retries:\s*0\s*\}\)/);
+});
+
 test('every CI checkout refuses to persist the workflow credential', () => {
   const checkouts = ciWorkflow.match(/uses: actions\/checkout@[0-9a-f]{40}/g) ?? [];
   const persistFlags = ciWorkflow.match(/persist-credentials: false/g) ?? [];
