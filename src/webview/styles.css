@@ -45,6 +45,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
   --shadow-dialog: 0 32px 80px rgb(0 0 0 / 50%);
 }
 
+body.vscode-dark .brand-mark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .brand-mark {
+  color: var(--paper);
+}
+
 * {
   box-sizing: border-box;
 }
