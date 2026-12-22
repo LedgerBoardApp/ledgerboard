@@ -18,6 +18,28 @@ async function clickArtwork(page, index) {
   await page.mouse.click(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.3);
 }
 
+async function workspaceHeader(page) {
+  const header = page.locator('#startHeader');
+  const brand = page.locator('#startBrand');
+  const nav = workspace(page);
+  const guide = page.locator('#startGuideButton');
+  const theme = page.locator('#startThemeButton');
+  await expect(header).toBeVisible();
+  await expect(brand).toBeVisible();
+  await expect(nav).toBeVisible();
+  await expect(guide).toBeVisible();
+  await expect(theme).toBeVisible();
+  const [box, logo, icon, links, help, mode] = await Promise.all([
+    header.boundingBox(), brand.boundingBox(), brand.locator('svg').boundingBox(),
+    nav.boundingBox(), guide.boundingBox(), theme.boundingBox(),
+  ]);
+  return {
+    box, logo, icon, links, help, mode,
+    brandText: await brand.locator('span').isVisible(),
+    guideText: await guide.locator('span').isVisible(),
+  };
+}
+
 test('the standalone entry shows only the approved choices and a working guide', async ({ page }) => {
   await page.goto('/?standalone');
   await expect(start(page)).toBeVisible();
@@ -463,5 +485,73 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       expect(headline.y).toBeGreaterThan(85);
       expect(headline.y).toBeLessThan(120);
     }
+  });
+}
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 620, height: 900 },
+  { width: 720, height: 900 },
+  { width: 721, height: 900 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 2560, height: 1440 },
+]) {
+  test(`Board and Diagrams share a full-width, aligned workspace header at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/?standalone');
+    await start(page).getByRole('button', { name: 'New board' }).click();
+    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    const board = await workspaceHeader(page);
+
+    expect(board.box.x).toBe(0);
+    expect(board.box.width).toBe(viewport.width);
+    expect(board.box.height).toBe(viewport.width <= 720 ? 61 : 66);
+    const padding = viewport.width <= 378 ? 10 : viewport.width <= 720 ? 14 : Math.min(64, Math.max(24, viewport.width * 0.032));
+    expect(board.logo.x).toBeCloseTo(padding, 0);
+    expect(board.mode.x + board.mode.width).toBeCloseTo(viewport.width - padding, 0);
+    expect(board.icon.width).toBe(33);
+    expect(board.icon.height).toBe(33);
+    expect(board.brandText).toBe(viewport.width > 720);
+    expect(board.guideText).toBe(viewport.width > 720);
+    expect(board.logo.x + board.logo.width).toBeLessThan(board.links.x);
+    expect(board.links.x + board.links.width).toBeLessThan(board.help.x);
+    expect(board.help.x + board.help.width).toBeLessThanOrEqual(board.mode.x);
+    for (const link of await workspace(page).getByRole('link').all()) {
+      const bounds = await link.boundingBox();
+      expect(bounds.y).toBeGreaterThanOrEqual(board.box.y);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(board.box.y + board.box.height);
+    }
+    if (viewport.width > 720) expect(board.links.x + board.links.width / 2).toBeCloseTo(viewport.width / 2, 0);
+
+    await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
+    await expect(page.locator('#studioHome')).toBeVisible();
+    const gallery = await workspaceHeader(page);
+    expect(gallery).toEqual(board);
+    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    const diagram = await workspaceHeader(page);
+    expect(diagram).toEqual(board);
+    await expect(page.locator('#studioTopbar')).toBeVisible();
+    const toolbar = await page.locator('#studioTopbar').boundingBox();
+    expect(toolbar.y).toBe(board.box.height);
+    expect(toolbar.width).toBe(viewport.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
+    await page.locator('#startGuideButton').click();
+    await expect(page.getByRole('dialog', { name: 'Quick guide' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#startGuideButton')).toBeFocused();
+    await workspace(page).getByRole('link', { name: 'Board' }).click();
+    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    expect(await workspaceHeader(page)).toEqual(board);
+    await page.locator('#startGuideButton').click();
+    await expect(page.getByRole('dialog', { name: 'Quick guide' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#startGuideButton')).toBeFocused();
   });
 }
