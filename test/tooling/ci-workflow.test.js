@@ -286,6 +286,7 @@ test('the browser compatibility job installs and runs only the two opt-in engine
   assert.match(browser, /continue-on-error: true/);
   assert.match(browser, /if: steps\.browser-install\.outcome == 'failure'/);
   assert.match(browser, /--user "\$\(id -u\):\$\(id -g\)"/);
+  assert.match(browser, /-e CI=true -e GITHUB_ACTIONS=true/);
   assert.match(browser, /mcr\.microsoft\.com\/playwright:v1\.66\.0-noble/);
   assert.match(browser, /npm ci && npx playwright test --project=firefox-smoke --project=webkit-smoke/);
   const lock = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, 'package-lock.json'), 'utf8'));

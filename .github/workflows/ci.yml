@@ -168,7 +168,7 @@ jobs:
         run: |
           node_home=$(dirname "$(dirname "$(command -v node)")")
           docker run --rm --ipc=host --user "$(id -u):$(id -g)" \
-            -e HOME=/home/pwuser -v "$node_home:/opt/node22:ro" \
+            -e CI=true -e GITHUB_ACTIONS=true -e HOME=/home/pwuser -v "$node_home:/opt/node22:ro" \
             -v "$GITHUB_WORKSPACE:/work" -w /work \
             mcr.microsoft.com/playwright:v1.66.0-noble \
             bash -c 'export PATH="/opt/node22/bin:$PATH"; node --version; npm ci && npx playwright test --project=firefox-smoke --project=webkit-smoke'
