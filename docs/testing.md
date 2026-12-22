@@ -87,9 +87,10 @@ accessible-name tests remain enabled.
 `test/webview/specs/visual-baselines.spec.mjs` captures only `#appShell > main` at 1280x720 and 620x900
 and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
 the caret and disables animations; it explicitly uses Liberation Sans and Liberation Mono
-from Ubuntu's `fonts-liberation` package. The baselines are stored next to the spec, without
-a project name, as `*-linux.png`. The spec skips non-Chromium engines and non-Linux hosts;
-it is not a cross-platform screenshot contract.
+from Ubuntu's `fonts-liberation` package. Board captures wait for the initial load toast to
+disappear; no fixed sleep or masked overlay is used. The baselines are stored next to the spec,
+without a project name, as `*-linux.png`. The spec skips non-Chromium engines and non-Linux
+hosts; it is not a cross-platform screenshot contract.
 
 ```sh
 npx playwright install chromium
@@ -106,9 +107,10 @@ gh run list --workflow ci.yml --branch <branch>
 gh run download <run-id> -n visual-baselines -D test/webview/specs/visual-baselines.spec.mjs-snapshots
 ```
 
-Review and commit the three PNGs in that directory. The regular `webview-tests` job compares
-the committed baselines with the same Chromium project; generating them is opt-in and never
-silently updates snapshots in a normal run. On a local Linux machine, install `fonts-liberation`
+Review and commit the three PNGs in that directory. The opt-in generation runs three repetitions
+with one worker to avoid concurrent writes to the same snapshot. The regular `webview-tests`
+job compares the committed baselines with the same Chromium project; generating them is opt-in
+and never silently updates snapshots in a normal run. On a local Linux machine, install `fonts-liberation`
 and verify `fc-match 'Liberation Sans'` and `fc-match 'Liberation Mono'` before generating
 snapshots. Local non-Linux runs may skip this project without hiding the scans or smoke tests.
 

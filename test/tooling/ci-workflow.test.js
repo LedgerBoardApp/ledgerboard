@@ -354,7 +354,7 @@ test('visual baselines are Chromium-only, Linux-only and project independent', a
   assert.match(webview, /fc-match -f '%\{family\}\\n' 'Liberation Mono'/);
   assert.match(webview, /name: visual-baselines/);
   assert.match(webview, /test\/webview\/specs\/visual-baselines\.spec\.mjs-snapshots\//);
-  assert.match(webview, /npx playwright test --project=chromium-visual --update-snapshots/);
+  assert.match(webview, /npx playwright test --project=chromium-visual --update-snapshots --workers=1 --repeat-each=3/);
   assert.match(ciWorkflow, /update-visual-baselines:/);
 });
 

@@ -119,7 +119,7 @@ jobs:
           fc-match -f '%{family}\n' 'Liberation Mono' | grep -Fx 'Liberation Mono'
       - name: Generate Linux visual baselines (manual only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.update-visual-baselines }}
-        run: npx playwright test --project=chromium-visual --update-snapshots
+        run: npx playwright test --project=chromium-visual --update-snapshots --workers=1 --repeat-each=3
       - name: Upload generated Linux visual baselines
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update-visual-baselines }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

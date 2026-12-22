@@ -21,10 +21,20 @@ async function setVisualFonts(page) {
 
 const screenshot = { animations: 'disabled', caret: 'hide' };
 
+async function waitForLoadToast(page) {
+  await expect(page.locator('#toastRegion .toast')).toHaveCount(0, { timeout: 8_000 });
+}
+
 test('scopes the board surface to one rendered main', async ({ page }) => {
   await openBoard(page);
   await expect(boardSurface(page)).toHaveCount(1);
   await expect(boardSurface(page)).toBeVisible();
+});
+
+test('waits for the initial load toast before board captures', async ({ page }) => {
+  await openBoard(page);
+  await waitForLoadToast(page);
+  await expect(page.locator('#toastRegion .toast')).toHaveCount(0);
 });
 
 test.describe('stable Chromium board visuals', () => {
@@ -39,6 +49,7 @@ test.describe('stable Chromium board visuals', () => {
     await openBoard(page);
     await setVisualFonts(page);
     await expect(page.locator('#kanbanBoard .kanban-card')).toHaveCount(6);
+    await waitForLoadToast(page);
     await expect(boardSurface(page)).toHaveScreenshot('board-desktop-linux.png', screenshot);
   });
 
@@ -48,6 +59,7 @@ test.describe('stable Chromium board visuals', () => {
     await setVisualFonts(page);
     await expect(page.locator('#mobileColumnTabs [data-column="doing"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-card-id="AO-004"]')).toBeVisible();
+    await waitForLoadToast(page);
     await expect(boardSurface(page)).toHaveScreenshot('board-narrow-linux.png', screenshot);
   });
 
