@@ -2,7 +2,8 @@ import { createRequire } from 'node:module';
 
 import { expect, test } from '@playwright/test';
 
-import { installDiagramFolder, readDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { startHarness } from '../harness/server.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
@@ -10,6 +11,51 @@ const require = createRequire(import.meta.url);
 const { CURRENT_CONFIG, EMPTY_BOARD, HISTORY } = require('../../fixtures/board-fixtures.js');
 const start = (page) => page.locator('#startHome');
 const workspace = (page) => page.getByRole('navigation', { name: 'Workspace' });
+
+async function withHostedPage(run) {
+  const hosted = await startHarness(0, { pagesRoot: true });
+  try {
+    await run(hosted.url);
+  } finally {
+    await hosted.close();
+  }
+}
+
+async function trackDiagramTree(page) {
+  await page.addInitScript(() => {
+    window.__startDiagramTreeRequests = 0;
+    let acquire;
+    Object.defineProperty(window, 'acquireVsCodeApi', {
+      configurable: true,
+      get: () => acquire,
+      set(value) {
+        let api;
+        acquire = () => {
+          if (api) return api;
+          api = value();
+          const post = api.postMessage.bind(api);
+          api.postMessage = (message) => {
+            if (message.type === 'diagramTree') window.__startDiagramTreeRequests += 1;
+            return post(message);
+          };
+          return api;
+        };
+      },
+    });
+  });
+}
+
+async function diagramTreeRequests(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  return page.evaluate(() => window.__startDiagramTreeRequests);
+}
+
+async function rememberDiagram(page, base) {
+  await installDiagramFolder(page);
+  await page.goto(base);
+  await seedDiagramFolder(page, [{ path: 'Remembered diagram.ledgerdraw', source: diagramSource('remembered', 'Remembered diagram') }]);
+  await authorizeDiagramFolder(page);
+}
 
 async function clickArtwork(page, index) {
   const art = start(page).locator('.choice').nth(index).locator('.art');
@@ -179,6 +225,92 @@ test('standalone diagram entry aliases are valid and malformed IDs still warn', 
   await page.reload();
   await expect(page.locator('#toastRegion')).toContainText('This diagram address is not valid');
 });
+
+for (const hash of ['#diagrams', '#diagram']) {
+  test(`a fresh hosted ${hash} entry finishes the diagram directory without a folder`, async ({ page }) => {
+    await withHostedPage(async (base) => {
+      await trackDiagramTree(page);
+      await page.goto(`${base}${hash}`);
+      await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+      await expect(page.locator('#diagramsView')).toBeVisible();
+      await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
+      await expect(page.locator('#studioHomeTitle')).toHaveText('Draw it out, right beside your board');
+      await expect(page.locator('#studioHome [data-testid="home-choose-folder"]')).toBeVisible();
+      await expect(page.locator('#studioTreePanel')).toContainText('Choose a folder to keep your diagrams');
+      await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      await expect(page).toHaveURL(`${base}${hash}`);
+      expect(await diagramTreeRequests(page)).toBe(1);
+    });
+  });
+
+  test(`a fresh hosted ${hash} entry lists a remembered folder once`, async ({ page }) => {
+    await withHostedPage(async (base) => {
+      await trackDiagramTree(page);
+      await rememberDiagram(page, base);
+      await page.goto(`${base}${hash}`);
+      await page.reload();
+      await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
+      await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
+      await expect(page.locator('#studioHome [data-testid="home-count"]')).toHaveText('1');
+      await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
+      await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      expect(await diagramTreeRequests(page)).toBe(1);
+
+      await workspace(page).getByRole('link', { name: 'Home' }).click();
+      await expect(start(page)).toBeVisible();
+      expect(await diagramTreeRequests(page)).toBe(1);
+      await start(page).getByRole('button', { name: 'New board' }).click();
+      await expect(page.locator('#boardView')).toBeVisible();
+      // Loading a board refreshes the gallery's context; showing Diagrams itself must not read again.
+      const afterBoard = await diagramTreeRequests(page);
+      await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
+      await expect(page.locator('#studioHome')).toBeVisible();
+      await expect(page).toHaveURL(`${base}diagram/`);
+      await page.goBack();
+      await expect(page.locator('#boardView')).toBeVisible();
+      await page.goForward();
+      await expect(page.locator('#studioHome')).toBeVisible();
+      await expect(page.locator('#studioHome [data-testid="home-count"]')).toHaveText('1');
+      expect(await diagramTreeRequests(page)).toBe(afterBoard);
+    });
+  });
+}
+
+test('a hosted diagram ID reads its folder once before opening the matching document', async ({ page }) => {
+  await withHostedPage(async (base) => {
+    await trackDiagramTree(page);
+    await rememberDiagram(page, base);
+    await page.goto(`${base}diagram/#d=remembered`);
+    await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Remembered diagram');
+    await expect(page.locator('#studioHome')).toBeHidden();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
+    expect(await diagramTreeRequests(page)).toBe(1);
+  });
+});
+
+for (const hash of ['#flow', '#example']) {
+  test(`a hosted ${hash} sample never reads a remembered diagram folder`, async ({ page }) => {
+    await withHostedPage(async (base) => {
+      await trackDiagramTree(page);
+      await rememberDiagram(page, base);
+      await page.goto(`${base}${hash}`);
+      await page.reload();
+      if (hash === '#flow') {
+        await expect(page.locator('#studioCanvas')).toBeVisible();
+        await expect(page.locator('#studioScene')).toContainText('Ready?');
+        await expect(page.locator('#sampleFooterMessage')).toContainText('No files are read or saved.');
+      } else {
+        await expect(page.locator('#boardView')).toBeVisible();
+        await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+      }
+      expect(await diagramTreeRequests(page)).toBe(0);
+    });
+  });
+}
 
 test('draft board N and slash shortcuts work without interrupting inputs, dialogs, edits or other views', async ({ page }) => {
   await page.goto('/?standalone');

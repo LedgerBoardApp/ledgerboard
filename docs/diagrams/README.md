@@ -84,10 +84,11 @@ Related references:
   reloads the page, and an open ticket draft or diagram stays as it was.
 - In VS Code, run **LedgerBoard: Open Diagrams** to open the Studio without a board, or right-click
   a `.ledgerdraw` or `.ledger.json` file in Explorer and choose **Open Diagrams** to open that file.
-- In the web app, open `/diagram/` directly. An address such as `/diagram/#d=checkout` identifies a
-  diagram by its document ID, never by its file name or contents. Reloading can reopen a unique
-  match in an authorized folder, even offline with the installed app. If access is missing, choose
-  the folder again or open the file. An address does not store a draft.
+- In the web app, open `/diagram/` directly; `/#diagrams` and `/#diagram` also open the gallery.
+  An address such as `/diagram/#d=checkout` identifies a diagram by its document ID, never by its
+  file name or contents. Reloading can reopen a unique match in an authorized folder, even offline
+  with the installed app. If access is missing, choose the folder again or open the file. An
+  address does not store a draft.
 
 Without a diagrams folder, Home offers **Choose folder…** in the web app and asks you to open a
 folder in VS Code. **Try without saving** starts a draft that exists only in this window until you
