@@ -5620,6 +5620,7 @@
     }
     if (view === "diagrams") {
       const diagrams = ensureDiagrams();
+      void diagrams.gallery.ensureStarted();
       diagrams.editor.show();
     }
     if (context === "board" && state.board) {

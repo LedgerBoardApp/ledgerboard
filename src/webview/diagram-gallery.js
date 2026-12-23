@@ -255,10 +255,6 @@
     const toast = (message, tone = "info") => {
       if (message) showToast?.(message, tone);
     };
-    const show = (view, options) => {
-      showView?.(view, options);
-      if (view === "diagrams") void ensureStarted();
-    };
     const tickets = {
       find(id) {
         try {
@@ -292,13 +288,14 @@
       if (started) return starting ?? Promise.resolve();
       if (!directory) return Promise.resolve();
       started = true;
-      starting = directory.refresh();
+      starting = directory.refresh().finally(() => { starting = null; });
       return starting;
     }
 
     async function refreshNow() {
       if (sample?.active()) return Promise.resolve();
       if (!directory) return;
+      if (starting) return starting;
       started = true;
       await directory.refresh();
     }
@@ -645,7 +642,7 @@
 
     async function showForTicket(ticketId) {
       if (sample?.active()) { sample.back?.(); return; }
-      show("diagrams");
+      showView?.("diagrams");
       await ensureStarted();
       layout.showTab("diagrams");
       layout.setSidebar(true, { quiet: true });
@@ -676,7 +673,7 @@
     // ---- Host-driven reveal (VS Code "Show in Diagrams", file links) ----
 
     async function reveal(file) {
-      show("diagrams");
+      showView?.("diagrams");
       if (directory && (!started || directory.state.status !== "ready")) await refreshNow();
       if (!file) return false;
       const node = file.fileId ? directory?.findByFileId?.(file.fileId) : null;
@@ -738,7 +735,6 @@
       if (sample?.active()) return;
       navigation += 1;
       resolving = false;
-      if (view === "diagrams") void ensureStarted();
       if (standalone) writeLocation(view, { anchor });
     }
 
@@ -809,7 +805,7 @@
             restoreLocation(index);
             return;
           }
-          show("diagrams", { fromLocation: true });
+          showView?.("diagrams", { fromLocation: true });
           const outcome = await openRoute(target, turn, index);
           if (outcome === "stale" || outcome === "kept") return;
           if (outcome === "missing") {
@@ -818,7 +814,7 @@
           accepted = { index: index ?? accepted.index, url };
           return;
         }
-        show(initialView(), { fromLocation: true });
+        showView?.(initialView(), { fromLocation: true });
         if (diagramPath && hash && !ENTRY_HASHES.has(hash) && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }
@@ -911,6 +907,7 @@
 
     return {
       start,
+      ensureStarted,
       showForTicket,
       refreshContext,
       updateView,
