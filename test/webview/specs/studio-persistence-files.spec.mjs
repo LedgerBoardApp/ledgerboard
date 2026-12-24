@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { homeBlank } from './studio-chrome-fixture.mjs';
 import {
   announcements, announcer, banner, checkoutSource, chooseFromMenu, clickObject, drawRectangle, editor, exports, legacySource, nudgeDown,
   openFromTree, openSeeded, openStudio, parse, posted, recordAnnouncements, refreshTree, saveStatus, seed, showOnCanvas, STUDIO_VIEWPORT,
@@ -87,12 +88,13 @@ test.describe('Studio files', () => {
 
   test('keeps a new diagram as a draft when no diagrams folder is available', async ({ page }) => {
     await page.evaluate(() => window.ledgerboardHarness.setDiagramTreeAvailable(false));
-    await home(page).getByTestId('home-new').click();
+    await refreshTree(page);
+    await homeBlank(page);
     await expect(page.getByTestId('topbar-save')).toHaveText('Draft — not saved yet');
     expect(await studioState(page)).toMatchObject({ open: true, file: { path: null, fileId: null, name: 'Untitled diagram.ledgerdraw' } });
     expect(await saveStatus(page)).toBe('draft');
     expect((await studioState(page)).save.message).toContain('Download or save a copy');
-    await expect(announcer(page)).toContainText('it is a draft');
+    await expect(announcer(page)).toHaveText('New diagram Untitled diagram. It is a draft until you download or save a copy.');
     await showOnCanvas(page);
     await drawRectangle(page, [0, 0], [120, 60], 'Draft shape');
     await page.waitForTimeout(400);
@@ -260,14 +262,17 @@ test.describe('Studio files', () => {
   });
 
   test('opens a file from the device and keeps saving to it', async ({ page }) => {
-    const openFile = home(page).getByTestId('home-open-file');
-    await openFile.click();
+    const openFile = async () => {
+      await home(page).getByRole('button', { name: 'Open', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Open a file…' }).click();
+    };
+    await openFile();
     await expect.poll(() => posted(page, 'diagramOpen')).toHaveLength(1);
     await expect(home(page)).toBeVisible();
     expect((await studioState(page)).open).toBe(false);
 
     await page.evaluate((source) => window.ledgerboardHarness.queueDiagramOpen('picked.ledgerdraw', source), checkoutSource());
-    await openFile.click();
+    await openFile();
     await expect(page.getByTestId('topbar-title')).toHaveText('picked');
     expect(await studioState(page)).toMatchObject({ title: 'picked', file: { name: 'picked.ledgerdraw', path: null, gallery: false } });
     await showOnCanvas(page);

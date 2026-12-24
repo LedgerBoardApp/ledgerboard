@@ -86,8 +86,8 @@
     return { id, paths, bounds, cx, cy, center, extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
   }
 
-  function textVisible(record, scale, icon) {
-    return record.tag === "text" && Number(record.attrs?.["font-size"] ?? 0) * scale >= (icon ? 5 : 4);
+  function textVisible(record, scale, minimum = 4) {
+    return record.tag === "text" && Number(record.attrs?.["font-size"] ?? 14) * scale >= minimum;
   }
 
   function hasText(record) {
@@ -95,7 +95,27 @@
   }
 
   function hasVisibleLabel(record, scale) {
-    return textVisible(record, scale, true) && hasText(record) || Boolean(record.children?.some((child) => hasVisibleLabel(child, scale)));
+    return textVisible(record, scale, 5) && hasText(record) || Boolean(record.children?.some((child) => hasVisibleLabel(child, scale)));
+  }
+
+  function cloudBoundary(object) {
+    if (object?.kind !== "shape") return false;
+    const ref = object.shape ?? "";
+    if (/^(?:cloud-boundaries|azure-groups|aws-groups)\./.test(ref)) return true;
+    if (!/^(?:azure|aws|gcp|google|google-cloud|az)\./.test(ref)) return false;
+    const D = root?.LedgerBoardDiagram;
+    return D?.resolveShape?.(ref)?.container === true;
+  }
+
+  function touchesTarget(point, target) {
+    const D = root?.LedgerBoardDiagram;
+    if (target.icon) {
+      const local = D.worldToLocal?.(target.object, point) ?? [point[0] - target.object.box[0], point[1] - target.object.box[1]];
+      const [left, top, right, bottom] = target.icon.bounds;
+      return local[0] >= left - 2 && local[0] <= right + 2 && local[1] >= top - 2 && local[1] <= bottom + 2;
+    }
+    if (!D.nodeOutline || !D.distanceToPolyline) return false;
+    return D.distanceToPolyline(point, D.nodeOutline(target.object), true) <= 2;
   }
 
   function iconTree(points, axis = 0) {
@@ -107,7 +127,7 @@
 
   function nearestIcon(tree, icon) {
     // Beyond this radius even the largest factor fits; the tree need not inspect more distant icons.
-    let distance = icon.extent * 1.8 / 0.8;
+    let distance = icon.extent * 1.4 / 0.8;
     function visit(node) {
       if (!node) return;
       if (node.point.id !== icon.id) {
@@ -123,11 +143,100 @@
     return distance;
   }
 
-  function decorateIcons(records, page, { dark = false, compact = false, scale = 1 } = {}) {
+  function endpointShift(page, object, end, toward, icon, factor) {
+    const D = root?.LedgerBoardDiagram;
+    if (!icon || factor <= 1 || typeof end?.[0] !== "string" || !D?.endpointPosition) return null;
+    const attached = D.endpointPosition(page, end, toward);
+    if (!attached) return null;
+    const point = D.worldToLocal?.(object, [attached.x, attached.y]) ?? [attached.x - object.box[0], attached.y - object.box[1]];
+    let dx = point[0] - icon.cx;
+    let dy = point[1] - icon.cy;
+    if (!dx && !dy) {
+      const next = D.worldToLocal?.(object, [attached.x + attached.dx, attached.y + attached.dy]) ?? [point[0] + attached.dx, point[1] + attached.dy];
+      dx = next[0] - point[0];
+      dy = next[1] - point[1];
+    }
+    if (!dx && !dy) return null;
+    const halfWidth = (icon.bounds[2] - icon.bounds[0]) * factor / 2;
+    const halfHeight = (icon.bounds[3] - icon.bounds[1]) * factor / 2;
+    const length = Math.min(dx ? halfWidth / Math.abs(dx) : Infinity, dy ? halfHeight / Math.abs(dy) : Infinity);
+    const edge = D.localToWorld?.(object, [icon.cx + dx * length, icon.cy + dy * length])
+      ?? [object.box[0] + icon.cx + dx * length, object.box[1] + icon.cy + dy * length];
+    const x = Number((edge[0] - attached.x).toFixed(2));
+    const y = Number((edge[1] - attached.y).toFixed(2));
+    return x || y ? [x, y] : null;
+  }
+
+  function pointsAt(value) {
+    return value.trim().split(/[\s,]+/).map(Number);
+  }
+
+  function moveNumbers(value, move) {
+    let index = 0;
+    return value.replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, (number) => {
+      const position = index++;
+      const shift = move(Math.floor(position / 2), position % 2);
+      return shift ? String(Number((Number(number) + shift).toFixed(2))) : number;
+    });
+  }
+
+  function movePath(value, start, end, all = false) {
+    return value.split(/(?=[Mm])/).map((part) => {
+      const count = (part.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).length / 2;
+      return moveNumbers(part, (point, axis) => {
+        if (all) return start?.[axis] ?? 0;
+        if (point === 0 || (point === 1 && part.includes("C") && start)) return start?.[axis] ?? 0;
+        if (point === count - 1 || (point === count - 2 && part.includes("C") && end)) return end?.[axis] ?? 0;
+        return 0;
+      });
+    }).join("");
+  }
+
+  function moveHead(record, shift) {
+    if (!shift) return record;
+    const attrs = { ...record.attrs };
+    if (record.tag === "circle") {
+      attrs.cx = String(Number((Number(attrs.cx) + shift[0]).toFixed(2)));
+      attrs.cy = String(Number((Number(attrs.cy) + shift[1]).toFixed(2)));
+    } else if (attrs.points) {
+      attrs.points = moveNumbers(attrs.points, (_, axis) => shift[axis]);
+    } else if (attrs.d) {
+      attrs.d = movePath(attrs.d, shift, null, true);
+    }
+    return { ...record, attrs };
+  }
+
+  function moveConnector(record, page, icons, factors) {
+    const object = page.objects[record.attrs?.["data-object-id"]];
+    if (!["arrow", "line"].includes(object?.kind)) return record;
+    const shifts = [endpointShift(page, page.objects[object.from?.[0]], object.from, object.to, icons.get(object.from?.[0]), factors.get(object.from?.[0]) ?? 1),
+      endpointShift(page, page.objects[object.to?.[0]], object.to, object.from, icons.get(object.to?.[0]), factors.get(object.to?.[0]) ?? 1)];
+    if (!shifts.some(Boolean)) return record;
+    const children = [...record.children];
+    const main = children.findIndex((child) => (child.tag === "polyline" && child.attrs?.points) || (child.tag === "path" && child.attrs?.d));
+    if (main < 0) return record;
+    const attrs = { ...children[main].attrs };
+    if (attrs.points) {
+      const points = pointsAt(attrs.points);
+      const count = points.length / 2;
+      attrs.points = moveNumbers(attrs.points, (point, axis) => point === 0 ? shifts[0]?.[axis] ?? 0 : point === count - 1 ? shifts[1]?.[axis] ?? 0 : 0);
+    } else if (attrs.d) attrs.d = movePath(attrs.d, ...shifts);
+    children[main] = { ...children[main], attrs };
+    const heads = children.map((child, index) => ({ child, index })).filter(({ child, index }) =>
+      index > main && ["polyline", "polygon", "circle", "path"].includes(child.tag) && (child.attrs?.points || child.attrs?.d || child.attrs?.cx));
+    const style = object.style ?? {};
+    const start = style.arrowStart && style.arrowStart !== "none";
+    const end = style.arrowEnd ? style.arrowEnd !== "none" : (style.arrowhead ?? (object.kind === "arrow" ? "end" : "none")) === "end";
+    const order = [start ? shifts[0] : null, end ? shifts[1] : null].filter((_, index) => index === 0 ? start : end);
+    heads.forEach(({ child, index }, head) => { if (order[head]) children[index] = moveHead(child, order[head]); });
+    return { ...record, children };
+  }
+
+  function decorateIcons(records, page, { dark = false, compact = false, scale = 1, iconOf = (id) => iconInfo(page, id) } = {}) {
     const icons = new Map();
     for (const record of records) {
       const id = record.attrs?.["data-object-id"];
-      const icon = id && iconInfo(page, id);
+      const icon = id && iconOf(id);
       if (icon) icons.set(id, { ...icon, shown: compact && hasVisibleLabel(record, scale) });
     }
     const factors = new Map();
@@ -136,7 +245,7 @@
       if (enlarged.length) {
         const tree = iconTree([...icons.values()]);
         for (const icon of enlarged) {
-          const factor = icon.extent > 0 ? Math.floor(Math.min(1.8, Math.max(1, 0.8 * nearestIcon(tree, icon) / icon.extent)) * 10000) / 10000 : 1;
+          const factor = icon.extent > 0 ? Math.floor(Math.min(1.4, Math.max(1, 0.8 * nearestIcon(tree, icon) / icon.extent)) * 10000) / 10000 : 1;
           factors.set(icon.id, factor);
         }
       }
@@ -159,7 +268,7 @@
       }
       return children ? { ...record, attrs, children } : { ...record, attrs };
     };
-    return records.map((record) => drawing(record));
+    return records.map((record) => compact ? moveConnector(drawing(record), page, icons, factors) : drawing(record));
   }
 
   function describeThumbnail(source, dark, themeOverride = {}) {
@@ -172,7 +281,7 @@
     const page = document.pages?.[document.pageOrder?.[0]];
     const meta = { pages: document.pageOrder.length, tickets: document.tickets ?? [] };
     if (!page) return { kind: "blank", ...meta };
-    const theme = { ...(dark ? D.darkTheme : D.lightTheme), ...themeOverride };
+    const theme = { ...(dark ? D.darkTheme : D.lightTheme), ...(root?.document ? { boundaryFill: "var(--card)" } : {}), ...themeOverride };
     let records;
     let bounds;
     try {
@@ -190,14 +299,44 @@
     const scale = Math.min(220 / (width + pad * 2), 112 / (height + pad * 2));
     const icons = new Map();
     const iconOf = (id) => {
-      if (!icons.has(id)) icons.set(id, Boolean(iconInfo(page, id)));
+      if (!icons.has(id)) icons.set(id, iconInfo(page, id));
       return icons.get(id);
     };
+    const targets = Object.entries(page.objects).flatMap(([id, object]) => {
+      const icon = iconOf(id);
+      return icon || cloudBoundary(object) ? [{ id, object, icon }] : [];
+    });
+    const connected = (object) => {
+      if (!["arrow", "line"].includes(object?.kind)) return false;
+      return [object.from, object.to].some((end, index) => {
+        if (!Array.isArray(end)) return false;
+        const target = typeof end[0] === "string" && targets.find(item => item.id === end[0]);
+        if (target) return true;
+        if (!targets.length) return false;
+        const position = D.endpointPosition?.(page, end, index ? object.from : object.to);
+        return position && targets.some(candidate => touchesTarget([position.x, position.y], candidate));
+      });
+    };
+    const minimum = (id) => {
+      const object = page.objects[id];
+      if (cloudBoundary(object) || connected(object)) return 7;
+      return iconOf(id) ? 5 : 4;
+    };
+    const minimums = new Map();
+    const minimumOf = (id) => {
+      if (!minimums.has(id)) minimums.set(id, minimum(id));
+      return minimums.get(id);
+    };
     const drawing = (record, owner) => {
-      if (record.tag === "rect" && record.attrs?.["data-label-halo"] === "true") return null;
       const id = record.attrs?.["data-object-id"] ?? owner;
-      if (record.tag === "text" && !textVisible(record, scale, iconOf(id))) return null;
+      const hiddenLabel = () => Number(page.objects[id]?.style?.fontSize ?? 14) * scale < minimumOf(id);
+      if (record.tag === "text" && !textVisible(record, scale, minimumOf(id))) return null;
       let attrs = record.attrs;
+      if (attrs?.["data-label-leader"] === "true" && hiddenLabel()) return null;
+      if (record.tag === "rect" && attrs?.["data-label-halo"] === "true") {
+        if (hiddenLabel()) return null;
+        attrs = { ...attrs, fill: "var(--diagram-picture-paper, var(--lilac-3))" };
+      }
       const stroke = attrs?.stroke;
       const painted = ["path", "polyline", "rect", "ellipse", "polygon", "line", "circle"].includes(record.tag)
         && typeof stroke === "string" && !["none", "transparent"].includes(stroke);
@@ -210,7 +349,7 @@
       }
       return record.children ? { ...record, attrs, children: record.children.map((child) => drawing(child, id)).filter(Boolean) } : { ...record, attrs };
     };
-    const decorated = decorateIcons(records, page, { dark, compact: true, scale });
+    const decorated = decorateIcons(records, page, { dark, compact: true, scale, iconOf });
     return { kind: "drawing", viewBox, background: theme?.background ?? "transparent", records: decorated.map((record) => drawing(record)).filter(Boolean), ...meta };
   }
 

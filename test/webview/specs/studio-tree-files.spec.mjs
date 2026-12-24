@@ -4,7 +4,7 @@ import {
   authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder,
 } from '../../fixtures/diagram-folder-fixture.mjs';
 import {
-  diagramSource, dialog, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree, openPath,
+  diagramSource, dialog, homeBlank, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree, openPath,
   parseDiagram, tree, treeItem, treeNames,
 } from './studio-chrome-fixture.mjs';
 
@@ -337,7 +337,7 @@ test.describe('Studio diagram tree states', () => {
     await expect(tree(page).locator('[data-testid="tree-new-folder"]')).toBeDisabled();
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state')).not.toContainText('null');
-    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'draft');
     await expect(page.locator('#studioSaveChip')).toContainText('Draft — not saved yet');
     await expect(tree(page)).toContainText('Open a folder to keep diagrams');
@@ -370,7 +370,7 @@ test.describe('Studio diagram tree states', () => {
     await expect(tree(page)).toContainText('Choose a folder to keep your diagrams');
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state')).not.toContainText('null');
-    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'draft');
     // With Home out of the way the tree offers the folder, quietly.
     const choose = tree(page).locator('[data-testid="tree-choose-folder"]');
@@ -397,6 +397,9 @@ test.describe('Studio diagram tree on the web app’s real folder', () => {
         throw error;
       });
       await page.evaluate(() => { window.location.hash = 'diagrams'; });
+      const home = page.locator('#studioHome');
+      await expect(home).toBeVisible();
+      await home.getByRole('button', { name: 'Folders', exact: true }).click();
       await treeItem(page, 'Notes, folder').focus();
       await page.keyboard.press('F2');
       const rename = tree(page).locator('[data-testid="tree-rename-input"]');

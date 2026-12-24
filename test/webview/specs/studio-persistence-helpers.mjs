@@ -30,12 +30,20 @@ export async function openStudio(page, { standalone = false } = {}) {
   await page.goto(standalone ? '/?standalone#diagrams' : '/');
   if (!standalone) await expect(page.locator('#welcomePanel')).toBeHidden();
   await showDiagrams(page);
+  if (!standalone) await showFolders(page);
 }
 
 export async function showDiagrams(page) {
   const standalone = await page.locator('body').getAttribute('data-start-host') === 'true';
   await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
+}
+
+async function showFolders(page) {
+  const home = page.locator('#studioHome');
+  if (!await home.isVisible()) return;
+  const folders = home.getByRole('button', { name: 'Folders', exact: true });
+  if (await folders.isVisible() && await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
 }
 
 /** Seeds files into the fake host's diagrams folder and returns `[{path, fileId}]`. */
@@ -100,6 +108,7 @@ export function treeItem(page, name) {
 
 /** Shows files that were seeded behind the tree's back, as the Refresh button does. */
 export async function refreshTree(page) {
+  await showFolders(page);
   await page.getByRole('button', { name: 'Refresh diagrams' }).click();
 }
 
@@ -109,6 +118,7 @@ function stemOf(name) {
 
 /** Clicks `path` in the Diagrams tree, expanding its folders first, and waits until it is open. */
 export async function openFromTree(page, path) {
+  await showFolders(page);
   const parts = path.split('/');
   for (const folderName of parts.slice(0, -1)) {
     const folder = treeItem(page, `${folderName}, folder`);

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  diagramSource, dialog, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
+  diagramSource, dialog, homeBlank, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
   watchErrors,
 } from './studio-chrome-fixture.mjs';
 import { banner, drawRectangle, legacySource } from './studio-persistence-helpers.mjs';
@@ -159,7 +159,7 @@ test.describe('Studio top bar', () => {
     await openDiagrams(page, {
       prepare: (target) => target.evaluate(() => window.ledgerboardHarness.setDiagramTreeAvailable(false)),
     });
-    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(chip(page)).toHaveAttribute('data-status', 'draft');
     await expect(chip(page)).toHaveText('Draft — not saved yet');
     await chip(page).click();
@@ -173,7 +173,7 @@ test.describe('Studio top bar', () => {
     const errors = watchErrors(page);
     await page.goto('/?standalone#diagrams');
     await page.locator('#startDiagramsLink').click();
-    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(chip(page)).toHaveText('Draft — not saved yet');
     await drawRectangle(page, [0, 0], [160, 90]);
 
@@ -377,7 +377,7 @@ test.describe('Studio top bar', () => {
     await expect(page.locator('#studioInspector')).toBeHidden();
 
     // A new page load starts the fake host empty, so the folder is seeded again; the layout comes from storage.
-    await openDiagrams(page, { seed: libraryEntries() });
+    await openDiagrams(page, { seed: libraryEntries(), sidebar: false });
     await expect(section).toHaveAttribute('data-sidebar', 'collapsed');
     await page.keyboard.press('Control+Backslash');
     await expect(section).toHaveAttribute('data-sidebar', 'expanded');
@@ -432,27 +432,29 @@ test.describe('Studio top bar', () => {
     expect(errors).toEqual([]);
   });
 
-  test('opens a file from this device from the More menu, on Home and over an open diagram', async ({ page }) => {
+  test('opens a file from the Home Open menu and from More over an open diagram', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     const more = page.locator('[data-testid="topbar-more"]');
     const title = page.locator('#studioTitle');
     const pick = (name, id) => page.evaluate(({ file, source }) => window.ledgerboardHarness.queueDiagramOpen(file, source),
       { file: `${name}.ledgerdraw`, source: diagramSource(id, name) });
 
-    await expect(more).toBeVisible();
-    await more.click();
-    await expect(page.locator('.studio-menu').last().getByRole('menuitem')).toHaveText(['Open a file…']);
+    await expect(more).toBeHidden();
+    const open = page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true });
+    await open.click();
+    await expect(menuItem(page, 'Open a file…')).toBeVisible();
     // An empty fake picker answers as if the person cancelled it.
     await menuItem(page, 'Open a file…').click();
     await expect(page.locator('#studioHome')).toBeVisible();
 
     await pick('Picked', 'picked');
-    await more.click();
+    await open.click();
     await menuItem(page, 'Open a file…').click();
     await expect(page.locator('#studioHome')).toBeHidden();
     await expect(title).toHaveText('Picked');
 
     await pick('Second pick', 'second');
+    await expect(more).toBeVisible();
     await more.click();
     await menuItem(page, 'Open a file…').click();
     await expect(title).toHaveText('Second pick');

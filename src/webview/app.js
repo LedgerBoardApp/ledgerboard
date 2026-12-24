@@ -287,13 +287,15 @@
         ticket: () => sampleReturnTicket,
         backLabel: () => sampleReturnToGallery ? "Back to diagrams" : `Back to ticket ${sampleReturnTicket}`,
         files: () => diagramLinks.list().map((file) => ({ ...file, type: "file", path: file.name })),
+        order: () => sample.diagrams().map((file) => file.id),
         source: (id) => sample.source(id),
         open: (id) => {
           sampleReturnToGallery = true;
           openSample("diagram", { diagramId: id });
         },
         new: (options = {}) => {
-          const file = sample.newDiagram(options.name || "Untitled diagram", options.ticket);
+          sampleReturnToGallery = true;
+          const file = sample.newDiagram(options.name || "Untitled diagram", options.ticket, options);
           void diagramLinks.refresh();
           openSample("diagram", { diagramId: file.id });
           return Promise.resolve({ ok: true, file });

@@ -573,7 +573,8 @@ function nodeChildren(id, object, ctx, attrs) {
     // Pack style defaults are design colours; forced colours replace them with the system palette.
     const preset = ctx.forced ? { stroke: definition?.style?.stroke === 'none' ? 'none' : undefined } : definition?.style ?? {};
     const colours = {
-      fill: style.fill ?? preset.fill ?? theme.fill, stroke: style.stroke ?? preset.stroke ?? theme.stroke,
+      fill: style.fill ?? preset.fill ?? (definition?.pack === 'cloud-boundaries' ? theme.boundaryFill : undefined) ?? theme.fill,
+      stroke: style.stroke ?? preset.stroke ?? theme.stroke,
       system: ctx.forced ? theme.stroke : undefined,
     };
     colours.ink = glyphInk(colours.fill, colours.stroke, ctx.forced);
@@ -616,8 +617,11 @@ function nodeChildren(id, object, ctx, attrs) {
   } else {
     const box = shapeGeometry(shapeRef(object), width, height, shapeParams(object)).textBox;
     const title = definition?.labelTitle === true;
+    const alignment = definition?.style?.textAlign || definition?.style?.verticalAlign
+      ? { ...(title ? titleText : shapeText), ...Object.fromEntries(['textAlign', 'verticalAlign'].filter(key => definition.style[key]).map(key => [key, definition.style[key]])) }
+      : title ? titleText : shapeText;
     children.push(boxLabel(object.text, { x: x + box.x, y: y + box.y, width: box.width, height: box.height },
-      object, title ? titleText : shapeText, colour, ctx, title));
+      object, alignment, colour, ctx, title));
   }
   return children;
 }

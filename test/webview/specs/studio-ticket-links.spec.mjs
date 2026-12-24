@@ -30,6 +30,8 @@ async function showLinkedDiagrams(page, cardId) {
   await page.getByRole('menuitem', { name: 'Linked diagrams' }).click();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(tree(page).locator('[data-testid="tree-ticket-filter"]')).toContainText(cardId);
+  const folders = home(page).getByRole('button', { name: 'Folders', exact: true });
+  if (await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
 }
 
 test.describe('Studio ticket links', () => {
@@ -39,8 +41,8 @@ test.describe('Studio ticket links', () => {
     await expect.poll(() => treeNames(page)).toEqual(['Checkout']);
     await expect(home(page).locator('[data-testid="home-ticket"]')).toContainText('AO-001');
     await expect(home(page).locator('.studio-home__card-name')).toHaveText(['Checkout']);
-    await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('1');
-    await expect(home(page).getByText('Linked diagrams', { exact: true })).toHaveCount(1);
+    await expect(home(page).getByTestId('home-card')).toHaveCount(1);
+    await expect(home(page).getByRole('region', { name: 'Linked diagrams', exact: true })).toHaveCount(1);
 
     await treeItem(page, 'Checkout').click();
     await expect(home(page)).toBeHidden();

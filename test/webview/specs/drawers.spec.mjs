@@ -121,7 +121,7 @@ for (const route of [
     await expect(page).toHaveURL(route.diagrams);
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-001');
-    await page.locator('[data-testid="tree-back-to-ticket"]').click();
+    await page.locator('[data-testid="home-back-to-ticket"]').click();
     await expect(page).toHaveURL(route.board);
     await expect(drawer).toBeVisible();
     await expect(drawer.locator('#cardTitle')).toHaveValue('Unsaved revision');

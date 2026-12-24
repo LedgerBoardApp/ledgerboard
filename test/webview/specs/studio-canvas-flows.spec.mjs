@@ -102,6 +102,9 @@ test.describe('Studio canvas flows on diagram files', () => {
     await expect(create).toBeVisible();
     await create.focus();
     await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await expect(dialog.getByRole('button', { name: 'Empty page', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     const title = page.locator('[data-testid="topbar-title-input"]');
     await expect(title).toBeFocused();
     await page.keyboard.type('Dispatch');

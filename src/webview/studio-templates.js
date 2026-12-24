@@ -60,6 +60,68 @@
     return host;
   }
 
+  function startingPreview(id, dark) {
+    const host = el("span", { class: "studio-start-preview", "aria-hidden": "true" });
+    if (id === "blank") {
+      host.append(icon("plus", { size: 28 }));
+      return host;
+    }
+    const D = model();
+    const links = root.LedgerBoardDiagramLinks;
+    const document = D.exampleDiagram?.(id);
+    if (!document || !links?.describeThumbnail) return host;
+    const description = links.describeThumbnail(D.writeDiagram(document), dark);
+    if (description.kind === "drawing") host.append(links.svg(description, "", { className: "studio-start-thumb", hidden: true }));
+    return host;
+  }
+
+  function startingGrid({ store, newDiagram, folder = "", ticket, announce, onSelect } = {}) {
+    const dark = theme(store);
+    const choices = [{ id: "blank", name: "Empty page" }, ...(model().diagramStartingPoints ?? [])];
+    const grid = el("div", { class: "studio-start-grid", "aria-label": "Starting points" });
+    for (const choice of choices) {
+      const card = el("button", {
+        type: "button", class: "studio-start-card", "data-start": choice.id, "aria-label": choice.name, title: choice.name,
+      }, startingPreview(choice.id, dark), el("span", { class: "studio-start-name", text: choice.name }));
+      card.addEventListener("click", () => {
+        if (onSelect) onSelect(choice.id);
+        else void createStarting(choice.id, { store, newDiagram, folder, ticket, announce });
+      });
+      grid.append(card);
+    }
+    if (store?.subscribe) {
+      const off = store.subscribe(() => {
+        if (!grid.isConnected) { off?.(); return; }
+        const next = theme(store);
+        if (next === grid.__dark) return;
+        grid.__dark = next;
+        grid.__refresh(next);
+      }, ["settings"]);
+      grid.__dark = dark;
+    }
+    grid.__refresh = (next) => {
+      grid.__dark = next;
+      for (const card of grid.children) card.querySelector(".studio-start-preview")?.replaceWith(startingPreview(card.dataset.start, next));
+    };
+    return grid;
+  }
+
+  async function createStarting(id, { store, directory, newDiagram, folder = "", ticket, announce } = {}) {
+    const D = model();
+    const name = id === "blank" ? "Untitled diagram" : D.diagramStartingPoints?.find(item => item.id === id)?.name;
+    if (!name) return null;
+    const options = { folder, ticket: ticket || directory?.state?.filter?.ticketId || undefined, name };
+    if (id !== "blank") {
+      const example = D.exampleDiagram?.(id);
+      if (example) options.document = { ...example, id: `d${root.crypto.randomUUID()}` };
+    }
+    if (id !== "blank" && !options.document) return null;
+    const result = await (newDiagram ?? directory?.newDiagram)?.(options);
+    if (result?.ok) store?.emit?.("focus-canvas");
+    if (result?.ok && result.file?.id && !result.file.path) announce?.(`Created ${name}.`);
+    return result ?? null;
+  }
+
   function currentFolder(directory, store, { open = false } = {}) {
     if (!directory) return "";
     const path = open && store?.getState?.().file?.path;
@@ -89,24 +151,33 @@
 
   /**
    * Opens the native dialog; resolves to a template ID, or null on Escape/Cancel.
-   * `mode` is "new" or "page"; choosing a card closes immediately and the caller commits once.
+   * `mode` is "start", "new" or "page"; choosing a card closes immediately and the caller commits once.
    */
   function open({ store, mode = "new", announce = studio.ui?.announce } = {}) {
     if (openGallery) return openGallery;
     const D = model();
     if (!D.diagramTemplateCatalog || !studio.ui?.dialog?.modal) return Promise.resolve(null);
     const version = mode === "page" ? store?.getState?.().document?.version ?? 2 : 2;
-    const title = mode === "page" ? "Add template page" : "New from template";
+    const title = mode === "page" ? "Add template page" : mode === "start" ? "New diagram" : "New from template";
     const description = mode === "page"
       ? "Choose a template to add as a new page in this diagram."
-      : "Start with a reference drawing, then make it your own.";
+      : mode === "start" ? "" : "Start with a reference drawing, then make it your own.";
     const search = el("input", {
       type: "search", class: "studio-input studio-template-search", placeholder: "Search templates",
       "aria-label": "Search templates", "aria-controls": "studioTemplateResults", autocomplete: "off", spellcheck: "false",
     });
     const count = el("p", { class: "studio-template-count", "aria-hidden": "true" });
     const results = el("div", { id: "studioTemplateResults", class: "studio-template-results" });
-    const body = el("div", { class: "studio-template-body" }, search, count, results);
+    const body = el("div", { class: "studio-template-body" });
+    let starting = null;
+    if (mode === "start") {
+      starting = startingGrid({ store, onSelect: (id) => {
+        selected = { starting: id };
+        body.closest("dialog")?.close();
+      } });
+      body.append(starting, el("details", { class: "studio-start-templates" },
+        el("summary", {}, "More templates"), search, count, results));
+    } else body.append(search, count, results);
     const cards = new Map();
     let query = "";
     let dark = theme(store);
@@ -220,6 +291,7 @@
       const next = theme(store);
       if (dark === next) return;
       dark = next;
+      starting?.__refresh?.(dark);
       render();
     };
     const unsubscribe = store?.subscribe?.(updateTheme, ["settings"]);
@@ -227,8 +299,9 @@
     observer?.observe(root.document.body, { attributes: true, attributeFilter: ["class"] });
     render({ reset: true });
     const modal = studio.ui.dialog.modal({
-      title, description, body, initialFocus: search, className: "studio-templates-dialog",
-      actions: [{ label: "Cancel", value: "cancel" }],
+      title, description, body, initialFocus: mode === "start" ? starting.querySelector("button") : search,
+      className: mode === "start" ? "studio-templates-dialog studio-start-dialog" : "studio-templates-dialog",
+      actions: mode === "start" ? [] : [{ label: "Cancel", value: "cancel" }], dismiss: mode === "start",
     });
     openGallery = modal.then(() => {
       root.clearTimeout(timer);
@@ -241,8 +314,15 @@
     return openGallery;
   }
 
-  async function newFromTemplate({ store, directory, newDiagram, folder, ticket, announce } = {}) {
-    const id = await open({ store, announce });
+  async function newFromStart(options = {}) {
+    const selected = await open({ store: options.store, mode: "start", announce: options.announce });
+    if (!selected) return null;
+    if (typeof selected === "object") return createStarting(selected.starting, options);
+    return newFromTemplate({ ...options, selected });
+  }
+
+  async function newFromTemplate({ store, directory, newDiagram, folder, ticket, announce, selected } = {}) {
+    const id = selected ?? await open({ store, announce });
     if (!id) return null;
     const options = { folder: folder ?? currentFolder(directory, store), ticket: ticket ?? (directory?.state?.filter?.ticketId || undefined),
       name: model().diagramTemplates[id], template: id };
@@ -251,5 +331,5 @@
     return result ?? null;
   }
 
-  studio.templates = Object.freeze({ bindMenu, currentFolder, newFromTemplate, open });
+  studio.templates = Object.freeze({ bindMenu, currentFolder, newFromTemplate, newFromStart, startingGrid, open });
 })(window);

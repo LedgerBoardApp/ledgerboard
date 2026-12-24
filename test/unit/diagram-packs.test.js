@@ -6,11 +6,12 @@ const test = require('node:test');
 const modules = Promise.all([
   import('../../src/webview/diagram-packs.mjs'),
   import('../../src/webview/diagram-pack-basic.mjs'),
+  import('../../src/webview/diagram-render.mjs'),
 ]);
 
 async function load() {
-  const [packs, basic] = await modules;
-  return { ...packs, ...basic };
+  const [packs, basic, render] = await modules;
+  return { ...packs, ...basic, ...render };
 }
 
 const sides = ['north', 'east', 'south', 'west'];
@@ -73,7 +74,7 @@ function assertInside([x, y], width, height, label) {
 test('the built-in packs register every shape with complete, searchable metadata', async () => {
   const api = await load();
   const registered = api.listPacks();
-  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'services']);
+  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'cloud-boundaries', 'services']);
   assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
   const all = registered.flatMap(pack => pack.shapes);
   assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
@@ -95,6 +96,65 @@ test('the built-in packs register every shape with complete, searchable metadata
   assert.equal(api.resolveShape('basic.missing'), undefined);
   assert.equal(api.resolveShape('toString'), undefined);
   assert.equal(api.resolveShape(42), undefined);
+});
+
+test('the cloud boundary pack has top-left names, separate tints and unchanged legacy groups', async () => {
+  const api = await load();
+  const pack = api.builtInShapePacks.find((entry) => entry.id === 'cloud-boundaries');
+  assert.equal(pack.license, 'MIT');
+  assert.equal(pack.origin, 'Original LedgerBoard geometry');
+  assert.equal(pack.description, 'Original Azure, AWS and Google Cloud boundary frames; contains no service icons or vendor artwork.');
+  assert.deepEqual(pack.shapes.map((shape) => shape.id), ['azure-resource-group', 'azure-virtual-network', 'azure-subnet',
+    'aws-cloud', 'aws-vpc', 'aws-public-subnet', 'aws-private-subnet', 'google-project', 'google-region', 'google-vpc', 'google-subnet']);
+  assert.deepEqual(pack.categories.map((category) => category.id), ['azure', 'aws', 'google']);
+  for (const shape of pack.shapes) {
+    assert.deepEqual(api.resolveShape(`cloud-boundaries.${shape.id}`), { ...shape, ref: `cloud-boundaries.${shape.id}`, pack: 'cloud-boundaries' });
+    assert.equal(shape.container, true);
+    assert.equal(shape.style.fill, undefined);
+    assert.equal(shape.style.textAlign, 'left');
+    assert.equal(shape.style.verticalAlign, 'top');
+    assert.deepEqual(api.shapeGeometry(`cloud-boundaries.${shape.id}`, 360, 240).textBox, { x: 13, y: 10, width: 334, height: 220 });
+    const [surface, ...rest] = shape.geometry;
+    const tint = rest.length === 2 ? rest[0] : null;
+    assert.equal(surface.fill, 'fill');
+    assert.equal(surface.stroke, 'none');
+    assert.equal(surface.opacity, shape.id === 'azure-resource-group' ? 0.62 : shape.id === 'aws-cloud' ? 0.78 : shape.id === 'google-project' ? 0.8 : 1);
+    assert.equal(shape.geometry.at(-1).fill, 'none');
+    assert.deepEqual(shape.geometry.at(-1).d, [['M', 'min(8,w/2,h/2)', 0], ['H', 'w-min(8,w/2,h/2)'],
+      ['Q', 'w', 0, 'w', 'min(8,w/2,h/2)'], ['V', 'h-min(8,w/2,h/2)'], ['Q', 'w', 'h', 'w-min(8,w/2,h/2)', 'h'],
+      ['H', 'min(8,w/2,h/2)'], ['Q', 0, 'h', 0, 'h-min(8,w/2,h/2)'], ['V', 'min(8,w/2,h/2)'],
+      ['Q', 0, 0, 'min(8,w/2,h/2)', 0], ['Z']]);
+    assert.deepEqual(surface.d, shape.geometry.at(-1).d);
+    assert.equal(api.shapeGeometry(`cloud-boundaries.${shape.id}`, 360, 240).paths[0].d,
+      'M8 0 H352 Q360 0 360 8 V232 Q360 240 352 240 H8 Q0 240 0 232 V8 Q0 0 8 0 Z');
+    assert.equal(api.shapeGeometry(`cloud-boundaries.${shape.id}`, 8, 6).paths[0].d,
+      'M3 0 H5 Q8 0 8 3 V3 Q8 6 5 6 H3 Q0 6 0 3 V3 Q0 0 3 0 Z');
+    if (tint) {
+      assert.equal(tint.stroke, 'none');
+      assert.equal(tint.fill, shape.style.stroke === '#2b88d8' ? '#0f7bd6' : shape.style.stroke);
+      assert.deepEqual(tint.d, shape.geometry.at(-1).d);
+      assert.ok(tint.opacity > 0 && tint.opacity < 1);
+    }
+    const page = { name: 'Page', objects: { frame: { kind: 'shape', shape: `cloud-boundaries.${shape.id}`, box: [0, 0, 360, 240], text: 'Name' } }, order: ['frame'] };
+    const record = api.renderPage(page)[0];
+    assert.equal(record.children[0].children[0].attrs.fill, api.lightTheme.fill);
+    assert.equal(api.renderPage(page, { theme: { ...api.darkTheme, boundaryFill: 'var(--card)' } })[0].children[0].children[0].attrs.fill, 'var(--card)');
+    assert.equal(record.children.find((child) => child.tag === 'text').attrs['text-anchor'], 'start');
+    assert.equal(record.children.find((child) => child.tag === 'text').children[0].attrs.x, '13');
+    assert.equal(record.children.find((child) => child.tag === 'text').children[0].attrs.y, '18.4');
+  }
+  assert.deepEqual(pack.shapes.filter((shape) => shape.geometry.length === 3).map((shape) => [shape.id, shape.geometry[1].opacity]),
+    [['azure-virtual-network', 0.09], ['aws-vpc', 0.04], ['aws-public-subnet', 0.15], ['aws-private-subnet', 0.13],
+      ['google-region', 0.10], ['google-subnet', 0.13]]);
+  const azure = api.builtInShapePacks.find((entry) => entry.id === 'azure-groups');
+  const aws = api.builtInShapePacks.find((entry) => entry.id === 'aws-groups');
+  assert.deepEqual(azure.shapes.map((shape) => [shape.id, shape.style.stroke, shape.geometry.length]),
+    [['subscription', '#2878BD', 3], ['resource-group', '#2F8052', 3], ['virtual-network', '#8056AF', 3],
+      ['subnet', '#087F86', 3], ['region', '#B85B1C', 3], ['availability-zone', '#667A8D', 3]]);
+  assert.deepEqual(aws.shapes.map((shape) => [shape.id, shape.style.stroke, shape.geometry.length]),
+    [['aws-cloud', '#232F3E', 3], ['region', '#00A4A6', 3], ['availability-zone', '#147EBA', 3], ['vpc', '#8C4FFF', 3],
+      ['public-subnet', '#7AA116', 3], ['private-subnet', '#00A4A6', 3], ['security-group', '#DD3522', 3], ['auto-scaling-group', '#D86613', 3]]);
+  assert.equal(api.validatePack(pack).ok, true);
 });
 
 test('the original service pack ships all twenty SVGs, searchable refs and bounded icon geometry', async () => {

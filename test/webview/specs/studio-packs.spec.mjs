@@ -17,6 +17,11 @@ const palette = (page) => page.locator('#studioLibraryPanel');
 const search = (page) => page.getByRole('searchbox', { name: 'Search shapes' });
 
 async function shapes(page) {
+  const home = page.locator('#studioHome');
+  if (await home.isVisible()) {
+    const folders = home.getByRole('button', { name: 'Folders', exact: true });
+    if (await folders.isVisible() && await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
+  }
   await page.locator('[data-testid="sidebar-tab-shapes"]').click();
 }
 

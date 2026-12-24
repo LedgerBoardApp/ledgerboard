@@ -93,9 +93,10 @@
     const media = root.matchMedia?.(NARROW_QUERY) ?? null;
     let narrow = Boolean(media?.matches);
     let overlay = null;
+    let homeSidebar = false;
 
     const isOpen = () => Boolean(store?.getState?.().open);
-    const sidebarOpen = () => (narrow ? overlay === "sidebar" : prefs.sidebar);
+    const sidebarOpen = () => (!isOpen() ? homeSidebar : narrow ? overlay === "sidebar" : prefs.sidebar);
     const inspectorOpen = () => (narrow ? overlay === "inspector" : prefs.inspector);
     const persist = () => writeLayout(prefs);
 
@@ -132,7 +133,8 @@
       const panel = byId(panelId);
       if (!panel?.contains(root.document.activeElement)) return null;
       return () => {
-        const toggle = byId(toggleId);
+        const toggle = !isOpen() && panelId === "studioSidebar"
+          ? root.document.querySelector('[data-testid="home-folders"]') : byId(toggleId);
         if (toggle && toggle.offsetParent !== null) toggle.focus({ preventScroll: true });
         else byId("studioCanvas")?.focus({ preventScroll: true });
       };
@@ -141,7 +143,10 @@
     function setSidebar(open, { quiet = false } = {}) {
       if (open === sidebarOpen()) return;
       const restore = open ? null : rescueFocus("studioSidebar", "studioSidebarToggle");
-      if (narrow) overlay = open ? "sidebar" : null;
+      if (!isOpen()) {
+        homeSidebar = open;
+        if (narrow) overlay = open ? "sidebar" : null;
+      } else if (narrow) overlay = open ? "sidebar" : null;
       else {
         prefs.sidebar = open;
         persist();
@@ -317,7 +322,8 @@
     function focusTree() {
       layout.showTab("diagrams");
       layout.setSidebar(true, { quiet: true });
-      mounted.tree?.focus?.();
+      if (sample?.active()) byId("studioTreePanel")?.querySelector(".studio-sample-diagrams button")?.focus();
+      else mounted.tree?.focus?.();
     }
 
     function revealInSidebar(path) {
@@ -334,11 +340,12 @@
       mounted.library?.focusSearch?.();
     }
 
-    function newDiagram(options = {}) {
+    async function newDiagram(options = {}) {
       if (sample?.active()) {
         return sample.new?.(options) ?? Promise.resolve({ ok: false, reason: "sample" });
       }
-      void ensureStarted();
+      await ensureStarted();
+      if (standalone && directory?.state.rootAvailable === false) options = { ...options, draft: true };
       if (directory?.newDiagram) return directory.newDiagram(options);
       return editor?.createNew?.(options);
     }
@@ -459,7 +466,10 @@
         focusTree,
         newDiagram,
       });
-      mounted.home = mountPart("home", "studioHome", { ...base, newDiagram, revealInSidebar });
+      mounted.home = mountPart("home", "studioHome", { ...base, newDiagram, revealInSidebar, focusTree,
+        hasVersionHistory: () => ["diagramOneDriveVersions", "diagramDriveVersions", "diagramGithubVersions"]
+          .some(id => byId(id) && !byId(id).hidden),
+        openVersionHistory: (anchor) => mounted.topbar?.openVersionHistory?.(anchor) });
       mounted.library = mountPart("library", "studioLibraryPanel", { ...base, startWithShape });
       mounted.inspector = mountPart("inspector", "studioInspector", base);
       mounted.pages = mountPart("pages", "studioPages", base);
@@ -704,7 +714,6 @@
       showView?.("diagrams");
       await ensureStarted();
       layout.showTab("diagrams");
-      layout.setSidebar(true, { quiet: true });
       directory?.setFilter?.({ ticketId, returnTicket: ticketId, text: "" });
       const ticket = tickets.find(ticketId);
       announce(`Showing diagrams linked to ${ticketId}${ticket?.title ? `, ${ticket.title}` : ""}.`);
@@ -861,6 +870,18 @@
       const target = diagramPath ? model.diagramRouteId?.(hash) ?? null : null;
       resolving = true;
       try {
+        if (diagramPath && !target && (!hash || ENTRY_HASHES.has(hash)) && store?.getState?.().open) {
+          const path = store.getState().file?.path;
+          if (!await editor.closeDiagram?.()) {
+            restoreLocation(index);
+            return;
+          }
+          documentRoute = null;
+          showView?.("diagrams", { fromLocation: true });
+          mounted.home?.focus?.(path);
+          accepted = { index: index ?? accepted.index, url };
+          return;
+        }
         if (target && target !== documentRoute) {
           if (editor.hasUnsavedWork?.()) {
             restoreLocation(index);

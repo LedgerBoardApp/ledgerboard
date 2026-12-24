@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { menuItem } from './studio-chrome-fixture.mjs';
+import { homeBlank, homeOpen, menuItem } from './studio-chrome-fixture.mjs';
 
 async function mockGithub(page) {
   await page.addInitScript(() => {
@@ -41,7 +41,7 @@ test('users open GitHub from Home, choose an installed repository and folder, an
   await mockGithub(page);
   await start(page);
   await expect.poll(() => page.evaluate(() => window.__diagramGithubMock.connections)).toBe(0);
-  await page.getByRole('button', { name: 'Open from GitHub…' }).click();
+  await homeOpen(page, 'Open from GitHub…');
   const dialog = page.getByRole('dialog', { name: 'Open from GitHub' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Connect GitHub' }).click();
@@ -59,7 +59,7 @@ test('users open GitHub from Home, choose an installed repository and folder, an
 test('the toolbar saves to GitHub and asks before replacing a file', async ({ page }) => {
   await mockGithub(page);
   await start(page);
-  await page.locator('[data-testid="home-try-draft"]').click();
+  await homeBlank(page);
   await page.locator('[data-testid="topbar-title"]').click();
   await page.locator('[data-testid="topbar-title-input"]').fill('My diagram');
   await page.locator('[data-testid="topbar-title-input"]').press('Enter');

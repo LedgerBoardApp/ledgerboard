@@ -6,6 +6,7 @@ import {
   banner, checkoutSource, chooseFromMenu, drawRectangle, editor, nudgeDown, openStudio, parse, saveStatus, showOnCanvas,
   STUDIO_VIEWPORT, studioState, typeText,
 } from './studio-persistence-helpers.mjs';
+import { homeBlank, homeOpen } from './studio-chrome-fixture.mjs';
 
 const NAME = 'Checkout.ledgerdraw';
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -51,7 +52,7 @@ function writeDisk(page, name, source) {
 }
 
 function openFile(page) {
-  return page.locator('#studioHome').getByTestId('home-open-file');
+  return homeOpen(page, 'Open a file…');
 }
 
 /** Opens `source` with Home's "Open a file…", which uses the browser's open-file picker. */
@@ -60,15 +61,15 @@ async function openFromPicker(page, source) {
     window.__diagramDisk.set(file, text);
     window.__nextOpen = file;
   }, { file: NAME, text: source });
-  await openFile(page).click();
+  await openFile(page);
   await expect.poll(() => saveStatus(page)).toBe('saved');
   await expect(page.getByTestId('topbar-title')).toHaveText('Checkout');
   await showOnCanvas(page);
 }
 
-/** Starts a drawing that is not saved anywhere yet with Home's "Try without saving". */
+/** Starts a drawing that is not saved anywhere yet from the empty starting point. */
 async function tryDraft(page) {
-  await page.locator('#studioHome').getByTestId('home-try-draft').click();
+  await homeBlank(page);
   await expect(page.getByTestId('topbar-save')).toHaveText('Draft — not saved yet');
   await showOnCanvas(page);
 }
@@ -167,7 +168,7 @@ test.describe('Studio in the web app', () => {
     });
     await openStudio(page, { standalone: true });
     const chooser = page.waitForEvent('filechooser');
-    await openFile(page).click();
+    await openFile(page);
     await (await chooser).setFiles({ name: NAME, mimeType: 'application/octet-stream', buffer: Buffer.from(checkoutSource()) });
     await expect.poll(async () => (await studioState(page)).open).toBe(true);
     expect(await studioState(page)).toMatchObject({ title: 'Checkout', file: { name: NAME, fileId: null }, save: { status: 'draft' } });

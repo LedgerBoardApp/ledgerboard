@@ -42,7 +42,7 @@ export function watchErrors(page) {
  * Loads the fake VS Code host, seeds its diagrams folder and shows the Diagrams view.
  * `prepare(page)` runs after the board loads and before the view opens.
  */
-export async function openDiagrams(page, { seed = [], prepare, viewport } = {}) {
+export async function openDiagrams(page, { seed = [], prepare, viewport, sidebar = true } = {}) {
   const errors = watchErrors(page);
   if (viewport) await page.setViewportSize(viewport);
   await page.goto('/');
@@ -51,6 +51,11 @@ export async function openDiagrams(page, { seed = [], prepare, viewport } = {}) 
   if (prepare) await prepare(page);
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
+  if (sidebar && (!viewport || viewport.width > 720)) {
+    await expect(page.locator('#studioHome')).toBeVisible();
+    const folders = page.locator('#studioHome').getByRole('button', { name: 'Folders', exact: true });
+    if (await folders.isVisible()) await folders.click();
+  }
   return errors;
 }
 
@@ -94,6 +99,16 @@ function menuEntry(page, role, name) {
 /** An item of the most recently opened menu, by its visible label (the shortcut hint is ignored). */
 export function menuItem(page, name) {
   return menuEntry(page, 'menuitem', name);
+}
+
+export async function homeOpen(page, name) {
+  await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+  await menuItem(page, name).click();
+}
+
+export async function homeBlank(page) {
+  await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
 }
 
 export function menuCheckbox(page, name) {

@@ -402,7 +402,7 @@ test('manager fallbacks report host failures and do not claim an unlisted write 
     registry, builtIns: basic.builtInShapePacks,
     request: async (type) => type === 'diagramPackList' ? { ok: true, entries: [] } : type === 'diagramPackWrite' ? { ok: true } : undefined,
   });
-  assert.deepEqual(manager.builtIns().map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'services']);
+  assert.deepEqual(manager.builtIns().map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'cloud-boundaries', 'services']);
   assert.deepEqual(manager.hiddenIds(), []);
   assert.match((await manager.add('sample.ledgerpack.json', source('sample'))).message, /could not be listed/);
   assert.match((await manager.remove('sample.ledgerpack.json')).message, /could not be removed/);

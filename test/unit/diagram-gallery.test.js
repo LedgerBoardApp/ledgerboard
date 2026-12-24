@@ -142,3 +142,27 @@ test('the diagram tree stops at the entry limit and reports truncation', async (
   assert.equal(tree.truncated, true);
   assert.equal(buildDiagramTree(entries.slice(0, 4950)).truncated, false);
 });
+
+test('gallery kinds come from shapes, not names, and a mixed drawing can match several clouds', async () => {
+  const [{ diagramKinds }, { writeDiagram }] = await Promise.all([
+    import('../../src/webview/diagram-gallery-model.mjs'), import('../../src/webview/diagram-codec.mjs'),
+  ]);
+  const document = checkoutDiagram();
+  const kinds = (objects) => diagramKinds({ ...document, title: 'Azure AWS Google Cloud',
+    pages: { p1: { name: 'Page', objects, order: Object.keys(objects) } }, pageOrder: ['p1'] });
+  assert.deepEqual(kinds({ a: { kind: 'rect' }, b: { kind: 'arrow' } }), ['flow']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'cloud-boundaries.azure-subnet' } }), ['azure']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'aws-groups.vpc' }, b: { kind: 'shape', shape: 'cloud-boundaries.google-region' } }), ['aws', 'gcp']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'azure-compute.vm' } }), ['azure']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'services.server' } }), ['flow']);
+  assert.deepEqual(kinds({ a: { kind: 'text', text: 'Azure' } }), []);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'az-vm' }, b: { kind: 'shape', shape: 'google-compute.vm' } }), ['azure', 'gcp']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'gcp.project' }, b: { kind: 'shape', shape: 'aws-ec2.vm' } }), ['aws', 'gcp']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'flowchart.process' }, b: { kind: 'shape', shape: 'basic.rect' } }), ['flow']);
+  assert.deepEqual(kinds({ a: { kind: 'shape', shape: 'custom.azure' }, b: { kind: 'shape', shape: 42 } }), []);
+  assert.deepEqual(diagramKinds({ ...document, pages: { p1: { name: 'Empty' } } }), []);
+  assert.deepEqual(diagramKinds(null), []);
+  assert.deepEqual(diagramKinds(writeDiagram(document)), ['flow']);
+  assert.deepEqual(diagramKinds('["ledgerdraw",3,{"id":"d","title":"New"}]\n'), []);
+  assert.deepEqual(diagramKinds('{broken'), []);
+});

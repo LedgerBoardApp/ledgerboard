@@ -230,9 +230,12 @@
     let theme = themeName();
     const forcedColors = () => root.matchMedia?.("(forced-colors: active)")?.matches === true;
     let forced = forcedColors();
+    const boundaryThemes = new WeakMap();
     function renderTheme() {
       if (forced && m.forcedTheme) return m.forcedTheme;
-      return theme === "dark" ? m.darkTheme : m.lightTheme;
+      const base = theme === "dark" ? m.darkTheme : m.lightTheme;
+      if (!boundaryThemes.has(base)) boundaryThemes.set(base, { ...base, boundaryFill: "var(--card)" });
+      return boundaryThemes.get(base);
     }
     function applyTheme() {
       const next = themeName();

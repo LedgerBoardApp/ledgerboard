@@ -486,6 +486,37 @@ function awsGroupShapes() {
   }));
 }
 
+function cloudBoundaryShapes() {
+  const inset = 'min(13,w/4)';
+  const top = 'min(10,h/4)';
+  const corner = 'min(8,w/2,h/2)';
+  const boundaries = [
+    ['azure-resource-group', 'Resource group', 'azure', '#85808f', 'dashed', 0.62],
+    ['azure-virtual-network', 'Virtual network', 'azure', '#2b88d8', 'dashed', 1, '#0f7bd6', 0.09],
+    ['azure-subnet', 'Subnet', 'azure', '#6aa8e6', 'solid', 1],
+    ['aws-cloud', 'AWS Cloud', 'aws', '#85808f', 'solid', 0.78],
+    ['aws-vpc', 'VPC', 'aws', '#8c4fff', 'solid', 1, '#8c4fff', 0.04],
+    ['aws-public-subnet', 'Public subnet', 'aws', '#7aa116', 'solid', 1, '#7aa116', 0.15],
+    ['aws-private-subnet', 'Private subnet', 'aws', '#00a4a6', 'solid', 1, '#00a4a6', 0.13],
+    ['google-project', 'Project', 'google', '#b5b9c1', 'solid', 0.8],
+    ['google-region', 'Region', 'google', '#4285f4', 'solid', 1, '#4285f4', 0.10],
+    ['google-vpc', 'VPC network', 'google', '#4285f4', 'solid', 1],
+    ['google-subnet', 'Subnet', 'google', '#34a853', 'solid', 1, '#34a853', 0.13],
+  ];
+  return boundaries.map(([id, name, provider, stroke, dash, surface, tint, opacity]) => {
+    const outline = [['M', corner, 0], ['H', `w-${corner}`], ['Q', 'w', 0, 'w', corner],
+      ['V', `h-${corner}`], ['Q', 'w', 'h', `w-${corner}`, 'h'], ['H', corner],
+      ['Q', 0, 'h', 0, `h-${corner}`], ['V', corner], ['Q', 0, 0, corner, 0], ['Z']];
+    const paths = [{ d: outline, fill: 'fill', stroke: 'none', opacity: surface }];
+    if (tint) paths.push({ d: outline, fill: tint, stroke: 'none', opacity });
+    paths.push({ d: outline, fill: 'none' });
+    return shape(id, name, provider, [360, 240], paths, [provider, 'boundary', 'container', ...name.toLowerCase().split(' ')], {
+      container: true, style: { stroke, dash, textAlign: 'left', verticalAlign: 'top' },
+      textBox: textBox(inset, top, `w-2*${inset}`, `h-2*${top}`),
+    });
+  });
+}
+
 function deepFreeze(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(deepFreeze);
@@ -528,6 +559,12 @@ export const builtInShapePacks = deepFreeze([
     description: 'Original AWS architecture group frames; contains no service icons, logos or vendor artwork.',
     categories: [{ id: 'groups', name: 'Groups' }],
     shapes: awsGroupShapes(),
+  },
+  {
+    format: 1, id: 'cloud-boundaries', name: 'Cloud boundaries', ...provenance,
+    description: 'Original Azure, AWS and Google Cloud boundary frames; contains no service icons or vendor artwork.',
+    categories: [{ id: 'azure', name: 'Azure' }, { id: 'aws', name: 'AWS' }, { id: 'google', name: 'Google Cloud' }],
+    shapes: cloudBoundaryShapes(),
   },
   services,
 ]);

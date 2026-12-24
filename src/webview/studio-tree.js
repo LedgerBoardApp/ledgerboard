@@ -314,6 +314,7 @@
             id: found?.id ?? "",
             title: found?.title ?? "",
             tickets: Array.isArray(found?.tickets) ? found.tickets : [],
+            kinds: found ? D.diagramKinds?.(item.source) ?? [] : [],
             readable: Boolean(found),
           };
           // Unreadable files are retried on the next listing instead of being cached.
@@ -1458,6 +1459,9 @@
     function rowMenu(row, options) {
       if (!ui?.menu) return;
       directory.select(row.path);
+      if (options?.anchor && !options.anchor.isConnected) {
+        options = { ...options, anchor: rowFor(row.path)?.querySelector('[data-role="more"]') ?? options.anchor };
+      }
       const mod = isMac() ? "⌘" : "Ctrl+";
       const items = row.type === "file" ? [
         { label: "Open", icon: "tree-open", shortcut: "Enter", onSelect: () => directory.open(row.path) },
@@ -1479,7 +1483,7 @@
         { separator: true },
         { label: standalone ? "Delete…" : "Move to trash…", icon: "tree-trash", danger: true, shortcut: isMac() ? "⌘⌫" : "Del", onSelect: () => void confirmDelete(row) },
       ];
-      ui.menu(items, { label: `${row.label} actions`, returnFocus: rowFor(row.path) ?? undefined, ...options });
+      ui.menu(items, { label: `${row.label} actions`, ...options, returnFocus: rowFor(row.path) ?? undefined });
     }
 
     function emptyAreaMenu(point) {
@@ -1673,6 +1677,14 @@
       if (!shell.contains(event.relatedTarget)) markDrop(null);
     }
 
+    const onGalleryDrag = (event) => {
+      if (event.detail?.path) {
+        drag = { ...event.detail, hover: "", since: 0 };
+        shell.dataset.dragging = "file";
+      } else endDrag();
+    };
+    root.document.addEventListener("studio-diagram-drag", onGalleryDrag);
+    cleanups.push(() => root.document.removeEventListener("studio-diagram-drag", onGalleryDrag));
     list.addEventListener("keydown", onListKeydown);
     list.addEventListener("click", onListClick);
     list.addEventListener("contextmenu", onListContextMenu);

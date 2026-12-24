@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction, setHarnessTheme } from './helpers.mjs';
+import { homeBlank } from './studio-chrome-fixture.mjs';
 
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
 const dark = { page: 'oklch(0.182 0.014 290)', ink: 'oklch(0.955 0.007 290)', coral: 'oklch(0.735 0.155 40)', violet: 'oklch(0.77 0.125 292)' };
@@ -225,7 +226,7 @@ test('the diagrams primary action uses violet without changing the canvas paper'
   const primary = page.locator('#studioHome [data-testid="home-new"]');
   await expect(primary).toHaveCSS('background-color', light.violet);
   await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+  await homeBlank(page);
   await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'rgb(247, 248, 246)');
   await page.locator('#startThemeButton').click();
   await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'rgb(21, 25, 29)');
@@ -234,7 +235,7 @@ test('the diagrams primary action uses violet without changing the canvas paper'
 test('mobile studio panels are readable and interactive at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?standalone#diagrams');
-  await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+  await homeBlank(page);
   await expect(page.locator('#studioCanvasHost')).toBeVisible();
   await page.locator('#studioInspectorToggle').click();
   const inspector = page.locator('#studioInspector');
@@ -341,7 +342,7 @@ test('sample drawing arrows and labels follow the dark canvas theme', async ({ p
 test('disabled studio icon and reset buttons are only dimmed', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?standalone#diagrams');
-  await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+  await homeBlank(page);
   await expect(page.locator('#studioCanvasHost')).toBeVisible();
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.locator('#startThemeButton').click();
@@ -386,7 +387,7 @@ test('keyboard hints and code use the embedded mono font', async ({ page }) => {
   await boardAction(page, '#sampleFilesButton');
   await expect(page.locator('#sampleBoardSource')).toHaveCSS('font-family', /Atkinson Mono/);
   await page.goto('/?standalone#diagrams');
-  await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+  await homeBlank(page);
   await expect(page.locator('#studioInspector')).toBeVisible();
   await page.getByTestId('topbar-shortcuts').click();
   await expect(page.locator('.studio-shortcuts kbd').first()).toHaveCSS('font-family', /Atkinson Mono/);

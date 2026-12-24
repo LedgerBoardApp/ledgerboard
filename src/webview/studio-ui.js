@@ -254,7 +254,7 @@
     return handle;
   }
 
-  function modal({ title, description, body, actions, className = "", initialFocus }) {
+  function modal({ title, description, body, actions = [], className = "", initialFocus, dismiss = false }) {
     return new Promise((resolve) => {
       const returnFocus = document.activeElement;
       const titleId = `studioDialogTitle${++menuCounter}`;
@@ -263,14 +263,20 @@
         el("h2", { id: titleId, class: "studio-dialog-title" }, title),
         description ? el("p", { class: "studio-dialog-text" }, description) : null,
         body ?? null,
-        el("div", { class: "studio-dialog-actions" }, actions.map((action) => el("button", {
+        actions.length ? el("div", { class: "studio-dialog-actions" }, actions.map((action) => el("button", {
           type: action.submit ? "submit" : "button",
           class: `studio-btn ${action.primary ? "studio-btn--primary" : ""} ${action.danger ? "studio-btn--danger" : ""}`.trim(),
           value: action.value,
           autofocus: action.autofocus ? true : undefined,
-        }, action.label))));
+        }, action.label))) : null);
       let result = null;
       dialog.append(form);
+      if (dismiss) {
+        const close = el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-dialog-close", "aria-label": "Close" },
+          icon("close", { size: 18 }));
+        close.addEventListener("click", () => dialog.close());
+        dialog.append(close);
+      }
       form.addEventListener("click", (event) => {
         const button = event.target.closest("button[value]");
         if (!button) return;

@@ -108,7 +108,8 @@ test.describe('Studio interchange in VS Code', () => {
   });
 
   test('previews Mermaid, reports unsupported lines, and only updates explicitly mapped nodes', async ({ page }) => {
-    await page.getByTestId('home-import-mermaid').click();
+    await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Import Mermaid…' }).click();
     const dialog = transferDialog(page, 'Import Mermaid');
     const source = dialog.getByLabel('Mermaid flowchart');
     await expect(source).toBeFocused();

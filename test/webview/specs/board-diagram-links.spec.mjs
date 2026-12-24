@@ -41,7 +41,7 @@ test('discovers real links after the board paints and refreshes an outside edit 
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramGallery)).toBe('undefined');
   expect(await page.evaluate(() => window.LedgerBoardDiagram.listPacks().map((pack) => pack.id))).toEqual(['basic']);
-  await expect(picture.locator('[data-label-halo]')).toHaveCount(0);
+  await expect(picture.locator('[data-label-halo]')).toHaveCount(1);
   const outside = parseDiagram(diagramSource('launch', 'Launch', { tickets: ['AO-001'] }));
   outside.pages.p1.objects.a.text = 'Outside edit';
   await page.evaluate((source) => window.ledgerboardHarness.writeDiagramTreeExternally('Launch.ledgerdraw', source), writeDiagram(outside));
