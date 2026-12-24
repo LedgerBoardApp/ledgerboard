@@ -61,7 +61,8 @@ test('a pack registered at runtime appears in sections, search and the signature
     const section = librarySections().at(-1);
     assert.equal(section.name, 'Test cloud');
     assert.deepEqual(section.groups.map(group => group.id), ['compute']);
-    assert.deepEqual(libraryResults('vm').map(entry => [entry.ref, entry.packName]), [['testcloud.server', 'Test cloud']]);
+    assert.deepEqual(libraryResults('vm').map(entry => [entry.ref, entry.packName]),
+      [['services.server', 'Services'], ['testcloud.server', 'Test cloud']]);
   } finally {
     unregisterPack('testcloud');
   }

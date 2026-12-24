@@ -4411,6 +4411,24 @@ body.vscode-high-contrast .studio-art__note-line {
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
 }
+.studio-home__card-link { position: absolute; right: 39px; bottom: 10px; color: var(--ink-faint); }
+.studio-home__card-link:hover, .studio-home__card-link[aria-expanded="true"] { color: var(--ink); background: var(--surface-muted); }
+.studio-home__card-link .studio-icon path:first-child, .studio-topbar [data-testid="topbar-link-tickets"] .studio-icon path:first-child { stroke: var(--violet); }
+.studio-home__card-link .studio-icon path:last-child, .studio-topbar [data-testid="topbar-link-tickets"] .studio-icon path:last-child { stroke: var(--coral); }
+.studio-ticket-links { display: grid; gap: 5px; min-width: 210px; padding: 8px; }
+.studio-ticket-links p { margin: 0 4px 5px; color: var(--ink); font-size: 13px; font-weight: 650; }
+.studio-ticket-links label { display: flex; align-items: center; gap: 7px; padding: 5px; color: var(--ink); border-radius: 5px; font-size: 12px; cursor: pointer; }
+.studio-ticket-links label:hover { background: var(--surface-muted); }
+.studio-ticket-links input { width: 18px; height: 18px; margin-left: auto; accent-color: var(--violet); }
+.studio-ticket-status { display: inline-flex; color: var(--ink-3); }
+.studio-ticket-status[data-status="inbox"] { color: var(--status-slate); }
+.studio-ticket-status[data-status="inbox"] .studio-icon { stroke-dasharray: 2 2; }
+.studio-ticket-status[data-status="doing"] { color: var(--status-blue); }
+.studio-ticket-status[data-status="blocked"] { color: var(--status-review); }
+.studio-ticket-number { color: var(--ink-2); font-family: var(--mono); font-size: 11px; }
+.studio-ticket-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-sample-diagrams { display: grid; gap: 4px; padding: 10px; }
+.studio-sample-diagrams button { justify-content: flex-start; text-align: left; }
 
 .studio-home__card:is(:hover, :focus-within) .studio-home__card-more,
 .studio-home__card-more[aria-expanded="true"] {

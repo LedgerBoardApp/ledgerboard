@@ -549,7 +549,7 @@
       void diagramOneDriveSession.request(message).then(reply);
     } else if (message.type.startsWith("diagramOneDrive")) {
       reply({ ok: message.type === "diagramOneDriveStatus", available: false });
-    } else if (message.type === "diagramTree") {
+    } else if (message.type === "diagramTree" || message.type === "diagramLinks") {
       reply({ ok: true, ...listDiagramTree() });
     } else if (diagramTreeMutations.has(message.type) && (message.type !== "diagramCreate" || message.path !== undefined)) {
       let result;
@@ -617,7 +617,7 @@
    */
   function seedDiagramTree(entries) {
     const rules = treeRules();
-    return entries.map(({ path, source, modified, unmanaged }) => {
+    const seeded = entries.map(({ path, source, modified, unmanaged }) => {
       if (unmanaged === true) return seedOtherTreeItem(path, source);
       const segments = treeSegments(path);
       if (source === undefined) return { path: ensureTreeFolder(segments) };
@@ -629,6 +629,8 @@
       const seeded = rules.joinTreePath(parent, rules.treeLeafName(path));
       return { path: seeded, fileId: addTreeFile(seeded, source, modified) };
     });
+    if (diagramTreeState.events) signalDiagramTreeChange();
+    return seeded;
   }
 
   function seedOtherTreeItem(path, source) {
@@ -673,6 +675,7 @@
     const found = treeFile(path);
     if (found) {
       found[1].source = source;
+      found[1].modified = ++diagramTreeState.modified;
       dispatch({ type: "diagramChanged", fileId: found[0] });
       return;
     }

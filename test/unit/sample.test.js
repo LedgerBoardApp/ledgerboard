@@ -59,7 +59,7 @@ test('the Launch flow is an editable v2 diagram linked only to the sample ticket
   const diagram = sample.diagram({ ...editor, ...transaction });
   assert.equal(diagram.version, 2);
   assert.equal(diagram.id, 'launch-flow');
-  assert.equal(diagram.title, 'Launch');
+  assert.equal(diagram.title, 'Launch flow');
   assert.equal(sample.linkedTitle, 'Launch flow');
   assert.deepEqual(diagram.tickets, ['AO-007']);
   const page = diagram.pages[diagram.pageOrder[0]];
@@ -87,4 +87,35 @@ test('the Launch flow is an editable v2 diagram linked only to the sample ticket
   ]).document;
   assert.equal(edited.pages[diagram.pageOrder[0]].objects.extra.text, 'Editable');
   assert.equal(sample.diagram({ ...editor, ...transaction }).pages[diagram.pageOrder[0]].objects.extra, undefined);
+});
+
+test('sample diagrams are real, use original services and keep edits and links in the preview', async () => {
+  const editor = await import('../../src/webview/diagram-editor-model.mjs');
+  const transaction = await import('../../src/webview/diagram-transaction.mjs');
+  const codec = await import('../../src/webview/diagram-codec.mjs');
+  const packs = await import('../../src/webview/diagram-packs.mjs');
+  const render = await import('../../src/webview/diagram-render.mjs');
+  const D = { ...editor, ...transaction };
+  const initial = sample.diagrams();
+  assert.deepEqual(initial.filter((entry) => entry.tickets.length).map((entry) => [entry.id, entry.tickets]), [
+    ['launch-flow', ['AO-007']], ['hosting-on-azure', ['AO-004']], ['signup-reporting', ['AO-008']],
+  ]);
+  assert.equal(initial.filter((entry) => !entry.tickets.length).length, 3);
+  for (const entry of initial) {
+    const document = sample.diagram(D, entry.id);
+    assert.equal(codec.readDiagram(codec.writeDiagram(document)).kind, 'editable');
+    const page = document.pages[document.pageOrder[0]];
+    assert.ok(render.renderPage(page, { version: 2 }).length);
+    if (entry.id === 'hosting-on-azure' || entry.id === 'signup-reporting' || entry.id === 'newsletter-on-aws') {
+      assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith('services.') && packs.resolveShape(object.shape)));
+      if (entry.id !== 'signup-reporting') assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith(entry.id === 'newsletter-on-aws' ? 'aws-groups.' : 'azure-groups.')));
+    }
+  }
+  const newFile = sample.newDiagram('A new ticket picture', 'AO-010');
+  assert.deepEqual(sample.diagrams().find((entry) => entry.id === newFile.id).tickets, ['AO-010']);
+  sample.setTickets(newFile.id, ['AO-010', 'AO-011']);
+  const next = sample.diagram(D, newFile.id);
+  assert.deepEqual(next.tickets, ['AO-010', 'AO-011']);
+  sample.remember({ ...next, title: 'Edited in the preview' });
+  assert.equal(sample.diagram(D, newFile.id).title, 'Edited in the preview');
 });

@@ -1,0 +1,2143 @@
+{
+ "categories": [
+  {
+   "id": "services",
+   "name": "Services"
+  }
+ ],
+ "format": 1,
+ "id": "services",
+ "license": "MIT",
+ "name": "Services",
+ "origin": "Original LedgerBoard artwork",
+ "shapes": [
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#c6b8ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M27 5 C29.7 21 34.3 25.5 50 28 C34.3 30.5 29.7 35 27 51 C24.3 35 19.7 30.5 4 28 C19.7 25.5 24.3 21 27 5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M49 41 C50.1 47.5 52.2 49.5 59 50.5 C52.2 51.5 50.1 53.5 49 60 C47.9 53.5 45.8 51.5 39 50.5 C45.8 49.5 47.9 47.5 49 41 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "ai",
+   "keywords": [
+    "assistant",
+    "llm",
+    "machine learning",
+    "model"
+   ],
+   "name": "AI model",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#9be5c8",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M8 15 L8 49 C8 54.5 18.5 59 32 59 C45.5 59 56 54.5 56 49 L56 15",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#dcf8ec",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M56 15 A24 9.5 0 0 1 32 24.5 A24 9.5 0 0 1 8 15 A24 9.5 0 0 1 32 5.5 A24 9.5 0 0 1 56 15 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M35 27 L22 43.5 L31 43.5 L28 55 L44 37.5 L34.5 37.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "cache",
+   "keywords": [
+    "fast",
+    "memory",
+    "redis",
+    "session"
+   ],
+   "name": "Cache",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ece6ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 4 L43.69 10.75 L43.69 24.25 L32 31 L20.31 24.25 L20.31 10.75 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#c6b8ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M18.8 28 L30.49 34.75 L30.49 48.25 L18.8 55 L7.11 48.25 L7.11 34.75 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#a995f5",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M45.2 28 L56.89 34.75 L56.89 48.25 L45.2 55 L33.51 48.25 L33.51 34.75 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "cluster",
+   "keywords": [
+    "aks",
+    "eks",
+    "gke",
+    "k8s",
+    "kubernetes",
+    "nodes"
+   ],
+   "name": "Cluster",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ece6ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 5 L57 18 L32 31 L7 18 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#c6b8ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M7 18 L7 45 L32 59 L32 31 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#a995f5",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M57 18 L57 45 L32 59 L32 31 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "container",
+   "keywords": [
+    "app",
+    "docker",
+    "image",
+    "pod",
+    "run"
+   ],
+   "name": "Container",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#9be5c8",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M8 15 L8 49 C8 54.5 18.5 59 32 59 C45.5 59 56 54.5 56 49 L56 15",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#dcf8ec",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M56 15 A24 9.5 0 0 1 32 24.5 A24 9.5 0 0 1 8 15 A24 9.5 0 0 1 32 5.5 A24 9.5 0 0 1 56 15 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M8 32 C8 37.5 18.5 42 32 42 C45.5 42 56 37.5 56 32",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "database",
+   "keywords": [
+    "data",
+    "mysql",
+    "nosql",
+    "postgres",
+    "sql",
+    "table"
+   ],
+   "name": "Database",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffb89c",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M11.5 12 L52.5 12 A6.5 6.5 0 0 1 59 18.5 L59 45.5 A6.5 6.5 0 0 1 52.5 52 L11.5 52 A6.5 6.5 0 0 1 5 45.5 L5 18.5 A6.5 6.5 0 0 1 11.5 12 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M8 17.5 L32 36 L56 17.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "email",
+   "keywords": [
+    "mail",
+    "message",
+    "newsletter",
+    "notify",
+    "ses"
+   ],
+   "name": "Email",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M58 32 A26 26 0 0 1 32 58 A26 26 0 0 1 6 32 A26 26 0 0 1 32 6 A26 26 0 0 1 58 32 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#2a2638",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M36.6 32 A4.6 4.6 0 0 1 32 36.6 A4.6 4.6 0 0 1 27.4 32 A4.6 4.6 0 0 1 32 27.4 A4.6 4.6 0 0 1 36.6 32 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "none"
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M23.5 40.5 A12 12 0 0 1 23.5 23.5 M40.5 23.5 A12 12 0 0 1 40.5 40.5 M17.5 46.5 A20.5 20.5 0 0 1 17.5 17.5 M46.5 17.5 A20.5 20.5 0 0 1 46.5 46.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "events",
+   "keywords": [
+    "event bus",
+    "publish",
+    "stream",
+    "subscribe",
+    "topic"
+   ],
+   "name": "Events",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M37 4 L11 37 L27 37 L22 60 L53 25 L36 25 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "function",
+   "keywords": [
+    "job",
+    "lambda",
+    "script",
+    "serverless",
+    "trigger"
+   ],
+   "name": "Function",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 5 L55.38 18.5 L55.38 45.5 L32 59 L8.62 45.5 L8.62 18.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M21 26 L43 26 M37 20 L43 26 L37 32 M43 39 L21 39 M27 33 L21 39 L27 45",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "gateway",
+   "keywords": [
+    "api",
+    "apim",
+    "endpoint",
+    "ingress",
+    "proxy"
+   ],
+   "name": "Gateway",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M58 32 A26 26 0 0 1 32 58 A26 26 0 0 1 6 32 A26 26 0 0 1 32 6 A26 26 0 0 1 58 32 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 6 C40 13 43.5 22 43.5 32 C43.5 42 40 51 32 58 C24 51 20.5 42 20.5 32 C20.5 22 24 13 32 6 Z M10 19 C16 22.5 23.5 24 32 24 C40.5 24 48 22.5 54 19 M10 45 C16 41.5 23.5 40 32 40 C40.5 40 48 41.5 54 45",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "internet",
+   "keywords": [
+    "cdn",
+    "dns",
+    "edge",
+    "globe",
+    "network"
+   ],
+   "name": "Internet",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M22 32 L42 32 M20 27 C31 25 28 12 42 12 M20 37 C31 39 28 52 42 52",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "stroke",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M23 32 A9 9 0 0 1 14 41 A9 9 0 0 1 5 32 A9 9 0 0 1 14 23 A9 9 0 0 1 23 32 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M56 12 A7 7 0 0 1 49 19 A7 7 0 0 1 42 12 A7 7 0 0 1 49 5 A7 7 0 0 1 56 12 Z M56 32 A7 7 0 0 1 49 39 A7 7 0 0 1 42 32 A7 7 0 0 1 49 25 A7 7 0 0 1 56 32 Z M56 52 A7 7 0 0 1 49 59 A7 7 0 0 1 42 52 A7 7 0 0 1 49 45 A7 7 0 0 1 56 52 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "load-balancer",
+   "keywords": [
+    "alb",
+    "balance",
+    "elb",
+    "routing",
+    "traffic"
+   ],
+   "name": "Load balancer",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 47 L32 57 M22 57.5 L42 57.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "stroke",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ece6ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M11.5 8 L52.5 8 A6.5 6.5 0 0 1 59 14.5 L59 41.5 A6.5 6.5 0 0 1 52.5 48 L11.5 48 A6.5 6.5 0 0 1 5 41.5 L5 14.5 A6.5 6.5 0 0 1 11.5 8 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M12.5 30 L20.5 30 L26 18 L34.5 39 L39.5 30 L51.5 30",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "monitor",
+   "keywords": [
+    "alerts",
+    "health",
+    "logs",
+    "metrics",
+    "observability"
+   ],
+   "name": "Monitoring",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M34 54 C34 45 37 38 45 38 C53 38 58 44 58 52 C58 53.3 57.2 54 56 54 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M52.5 27 A7.5 7.5 0 0 1 45 34.5 A7.5 7.5 0 0 1 37.5 27 A7.5 7.5 0 0 1 45 19.5 A7.5 7.5 0 0 1 52.5 27 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffb89c",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M6 53 C6 42 13 35 24 35 C35 35 42 42 42 53 C42 54.6 41 55.5 39.5 55.5 L8.5 55.5 C7 55.5 6 54.6 6 53 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffb89c",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M34 21 A10 10 0 0 1 24 31 A10 10 0 0 1 14 21 A10 10 0 0 1 24 11 A10 10 0 0 1 34 21 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "people",
+   "keywords": [
+    "customer",
+    "team",
+    "user",
+    "visitor"
+   ],
+   "name": "People",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M24 5 L40 5 A7 7 0 0 1 47 12 L47 52 A7 7 0 0 1 40 59 L24 59 A7 7 0 0 1 17 52 L17 12 A7 7 0 0 1 24 5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffffff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M25 12 L39 12 A2.5 2.5 0 0 1 41.5 14.5 L41.5 44.5 A2.5 2.5 0 0 1 39 47 L25 47 A2.5 2.5 0 0 1 22.5 44.5 L22.5 14.5 A2.5 2.5 0 0 1 25 12 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M29.5 53 L34.5 53",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "phone",
+   "keywords": [
+    "app",
+    "client",
+    "device",
+    "mobile"
+   ],
+   "name": "Phone app",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#fff1c9",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M19 17 L45 17 A15 15 0 0 1 60 32 L60 32 A15 15 0 0 1 45 47 L19 47 A15 15 0 0 1 4 32 L4 32 A15 15 0 0 1 19 17 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M15 25 L20 25 A2.5 2.5 0 0 1 22.5 27.5 L22.5 36.5 A2.5 2.5 0 0 1 20 39 L15 39 A2.5 2.5 0 0 1 12.5 36.5 L12.5 27.5 A2.5 2.5 0 0 1 15 25 Z M29.5 25 L34.5 25 A2.5 2.5 0 0 1 37 27.5 L37 36.5 A2.5 2.5 0 0 1 34.5 39 L29.5 39 A2.5 2.5 0 0 1 27 36.5 L27 27.5 A2.5 2.5 0 0 1 29.5 25 Z M44 25 L49 25 A2.5 2.5 0 0 1 51.5 27.5 L51.5 36.5 A2.5 2.5 0 0 1 49 39 L44 39 A2.5 2.5 0 0 1 41.5 36.5 L41.5 27.5 A2.5 2.5 0 0 1 44 25 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "queue",
+   "keywords": [
+    "buffer",
+    "jobs",
+    "messages",
+    "service bus",
+    "sqs"
+   ],
+   "name": "Queue",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M31 35.5 L53.5 58 L60 58 L60 51 L54 51 L54 45 L48 45 L48 39 L42 39 L35.5 32.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffdb7d",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M38 23 A16 16 0 0 1 22 39 A16 16 0 0 1 6 23 A16 16 0 0 1 22 7 A16 16 0 0 1 38 23 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#ffffff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M21.7 18.5 A4.2 4.2 0 0 1 17.5 22.7 A4.2 4.2 0 0 1 13.3 18.5 A4.2 4.2 0 0 1 17.5 14.3 A4.2 4.2 0 0 1 21.7 18.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "secret",
+   "keywords": [
+    "certificate",
+    "credential",
+    "key",
+    "password",
+    "vault"
+   ],
+   "name": "Secret",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#c6b8ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M12.5 9 L51.5 9 A5.5 5.5 0 0 1 57 14.5 L57 24.5 A5.5 5.5 0 0 1 51.5 30 L12.5 30 A5.5 5.5 0 0 1 7 24.5 L7 14.5 A5.5 5.5 0 0 1 12.5 9 Z M12.5 34 L51.5 34 A5.5 5.5 0 0 1 57 39.5 L57 49.5 A5.5 5.5 0 0 1 51.5 55 L12.5 55 A5.5 5.5 0 0 1 7 49.5 L7 39.5 A5.5 5.5 0 0 1 12.5 34 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#2a2638",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M19.7 19.5 A2.7 2.7 0 0 1 17 22.2 A2.7 2.7 0 0 1 14.3 19.5 A2.7 2.7 0 0 1 17 16.8 A2.7 2.7 0 0 1 19.7 19.5 Z M19.7 44.5 A2.7 2.7 0 0 1 17 47.2 A2.7 2.7 0 0 1 14.3 44.5 A2.7 2.7 0 0 1 17 41.8 A2.7 2.7 0 0 1 19.7 44.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "none"
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M27 19.5 L47 19.5 M27 44.5 L47 44.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "server",
+   "keywords": [
+    "compute",
+    "ec2",
+    "host",
+    "virtual machine",
+    "vm"
+   ],
+   "name": "Server",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffb89c",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M32 4 L55 13 L55 30 C55 44 45.5 54.5 32 60 C18.5 54.5 9 44 9 30 L9 13 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M21.5 31.5 L29.5 39.5 L43.5 25",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "shield",
+   "keywords": [
+    "firewall",
+    "identity",
+    "protect",
+    "sign-in",
+    "waf"
+   ],
+   "name": "Security",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#9be5c8",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M8 16 L14 53 C14.6 56.4 21.5 59 32 59 C42.5 59 49.4 56.4 50 53 L56 16",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#dcf8ec",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M56 15.5 A24 9 0 0 1 32 24.5 A24 9 0 0 1 8 15.5 A24 9 0 0 1 32 6.5 A24 9 0 0 1 56 15.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "storage",
+   "keywords": [
+    "blob",
+    "bucket",
+    "files",
+    "object",
+    "s3"
+   ],
+   "name": "Storage",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  },
+  {
+   "category": "services",
+   "geometry": [
+    {
+     "fill": "#ffffff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M13 10 L51 10 A7 7 0 0 1 58 17 L58 47 A7 7 0 0 1 51 54 L13 54 A7 7 0 0 1 6 47 L6 17 A7 7 0 0 1 13 10 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#a9d0ff",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M6 23 L6 17 A7 7 0 0 1 13 10 L51 10 A7 7 0 0 1 58 17 L58 23 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    },
+    {
+     "fill": "#2a2638",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M15.9 16.5 A1.9 1.9 0 0 1 14 18.4 A1.9 1.9 0 0 1 12.1 16.5 A1.9 1.9 0 0 1 14 14.6 A1.9 1.9 0 0 1 15.9 16.5 Z M22.4 16.5 A1.9 1.9 0 0 1 20.5 18.4 A1.9 1.9 0 0 1 18.6 16.5 A1.9 1.9 0 0 1 20.5 14.6 A1.9 1.9 0 0 1 22.4 16.5 Z",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "stroke": "none"
+    },
+    {
+     "fill": "none",
+     "frame": {
+      "height": "max(1,h-24)",
+      "width": "w",
+      "x": 0,
+      "y": 0
+     },
+     "icon": {
+      "d": "M24 32 L17 38.5 L24 45 M40 32 L47 38.5 L40 45 M34.5 30.5 L29.5 46.5",
+      "viewBox": [
+       0,
+       0,
+       64,
+       64
+      ]
+     },
+     "round": true,
+     "stroke": "#2a2638",
+     "strokeWidth": 2.6
+    }
+   ],
+   "id": "web-page",
+   "keywords": [
+    "browser",
+    "frontend",
+    "site",
+    "static",
+    "website"
+   ],
+   "name": "Web page",
+   "outline": "box",
+   "ports": [
+    {
+     "dir": "north",
+     "id": "north",
+     "x": "w/2",
+     "y": 0
+    },
+    {
+     "dir": "east",
+     "id": "east",
+     "x": "w",
+     "y": "h/2"
+    },
+    {
+     "dir": "south",
+     "id": "south",
+     "x": "w/2",
+     "y": "h"
+    },
+    {
+     "dir": "west",
+     "id": "west",
+     "x": 0,
+     "y": "h/2"
+    }
+   ],
+   "resize": "aspect",
+   "size": [
+    64,
+    88
+   ],
+   "textBox": {
+    "height": 22,
+    "width": "w-4",
+    "x": 2,
+    "y": "h-22"
+   }
+  }
+ ],
+ "version": "1.0.0",
+ "description": "Vendor-neutral services for architecture diagrams."
+}

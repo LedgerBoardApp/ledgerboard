@@ -112,7 +112,7 @@ for (const route of [
     await expect(drawer.locator('#cardDescription')).toHaveValue('');
     await drawer.locator('#cardTitle').fill('Unsaved revision');
     await drawer.locator('#cardDescription').fill('Unsubmitted editing');
-    await drawer.locator('#cardLinkedDiagrams').click();
+    await drawer.locator('#cardDiagramDraw').click();
     await expect(page).toHaveURL(route.diagrams);
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-001');
@@ -123,7 +123,7 @@ for (const route of [
     await expect(drawer.locator('#cardDescription')).toHaveValue('Unsubmitted editing');
     await drawer.getByRole('button', { name: 'Close' }).click();
     await openCardDialog(page, 'AO-001');
-    await drawer.locator('#cardLinkedDiagrams').click();
+    await drawer.locator('#cardDiagramDraw').click();
     await expect(page).toHaveURL(route.diagrams);
     await page.goBack();
     await expect(page).toHaveURL(route.board);
@@ -139,7 +139,7 @@ test('an unchanged ticket enters the Pages diagrams address immediately', async 
   await page.locator('#startNewBoardButton').click();
   await quickAdd(page, 'Original ticket');
   await openCardDialog(page, 'AO-001');
-  await page.locator('#cardLinkedDiagrams').click();
+  await page.locator('#cardDiagramDraw').click();
   await expect(page).toHaveURL(/\/pwa\/diagram\/$/);
   await expect(page.locator('#diagramsView')).toBeVisible();
 });

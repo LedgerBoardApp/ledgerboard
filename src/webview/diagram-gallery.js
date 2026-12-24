@@ -240,9 +240,14 @@
         "M14.25 11V16.6",
       ],
     },
+    "shell-link": { viewBox: "0 0 30 24", paths: ["M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3", "M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3"] },
+    "shell-ticket-inbox": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
+    "shell-ticket-next": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
+    "shell-ticket-doing": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM10 5v10",
+    "shell-ticket-blocked": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM5 10h10",
   });
 
-  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, showView, showToast, sample, onLinkedTickets } = {}) {
+  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon } = studio.dom ?? {};
@@ -264,6 +269,9 @@
         }
       },
       open: (id) => openTicket?.(id),
+      all: () => allTickets?.() ?? [],
+      linked: (file) => ticketLinks?.(file) ?? [],
+      link: (file, id, linked) => linkTicket?.(file, id, linked),
     };
     const directory = safely("directory", () => studio.directory?.create?.({
       editor,
@@ -331,8 +339,7 @@
 
     function newDiagram(options = {}) {
       if (sample?.active()) {
-        announce("The preview has one linked diagram. Return to your work to create a new diagram.");
-        return Promise.resolve({ ok: false, reason: "sample" });
+        return sample.new?.(options) ?? Promise.resolve({ ok: false, reason: "sample" });
       }
       void ensureStarted();
       if (directory?.newDiagram) return directory.newDiagram(options);
@@ -446,7 +453,7 @@
 
     function mountAll() {
       if (!section || !store) return;
-      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample,
+      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample, ticketLinksButton, backToTicket, backLabel,
         openOneDrive: standalone ? openOneDrive : undefined, openGithub, githubAvailable };
       mounted.tree = directory ? mountPart("tree", "studioTreePanel", base) : null;
       mounted.topbar = mountPart("topbar", "studioTopbar", {
@@ -519,6 +526,56 @@
       if (tree) tree.hidden = current !== "diagrams";
       if (library) library.hidden = current !== "shapes";
       if (note) note.hidden = !sample?.active() || current !== "diagrams";
+      renderSampleTree();
+    }
+
+    function renderSampleTree() {
+      const panel = byId("studioTreePanel");
+      if (!panel) return;
+      const real = panel.querySelector(".studio-tree");
+      let list = panel.querySelector(".studio-sample-diagrams");
+      if (!sample?.active()) {
+        if (real) real.hidden = false;
+        list?.remove();
+        return;
+      }
+      if (real) real.hidden = true;
+      if (!list) {
+        list = el("div", { class: "studio-sample-diagrams", "aria-label": "Sample diagrams" });
+        panel.append(list);
+      }
+      const files = sample.files?.() ?? [];
+      const signature = files.map((file) => `${file.fileId}:${file.title}`).join("|");
+      if (list.dataset.signature === signature) return;
+      list.dataset.signature = signature;
+      list.replaceChildren(...files.map((file) => el("button", {
+        type: "button", class: "studio-btn studio-btn--ghost",
+        "aria-label": `Open ${file.title}`,
+        onClick: () => sample.open?.(file.id),
+      }, icon("shell-diagrams", { size: 16 }), file.title)));
+    }
+
+    function ticketLinksButton(anchor, file) {
+      const list = tickets.all();
+      const linked = new Set(tickets.linked(file));
+      const content = el("div", { class: "studio-ticket-links" },
+        el("p", { text: "Which tickets should show it?" }),
+        ...(list.length ? list.map((ticket) => {
+          const checkbox = el("input", { type: "checkbox", checked: linked.has(ticket.id) });
+          checkbox.setAttribute("aria-label", `${ticket.id}: ${ticket.title}`);
+          checkbox.addEventListener("change", () => {
+            const checked = checkbox.checked;
+            void Promise.resolve(tickets.link?.(file, ticket.id, checked)).then((ok) => {
+              if (!ok) checkbox.checked = !checked;
+            });
+          });
+          const glyph = el("span", { class: "studio-ticket-status", "aria-hidden": "true" },
+            icon(studio.icons?.[`shell-ticket-${ticket.column}`] ? `shell-ticket-${ticket.column}` : "shell-ticket-next", { size: 16 }));
+          glyph.dataset.status = ticket.column || "inbox";
+          return el("label", {}, glyph, el("span", { class: "studio-ticket-number", text: ticket.id }),
+            el("span", { class: "studio-ticket-title", text: ticket.title }), checkbox);
+        }) : [el("p", { text: "No open tickets on this board." })]));
+      studio.ui?.popover?.(content, { anchor, align: "end", label: "Which tickets should show it?", returnFocus: anchor });
     }
 
     // ---- Sidebar width ----
@@ -735,6 +792,7 @@
       if (sample?.active()) return;
       navigation += 1;
       resolving = false;
+      if (view !== "diagrams") documentRoute = null;
       if (standalone) writeLocation(view, { anchor });
     }
 
@@ -815,6 +873,7 @@
           return;
         }
         showView?.(initialView(), { fromLocation: true });
+        if (!diagramPath) documentRoute = null;
         if (diagramPath && hash && !ENTRY_HASHES.has(hash) && !target) {
           toast("This diagram address is not valid. Open a file from the gallery.", "warning");
         }
@@ -861,6 +920,7 @@
 
     function onSampleChange() {
       mounted.topbar?.render?.();
+      mounted.home?.render?.();
       renderTabs();
       if (!sample?.active() && sampleTreeChanged) {
         sampleTreeChanged = false;

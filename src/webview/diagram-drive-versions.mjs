@@ -182,7 +182,7 @@ async function verifiedFile(files, id, expected, ordinary = false) {
   // The transport must bound the UTF-8 read as well as strictly decode it.
   const source = await files.download(id, limits.bytes);
   const document = parseDiagram(source, 'unverified');
-  expect(document.id === before.documentId && document.tickets.length === 0
+  expect(document.id === before.documentId
     && document.version === fileFormat(before.name).version
     && source === writeDiagram(document) && await digest(source) === before.digest);
   const after = metadata(await files.inspect(id), id);
@@ -296,7 +296,7 @@ export function createDiagramDriveHost(broker) {
       case 'diagramDriveCreate': {
         expect(!pending, 'pending');
         const document = parseDiagram(source, 'invalid');
-        const canonical = writeDiagram({ ...document, tickets: [] });
+        const canonical = writeDiagram(document);
         const format = fileFormats.find(({ version }) => version === document.version);
         const id = await grant.files.reserveId();
         expect(validId(id));

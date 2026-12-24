@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
+const { transformSync } = require('esbuild');
 
 const { repositoryPath } = require('../helpers/repository.js');
 const { buildWebviewHtml } = require('../../scripts/build-webview.js');
@@ -93,19 +94,24 @@ test('the generated webview does not inject HTML indentation into classic script
     .map((match) => ({ name: match[1], source: match[2].replace(/^\n|\n {4}$/g, '') }));
   for (const [name, start] of Object.entries({
     'board-model': 'function initBoardModel',
+    'diagram-links': 'function metadata',
+    sample: 'function drawing',
     standalone: 'function initializeStandaloneHost',
     'start-screen': 'function defineStartScreen',
     app: 'function startKanbanApp',
   })) {
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
-    const script = scripts.find((item) => item.source.includes(start));
+    const compact = ['app', 'board-model', 'diagram-links', 'sample'].includes(name);
+    const expected = compact ? transformSync(source, {
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
+    }).code.trimEnd() : source;
+    const script = scripts.find((item) => item.name === name || item.source.includes(start));
+    assert.ok(script?.source === expected, name);
+    assert.doesNotThrow(() => new vm.Script(script.source), name);
     if (name === 'app') {
       assert.ok(script?.source.startsWith('(function startKanbanApp()'), name);
       assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
-      assert.doesNotThrow(() => new vm.Script(script.source), name);
-    } else {
-      assert.ok(script?.source === source, name);
     }
   }
 });

@@ -37,6 +37,7 @@
   --lilac-3: oklch(.928 .039 293);
   --dots: oklch(.835 .055 293);
   --on: #fff;
+  --switch-thumb: #fff;
   --wire: #2a2638;
   --wire-2: oklch(.58 .03 290);
   --tile: transparent;

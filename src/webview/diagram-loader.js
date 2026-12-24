@@ -3,6 +3,8 @@
 
   const nonce = document.currentScript?.nonce;
   let loaded = false;
+  let thumbnailLoading = null;
+  const activated = new Set();
   const navigations = new Map();
 
   function navigation(standalone = false) {
@@ -58,14 +60,20 @@
     function sampleRoute() {
       const hash = root.location.hash;
       if (hash === "#example/analytics" || hash === "#sample/analytics") return "analytics";
+      if (hash === "#example/diagrams" || hash === "#sample/diagrams") return "diagrams";
+      if (/^#sample\/diagram\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(hash)) return "diagram";
       if (hash === "#flow" || hash === "#sample/diagram") return "diagram";
       if (hash === "#example" || hash === "#sample") return "board";
       return null;
     }
 
+    function sampleDiagramId() {
+      return root.location.hash.startsWith("#sample/diagram/") ? root.location.hash.slice("#sample/diagram/".length) : null;
+    }
+
     function locationFor(view) {
       if (!base) {
-        if (["example", "flow", "example/analytics"].includes(view)) {
+        if (["example", "flow", "example/analytics", "example/diagrams"].includes(view) || /^sample\/diagram\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(view)) {
           const url = new URL(root.location.href);
           url.hash = view;
           return url;
@@ -85,7 +93,7 @@
           return target;
         }
         url.hash = view;
-      } else if (view === "example" || view === "flow" || view === "example/analytics") {
+      } else if (["example", "flow", "example/analytics", "example/diagrams"].includes(view) || /^sample\/diagram\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(view)) {
         url.hash = view;
       } else if (view === "diagrams") {
         if (diagramUrl) return new URL(diagramUrl);
@@ -100,7 +108,7 @@
 
     function initialView() {
       if (!standalone) return "board";
-      if (sampleRoute()) return sampleRoute() === "diagram" ? "diagrams" : "board";
+      if (sampleRoute()) return ["diagram", "diagrams"].includes(sampleRoute()) ? "diagrams" : "board";
       if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
       if (aboutAnchor() !== null) return "about";
       if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
@@ -134,7 +142,7 @@
       syncCanonical();
     }
 
-    const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, start, write, syncCanonical });
+    const api = Object.freeze({ base, diagramUrl, aboutUrl, entryHashes, isDiagramPath, isAboutPath, aboutAnchor, locationFor, initialView, sampleRoute, sampleDiagramId, start, write, syncCanonical });
     navigations.set(standalone, api);
     return api;
   }
@@ -146,11 +154,17 @@
   }
 
   function activate(source) {
+    const name = source.dataset.ledgerboardModule;
+    if (name && activated.has(name)) return;
     const script = document.createElement("script");
     script.nonce = nonce;
     script.textContent = source.textContent;
+    if (name?.startsWith("diagram-thumbnails-")) mark(`diagram-picture-script-start:${name}`);
     document.body.append(script);
     script.remove();
+    if (name) activated.add(name);
+    if (name?.startsWith("diagram-thumbnails-")) mark(name);
+    if (name?.startsWith("diagram-thumbnails-")) mark(`diagram-picture-script-end:${name}`);
   }
 
   function loadTreeRules() {
@@ -159,6 +173,64 @@
     if (!source || !nonce) throw new Error("The diagram folder rules could not be loaded. Reload LedgerBoard and try again.");
     activate(source);
     return root.LedgerBoardDiagramTreeRules;
+  }
+
+  function thumbnailScript(name) {
+    const source = document.getElementById("ledgerboardDiagramScripts")?.content.querySelector(`script[data-ledgerboard-module="${name}"]`);
+    if (!source || !nonce) throw new Error("The diagram pictures could not be loaded. Reload LedgerBoard and try again.");
+    return source;
+  }
+
+  function loadModel() {
+    activate(thumbnailScript("diagram-thumbnails-model"));
+    return root.LedgerBoardDiagram;
+  }
+
+  function loadThumbnails() {
+    if (root.LedgerBoardDiagram?.renderPage) return root.LedgerBoardDiagram;
+    for (const name of ["model", "packs", "builtins", "catalog", "geometry", "routing", "render"]) activate(thumbnailScript(`diagram-thumbnails-${name}`));
+    return root.LedgerBoardDiagram;
+  }
+
+  function breathe() {
+    return new Promise((resolve) => root.setTimeout(resolve, 0));
+  }
+
+  async function loadThumbnailsAsync() {
+    if (root.LedgerBoardDiagram?.renderPage) return root.LedgerBoardDiagram;
+    if (!thumbnailLoading) {
+      thumbnailLoading = (async () => {
+        for (const name of ["model", "packs", "builtins", "catalog", "geometry", "routing", "render"]) {
+          if (name !== "model") await breathe();
+          activate(thumbnailScript(`diagram-thumbnails-${name}`));
+        }
+        return root.LedgerBoardDiagram;
+      })().finally(() => { thumbnailLoading = null; });
+    }
+    return thumbnailLoading;
+  }
+
+  function neededPacks(document) {
+    const packs = new Set();
+    const objects = Object.values(document?.pages?.[document.pageOrder?.[0]]?.objects ?? {});
+    for (const object of objects) {
+      if (object.kind === "shape" && typeof object.shape === "string") {
+        const [pack] = object.shape.split(".");
+        if (pack) packs.add(pack);
+      } else if (["rect", "roundedRect", "ellipse", "diamond"].includes(object.kind)) packs.add("basic");
+      if (object.extensions?.["app.ledgerboard.symbol"]) packs.add("symbols");
+    }
+    return [...packs];
+  }
+
+  async function registerThumbnailPacks(document) {
+    const D = root.LedgerBoardDiagram;
+    for (const id of neededPacks(document)) {
+      if (!D.builtInShapePacks?.some((pack) => pack.id === id)) continue;
+      if (D.listPacks?.().some((pack) => pack.id === id)) continue;
+      await breathe();
+      D.registerBuiltInShapePacks([id]);
+    }
   }
 
   function load() {
@@ -177,8 +249,10 @@
     }
     for (const source of sources) {
       if (source.dataset.ledgerboardModule === "diagram-tree-rules" && root.LedgerBoardDiagramTreeRules) continue;
+      if (source.dataset.ledgerboardModule?.startsWith("diagram-thumbnails-") && activated.has(source.dataset.ledgerboardModule)) continue;
       activate(source);
     }
+    root.LedgerBoardDiagram?.registerBuiltInShapePacks?.();
     if (!root.LedgerBoardDiagram || !root.LedgerBoardDiagramEditor || !root.LedgerBoardDiagramGallery) {
       throw new Error("Diagram Studio did not initialize. Reload LedgerBoard and try again.");
     }
@@ -187,5 +261,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadTreeRules, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
 })(window);

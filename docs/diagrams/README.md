@@ -19,8 +19,8 @@ easy to review, diff and merge in Git.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
-- **Shape packs.** The Shapes library has six built-in packs: Basic shapes, Flowchart, Symbols,
-  Annotation, Azure groups and AWS groups (original boundary frames, not service icons). **Packs…**
+- **Shape packs.** The Shapes library has seven built-in packs: Basic shapes, Flowchart, Symbols,
+  Annotation, Azure groups, AWS groups (original boundary frames) and Services (original vendor-neutral service icons). **Packs…**
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
@@ -665,12 +665,19 @@ If the model is unavailable, blocked or replies invalidly, nothing changes.
 
 ### Link diagrams to tickets
 
-Choose **Linked diagrams** in a ticket's action menu to see the diagrams linked to that ticket.
-**New linked diagram** creates a diagram named after the ticket and links it; **Show all diagrams**
-clears the filter and **Back to ticket** returns to the ticket. The open diagram's linked tickets
-appear as chips in the top bar; choose one to open its ticket. A ticket that is not on the open
-board is marked **not on this board** and does not block the diagram. Links never change board
-Markdown.
+The board shows a live first-page picture for each linked ticket without opening Diagrams first.
+Choose it to open the drawing; **Back to ticket** returns to the same ticket. Done tickets show
+only a small diagram icon. In a ticket panel choose **Choose a diagram** to search and link one,
+or **Draw a new one** to create a named drawing already linked to that ticket. **Remove the link**
+does not delete the diagram; **Undo** reverses a link or unlink. **Show the picture on the card**
+is on by default and writes an optional `Diagram picture: off` detail only when turned off.
+
+The chain button on a gallery card or open drawing lists open tickets with tick boxes. **Link
+diagrams** in the board toolbar opens a tray: drag a picture onto a ticket or choose a ticket
+without dragging. The old **Linked diagrams** action still filters the gallery; **Show all
+diagrams** clears that filter. An open diagram's linked tickets also appear as chips in the top
+bar. A ticket not on the open board is marked **not on this board**. Links live in each drawing's
+ticket ID list, never in the board Markdown; only the picture preference travels there.
 
 ### Older `.ledger.json` diagrams
 
@@ -715,7 +722,8 @@ discard them or keep editing.
 Choose **More actions** > **Version history…** to save the open diagram to Google Drive or OneDrive
 and to reopen saved versions. These are explicit actions: ordinary editing and autosave stay local,
 and nothing leaves your device until you connect and save. Only the open diagram is sent, never
-the board's Markdown files, and ticket links are removed from the copy. A saved version never
+the board's Markdown files. Ticket IDs stay in the copy; ticket titles and board content never
+leave with a diagram. A saved version never
 replaces an earlier one. A version is named and typed by the format of its content: a
 `.ledgerdraw` file (`application/vnd.ledgerboard.drawing`) for a current diagram, or a
 `.ledger.json` file (`application/json`) for an older one. A version whose name does not match its
@@ -726,7 +734,7 @@ remote editing target; <kbd>Save</kbd> writes to a local destination, not back t
 diagram is open. Connect with your own GitHub account, install LedgerBoard Diagrams on selected
 repositories, and choose a repository, branch and folder. Existing filenames are not replaced
 without confirmation; GitHub retains the previous file in commit history. Only `.ledgerdraw` and
-`.ledger.json` files are shown and ticket links are removed from saved copies.
+`.ledger.json` files are shown; saved copies keep ticket IDs but not ticket titles or board content.
 
 The public web app also has **Cloud storage…** beside the board for explicit board copies. It
 opens or saves exactly the three board Markdown files to OneDrive or GitHub without turning on
@@ -1135,6 +1143,35 @@ provenance of every built-in shape.
 | `router` | Systems | Original LedgerBoard geometry | MIT |
 | `button` | Wireframe | Original LedgerBoard geometry | MIT |
 | `input` | Wireframe | Original LedgerBoard geometry | MIT |
+
+### Service icon provenance
+
+The Services pack uses 20 original, vendor-neutral icons. The [SVG originals](../../images/service-icons/)
+and [pack data](../../images/service-icons/services.ledgerpack.json) are committed beside the
+extension's other artwork. No vendor logos, service artwork or external assets are used.
+
+| Icon ID | Pack | Source | License |
+|---|---|---|---|
+| `ai` | Services | Original LedgerBoard artwork | MIT |
+| `cache` | Services | Original LedgerBoard artwork | MIT |
+| `cluster` | Services | Original LedgerBoard artwork | MIT |
+| `container` | Services | Original LedgerBoard artwork | MIT |
+| `database` | Services | Original LedgerBoard artwork | MIT |
+| `email` | Services | Original LedgerBoard artwork | MIT |
+| `events` | Services | Original LedgerBoard artwork | MIT |
+| `function` | Services | Original LedgerBoard artwork | MIT |
+| `gateway` | Services | Original LedgerBoard artwork | MIT |
+| `internet` | Services | Original LedgerBoard artwork | MIT |
+| `load-balancer` | Services | Original LedgerBoard artwork | MIT |
+| `monitor` | Services | Original LedgerBoard artwork | MIT |
+| `people` | Services | Original LedgerBoard artwork | MIT |
+| `phone` | Services | Original LedgerBoard artwork | MIT |
+| `queue` | Services | Original LedgerBoard artwork | MIT |
+| `secret` | Services | Original LedgerBoard artwork | MIT |
+| `server` | Services | Original LedgerBoard artwork | MIT |
+| `shield` | Services | Original LedgerBoard artwork | MIT |
+| `storage` | Services | Original LedgerBoard artwork | MIT |
+| `web-page` | Services | Original LedgerBoard artwork | MIT |
 
 ### Editor and host API
 

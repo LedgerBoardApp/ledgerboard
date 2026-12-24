@@ -186,6 +186,9 @@
     }, el("span", { class: "studio-topbar__save-dot", "aria-hidden": "true" }), el("span", { class: "studio-topbar__save-label" }));
     const homeTitle = el("span", { class: "studio-topbar__home-title", text: "Home", "data-testid": "topbar-home-title" });
     const ticketChips = el("div", { class: "studio-topbar__tickets", "data-testid": "topbar-tickets" });
+    const ticketLink = iconButton("shell-link", "Link to tickets", { testid: "topbar-link-tickets" });
+    ticketLink.setAttribute("aria-haspopup", "dialog");
+    ticketLink.setAttribute("aria-expanded", "false");
     const undoButton = iconButton("bar-undo", "Undo", { testid: "topbar-undo", shortcut: `${modKey()}Z` });
     const redoButton = iconButton("bar-redo", "Redo", { testid: "topbar-redo", shortcut: isMac() ? "⇧⌘Z" : "Ctrl+Y" });
     const zoomButton = el("button", {
@@ -223,7 +226,7 @@
     const start = el("div", { class: "studio-topbar__start" }, sidebarToggle, homeButton, sampleReturn,
       el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), homeTitle, crumbs, titleWrap, saveButton);
     const history = el("div", { class: "studio-topbar__group", role: "group", "aria-label": "History" }, undoButton, redoButton);
-    const end = el("div", { class: "studio-topbar__end" }, ticketChips, history, zoomButton, viewButton,
+    const end = el("div", { class: "studio-topbar__end" }, ticketChips, ticketLink, history, zoomButton, viewButton,
       el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), newGroup, shareButton, moreButton, shortcutsButton, inspectorToggle);
     container.replaceChildren(start, end);
     container.classList.add("studio-topbar--ready");
@@ -456,7 +459,15 @@
       const open = Boolean(current.open);
       container.dataset.mode = open ? "diagram" : "home";
       sampleReturn.hidden = !current.file?.sample;
+      const backLabel = ctx.sample?.backLabel?.() || `Back to ticket ${ctx.sample?.ticket?.() || "AO-007"}`;
+      sampleReturn.querySelector("span").textContent = backLabel.startsWith("Back to diagrams") ? "Back to diagrams" : "Back to ticket";
+      sampleReturn.setAttribute("aria-label", backLabel);
+      ticketLink.hidden = !open || !tickets.all?.().length;
       homeButton.hidden = !open;
+      const ticketBack = !current.file?.sample && ctx.backLabel?.();
+      homeButton.querySelector("span").textContent = ticketBack ? "Back to ticket" : "Diagrams";
+      homeButton.title = ticketBack || "All diagrams";
+      homeButton.setAttribute("aria-label", ticketBack || "All diagrams");
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
       saveButton.hidden = !open;
@@ -737,8 +748,15 @@
 
     sidebarToggle.addEventListener("click", () => layout?.toggleSidebar?.());
     inspectorToggle.addEventListener("click", () => layout?.toggleInspector?.());
-    homeButton.addEventListener("click", () => void editor.closeDiagram?.());
+    homeButton.addEventListener("click", () => {
+      if (!ctx.backToTicket?.()) void editor.closeDiagram?.();
+    });
     sampleReturn.addEventListener("click", () => ctx.sample?.back?.());
+    ticketLink.addEventListener("click", () => {
+      const current = state();
+      const file = { ...current.file, title: current.document?.title, tickets: current.document?.tickets ?? [] };
+      ctx.ticketLinksButton?.(ticketLink, file);
+    });
     undoButton.addEventListener("click", () => store?.undo?.());
     redoButton.addEventListener("click", () => store?.redo?.());
     zoomButton.addEventListener("click", () => ui?.menu?.(zoomItems(), { anchor: zoomButton, align: "start", label: "Zoom", returnFocus: zoomButton }));

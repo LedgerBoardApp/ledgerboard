@@ -1,7 +1,7 @@
 .ledgerboard-pwa-notices {
   position: fixed;
   z-index: 1000;
-  inset: auto 20px 20px auto;
+  inset: auto auto 20px 20px;
   max-width: 420px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -201,6 +201,11 @@ body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice .ledgerboard-up
     inset: auto 12px 12px;
     max-width: none;
   }
+}
+
+@media (max-width: 900px) {
+  .ledgerboard-pwa-notices { inset: auto 12px 12px; max-width: none; }
+  body:has(.ledgerboard-pwa-notices) #toastRegion { bottom: calc(18px + var(--ledgerboard-pwa-notice-space, 0px)); right: 12px; }
 }
 
 @media (max-width: 420px) {

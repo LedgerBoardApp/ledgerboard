@@ -389,6 +389,7 @@ export class BoardPanel implements vscode.Disposable {
             : { ok: false, message: 'Open a workspace folder to browse its diagrams.' });
           break;
         }
+        case 'diagramLinks':
         case 'diagramTree': {
           const root = this.diagramRoot();
           if (!root) {

@@ -126,6 +126,7 @@ export interface DiagramTree {
   entries: DiagramTreeEntry[];
   truncated: boolean;
   rootAvailable: boolean;
+  folderExists?: boolean;
   rootLabel: string;
 }
 
@@ -327,7 +328,7 @@ export class DiagramFileStore {
     await this.idle();
     const rootLabel = `${baseName(root)}/${diagramTreeRules.DIAGRAMS_FOLDER}`;
     const directory = await this.diagramsFolder(root, false);
-    if (!directory) {return { entries: [], truncated: false, rootAvailable: true, rootLabel };}
+    if (!directory) {return { entries: [], truncated: false, rootAvailable: true, folderExists: false, rootLabel };}
     const entries: DiagramTreeEntry[] = [];
     const files: { entry: DiagramTreeEntry; uri: vscode.Uri }[] = [];
     const folders = [{ uri: directory, path: '', depth: 0 }];
@@ -376,7 +377,7 @@ export class DiagramFileStore {
         }
       }));
     }
-    return { entries: diagramTreeRules.sortTreeEntries(entries), truncated, rootAvailable: true, rootLabel };
+    return { entries: diagramTreeRules.sortTreeEntries(entries), truncated, rootAvailable: true, folderExists: true, rootLabel };
   }
 
   public async listPacks(root: vscode.Uri): Promise<Omit<DiagramPackListing, 'entries'> & { entries: Omit<DiagramPackListing['entries'][number], 'ref'>[] }> {

@@ -72,7 +72,7 @@ test('the Website launch sample uses the exact board and real local editing', as
   expect(lane.y).toBeGreaterThan(110);
   expect(lane.y).toBeLessThan(125);
   await expect(page.locator('#studioCanvasHost')).not.toHaveClass(/studio-canvas-ready/);
-  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   const requests = await page.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name));
   expect(requests.filter((url) => !url.startsWith('data:') && new URL(url).origin !== new URL(page.url()).origin)).toEqual([]);
 
@@ -109,8 +109,8 @@ test('the linked preview keeps the approved lilac and geometry at narrow widths 
   expect(bounds.x).toBeGreaterThan(15);
   expect(bounds.x).toBeLessThan(30);
   expect(bounds.y).toBe(168);
-  expect(bounds.height).toBeGreaterThan(275);
-  expect(bounds.height).toBeLessThan(286);
+  expect(bounds.height).toBeGreaterThan(230);
+  expect(bounds.height).toBeLessThan(255);
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.locator('#startThemeButton').click();
     await expect(linked(page)).toHaveCSS('background-color', theme === 'light' ? 'oklch(0.928 0.039 293)' : 'oklch(0.298 0.052 290)');
@@ -246,7 +246,7 @@ test('linked flow opens genuine Studio, keeps edits and returns keyboard focus t
   await expect(page.locator('#studioScene')).toContainText('Ready?');
   await expect(page.locator('#studioScene')).toContainText('Launch');
   await expect(page.locator('#studioScene')).toContainText('Refine');
-  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Launch');
+  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Launch flow');
   await expect(page.locator('#studioSaveChip')).toContainText('Preview');
   await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket="AO-007"]')).toBeEnabled();
   await drawRectangle(page, [0, 0], [100, 60], 'Sample-only edit');
@@ -389,12 +389,12 @@ test('available real linked metadata exposes a sibling accessible action without
   await expect(page.locator('#studioHomeTitle')).toBeVisible();
   await page.locator('.view-tab[data-view="board"]').click();
   const action = page.locator('[data-linked-ticket="AO-001"]');
-  await expect(action).toHaveAccessibleName('Linked diagrams for AO-001');
+  await expect(action).toHaveAccessibleName('Open linked diagram: Checkout');
   await expect(page.locator('.kanban-card [data-linked-ticket]')).toHaveCount(0);
   await action.focus();
   await page.keyboard.press('Enter');
   await expect(studio(page)).toBeVisible();
-  await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-001');
+  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout');
 });
 
 test('suspended draft work guards reload at every sample route and restores truthful status and Home', async ({ page }) => {
@@ -596,7 +596,7 @@ test('unlinked sample tickets have truthful drawer and context actions without f
   await page.locator('#cardLinkedDiagrams').evaluate((button) => button.click());
   await expect(page.locator('#cardTitle')).toBeFocused();
   await expect(studio(page)).toBeHidden();
-  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   await page.keyboard.press('Escape');
   await expect(page.locator('#cardDialog')).toBeHidden();
   await card.focus();
@@ -610,7 +610,7 @@ test('unlinked sample tickets have truthful drawer and context actions without f
   await page.keyboard.press('Escape');
   await expect(card).toBeFocused();
   await expect(studio(page)).toBeHidden();
-  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
 });
 
 test('real recovery notices and pending review remain suspended, not exposed in the sample', async ({ page }) => {

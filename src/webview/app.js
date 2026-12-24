@@ -156,6 +156,32 @@
   const sample = window.LedgerBoardSample;
 
   const elements = collectElements();
+  let boardLinksSignature = "";
+  const diagramLinks = window.LedgerBoardDiagramLinks.create({
+    post: (message) => vscode.postMessage(message),
+    getSample: () => sample,
+    onChange: () => {
+      const linked = state.board?.columns.flatMap((column) => column.cards)
+        .flatMap((card) => diagramLinks.linked(card.id).map((file) => `${card.id}:${file.fileId}:${file.title}`)).join("|") ?? "";
+      if (linked !== boardLinksSignature) {
+        boardLinksSignature = linked;
+        const focused = document.activeElement?.dataset?.linkedTicket;
+        if (state.board) {
+          startupMark("diagram-picture-board-start");
+          renderBoard({ animate: false });
+          startupMark("diagram-picture-board-end");
+        }
+        if (focused) document.querySelector(`[data-linked-ticket="${focused}"]`)?.focus({ preventScroll: true });
+      }
+      for (const art of document.querySelectorAll("[data-diagram-file]")) {
+        const file = diagramLinks.find(art.dataset.diagramFile);
+        if (file) diagramLinks.paint(art, file);
+      }
+      renderTicketDiagrams();
+      renderDiagramTray();
+      if (sampleActive()) diagramGallery?.onSampleChange();
+    },
+  });
   const ticketPanel = window.LedgerBoardTicketPanel.create({
     elements, model, getBoard: () => state.board, getState: () => state,
     getOptions: () => state.config,
@@ -194,6 +220,16 @@
     remove: requestCardDeletion,
     sample: sampleActive,
   });
+  let diagramPickerTicket = null;
+  let diagramTrayOpen = false;
+  let diagramTraySignature = "";
+  let diagramPanelSignature = "";
+  let diagramReturnTicket = null;
+  let diagramReturnPanel = false;
+  let cardPreviewFrame = 0;
+  let cardPreviewObserver = null;
+  let sampleReturnTicket = sample.ticketId;
+  let sampleReturnToGallery = false;
   let startScreen;
   let diagramEditor;
   let diagramGallery;
@@ -211,6 +247,8 @@
       standalone,
       showToast: (message, tone) => showToast(message, tone),
       onStateChange: () => {
+        const current = diagramEditor?.store.getState();
+        if (current?.file?.sample && current.document && sample.remember(current.document)) void diagramLinks.refresh();
         diagramGallery?.onDocumentChange(state.currentView === "diagrams");
         diagramOneDrive?.update();
         diagramGithub?.update();
@@ -227,27 +265,38 @@
       findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
       openTicket: (id) => {
         if (sampleActive()) {
-          if (id === sample.ticketId) backToSampleTicket();
+          sampleReturnTicket = id;
+          backToSampleTicket();
           return;
         }
         setView("board");
         openCardDialog(id);
       },
+      allTickets: ticketList,
+      ticketLinks: (file) => diagramLinks.find(file?.fileId)?.tickets ?? file?.tickets ?? [],
+      linkTicket: (file, id, linked) => changeDiagramLink(file, id, linked),
       showView: setView,
       showToast,
-      sample: { active: sampleActive, back: backToSampleTicket },
-      onLinkedTickets: (ids) => {
-        const next = new Set(ids);
-        if (next.size === linkedTickets.size && [...next].every((id) => linkedTickets.has(id))) return;
-        const active = document.activeElement;
-        const focusedTicket = active?.dataset?.linkedTicket;
-        const focusedCard = active?.dataset?.cardId;
-        linkedTickets.clear();
-        next.forEach((id) => linkedTickets.add(id));
-        if (!sampleActive() && state.board) renderBoard();
-        if (focusedTicket) document.querySelector(`[data-linked-ticket="${focusedTicket}"]`)?.focus({ preventScroll: true });
-        else if (focusedCard) findVisibleCard(focusedCard)?.focus({ preventScroll: true });
+      backToTicket: backToDiagramTicket,
+      backLabel: () => diagramReturnTicket ? `Back to ticket ${diagramReturnTicket}` : null,
+      sample: {
+        active: sampleActive, back: backToSampleTicket,
+        ticket: () => sampleReturnTicket,
+        backLabel: () => sampleReturnToGallery ? "Back to diagrams" : `Back to ticket ${sampleReturnTicket}`,
+        files: () => diagramLinks.list().map((file) => ({ ...file, type: "file", path: file.name })),
+        source: (id) => sample.source(id),
+        open: (id) => {
+          sampleReturnToGallery = true;
+          openSample("diagram", { diagramId: id });
+        },
+        new: (options = {}) => {
+          const file = sample.newDiagram(options.name || "Untitled diagram", options.ticket);
+          void diagramLinks.refresh();
+          openSample("diagram", { diagramId: file.id });
+          return Promise.resolve({ ok: true, file });
+        },
       },
+      onLinkedTickets: (ids) => { linkedTickets.clear(); for (const id of ids) linkedTickets.add(id); },
     });
     const boardCloud = standalone ? {
       bundle() {
@@ -287,6 +336,7 @@
       "globalViewTabs", "globalBoardActions", "boardToolGroup", "projectName", "boardMarkSlot", "workspaceNavSlot", "workspaceThemeSlot",
       "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
+      "boardLinkDiagramsButton", "boardDiagramTray", "boardDiagramTrayClose", "boardDiagramTrayList",
       "boardAnalyticsButton", "analyticsBackButton", "projectSaveButton", "sampleStartOwnButton", "draftSaveShortcut", "openAnotherBoardButton", "projectGuideButton",
       "connectOneDriveMenuButton", "connectGoogleDriveMenuButton", "openGitHubMenuButton", "welcomeOneDriveButton", "welcomeGitHubButton", "welcomeSampleButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
@@ -345,6 +395,8 @@
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
       "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError", "cardDescriptionError",
       "cardLinkedDiagrams", "cardLinkedText", "cardDraftNotice",
+      "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw",
+      "cardDiagramPicker", "cardDiagramSearch", "cardDiagramChoices", "cardDiagramCancel", "cardDiagramPicture", "cardDiagramPictureLabel",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
@@ -396,7 +448,7 @@
     window.addEventListener("popstate", followStandaloneLocation);
     window.addEventListener("hashchange", followStandaloneLocation);
     configureHostCopy();
-    if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true });
+    if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true, diagramId: navigation.sampleDiagramId() });
     else if (standalone) setView(navigation.initialView(), { fromLocation: true });
     bindEvents();
     restoreAnalyticsPreset({ render: false });
@@ -413,7 +465,7 @@
 
   function followStandaloneLocation() {
     if (navigation.sampleRoute()) {
-      openSample(navigation.sampleRoute(), { fromLocation: true });
+      openSample(navigation.sampleRoute(), { fromLocation: true, diagramId: navigation.sampleDiagramId() });
       return;
     }
     if (sampleState && state === sampleState) {
@@ -528,7 +580,8 @@
     if (view && ui.view) restoreViewState(ui.view);
   }
 
-  function openSample(route = "board", { fromLocation = false } = {}) {
+  function openSample(route = "board", { fromLocation = false, diagramId = sample.diagramId } = {}) {
+    diagramId ||= sample.diagramId;
     if (!sampleState) {
       const contents = sample.create();
       sampleState = createBoardState({ sample: true });
@@ -567,7 +620,7 @@
       elements.analyticsShowAssignees.checked = false;
       state = sampleState;
       if (!sampleUi) clearTicketFilters();
-      state.currentView = route === "diagram" ? "diagrams" : route === "analytics" ? "analytics" : "board";
+      state.currentView = ["diagram", "diagrams"].includes(route) ? "diagrams" : route === "analytics" ? "analytics" : "board";
       document.body.dataset.sample = "true";
       notifySampleMode(true);
       applyConfig();
@@ -594,19 +647,26 @@
     }
     if (route === "board" && sampleRoute === "diagram") sampleTicketFocus = true;
     sampleRoute = route;
-    if (sampleTicketFocus && route === "board") state.mobileColumn = model.findCard(state.board, sample.ticketId)?.column.id || firstColumnId();
+    if (sampleTicketFocus && route === "board") state.mobileColumn = model.findCard(state.board, sampleReturnTicket)?.column.id || firstColumnId();
     if (route !== "board" && elements.sampleFilesDialog.open) elements.sampleFilesDialog.close();
     if (route === "diagram") {
+      const tickets = sample.diagrams().find((file) => file.id === diagramId)?.tickets ?? [];
+      if (tickets.length && !tickets.includes(sampleReturnTicket)) sampleReturnTicket = tickets[0];
+      if (fromLocation) sampleReturnToGallery = !tickets.length;
       setView("diagrams", { fromLocation: true });
-      diagramEditor?.openSample(sample.diagram(window.LedgerBoardDiagram));
+      diagramEditor?.openSample(sample.diagram(window.LedgerBoardDiagram, diagramId));
+    } else if (route === "diagrams") {
+      setView("diagrams", { fromLocation: true });
+      void diagramEditor?.closeDiagram();
     } else {
       setView(route === "analytics" ? "analytics" : "board", { fromLocation: true });
     }
     if (route === "board" && sampleTicketFocus) {
       sampleTicketFocus = false;
-      window.requestAnimationFrame(() => (document.querySelector('[data-sample-link="AO-007"]') || findVisibleCard(sample.ticketId))?.focus({ preventScroll: true }));
+      window.requestAnimationFrame(() => (document.querySelector(`[data-sample-link="${sampleReturnTicket}"]`) || findVisibleCard(sampleReturnTicket))?.focus({ preventScroll: true }));
     }
-    if (!fromLocation) navigation.write(route === "diagram" ? "flow" : route === "analytics" ? "example/analytics" : "example");
+    if (!fromLocation) navigation.write(route === "diagram" ? (diagramId === sample.diagramId ? "flow" : `sample/diagram/${diagramId}`)
+      : route === "analytics" ? "example/analytics" : route === "diagrams" ? "example/diagrams" : "example");
     diagramGallery?.onSampleChange();
     updateSampleFooter();
   }
@@ -708,6 +768,10 @@
 
   function backToSampleTicket() {
     if (!sampleActive()) return;
+    if (sampleReturnToGallery) {
+      openSample("diagrams");
+      return;
+    }
     sampleTicketFocus = true;
     openSample("board");
   }
@@ -834,6 +898,22 @@
     elements.welcomeGitHubButton.addEventListener("click", (event) => chooseBoardCloud("github", "open", event.currentTarget));
     elements.analyticsBackButton.addEventListener("click", () => setView("board"));
     elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
+    elements.boardLinkDiagramsButton.addEventListener("click", () => toggleDiagramTray());
+    elements.boardDiagramTrayClose.addEventListener("click", () => toggleDiagramTray(false));
+    elements.cardDiagramChoose.addEventListener("click", toggleDiagramPicker);
+    elements.cardDiagramCancel.addEventListener("click", () => {
+      toggleDiagramPicker();
+      elements.cardDiagramChoose.focus();
+    });
+    elements.cardDiagramDraw.addEventListener("click", () => {
+      if (diagramLinks.available() && diagramLinks.folder()) drawLinkedDiagram();
+      else drawLinkedDiagram();
+    });
+    elements.cardDiagramSearch.addEventListener("input", renderDiagramChoices);
+    elements.cardDiagramPicture.addEventListener("change", () => {
+      if (!state.editingCardId) return;
+      applyPanelField(state.editingCardId, "diagramPicture", elements.cardDiagramPicture.checked ? "" : "off");
+    });
     elements.saveStateAction.addEventListener("click", () => {
       if (state.mergeConflicts.length) {
         state.mergePanelHidden = false;
@@ -1143,9 +1223,10 @@
     elements.moveCardBottomActionButton.addEventListener("click", () => moveCardFromActionMenu("bottom"));
     elements.diagramCardActionButton.addEventListener("click", () => {
       const id = state.actionMenuCardId;
-      if (sampleActive() && id !== sample.ticketId) return;
+      const file = id && sampleActive() ? diagramLinks.linked(id)[0] : null;
+      if (sampleActive() && !file) return;
       closeCardActionMenu();
-      if (id && sampleActive() && id === sample.ticketId) openSample("diagram");
+      if (file) openLinkedDiagram(file, id);
       else if (id) ensureDiagrams().gallery.showForTicket(id);
     });
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
@@ -1839,13 +1920,15 @@
     const overflowStyle = getComputedStyle(overflow);
     const overflowWidth = (Number.parseFloat(overflowStyle.width) || 0) + (Number.parseFloat(overflowStyle.marginLeft) || 0);
     if (faceWidth <= 0) return;
-    let capacity = Math.max(1, Math.floor(available / faceWidth));
-    if (faces.length > capacity) capacity = Math.max(1, Math.floor((available - overflowWidth) / faceWidth));
+    let capacity = Math.max(0, Math.floor(available / faceWidth));
+    if (faces.length > capacity) capacity = Math.max(0, Math.floor((available - overflowWidth) / faceWidth));
     const selected = elements.assigneeFilter.value;
     const visible = new Set(faces.slice(0, capacity).map((face) => face.dataset.personFilter));
     if (faces.some((face) => face.dataset.personFilter === selected) && !visible.has(selected)) {
-      visible.delete(faces[capacity - 1].dataset.personFilter);
-      visible.add(selected);
+      if (capacity) {
+        visible.delete(faces[capacity - 1].dataset.personFilter);
+        visible.add(selected);
+      }
     }
     const active = document.activeElement;
     faces.forEach((face) => {
@@ -1853,7 +1936,7 @@
       face.setAttribute("aria-pressed", String(face.dataset.personFilter === selected));
     });
     const hidden = faces.length - visible.size;
-    overflow.hidden = hidden === 0;
+    overflow.hidden = hidden === 0 || available < overflowWidth;
     overflow.textContent = `+${hidden}`;
     overflow.setAttribute("aria-label", `Show ${hidden} more people`);
     overflow.title = `Show ${hidden} more people`;
@@ -2549,9 +2632,13 @@
       diagramGallery?.refreshContext();
     } else if (message.type === "exportBundle") {
       downloadBundle(message);
+    } else if (message.type === "diagramResult" && diagramLinks.handle(message)) {
+      return;
     } else if (message.type === "diagramResult" || message.type === "diagramChanged") {
+      diagramLinks.handle(message);
       diagramEditor?.handleHostMessage(message);
     } else if (message.type === "diagramTreeChanged") {
+      diagramLinks.handle(message);
       diagramGallery?.handleHostMessage(message);
       diagramEditor?.handleHostMessage(message);
     } else if (message.type === "showDiagrams") {
@@ -3324,12 +3411,12 @@
       model.moveCard(board, conflict.ticketId, value);
       return;
     }
-    if (conflict.field === "description" || conflict.field === "assignee") {
+    if (["description", "assignee", "diagramPicture"].includes(conflict.field)) {
       found.card.detailValues[conflict.field] = value ?? "";
     } else if (conflict.field === "details") {
       found.card.rawDetailLines = [...(found.card.rawDetailLines || []).filter((line) => {
         const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
-        return Boolean(match && ["description", "assignee"].includes(match[1].toLowerCase()));
+        return Boolean(match && ["description", "assignee", "diagram picture"].includes(match[1].toLowerCase()));
       }), ...(Array.isArray(value) ? value : [])];
     } else {
       found.card[conflict.field] = value;
@@ -3710,7 +3797,7 @@
     } else if (!state.analytics) renderAnalytics();
   }
 
-  function renderBoard() {
+  function renderBoard({ animate = true } = {}) {
     if (state.draggedCardId) finishCardDrag();
     closeCardActionMenu();
     updateDraftHint();
@@ -3721,7 +3808,7 @@
       || document.activeElement?.closest?.("[data-analytics-card-id]")?.dataset.analyticsCardId;
     const oldEditor = elements.kanbanBoard.querySelector(".column-title-editor");
     if (oldEditor) oldEditor.dataset.redrawing = "true";
-    const oldCards = new Map([...elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")].map((card) => [card.dataset.cardId, card.getBoundingClientRect()]));
+    const oldCards = animate ? new Map([...elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")].map((card) => [card.dataset.cardId, card.getBoundingClientRect()])) : new Map();
     const oldScroll = new Map([...elements.kanbanBoard.querySelectorAll(".card-list")].map((list) => [list.dataset.column, list.scrollTop]));
     if (!state.board) {
       elements.kanbanBoard.replaceChildren();
@@ -3731,6 +3818,8 @@
       ticketPanel.sync();
       return;
     }
+    diagramLinks.start(sampleActive() ? "sample" : state.boardIdentity || state.rootName || "board",
+      { sample: sampleActive(), poll: standalone });
 
     if (state.ticketColumnFilter && !state.board.columns.some((column) => column.id === state.ticketColumnFilter)) {
       state.ticketColumnFilter = null;
@@ -3896,7 +3985,7 @@
     } else {
       revealMobileColumn({ instant: true });
     }
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       for (const card of elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")) {
         const before = oldCards.get(card.dataset.cardId);
         if (!before || card.classList.contains("is-filtered-out")) continue;
@@ -3915,6 +4004,29 @@
     restoreBoardInputFocus(focusedInput);
     if (focusedCard && document.activeElement === document.body) findVisibleCard(focusedCard)?.focus({ preventScroll: true });
     ticketPanel.sync();
+    renderTicketDiagrams();
+    renderDiagramTray();
+    if (!cardPreviewObserver && window.ResizeObserver) {
+      cardPreviewObserver = new window.ResizeObserver(positionCardPreviews);
+      cardPreviewObserver.observe(elements.kanbanBoard);
+    }
+    if (!cardPreviewFrame) cardPreviewFrame = window.requestAnimationFrame(() => {
+      cardPreviewFrame = 0;
+      positionCardPreviews();
+    });
+  }
+
+  function positionCardPreviews() {
+    const positions = [];
+    for (const shell of elements.kanbanBoard.querySelectorAll(".kanban-card-shell:has(.card-linked-preview)")) {
+      const space = shell.querySelector(".card-linked-space");
+      const action = shell.querySelector(".card-linked-preview");
+      if (space?.getClientRects().length) {
+        const top = space.getBoundingClientRect().top - shell.getBoundingClientRect().top;
+        positions.push([action, `${top}px`]);
+      }
+    }
+    for (const [action, top] of positions) if (action.style.top !== top) action.style.top = top;
   }
 
   function captureBoardInputFocus() {
@@ -4271,19 +4383,22 @@
     title.textContent = card.title;
     button.append(topline, " ", title);
 
+    const links = overview ? [] : diagramLinks.linked(card.id);
+    const linked = links.length > 0;
+    const done = card.checked || card.columnId === "done";
+    const showPicture = !done && card.detailValues.diagramPicture !== "off";
+    if (linked && showPicture) {
+      const space = document.createElement("div");
+      space.className = "card-linked-space";
+      space.setAttribute("aria-hidden", "true");
+      button.append(space);
+    }
+
     if (card.detailValues.description) {
       const description = document.createElement("p");
       description.className = "card-description";
       description.textContent = card.detailValues.description;
       button.append(" ", description);
-    }
-
-    const linked = !overview && (sampleActive() ? card.id === sample.ticketId : linkedTickets.has(card.id));
-    if (sampleActive() && linked) {
-      const space = document.createElement("div");
-      space.className = "card-linked-space";
-      space.setAttribute("aria-hidden", "true");
-      button.append(space);
     }
 
     const footer = document.createElement("div");
@@ -4328,7 +4443,7 @@
     footer.append(" ", assignee);
     const customDetailCount = card.rawDetailLines.filter((line) => {
       const match = line.match(/^\s{4}- \*\*([^*]+):\*\*/);
-      return match && !["description", "assignee"].includes(match[1].trim().toLowerCase());
+      return match && !["description", "assignee", "diagram picture"].includes(match[1].trim().toLowerCase());
     }).length;
     if (customDetailCount > 0) {
       const custom = document.createElement("span");
@@ -4381,32 +4496,23 @@
     const shell = document.createElement("article");
     shell.className = "kanban-card-shell";
     const action = document.createElement("a");
-    action.className = sampleActive() ? "card-linked-action card-linked-preview" : "card-linked-action";
-    action.href = sampleActive() ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
-    action.setAttribute("aria-label", sampleActive() ? `Open linked diagram: ${sample.linkedTitle}` : `Linked diagrams for ${card.id}`);
-    if (sampleActive()) {
-      action.dataset.sampleLink = card.id;
-      const art = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      art.setAttribute("viewBox", "0 0 520 244");
-      art.setAttribute("aria-hidden", "true");
-      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-      use.setAttribute("href", "#start-flow-art");
-      art.append(use);
-      const caption = document.createElement("span");
-      const icon = createBoardIcon("board-diagram");
-      const arrow = createBoardIcon("board-arrow");
-      caption.append(icon, sample.linkedTitle, arrow);
-      action.append(art, caption);
-    } else {
-      action.dataset.linkedTicket = card.id;
-      action.textContent = "Linked diagrams";
+    action.className = `card-linked-action${showPicture ? " card-linked-preview" : done ? " card-linked-done" : ""}`;
+    action.href = sampleActive() && links[0].id === sample.diagramId ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
+    action.dataset.linkedTicket = card.id;
+    if (sampleActive()) action.dataset.sampleLink = card.id;
+    action.setAttribute("aria-label", showPicture ? `Open linked diagram: ${links[0].title}` : `Linked diagrams for ${card.id}`);
+    if (showPicture) picture(action, { ...links[0], extra: links.length - 1 }, { caption: true });
+    else {
       action.append(createBoardIcon("board-diagram"));
+      const label = document.createElement("span");
+      label.textContent = "Linked diagrams";
+      if (done) label.className = "visually-hidden";
+      action.append(label);
     }
     action.addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
-      if (sampleActive()) openSample("diagram");
-      else ensureDiagrams().gallery.showForTicket(card.id);
+      openLinkedDiagram(links[0], card.id);
     });
     shell.append(button, action);
     return shell;
@@ -4477,7 +4583,7 @@
     elements.moveCardTopActionButton.setAttribute("aria-disabled", String(atTop));
     elements.moveCardBottomActionButton.disabled = atBottom;
     elements.moveCardBottomActionButton.setAttribute("aria-disabled", String(atBottom));
-    const unlinkedSample = sampleActive() && card.id !== sample.ticketId;
+    const unlinkedSample = sampleActive() && !diagramLinks.linked(card.id).length;
     elements.diagramCardActionButton.disabled = unlinkedSample;
     elements.diagramCardActionButton.setAttribute("aria-disabled", String(unlinkedSample));
     elements.cardActionMenu.style.setProperty("--menu-entity-color", sampleColor(entity.color, entity.id));
@@ -4803,6 +4909,14 @@
 
   function bindDropZone(cardList, column) {
     cardList.addEventListener("dragover", (event) => {
+      if (event.dataTransfer?.types.includes("application/x-ledgerboard-diagram")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "link";
+        const card = event.target.closest?.(".kanban-card-shell, .kanban-card");
+        document.querySelectorAll(".is-diagram-drop-target").forEach((node) => node.classList.remove("is-diagram-drop-target"));
+        card?.classList.add("is-diagram-drop-target");
+        return;
+      }
       if (!state.draggedCardId) {
         return;
       }
@@ -4812,10 +4926,23 @@
     });
     cardList.addEventListener("dragleave", (event) => {
       if (!(event.relatedTarget instanceof Node) || !cardList.contains(event.relatedTarget)) {
+        cardList.querySelectorAll(".is-diagram-drop-target").forEach((node) => node.classList.remove("is-diagram-drop-target"));
+      }
+      if (!(event.relatedTarget instanceof Node) || !cardList.contains(event.relatedTarget)) {
         clearDropFeedback();
       }
     });
     cardList.addEventListener("drop", (event) => {
+      const fileId = event.dataTransfer?.getData("application/x-ledgerboard-diagram");
+      if (fileId) {
+        event.preventDefault();
+        const card = event.target.closest?.(".kanban-card-shell, .kanban-card");
+        const ticket = card?.querySelector(".kanban-card")?.dataset.cardId || card?.dataset.cardId;
+        card?.classList.remove("is-diagram-drop-target");
+        const file = diagramLinks.find(fileId);
+        if (ticket && file) void changeDiagramLink(file, ticket, true);
+        return;
+      }
       if (!state.draggedCardId) return;
       event.preventDefault();
       const cardId = state.draggedCardId;
@@ -5069,6 +5196,9 @@
       return;
     }
     if (!ticketPanel.open(cardId, defaultColumn)) return;
+    diagramPickerTicket = null;
+    diagramPanelSignature = "";
+    renderTicketDiagrams();
     placeDrawerNotices();
   }
 
@@ -5076,23 +5206,384 @@
     const id = state.editingCardId;
     const match = id && state.board ? model.findCard(state.board, id) : null;
     if (!match) return null;
-    const unlinkedSample = sampleActive() && id !== sample.ticketId;
     return {
-      enabled: !unlinkedSample,
-      text: sampleActive() ? (unlinkedSample ? "No diagram" : sample.diagramTitle) : "Linked diagrams",
+      enabled: !sampleActive() || diagramLinks.linked(id).length > 0,
+      text: sampleActive() ? (diagramLinks.linked(id).length ? diagramLinks.linked(id)[0].title : "No diagram") : "Linked diagrams",
       action: () => {
-        if (unlinkedSample) return;
+        if (sampleActive() && !diagramLinks.linked(id).length) return;
         state.cardOpener = null;
         state.cardFocusId = null;
         closeCardDialog({ restore: false });
-        if (sampleActive() && id === sample.ticketId) openSample("diagram");
+        if (sampleActive()) openLinkedDiagram(diagramLinks.linked(id)[0], id);
         else ensureDiagrams().gallery.showForTicket(id);
       },
     };
   }
 
+  function diagramButton(label, action, { icon = "board-diagram", className = "" } = {}) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.append(createBoardIcon(icon), document.createTextNode(label));
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  function picture(node, file, { caption = false, immediate = false } = {}) {
+    node.replaceChildren();
+    const art = document.createElement("span");
+    art.className = "diagram-picture-art";
+    art.dataset.diagramFile = file.fileId;
+    node.append(art);
+    if (caption) {
+      const text = document.createElement("span");
+      text.className = "diagram-picture-caption";
+      text.append(createBoardIcon("board-diagram"), document.createTextNode(file.title || window.LedgerBoardDiagramLinks.nameOf(file)));
+      if (file.extra > 0) {
+        const extra = document.createElement("span");
+        extra.textContent = `+${file.extra}`;
+        text.append(extra);
+      }
+      text.append(createBoardIcon("board-arrow"));
+      node.append(text);
+    }
+    if (node.isConnected) diagramLinks.paint(art, file, { immediate });
+    else window.requestAnimationFrame(() => { if (node.isConnected) diagramLinks.paint(art, file, { immediate }); });
+  }
+
+  function openLinkedDiagram(file, ticketId) {
+    if (!file?.fileId) return;
+    diagramReturnTicket = ticketId;
+    diagramReturnPanel = elements.cardDialog.open && state.editingCardId === ticketId;
+    if (sampleActive()) {
+      sampleReturnTicket = ticketId || sample.ticketId;
+      sampleReturnToGallery = false;
+      openSample("diagram", { diagramId: file.id });
+      return;
+    }
+    const diagrams = ensureDiagrams();
+    setView("diagrams", { fromLocation: true });
+    void diagrams.editor.openEntry(file).then((result) => {
+      if (!result?.ok && result?.notified !== true) showToast(result?.message || "The diagram could not be opened.", "error");
+      else if (result?.ok) {
+        diagrams.gallery.onDocumentChange(true);
+        diagrams.gallery.updateView("diagrams");
+      }
+    });
+  }
+
+  function backToDiagramTicket() {
+    if (sampleActive()) { backToSampleTicket(); return true; }
+    const id = diagramReturnTicket;
+    if (!id) return false;
+    const panel = diagramReturnPanel;
+    diagramReturnTicket = null;
+    diagramReturnPanel = false;
+    setView("board");
+    if (panel) openCardDialog(id);
+    else focusCard(id);
+    return true;
+  }
+
+  function ticketList() {
+    return (state.board?.columns.flatMap((column) => column.cards.map((card) => ({ ...card, column: column.id }))) ?? [])
+      .filter((card) => card.column !== "done" && !card.checked);
+  }
+
+  async function changeDiagramLink(file, ticketId, linked, { undo = true } = {}) {
+    if (!file?.fileId || !ticketId) return false;
+    const current = diagramLinks.find(file.fileId) ?? { ...file, title: file.title || window.LedgerBoardDiagramLinks.nameOf(file) };
+    const has = current.tickets?.includes(ticketId);
+    if (has === linked) {
+      showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+      return true;
+    }
+    if (sampleActive()) {
+      const editor = diagramEditor?.store.getState();
+      if (editor?.file?.sample && editor.document?.id === current.id) {
+        const changed = await diagramEditor.setTicketLink(ticketId, linked);
+        if (!changed?.ok) return false;
+      } else {
+        const tickets = new Set(current.tickets ?? []);
+        if (linked) tickets.add(ticketId); else tickets.delete(ticketId);
+        sample.setTickets(current.id, [...tickets]);
+      }
+      diagramLinks.apply(current, ticketId, linked);
+      void diagramLinks.refresh();
+    } else {
+      let result;
+      const open = diagramEditor?.store.getState();
+      if (open?.file?.fileId === current.fileId && open.open) {
+        if (open.document?.version === 1 || open.file?.legacy) {
+          const upgraded = await diagramEditor.upgradeLegacy();
+          if (!upgraded?.ok || !upgraded.file?.fileId) {
+            showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
+            return false;
+          }
+          return changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+        }
+        result = await diagramEditor.setTicketLink(ticketId, linked);
+      } else {
+        const disk = await diagramLinks.read(current);
+        if (!disk.ok || typeof disk.file?.source !== "string") {
+          showToast(disk.message || "The diagram could not be read. Refresh and try again.", "error");
+          void diagramLinks.refresh();
+          return false;
+        }
+        window.LedgerBoardDiagramAssets.loadModel();
+        const D = window.LedgerBoardDiagram;
+        let read;
+        try { read = D.readDiagram(disk.file.source); } catch (error) { showError(error); void diagramLinks.refresh(); return false; }
+        if (read.kind !== "editable") {
+          showToast("This diagram uses a newer format. Update LedgerBoard before linking it.", "warning");
+          return false;
+        }
+        if (read.document.version === 1) {
+          const opened = await ensureDiagrams().editor.openEntry(current);
+          if (!opened?.ok) return false;
+          const upgraded = await diagramEditor.upgradeLegacy();
+          if (!upgraded?.ok || !upgraded.file?.fileId) {
+            showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
+            return false;
+          }
+          return changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+        }
+        const tickets = new Set(read.document.tickets);
+        if (tickets.has(ticketId) === linked) {
+          diagramLinks.set(current, disk.file.source);
+          showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+          return true;
+        }
+        if (linked) tickets.add(ticketId); else tickets.delete(ticketId);
+        const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(read.document, key)).map((key) => [key, read.document[key]]));
+        const next = D.applyTransaction(read.document, [{ op: "setMetadata", metadata: { ...metadata, title: read.document.title, tickets: [...tickets] } }]).document;
+        result = await diagramLinks.request("diagramSave", { fileId: current.fileId, expectedSource: disk.file.source, source: D.writeDiagram(next) });
+        if (result.ok) diagramLinks.set(current, D.writeDiagram(next));
+      }
+      if (!result?.ok) {
+        showToast(result?.message || "The link could not be saved. The drawing was kept.", "error");
+        void diagramLinks.refresh();
+        return false;
+      }
+      if (result.unchanged) {
+        showToast(linked ? `${ticketId} is already linked to ${current.title}.` : `${ticketId} is not linked to ${current.title}.`, "info");
+        return true;
+      }
+      if (result.source) diagramLinks.set(current, result.source);
+      else diagramLinks.apply(current, ticketId, linked);
+      void diagramGallery?.directory?.refresh?.();
+    }
+    showToast(linked ? `Linked ${current.title} to ${ticketId}.` : `Removed the link between ${current.title} and ${ticketId}.`,
+      "success", undo ? { undo: () => void changeDiagramLink(current, ticketId, !linked, { undo: false }) } : {});
+    return true;
+  }
+
+  function renderTicketDiagrams() {
+    const id = state.editingCardId;
+    if (!id || !elements.cardDialog.open) return;
+    const card = model.findCard(state.board, id)?.card;
+    if (!card) return;
+    const links = diagramLinks.linked(id);
+    const list = diagramLinks.list();
+    const available = diagramLinks.available() && diagramLinks.folder();
+    const picking = diagramPickerTicket === id;
+    const signature = `${id}:${available}:${links.map((file) => `${file.fileId}:${file.title}`).join("|")}:${list.map((file) => `${file.fileId}:${file.title}`).join("|")}:${picking}`;
+    if (signature !== diagramPanelSignature) {
+      diagramPanelSignature = signature;
+      elements.cardDiagramContent.dataset.state = picking ? "picker" : links.length ? "linked" : available ? "empty" : "unavailable";
+      elements.cardDiagramHint.textContent = available ? "If a picture would help, link one." : "Start with a diagram when you are ready.";
+      elements.cardDiagramHint.hidden = links.length > 0 || picking;
+      elements.cardDiagramChoose.textContent = links.length ? "Add another" : "Choose a diagram";
+      elements.cardDiagramChoose.hidden = !available || picking;
+      elements.cardDiagramDraw.textContent = available ? "Draw a new one" : "Start with a diagram";
+      elements.cardDiagramDraw.hidden = links.length > 0 || picking;
+      elements.cardDiagramLinks.hidden = picking;
+      elements.cardDiagramLinks.replaceChildren();
+      for (const [index, file] of links.entries()) {
+        const row = document.createElement("div");
+        row.className = "card-diagram-linked";
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "card-diagram-picture";
+        open.setAttribute("aria-label", `Open linked diagram: ${file.title}`);
+        open.addEventListener("click", () => openLinkedDiagram(file, id));
+        row.append(open);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "card-diagram-remove";
+        remove.textContent = "Remove the link";
+        if (index) remove.setAttribute("aria-label", `Remove link to ${file.title}`);
+        remove.addEventListener("click", () => void changeDiagramLink(file, id, false));
+        row.append(remove);
+        elements.cardDiagramLinks.append(row);
+        picture(open, file, { caption: true });
+      }
+      elements.cardLinkedDiagrams.hidden = sampleActive() || links.length > 0 || !available;
+      elements.cardLinkedDiagrams.disabled = !available || (sampleActive() && !links.length);
+      elements.cardLinkedText.textContent = sampleActive() && !links.length ? "No diagram" : "Linked diagrams";
+      elements.cardDiagramPicker.hidden = !picking;
+      elements.cardDiagramPictureLabel.hidden = !available || !links.length || picking;
+      renderDiagramChoices();
+    }
+    elements.cardDiagramPicture.checked = card.detailValues.diagramPicture !== "off";
+  }
+
+  function renderDiagramChoices() {
+    const id = state.editingCardId;
+    if (!id || diagramPickerTicket !== id) return;
+    const query = elements.cardDiagramSearch.value.trim().toLocaleLowerCase();
+    const list = diagramLinks.list().filter((file) => file.title.toLocaleLowerCase().includes(query));
+    elements.cardDiagramChoices.replaceChildren();
+    if (!list.length) {
+      const empty = document.createElement("p");
+      empty.textContent = query ? "No diagrams match that name." : "No diagrams yet.";
+      elements.cardDiagramChoices.append(empty);
+    }
+    for (const file of list) {
+      const linked = file.tickets?.includes(id);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "card-diagram-choice";
+      button.setAttribute("aria-label", linked ? `${file.title} is linked` : `Link ${file.title}`);
+      button.setAttribute("aria-pressed", String(linked));
+      button.addEventListener("click", () => {
+        if (linked) { showToast(`${id} is already linked to ${file.title}.`, "info"); return; }
+        void changeDiagramLink(file, id, true).then((ok) => {
+          if (!ok) return;
+          diagramPickerTicket = null;
+          renderTicketDiagrams();
+          elements.cardDiagramChoose.focus();
+        });
+      });
+      elements.cardDiagramChoices.append(button);
+      picture(button, file);
+      const name = document.createElement("span");
+      name.className = "card-diagram-choice-name";
+      name.textContent = file.title;
+      button.append(name);
+    }
+  }
+
+  function toggleDiagramPicker() {
+    const id = state.editingCardId;
+    if (!id) return;
+    diagramPickerTicket = diagramPickerTicket === id ? null : id;
+    if (diagramPickerTicket) elements.cardDiagramSearch.value = "";
+    renderTicketDiagrams();
+    if (diagramPickerTicket) elements.cardDiagramSearch.focus();
+  }
+
+  function drawLinkedDiagram() {
+    const id = state.editingCardId;
+    const card = id && model.findCard(state.board, id)?.card;
+    if (!card) return;
+    if (!sampleActive() && (!diagramLinks.available() || !diagramLinks.folder())) {
+      if (!ticketPanel.flush({ focus: true })) return;
+      closeCardDialog({ restore: false });
+      ensureDiagrams().gallery.showForTicket(id);
+      return;
+    }
+    if (sampleActive()) {
+      const file = sample.newDiagram(card.title, id);
+      diagramReturnTicket = id;
+      sampleReturnTicket = id;
+      void diagramLinks.refresh().then(() => openLinkedDiagram(diagramLinks.find(file.id), id));
+      return;
+    }
+    void ensureDiagrams().editor.createNew({ name: card.title, ticket: id, noDraft: true }).then((result) => {
+      if (!result?.ok || !result.file?.fileId) {
+        showToast(result?.message || "Choose a diagrams folder before drawing a linked diagram.", "warning");
+        return;
+      }
+      diagramReturnTicket = id;
+      setView("diagrams", { fromLocation: true });
+      diagramGallery?.onDocumentChange(true);
+      diagramGallery?.updateView("diagrams");
+      void diagramLinks.refresh();
+      showToast(`Created ${card.title} and linked it to ${id}.`, "success");
+    });
+  }
+
+  function renderDiagramTray() {
+    const available = diagramLinks.available() && diagramLinks.folder();
+    elements.boardLinkDiagramsButton.hidden = !state.board || !available;
+    if (!available && diagramTrayOpen) toggleDiagramTray(false);
+    if (!diagramTrayOpen) return;
+    const list = diagramLinks.list();
+    const signature = list.map((file) => `${file.fileId}:${file.title}:${file.modified ?? ""}:${file.tickets.join(",")}`).join("|");
+    if (signature === diagramTraySignature) return;
+    diagramTraySignature = signature;
+    elements.boardDiagramTrayList.replaceChildren();
+    for (const file of list) {
+      const row = document.createElement("div");
+      row.className = "board-diagram-tray-item";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.draggable = true;
+      button.className = "board-diagram-tray-picture";
+      button.setAttribute("aria-label", `Link ${file.title}`);
+      button.addEventListener("dragstart", (event) => {
+        event.dataTransfer.effectAllowed = "link";
+        event.dataTransfer.setData("application/x-ledgerboard-diagram", file.fileId);
+        event.dataTransfer.setData("text/plain", file.fileId);
+      });
+      const choose = () => {
+        const open = ticketList();
+        if (!open.length) { showToast("Add a ticket before linking a diagram.", "info"); return; }
+        const choice = document.createElement("select");
+        choice.setAttribute("aria-label", `Choose a ticket for ${file.title}`);
+        const blank = document.createElement("option"); blank.value = ""; blank.textContent = "Choose a ticket";
+        choice.append(blank);
+        for (const card of open) {
+          const option = document.createElement("option"); option.value = card.id; option.textContent = `${card.id}: ${card.title}`;
+          choice.append(option);
+        }
+        choice.addEventListener("change", () => {
+          if (choice.value) void changeDiagramLink(file, choice.value, true);
+          choice.remove();
+          button.focus();
+        });
+        row.append(choice);
+        choice.focus();
+      };
+      button.addEventListener("click", choose);
+      row.append(button);
+      const footer = document.createElement("div");
+      footer.className = "board-diagram-tray-footer";
+      const name = document.createElement("h3");
+      name.textContent = file.title;
+      footer.append(name);
+      const status = document.createElement("span");
+      status.className = "board-diagram-tray-status";
+      if (file.tickets.length) status.textContent = `On ${file.tickets.join(", ")}`;
+      footer.append(status);
+      const chain = document.createElement("button");
+      chain.type = "button";
+      chain.className = "board-diagram-tray-chain";
+      chain.setAttribute("aria-label", `Link ${file.title} to tickets`);
+      chain.title = "Link to tickets";
+      chain.append(createBoardIcon("board-chain"));
+      chain.addEventListener("click", choose);
+      footer.append(chain);
+      row.append(footer);
+      elements.boardDiagramTrayList.append(row);
+      picture(button, file);
+    }
+  }
+
+  function toggleDiagramTray(open = !diagramTrayOpen) {
+    diagramTrayOpen = open;
+    elements.boardDiagramTray.hidden = !open;
+    elements.boardView.dataset.diagramTray = String(open);
+    elements.boardLinkDiagramsButton.setAttribute("aria-expanded", String(open));
+    if (open) { diagramTraySignature = ""; renderDiagramTray(); }
+    else elements.boardLinkDiagramsButton.focus();
+  }
+
   function closeCardDialog({ restore = true, force = false } = {}) {
     if (!ticketPanel.close({ restore, force })) return false;
+    diagramPickerTicket = null;
+    diagramPanelSignature = "";
     placeDrawerNotices();
     placeToastRegion();
     return true;
@@ -5191,7 +5682,7 @@
     if (field === "column") {
       model.moveCard(state.board, cardId, value);
       found.card.checked = value === "done";
-    } else if (field === "description" || field === "assignee") {
+    } else if (["description", "assignee", "diagramPicture"].includes(field)) {
       found.card.detailValues = { ...found.card.detailValues, [field]: value };
     } else {
       found.card[field] = value;
@@ -6098,7 +6589,9 @@
       return;
     }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
-      leaveSample({ fromLocation });
+      sampleRoute = "diagrams";
+      if (!fromLocation) navigation.write("example/diagrams");
+      if (diagramEditor?.sampleActive()) void diagramEditor.closeDiagram();
     }
     if (sampleActive() && ["board", "analytics"].includes(view)) {
       sampleRoute = view;
@@ -6165,6 +6658,18 @@
       revealMobileColumn({ instant: true });
       layoutBoardMembers();
       restoreSuspendedCard();
+      if (previous === "diagrams" && !sampleActive()) {
+        const file = diagramEditor?.store.getState().file;
+        void diagramLinks.refresh(file?.fileId ? { fileId: file.fileId } : {});
+        const ticket = diagramReturnTicket;
+        const panel = diagramReturnPanel;
+        diagramReturnTicket = null;
+        diagramReturnPanel = false;
+        if (ticket && model.findCard(state.board, ticket)) {
+          if (panel) openCardDialog(ticket);
+          else focusCard(ticket);
+        }
+      }
     }
     if (!fromLocation) {
       if (!sampleActive()) {
@@ -7215,7 +7720,7 @@
         return { ...conflict, local: card };
       }
       if (conflict.field === "column") return { ...conflict, local: card?.columnId };
-      if (["description", "assignee"].includes(conflict.field)) return { ...conflict, local: card?.detailValues[conflict.field] };
+      if (["description", "assignee", "diagramPicture"].includes(conflict.field)) return { ...conflict, local: card?.detailValues[conflict.field] };
       if (conflict.field === "order") return conflict;
       return { ...conflict, local: card?.[conflict.field] };
     });
@@ -7720,7 +8225,7 @@
         for (const conflict of merged.conflicts) {
           const card = conflict.ticketId ? model.findCard(staged, conflict.ticketId)?.card : null;
           const own = conflict.field === "column" ? card?.columnId
-            : ["description", "assignee"].includes(conflict.field) ? card?.detailValues[conflict.field]
+            : ["description", "assignee", "diagramPicture"].includes(conflict.field) ? card?.detailValues[conflict.field]
               : conflict.field === "id" ? card : card?.[conflict.field];
           if (card && JSON.stringify(own) === JSON.stringify(conflict.external)) resolutions[conflict.id] = "mine";
         }
@@ -8326,14 +8831,23 @@
     setStatus(error.message || String(error), "warning");
   }
 
-  function showToast(message, tone = "info") {
+  function showToast(message, tone = "info", { undo } = {}) {
     const toast = document.createElement("div");
     toast.className = "toast";
     toast.dataset.tone = tone;
-    toast.textContent = message;
+    const copy = document.createElement("span");
+    copy.textContent = message;
+    toast.append(copy);
+    if (undo) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Undo";
+      button.addEventListener("click", () => { toast.remove(); undo(); });
+      toast.append(button);
+    }
     placeToastRegion();
     elements.toastRegion.append(toast);
-    window.setTimeout(() => toast.remove(), 4600);
+    window.setTimeout(() => { if (!toast.contains(document.activeElement)) toast.remove(); }, undo ? 9000 : 4600);
   }
 
   function placeToastRegion() {

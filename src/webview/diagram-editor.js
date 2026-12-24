@@ -94,6 +94,7 @@
     let sampleOpening = null;
     let realContext = null;
     let sampleContext = null;
+    const sampleContexts = new Map();
     let realChanged = false;
     const printHost = document.getElementById("studioPrint");
     const printMedia = root.matchMedia?.("print");
@@ -139,6 +140,7 @@
       confirmDiscard,
       createNew,
       current,
+      setTicketLink,
       handleHostMessage,
       hasUnsavedWork,
       hasOpenGesture: () => store.hasOpenGesture(),
@@ -422,7 +424,8 @@
     }
 
     function openSample(document) {
-      if (sampleMode) return true;
+      if (sampleMode && store.getState().open && doc()?.id === document.id) return true;
+      if (sampleMode && store.getState().open) sampleContexts.set(doc().id, captureContext());
       if (sampleOpening) {
         markSamplePending();
         return sampleOpening;
@@ -447,15 +450,22 @@
         return false;
       }
       clearSamplePending();
-      realContext = captureContext();
+      if (!sampleMode) realContext = captureContext();
       sampleMode = true;
       loadToken++;
       changeSequence++;
       root.clearTimeout(autosaveTimer);
       autosaveTimer = null;
-      if (sampleContext) restoreContext(sampleContext);
+      const saved = sampleContexts.get(document.id) ?? sampleContext;
+      if (saved && saved.store.state.document?.id === document.id) {
+        restoreContext(saved);
+        if (JSON.stringify(doc().tickets) !== JSON.stringify(document.tickets)) {
+          const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(doc(), key)).map((key) => [key, doc()[key]]));
+          store.host.applySilently([{ op: "setMetadata", metadata: { ...metadata, title: doc().title, tickets: [...document.tickets] } }]);
+        }
+      }
       else {
-        file = { fileId: null, path: null, name: `${document.title}.ledgerdraw`, sample: true };
+        file = { fileId: document.id, path: null, name: `${document.title}.ledgerdraw`, sample: true };
         savedSource = canonical(document);
         savedDocument = document;
         savedAt = null;
@@ -466,6 +476,7 @@
         for (const id of OWN_BANNERS) ui()?.banner.hide(id);
         refreshStatus();
       }
+      sampleContext = null;
       onStateChange();
       return true;
     }
@@ -480,7 +491,8 @@
         scheduleAutosave();
         return;
       }
-      sampleContext = captureContext();
+      if (store.getState().open) sampleContexts.set(doc().id, captureContext());
+      sampleContext = null;
       sampleMode = false;
       loadToken++;
       changeSequence++;
@@ -507,6 +519,51 @@
     function current() {
       const state = store.getState();
       return { id: state.document?.id, tickets: state.document?.tickets ?? [], gallery: state.file?.gallery, sequence: changeSequence };
+    }
+
+    function ticketOperation(document, id, linked) {
+      const tickets = new Set(document.tickets);
+      if (linked) tickets.add(id); else tickets.delete(id);
+      const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(document, key)).map((key) => [key, document[key]]));
+      return { op: "setMetadata", metadata: { ...metadata, title: document.title, tickets: [...tickets] } };
+    }
+
+    async function setTicketLink(id, linked) {
+      const document = doc();
+      if (!document) return { ok: false, code: "closed" };
+      const has = document.tickets.includes(id);
+      if (has === linked) return { ok: true, unchanged: true };
+      if (sampleMode) {
+        const result = store.host.applySilently([ticketOperation(document, id, linked)]);
+        if (result.ok) root.LedgerBoardSample?.setTickets?.(document.id, doc().tickets);
+        return result;
+      }
+      if (!file?.fileId || file.readOnly) return { ok: false, code: "permission" };
+      if (external) return { ok: false, code: "changed", message: external };
+      if (saving) await saving;
+      if (busy || store.hasOpenGesture()) return { ok: false, code: "busy", message: "Finish the current diagram operation and try again." };
+      store.pending.flushAll();
+      const target = file;
+      const token = loadToken;
+      const disk = await request("diagramRead", { fileId: target.fileId });
+      if (token !== loadToken) return { ok: false, code: "changed", message: "The open diagram changed. Try again." };
+      if (!disk.ok || disk.file?.source !== target.source) {
+        const message = disk.ok ? `${target.name} changed outside LedgerBoard. Your draft was kept.` : disk.message || "The diagram could not be read.";
+        pauseForChange(message, disk.ok ? "changed" : disk.code);
+        return { ok: false, code: disk.ok ? "changed" : disk.code || "error", message };
+      }
+      const before = doc().tickets;
+      const operation = ticketOperation(doc(), id, linked);
+      const changed = store.host.applySilently([operation]);
+      if (!changed.ok) return changed;
+      const saved = await saveNow();
+      if (saved) return { ok: true, file: { ...file }, source: canonical(doc()) };
+      const after = doc();
+      if (after && file?.fileId === target.fileId) {
+        const metadata = Object.fromEntries(["description", "extensions"].filter((key) => Object.hasOwn(after, key)).map((key) => [key, after[key]]));
+        store.host.applySilently([{ op: "setMetadata", metadata: { ...metadata, title: after.title, tickets: before } }]);
+      }
+      return { ok: false, code: "changed", message: external || "The link could not be saved. The drawing was kept." };
     }
 
     function fileForStore() {
@@ -1054,7 +1111,11 @@
     }
 
     async function closeDiagram() {
-      if (sampleMode) return true;
+      if (sampleMode) {
+        if (store.getState().open) sampleContexts.set(doc().id, captureContext());
+        resetAfterClose();
+        return true;
+      }
       if (!store.getState().open) return true;
       if (busy || store.hasOpenGesture()) return false;
       if (!(await leaveCurrent())) return false;
@@ -1151,13 +1212,17 @@
      * draft}` (a string is a ticket id). A `draft` stays in memory without a host request.
      */
     async function createNew(options = {}) {
-      if (sampleMode) return { ok: false, reason: "sample" };
       const opts = typeof options === "string" ? { ticket: options } : options ?? {};
       if (busy || store.hasOpenGesture()) return blockedResult();
       const checked = model.studioDiagramName(opts.name ?? "Untitled diagram");
       if (!checked.ok) {
         announce(checked.reason);
         return { ok: false, reason: "invalid", message: checked.reason };
+      }
+      if (sampleMode) {
+        const document = root.LedgerBoardSample.newDiagram(checked.stem, opts.ticket);
+        openSample(root.LedgerBoardSample.diagram(model, document.id));
+        return { ok: true, file: { ...document, fileId: document.id, name: `${checked.stem}.ledgerdraw`, sample: true } };
       }
       let created;
       try {
@@ -1187,6 +1252,7 @@
       store.host.patch({ loading: false });
       if (!result) return blockedResult();
       if (!result.ok && ["permission", "unsupported"].includes(result.code)) {
+        if (opts.noDraft) return { ok: false, code: result.code, message: result.message || "Choose a diagrams folder before drawing a linked diagram." };
         // No writable diagrams folder: keep the work as a draft the person can download or save as.
         const draft = draftFile(checked.stem);
         loadDocument(created, draft, canonical(created));

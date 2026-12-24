@@ -1,7 +1,8 @@
 // The built-in shape packs. Every shape is original LedgerBoard geometry released under the MIT
 // licence, written as data in the format docs/diagrams/packs.md documents. The helpers below only
 // assemble that data; the packs themselves contain no code.
-import { registerPack } from './diagram-packs.mjs';
+import { listPacks, registerPack } from './diagram-packs.mjs';
+import services from '../../images/service-icons/services.ledgerpack.json' with { type: 'json' };
 
 const provenance = { version: '1.0.0', license: 'MIT', origin: 'Original LedgerBoard geometry' };
 const corner = 'min(r,w/2,h/2)';
@@ -528,6 +529,14 @@ export const builtInShapePacks = deepFreeze([
     categories: [{ id: 'groups', name: 'Groups' }],
     shapes: awsGroupShapes(),
   },
+  services,
 ]);
 
-for (const pack of builtInShapePacks) registerPack(pack);
+export function registerBuiltInShapePacks(ids) {
+  const registered = new Set(listPacks().map(pack => pack.id));
+  for (const pack of builtInShapePacks) {
+    if ((!ids || ids.includes(pack.id)) && !registered.has(pack.id)) registerPack(pack);
+  }
+}
+
+registerBuiltInShapePacks();

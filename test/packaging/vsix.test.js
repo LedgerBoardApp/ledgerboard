@@ -275,6 +275,19 @@ test('ships Azure boundaries and AWS groups without bundling vendor artwork', ()
   assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net|(?:Arch|Res)_(?:AWS|Amazon)-|Icon-package_07312026/i);
 });
 
+test('ships the original Services pack and every original SVG', () => {
+  const pack = JSON.parse(readEntry('extension/images/service-icons/services.ledgerpack.json'));
+  assert.equal(pack.id, 'services');
+  assert.equal(pack.origin, 'Original LedgerBoard artwork');
+  assert.equal(pack.license, 'MIT');
+  assert.equal(pack.shapes.length, 20);
+  for (const shape of pack.shapes) {
+    const svg = readEntry(`extension/images/service-icons/${shape.id}.svg`);
+    assert.match(svg, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.doesNotMatch(svg, /<image|<script|href=/);
+  }
+});
+
 test('ships a resolvable collaboration link in the installed board standard', () => {
   const standard = readEntry('extension/BOARD-STANDARDS.md');
   assert.match(
