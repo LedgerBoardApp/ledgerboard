@@ -17,6 +17,7 @@ const { inflateRawSync } = require('node:zlib');
 
 const { REPOSITORY_ROOT, repositoryPath } = require('../helpers/repository.js');
 const { checkoutDiagram } = require('../fixtures/diagram-fixtures.js');
+const { THUMBNAIL_MODULES } = require('../../scripts/build-webview.js');
 
 const manifest = JSON.parse(fs.readFileSync(repositoryPath('package.json'), 'utf8'));
 
@@ -73,6 +74,17 @@ function readEntry(name) {
   const content = entry.compressionMethod === 8 ? inflateRawSync(compressed) : compressed;
   assert.equal(content.length, entry.uncompressedSize);
   return content.toString('utf8');
+}
+
+function diagramCatalogue(html) {
+  const context = vm.createContext({ window: {} });
+  for (const name of [...THUMBNAIL_MODULES.map(([module]) => module), 'diagram-modules']) {
+    const script = html.match(new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">([\\s\\S]*?)<\\/script>`))?.[1];
+    assert.ok(script, `The ${name} diagram catalogue chunk must be bundled`);
+    vm.runInContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
+  }
+  context.window.LedgerBoardDiagram.registerBuiltInShapePacks();
+  return context.window.LedgerBoardDiagram;
 }
 
 test('preserves the installed Marketplace identity across repository transfers', () => {
@@ -226,11 +238,7 @@ test('ships Google Drive diagram controls and the per-file broker without a runt
 
 test('every shipped diagram symbol has original geometry and a matching provenance record', () => {
   const html = readEntry('extension/media/index.html');
-  const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(script, 'The diagram catalogue must be bundled');
-  const context = { window: {} };
-  vm.runInNewContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
-  const { diagramSymbols, sceneSvg } = context.window.LedgerBoardDiagram;
+  const { diagramSymbols, sceneSvg } = diagramCatalogue(html);
   const documented = fs.readFileSync(repositoryPath('docs', 'diagrams', 'README.md'), 'utf8');
   const provenance = [...documented.matchAll(/^\| `([a-z]+)` \| (Process|Systems|Wireframe) \| Original LedgerBoard geometry \| MIT \|$/gm)];
   assert.deepEqual(Object.keys(diagramSymbols).sort(), provenance.map(([, id]) => id).sort());
@@ -256,11 +264,7 @@ test('every shipped diagram symbol has original geometry and a matching provenan
 
 test('ships Azure boundaries and AWS groups without bundling vendor artwork', () => {
   const html = readEntry('extension/media/index.html');
-  const script = html.match(/<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(script, 'The diagram catalogue must be bundled');
-  const context = { window: {} };
-  vm.runInNewContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
-  const { builtInShapePacks, listPacks, validatePack } = context.window.LedgerBoardDiagram;
+  const { builtInShapePacks, listPacks, validatePack } = diagramCatalogue(html);
   const pack = listPacks().find(entry => entry.id === 'azure-groups');
   assert.ok(pack, 'Azure boundaries must ship without an icon download');
   assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'azure-groups')).ok, true);
