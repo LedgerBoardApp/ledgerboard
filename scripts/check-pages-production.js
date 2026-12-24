@@ -278,7 +278,8 @@ async function checkDocument(page, expectedSha, expectedBuild) {
       diagramEntry: Boolean(globalThis.LedgerBoardDiagramGallery
         || globalThis.document.querySelector('#ledgerboardDiagramScripts')?.content
           .querySelector('[data-ledgerboard-module="diagram-gallery"]')),
-      aboutEntry: Boolean(globalThis.document.getElementById('marketing')),
+      aboutEntry: Boolean(globalThis.document.getElementById('marketing') || globalThis.document.getElementById('landingHero')),
+      landing: Boolean(globalThis.document.getElementById('landingHero')),
     };
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
@@ -317,7 +318,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
     ...compareBuildInfo('The active service worker', validWorker, expectedBuild),
   ];
   assert.deepEqual(mismatches, [], mismatches.join(' '));
-  return { document: validDocument, serviceWorker: validWorker, diagramEntry: state.diagramEntry, aboutEntry: state.aboutEntry };
+  return { document: validDocument, serviceWorker: validWorker, diagramEntry: state.diagramEntry, aboutEntry: state.aboutEntry, landing: state.landing };
 }
 
 async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
@@ -363,10 +364,17 @@ async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
     }
     if (served.aboutEntry) {
       await page.goto(new URL('about/', url).href, { waitUntil: 'domcontentloaded' });
-      await page.locator('#marketing').waitFor({ state: 'visible' });
-      await page.locator('#site-title').waitFor({ state: 'visible' });
-      assert.equal(await page.title(), 'LedgerBoard · Why LedgerBoard');
-      assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${CANONICAL_ORIGIN}/about/`);
+      if (served.landing) {
+        await page.locator('#startHome').waitFor({ state: 'visible' });
+        await page.locator('#startWelcome').waitFor({ state: 'visible' });
+        assert.equal(await page.title(), 'LedgerBoard · Put the diagram on the ticket.');
+        assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${CANONICAL_ORIGIN}/`);
+      } else {
+        await page.locator('#marketing').waitFor({ state: 'visible' });
+        await page.locator('#site-title').waitFor({ state: 'visible' });
+        assert.equal(await page.title(), 'LedgerBoard · Why LedgerBoard');
+        assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${CANONICAL_ORIGIN}/about/`);
+      }
     }
     await context.setOffline(false);
     return { findings: validateObservedRequests(url, observed), served };

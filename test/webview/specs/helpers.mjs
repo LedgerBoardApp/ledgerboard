@@ -30,6 +30,12 @@ export async function openBoard(page, { scenario = 'default' } = {}) {
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 }
 
+export async function openOwn(page, id) {
+  const menu = page.locator('#landingOpenMenu');
+  if (await menu.isHidden()) await page.locator('#landingOpenMenuButton').click();
+  await page.locator(`#${id}`).click();
+}
+
 /** The persisted BOARD.md the harness currently holds. */
 export function boardSource(page) {
   return page.evaluate(() => window.ledgerboardHarness.boardSource());

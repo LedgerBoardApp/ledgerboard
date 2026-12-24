@@ -256,7 +256,7 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     files.push({ name: 'diagram/index.html', content: Buffer.from(diagramHtml, 'utf8') });
   }
   if (serviceWorker.includes("'./about/index.html'")) {
-    const aboutCanonical = `${CANONICAL_URL}about/`;
+    const aboutCanonical = html.includes('id="landingHero"') ? CANONICAL_URL : `${CANONICAL_URL}about/`;
     const aboutHtml = html
       .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${aboutCanonical}"`)
       .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"');

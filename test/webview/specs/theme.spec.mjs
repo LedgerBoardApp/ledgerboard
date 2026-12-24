@@ -5,6 +5,8 @@ import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, board
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
 const dark = { page: 'oklch(0.182 0.014 290)', ink: 'oklch(0.955 0.007 290)', coral: 'oklch(0.735 0.155 40)', violet: 'oklch(0.77 0.125 292)' };
 
+test.beforeEach(async ({ page }) => { await page.emulateMedia({ colorScheme: 'light' }); });
+
 async function tokens(page) {
   return page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
@@ -47,10 +49,11 @@ for (const width of [390, 1280]) {
     ]);
     expect(requests).toEqual([]);
     await expect(page.locator('body')).toHaveCSS('font-family', /Schibsted/);
-    await expect(page.locator('#startNewBoardButton')).toHaveCSS('color', 'rgb(255, 255, 255)');
-    await expect(page.locator('#startNewBoardButton')).toHaveCSS('background-color', 'oklch(0.215 0.026 290)');
-    await expect(page.locator('#startHome .headline em')).toHaveCSS('font-style', 'normal');
-    await expect(page.locator('#startHome .headline em')).toHaveCSS('font-family', /Schibsted/);
+    await expect(page.locator('#landingSample')).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(page.locator('#landingSample')).toHaveCSS('background-color', 'oklch(0.215 0.026 290)');
+    await expect(page.locator('#startNewBoardButton')).toHaveCSS('text-decoration-line', 'underline');
+    await expect(page.locator('#startWelcome')).toHaveCSS('font-style', 'normal');
+    await expect(page.locator('#startWelcome')).toHaveCSS('font-family', /Schibsted/);
 
     await page.locator('#startThemeButton').click();
     expect(await tokens(page)).toMatchObject({ bg: dark.page, ink: dark.ink, coral: dark.coral, violet: dark.violet });
@@ -256,17 +259,17 @@ test('mobile studio panels are readable and interactive at 390px', async ({ page
 
 for (const width of [390, 1000, 1280]) {
   for (const height of [720, 900]) {
-    test(`cloud storage fits inside its start card at ${width}x${height}`, async ({ page }) => {
+    test(`cloud choices fit inside the landing open menu at ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto('/?standalone');
       await expect(page.locator('#startHome')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      const cloud = page.locator('#startCloudButton');
-      await expect(cloud).toBeVisible();
-      const bounds = await cloud.evaluate((button) => {
-        const card = button.closest('.choice').getBoundingClientRect();
-        const control = button.getBoundingClientRect();
-        return { left: control.left - card.left, right: card.right - control.right, scroll: document.documentElement.scrollWidth - window.innerWidth };
+      await page.locator('#landingOpenMenuButton').click();
+      const menu = page.locator('#landingOpenMenu');
+      await expect(menu).toBeVisible();
+      const bounds = await menu.evaluate((menu) => {
+        const rect = menu.getBoundingClientRect();
+        return { left: rect.left, right: window.innerWidth - rect.right, scroll: document.documentElement.scrollWidth - window.innerWidth };
       });
       expect(bounds.left).toBeGreaterThanOrEqual(1);
       expect(bounds.right).toBeGreaterThanOrEqual(1);
@@ -275,7 +278,7 @@ for (const width of [390, 1000, 1280]) {
   }
 }
 
-test('the fixed start artwork and live ticket picture use themed wires and labels', async ({ page }) => {
+test('the landing and real sample ticket pictures use themed wires and labels', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startThemeButton').click();
   const paints = (ticket = false) => page.evaluate((ticket) => {
@@ -287,25 +290,29 @@ test('the fixed start artwork and live ticket picture use themed wires and label
       probe.remove();
       return value;
     };
-    const art = ticket ? document.querySelector('[data-card-id="AO-007"]').parentElement.querySelector('.card-linked-preview .diagram-picture-art > svg') : document.getElementById('start-flow-art');
+    const art = document.querySelector(ticket ? '#boardView .kanban-card-shell:has([data-card-id="AO-007"]) .diagram-picture-art > svg' : '#landingBoard .kanban-card-shell:has([data-demo-card-id="AO-007"]) .diagram-picture-art > svg');
+    if (!art) return null;
     const labels = [...art.querySelectorAll('text')].filter((node) => ['Yes', 'No'].includes(node.textContent));
-    const wire = ticket ? art.querySelector('[data-object-id="start-ready"] polyline:not(.diagram-hit), [data-object-id="start-ready"] path:not(.diagram-hit)') : art.querySelector('g > path');
+    const wire = art.querySelector('[data-object-id="start-ready"] polyline:not(.diagram-hit), [data-object-id="start-ready"] path:not(.diagram-hit)');
+    const surface = art.closest('.card-linked-preview') || art.closest('.kanban-card-shell')?.querySelector('.card-linked-preview');
+    if (!wire || !surface || labels.length !== 2) return null;
     return {
       wire: getComputedStyle(wire).stroke,
       ink: labels.map((node) => getComputedStyle(node).fill),
       expectedWire: resolve('--wire'), expectedInk: resolve('--ink'),
       diagramInk: document.documentElement.dataset.theme === 'dark' ? 'rgb(230, 233, 239)' : 'rgb(23, 32, 42)',
-      start: ticket ? null : getComputedStyle(document.querySelector('#startHome .lilac')).backgroundColor,
-      ticket: ticket ? getComputedStyle(art.closest('.card-linked-preview')).backgroundColor : null,
+      ticket: getComputedStyle(surface).backgroundColor,
     };
   }, ticket);
+  await expect.poll(() => paints()).not.toBeNull();
   const start = await paints();
   expect(start.wire).toBe(start.expectedWire);
   expect(start.ink).toEqual([start.expectedInk, start.expectedInk]);
-  expect(await contrast(page, start.wire, start.start)).toBeGreaterThanOrEqual(3);
-  for (const ink of start.ink) expect(await contrast(page, ink, start.start)).toBeGreaterThanOrEqual(4.5);
+  expect(await contrast(page, start.wire, start.ticket)).toBeGreaterThanOrEqual(3);
+  for (const ink of start.ink) expect(await contrast(page, ink, start.ticket)).toBeGreaterThanOrEqual(4.5);
   await page.locator('#startTogetherLink').click();
-  await expect(page.locator('[data-card-id="AO-007"]').locator('..').locator('.card-linked-preview .diagram-picture-art > svg')).toHaveAccessibleName('Launch flow: first page');
+  await expect(page.locator('#boardView [data-card-id="AO-007"]').locator('..').locator('.card-linked-preview .diagram-picture-art > svg')).toHaveAccessibleName('Launch flow: first page');
+  await expect.poll(() => paints(true)).not.toBeNull();
   const ticket = await paints(true);
   expect(ticket.wire).toBe(ticket.diagramInk);
   expect(ticket.ink).toEqual([ticket.diagramInk, ticket.diagramInk]);
@@ -368,7 +375,7 @@ test('disabled studio icon and reset buttons are only dimmed', async ({ page }) 
 
 test('keyboard hints and code use the embedded mono font', async ({ page }) => {
   await page.goto('/?standalone');
-  await page.locator('#startGuideButton').click();
+  await page.locator('#landingGuideButton').click();
   await expect(page.locator('#startGuidePane kbd').first()).toHaveCSS('font-family', /Atkinson Mono/);
   await page.keyboard.press('Escape');
   await page.locator('#startNewBoardButton').click();

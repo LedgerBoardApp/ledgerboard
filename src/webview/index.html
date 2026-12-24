@@ -6,26 +6,28 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#fff" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#121118" media="(prefers-color-scheme: dark)">
-    <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
+    <meta name="description" content="LedgerBoard is a local-first Kanban board and diagram editor. Put a live diagram on a ticket and keep your work in plain text.">
     <link rel="canonical" href="https://ledgerboard.app/">
+    <meta property="og:title" content="LedgerBoard · Put the diagram on the ticket.">
+    <meta property="og:description" content="A Kanban board and a diagram editor. Link a live diagram to a ticket, then keep it all in plain text. Free and open source. No account.">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
-    <title>LedgerBoard</title>
+    <title>LedgerBoard · Put the diagram on the ticket.</title>
     <script type="application/json" id="ledgerboardBuildInfo">{"schema":1,"channel":"development","version":null,"revision":null,"releaseUrl":null}</script>
     <!-- LEDGERBOARD_SAMPLE_DATA -->
     <!-- LEDGERBOARD_ICON -->
     <!-- LEDGERBOARD_THEME -->
     <!-- LEDGERBOARD_STYLES -->
-    <!-- LEDGERBOARD_START_STYLES -->
+    <!-- LEDGERBOARD_LANDING_STYLES -->
     <!-- LEDGERBOARD_BOARD_STYLES -->
     <!-- LEDGERBOARD_TICKET_PANEL_STYLES -->
-    <!-- LEDGERBOARD_PRODUCT_TOUR_STYLES -->
     <template id="ledgerboardDiagramStyles">
     <!-- LEDGERBOARD_STUDIO_STYLES -->
     </template>
   </head>
   <body data-board-cloud="true">
-    <!-- LEDGERBOARD_START -->
-    <!-- LEDGERBOARD_PRODUCT_TOUR -->
+    <!-- LEDGERBOARD_LANDING -->
     <div class="app-shell" id="appShell" data-density="comfortable">
       <svg class="board-symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -1148,7 +1150,7 @@
         <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
       </div>
       <div class="dialog-body about-body">
-        <section class="about-explanation" aria-label="Why LedgerBoard">
+        <section class="about-explanation" aria-label="About the board and diagrams">
           <h3>Your work. Your files.</h3>
           <p>Plan tickets in readable Markdown and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
           <p>There is no account to create and no automatic cloud sync. Local files stay on your device; optional diagram cloud storage is separate and asks for consent.</p>
@@ -1259,7 +1261,9 @@
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->
     <!-- LEDGERBOARD_DIAGRAM_GITHUB_UI -->
     </template>
-    <!-- LEDGERBOARD_START_SCRIPT -->
+    <template id="ledgerboardLandingScript">
+    <!-- LEDGERBOARD_LANDING_SCRIPT -->
+    </template>
     <!-- LEDGERBOARD_APP -->
   </body>
 </html>

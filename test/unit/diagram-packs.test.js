@@ -122,6 +122,38 @@ test('the original service pack ships all twenty SVGs, searchable refs and bound
   }
 });
 
+test('service labels have room for two lines and ports align with the centred icon', async () => {
+  const api = await load();
+  const pack = api.builtInShapePacks.find((entry) => entry.id === 'services');
+  for (const shape of pack.shapes) {
+    assert.deepEqual(shape.size, [112, 104]);
+    assert.equal(shape.labelTitle, true);
+    const geometry = api.shapeGeometry(`services.${shape.id}`, 112, 104);
+    assert.deepEqual(geometry.textBox, { x: 2, y: 64, width: 108, height: 40 });
+    assert.deepEqual(geometry.ports.map(({ id, x, y }) => [id, x, y]), [
+      ['north', 56, 0], ['east', 92, 32], ['south', 56, 104], ['west', 20, 32],
+    ]);
+    for (const path of geometry.paths) {
+      assert.deepEqual(path.transform, { x: 24, y: 0, scale: 1 });
+    }
+    const wide = api.shapeGeometry(`services.${shape.id}`, 136, 104);
+    assert.deepEqual(wide.ports.filter(({ id }) => ['east', 'west'].includes(id)).map(({ x }) => x), [104, 32]);
+    const small = api.shapeGeometry(`services.${shape.id}`, 32, 44);
+    assert.deepEqual(small.ports.filter(({ id }) => ['east', 'west'].includes(id)).map(({ x }) => x), [32, 0]);
+  }
+});
+
+test('a pack can opt into a title line without changing other shapes', async (t) => {
+  const api = await load();
+  assert.match(errorsOf(api, withShape({ labelTitle: 'yes' })), /labelTitle: must be a boolean/);
+  for (const labelTitle of [true, false]) {
+    const pack = register(t, api, withShape({ labelTitle }));
+    assert.equal(pack.shapes[0].labelTitle, labelTitle);
+    api.unregisterPack(pack.id);
+  }
+  assert.equal(register(t, api, withShape({})).shapes[0].labelTitle, undefined);
+});
+
 test('Azure boundaries validate as original, searchable, dashed containers with distinct header geometry', async () => {
   const api = await load();
   const pack = api.builtInShapePacks.find(entry => entry.id === 'azure-groups');

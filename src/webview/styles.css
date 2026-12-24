@@ -1013,6 +1013,7 @@ main {
   align-items: center;
   gap: 10px;
   padding: 0;
+  pointer-events: none;
 }
 
 .drop-indicator::before,

@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -41,8 +41,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
     visible.add('#startOpenFolderButton');
   }
   if (aboutEntry) {
-    exists.add('#marketing');
-    exists.add('#site-title');
+    exists.add(landing ? '#landingHero' : '#marketing');
+    exists.add(landing ? '#startWelcome' : '#site-title');
   }
   const calls = [];
   const events = new Map();
@@ -73,7 +73,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   };
   const page = {
     url: () => url.href,
-    title: async () => visible.has('#marketing') ? 'LedgerBoard · Why LedgerBoard' : 'LedgerBoard',
+    title: async () => visible.has('#landingHero') ? 'LedgerBoard · Put the diagram on the ticket.' : visible.has('#marketing') ? 'LedgerBoard · Why LedgerBoard' : 'LedgerBoard',
     goto: async (target) => {
       calls.push(['goto', target]);
       if (target.endsWith('/diagram/')) {
@@ -81,8 +81,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         visible.add('#studioHome');
       }
       if (target.endsWith('/about/')) {
-        visible.add('#marketing');
-        visible.add('#site-title');
+        visible.add(landing ? '#landingHero' : '#marketing');
+        visible.add(landing ? '#startWelcome' : '#site-title');
       }
       return { ok: () => true, status: () => 200 };
     },
@@ -99,7 +99,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           externalResources: [],
           manifest: './manifest.webmanifest',
           diagramEntry: diagramEntry && (!lazyDiagram || source.includes('ledgerboardDiagramScripts')),
-          aboutEntry: aboutEntry && source.includes('marketing'),
+          aboutEntry: aboutEntry && (landing ? source.includes('landingHero') : source.includes('marketing')),
+          landing: landing && source.includes('landingHero'),
         };
       }
       if (source.includes('navigator.serviceWorker.ready')) return undefined;
@@ -123,7 +124,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       getAttribute: async (name) => {
         assert.equal(selector, 'link[rel="canonical"]');
         assert.equal(name, 'href');
-        return `https://ledgerboard.app/${visible.has('#marketing') ? 'about' : 'diagram'}/`;
+        return `https://ledgerboard.app/${visible.has('#landingHero') ? '' : visible.has('#marketing') ? 'about/' : 'diagram/'}`;
       },
       textContent: async () => selector === card ? title || draftTitle : '',
       waitFor: async ({ state = 'visible' } = {}) => {
@@ -409,8 +410,8 @@ test('production smoke reaches current Home and a real Board action while offlin
     ['wait', '[data-card-id="AO-001"]', 'visible'],
     ['wait', '#startHome', 'visible'],
     ['wait', '#diagramsView', 'visible'],
-    ['wait', '#marketing', 'visible'],
-    ['wait', '#site-title', 'visible'],
+    ['wait', '#startHome', 'visible'],
+    ['wait', '#startWelcome', 'visible'],
   ]);
   assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startNewBoardButton'));
   assert.ok(fake.calls.some(([action, target, value]) => action === 'fill' && target === '#quickAddComposer textarea' && value === 'Offline production ticket'));
@@ -425,6 +426,14 @@ test('production smoke recognizes a lazy diagram route before Studio is opened',
   const fake = fakeSmoke({ lazyDiagram: true });
   await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
   assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
+});
+
+test('production smoke keeps the old About route and canonical for rollback builds', async () => {
+  const fake = fakeSmoke({ landing: false });
+  const result = await smokePrimaryContext(fake.browser, fake.url, fake.expectedSha, fake.expectedBuild);
+  assert.equal(result.served.landing, false);
+  assert.ok(fake.calls.some(([action, target]) => action === 'wait' && target === '#marketing'));
+  assert.ok(fake.calls.some(([action, target]) => action === 'wait' && target === '#site-title'));
 });
 
 test('production smoke skips the about shell when rolling back to a release that predates it', async () => {

@@ -112,6 +112,7 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 | `geometry` | 1 to 16 paths, painted in order. The first path is the shape's body. |
 | `ports` | Optional, at most 32 connection points. |
 | `textBox` | Optional `{x, y, width, height}` of expressions: where the label is laid out. |
+| `labelTitle` | Optional boolean, default `false`. `true` defaults to top-aligned, centred text with 1.35 line spacing. The first authored paragraph is bold and 1 px larger, including when it wraps; later paragraphs are regular. The built-in `services` shapes use it. |
 | `outline` | Optional `path` (default) or `box`; see [Outline](#outline). |
 | `style` | Optional defaults: `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), and `dash` (`solid`, `dashed` or `dotted`). Used when the object's own style leaves them unset. |
 | `legacyKind` | Only for shapes that re-express a v1 symbol: the classic kind the symbol was drawn on. |

@@ -58,13 +58,6 @@ async function rememberDiagram(page, base) {
   await authorizeDiagramFolder(page);
 }
 
-async function clickArtwork(page, index) {
-  const art = start(page).locator('.choice').nth(index).locator('.art');
-  await expect(art).toBeVisible();
-  const bounds = await art.boundingBox();
-  await page.mouse.click(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.3);
-}
-
 async function workspaceHeader(page) {
   const header = page.locator('#boardTopbar');
   const brand = page.locator('#startHomeLink');
@@ -87,48 +80,49 @@ async function workspaceHeader(page) {
   };
 }
 
-test('the standalone entry shows only the approved choices and a working guide', async ({ page }) => {
+test('the standalone entry shows the working actions and guide', async ({ page }) => {
   await page.goto('/?standalone');
   await expect(start(page)).toBeVisible();
-  await expect(start(page).getByRole('heading', { name: 'Plan it. Draw it.' })).toBeVisible();
-  await expect(page).toHaveTitle('LedgerBoard · Start');
-  await expect(start(page).getByRole('heading', { name: 'Kanban board' })).toBeVisible();
-  await expect(start(page).getByRole('heading', { name: 'Diagram studio' })).toBeVisible();
+  await expect(start(page).getByRole('heading', { name: 'Put the diagram on the ticket.' })).toBeVisible();
+  await expect(page).toHaveTitle('LedgerBoard · Put the diagram on the ticket.');
+  await expect(start(page).getByRole('heading', { name: 'Two ways to use it. Same files.' })).toBeVisible();
   await expect(start(page).getByRole('button', { name: 'New board' })).toBeVisible();
-  await expect(start(page).getByRole('button', { name: 'Open folder' })).toBeVisible();
   await expect(start(page).getByRole('button', { name: 'New diagram' })).toBeVisible();
-  await expect(start(page).getByRole('button', { name: 'Open file' })).toBeVisible();
+  await expect(start(page).getByRole('button', { name: 'open your own' })).toBeVisible();
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(start(page).getByRole('menuitem', { name: 'Folder on this computer' })).toBeVisible();
+  await expect(start(page).getByRole('menuitem', { name: 'File' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#appShell')).toBeHidden();
   await expect(workspace(page)).toBeHidden();
-  await expect(page.locator('#startWhyButton')).toBeVisible();
+  await expect(page.locator('#tourBuildButton')).toBeVisible();
 
-  await page.locator('#startGuideButton').click();
+  await page.locator('#landingGuideButton').click();
   const guide = page.getByRole('dialog', { name: 'Quick guide' });
   await expect(guide).toBeVisible();
   await expect(guide).toContainText('without a board');
   await expect(guide).toContainText('folder and its subfolders');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#startGuideButton')).toBeFocused();
-  await start(page).getByRole('link', { name: 'See how they work together' }).click();
+  await expect(page.locator('#landingGuideButton')).toBeFocused();
+  await start(page).getByRole('link', { name: 'Try the sample board' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await expect(page.locator('[data-sample-link="AO-007"]')).toBeVisible();
   await returnFromSample(page);
   await page.goto('/?standalone#together');
-  await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
+  await expect(page.locator('#together')).toBeFocused();
   await expect(page).toHaveURL(/#together$/);
-  await page.keyboard.press('Escape');
   await page.goto('/?standalone#about');
-  await expect(page.locator('#marketing')).toBeVisible();
+  await expect(page.locator('#startWelcome')).toBeFocused();
   await expect(page).toHaveURL(/#about$/);
 });
 
-test('both full illustrations launch their primary action without stealing independent or keyboard actions', async ({ page }) => {
+test('entry actions stay independent and usable with the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?standalone');
-  await clickArtwork(page, 0);
+  await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await page.locator('#startHomeLink').click();
+  await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFolderButton').click();
   await expect(page.getByRole('dialog', { name: 'Open a board folder' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -137,7 +131,7 @@ test('both full illustrations launch their primary action without stealing indep
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await page.locator('#startHomeLink').click();
 
-  await clickArtwork(page, 1);
+  await page.locator('#startNewDiagramButton').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await page.locator('#startHomeLink').click();
   await page.evaluate(() => {
@@ -148,6 +142,7 @@ test('both full illustrations launch their primary action without stealing indep
     }];
   });
   await page.evaluate((source) => { window.__startDiagramSource = source; }, diagramSource('secondary-action', 'Secondary action'));
+  await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFileButton').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('topbar-title')).toHaveText('Secondary action');
@@ -159,6 +154,7 @@ test('both full illustrations launch their primary action without stealing indep
 
 test('the folder guide queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
   await page.goto('/?standalone');
+  await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFolderButton').click();
   await page.evaluate(async () => {
     const dialog = document.getElementById('startGuideDialog');
@@ -171,6 +167,7 @@ test('the folder guide queued close preserves a later focus and Escape still res
   await page.keyboard.press('Space');
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await page.locator('#startHomeLink').click();
+  await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFolderButton').click();
   await page.evaluate(() => {
     window.__folderClosed = new Promise((resolve) => document.getElementById('startGuideDialog')
@@ -178,30 +175,7 @@ test('the folder guide queued close preserves a later focus and Escape still res
   });
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__folderClosed);
-  await expect(page.locator('#startOpenFolderButton')).toBeFocused();
-});
-
-test('the illustration hit areas remain full at narrow widths', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?standalone');
-  for (const [index, primary, destination] of [
-    [0, 'startNewBoardButton', '#draftBoardHeading'],
-    [1, 'startNewDiagramButton', '#studioCanvas'],
-  ]) {
-    const art = start(page).locator('.choice').nth(index).locator('.art');
-    await art.scrollIntoViewIfNeeded();
-    const bounds = await art.boundingBox();
-    for (const [x, y] of [[0.15, 0.15], [0.8, 0.75]]) {
-      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, {
-        x: bounds.x + bounds.width * x,
-        y: bounds.y + bounds.height * y,
-      })).toBe(primary);
-    }
-    await clickArtwork(page, index);
-    await expect(page.locator(destination)).toBeVisible();
-    await page.locator('#startHomeLink').click();
-    await expect(start(page)).toBeVisible();
-  }
+  await expect(page.locator('#landingOpenMenuButton')).toBeFocused();
 });
 
 test('standalone diagram entry aliases are valid and malformed IDs still warn', async ({ page }) => {
@@ -391,7 +365,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
 
   await page.locator('#startHomeLink').click();
   await expect(start(page)).toBeVisible();
-  await expect(start(page).getByRole('heading', { name: 'Plan it. Draw it.' })).toBeFocused();
+  await expect(start(page).getByRole('heading', { name: 'Put the diagram on the ticket.' })).toBeFocused();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
   await start(page).getByRole('button', { name: 'New board' }).click();
   const fresh = page.getByRole('dialog', { name: 'Start a fresh board?' });
@@ -447,7 +421,8 @@ test('Open folder explains permissions before selecting and shows recovery for m
     };
   });
   await page.goto('/?standalone');
-  await start(page).getByRole('button', { name: 'Open folder' }).click();
+  await page.locator('#landingOpenMenuButton').click();
+  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
   const guide = page.getByRole('dialog', { name: 'Open a board folder' });
   await expect(guide).toBeVisible();
   await expect(guide).toContainText('folder and its subfolders');
@@ -477,7 +452,8 @@ test('Home opens a valid board folder and returns to it without reopening the pi
     };
   }, { 'BOARD.md': EMPTY_BOARD, 'KANBAN-CONFIG.md': CURRENT_CONFIG, 'KANBAN-HISTORY.md': HISTORY });
   await page.goto('/?standalone');
-  await start(page).getByRole('button', { name: 'Open folder' }).click();
+  await page.locator('#landingOpenMenuButton').click();
+  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
   await page.getByRole('button', { name: 'Choose board folder' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Current board');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -501,7 +477,8 @@ test('Home offers real fallback import and drop paths when direct folder access 
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone');
-  await start(page).getByRole('button', { name: 'Open folder' }).click();
+  await page.locator('#landingOpenMenuButton').click();
+  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
   const guide = page.getByRole('dialog', { name: 'Open a board folder' });
   await expect(guide).toContainText('cannot open local folders directly');
   await expect(guide.getByRole('button', { name: 'Choose board folder' })).toBeHidden();
@@ -530,7 +507,8 @@ test('Open file uses the real diagram picker without a board and keeps About rea
   });
   await page.goto('/?standalone');
   await page.evaluate((source) => { window.__startDiagramSource = source; }, diagramSource('from-home', 'From home'));
-  await start(page).getByRole('button', { name: 'Open file' }).click();
+  await page.locator('#landingOpenMenuButton').click();
+  await start(page).getByRole('menuitem', { name: 'File' }).click();
   await expect(page.getByTestId('topbar-title')).toHaveText('From home');
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();
@@ -542,8 +520,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
 test('Home New diagram reuses an authorized folder without opening another picker', async ({ page }) => {
   await installDiagramFolder(page);
   await page.goto('/?standalone');
-  await page.goto('/?standalone#together');
-  await page.locator('#startTogetherDiagramsButton').click();
+  await page.goto('/?standalone#diagrams');
   await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
   await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
   await page.evaluate(() => {
@@ -561,8 +538,8 @@ test('Home New diagram reuses an authorized folder without opening another picke
   expect(await page.evaluate(() => window.__startPickerCalls)).toBe(0);
 });
 
-test('the shared theme follows the browser, toggles in place and survives navigation', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'light' });
+test('the shared theme starts light, toggles in place and survives navigation', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/?standalone');
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   await expect(page.locator('#startThemeButton')).toHaveAttribute('aria-pressed', 'false');
@@ -597,31 +574,25 @@ test('the web app and direct diagram URL expose distinct entry points', async ({
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`Home keeps the reference layout at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`Home keeps the entry layout at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/?standalone');
     await expect(start(page)).toBeVisible();
     const header = await page.locator('#startHeader').boundingBox();
-    const headline = await start(page).locator('.headline').boundingBox();
-    const choices = await start(page).locator('.choices').boundingBox();
-    const board = await start(page).locator('.choice').first().boundingBox();
-    const diagram = await start(page).locator('.choice').last().boundingBox();
-    expect(header.height).toBe(viewport.width === 1440 ? 80 : 61);
+    const headline = await page.locator('#startWelcome').boundingBox();
+    const actions = await page.locator('.hero-actions').boundingBox();
+    expect(header.height).toBe(viewport.width === 1440 ? 66 : 58);
     if (viewport.width === 1440) {
-      expect(board.y).toBe(diagram.y);
-      expect(board.width).toBeGreaterThan(500);
-      expect(choices.x).toBeCloseTo(172, 0);
-      expect(headline.y).toBeGreaterThan(105);
-      expect(headline.y).toBeLessThan(150);
+      expect(headline.x).toBeCloseTo(76, 0);
+      expect(headline.y).toBeGreaterThanOrEqual(90);
+      expect(headline.y).toBeLessThan(155);
     } else {
-      expect(board.x).toBe(diagram.x);
-      expect(diagram.y).toBeGreaterThan(board.y + board.height);
-      expect(choices.x).toBe(15);
-      expect(board.width).toBe(360);
-      expect(headline.y).toBeGreaterThan(85);
-      expect(headline.y).toBeLessThan(120);
+      expect(headline.x).toBeCloseTo(14, 0);
+      expect(headline.y).toBeGreaterThanOrEqual(70);
+      expect(headline.y).toBeLessThan(125);
     }
+    expect(actions.y).toBeGreaterThan(headline.y);
   });
 }
 

@@ -77,11 +77,13 @@ test('public Pages offers explicit board copies without enabling legacy automati
   });
   await mock(page);
   await page.goto('/pwa/');
-  await page.locator('#startCloudButton').click();
-  const chooser = page.getByRole('dialog', { name: 'Board cloud storage' });
-  await expect(chooser.getByRole('button', { name: 'Open from OneDrive' })).toBeVisible();
-  await expect(chooser.getByRole('button', { name: 'Open from GitHub' })).toBeVisible();
-  await expect(chooser.getByRole('button', { name: 'Save to GitHub' })).toBeDisabled();
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.getByRole('menuitem', { name: 'OneDrive' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'GitHub' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'OneDrive' }).click();
+  const chooser = page.getByRole('dialog', { name: 'Open from OneDrive' });
+  await expect(chooser.getByRole('button', { name: 'Open board' })).toBeVisible();
+  await expect(chooser.getByRole('button', { name: 'Open diagram' })).toBeVisible();
   expect(requests).toEqual([]);
   await chooser.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('#connectOneDriveButton')).toBeHidden();

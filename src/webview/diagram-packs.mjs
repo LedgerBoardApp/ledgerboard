@@ -29,7 +29,7 @@ const paintRoles = new Set(['fill', 'stroke', 'none']);
 const resizePolicies = new Set(['free', 'square', 'aspect']);
 const packKeys = new Set(['format', 'id', 'name', 'version', 'license', 'origin', 'description', 'categories', 'shapes']);
 const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize', 'params', 'geometry', 'ports',
-  'textBox', 'outline', 'style', 'legacyKind', 'container']);
+  'textBox', 'outline', 'style', 'legacyKind', 'container', 'labelTitle']);
 const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
 const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash']);
@@ -377,6 +377,7 @@ function inspectShape(shape, at, categories, fail, budget) {
   }
   if (shape.resize !== undefined && !resizePolicies.has(shape.resize)) fail(`${at}.resize`, 'must be free, square or aspect');
   if (shape.container !== undefined && typeof shape.container !== 'boolean') fail(`${at}.container`, 'must be a boolean');
+  if (shape.labelTitle !== undefined && typeof shape.labelTitle !== 'boolean') fail(`${at}.labelTitle`, 'must be a boolean');
   if (shape.outline !== undefined && shape.outline !== 'path' && shape.outline !== 'box') fail(`${at}.outline`, 'must be path or box');
   if (shape.legacyKind !== undefined && !Object.hasOwn(classicShapeRefs, shape.legacyKind)) fail(`${at}.legacyKind`, 'must be a classic shape kind');
   inspectStyle(shape.style, `${at}.style`, fail);

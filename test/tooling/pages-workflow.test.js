@@ -219,10 +219,11 @@ test('Pages artifact contains only the validated self-contained application', (t
   assertTouchIcon(diagramHtml, icon);
   assert.match(diagramHtml, new RegExp(HEAD));
   const aboutHtml = fs.readFileSync(path.join(outputDirectory, 'about', 'index.html'), 'utf8');
-  assert.deepEqual(validatePagesHtml(aboutHtml, 'https://ledgerboard.app/about/'), []);
+  assert.deepEqual(validatePagesHtml(aboutHtml), []);
   assert.match(aboutHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
   assertTouchIcon(aboutHtml, icon);
-  assert.match(aboutHtml, /id="marketing"/);
+  assert.match(aboutHtml, /id="landingHero"/);
+  assert.match(aboutHtml, /rel="canonical" href="https:\/\/ledgerboard\.app\/"/);
   assert.match(aboutHtml, new RegExp(HEAD));
 
   const manifest = JSON.parse(

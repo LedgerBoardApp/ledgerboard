@@ -109,16 +109,6 @@
   --disabled-icon-opacity: .32;
   --disabled-text-opacity: .8;
   --link: var(--violet-ink);
-  --start-paper: var(--bg);
-  --start-card: var(--card);
-  --start-soft: var(--soft);
-  --start-ink: var(--ink);
-  --start-ink-soft: var(--ink-2);
-  --start-ink-faint: var(--ink-3);
-  --start-edge: var(--line);
-  --start-line-strong: var(--line);
-  --start-violet: var(--violet);
-  --start-danger: var(--danger);
   --board-paper: var(--bg);
   --board-card: var(--card);
   --board-ink: var(--ink);
@@ -177,27 +167,6 @@
   --sample-fill-blue: #e8f1ff;
   --sample-fill-pink: #fbe6f1;
   --sample-fill-green: #e5f6eb;
-  --marketing-accent: var(--coral);
-  --marketing-green: var(--success);
-  --marketing-slate: var(--status-slate);
-  --marketing-blue: var(--status-blue);
-  --marketing-purple: var(--violet);
-  --marketing-amber: var(--warning);
-  --marketing-warm: var(--coral);
-  --marketing-quiet: var(--ink-3);
-  --marketing-inverse: var(--ink);
-  --marketing-inverse-ink: var(--bg);
-  --marketing-inverse-soft: var(--ink-2);
-  --marketing-inverse-line: var(--line);
-  --marketing-inverse-card: var(--soft);
-  --marketing-code: var(--ink);
-  --marketing-code-quiet: var(--ink-3);
-  --marketing-code-var: var(--coral-ink);
-  --marketing-code-key: var(--violet-ink);
-  --marketing-code-mark: var(--warning-soft);
-  --marketing-code-mark-ink: var(--warning);
-  --marketing-code-complete: var(--success-soft);
-  --marketing-code-complete-ink: var(--success);
   --picker-spectrum: conic-gradient(from 90deg, #e03131, #f08c00, #f2c94c, #2f9e44, #0c8599, #1c7ed6, #7048e8, #c2255c, #e03131);
   --studio-accent-ink: var(--violet-ink);
   --studio-quiet: color-mix(in srgb, var(--ink-2) 70%, var(--ink-3));
@@ -267,9 +236,6 @@
   --control-weight: 650;
   --segmented-radius: 11px;
   --segmented-item-radius: 8px;
-  --start-action-height: 48px;
-  --start-action-font: 15px;
-  --start-action-padding: 14px;
   --motion-fast: 160ms;
   --motion: 200ms;
   --motion-slow: 260ms;
@@ -392,8 +358,7 @@
   outline-offset: 2px;
 }
 
-:root body :is(.primary-button, .secondary-button, .danger-button, .board-tool-button, .studio-btn, .start-btn),
-:root body #marketing .btn {
+:root body :is(.primary-button, .secondary-button, .danger-button, .board-tool-button, .studio-btn, .start-btn) {
   min-height: var(--control-height);
   border-radius: var(--control-radius);
   font-weight: var(--control-weight);
@@ -405,8 +370,6 @@
 :root body .studio-btn--icon { width: 34px; min-width: 34px; padding: 0; }
 :root body .studio-btn--small.studio-btn--icon { width: 32px; min-width: 32px; }
 :root body :is(.icon-button, .board-icon-button, .draft-icon-button, .start-icon-btn) { border-radius: var(--control-small-radius); }
-:root body .start .actions .start-btn { min-height: var(--start-action-height); border-radius: var(--control-large-radius); font-size: var(--start-action-font); }
-:root body #marketing .site-actions .btn { min-height: 52px; border-radius: var(--control-large-radius); font-size: 17px; }
 :root body :is(.field input, .field select, .field textarea, .studio-input, .studio-select) { border-radius: var(--control-radius); }
 :root body :is(.search-control, .board-tool-group .search-control) { height: var(--control-height); border-radius: var(--control-radius); }
 :root body :is(.search-control input, .board-tool-group .search-control input) { min-height: 34px; }
@@ -448,18 +411,6 @@
 
 :root body button[aria-busy="true"] {
   cursor: progress;
-}
-
-@media (max-width: 940px) {
-  :root { --start-action-height: 45px; --start-action-font: 14px; --start-action-padding: 10px; }
-}
-
-@media (max-width: 720px) {
-  :root { --start-action-height: 43px; --start-action-padding: 6px; }
-}
-
-@media (max-width: 370px) {
-  :root { --start-action-font: 13px; }
 }
 
 @media (forced-colors: active) {

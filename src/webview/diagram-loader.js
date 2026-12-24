@@ -33,7 +33,7 @@
     function syncCanonical() {
       syncManifest();
       if (!manifest || !canonical) return;
-      const route = isDiagramPath() ? "diagram/" : aboutAnchor() !== null ? "about/" : "";
+      const route = isDiagramPath() ? "diagram/" : "";
       canonical.href = new URL(route, new URL("/", canonical.href)).href;
     }
 
@@ -52,8 +52,8 @@
     function aboutAnchor() {
       if (!standalone) return null;
       const hash = root.location.hash.slice(1);
-      if (hash === "about") return "";
-      if (["tour", "files", "faq"].includes(hash)) return hash;
+      if (hash === "about" || hash === "home") return hash;
+      if (["tour", "files", "faq", "together"].includes(hash)) return hash;
       return isAboutPath() ? "" : null;
     }
 
@@ -86,13 +86,9 @@
         return null;
       }
       const url = new URL(base);
-      if (["about", "tour", "files", "faq"].includes(view)) {
-        if (aboutUrl) {
-          const target = new URL(aboutUrl);
-          if (view !== "about") target.hash = view;
-          return target;
-        }
-        url.hash = view;
+      if (["about", "tour", "files", "faq", "together", "home"].includes(view)) {
+        if (view !== "home") url.hash = view;
+        else if (root.location.hash === "#home") url.hash = "home";
       } else if (["example", "flow", "example/analytics", "example/diagrams"].includes(view) || /^sample\/diagram\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(view)) {
         url.hash = view;
       } else if (view === "diagrams") {
@@ -100,8 +96,6 @@
         url.hash = "diagrams";
       } else if (["board", "settings", "analytics"].includes(view)) {
         url.hash = view;
-      } else if (view === "home" && root.location.hash === "#home") {
-        url.hash = "home";
       }
       return url;
     }
@@ -110,7 +104,7 @@
       if (!standalone) return "board";
       if (sampleRoute()) return ["diagram", "diagrams"].includes(sampleRoute()) ? "diagrams" : "board";
       if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
-      if (aboutAnchor() !== null) return "about";
+      if (aboutAnchor() !== null) return "home";
       if (["#board", "#settings", "#analytics"].includes(root.location.hash)) return root.location.hash.slice(1);
       if (base && manifest) {
         const relative = root.location.pathname.slice(base.pathname.length);
@@ -123,9 +117,12 @@
       if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
         root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
       }
-      if (aboutUrl && aboutAnchor() !== null) {
-        const target = locationFor(aboutAnchor() || "about");
-        if (target.href !== root.location.href) root.history.replaceState(root.history.state, "", target);
+      if (aboutUrl && isAboutPath()) {
+        const target = new URL(root.location.href);
+        if (target.pathname === aboutUrl.pathname.slice(0, -1) || target.pathname === new URL("index.html", aboutUrl).pathname) {
+          target.pathname = aboutUrl.pathname;
+          root.history.replaceState(root.history.state, "", target);
+        }
       }
       if (manifest) {
         syncCanonical();
@@ -165,6 +162,14 @@
     if (name) activated.add(name);
     if (name?.startsWith("diagram-thumbnails-")) mark(name);
     if (name?.startsWith("diagram-thumbnails-")) mark(`diagram-picture-script-end:${name}`);
+  }
+
+  function loadLanding() {
+    if (root.LedgerBoardStart) return root.LedgerBoardStart;
+    const source = document.getElementById("ledgerboardLandingScript")?.content.querySelector('script[data-ledgerboard-module="landing"]');
+    if (!source || !nonce) throw new Error("The LedgerBoard landing page could not be loaded. Reload LedgerBoard and try again.");
+    activate(source);
+    return root.LedgerBoardStart;
   }
 
   function loadTreeRules() {
@@ -261,5 +266,5 @@
     return root.LedgerBoardDiagram;
   }
 
-  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
+  root.LedgerBoardDiagramAssets = Object.freeze({ load, loadModel, loadThumbnails, loadThumbnailsAsync, loadLanding, loadTreeRules, registerThumbnailPacks, neededPacks, breathe, navigation });
 })(window);

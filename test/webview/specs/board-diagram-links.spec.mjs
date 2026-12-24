@@ -223,7 +223,7 @@ for (const [width, height] of [[320, 640], [820, 700], [900, 700]]) {
     const buttons = { choose: await topmost(choose), draw: await topmost(draw) };
     await choose.evaluate((button) => button.click());
     const choices = page.locator('#cardDiagramChoices .card-diagram-choice');
-    await expect(choices).toHaveCount(6);
+    await expect(choices).toHaveCount(7);
     const last = choices.last();
     await scrollToEnd();
     await last.focus();
@@ -342,11 +342,11 @@ test('sample pictures and gallery stay inside the sample', async ({ page }) => {
     await expect(link.locator('svg[viewBox]')).toBeVisible();
   }
   await page.locator('#startDiagramsLink').click();
-  await expect(page.locator('[data-testid="home-card"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
   await page.locator('[data-testid="home-card-open"][aria-label="Open Hosting on Azure"]').click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Hosting on Azure');
   await page.getByRole('button', { name: 'Back to diagrams' }).click();
-  await expect(page.locator('[data-testid="home-card"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
   await page.locator('[data-testid="home-card-open"][aria-label="Open Hosting on Azure"]').click();
   await page.locator('#startBoardLink').click();
   await page.locator('[data-linked-ticket="AO-004"]').click();
@@ -537,6 +537,7 @@ test('the browser and Studio Back return to the same real ticket and focus its c
     }
   }, { 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': bundle.configSource, 'KANBAN-HISTORY.md': bundle.historySource });
   await seedDiagramFolder(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch', { tickets: ['AO-001'] }) }]);
+  await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFolderButton').click();
   await page.locator('#startChooseFolderButton').click();
   const card = page.locator('[data-card-id="AO-001"]');

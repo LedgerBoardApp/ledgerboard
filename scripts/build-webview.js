@@ -63,8 +63,8 @@ function inlineScript(source, moduleName, spaces = 6) {
 
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
-  if (['app.js', 'board-model.js', 'diagram-links.js', 'sample.js'].includes(fileName)) {
-    // The board is cold-start critical; compact whitespace without renaming its API or changing literals.
+  if (['app.js', 'board-model.js', 'diagram-links.js', 'sample.js', 'landing.js'].includes(fileName)) {
+    // Keep startup and the lazy landing controller compact without renaming APIs or changing literals.
     source = transformSync(source, {
       charset: 'utf8',
       legalComments: 'none',
@@ -96,6 +96,7 @@ const DIAGRAM_MODULES = [
   'diagram-pack-store.mjs',
   'diagram-catalog.mjs',
   'diagram-geometry.mjs',
+  'diagram-examples.mjs',
   'diagram-containers.mjs',
   'diagram-routing.mjs',
   'diagram-layout.mjs',
@@ -129,7 +130,7 @@ const THUMBNAIL_MODULES = [
   ['diagram-thumbnails-packs', ['diagram-packs.mjs']],
   ['diagram-thumbnails-builtins', ['diagram-pack-basic.mjs']],
   ['diagram-thumbnails-catalog', ['diagram-catalog.mjs']],
-  ['diagram-thumbnails-geometry', ['diagram-geometry.mjs', 'diagram-containers.mjs']],
+  ['diagram-thumbnails-geometry', ['diagram-geometry.mjs', 'diagram-examples.mjs', 'diagram-containers.mjs']],
   ['diagram-thumbnails-routing', ['diagram-routing.mjs']],
   ['diagram-thumbnails-render', ['diagram-render.mjs']],
 ];
@@ -197,13 +198,11 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_THEME -->', inlineTheme()],
     ['    <!-- LEDGERBOARD_ICON -->', inlineIcon()],
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
-    ['    <!-- LEDGERBOARD_START_STYLES -->', inlineStyle(readSource('start.css'))],
+    ['    <!-- LEDGERBOARD_LANDING_STYLES -->', inlineStyle(readSource('landing.css'))],
     ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'))],
     ['    <!-- LEDGERBOARD_TICKET_PANEL_STYLES -->', inlineStyle(readSource('ticket-panel.css'))],
-    ['    <!-- LEDGERBOARD_PRODUCT_TOUR_STYLES -->', inlineStyle(readSource('product-tour.css'))],
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
-    ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
-    ['    <!-- LEDGERBOARD_PRODUCT_TOUR -->', `    ${readSource('product-tour.html')}`],
+    ['    <!-- LEDGERBOARD_LANDING -->', indent(readSource('landing.html'), 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
@@ -234,7 +233,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineScript(readSource('diagram-onedrive-transport.js'), 'diagram-onedrive-transport')],
     ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
-    ['    <!-- LEDGERBOARD_START_SCRIPT -->', inlineCritical('start-screen.js', 'start-screen')],
+    ['    <!-- LEDGERBOARD_LANDING_SCRIPT -->', inlineCritical('landing.js', 'landing')],
     ['    <!-- LEDGERBOARD_APP -->', inlineCritical('app.js')],
   ]);
   let html = readSource('index.html');

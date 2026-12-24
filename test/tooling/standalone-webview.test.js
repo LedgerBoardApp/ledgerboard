@@ -56,11 +56,11 @@ test('media contains one self-contained offline HTML application', () => {
   );
 });
 
-test('the standalone build includes the shared start shell before the host app', () => {
+test('the standalone build includes the landing shell before the host app', () => {
   const html = buildWebviewHtml();
   const shell = html.indexOf('id="startHome"');
-  const styles = html.indexOf('--start-paper: var(--bg)');
-  const controller = html.indexOf('data-ledgerboard-module="start-screen"');
+  const styles = html.indexOf('--paper: var(--bg)');
+  const controller = html.indexOf('data-ledgerboard-module="landing"');
   const app = html.indexOf('function hasUnsavedLocalWork');
   assert.ok(styles > 0 && shell > styles && controller > shell && app > controller);
   assert.match(html, /id="startHeader" hidden/);
@@ -68,9 +68,12 @@ test('the standalone build includes the shared start shell before the host app',
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
   assert.match(html, /id="startOpenFileButton" type="button"/);
-  assert.match(html, /href="#example" class="start-link" id="startTogetherLink"/);
-  assert.doesNotMatch(html, /id="startTogetherLink" aria-haspopup="dialog"/);
-  assert.match(html, /id="start-flow-art"/);
+  assert.match(html, /id="landingSample" href="#example" data-landing-sample/);
+  assert.match(html, /id="startTogetherLink"/);
+  assert.match(html, /id="landingHero"/);
+  assert.match(html, /<template id="ledgerboardLandingScript">[\s\S]*?data-ledgerboard-module="landing"[\s\S]*?<\/template>/);
+  assert.match(html, /if\s*\(standalone\)\s*\{\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\);/);
+  assert.doesNotMatch(html, /id="marketing"|id="start-flow-art"/);
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });
 
@@ -97,12 +100,12 @@ test('the generated webview does not inject HTML indentation into classic script
     'diagram-links': 'function metadata',
     sample: 'function drawing',
     standalone: 'function initializeStandaloneHost',
-    'start-screen': 'function defineStartScreen',
+    landing: 'function defineLanding',
     app: 'function startKanbanApp',
   })) {
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
-    const compact = ['app', 'board-model', 'diagram-links', 'sample'].includes(name);
+    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'landing'].includes(name);
     const expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
     }).code.trimEnd() : source;
