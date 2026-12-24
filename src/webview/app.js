@@ -5334,17 +5334,17 @@
       queue = { tail: Promise.resolve(), active: new Map() };
       diagramLinkQueues.set(fileId, queue);
     }
-    const key = `${ticketId}:${linked}`;
-    if (queue.active.has(key)) return queue.active.get(key);
+    const latest = queue.active.get(ticketId);
+    if (latest?.linked === linked) return latest.operation;
     const operation = queue.tail.then(() => performDiagramLink(file, ticketId, linked, { undo })).catch((error) => {
       showError(error);
       void diagramLinks.refresh();
       return false;
     });
-    queue.active.set(key, operation);
+    queue.active.set(ticketId, { linked, operation });
     queue.tail = operation;
     const cleanup = () => {
-      if (queue.active.get(key) === operation) queue.active.delete(key);
+      if (queue.active.get(ticketId)?.operation === operation) queue.active.delete(ticketId);
       if (queue.tail === operation && !queue.active.size) diagramLinkQueues.delete(fileId);
     };
     void operation.then(cleanup, cleanup);

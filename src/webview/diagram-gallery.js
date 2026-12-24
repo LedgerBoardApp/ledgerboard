@@ -559,11 +559,13 @@
         el("p", { text: "Which tickets should show it?" }),
         ...(list.length ? list.map((ticket) => {
           const checkbox = el("input", { type: "checkbox", checked: linked.has(ticket.id) });
+          let revision = 0;
           checkbox.setAttribute("aria-label", `${ticket.id}: ${ticket.title}`);
           checkbox.addEventListener("change", () => {
             const checked = checkbox.checked;
+            const turn = ++revision;
             void Promise.resolve(tickets.link?.(file, ticket.id, checked)).then((ok) => {
-              if (!ok) checkbox.checked = !checked;
+              if (!ok && turn === revision) checkbox.checked = !checked;
             });
           });
           const status = tickets.status(ticket.column);

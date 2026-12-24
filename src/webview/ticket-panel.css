@@ -52,7 +52,7 @@
 .ticket-panel-diagram h3 .board-icon { color: var(--violet); }
 .ticket-panel-diagram button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 7px; padding: 7px 9px; color: var(--violet-ink); border: 1px solid transparent; border-radius: 7px; background: var(--lilac-2); font-size: 15px; font-weight: 600; text-align: left; }
 .ticket-panel-diagram button > span { flex: 1; }
-.ticket-panel-diagram button:not(:disabled):hover { background: var(--lilac); }
+.ticket-panel-diagram button:not(:disabled):not(.card-diagram-picture):hover { background: var(--lilac); }
 .ticket-panel-diagram button:disabled { color: var(--ink-3); border-color: var(--board-line); background: var(--board-card); font-weight: 400; }
 .ticket-panel-diagram .board-icon { width: 15px; height: 15px; }
 .ticket-panel-diagram #cardDiagramHint { margin: 0 0 9px; color: var(--ink-2); font-size: 16px; }
@@ -70,8 +70,8 @@
 .ticket-panel-diagram #cardDiagramContent[data-state="linked"] #cardDiagramChoose:hover { color: var(--ink); background: var(--soft); }
 #cardDiagramLinks { display: grid; gap: 8px; }
 .card-diagram-linked { display: grid; gap: 4px; }
-.ticket-panel-diagram .card-diagram-picture { display: grid; gap: 0; padding: 0; overflow: hidden; border-radius: 9px; color: var(--violet-ink); background: var(--lilac-3); }
-.card-diagram-picture .diagram-picture-art { height: 145px; }
+.ticket-panel-diagram .card-diagram-picture { display: grid; gap: 0; padding: 0; overflow: hidden; border-radius: 9px; color: var(--violet-ink); background-color: var(--lilac-3); background-image: radial-gradient(var(--dots) .95px,transparent 1.15px); background-size: 17px 17px; background-position: center; }
+.card-diagram-picture .diagram-picture-art { height: auto; aspect-ratio: 2.04; }
 .card-diagram-picture .diagram-picture-caption { min-height: 35px; }
 .ticket-panel-diagram .card-diagram-remove { min-height: 28px; width: auto; justify-self: start; padding: 2px 4px; color: var(--ink-2); background: transparent; font-size: 14px; }
 #cardDiagramPicker { margin-top: 10px; }
@@ -108,6 +108,10 @@
   .ticket-panel { inset: 112px 0 0; width: 100%; max-width: 100%; border-right: 0; border-radius: 18px 18px 0 0; box-shadow: none; }
   .ticket-panel-header { padding: 14px 18px 0; }
   .ticket-panel-body { padding: 0 18px 20px; }
+}
+
+@media (max-width: 900px) {
+  .ticket-panel { bottom: var(--ledgerboard-pwa-notice-space, 0px); scroll-padding-bottom: max(16px, var(--ledgerboard-pwa-notice-space, 0px)); }
 }
 
 @media (forced-colors: active) {

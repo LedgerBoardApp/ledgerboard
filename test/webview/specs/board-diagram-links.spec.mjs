@@ -132,6 +132,43 @@ test('different ticket links to one diagram run in order without a false outside
   expect(errors).toEqual([]);
 });
 
+test('tick, untick, then tick again queues the newest state for the same ticket', async ({ page }) => {
+  const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.getByRole('button', { name: 'Link Launch to tickets' }).click();
+  const checkbox = page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' });
+  await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+  await checkbox.check();
+  await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await checkbox.uncheck();
+  await checkbox.check();
+  expect(await page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+  await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted.filter((message) => message.type === 'diagramSave').length)).toBe(3);
+  await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001']);
+  await expect(checkbox).toBeChecked();
+  await expect(page.locator('#toastRegion')).not.toContainText('changed outside LedgerBoard');
+  expect(errors).toEqual([]);
+});
+
+test('an older failed toggle cannot roll back a newer checkbox choice', async ({ page }) => {
+  const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.getByRole('button', { name: 'Link Launch to tickets' }).click();
+  const checkbox = page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' });
+  await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+  await checkbox.check();
+  await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await checkbox.uncheck();
+  await checkbox.check();
+  await page.evaluate(() => window.ledgerboardHarness.queueDiagramFailure('diagramSave', { message: 'The disk is full.' }));
+  await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+  await expect(page.locator('#toastRegion')).toContainText('The disk is full.');
+  await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001']);
+  await expect(checkbox).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
 test('the diagram ticket list uses the same status glyphs and colors as board headings', async ({ page }) => {
   const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
   await page.evaluate(() => {
@@ -155,6 +192,54 @@ test('the diagram ticket list uses the same status glyphs and colors as board he
   }
   expect(errors).toEqual([]);
 });
+
+for (const [width, height] of [[320, 640], [820, 700], [900, 700]]) {
+  test(`site notices leave the ticket panel buttons and last picker choice reachable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/pwa-release/#example');
+    await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt');
+      event.prompt = async () => undefined;
+      event.userChoice = Promise.resolve({ outcome: 'dismissed', platform: 'web' });
+      window.dispatchEvent(event);
+    });
+    const notice = page.locator('#ledgerboardInstallButton').locator('..');
+    await expect(notice).toBeVisible();
+    await expect.poll(() => page.evaluate(() => parseFloat(document.body.style.getPropertyValue('--ledgerboard-pwa-notice-space')))).toBeGreaterThan(0);
+    await page.locator('[data-card-id="AO-012"] h3').click();
+    const panel = page.locator('#cardDialog');
+    const choose = page.locator('#cardDiagramChoose');
+    const draw = page.locator('#cardDiagramDraw');
+    const scrollToEnd = () => panel.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const topmost = (target) => target.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return element === hit || element.contains(hit);
+    });
+    await scrollToEnd();
+    const buttons = { choose: await topmost(choose), draw: await topmost(draw) };
+    await choose.evaluate((button) => button.click());
+    const choices = page.locator('#cardDiagramChoices .card-diagram-choice');
+    await expect(choices).toHaveCount(6);
+    const last = choices.last();
+    await scrollToEnd();
+    await last.focus();
+    const picker = await topmost(last);
+    const geometry = await panel.evaluate((element) => ({
+      bottom: element.getBoundingClientRect().bottom,
+      scrollPadding: parseFloat(getComputedStyle(element).scrollPaddingBottom),
+      noticeTop: document.querySelector('#ledgerboardInstallButton').parentElement.getBoundingClientRect().top,
+      noticeSpace: parseFloat(document.body.style.getPropertyValue('--ledgerboard-pwa-notice-space')),
+    }));
+    expect(buttons).toEqual({ choose: true, draw: true });
+    expect(picker).toBe(true);
+    expect(geometry.bottom).toBeLessThanOrEqual(geometry.noticeTop);
+    expect(geometry.scrollPadding).toBeGreaterThanOrEqual(geometry.noticeSpace);
+  });
+}
 
 test('the gallery and open diagram use ticket checkboxes and a failed write keeps the board truthful', async ({ page }) => {
   const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
@@ -386,6 +471,18 @@ test('moving a ticket in a 200-ticket column batches geometry reads and animates
 test('ticket diagram controls match the reference sizes and expose the plus and search icons', async ({ page }) => {
   await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch', { tickets: ['AO-001'] }) }]);
   await page.locator('[data-card-id="AO-001"] h3').click();
+  const art = page.locator('.card-diagram-picture .diagram-picture-art');
+  await expect(art).toBeVisible();
+  const picture = await art.boundingBox();
+  expect(picture.width / picture.height).toBeCloseTo(2.04, 2);
+  const backgrounds = await page.evaluate(() => [
+    getComputedStyle(document.querySelector('.card-linked-preview')).backgroundImage,
+    getComputedStyle(document.querySelector('.card-diagram-picture')).backgroundImage,
+  ]);
+  expect(backgrounds[1]).toContain('radial-gradient');
+  expect(backgrounds[1]).toBe(backgrounds[0]);
+  await page.locator('.card-diagram-picture').hover();
+  await expect(page.locator('.card-diagram-picture')).toHaveCSS('background-image', backgrounds[0]);
   await expect(page.locator('#cardDiagramChoose')).toHaveCSS('font-size', '14px');
   await expect(page.locator('#cardDiagramChoose svg')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove the link' })).toHaveCSS('font-size', '14px');
@@ -401,11 +498,14 @@ test('ticket diagram controls match the reference sizes and expose the plus and 
 test('the phone tray stays above notices and the columns reach it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/pwa/#example');
-  await page.getByRole('button', { name: 'Link diagrams' }).click();
-  const tray = page.locator('#boardDiagramTray');
+  await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   const notice = page.locator('#ledgerboardPreviewNotice');
-  await expect(tray).toBeVisible();
   await expect(notice).toBeVisible();
+  const toggle = page.getByRole('button', { name: 'Link diagrams', exact: true });
+  await toggle.click();
+  const tray = page.locator('#boardDiagramTray');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(tray).toBeVisible();
   const [trayBox, noticeBox, columnBox, tabsBox] = await Promise.all([
     tray.boundingBox(), notice.boundingBox(), page.locator('.kanban-column[data-column="inbox"]').boundingBox(),
     page.locator('#mobileColumnTabs').boundingBox(),
