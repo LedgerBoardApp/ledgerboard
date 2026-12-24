@@ -1088,10 +1088,12 @@ main {
 .card-topline {
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .card-entity {
   min-width: 0;
+  max-width: 100%;
   gap: 6px;
   color: color-mix(in srgb, var(--entity-color) var(--entity-mix), var(--ink));
   font-size: 11px;
@@ -1113,6 +1115,7 @@ main {
 }
 
 .card-id {
+  flex: 0 0 auto;
   color: var(--ink-soft);
   font-family: var(--font);
   font-size: 10px;
@@ -1120,16 +1123,19 @@ main {
 }
 
 .kanban-card h3 {
+  min-width: 0;
   margin: 0;
   font-size: 15px;
   font-weight: 680;
   line-height: 1.27;
+  overflow-wrap: anywhere;
 }
 
 .card-description {
   display: -webkit-box;
   margin: -3px 0 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
   white-space: pre-line;
   color: var(--ink-soft);
   font-size: 12px;
@@ -1146,6 +1152,7 @@ main {
 }
 
 .card-priority {
+  flex: 0 0 auto;
   min-width: 26px;
   height: 20px;
   justify-content: center;
@@ -1166,6 +1173,7 @@ main {
 
 .card-assignee {
   min-width: 0;
+  flex: 0 1 auto;
   gap: 5px;
   color: var(--ink-soft);
   font-size: 10px;

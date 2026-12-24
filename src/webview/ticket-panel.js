@@ -29,7 +29,7 @@
     function isOpen() { return panel.open; }
     function pending(name) { return Boolean(isOpen() && (name ? field(name).value !== draft[name] : textFields.some((key) => pending(key)))); }
     function values() { return Object.fromEntries(Object.entries(fields).map(([key]) => [key, field(key).value])); }
-    function setDraft(name, value) { draft[name] = value; applied[name] = name === "title" || name === "description" ? value.trim() : value; }
+    function setDraft(name, value) { draft[name] = value; applied[name] = textFields.includes(name) ? model.normalizeText(value, name) : value; }
 
     function setField(name, value) {
       const input = field(name);
@@ -61,7 +61,7 @@
       const input = field(name);
       if (!isOpen()) return;
       input.style.height = "0px";
-      input.style.height = `${Math.min(input.scrollHeight, 260)}px`;
+      input.style.height = `${name === "title" ? Math.min(input.scrollHeight, 260) : input.scrollHeight}px`;
     }
 
     function growTitle() { growText("title"); growText("description"); }
@@ -70,10 +70,41 @@
       (keyboard ? field("title") : panel).focus({ preventScroll: true });
     }
 
-    function setError(message = "") {
-      field("title").setAttribute("aria-invalid", message ? "true" : "false");
-      elements.cardTitleError.textContent = message;
-      elements.cardTitleError.hidden = !message;
+    function setError(message = "", name = "title") {
+      field(name).setAttribute("aria-invalid", message ? "true" : "false");
+      const target = name === "title" ? elements.cardTitleError : elements.cardDescriptionError;
+      target.textContent = message;
+      target.hidden = !message;
+    }
+
+    function descriptionError(raw) {
+      return raw.length > model.MAX_DESCRIPTION_LENGTH
+        ? `Details can contain at most ${model.MAX_DESCRIPTION_LENGTH.toLocaleString("en-US")} characters. Shorten it to save.`
+        : "";
+    }
+
+    function titleError(raw) {
+      return raw.length > model.MAX_TITLE_LENGTH
+        ? `Ticket titles can contain at most ${model.MAX_TITLE_LENGTH} characters. Shorten it to save.`
+        : "";
+    }
+
+    function inputError(name, raw) {
+      return name === "title" ? titleError(raw) : descriptionError(raw);
+    }
+
+    function interceptLimit(name, event) {
+      const text = event.type === "paste" ? event.clipboardData?.getData("text/plain") : event.data;
+      if (typeof text !== "string" || !text || event.isComposing) return;
+      const input = field(name);
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      const next = input.value.slice(0, start) + text + input.value.slice(end);
+      if (!inputError(name, next)) return;
+      event.preventDefault();
+      input.value = next;
+      input.setSelectionRange(start + text.length, start + text.length);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: event.inputType || "insertFromPaste", data: text }));
     }
 
     function clearTimer(name) {
@@ -128,7 +159,7 @@
       if (link) elements.cardLinkedText.textContent = link.text;
     }
 
-    function commit(name, { focus = false } = {}) {
+    function commit(name, { focus = false, tidyField = false } = {}) {
       if (!isOpen() || !Object.hasOwn(fields, name)) return true;
       clearTimer(name);
       if (deleted) return false;
@@ -140,7 +171,14 @@
           if (focus) input.focus({ preventScroll: true });
           return false;
         }
-        if (name === "title") setError();
+        if (textFields.includes(name)) setError("", name);
+        if (tidyField && textFields.includes(name)) {
+          const value = model.normalizeText(raw, name);
+          if (value !== raw && !inputError(name, raw)) {
+            setField(name, value);
+            setDraft(name, value);
+          }
+        }
         return true;
       }
       if (name === "title" && !raw.trim()) {
@@ -148,9 +186,13 @@
         if (focus) input.focus({ preventScroll: true });
         return false;
       }
-      if (name === "title") setError();
-      const value = name === "title" ? raw.trim().replace(/[\r\n]+/g, " ")
-        : name === "description" ? raw.trim() : raw;
+      if (textFields.includes(name)) setError("", name);
+      if (textFields.includes(name) && inputError(name, raw)) {
+        setError(inputError(name, raw), name);
+        if (focus) input.focus({ preventScroll: true });
+        return false;
+      }
+      const value = textFields.includes(name) ? model.normalizeText(raw, name) : raw;
       if (name === "area" && !getOptions().entities.some((item) => item.id === value)) {
         error(new Error("Choose a label from the saved label list."));
         return false;
@@ -164,7 +206,8 @@
           const changed = apply(id, name, value);
           if (changed === false) return false;
         }
-        setDraft(name, raw);
+        if (tidyField && textFields.includes(name) && value !== raw) setField(name, value);
+        setDraft(name, tidyField && textFields.includes(name) ? value : raw);
         applied[name] = value;
         if (name === "title") namePanel(value);
         if (name === "column") reveal(id, value);
@@ -178,13 +221,28 @@
     }
 
     function flush({ focus = false } = {}) {
-      if (!isOpen()) return true;
+      if (!isOpen() || deleted) return true;
       let valid = true;
+      let invalid = null;
       for (const name of textFields) {
-        if (pending(name) && !commit(name, { focus })) valid = false;
+        if (!commit(name, { tidyField: true })) {
+          valid = false;
+          invalid ||= name;
+        }
       }
-      if (!valid && focus) field("title").focus({ preventScroll: true });
+      if (!valid && focus && invalid) focusField(invalid);
       return valid;
+    }
+
+    function focusField(name) {
+      if (!isOpen() || !Object.hasOwn(fields, name)) return;
+      const input = field(name);
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: "nearest" });
+    }
+
+    function invalidField() {
+      return textFields.find((name) => field(name).getAttribute("aria-invalid") === "true") || null;
     }
 
     function open(cardId, defaultColumn, { focus = true } = {}) {
@@ -222,6 +280,7 @@
         setDraft(name, value);
       }
       setError();
+      setError("", "description");
       elements.cardId.value = match?.card.id || "";
       elements.deleteCardButton.hidden = !match;
       elements.cardLinkedDiagrams.disabled = !linked()?.enabled;
@@ -310,7 +369,9 @@
         setField(name, value);
         if (name in (saved.draft || {})) draft[name] = saved.draft[name];
       }
-      setError(pending("title") && !field("title").value.trim() ? "Ticket title is required." : "");
+      setError(pending("title") && !field("title").value.trim() ? "Ticket title is required."
+        : pending("title") ? titleError(field("title").value) : "");
+      setError(pending("description") ? descriptionError(field("description").value) : "", "description");
       safety();
     }
 
@@ -351,12 +412,15 @@
         if (action === elements.deleteCardButton) remove(id, elements.cardPanelMore);
       });
       for (const name of textFields) {
+        field(name).addEventListener("beforeinput", (event) => interceptLimit(name, event));
+        field(name).addEventListener("paste", (event) => interceptLimit(name, event));
         field(name).addEventListener("input", () => {
           if (deleted) return;
           if (name === "title") {
-            if (/[\r\n]/.test(field(name).value)) setField(name, field(name).value.replace(/[\r\n]+/g, " "));
-            if (field(name).value.trim()) setError();
+            if (/[\r\n\u2028\u2029]/.test(field(name).value)) setField(name, field(name).value.replace(/\r\n|[\r\n\u2028\u2029]/g, " "));
+            if (field(name).value.trim()) setError(titleError(field(name).value));
           }
+          if (name === "description") setError(descriptionError(field(name).value), name);
           growText(name);
           clearTimer(name);
           if (pending(name)) timers.set(name, root.setTimeout(() => commit(name), 1000));
@@ -365,7 +429,7 @@
         field(name).addEventListener("blur", (event) => {
           if (deleted) return;
           if (event.relatedTarget instanceof Element && event.relatedTarget.closest("#kanbanBoard")) return;
-          commit(name);
+          commit(name, { tidyField: true });
         });
       }
       for (const name of ["column", "assignee", "priority", "area"]) {
@@ -410,7 +474,7 @@
     }
 
     configure();
-    return { open, close, flush, pending, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle };
+    return { open, close, flush, pending, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle, focusField, invalidField };
   }
 
   root.LedgerBoardTicketPanel = Object.freeze({ create });

@@ -892,7 +892,8 @@
           </label>
           <label class="field ticket-description-field">
             <span class="visually-hidden">Details</span>
-            <textarea id="cardDescription" rows="1" maxlength="360" placeholder="Add details"></textarea>
+            <textarea id="cardDescription" rows="1" maxlength="10000" placeholder="Add details" aria-describedby="cardDescriptionError"></textarea>
+            <span class="ticket-field-error" id="cardDescriptionError" role="alert" hidden></span>
           </label>
 
           <div class="ticket-panel-fields">

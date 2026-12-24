@@ -85,6 +85,7 @@
     saveOutcomeUnknown: false,
     pendingSave: null,
     saveFailureCount: 0,
+    saveTicketIssue: null,
     aboutOpener: null,
     duplicateSources: {},
     reorderedCardIds: new Set(),
@@ -342,7 +343,7 @@
       "sampleMeta", "sampleMetaDivider", "sampleFilesButton", "sampleFilesDialog", "sampleFilesClose", "sampleBoardSource", "sampleConfigSource", "sampleHistorySource", "cardDialog", "cardForm",
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
-      "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError",
+      "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError", "cardDescriptionError",
       "cardLinkedDiagrams", "cardLinkedText", "cardDraftNotice",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
@@ -841,6 +842,8 @@
       } else if (state.externalChange) {
         elements.externalChangeNotice.scrollIntoView({ block: "nearest" });
         elements.externalCompareButton.focus();
+      } else if (state.saveTicketIssue) {
+        focusTicketIssue(state.saveTicketIssue);
       } else if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
       else if (state.requiresMigration && !standalone) elements.repairButton.click();
       else if (state.storageRecovery || state.saveOutcomeUnknown) {
@@ -1160,15 +1163,18 @@
     });
 
     elements.configWorkspaceName.addEventListener("input", (event) => {
-      state.config.workspace.name = event.target.value;
+      state.config.workspace.name = model.normalizeText(event.target.value);
       markDirty("config");
       applyConfig();
     });
     elements.configBoardTitle.addEventListener("input", (event) => {
-      state.config.workspace.boardTitle = event.target.value;
+      state.config.workspace.boardTitle = model.normalizeText(event.target.value);
       markDirty("config");
       applyConfig();
     });
+    for (const input of [elements.configWorkspaceName, elements.configBoardTitle]) {
+      input.addEventListener("change", () => { input.value = model.normalizeText(input.value); });
+    }
     elements.configTimezone.addEventListener("input", (event) => {
       state.config.workspace.timezone = event.target.value;
       markDirty("config");
@@ -2236,6 +2242,7 @@
     state.draftFolderSaving = false;
     state.storage = payload.storage || null;
     state.providerFailure = null;
+    state.saveTicketIssue = null;
     state.storageRecovery = payload.recovery || null;
     state.saveReview = null;
     state.recoveryFailure = null;
@@ -3995,6 +4002,7 @@
     title.addEventListener("input", () => {
       state.quickAdd.title = title.value;
       title.setCustomValidity("");
+      hint.textContent = "Enter to add · Shift+Enter for a new line";
     });
     title.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -4020,17 +4028,23 @@
   function submitQuickAdd() {
     if (!state.quickAdd || !state.quickAddNode) return;
     const title = state.quickAddNode.querySelector("textarea");
-    const [first, ...lines] = title.value.split(/\r?\n/);
+    const hint = state.quickAddNode.querySelector("#quickAddHint");
+    const [first, ...lines] = title.value.replace(/\r\n|[\r\n\u2028\u2029]/g, "\n").split("\n");
     const values = {
-      title: first.trim(),
+      title: model.normalizeText(first, "title"),
       area: state.config.entities[0]?.id || "meta",
       columnId: state.quickAdd.columnId,
       priority: "P2",
-      detailValues: { description: lines.join("\n").trim(), assignee: "" },
+      detailValues: { description: model.normalizeText(lines.join("\n"), "description"), assignee: "" },
     };
     try {
       validateCardForm(values);
-      if (values.title.length > 140) throw new Error("Ticket titles can contain at most 140 characters.");
+      if (values.title.length > model.MAX_TITLE_LENGTH) {
+        title.setCustomValidity(`Ticket titles can contain at most ${model.MAX_TITLE_LENGTH} characters. Shorten it to save.`);
+        hint.textContent = title.validationMessage;
+        title.reportValidity();
+        return;
+      }
       const id = addNewCard(values);
       model.validateBoard(state.board);
       markDirty("board");
@@ -4044,6 +4058,7 @@
     } catch (error) {
       if (error.message === "Ticket title is required.") {
         title.setCustomValidity(error.message);
+        hint.textContent = error.message;
         title.reportValidity();
       } else showError(error);
     }
@@ -4108,7 +4123,7 @@
     const candidate = {
       ...state.config,
       columns: state.config.columns.map((column) => (
-        column.id === columnId ? { ...column, name: value } : column
+        column.id === columnId ? { ...column, name: model.normalizeText(value) } : column
       )),
     };
     try {
@@ -4130,7 +4145,7 @@
       return false;
     }
 
-    const nextName = input.value.trim();
+    const nextName = model.normalizeText(input.value);
     const error = columnHeaderValidationError(columnId, nextName);
     if (error) {
       state.editingColumnValue = input.value;
@@ -4142,6 +4157,7 @@
     }
 
     state.editingColumnValue = nextName;
+    input.value = nextName;
     if (nextName === column.name) {
       finishColumnHeaderEdit(columnId, restoreFocus);
       return true;
@@ -4240,6 +4256,7 @@
     topline.className = "card-topline";
     const entityLabel = document.createElement("span");
     entityLabel.className = "card-entity";
+    entityLabel.title = entity.name;
     const swatch = document.createElement("span");
     swatch.className = "entity-swatch";
     const entityName = document.createElement("span");
@@ -4303,6 +4320,7 @@
       full.textContent = person.name;
       name.append(short, " ", full);
       name.title = person.name;
+      assignee.title = person.name;
       assignee.append(avatar, name);
     } else {
       assignee.textContent = "No one yet";
@@ -5080,6 +5098,23 @@
     return true;
   }
 
+  function ticketIssueMessage(issue) {
+    const names = { title: "Title", description: "Details", assignee: "Person", priority: "Priority", area: "Label", column: "Column" };
+    return `Could not save ${issue.ticketId}: check its ${names[issue.field]} field.`;
+  }
+
+  function focusTicketIssue(issue) {
+    if (!state.board || !model.findCard(state.board, issue.ticketId)) return;
+    if (!["board", "analytics"].includes(state.currentView)) setView("board");
+    if (!elements.cardDialog.open || state.editingCardId !== issue.ticketId) openCardDialog(issue.ticketId);
+    ticketPanel.focusField(issue.field);
+  }
+
+  function reportTicketIssue(issue) {
+    state.saveTicketIssue = issue;
+    updateSaveState("error", "Save blocked", ticketIssueMessage(issue));
+  }
+
   function cardDirty() {
     return ticketPanel.pending();
   }
@@ -5434,7 +5469,7 @@
     const candidate = {
       ...state.config,
       columns: state.config.columns.map((column, columnIndex) => (
-        columnIndex === index ? { ...column, name: input.value } : column
+        columnIndex === index ? { ...column, name: model.normalizeText(input.value) } : column
       )),
     };
     try {
@@ -5453,7 +5488,7 @@
     if (!validateColumnNameInput(input, index)) {
       return;
     }
-    const next = input.value.trim();
+    const next = model.normalizeText(input.value);
     if (next === column.name) {
       input.value = column.name;
       return;
@@ -5676,7 +5711,7 @@
     name.setAttribute("aria-label", isPerson ? "Person name" : "Label name");
     if (isPerson) {
       name.addEventListener("input", (event) => {
-        directoryRows.get(row).item.name = event.target.value;
+        directoryRows.get(row).item.name = model.normalizeText(event.target.value);
         paintPersonAvatar(marker, directoryRows.get(row).item);
         color.title = `${event.target.value} color`;
         color.setAttribute("aria-label", `${event.target.value} color`);
@@ -5688,6 +5723,7 @@
         renderBoard();
         renderBoardMembers();
       });
+      name.addEventListener("change", (event) => { event.target.value = model.normalizeText(event.target.value); });
     } else {
       name.addEventListener("change", (event) => changeEntityName(directoryRows.get(row).item, event.target));
     }
@@ -5838,7 +5874,7 @@
 
   function changeEntityName(entity, input) {
     const previous = entity.name;
-    const next = input.value.trim();
+    const next = model.normalizeText(input.value);
     if (!next) {
       input.value = previous;
       showError(new Error("Label names cannot be blank. Enter a label name."));
@@ -7357,7 +7393,13 @@
 
   function persistChanges({ manual = false, resolved = false, retry = false } = {}) {
     if (sampleActive()) return;
-    if (manual && !ticketPanel.flush({ focus: true })) return;
+    if (manual && !ticketPanel.flush({ focus: true })) {
+      const field = ticketPanel.invalidField();
+      if (field && state.editingCardId) {
+        reportTicketIssue({ ticketId: state.editingCardId, field });
+      }
+      return;
+    }
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
@@ -7464,7 +7506,7 @@
       if (reorderedCardIds) state.reorderedCardIds.clear();
       stagePendingSave();
     } catch (error) {
-      failSave({ message: error.message || String(error) });
+      failSave(error);
     }
   }
 
@@ -7556,6 +7598,7 @@
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
     state.providerFailure = null;
+    state.saveTicketIssue = null;
     state.saveOutcomeUnknown = false;
     state.storageRecovery = null;
     state.saveReview = null;
@@ -7719,6 +7762,7 @@
 
   function failSave(failure) {
     const message = typeof failure === "string" ? failure : failure?.message;
+    const issue = model.ticketTextIssue(failure);
     const pending = state.pendingSave;
     if (state.reloadAfterPanelSave) {
       state.reloadAfterPanelSave = false;
@@ -7780,6 +7824,7 @@
       state.mergeAutoBlocked = true;
       failure.message = "The files kept changing while saving. Your edits are retained; compare the latest bundle or retry when it settles.";
     }
+    state.saveTicketIssue = issue;
     state.providerFailure = failure?.code ? failure : null;
     state.storageRecovery = failure?.recovery || previousRecovery
       || (["stale-conflict", "missing-bundle-file", "missing-provider-item", "revision-mismatch", "provider-conflict"]
@@ -7807,10 +7852,10 @@
         : ["partial-save", "partial-write"].includes(failure?.code)
           ? "Save incomplete"
           : "Save blocked",
-      message || "Could not save",
+      issue ? ticketIssueMessage(issue) : message || "Could not save",
     );
     elements.repairButton.hidden = standalone;
-    showError(new Error(message || "Could not save"));
+    showError(new Error(issue ? ticketIssueMessage(issue) : message || "Could not save"));
     if (hasProviderStorage()) {
       const reconnect = ["consent-denied", "reconnect-required"].includes(failure?.code);
       const offline = ["offline-pending", "provider-rate-limited", "provider-unavailable"].includes(failure?.code);
