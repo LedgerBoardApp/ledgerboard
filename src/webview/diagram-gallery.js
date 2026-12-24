@@ -772,7 +772,8 @@
 
     function writeLocation(view, { replace = false, anchor } = {}) {
       if (!base) return;
-      const url = locationFor(view === "about" ? (anchor === undefined ? routes.aboutAnchor() || "about" : anchor || "about") : view);
+      const url = locationFor(view === "home" && (anchor !== undefined || routes.aboutAnchor() !== null)
+        ? (anchor === undefined ? routes.aboutAnchor() || "home" : anchor || "home") : view);
       if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
       if (url.href === root.location.href) return;
       const index = (accepted?.index ?? 0) + Number(!replace);

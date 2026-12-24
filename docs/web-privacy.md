@@ -79,7 +79,7 @@ Markdown sources, parsed boards, analytics exports, people, or ticket text.
 If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle alone in
 IndexedDB for reconnection. The record contains the handle and no board or history text. A
 subsequent visit queries read/write permission without prompting and automatically loads and
-validates the current on-disk bundle when access is still granted. Direct product-tour and sample
+validates the current on-disk bundle when access is still granted. Direct landing-page and sample
 entry, including reload, defer the file reads; the previous board can still be opened explicitly
 from Home. If access needs review, **Reauthorize previous board** requires a new user gesture to
 request permission for the saved handle; startup never requests it. A canceled picker or invalid
@@ -94,8 +94,8 @@ sessionStorage, a service-worker cache, or a network request. Export produces a 
 the browser does not update or watch the original folder, and the user must replace files
 deliberately.
 
-The Pages service worker uses a cache name tied to the deployed commit and caches only the Home,
-Studio, and product-tour shells (including their index aliases), the web manifest, and the two
+The Pages service worker uses a cache name tied to the deployed commit and caches only the landing
+page, the Studio shell, and the legacy `/about/` alias (including their index aliases), the web manifest, and the two
 product icons. The apple-touch icon embeds the same 192px PNG bytes in each shell so route changes
 never mutate an external image URL under `img-src data:`; the real icon files remain available to
 the manifest and service worker. The worker does not cache arbitrary requests. An update removes

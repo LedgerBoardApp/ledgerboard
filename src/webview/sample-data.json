@@ -36,15 +36,5 @@
       ["AO-002", "Interview pilot users", "research", "P3", "mia-reyes"],
       ["AO-001", "Project kickoff", "product", "P2", "jo-chen"]
     ]
-  },
-  "diagram": {
-    "start": { "kind": "roundedRect", "box": [37, 60, 104, 52], "text": "Start", "style": { "fill": "#ffffff", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 26 } },
-    "ready": { "kind": "diamond", "box": [184, 33, 134, 106], "text": "Ready?", "style": { "fill": "#ffe298", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold" } },
-    "launch": { "kind": "roundedRect", "box": [376, 59, 106, 54], "text": "Launch", "style": { "fill": "#b6efd9", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 13 } },
-    "refine": { "kind": "roundedRect", "box": [190.5, 175, 121, 44], "text": "Refine", "style": { "fill": "#fdfcff", "stroke": "#2c2941", "strokeWidth": 2.15, "textColor": "#272437", "fontSize": 17.5, "fontWeight": "bold", "cornerRadius": 9 } },
-    "start-ready": { "kind": "arrow", "from": ["start", "east"], "to": ["ready", "west"], "style": { "strokeWidth": 2.15, "arrowEnd": "arrow", "routing": "elbow" } },
-    "ready-launch": { "kind": "arrow", "from": ["ready", "east"], "to": ["launch", "west"], "text": "Yes", "style": { "strokeWidth": 2.15, "fontSize": 14, "fontFamily": "hand", "fontStyle": "italic", "arrowEnd": "arrow", "routing": "elbow" } },
-    "ready-refine": { "kind": "arrow", "from": ["ready", "south"], "to": ["refine", "north"], "text": "No", "style": { "strokeWidth": 2.15, "fontSize": 14, "fontFamily": "hand", "fontStyle": "italic", "arrowEnd": "arrow", "routing": "elbow" } },
-    "refine-start": { "kind": "arrow", "from": ["refine", "west"], "to": ["start", "south"], "style": { "strokeWidth": 2.15, "arrowEnd": "arrow", "routing": "elbow" } }
   }
 }

@@ -396,9 +396,7 @@ test.describe('Studio diagram tree on the web app’s real folder', () => {
         if (/NotFoundError/.test(error.message)) return 'changing';
         throw error;
       });
-      await page.evaluate(() => { window.location.hash = 'together'; });
-      await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
-      await page.locator('#startTogetherDiagramsButton').click();
+      await page.evaluate(() => { window.location.hash = 'diagrams'; });
       await treeItem(page, 'Notes, folder').focus();
       await page.keyboard.press('F2');
       const rename = tree(page).locator('[data-testid="tree-rename-input"]');

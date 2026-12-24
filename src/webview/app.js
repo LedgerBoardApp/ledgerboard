@@ -8,13 +8,13 @@
     void document.fonts.load('500 14px "Atkinson Mono"');
   }
 
-  function avatarFill(color, id) {
-    return (sampleActive() && sample.avatar(color, id)) || `color-mix(in srgb, ${color} 35%, var(--avatar-base))`;
+  function avatarFill(color, id, demo = false) {
+    return ((demo || sampleActive()) && sample.avatar(color, id)) || `color-mix(in srgb, ${color} 35%, var(--avatar-base))`;
   }
 
-  function paintPersonAvatar(avatar, person) {
-    avatar.style.setProperty("--person-color", sampleColor(person.color, person.id));
-    avatar.style.setProperty("--person-fill", avatarFill(person.color, person.id));
+  function paintPersonAvatar(avatar, person, demo = false) {
+    avatar.style.setProperty("--person-color", sampleColor(person.color, person.id, demo));
+    avatar.style.setProperty("--person-fill", avatarFill(person.color, person.id, demo));
     avatar.style.setProperty("--person-ink", "var(--avatar-ink)");
     avatar.dataset.initials = initials(person.name);
     avatar.setAttribute("aria-hidden", "true");
@@ -347,7 +347,7 @@
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail", "saveStatePhrase", "saveStateAction",
       "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
-      "boardCloudButton", "startCloudButton", "boardCloudDialog", "boardCloudClose",
+      "boardCloudButton", "boardCloudDialog", "boardCloudClose",
       "boardCloudOpenOneDrive", "boardCloudSaveOneDrive", "boardCloudOpenGithub", "boardCloudSaveGithub",
       "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftMetaDivider", "draftSaveButton", "draftRenameButton",
       "draftHint", "draftHintCopy", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
@@ -420,6 +420,7 @@
 
   function initialize() {
     if (standalone) {
+      window.LedgerBoardDiagramAssets.loadLanding();
       startScreen = window.LedgerBoardStart.create({
         setView,
         getView: () => state.currentView,
@@ -440,10 +441,28 @@
           else chooseImportFiles(elements.importBoardFilesInput);
         },
         importFolder: () => chooseImportFiles(elements.importBoardFolderInput),
-        newDiagram: () => ensureDiagrams().gallery.newFromStart(),
+        newDiagram: (options) => {
+          const diagrams = ensureDiagrams();
+          if (options) return diagrams.gallery.newDiagram({ ...options, draft: !diagrams.gallery.directory?.state.rootAvailable });
+          return diagrams.gallery.newFromStart();
+        },
         openDiagram: () => ensureDiagrams().editor.openFromDevice(),
+        openCloud: (provider, kind, opener) => {
+          if (kind === "board") {
+            chooseBoardCloud(provider, "open", opener);
+            return;
+          }
+          const diagrams = ensureDiagrams();
+          const panel = provider === "github" ? diagramGithub : diagramOneDrive;
+          if (panel) panel.open("open", opener);
+          else showToast(`${provider === "github" ? "GitHub" : "OneDrive"} is unavailable in this build.`, "error");
+        },
         about: openAbout,
-        sample: (route = "board") => openSample(route),
+        sample: (route = "board", diagramId) => openSample(route, { diagramId }),
+        card: (item, options) => createCardElement(item, false, options),
+        measurePictures: positionCardPreviews,
+        dropFeedback: updateDropFeedback,
+        clearDrop: clearDropFeedback,
       });
       navigation.start();
     }
@@ -474,14 +493,14 @@
       leaveSample({ fromLocation: true });
       return;
     }
-    if (!standalone || (diagramGallery && navigation.aboutAnchor() === null)) return;
+    if (!standalone) return;
     setView(navigation.initialView(), { fromLocation: true });
   }
 
   function sampleActive() { return Boolean(sampleState && state === sampleState); }
 
-  function sampleColor(color, id) {
-    return sampleActive() ? sample.color(color, id) : color;
+  function sampleColor(color, id, demo = false) {
+    return demo || sampleActive() ? sample.color(color, id) : color;
   }
 
   function notifySampleMode(active) {
@@ -590,7 +609,7 @@
     }
     if (!sampleActive()) {
       realState = state;
-      sampleReturnView = state.currentView === "about" ? startScreen?.workspace() || "about" : state.currentView;
+      sampleReturnView = state.currentView === "home" ? startScreen?.workspace() || "home" : state.currentView;
       sampleReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       suspendRealNotices();
       realState.sampleUi = boardUi();
@@ -672,7 +691,7 @@
     updateSampleFooter();
   }
 
-  function leaveSample({ fromLocation = false, home = false, about = false } = {}) {
+  function leaveSample({ fromLocation = false, home = false } = {}) {
     if (!sampleActive() || !realState) return;
     sampleUi = boardUi();
     if (elements.cardDialog.open) closeCardDialog({ restore: false, force: true });
@@ -708,11 +727,9 @@
     restoreBoardUi(state.sampleUi);
     delete state.sampleUi;
     const locationHome = fromLocation && standalone && navigation.initialView() === "home";
-    const locationAbout = fromLocation && standalone && navigation.initialView() === "about";
-    if (!home && !locationHome && !about && !locationAbout) restoreSuspendedCard();
+    if (!home && !locationHome) restoreSuspendedCard();
     restoreRealNotices();
     if (home || locationHome) setView("home", { fromLocation: true });
-    else if (about || locationAbout || (sampleReturnView === "about" && !state.board && !diagramEditor?.store.getState().open)) setView("about", { fromLocation: true });
     else if ((sampleReturnView === "diagrams" || !state.board) && diagramEditor?.store.getState().open) setView("diagrams", { fromLocation: true });
     else if (state.board) setView("board", { fromLocation: true });
     else if (standalone && !state.board) setView("home", { fromLocation: true });
@@ -720,7 +737,7 @@
     if (!fromLocation) navigation.write(state.currentView);
     if (home) document.getElementById("startWelcome")?.focus({ preventScroll: true });
     else if (sampleReturnFocus?.isConnected && sampleReturnFocus.getClientRects().length) sampleReturnFocus.focus({ preventScroll: true });
-    else if (state.currentView === "home") document.getElementById("startTogetherLink")?.focus({ preventScroll: true });
+    else if (state.currentView === "home") document.getElementById("landingSample")?.focus({ preventScroll: true });
     else if (state.currentView === "board" && !elements.cardDialog.open) (isDraft() ? elements.draftBoardTitle : elements.boardTitle).focus({ preventScroll: true });
     const messages = sampleHostMessages.splice(0);
     for (const message of messages) handleExtensionMessage({ data: message });
@@ -740,7 +757,7 @@
     const diagram = active ? diagramEditor?.suspendedDiagram() : null;
     elements.sampleFooter.hidden = !active;
     elements.boardCloudButton.hidden = !standalone || active;
-    elements.sampleReturn.hidden = !active || (!realState?.board && !diagram && sampleReturnView !== "about");
+    elements.sampleReturn.hidden = !active || (!realState?.board && !diagram);
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
     elements.sampleFilesButton.hidden = !active;
@@ -750,8 +767,7 @@
     elements.sampleReturnLabel.textContent = diagram && sampleReturnView === "diagrams" ? "Return to my diagram"
       : realState?.board
       ? `Back to ${realState.config.workspace?.boardTitle || "my board"}`
-      : diagram ? "Return to my diagram"
-      : sampleReturnView === "about" ? "Return to product tour" : "Return to Home";
+      : diagram ? "Return to my diagram" : "Return to Home";
     if (active) {
       elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
       elements.connectionState.dataset.state = "online";
@@ -801,9 +817,7 @@
 
   function bindEvents() {
     elements.boardCloudButton.hidden = !standalone || sampleActive();
-    elements.startCloudButton.hidden = !standalone;
     elements.boardCloudButton.addEventListener("click", openBoardCloud);
-    elements.startCloudButton.addEventListener("click", openBoardCloud);
     elements.boardCloudClose.addEventListener("click", closeBoardCloud);
     elements.boardCloudDialog.addEventListener("cancel", (event) => { event.preventDefault(); closeBoardCloud(); });
     elements.boardCloudOpenOneDrive.addEventListener("click", () => chooseBoardCloud("onedrive", "open"));
@@ -1462,12 +1476,12 @@
       const guide = document.getElementById("startGuideButton");
       const theme = document.getElementById("startThemeButton");
       const utilities = header.querySelector(".start-utilities");
-      const marketing = ["home", "about"].includes(state.currentView);
-      if (marketing) {
+      const landingVisible = state.currentView === "home";
+      if (landingVisible) {
         if (home.parentElement !== nav) nav.prepend(home);
         if (nav.parentElement !== header) header.insertBefore(nav, header.querySelector(".site-links"));
         if (guide.parentElement !== utilities) utilities.prepend(guide);
-        if (theme.parentElement !== utilities) utilities.insertBefore(theme, utilities.querySelector("#startOpenApp"));
+        if (theme.parentElement !== utilities) utilities.append(theme);
         elements.boardMarkSlot.querySelector(".brand-mark").hidden = false;
         header.hidden = false;
       } else {
@@ -4010,7 +4024,7 @@
     renderTicketDiagrams();
     renderDiagramTray();
     if (!cardPreviewObserver && window.ResizeObserver) {
-      cardPreviewObserver = new window.ResizeObserver(positionCardPreviews);
+      cardPreviewObserver = new window.ResizeObserver(() => positionCardPreviews());
       cardPreviewObserver.observe(elements.kanbanBoard);
     }
     scheduleCardPreviews();
@@ -4039,17 +4053,20 @@
     });
   }
 
-  function positionCardPreviews() {
+  function positionCardPreviews(host = elements.kanbanBoard) {
     const positions = [];
-    for (const shell of elements.kanbanBoard.querySelectorAll(".kanban-card-shell:has(.card-linked-preview)")) {
+    if (!host) return;
+    for (const shell of host.querySelectorAll(".kanban-card-shell:has(.card-linked-preview)")) {
       const space = shell.querySelector(".card-linked-space");
       const action = shell.querySelector(".card-linked-preview");
       if (space?.getClientRects().length) {
         const top = space.getBoundingClientRect().top - shell.getBoundingClientRect().top;
         positions.push([action, `${top}px`]);
+        const art = shell.querySelector(".card-demo-picture");
+        if (art) positions.push([art, `${top}px`]);
       }
     }
-    for (const [action, top] of positions) if (action.style.top !== top) action.style.top = top;
+    for (const [node, top] of positions) if (node.style.top !== top) node.style.top = top;
   }
 
   function captureBoardInputFocus() {
@@ -4367,22 +4384,25 @@
     elements.columnEditValidationMessage.hidden = true;
   }
 
-  function createCardElement(card, overview = false) {
-    const entity = getEntity(card.area);
-    const person = card.detailValues.assignee ? getPerson(card.detailValues.assignee) : null;
+  function createCardElement(card, overview = false, demo = null) {
+    const entity = demo?.config.entities.find((item) => item.id === card.area) || getEntity(card.area);
+    const person = card.detailValues.assignee ? demo?.config.people.find((item) => item.id === card.detailValues.assignee) || getPerson(card.detailValues.assignee) : null;
     const button = document.createElement("button");
     button.type = "button";
     button.className = overview ? "overview-card" : "kanban-card";
     button.classList.toggle("is-complete", card.checked || card.columnId === "done");
-    button.classList.toggle("is-open", Boolean(elements.cardDialog.open && state.editingCardId === card.id));
+    button.classList.toggle("is-open", !demo && Boolean(elements.cardDialog.open && state.editingCardId === card.id));
     button.draggable = !overview;
     if (overview) button.dataset.overviewCardId = card.id;
+    else if (demo) button.dataset.demoCardId = card.id;
     else button.dataset.cardId = card.id;
-    button.setAttribute("aria-haspopup", "dialog");
-    button.setAttribute("aria-controls", "cardDialog");
-    button.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === card.id));
-    button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
-    if (sampleActive()) {
+    if (!demo) {
+      button.setAttribute("aria-haspopup", "dialog");
+      button.setAttribute("aria-controls", "cardDialog");
+      button.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === card.id));
+    }
+    button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id, Boolean(demo)));
+    if (demo || sampleActive()) {
       const fill = sample.labelFill(entity.color, entity.id);
       if (fill) button.style.setProperty("--entity-fill", fill);
     }
@@ -4400,7 +4420,8 @@
     const id = document.createElement("span");
     id.className = "card-id";
     id.textContent = card.id;
-    topline.append(entityLabel, " ", id);
+    if (demo) topline.append(id, " ", entityLabel);
+    else topline.append(entityLabel, " ", id);
 
     const title = document.createElement("h3");
     title.textContent = card.title;
@@ -4436,7 +4457,7 @@
     if (person) {
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
-      paintPersonAvatar(avatar, person);
+      paintPersonAvatar(avatar, person, Boolean(demo));
       const name = document.createElement("span");
       name.className = "person-name";
       const short = document.createElement("span");
@@ -4466,9 +4487,22 @@
     }
     button.append(" ", footer);
     button.setAttribute("aria-label", [
-      entity.name, card.id, card.title, card.detailValues.description, card.priority,
+      ...(demo ? [card.id, entity.name] : [entity.name, card.id]), card.title, card.detailValues.description, card.priority,
       person?.name || "No one yet", customDetailCount ? `${customDetailCount} custom` : "",
     ].filter(Boolean).join(", "));
+
+    if (demo) {
+      button.addEventListener("click", () => demo.select(card.id));
+      button.addEventListener("keydown", (event) => {
+        if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          demo.move(card.id, event.key === "ArrowRight" ? 1 : -1);
+        }
+      });
+      button.addEventListener("dragstart", (event) => demo.drag(card.id, event));
+      button.addEventListener("dragend", () => button.classList.remove("is-dragging"));
+      return refreshCardDiagram(card, button, demo);
+    }
 
     button.addEventListener("pointerdown", () => {
       if (!state.draggedCardId) state.suppressCardClick = null;
@@ -4507,8 +4541,8 @@
     return refreshCardDiagram(card, button);
   }
 
-  function refreshCardDiagram(card, button) {
-    const links = diagramLinks.linked(card.id);
+  function refreshCardDiagram(card, button, demo = null) {
+    const links = demo ? demo.links(card.id) : diagramLinks.linked(card.id);
     const done = card.checked || card.columnId === "done";
     const showPicture = !done && card.detailValues.diagramPicture !== "off";
     let shell = button.parentElement?.classList.contains("kanban-card-shell") ? button.parentElement : null;
@@ -4524,6 +4558,7 @@
     if (!links.length) {
       if (shell) {
         const focused = shell.contains(document.activeElement);
+        if (demo) shell.querySelector(".card-demo-picture")?.remove();
         shell.replaceWith(button);
         if (focused) button.focus({ preventScroll: true });
       }
@@ -4541,13 +4576,15 @@
     const signature = `${links[0].fileId}:${links[0].title}:${links.length}:${showPicture}:${done}`;
     const old = shell.querySelector(".card-linked-action");
     if (old?.dataset.diagramSignature === signature) return shell;
+    if (demo) shell.querySelector(".card-demo-picture")?.remove();
     const focused = document.activeElement === old;
     const action = document.createElement("a");
     action.className = `card-linked-action${showPicture ? " card-linked-preview" : done ? " card-linked-done" : ""}`;
-    action.href = sampleActive() && links[0].id === sample.diagramId ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
-    action.dataset.linkedTicket = card.id;
+    action.href = demo ? navigation.locationFor(`sample/diagram/${links[0].id}`)?.href || "#flow"
+      : sampleActive() && links[0].id === sample.diagramId ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
+    if (!demo) action.dataset.linkedTicket = card.id;
     action.dataset.diagramSignature = signature;
-    if (sampleActive()) action.dataset.sampleLink = card.id;
+    if (!demo && sampleActive()) action.dataset.sampleLink = card.id;
     action.setAttribute("aria-label", showPicture ? `Open linked diagram: ${links[0].title}` : `Linked diagrams for ${card.id}`);
     if (!showPicture) {
       action.append(createBoardIcon("board-diagram"));
@@ -4559,11 +4596,12 @@
     action.addEventListener("click", (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
-      openLinkedDiagram(links[0], card.id);
+      if (demo) demo.open(links[0]);
+      else openLinkedDiagram(links[0], card.id);
     });
     if (old) old.replaceWith(action);
     else shell.append(action);
-    if (showPicture) picture(action, { ...links[0], extra: links.length - 1 }, { caption: true });
+    if (showPicture) picture(action, { ...links[0], extra: links.length - 1 }, { caption: true, demo, artHost: demo ? shell : action });
     if (focused) action.focus({ preventScroll: true });
     return shell;
   }
@@ -5021,13 +5059,13 @@
     return changed;
   }
 
-  function updateDropFeedback(cardList, column, clientY) {
+  function updateDropFeedback(cardList, column, clientY, { stable = false } = {}) {
     const visibleCards = [...cardList.querySelectorAll(".kanban-card:not(.is-filtered-out)")];
     const targetCard = visibleCards.find(
       (card) => clientY < card.getBoundingClientRect().top + card.offsetHeight / 2,
     );
     const targetIndex = targetCard
-      ? column.cards.findIndex((card) => card.id === targetCard.dataset.cardId)
+      ? column.cards.findIndex((card) => card.id === (targetCard.dataset.cardId ?? targetCard.dataset.demoCardId))
       : column.cards.length;
     const columnElement = cardList.closest(".kanban-column");
     const currentIndicator = cardList.querySelector(".drop-indicator");
@@ -5041,7 +5079,7 @@
       return targetIndex;
     }
 
-    clearDropFeedback();
+    clearDropFeedback(cardList.closest(".landing-columns") || document);
     columnElement.classList.add("is-drag-target");
     if (column.cards.length === 0) {
       cardList.querySelector(".empty-column")?.classList.add("is-drop-target");
@@ -5057,13 +5095,19 @@
     label.textContent = "Drop ticket here";
     indicator.append(label);
     cardList.insertBefore(indicator, targetCard?.closest(".kanban-card-shell") || targetCard || cardList.querySelector(".empty-column"));
+    if (stable) {
+      const top = cardList.getBoundingClientRect().top;
+      const last = visibleCards.at(-1)?.getBoundingClientRect();
+      const position = targetCard ? targetCard.getBoundingClientRect().top - 5 : last ? last.bottom + 5 : top;
+      indicator.style.setProperty("--drop-top", `${position - top}px`);
+    }
     return targetIndex;
   }
 
-  function clearDropFeedback() {
-    document.querySelectorAll(".kanban-column").forEach((column) => column.classList.remove("is-drag-target"));
-    document.querySelectorAll(".drop-indicator").forEach((indicator) => indicator.remove());
-    document.querySelectorAll(".empty-column").forEach((emptyColumn) => emptyColumn.classList.remove("is-drop-target"));
+  function clearDropFeedback(host = document) {
+    host.querySelectorAll(".kanban-column").forEach((column) => column.classList.remove("is-drag-target"));
+    host.querySelectorAll(".drop-indicator").forEach((indicator) => indicator.remove());
+    host.querySelectorAll(".empty-column").forEach((emptyColumn) => emptyColumn.classList.remove("is-drop-target"));
   }
 
   function cardMatches(card, query, area, assignee, priority) {
@@ -5265,12 +5309,13 @@
     return button;
   }
 
-  function picture(node, file, { caption = false, immediate = false } = {}) {
+  function picture(node, file, { caption = false, immediate = false, demo = null, artHost = node } = {}) {
     node.replaceChildren();
     const art = document.createElement("span");
     art.className = "diagram-picture-art";
+    if (demo) art.classList.add("card-demo-picture");
     art.dataset.diagramFile = file.fileId;
-    node.append(art);
+    artHost.append(art);
     if (caption) {
       const text = document.createElement("span");
       text.className = "diagram-picture-caption";
@@ -5283,8 +5328,8 @@
       text.append(createBoardIcon("board-arrow"));
       node.append(text);
     }
-    if (node.isConnected) diagramLinks.paint(art, file, { immediate });
-    else window.requestAnimationFrame(() => { if (node.isConnected) diagramLinks.paint(art, file, { immediate }); });
+    if (node.isConnected) (demo?.paint || diagramLinks.paint)(art, file, { immediate });
+    else window.requestAnimationFrame(() => { if (node.isConnected) (demo?.paint || diagramLinks.paint)(art, file, { immediate }); });
   }
 
   function openLinkedDiagram(file, ticketId) {
@@ -6582,8 +6627,7 @@
       `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`);
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
-      ? "LedgerBoard · Start"
-      : standalone && state.currentView === "about" ? "LedgerBoard · Why LedgerBoard"
+      ? "LedgerBoard · Put the diagram on the ticket."
       : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
         : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
@@ -6649,10 +6693,6 @@
       leaveSample({ fromLocation, home: true });
       return;
     }
-    if (sampleActive() && view === "about") {
-      leaveSample({ fromLocation, about: true });
-      return;
-    }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
       sampleRoute = "diagrams";
       if (!fromLocation) navigation.write("example/diagrams");
@@ -6696,9 +6736,8 @@
       elements.settingsView.hidden = true;
     }
     placeWorkspaceControls();
-    if (standalone && view === "home") document.title = "LedgerBoard · Start";
-    else if (standalone && view === "about") document.title = "LedgerBoard · Why LedgerBoard";
-    else if (standalone && (previous === "home" || previous === "about")) applyConfig();
+    if (standalone && view === "home") document.title = "LedgerBoard · Put the diagram on the ticket.";
+    else if (standalone && previous === "home") applyConfig();
     labelBoardSaveControls(view === "diagrams");
     document.querySelectorAll(".view-tab").forEach((button) => {
       const active = button.dataset.view === view || button.dataset.view === context;
@@ -6739,7 +6778,7 @@
     if (!fromLocation) {
       if (!sampleActive()) {
         if (diagramGallery) diagramGallery.updateView(view, { anchor });
-        else navigation.write(view === "about" && anchor !== undefined ? anchor || "about" : view);
+        else navigation.write(view === "home" && anchor !== undefined ? anchor || "home" : view);
       }
     }
     updateSampleFooter();
@@ -8683,7 +8722,7 @@
     const target = opener?.isConnected && opener.getClientRects().length > 0
       ? opener
       : standalone
-        ? document.getElementById(state.currentView === "about" ? "tourBuildButton" : state.currentView === "home" ? "startWhyButton" : "boardActionsToggle")
+        ? document.getElementById(state.currentView === "home" ? "tourBuildButton" : "boardActionsToggle")
         : elements.boardActionsToggle;
     target?.focus();
   }

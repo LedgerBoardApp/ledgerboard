@@ -102,10 +102,8 @@
     const header = document.getElementById('startHeader');
     const boardActions = document.getElementById('boardActionsToggle');
     if (header && !header.hidden) {
-      const why = document.getElementById('startWhyButton');
       const guide = document.getElementById('startGuideButton');
       const tourBuild = document.getElementById('tourBuildButton');
-      if (why?.getClientRects().length) return why;
       if (tourBuild?.getClientRects().length) return tourBuild;
       if (aboutButton?.getClientRects().length) return aboutButton;
       if (boardActions?.getClientRects().length) return boardActions;
@@ -252,7 +250,7 @@
     }
     noticeControls.root.hidden = !update.available || update.deferred;
     if (aboutSection) aboutSection.hidden = !update.available;
-    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Project menu'], ['tourBuildButton', 'About this build']]) {
+    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Project menu'], ['tourBuildButton', 'About this build']]) {
       const button = document.getElementById(id);
       if (!button) continue;
       if (id === 'boardActionsToggle') {

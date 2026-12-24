@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
 
-import { boardAction, historySource, openBoard, openSettings, saveNow } from './helpers.mjs';
+import { boardAction, historySource, openBoard, openOwn, openSettings, saveNow } from './helpers.mjs';
 import { createBundle } from '../harness/bundle.mjs';
 
 const require = createRequire(import.meta.url);
@@ -33,7 +33,7 @@ async function openPagesFolder(page) {
     });
   }, createBundle(model));
   await page.goto('/pwa/');
-  await page.locator('#startOpenFolderButton').click();
+  await openOwn(page, 'startOpenFolderButton');
   await page.locator('#startChooseFolderButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 }

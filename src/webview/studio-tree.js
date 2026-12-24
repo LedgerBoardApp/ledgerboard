@@ -442,17 +442,17 @@
       return false;
     }
 
-    async function newDiagram({ folder = "", name, ticket, template, draft = false } = {}) {
+    async function newDiagram({ folder = "", name, ticket, template, document, source, draft = false } = {}) {
       if (!editor?.createNew) return null;
       if (draft || (!state.rootAvailable && !standalone)) {
-        return editor.createNew({ draft: true, name, ticket, template });
+        return editor.createNew({ draft: true, name, ticket, template, document, source });
       }
       if (!state.rootAvailable) {
         const chosen = await chooseFolder();
         if (!chosen) return null;
       }
       return runBusy("create", async () => {
-        const result = await editor.createNew({ folder, name, ticket, template });
+        const result = await editor.createNew({ folder, name, ticket, template, document, source });
         if (result?.ok && result.file?.path) {
           state.selectedPath = result.file.path;
           expandAncestors(result.file.path);

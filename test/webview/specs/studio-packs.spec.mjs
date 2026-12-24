@@ -299,9 +299,7 @@ test.describe('Studio shape pack manager', () => {
     await page.goto('/?standalone');
     await authorizeDiagramFolder(page);
     await seedDiagramFolder(page, [{ path: 'packs/sample.ledgerpack.json', source: source() }]);
-    await page.evaluate(() => { window.location.hash = 'together'; });
-    await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
-    await page.locator('#startTogetherDiagramsButton').click();
+    await page.evaluate(() => { window.location.hash = 'diagrams'; });
     await shapes(page);
     await expect(palette(page).locator('[data-section="pack:sample"]')).toContainText('Pack sample');
     await page.reload();

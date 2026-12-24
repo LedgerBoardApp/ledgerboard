@@ -19,7 +19,7 @@ or proprietary export.
 - Faster cold starts and multi-root discovery: board actions no longer wait for hidden Diagram
   Studio assets or analytics, and file discovery uses parallel reads, bounded probes, and visible progress.
 
-## Why LedgerBoard
+## What LedgerBoard does
 
 - **Markdown stays authoritative.** Review every change in Git and edit the files with any text editor.
 - **Local-first by design.** No telemetry or automatic cloud sync. Optional diagram cloud storage
@@ -93,7 +93,7 @@ were editing there. A note that existed only in that tab is not kept after the u
 ### Standalone browser app
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped
-environment and open it in a current Chrome or Edge browser. The start screen lets you create a
+environment and open it in a current Chrome or Edge browser. The landing page lets you create a
 board, choose the folder containing `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`,
 or go straight to a new diagram or an existing diagram file without a board. The app reads and
 writes local files directly, includes all styles and scripts inside the HTML file, and makes no
@@ -103,17 +103,17 @@ Use the mark for **Home** and the **Board** and **Diagrams** tabs in the shared 
 without losing work in the current tab. Home offers **Continue** for the board or diagram you last
 used; a draft or imported file still needs to be saved or exported before closing or reloading.
 The project menu contains **Quick guide**, which explains folder permissions and keyboard shortcuts.
-**Why LedgerBoard** opens the product tour:
+The landing page shows the board and diagrams together:
 explore the board, linked diagram and sample analytics, or move a sample ticket in the Markdown
-example. **About this build** in the tour footer and **Quick guide** still open build information.
+example. **About this build** in the footer and **Quick guide** still open build information.
 The theme button switches between light and dark mode; the choice stays in this browser. The
-hosted app opens directly to the tour at `/about/` and Diagram Studio at `/diagram/`; the
-standalone HTML uses `#about` and `#diagrams`.
+hosted app keeps `/about/` as an alias for the landing page and opens Diagram Studio at
+`/diagram/`; the standalone HTML uses `#about` and `#diagrams`.
 
 The site and VS Code share a theme and bundled, open-licensed fonts; no font network requests
-are made. The font licences are available in **About**.
+are made. The font licences are available in the landing-page footer.
 
-Try **See how they work together** on Home, **Explore sample board** on an empty board, or the
+Try **Try the sample board** on Home, **Explore sample board** on an empty board, or the
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
@@ -121,7 +121,7 @@ network requests, and are reset on reload. The project menu offers **Back to** t
 that was open before trying it. **Continue** also restores unfinished ticket edits; valid text
 applies before switching views or boards. For direct entry, use `#example` for the board, `#flow` for the
 linked diagram, and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
-`/#flow`, and `/#example/analytics`). The standalone `#together` address opens the guide.
+`/#flow`, and `/#example/analytics`). The standalone `#together` address opens the linked board and diagram example.
 
 Browser folder access requires the File System Access API. The VS Code extension remains the
 compatible option for browsers that do not provide it. Browsers without that API can instead
@@ -154,7 +154,7 @@ Use a dedicated folder for each board. The permission covers that directory and 
 subdirectories, not only the three expected filenames. Supported browsers may remember the
 directory handle. After a refresh or browser restart in the same profile, LedgerBoard automatically
 reopens and validates the current files when read/write access is still granted; Home stays visible
-and **Continue** returns to that board. Direct product-tour and sample entry, including reload,
+and **Continue** returns to that board. Direct landing and sample entry, including reload,
 leave those files untouched; **Home > Open folder > Open previous board** opens them explicitly.
 If permission needs review, choose **Reauthorize previous board** without selecting the folder again.
 Permission requests only start from a click. A different folder is remembered only after it opens successfully.

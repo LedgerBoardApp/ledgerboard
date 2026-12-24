@@ -9,6 +9,7 @@ test('the first board action is ready without mounting hidden Studio or computin
   await expect(page.locator('#studioCanvasHost')).not.toHaveClass(/studio-canvas-ready/);
   await expect(page.locator('#studioTabDiagrams')).toHaveCount(0);
   await expect(page.locator('#metricActive')).toHaveText('0');
+  expect(await page.evaluate(() => typeof window.LedgerBoardStart)).toBe('undefined');
   expect(await page.evaluate(() => window.ledgerboardHarness.posted
     .filter(({ type }) => ['diagramDriveStatus', 'diagramOneDriveStatus', 'diagramTree'].includes(type)))).toEqual([]);
 
@@ -60,24 +61,23 @@ test('the standalone shell loads optional Studio assets once when Diagrams opens
   await page.goto('/?standalone');
   await expect(page.locator('#startHome')).toBeVisible();
   await expect(page.locator('#appShell')).toBeHidden();
-  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.LedgerBoardStart)).toBe('object');
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramTreeRules)).toBe('undefined');
   expect(await page.evaluate(() => window.LedgerBoardDiagramAssets.loadTreeRules().DIAGRAMS_FOLDER)).toBe('diagrams');
-  expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
+  expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   await expect(page.locator('#startBoardLink')).toHaveAttribute('href', /\?standalone#board$/);
   await expect(page.locator('#startDiagramsLink')).toHaveAttribute('href', /\?standalone#diagrams$/);
   const initialStyles = await page.locator('head style').count();
 
-  await page.goto('/?standalone#together');
-  await page.locator('#startTogetherDiagramsButton').click();
+  await page.goto('/?standalone#diagrams');
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram.readDiagram)).toBe('function');
   expect(await page.locator('head style').count()).toBe(initialStyles + 3);
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
-  await page.goto('/?standalone#together');
-  await page.locator('#startTogetherDiagramsButton').click();
+  await page.goto('/?standalone#diagrams');
   expect(await page.locator('head style').count()).toBe(initialStyles + 3);
   expect(await page.evaluate(() => window.LedgerBoardDiagramAssets.load() === window.LedgerBoardDiagram)).toBe(true);
   expect(errors).toEqual([]);

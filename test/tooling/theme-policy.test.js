@@ -16,7 +16,7 @@ test('component styles use the shared theme instead of literal colours or font s
 });
 
 test('component transitions share the approved easing and motion range', () => {
-  for (const file of ['styles.css', 'board.css', 'start.css', 'product-tour.css', 'studio.css', 'studio-chrome.css']) {
+  for (const file of ['styles.css', 'board.css', 'landing.css', 'studio.css', 'studio-chrome.css']) {
     const css = fs.readFileSync(repositoryPath('src', 'webview', file), 'utf8');
     for (const [, transition] of css.matchAll(/transition:\s*([^;{}]+)/g)) {
       if (transition.includes('none')) continue;

@@ -45,6 +45,7 @@ const alignFactors = Object.freeze({ left: 0, center: 0.5, right: 1 });
 const verticalFactors = Object.freeze({ top: 0, middle: 0.5, bottom: 1 });
 const textAnchors = Object.freeze({ left: 'start', center: 'middle', right: 'end' });
 const shapeText = Object.freeze({ textAlign: 'center', verticalAlign: 'middle' });
+const titleText = Object.freeze({ textAlign: 'center', verticalAlign: 'top', lineHeight: 1.35 });
 const freeText = Object.freeze({ textAlign: 'left', verticalAlign: 'top' });
 const dashPatterns = Object.freeze({ dashed: '8 5', dotted: '2 4' });
 const roughAmplitudes = Object.freeze({ 1: 0.9, 2: 2 });
@@ -371,17 +372,37 @@ function textElement(layout, [left, top], style, defaults, colour, ctx) {
 function layoutOptions(style, defaults, box) {
   return {
     width: box?.width, height: box?.height, fontSize: style.fontSize, fontFamily: fontOf(style, lightTheme).family,
-    fontWeight: style.fontWeight, fontStyle: style.fontStyle,
+    fontWeight: style.fontWeight, fontStyle: style.fontStyle, lineHeight: defaults.lineHeight,
     textAlign: has(textAnchors, style.textAlign) ? style.textAlign : defaults.textAlign,
     verticalAlign: has(verticalFactors, style.verticalAlign) ? style.verticalAlign : defaults.verticalAlign,
   };
 }
 
 /** A node label wrapped inside `box` (page coordinates). */
-function boxLabel(text, box, object, defaults, colour, ctx) {
+function boxLabel(text, box, object, defaults, colour, ctx, title = false) {
   const style = object.style ?? {};
-  const layout = layoutText(text, layoutOptions(style, defaults, box), ctx.measure);
-  return textElement(layout, [box.x, box.y], style, defaults, colour, ctx);
+  const options = layoutOptions(style, defaults, box);
+  if (!title) return textElement(layoutText(text, options, ctx.measure), [box.x, box.y], style, defaults, colour, ctx);
+  const size = style.fontSize ?? defaultFontSize;
+  const step = size * defaults.lineHeight;
+  const [first, ...rest] = String(text).split(/\r\n|\r|\n/);
+  const head = layoutText(first, { ...options, height: undefined, fontSize: size + 1, fontWeight: 'bold',
+    lineHeight: step / (size + 1) }, ctx.measure);
+  const tail = rest.length ? layoutText(rest.join('\n'), { ...options, height: undefined }, ctx.measure) : null;
+  const height = head.height + (tail?.height ?? 0);
+  const top = (Math.max(0, box.height) - height) * factor(verticalFactors, options.verticalAlign, 0.5);
+  const lines = [...head.lines, ...(tail?.lines ?? []).map(line => ({ ...line, y: line.y + head.height }))]
+    .map(line => ({ ...line, y: line.y + top }));
+  const label = textElement({ lines }, [box.x, box.y], style, defaults, colour, ctx);
+  for (const line of label.children.slice(0, head.lines.length)) {
+    line.attrs = { ...line.attrs, 'font-size': String(size + 1), 'font-weight': 'bold' };
+  }
+  if (style.fontWeight === 'bold') {
+    for (const line of label.children.slice(head.lines.length)) {
+      line.attrs = { ...line.attrs, 'font-weight': 'normal' };
+    }
+  }
+  return label;
 }
 
 function paintOf(role, colours, channel) {
@@ -594,7 +615,9 @@ function nodeChildren(id, object, ctx, attrs) {
     children.push(boxLabel(object.text, { x: x + inset, y: y + inset, width: width - inset * 2, height: height - inset * 2 }, object, freeText, colour, ctx));
   } else {
     const box = shapeGeometry(shapeRef(object), width, height, shapeParams(object)).textBox;
-    children.push(boxLabel(object.text, { x: x + box.x, y: y + box.y, width: box.width, height: box.height }, object, shapeText, colour, ctx));
+    const title = definition?.labelTitle === true;
+    children.push(boxLabel(object.text, { x: x + box.x, y: y + box.y, width: box.width, height: box.height },
+      object, title ? titleText : shapeText, colour, ctx, title));
   }
   return children;
 }

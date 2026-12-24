@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { checkoutDiagram, crossingDiagram, drawingDiagram, mailDragDiagram } = require('../fixtures/diagram-fixtures.js');
+const { checkoutDiagram, crossingDiagram, drawingDiagram, mailDragDiagram, shapePackFixture } = require('../fixtures/diagram-fixtures.js');
 
 const modules = Promise.all([
   import('../../src/webview/diagram-render.mjs'),
@@ -65,6 +65,47 @@ test('font stacks and themes are fixed, frozen data', async () => {
     assert.ok(Object.isFrozen(theme));
     for (const key of ['background', 'fill', 'stroke', 'text', 'shadow']) assert.match(theme[key], /^#[0-9a-f]{6}$/);
   }
+});
+
+test('rounded rectangles that frame a container keep the ordinary label inset', async () => {
+  const { renderObject, shapeGeometry } = await load();
+  const frame = { kind: 'roundedRect', box: [0, 0, 160, 100], text: 'Network',
+    style: { cornerRadius: 8, fontSize: 13, textAlign: 'left', verticalAlign: 'top' } };
+  const drawing = page({
+    frame, plain: { ...frame }, child: { kind: 'rect', box: [20, 30, 40, 30] },
+    group: { kind: 'group', members: ['frame', 'child'], extensions: { 'app.ledgerboard.container': { frame: 'frame', pad: 20 } } },
+  });
+  const label = (id) => renderObject(drawing, id).children.find((child) => child.tag === 'text');
+  assert.deepEqual(label('frame'), label('plain'));
+  assert.equal(label('frame').attrs.x, '8');
+  assert.equal(label('frame').attrs.y, '11.8');
+  assert.deepEqual(shapeGeometry('roundedRect', 160, 100).textBox, { x: 8, y: 4, width: 144, height: 92 });
+});
+
+test('pack title lines are bold when single or wrapped and only authored breaks end the title', async (t) => {
+  const api = await load();
+  await import('../../src/webview/diagram-pack-basic.mjs');
+  const base = shapePackFixture('title-lines');
+  base.shapes[0] = { ...base.shapes[0], size: [180, 140], textBox: { x: 0, y: 0, width: 'w-40', height: 'h' }, labelTitle: true };
+  api.registerPack(base);
+  t.after(() => api.unregisterPack(base.id));
+  const label = (object) => api.renderObject(page({ value: object }), 'value', { measure: fixedWidth }).children.find((child) => child.tag === 'text');
+  const service = (text) => ({ kind: 'shape', shape: 'services.people', box: [0, 0, 180, 140], text, style: { fontSize: 12 } });
+  const single = label(service('Visitors'));
+  assert.equal(single.children[0].text, 'Visitors');
+  assert.equal(single.children[0].attrs['font-weight'], 'bold');
+  assert.equal(single.children[0].attrs['font-size'], '13');
+  const wrapped = label({ ...service('A long service name that wraps\nSubtitle'), shape: 'title-lines.box' });
+  assert.deepEqual(wrapped.children.map((child) => [child.text, child.attrs['font-weight']]), [
+    ['A long service name', 'bold'], ['that wraps', 'bold'], ['Subtitle', undefined],
+  ]);
+  const explicit = label(service('Visitors\nPeople'));
+  assert.deepEqual(explicit.children.map((child) => [child.text, child.attrs['font-weight']]), [['Visitors', 'bold'], ['People', undefined]]);
+  const global = label({ ...service('Visitors\nPeople'), style: { fontSize: 12, fontWeight: 'bold' } });
+  assert.deepEqual(global.children.map((child) => [child.text, child.attrs['font-weight']]), [['Visitors', 'bold'], ['People', 'normal']]);
+  const defaultSize = label({ ...service('Visitors\nPeople'), style: {} });
+  assert.deepEqual(defaultSize.children.map((child) => [child.text, child.attrs['font-size'], child.attrs['font-weight']]),
+    [['Visitors', '15', 'bold'], ['People', undefined, undefined]]);
 });
 
 test('layoutText breaks lines, wraps words, splits long words and aligns the block', async () => {

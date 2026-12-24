@@ -24,6 +24,23 @@ const editorStyle = (page) => textInput(page).evaluate((input) => {
 });
 
 test.describe('Studio canvas text editing', () => {
+  test('service title lines stay bold and an edited subtitle stays on its own line', async ({ page }) => {
+    const doc = diagramOf({ service: { kind: 'shape', shape: 'services.people', box: [0, 0, 112, 104],
+      text: 'Visitors', style: { fontSize: 12 } } });
+    await openCanvas(page, { doc, view: HOME_VIEW, selection: ['service'] });
+    const lines = page.locator('#studioScene [data-object-id="service"] text tspan');
+    await expect(lines).toHaveText(['Visitors']);
+    await expect(lines.first()).toHaveAttribute('font-weight', 'bold');
+    await focusCanvas(page);
+    await page.keyboard.press('F2');
+    await textInput(page).fill('Account API\nContainer Apps');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await studioObject(page, 'service')).text).toBe('Account API\nContainer Apps');
+    await expect(lines).toHaveText(['Account API', 'Container Apps']);
+    await expect(lines.first()).toHaveAttribute('font-weight', 'bold');
+    await expect(lines.nth(1)).not.toHaveAttribute('font-weight', 'bold');
+  });
+
   test('double-clicking a shape edits its text in place with the shape font and colour', async ({ page }) => {
     const errors = await openCanvas(page, { doc: styled(), view: HOME_VIEW });
     const centre = await toClient(page, 100, 40);

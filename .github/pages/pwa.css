@@ -8,15 +8,13 @@
   gap: 8px;
 }
 
-body[data-start-host="true"][data-start-view="home"], body[data-start-view="about"] { padding-bottom: var(--ledgerboard-pwa-notice-space, 0px); }
+body[data-start-host="true"][data-start-view="home"] { padding-bottom: var(--ledgerboard-pwa-notice-space, 0px); }
 body[data-start-host="true"] #boardCanvas { padding-bottom: max(16px, var(--ledgerboard-pwa-notice-space, 0px)); }
 @media (max-width: 760px) {
   body[data-start-host="true"] #boardCanvas { padding-bottom: calc(44px + var(--ledgerboard-pwa-notice-space, 0px)); }
   body[data-start-host="true"] #mobileColumnTabs { bottom: var(--ledgerboard-pwa-notice-space, 0px); }
 }
-body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startTogetherLink, body[data-start-view="about"] #tour-action, body[data-start-view="about"] #md-move, body[data-start-view="about"] .site-footer a, body[data-start-view="about"] .site-footer button { scroll-margin-bottom: max(16px, var(--ledgerboard-pwa-notice-space, 0px)); }
-#marketing .site-footer [data-update-available] { position: relative; }
-#marketing .site-footer [data-update-available]::after { content: ""; position: absolute; width: 6px; height: 6px; right: -3px; top: 1px; border-radius: 50%; background: var(--orange); }
+body[data-sample="true"] #sampleReturn, body[data-start-view="home"] .landing-footer a, body[data-start-view="home"] .landing-footer button { scroll-margin-bottom: max(16px, var(--ledgerboard-pwa-notice-space, 0px)); }
 
 .ledgerboard-pwa-notice {
   padding: 14px 16px;

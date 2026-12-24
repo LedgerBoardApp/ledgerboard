@@ -100,7 +100,7 @@ test('sample diagrams are real, use original services and keep edits and links i
   assert.deepEqual(initial.filter((entry) => entry.tickets.length).map((entry) => [entry.id, entry.tickets]), [
     ['launch-flow', ['AO-007']], ['hosting-on-azure', ['AO-004']], ['signup-reporting', ['AO-008']],
   ]);
-  assert.equal(initial.filter((entry) => !entry.tickets.length).length, 3);
+  assert.equal(initial.filter((entry) => !entry.tickets.length).length, 4);
   for (const entry of initial) {
     const document = sample.diagram(D, entry.id);
     assert.equal(codec.readDiagram(codec.writeDiagram(document)).kind, 'editable');
@@ -108,7 +108,7 @@ test('sample diagrams are real, use original services and keep edits and links i
     assert.ok(render.renderPage(page, { version: 2 }).length);
     if (entry.id === 'hosting-on-azure' || entry.id === 'signup-reporting' || entry.id === 'newsletter-on-aws') {
       assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith('services.') && packs.resolveShape(object.shape)));
-      if (entry.id !== 'signup-reporting') assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith(entry.id === 'newsletter-on-aws' ? 'aws-groups.' : 'azure-groups.')));
+      if (entry.id !== 'signup-reporting') assert.ok(Object.values(page.objects).some((object) => object.kind === 'roundedRect' && object.style.fill === 'none'));
     }
   }
   const newFile = sample.newDiagram('A new ticket picture', 'AO-010');
@@ -118,4 +118,77 @@ test('sample diagrams are real, use original services and keep edits and links i
   assert.deepEqual(next.tickets, ['AO-010', 'AO-011']);
   sample.remember({ ...next, title: 'Edited in the preview' });
   assert.equal(sample.diagram(D, newFile.id).title, 'Edited in the preview');
+});
+
+test('the sample, landing and starters share every approved drawing and aligned service labels', async () => {
+  const examples = await import('../../src/webview/diagram-examples.mjs');
+  const transaction = await import('../../src/webview/diagram-transaction.mjs');
+  const packs = await import('../../src/webview/diagram-packs.mjs');
+  const basic = await import('../../src/webview/diagram-pack-basic.mjs');
+  const render = await import('../../src/webview/diagram-render.mjs');
+  const geometry = await import('../../src/webview/diagram-geometry.mjs');
+  const D = { ...transaction, ...examples, ...packs, ...basic, ...render, ...geometry };
+  assert.deepEqual(examples.exampleIds(), ['launch-flow', 'signup-flow', 'site-map', 'hosting-on-azure', 'hosting-on-aws',
+    'hosting-on-gcp', 'signup-reporting', 'newsletter-on-aws', 'company-network', 'aks-baseline', 'chat-with-data', 'three-tier']);
+  for (const id of ['missing', 'toString']) {
+    assert.equal(examples.exampleTitle(id), undefined);
+    assert.equal(examples.exampleObjects(id), undefined);
+    assert.equal(examples.exampleDiagram(id), undefined);
+  }
+  assert.deepEqual(examples.exampleDiagram('site-map'), sample.diagram(D, 'site-map'));
+  for (const id of examples.exampleIds()) {
+    const document = sample.diagram(D, id);
+    const page = document.pages.p1;
+    assert.deepEqual(page.objects, examples.exampleObjects(id).objects);
+    assert.deepEqual(page.order, examples.exampleObjects(id).order ?? Object.keys(page.objects));
+    assert.equal(document.title, examples.exampleTitle(id));
+    assert.ok(render.renderPage(page, { version: 2 }).length);
+    for (const object of Object.values(page.objects)) {
+      if (object.kind !== 'shape' || !object.shape.startsWith('services.')) continue;
+      assert.deepEqual(object.box.slice(2), [object.text.split('\n')[1]?.length > 19 ? 136 : 112, 104]);
+      assert.ok(object.text.split('\n').length <= 2);
+      const box = packs.shapeGeometry(object.shape, ...object.box.slice(2)).textBox;
+      const layout = render.layoutText(object.text, { width: box.width, height: box.height, fontSize: object.style.fontSize, fontWeight: object.style.fontWeight });
+      assert.deepEqual(layout.lines.map(({ text }) => text), object.text.split('\n'), `${id}: ${object.text}`);
+      assert.equal(layout.overflow, false);
+    }
+  }
+  const azure = sample.diagram(D, 'hosting-on-azure').pages.p1;
+  assert.deepEqual(azure.objects.api.box, [558, 190, 112, 104]);
+  assert.deepEqual(azure.objects.gateway.text.split('\n'), ['Public API', 'API Management']);
+  assert.equal(azure.objects.net.style.stroke, '#2b88d8');
+  assert.equal(azure.objects.net.style.dash, 'dashed');
+  assert.equal(azure.objects['net-secrets'].style.dash, 'dashed');
+  assert.equal(azure.objects['net-monitor'].style.dash, 'dashed');
+  assert.equal(azure.objects['net-secrets'].style.stroke, '#85808f');
+  assert.equal(azure.objects.all.kind, 'roundedRect');
+  assert.equal(azure.objects.all.style.fill, 'none');
+  assert.equal(azure.objects.all.style.strokeWidth, 1.5);
+  assert.equal(azure.objects.all.style.cornerRadius, 8);
+  assert.equal(azure.objects.all.style.fontSize, 13);
+  const signup = sample.diagram(D, 'signup-flow').pages.p1.objects;
+  assert.equal(signup['email-ok'].bends, undefined);
+  assert.equal(signup['ok-hello'].bends, undefined);
+  for (const id of ['ok-hello', 'ok-fix']) {
+    assert.equal(signup[id].style.fontSize, 14);
+    assert.equal(signup[id].style.fontFamily, 'sans');
+    assert.equal(signup[id].style.fontStyle, undefined);
+  }
+  for (const id of ['hosting-on-azure', 'hosting-on-aws', 'hosting-on-gcp']) {
+    const drawing = sample.diagram(D, id).pages.p1.objects;
+    const gateway = D.nodeEndpoint(drawing.gateway, 'east');
+    const pages = D.nodeEndpoint(drawing.pages, 'west');
+    const midpoint = Math.round((gateway.x + drawing.net.box[0]) / 2);
+    assert.deepEqual([gateway.x, gateway.y, pages.x, pages.y, midpoint], [442, 222, 578, 80, 480]);
+    assert.deepEqual(drawing['gateway-pages'].bends, [[midpoint, gateway.y], [midpoint, pages.y]]);
+    assert.ok(midpoint < drawing.net.box[0]);
+    assert.equal(drawing['gateway-pages'].style.routing, 'elbow');
+  }
+  const aws = sample.diagram(D, 'hosting-on-aws').pages.p1.objects;
+  const gcp = sample.diagram(D, 'hosting-on-gcp').pages.p1.objects;
+  assert.equal(aws.app.style.stroke, '#00a4a6');
+  assert.equal(aws.data.style.stroke, '#00a4a6');
+  assert.equal(gcp.net.style.stroke, '#4285f4');
+  assert.equal(gcp.app.style.stroke, '#34a853');
+  assert.equal(gcp.data.style.stroke, '#34a853');
 });

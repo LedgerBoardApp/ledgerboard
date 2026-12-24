@@ -1,0 +1,331 @@
+import { applyTransaction } from './diagram-transaction.mjs';
+import { endpointPosition } from './diagram-geometry.mjs';
+
+const cell = { x: 100, y: 80, dx: 168, dy: 142 };
+const serviceSize = [112, 104];
+const services = Object.freeze({
+  'az-users': 'people', 'aws-users': 'people', 'g-users': 'people',
+  'az-front': 'internet', 'aws-cf': 'internet', 'g-net': 'internet',
+  'az-web': 'web-page', 'az-app': 'web-page', 'aws-s3': 'storage', 'g-storage': 'storage',
+  'az-ext': 'shield', 'az-mi': 'shield', 'aws-cognito': 'shield', 'g-sec': 'shield',
+  'az-apim': 'gateway', 'aws-apigw': 'gateway', 'g-apigee': 'gateway',
+  'az-aca': 'container', 'aws-fargate': 'container', 'g-gke': 'container',
+  'az-pg': 'database', 'aws-aurora': 'database', 'g-alloy': 'database',
+  'az-bus': 'events', 'aws-sqs': 'queue', 'g-data': 'events',
+  'az-func': 'function', 'aws-lambda': 'function', 'g-serverless': 'function',
+  'az-kv': 'secret', 'aws-secrets': 'secret',
+  'az-ai': 'monitor', 'aws-cw': 'monitor', 'g-obs': 'monitor', 'az-mon': 'monitor',
+  'az-blob': 'storage', 'g-bq': 'database', 'g-looker': 'monitor', 'g-vertex': 'ai',
+  'aws-eb': 'events', 'aws-sfn': 'function', 'aws-sns': 'email', 'aws-ddb': 'database',
+  'az-er': 'internet', 'az-vpn': 'gateway', 'az-fw': 'shield', 'az-bastion': 'server',
+  'az-dns': 'internet', 'az-agw': 'load-balancer', 'aws-elb': 'load-balancer',
+  'az-aks': 'cluster', 'az-vm': 'server', 'az-sqlmi': 'database', 'az-sql': 'database',
+  'az-acr': 'container', 'az-agent': 'ai', 'az-foundry': 'ai', 'az-search': 'database',
+  'az-cosmos': 'database', 'aws-r53': 'internet',
+});
+
+const frameStyles = Object.freeze({
+  'az-rg': { stroke: '#85808f', dash: 'dashed' },
+  'az-vnet': { stroke: '#2b88d8', dash: 'dashed' },
+  'az-sn': { stroke: '#6aa8e6' },
+  'aws-cloud': {},
+  'aws-vpc': { stroke: '#8c4fff' },
+  'aws-priv': { stroke: '#00a4a6' },
+  'aws-pub': { stroke: '#7aa116' },
+  'g-proj': { stroke: '#b5b9c1' },
+  'g-region': { stroke: '#4285f4' },
+  'g-sn': { stroke: '#34a853' },
+});
+
+const host = {
+  azure: {
+    name: 'Hosting on Azure',
+    art: {
+      visitors: ['az-users'], edge: ['az-front', 'Front Door + WAF'], site: ['az-web', 'Static Web Apps'],
+      signin: ['az-ext', 'Entra External ID'], gateway: ['az-apim', 'API Management'], pages: ['az-aca', 'Container Apps'],
+      api: ['az-aca', 'Container Apps'], replica: ['az-pg', 'PostgreSQL'], accounts: ['az-pg', 'PostgreSQL'],
+      events: ['az-bus', 'Service Bus'], mailer: ['az-func', 'Functions'], secrets: ['az-kv', 'Key Vault'],
+      monitor: ['az-ai', 'App Insights'], emails: ['az-blob', 'Blob Storage'],
+    },
+    frames: { all: ['rg-website-prod', 'az-rg'], net: ['VNet 10.20.0.0/16', 'az-vnet'], app: ['snet-apps', 'az-sn'], data: ['snet-data', 'az-sn'] },
+  },
+  aws: {
+    name: 'Hosting on AWS',
+    art: {
+      visitors: ['aws-users'], edge: ['aws-cf', 'CloudFront + WAF'], site: ['aws-s3', 'S3 static site'],
+      signin: ['aws-cognito', 'Cognito'], gateway: ['aws-apigw', 'API Gateway'], pages: ['aws-fargate', 'ECS on Fargate'],
+      api: ['aws-fargate', 'ECS on Fargate'], replica: ['aws-aurora', 'Aurora'], accounts: ['aws-aurora', 'Aurora'],
+      events: ['aws-sqs', 'SQS'], mailer: ['aws-lambda', 'Lambda'], secrets: ['aws-secrets', 'Secrets Manager'],
+      monitor: ['aws-cw', 'CloudWatch'], emails: ['aws-s3', 'S3'],
+    },
+    frames: { all: ['AWS Cloud', 'aws-cloud'], net: ['VPC 10.20.0.0/16', 'aws-vpc'], app: ['App subnets', 'aws-priv'], data: ['Data subnets', 'aws-priv'] },
+  },
+  gcp: {
+    name: 'Hosting on Google Cloud',
+    art: {
+      visitors: ['g-users'], edge: ['g-net', 'Cloud CDN + Armor'], site: ['g-storage', 'Cloud Storage'],
+      signin: ['g-sec', 'Identity Platform'], gateway: ['g-apigee', 'Apigee'], pages: ['g-gke', 'GKE'],
+      api: ['g-gke', 'GKE'], replica: ['g-alloy', 'AlloyDB'], accounts: ['g-alloy', 'AlloyDB'],
+      events: ['g-data', 'Pub/Sub'], mailer: ['g-serverless', 'Cloud Run functions'], secrets: ['g-sec', 'Secret Manager'],
+      monitor: ['g-obs', 'Cloud Monitoring'], emails: ['g-storage', 'Cloud Storage'],
+    },
+    frames: { all: ['Project: website-prod', 'g-proj'], net: ['Region europe-west1', 'g-region'], app: ['VPC subnet: apps', 'g-sn'], data: ['Private access', 'g-sn'] },
+  },
+};
+
+const hostAt = {
+  visitors: [0, 1, 'Visitors'], edge: [0.94, 1, 'Edge'], site: [0.94, 0, 'Website'],
+  signin: [1.82, 0, 'Sign-in'], gateway: [1.82, 1, 'Public API'], pages: [3.06, 0, 'Account pages'],
+  api: [3.06, 1, 'Sign-up API'], replica: [4.06, 0, 'Replica'], accounts: [4.06, 1, 'Accounts'],
+  events: [3.06, 2.36, 'Sign-up events'], mailer: [4.06, 2.36, 'Email sender'], secrets: [5.16, 0, 'Secrets'],
+  monitor: [5.16, 1, 'Monitoring'], emails: [5.16, 2.36, 'Email designs'],
+};
+
+const fills = { white: '#ffffff', butter: '#ffe298', mint: '#b6efd9', sky: '#cfe2ff', peach: '#ffd3c1', lilac: '#ddd5ff' };
+
+function flowNode(id, [x, y, width, height, shape, text, fill]) {
+  return [id, { kind: shape === 'pill' ? 'roundedRect' : shape === 'diamond' ? 'diamond' : 'rect',
+    box: [x - width / 2, y - height / 2, width, height], text,
+    style: { fill: fills[fill], stroke: '#2c2941', strokeWidth: 2, textColor: '#272437', fontSize: 16, fontWeight: 'bold',
+      ...(shape === 'pill' ? { cornerRadius: height / 2 } : shape === 'rect' ? { cornerRadius: 8 } : {}) } }];
+}
+
+function flow(name, nodes, edges) {
+  return { name, objects: Object.fromEntries([
+    ...Object.entries(nodes).map(([id, value]) => flowNode(id, value)),
+    ...edges.map(([from, to, label, options = {}]) => [`${from}-${to}`, {
+      kind: 'arrow', from: [from, port(options.as, 'east')], to: [to, port(options.bs, 'west')],
+      ...(label ? { text: label } : {}),
+      style: { strokeWidth: 2, arrowEnd: 'arrow',
+        routing: nodes[from][0] === nodes[to][0] || nodes[from][1] === nodes[to][1] ? 'straight' : 'elbow',
+        ...(label ? { fontSize: 14, fontFamily: 'sans' } : {}) },
+    }]),
+  ]) };
+}
+
+function port(value, fallback) {
+  return ({ l: 'west', r: 'east', t: 'north', b: 'south' })[value] ?? fallback;
+}
+
+const launch = () => flow('Launch flow', {
+  start: [89, 86, 104, 52, 'pill', 'Start', 'white'],
+  ready: [251, 86, 138, 108, 'diamond', 'Ready?', 'butter'],
+  launch: [429, 86, 108, 54, 'rect', 'Launch', 'mint'],
+  refine: [251, 197, 122, 46, 'rect', 'Refine', 'white'],
+}, [['start', 'ready'], ['ready', 'launch', 'Yes'], ['ready', 'refine', 'No', { as: 'b', bs: 't' }], ['refine', 'start', '', { as: 'l', bs: 'b' }]]);
+
+const signup = () => flow('Sign-up flow', {
+  form: [86, 90, 116, 52, 'pill', 'Open form', 'white'], email: [258, 90, 122, 54, 'rect', 'Enter email', 'sky'],
+  ok: [446, 90, 142, 112, 'diamond', 'Email OK?', 'butter'], hello: [640, 90, 136, 54, 'rect', 'Send welcome', 'mint'],
+  fix: [446, 212, 136, 48, 'rect', 'Show the error', 'peach'],
+}, [['form', 'email'], ['email', 'ok'], ['ok', 'hello', 'Yes'],
+  ['ok', 'fix', 'No', { as: 'b', bs: 't' }], ['fix', 'email', '', { as: 'l', bs: 'b' }]]);
+
+const site = () => flow('Site map', {
+  home: [326, 44, 112, 46, 'rect', 'Home', 'butter'], features: [80, 150, 124, 46, 'rect', 'Features', 'white'],
+  pricing: [244, 150, 124, 46, 'rect', 'Pricing', 'white'], help: [408, 150, 124, 46, 'rect', 'Help', 'white'],
+  blog: [572, 150, 124, 46, 'rect', 'Blog', 'white'], plans: [244, 250, 140, 46, 'rect', 'Compare plans', 'lilac'],
+  contact: [408, 250, 124, 46, 'rect', 'Contact us', 'lilac'],
+}, [['home', 'features', '', { as: 'b', bs: 't' }], ['home', 'pricing', '', { as: 'b', bs: 't' }],
+  ['home', 'help', '', { as: 'b', bs: 't' }], ['home', 'blog', '', { as: 'b', bs: 't' }],
+  ['pricing', 'plans', '', { as: 'b', bs: 't' }], ['help', 'contact', '', { as: 'b', bs: 't' }]]);
+
+function at(column, row) {
+  return [Math.round(cell.x + column * cell.dx), Math.round(cell.y + row * cell.dy)];
+}
+
+function service(id, [column, row, icon, label, sub]) {
+  const [x, y] = at(column, row);
+  const shape = id === 'secrets' && icon === 'g-sec' ? 'secret' : services[icon];
+  if (!shape) throw new Error(`Unknown service in diagram example: ${icon}`);
+  const width = Math.min(136, serviceSize[0] + 24 * Math.max(0, (sub?.length ?? 0) - 19));
+  return { kind: 'shape', shape: `services.${shape}`, box: [x - width / 2, y - 32, width, serviceSize[1]],
+    text: sub ? `${label}\n${sub}` : label, style: { fontSize: 12 } };
+}
+
+function frameBox(id, children, bounds, frames) {
+  if (bounds.has(id)) return bounds.get(id);
+  const entries = children.get(id).map(child => bounds.get(child) ?? frameBox(child, children, bounds, frames));
+  const [left, top, right, bottom] = [
+    Math.min(...entries.map(value => value[0])), Math.min(...entries.map(value => value[1])),
+    Math.max(...entries.map(value => value[2])), Math.max(...entries.map(value => value[3])),
+  ];
+  const span = frames[id][3]?.map(row => cell.y + row * cell.dy);
+  const box = [left - 20, Math.min(top, span ? span[0] - 32 : top) - 40,
+    right + 20, Math.max(bottom, span ? span[1] + 72 : bottom) + 20].map(value => Math.round(value * 100) / 100);
+  bounds.set(id, box);
+  return box;
+}
+
+function end(id, target, bounds, toward) {
+  if (!bounds.has(id)) return [id, toward];
+  const [left, top, right, bottom] = bounds.get(id);
+  const [x, y] = target;
+  const axis = Number(['east', 'west'].includes(toward));
+  const point = [x, y][axis];
+  const origin = [left, top][axis];
+  const extent = [right - left, bottom - top][axis];
+  const fraction = Math.round(Math.max(0, Math.min(1, (point - origin) / extent)) * 1000) / 1000;
+  const pin = [fraction, fraction];
+  pin[1 - axis] = Number(['east', 'south'].includes(toward));
+  return [id, pin];
+}
+
+function cloudEnd(id, end, toward, objects) {
+  const fallback = endpointPosition({ objects }, end, toward);
+  // Thumbnail bundles load geometry before service packs register their named ports.
+  const [x, y, width, height] = objects[id].box;
+  const icon = Math.min(width, height * 64 / 104);
+  const side = end[1] === 'east' ? Math.min(width, (width + icon) / 2 + 4) : Math.max(0, (width - icon) / 2 - 4);
+  const service = { x: Math.round((x + side) * 100) / 100, y: Math.round((y + icon / 2) * 100) / 100 };
+  return [fallback, service][Number(objects[id].kind === 'shape')];
+}
+
+function cloud(name, nodes, frames, edges) {
+  const objects = {};
+  const children = new Map();
+  const bounds = new Map();
+  const positions = new Map();
+  for (const [id, value] of Object.entries(nodes)) {
+    objects[id] = service(id, value);
+    const [x, y] = at(value[0], value[1]);
+    positions.set(id, [x, y]);
+    const width = objects[id].box[2];
+    bounds.set(id, [x - width / 2, y - 32, x + width / 2, y + 72]);
+  }
+  for (const [id, [, , members]] of Object.entries(frames)) children.set(id, members);
+  for (const id of Object.keys(frames)) frameBox(id, children, bounds, frames);
+  for (const [id, [label, style, members]] of Object.entries(frames)) {
+    const [left, top, right, bottom] = bounds.get(id);
+    objects[id] = { kind: 'roundedRect', box: [left, top, Math.round((right - left) * 100) / 100, Math.round((bottom - top) * 100) / 100], text: label,
+      style: { fill: 'none', strokeWidth: 1.5, cornerRadius: 8, fontSize: 13, fontWeight: 'bold',
+        textAlign: 'left', verticalAlign: 'top', ...frameStyles[style] } };
+    objects[`${id}-group`] = { kind: 'group', members: [id, ...members.map(member => frames[member] ? `${member}-group` : member)],
+      extensions: { 'app.ledgerboard.container': { frame: id, pad: 20 } } };
+    positions.set(id, [(left + right) / 2, (top + bottom) / 2]);
+  }
+  for (const [from, to, label = '', options = {}] of edges) {
+    const a = positions.get(from);
+    const b = positions.get(to);
+    const across = Math.abs(a[0] - b[0]) >= Math.abs(a[1] - b[1]);
+    const source = across ? (a[0] <= b[0] ? 'east' : 'west') : (a[1] <= b[1] ? 'south' : 'north');
+    const target = ({ east: 'west', west: 'east', south: 'north', north: 'south' })[source];
+    const aligned = a[0] === b[0] || a[1] === b[1];
+    const fromEnd = end(from, b, children.has(from) ? bounds : new Map(), source);
+    const toEnd = end(to, a, children.has(to) ? bounds : new Map(), target);
+    const bends = [];
+    if (!aligned && options.before) {
+      const start = cloudEnd(from, fromEnd, b, objects);
+      const finish = cloudEnd(to, toEnd, a, objects);
+      const boundary = bounds.get(options.before);
+      const axis = Number(!across);
+      const side = ({ east: 0, west: 2, south: 1, north: 3 })[source];
+      const coordinate = ['x', 'y'][axis];
+      const mid = Math.round((start[coordinate] + boundary[side]) / 2);
+      const first = [start.x, start.y];
+      const last = [finish.x, finish.y];
+      first[axis] = mid;
+      last[axis] = mid;
+      bends.push(first, last);
+    }
+    objects[`${from}-${to}`] = {
+      kind: 'arrow', from: fromEnd, to: toEnd,
+      ...(label ? { text: label } : {}),
+      ...(bends.length ? { bends } : {}),
+      style: { strokeWidth: options.soft ? 1.6 : 2, arrowEnd: 'arrow', routing: aligned ? 'straight' : 'elbow',
+        ...(options.soft ? { dash: 'dashed', stroke: '#85808f' } : {}) },
+    };
+  }
+  const order = [...Object.keys(frames).flatMap(id => [id, `${id}-group`]), ...Object.keys(nodes),
+    ...Object.keys(objects).filter(id => objects[id].kind === 'arrow')];
+  return { name, objects, order };
+}
+
+function hosting(key) {
+  const value = host[key];
+  const kids = { all: ['edge', 'site', 'signin', 'gateway', 'net', 'events', 'mailer', 'secrets', 'monitor', 'emails'],
+    net: ['app', 'data'], app: ['pages', 'api'], data: ['replica', 'accounts'] };
+  return cloud(value.name,
+    Object.fromEntries(Object.entries(hostAt).map(([id, [column, row, label]]) => [id, [column, row, value.art[id][0], label, value.art[id][1]]])),
+    Object.fromEntries(Object.entries(value.frames).map(([id, [label, style]]) => [id, [label, style, kids[id]]])),
+    [['visitors', 'edge'], ['edge', 'site'], ['edge', 'gateway'], ['gateway', 'signin'], ['gateway', 'pages', '', { before: 'net' }],
+      ['gateway', 'api'], ['pages', 'replica'], ['api', 'accounts'], ['accounts', 'replica', 'copies'], ['api', 'events'],
+      ['events', 'mailer'], ['mailer', 'emails'], ['net', 'secrets', '', { soft: true }], ['net', 'monitor', '', { soft: true }]]);
+}
+
+const examples = {
+  'launch-flow': launch,
+  'signup-flow': signup,
+  'site-map': site,
+  'hosting-on-azure': () => hosting('azure'),
+  'hosting-on-aws': () => hosting('aws'),
+  'hosting-on-gcp': () => hosting('gcp'),
+  'signup-reporting': () => cloud('Sign-up reporting', {
+    site: [0, 1, 'g-users', 'Website'], ps: [1.2, 1, 'g-data', 'Sign-up events', 'Pub/Sub'],
+    df: [2.4, 1, 'g-data', 'Clean up', 'Dataflow'], bq: [3.6, 1, 'g-bq', 'Warehouse', 'BigQuery'],
+    lk: [4.85, 0.35, 'g-looker', 'Dashboard', 'Looker'], vx: [4.85, 1.65, 'g-vertex', 'Forecast', 'Vertex AI'],
+    gcs: [2.4, 2.2, 'g-storage', 'Raw copies', 'Cloud Storage'], obs: [3.6, 2.2, 'g-obs', 'Alerts', 'Cloud Monitoring'],
+  }, { p: ['Project: reporting', 'g-proj', ['ps', 'df', 'bq', 'lk', 'vx', 'gcs', 'obs']] },
+  [['site', 'ps'], ['ps', 'df'], ['df', 'bq'], ['bq', 'lk'], ['bq', 'vx'], ['df', 'gcs'], ['bq', 'obs', '', { soft: true }]]),
+  'newsletter-on-aws': () => cloud('Newsletter on AWS', {
+    site: [0, 1, 'aws-users', 'Readers'], api: [1.2, 1, 'aws-apigw', 'Sign-ups in', 'API Gateway'],
+    fn: [2.4, 1, 'aws-lambda', 'Check address', 'Lambda'], bus: [3.6, 1, 'aws-eb', 'Events', 'EventBridge'],
+    q: [4.9, 0, 'aws-sqs', 'Welcome email', 'SQS'], sfn: [4.9, 1, 'aws-sfn', 'Weekly digest', 'Step Functions'],
+    sns: [4.9, 2, 'aws-sns', 'Team alert', 'SNS'], ddb: [2.4, 2.2, 'aws-ddb', 'Subscribers', 'DynamoDB'],
+  }, { c: ['AWS Cloud', 'aws-cloud', ['api', 'fn', 'bus', 'q', 'sfn', 'sns', 'ddb']] },
+  [['site', 'api'], ['api', 'fn'], ['fn', 'bus'], ['bus', 'q'], ['bus', 'sfn'], ['bus', 'sns'], ['fn', 'ddb']]),
+  'company-network': () => cloud('Company network', {
+    onprem: [0, 0.75, 'az-er', 'Office', 'ExpressRoute'], vpn: [1.25, 0.75, 'az-vpn', 'Gateway', 'VNet gateway'],
+    fw: [2.35, 0.75, 'az-fw', 'Firewall', 'Azure Firewall'], bastion: [1.25, 1.75, 'az-bastion', 'Admin access', 'Bastion'],
+    dns: [2.35, 1.75, 'az-dns', 'Name lookup', 'Private Resolver'], agw: [3.95, 0, 'az-agw', 'Entry', 'App Gateway'],
+    aks: [5.05, 0, 'az-aks', 'Web apps', 'AKS'], vm: [3.95, 1.5, 'az-vm', 'Finance app', 'Virtual machines'],
+    sql: [5.05, 1.5, 'az-sqlmi', 'Finance data', 'SQL Managed Instance'],
+  }, { hub: ['Hub VNet', 'az-vnet', ['vpn', 'fw', 'bastion', 'dns']],
+    web: ['Spoke VNet: web', 'az-vnet', ['agw', 'aks']], fin: ['Spoke VNet: finance', 'az-vnet', ['vm', 'sql']] },
+  [['onprem', 'vpn'], ['vpn', 'fw'], ['fw', 'agw', 'peering'], ['fw', 'vm', 'peering'], ['agw', 'aks'], ['vm', 'sql']]),
+  'aks-baseline': () => cloud('AKS baseline', {
+    user: [0, 1, 'az-users', 'Customers'], agw: [1.3, 1, 'az-agw', 'Entry + WAF', 'App Gateway'],
+    aks: [2.5, 1, 'az-aks', 'Cluster', 'AKS'], fw: [3.7, 1, 'az-fw', 'Firewall', 'Azure Firewall'],
+    mi: [2.5, -0.35, 'az-mi', 'Identity', 'Entra ID'], acr: [5.05, 0, 'az-acr', 'Images', 'Container Registry'],
+    kv: [5.05, 1, 'az-kv', 'Secrets', 'Key Vault'], sql: [5.05, 2, 'az-sql', 'Database', 'SQL Database'],
+    mon: [2.5, 2.3, 'az-mon', 'Metrics', 'Azure Monitor'],
+  }, { v: ['Virtual network', 'az-vnet', ['agw', 'aks', 'fw']] },
+  [['user', 'agw'], ['agw', 'aks'], ['aks', 'fw'], ['fw', 'acr'], ['fw', 'kv'], ['fw', 'sql'],
+    ['mi', 'aks', '', { soft: true }], ['aks', 'mon', '', { soft: true }]]),
+  'chat-with-data': () => cloud('Chat with your documents', {
+    user: [0, 1, 'az-users', 'Staff'], app: [1.25, 1, 'az-app', 'Chat app', 'App Service'],
+    agent: [2.45, 1, 'az-agent', 'Agent', 'Foundry Agent Service'], model: [3.8, 0, 'az-foundry', 'Models', 'Foundry'],
+    search: [3.8, 1, 'az-search', 'Search', 'AI Search'], cosmos: [3.8, 2, 'az-cosmos', 'Chat history', 'Cosmos DB'],
+    blob: [5, 1, 'az-blob', 'Documents', 'Blob Storage'], kv: [1.25, 2.2, 'az-kv', 'Secrets', 'Key Vault'],
+  }, { rg: ['rg-chat-prod', 'az-rg', ['app', 'agent', 'model', 'search', 'cosmos', 'blob', 'kv']] },
+  [['user', 'app'], ['app', 'agent'], ['agent', 'model'], ['agent', 'search'], ['agent', 'cosmos'],
+    ['blob', 'search', 'index'], ['app', 'kv', '', { soft: true }]]),
+  'three-tier': () => cloud('Three-tier web app', {
+    user: [0, 0.7, 'aws-users', 'Visitors'], dns: [1.05, 0.7, 'aws-r53', 'DNS', 'Route 53'],
+    elb: [2.3, 0.7, 'aws-elb', 'Load balancer', 'ALB'], a1: [3.6, 0, 'aws-fargate', 'App, zone a', 'ECS on Fargate'],
+    a2: [3.6, 1.4, 'aws-fargate', 'App, zone b', 'ECS on Fargate'], d1: [4.9, 0, 'aws-aurora', 'Primary', 'Aurora'],
+    d2: [4.9, 1.4, 'aws-aurora', 'Replica', 'Aurora'],
+  }, { v: ['VPC', 'aws-vpc', ['pub', 'app', 'data']], pub: ['Public', 'aws-pub', ['elb'], [0, 1.4]],
+    app: ['Private', 'aws-priv', ['a1', 'a2']], data: ['Private', 'aws-priv', ['d1', 'd2']] },
+  [['user', 'dns'], ['dns', 'elb'], ['elb', 'a1'], ['elb', 'a2'], ['a1', 'd1'], ['a2', 'd2'], ['d1', 'd2', 'copies']]),
+};
+
+export function exampleIds() {
+  return Object.keys(examples);
+}
+
+export function exampleTitle(id) {
+  return Object.hasOwn(examples, id) ? examples[id]().name : undefined;
+}
+
+export function exampleObjects(id) {
+  return Object.hasOwn(examples, id) ? structuredClone(examples[id]()) : undefined;
+}
+
+export function exampleDiagram(id) {
+  const example = exampleObjects(id);
+  if (!example) return undefined;
+  const { name, objects, order = Object.keys(objects) } = example;
+  const document = { version: 2, id, title: name, tickets: [], pages: { p1: { name: 'Page 1', objects, order } }, pageOrder: ['p1'] };
+  return applyTransaction(document, []).document;
+}

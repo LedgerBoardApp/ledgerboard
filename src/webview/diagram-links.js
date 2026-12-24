@@ -59,7 +59,110 @@
     return body.classList.contains("vscode-dark") || body.classList.contains("vscode-high-contrast");
   }
 
-  function describeThumbnail(source, dark) {
+  function iconInfo(page, id) {
+    const D = root?.LedgerBoardDiagram;
+    const object = page.objects[id];
+    if (object?.kind !== "shape") return null;
+    const definition = D?.resolveShape?.(object.shape);
+    if (!definition?.geometry?.some((path) => path.icon)) return null;
+    const geometry = D.shapeGeometry?.(object.shape, object.box[2], object.box[3], D.shapeParams?.(object));
+    const paths = new Set();
+    let bounds = null;
+    for (const [index, path] of definition.geometry.entries()) {
+      const transform = geometry?.paths[index]?.transform;
+      if (!path.icon || !transform) continue;
+      paths.add(geometry.paths[index].d);
+      const [vx, vy, width, height] = path.icon.viewBox;
+      const x = transform.x + vx * transform.scale;
+      const y = transform.y + vy * transform.scale;
+      const right = x + width * transform.scale;
+      const bottom = y + height * transform.scale;
+      bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], right), Math.max(bounds[3], bottom)] : [x, y, right, bottom];
+    }
+    if (!bounds) return null;
+    const cx = (bounds[0] + bounds[2]) / 2;
+    const cy = (bounds[1] + bounds[3]) / 2;
+    const center = D.localToWorld?.(object, [cx, cy]) ?? [object.box[0] + cx, object.box[1] + cy];
+    return { id, paths, bounds, cx, cy, center, extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
+  }
+
+  function textVisible(record, scale, icon) {
+    return record.tag === "text" && Number(record.attrs?.["font-size"] ?? 0) * scale >= (icon ? 5 : 4);
+  }
+
+  function hasText(record) {
+    return typeof record.text === "string" && record.text.trim() !== "" || Boolean(record.children?.some(hasText));
+  }
+
+  function hasVisibleLabel(record, scale) {
+    return textVisible(record, scale, true) && hasText(record) || Boolean(record.children?.some((child) => hasVisibleLabel(child, scale)));
+  }
+
+  function iconTree(points, axis = 0) {
+    if (!points.length) return null;
+    points.sort((a, b) => a.center[axis] - b.center[axis] || a.center[1 - axis] - b.center[1 - axis]);
+    const middle = Math.floor(points.length / 2);
+    return { point: points[middle], axis, left: iconTree(points.slice(0, middle), 1 - axis), right: iconTree(points.slice(middle + 1), 1 - axis) };
+  }
+
+  function nearestIcon(tree, icon) {
+    // Beyond this radius even the largest factor fits; the tree need not inspect more distant icons.
+    let distance = icon.extent * 1.8 / 0.8;
+    function visit(node) {
+      if (!node) return;
+      if (node.point.id !== icon.id) {
+        distance = Math.min(distance, Math.hypot(icon.center[0] - node.point.center[0], icon.center[1] - node.point.center[1]));
+      }
+      const difference = icon.center[node.axis] - node.point.center[node.axis];
+      const near = difference < 0 ? node.left : node.right;
+      const far = difference < 0 ? node.right : node.left;
+      visit(near);
+      if (Math.abs(difference) < distance) visit(far);
+    }
+    visit(tree);
+    return distance;
+  }
+
+  function decorateIcons(records, page, { dark = false, compact = false, scale = 1 } = {}) {
+    const icons = new Map();
+    for (const record of records) {
+      const id = record.attrs?.["data-object-id"];
+      const icon = id && iconInfo(page, id);
+      if (icon) icons.set(id, { ...icon, shown: compact && hasVisibleLabel(record, scale) });
+    }
+    const factors = new Map();
+    if (compact) {
+      const enlarged = [...icons.values()].filter((icon) => !icon.shown);
+      if (enlarged.length) {
+        const tree = iconTree([...icons.values()]);
+        for (const icon of enlarged) {
+          const factor = icon.extent > 0 ? Math.floor(Math.min(1.8, Math.max(1, 0.8 * nearestIcon(tree, icon) / icon.extent)) * 10000) / 10000 : 1;
+          factors.set(icon.id, factor);
+        }
+      }
+    }
+    const drawing = (record, owner) => {
+      const id = record.attrs?.["data-object-id"] ?? owner;
+      const icon = icons.get(id);
+      const factor = factors.get(id) ?? 1;
+      let attrs = record.attrs;
+      let children = record.children?.map((child) => drawing(child, id));
+      if (icon && record.tag === "path" && attrs?.transform && icon.paths.has(attrs.d) && factor !== 1) {
+        attrs = { ...attrs, transform: `translate(${icon.cx} ${icon.cy}) scale(${factor}) translate(${-icon.cx} ${-icon.cy}) ${attrs.transform}` };
+      }
+      if (icon && dark && record.attrs?.["data-object-id"] === id) {
+        const [x, y] = page.objects[id].box;
+        const width = (icon.bounds[2] - icon.bounds[0]) * factor * 0.9;
+        const height = (icon.bounds[3] - icon.bounds[1]) * factor * 0.9;
+        children = [{ tag: "rect", attrs: { "data-icon-tile": "true", x: String(x + icon.cx - width / 2), y: String(y + icon.cy - height / 2),
+          width: String(width), height: String(height), rx: String(8 * factor), fill: "var(--tile)", stroke: "none" } }, ...children];
+      }
+      return children ? { ...record, attrs, children } : { ...record, attrs };
+    };
+    return records.map((record) => drawing(record));
+  }
+
+  function describeThumbnail(source, dark, themeOverride = {}) {
     const D = root?.LedgerBoardDiagram;
     if (typeof source !== "string" || !D?.readDiagram || !D.renderPage) return { kind: "unreadable" };
     let read;
@@ -69,7 +172,7 @@
     const page = document.pages?.[document.pageOrder?.[0]];
     const meta = { pages: document.pageOrder.length, tickets: document.tickets ?? [] };
     if (!page) return { kind: "blank", ...meta };
-    const theme = dark ? D.darkTheme : D.lightTheme;
+    const theme = { ...(dark ? D.darkTheme : D.lightTheme), ...themeOverride };
     let records;
     let bounds;
     try {
@@ -85,12 +188,30 @@
     const viewBox = [bounds[0] - pad, bounds[1] - pad, width + pad * 2, height + pad * 2]
       .map((value) => Number(value.toFixed(2))).join(" ");
     const scale = Math.min(220 / (width + pad * 2), 112 / (height + pad * 2));
-    const drawing = (record) => {
-      if (record.tag === "rect" && record.attrs?.["data-label-halo"] === "true") return null;
-      if (record.tag === "text" && Number(record.attrs?.["font-size"] ?? 0) * scale < 5) return null;
-      return record.children ? { ...record, children: record.children.map(drawing).filter(Boolean) } : record;
+    const icons = new Map();
+    const iconOf = (id) => {
+      if (!icons.has(id)) icons.set(id, Boolean(iconInfo(page, id)));
+      return icons.get(id);
     };
-    return { kind: "drawing", viewBox, background: theme?.background ?? "transparent", records: records.map(drawing).filter(Boolean), ...meta };
+    const drawing = (record, owner) => {
+      if (record.tag === "rect" && record.attrs?.["data-label-halo"] === "true") return null;
+      const id = record.attrs?.["data-object-id"] ?? owner;
+      if (record.tag === "text" && !textVisible(record, scale, iconOf(id))) return null;
+      let attrs = record.attrs;
+      const stroke = attrs?.stroke;
+      const painted = ["path", "polyline", "rect", "ellipse", "polygon", "line", "circle"].includes(record.tag)
+        && typeof stroke === "string" && !["none", "transparent"].includes(stroke);
+      if (painted && !(record.tag === "path" && attrs.transform) && Number(attrs["stroke-width"] ?? 1) > 0) {
+        const object = page.objects[id];
+        const connector = object?.kind === "arrow" || object?.kind === "line";
+        const floor = connector ? 1.4 : 1;
+        const width = Math.max(floor, Number(attrs["stroke-width"] ?? 1) * scale);
+        attrs = { ...attrs, "stroke-width": String(Number(width.toFixed(2))), "vector-effect": "non-scaling-stroke" };
+      }
+      return record.children ? { ...record, attrs, children: record.children.map((child) => drawing(child, id)).filter(Boolean) } : { ...record, attrs };
+    };
+    const decorated = decorateIcons(records, page, { dark, compact: true, scale });
+    return { kind: "drawing", viewBox, background: theme?.background ?? "transparent", records: decorated.map((record) => drawing(record)).filter(Boolean), ...meta };
   }
 
   function svgRecord(record) {
@@ -126,7 +247,7 @@
     return node;
   }
 
-  function create({ post, getSample, onChange }) {
+  function create({ post, getSample, onChange, landing = false }) {
     let sequence = 0;
     let refreshSequence = 0;
     let refreshPending = null;
@@ -211,7 +332,8 @@
     async function source(file) {
       if (!file?.fileId) return null;
       if (sampleMode) {
-        root.LedgerBoardDiagramAssets.loadModel();
+        const assets = root.LedgerBoardDiagramAssets;
+        if (!assets.loadModel().exampleObjects) await assets.loadThumbnailsAsync();
         return getSample()?.source?.(file.fileId) ?? null;
       }
       const id = key(file);
@@ -332,6 +454,7 @@
           if (dark === lastTheme) return;
           lastTheme = dark;
           for (const art of root.document.querySelectorAll("[data-diagram-file]")) {
+            if (!observed.has(art)) continue;
             const file = files.get(art.dataset.diagramFile);
             if (file) paint(art, file, { dark });
           }
@@ -417,7 +540,7 @@
           await assets.loadThumbnailsAsync();
           await assets.registerThumbnailPacks(document);
           mark(`draw-start:${file.fileId}`);
-          const description = describeThumbnail(value, dark);
+          const description = describeThumbnail(value, dark, landing ? { stroke: "var(--wire)", text: "var(--ink)" } : {});
           mark(`draw-end:${file.fileId}`);
           if (description.kind !== "unreadable") {
             thumbnails.delete(key);
@@ -476,5 +599,5 @@
       reset() { initialized = false; if (polling) root.clearInterval(polling); polling = null; } };
   }
 
-  return { metadata, nameOf, prefersDark, describeThumbnail, svg, create };
+  return { metadata, nameOf, prefersDark, describeThumbnail, decorateIcons, svg, create };
 });

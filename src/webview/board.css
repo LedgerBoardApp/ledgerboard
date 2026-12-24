@@ -24,7 +24,7 @@ body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view
 body[data-start-host="true"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar { display: none; }
 
 body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-top {
-  height: 66px; padding-inline: clamp(24px, 3.2vw, 64px); background: var(--start-card);
+  height: 66px; padding-inline: clamp(24px, 3.2vw, 64px); background: var(--card);
 }
 body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-brand { font-size: 20px; gap: 9px; }
 body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view="about"]) .start-brand svg { width: 33px; height: 33px; }

@@ -220,7 +220,7 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
 
 test('the Quick guide close event cannot steal a later deliberate sample link focus', async ({ page }) => {
   await page.goto('/?standalone');
-  await page.locator('#startGuideButton').click();
+  await page.locator('#landingGuideButton').click();
   await page.evaluate(async () => {
     const dialog = document.getElementById('startGuideDialog');
     const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));

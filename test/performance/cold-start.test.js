@@ -33,10 +33,13 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   assert.ok(styles, 'Optional Studio styles must also stay inert until the view opens.');
   assert.equal([...styles.matchAll(/<style nonce="[^"]+">/g)].length, 3);
   assert.ok(Buffer.byteLength(styles) > 100_000);
-  const critical = scripts(html.replace(template, ''));
+  const landing = html.match(/<template id="ledgerboardLandingScript">([\s\S]*?)<\/template>/)?.[1];
+  assert.ok(landing, 'The site-only landing controller must stay inert for a cold board.');
+  assert.ok(scripts(landing).some(({ name }) => name === 'landing'));
+  const critical = scripts(html.replace(template, '').replace(landing, ''));
   const bytes = critical.reduce((total, { source }) => total + Buffer.byteLength(source), 0);
   assert.ok(bytes < 750_000, `Cold board scripts are ${bytes} bytes; budget is 750000 bytes.`);
-  assert.ok(!critical.some(({ name }) => ['diagram-tree-rules', 'diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
+  assert.ok(!critical.some(({ name }) => ['landing', 'diagram-tree-rules', 'diagram-modules', 'studio-canvas', 'diagram-editor', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel'].includes(name)));
   assert.ok(critical.some(({ source }) => source.includes('function startKanbanApp')));
   assert.ok(critical.some(({ source }) => source.includes('function initBoardModel')));
   assert.ok(critical.some(({ name }) => name === 'sample'), 'The board preview must not need optional Studio assets.');

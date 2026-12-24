@@ -4,6 +4,8 @@
 
 The canonical application URL is `https://ledgerboard.app/`.
 `https://www.ledgerboard.app/` is redirect-only, not a second application origin.
+The landing page is the canonical root. `/about/` remains an alias for existing bookmarks;
+its canonical address is `/`. `/diagram/` is the separate Studio entry.
 `https://api.ledgerboard.app` is the reviewed Google Drive OAuth-broker service origin;
 it is not a second application origin and no application storage or service worker state
 belongs to it.

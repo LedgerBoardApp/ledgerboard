@@ -55,10 +55,10 @@ test('opens About from the welcome project menu and returns focus there', async 
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
-test('opens the product tour from standalone Home and keeps its build dialog reachable', async ({ page }) => {
+test('opens the landing page from standalone and keeps its build dialog reachable', async ({ page }) => {
   await page.goto('/?standalone');
-  await page.locator('#startWhyButton').click();
-  await expect(page.locator('#marketing')).toBeVisible();
+  await page.locator('#startBrand').click();
+  await expect(page.locator('#startHome')).toBeVisible();
   await page.locator('#tourBuildButton').click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await page.keyboard.press('Escape');
