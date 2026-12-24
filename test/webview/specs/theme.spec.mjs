@@ -422,6 +422,8 @@ for (const theme of ['light', 'dark']) {
     await openSettings(page, 'people');
     const settingsFace = page.locator('#peopleList [data-directory-id="alex-smith"] .person-avatar');
     await expect(settingsFace).toHaveAttribute('data-initials', 'AS');
+    await expect(settingsFace).toHaveText('');
+    expect(await settingsFace.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('"AS"');
     const settingsPaint = await settingsFace.evaluate((element) => {
       const style = getComputedStyle(element);
       return { text: style.color, surface: style.backgroundColor, initials: element.dataset.initials };
@@ -431,6 +433,20 @@ for (const theme of ['light', 'dark']) {
     for (const id of ['addPersonButton', 'addEntityButton']) {
       await expect(page.locator(`#${id}`)).toHaveCSS('color', theme === 'light' ? light.ink : dark.ink);
     }
+    const row = page.locator('#peopleList [data-directory-id="alex-smith"]');
+    await row.getByRole('textbox', { name: 'Person name' }).fill('Alex Rivera');
+    await expect(settingsFace).toHaveAttribute('data-initials', 'AR');
+    await expect(settingsFace).toHaveText('');
+    const livePaints = await row.getByLabel('Alex Rivera color').evaluate((element) => {
+      element.value = '#123456';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      const settings = element.closest('.person-row').querySelector('.person-avatar');
+      const toolbar = document.querySelector('#boardMembers [data-person-filter="alex-smith"] .person-avatar');
+      return { settings: getComputedStyle(settings).backgroundColor, toolbar: getComputedStyle(toolbar).backgroundColor };
+    });
+    expect(livePaints.toolbar).toBe(livePaints.settings);
+    const toolbarFace = page.locator('#boardMembers [data-person-filter="alex-smith"] .person-avatar');
+    await expect(toolbarFace).toHaveAttribute('data-initials', 'AR');
   });
 }
 

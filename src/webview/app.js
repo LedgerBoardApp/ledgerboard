@@ -5627,6 +5627,7 @@
       if (isPerson) paintPersonAvatar(marker, entry);
       markDirty("config");
       renderBoard();
+      if (isPerson) renderBoardMembers();
       renderAnalytics();
     };
     color.addEventListener("input", updateColor);
