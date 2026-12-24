@@ -2461,9 +2461,12 @@ test('automatically resumes current disk files in a new page without prompting o
   await page.close();
   await returning.goto('/?standalone=1');
   await expect(returning.locator('#startHome')).toBeVisible();
-  await expect(returning.locator('.kanban-column')).toHaveCount(5);
+  await expect(returning.locator('#landingBoard .kanban-column')).toHaveCount(3);
+  await expect(returning.locator('#landingFilesBoard .kanban-column')).toHaveCount(2);
+  await expect(returning.locator('#kanbanBoard .kanban-column')).toHaveCount(5);
+  await expect(returning.locator('#kanbanBoard')).toBeHidden();
   await returning.locator('#startContinue').click();
-  await expect(returning.locator('.kanban-card').filter({ hasText: 'Updated while the app was closed' })).toBeVisible();
+  await expect(returning.locator('#kanbanBoard .kanban-card').filter({ hasText: 'Updated while the app was closed' })).toBeVisible();
   expect(await returning.evaluate(() => ({
     pickers: window.__standalonePickerCalls,
     prompts: window.__standalonePermissionRequests,
