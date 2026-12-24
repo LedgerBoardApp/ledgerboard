@@ -31,6 +31,10 @@ async function beforeUnload(page) {
   });
 }
 
+async function readyPage(page) {
+  await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardStudio?.store.getState().page))).toBe(true);
+}
+
 test('the Website launch sample uses the exact board and real local editing', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSample(page);
@@ -453,7 +457,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await page.locator('#sampleReturn').click();
   await page.locator('#startNewDiagramButton').click();
   await expect(studio(page)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardStudio?.store.getState().page))).toBe(true);
+  await readyPage(page);
   await drawRectangle(page, [0, 0], [100, 60], 'Real unsaved work');
   expect(await beforeUnload(page)).toBe(true);
   await page.locator('#startHomeLink').click();
@@ -485,6 +489,7 @@ test('a fresh standalone diagram draft is restored from its first linked sample 
   await page.goto('/?standalone');
   await page.locator('#startNewDiagramButton').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
+  await readyPage(page);
   await drawRectangle(page, [0, 0], [120, 70], 'Real draft');
   expect(await beforeUnload(page)).toBe(true);
   await page.locator('#startHomeLink').click();
@@ -495,6 +500,7 @@ test('a fresh standalone diagram draft is restored from its first linked sample 
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
   await page.locator('#sampleReturn').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
+  await readyPage(page);
   const recovered = await page.evaluate(() => {
     const state = window.LedgerBoardStudio.store.getState();
     return {
