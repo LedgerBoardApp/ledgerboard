@@ -156,23 +156,26 @@
   const sample = window.LedgerBoardSample;
 
   const elements = collectElements();
-  let boardLinksSignature = "";
+  const boardLinksByTicket = new Map();
   const diagramLinks = window.LedgerBoardDiagramLinks.create({
     post: (message) => vscode.postMessage(message),
     getSample: () => sample,
     onChange: () => {
-      const linked = state.board?.columns.flatMap((column) => column.cards)
-        .flatMap((card) => diagramLinks.linked(card.id).map((file) => `${card.id}:${file.fileId}:${file.title}`)).join("|") ?? "";
-      if (linked !== boardLinksSignature) {
-        boardLinksSignature = linked;
-        const focused = document.activeElement?.dataset?.linkedTicket;
-        if (state.board) {
-          startupMark("diagram-picture-board-start");
-          renderBoard({ animate: false });
-          startupMark("diagram-picture-board-end");
+      const cards = state.board?.columns.flatMap((column) => column.cards) ?? [];
+      const current = new Set(cards.map((card) => card.id));
+      for (const id of boardLinksByTicket.keys()) if (!current.has(id)) boardLinksByTicket.delete(id);
+      let changed = false;
+      for (const card of cards) {
+        const signature = diagramLinks.linked(card.id).map((file) => `${file.fileId}:${file.title}`).join("|");
+        if ((boardLinksByTicket.get(card.id) ?? "") === signature) continue;
+        boardLinksByTicket.set(card.id, signature);
+        const button = elements.kanbanBoard.querySelector(`[data-card-id="${card.id}"]`);
+        if (button) {
+          refreshCardDiagram(card, button);
+          changed = true;
         }
-        if (focused) document.querySelector(`[data-linked-ticket="${focused}"]`)?.focus({ preventScroll: true });
       }
+      if (changed) scheduleCardPreviews();
       for (const art of document.querySelectorAll("[data-diagram-file]")) {
         const file = diagramLinks.find(art.dataset.diagramFile);
         if (file) diagramLinks.paint(art, file);
@@ -3808,7 +3811,7 @@
       || document.activeElement?.closest?.("[data-analytics-card-id]")?.dataset.analyticsCardId;
     const oldEditor = elements.kanbanBoard.querySelector(".column-title-editor");
     if (oldEditor) oldEditor.dataset.redrawing = "true";
-    const oldCards = animate ? new Map([...elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")].map((card) => [card.dataset.cardId, card.getBoundingClientRect()])) : new Map();
+    const oldCards = animate ? captureCardPositions() : new Map();
     const oldScroll = new Map([...elements.kanbanBoard.querySelectorAll(".card-list")].map((list) => [list.dataset.column, list.scrollTop]));
     if (!state.board) {
       elements.kanbanBoard.replaceChildren();
@@ -3985,14 +3988,19 @@
     } else {
       revealMobileColumn({ instant: true });
     }
-    if (animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      for (const card of elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")) {
-        const before = oldCards.get(card.dataset.cardId);
-        if (!before || card.classList.contains("is-filtered-out")) continue;
-        const after = card.getBoundingClientRect();
-        if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) < 2) continue;
-        card.animate([{ transform: `translate(${before.left - after.left}px, ${before.top - after.top}px)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (animate && oldCards.size && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const after = captureCardPositions();
+      const moves = [];
+      for (const [id, before] of oldCards) {
+        const next = after.get(id);
+        if (!next || (!before.visible && !next.visible)
+          || Math.abs(before.left - next.left) + Math.abs(before.top - next.top) < 2) continue;
+        moves.push([next.card, before, next]);
       }
+      for (const [card, before, next] of moves) card.animate(
+        [{ transform: `translate(${before.left - next.left}px, ${before.top - next.top}px)` }, { transform: "none" }],
+        { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" },
+      );
     }
     if (state.currentView === "analytics") {
       if (state.analyticsDetails) renderAnalytics();
@@ -4010,6 +4018,26 @@
       cardPreviewObserver = new window.ResizeObserver(positionCardPreviews);
       cardPreviewObserver.observe(elements.kanbanBoard);
     }
+    scheduleCardPreviews();
+  }
+
+  function captureCardPositions() {
+    const positions = new Map();
+    const canvas = elements.boardCanvas.getBoundingClientRect();
+    const lists = new Map([...elements.kanbanBoard.querySelectorAll(".card-list")]
+      .map((list) => [list, list.getBoundingClientRect()]));
+    for (const card of elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]:not(.is-filtered-out)")) {
+      const rect = card.getBoundingClientRect();
+      const list = lists.get(card.closest(".card-list"));
+      const visible = Boolean(list?.width && list.height && rect.width && rect.height
+        && rect.bottom > Math.max(0, list.top, canvas.top) && rect.top < Math.min(window.innerHeight, list.bottom, canvas.bottom)
+        && rect.right > Math.max(0, list.left, canvas.left) && rect.left < Math.min(window.innerWidth, list.right, canvas.right));
+      positions.set(card.dataset.cardId, { card, left: rect.left, top: rect.top, visible });
+    }
+    return positions;
+  }
+
+  function scheduleCardPreviews() {
     if (!cardPreviewFrame) cardPreviewFrame = window.requestAnimationFrame(() => {
       cardPreviewFrame = 0;
       positionCardPreviews();
@@ -4383,17 +4411,6 @@
     title.textContent = card.title;
     button.append(topline, " ", title);
 
-    const links = overview ? [] : diagramLinks.linked(card.id);
-    const linked = links.length > 0;
-    const done = card.checked || card.columnId === "done";
-    const showPicture = !done && card.detailValues.diagramPicture !== "off";
-    if (linked && showPicture) {
-      const space = document.createElement("div");
-      space.className = "card-linked-space";
-      space.setAttribute("aria-hidden", "true");
-      button.append(space);
-    }
-
     if (card.detailValues.description) {
       const description = document.createElement("p");
       description.className = "card-description";
@@ -4492,17 +4509,52 @@
     });
     button.addEventListener("dragend", finishCardDrag);
 
-    if (!linked) return button;
-    const shell = document.createElement("article");
-    shell.className = "kanban-card-shell";
+    return refreshCardDiagram(card, button);
+  }
+
+  function refreshCardDiagram(card, button) {
+    const links = diagramLinks.linked(card.id);
+    const done = card.checked || card.columnId === "done";
+    const showPicture = !done && card.detailValues.diagramPicture !== "off";
+    let shell = button.parentElement?.classList.contains("kanban-card-shell") ? button.parentElement : null;
+    let space = button.querySelector(".card-linked-space");
+    if (links.length && showPicture) {
+      if (!space) {
+        space = document.createElement("div");
+        space.className = "card-linked-space";
+        space.setAttribute("aria-hidden", "true");
+        button.querySelector("h3").after(space);
+      }
+    } else space?.remove();
+    if (!links.length) {
+      if (shell) {
+        const focused = shell.contains(document.activeElement);
+        shell.replaceWith(button);
+        if (focused) button.focus({ preventScroll: true });
+      }
+      return button;
+    }
+    if (!shell) {
+      const focused = document.activeElement === button;
+      shell = document.createElement("article");
+      shell.className = "kanban-card-shell";
+      if (button.parentElement) button.replaceWith(shell);
+      shell.append(button);
+      if (focused) button.focus({ preventScroll: true });
+    }
+    shell.classList.toggle("is-filtered-out", button.classList.contains("is-filtered-out"));
+    const signature = `${links[0].fileId}:${links[0].title}:${links.length}:${showPicture}:${done}`;
+    const old = shell.querySelector(".card-linked-action");
+    if (old?.dataset.diagramSignature === signature) return shell;
+    const focused = document.activeElement === old;
     const action = document.createElement("a");
     action.className = `card-linked-action${showPicture ? " card-linked-preview" : done ? " card-linked-done" : ""}`;
     action.href = sampleActive() && links[0].id === sample.diagramId ? navigation.locationFor("flow")?.href || "#flow" : "#diagrams";
     action.dataset.linkedTicket = card.id;
+    action.dataset.diagramSignature = signature;
     if (sampleActive()) action.dataset.sampleLink = card.id;
     action.setAttribute("aria-label", showPicture ? `Open linked diagram: ${links[0].title}` : `Linked diagrams for ${card.id}`);
-    if (showPicture) picture(action, { ...links[0], extra: links.length - 1 }, { caption: true });
-    else {
+    if (!showPicture) {
       action.append(createBoardIcon("board-diagram"));
       const label = document.createElement("span");
       label.textContent = "Linked diagrams";
@@ -4514,7 +4566,10 @@
       event.preventDefault();
       openLinkedDiagram(links[0], card.id);
     });
-    shell.append(button, action);
+    if (old) old.replaceWith(action);
+    else shell.append(action);
+    if (showPicture) picture(action, { ...links[0], extra: links.length - 1 }, { caption: true });
+    if (focused) action.focus({ preventScroll: true });
     return shell;
   }
 
@@ -5393,7 +5448,8 @@
       elements.cardDiagramContent.dataset.state = picking ? "picker" : links.length ? "linked" : available ? "empty" : "unavailable";
       elements.cardDiagramHint.textContent = available ? "If a picture would help, link one." : "Start with a diagram when you are ready.";
       elements.cardDiagramHint.hidden = links.length > 0 || picking;
-      elements.cardDiagramChoose.textContent = links.length ? "Add another" : "Choose a diagram";
+      elements.cardDiagramChoose.querySelector("span").textContent = links.length ? "Add another" : "Choose a diagram";
+      elements.cardDiagramChoose.querySelector("svg").toggleAttribute("hidden", !links.length);
       elements.cardDiagramChoose.hidden = !available || picking;
       elements.cardDiagramDraw.textContent = available ? "Draw a new one" : "Start with a diagram";
       elements.cardDiagramDraw.hidden = links.length > 0 || picking;
@@ -5690,7 +5746,11 @@
     model.validateBoard(state.board);
     markDirty("board", { ticketMove: field === "column" });
     state.ticketEditDirty = true;
-    renderBoard();
+    if (field === "diagramPicture") {
+      const button = elements.kanbanBoard.querySelector(`[data-card-id="${cardId}"]`);
+      if (button) refreshCardDiagram(found.card, button);
+      scheduleCardPreviews();
+    } else renderBoard();
     return true;
   }
 

@@ -19,13 +19,22 @@ async function board(page, diagrams = []) {
 }
 
 test('discovers real links after the board paints and refreshes an outside edit without opening Diagrams', async ({ page }) => {
-  const errors = await board(page, [
+  await page.goto('/');
+  await expect(page.locator('#welcomePanel')).toBeHidden();
+  const errors = watchErrors(page);
+  await page.evaluate(() => {
+    window.__unlinkedCard = document.querySelector('[data-card-id="AO-002"]');
+    window.__linkedCard = document.querySelector('[data-card-id="AO-001"]');
+  });
+  await page.evaluate((items) => window.ledgerboardHarness.seedDiagramTree(items), [
     { path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch', { tickets: ['AO-001'] }) },
     { path: 'Other.ledgerdraw', source: diagramSource('other', 'Other', { tickets: ['AO-001'] }) },
   ]);
   const card = page.locator('[data-card-id="AO-001"]');
   const picture = card.locator('..').locator('.card-linked-preview');
   await expect(picture).toHaveAccessibleName('Open linked diagram: Launch');
+  expect(await page.evaluate(() => window.__unlinkedCard === document.querySelector('[data-card-id="AO-002"]'))).toBe(true);
+  expect(await page.evaluate(() => window.__linkedCard === document.querySelector('[data-card-id="AO-001"]'))).toBe(true);
   await expect(picture.locator('svg[viewBox]')).toBeVisible();
   await expect(picture).toContainText('+1');
   await expect(page.locator('#diagramsView')).toBeHidden();
@@ -237,6 +246,103 @@ test('200 tickets render only nearby linked pictures', async ({ page }) => {
   await expect(far).toBeVisible();
   await expect(far.locator('svg')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('moving a ticket in a 200-ticket column batches geometry reads and animates only visible cards', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  if (process.env.LEDGERBOARD_PROFILE) await page.addInitScript(() => {
+    window.__moveLongTasks = [];
+    if (window.PerformanceObserver?.supportedEntryTypes.includes('longtask')) {
+      new window.PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) window.__moveLongTasks.push({ start: entry.startTime, duration: entry.duration });
+      }).observe({ type: 'longtask', buffered: true });
+    }
+  });
+  await page.goto('/?scenario=cold-start&cards=194');
+  await expect(page.locator('[data-card-id]')).toHaveCount(200);
+  await page.locator('[data-card-id="AO-001"]').focus();
+  await page.evaluate(() => {
+    window.__visibleCards = () => [...document.querySelectorAll('.kanban-card[data-card-id]')].filter((card) => {
+      const rect = card.getBoundingClientRect();
+      const list = card.closest('.card-list').getBoundingClientRect();
+      return rect.bottom > Math.max(0, list.top) && rect.top < Math.min(innerHeight, list.bottom)
+        && rect.right > Math.max(0, list.left) && rect.left < Math.min(innerWidth, list.right);
+    }).map((card) => card.dataset.cardId);
+    window.__oldVisible = window.__visibleCards();
+    window.__cardGeometry = [];
+    window.__trackGeometry = true;
+    const rect = Element.prototype.getBoundingClientRect;
+    const animate = Element.prototype.animate;
+    Element.prototype.getBoundingClientRect = function () {
+      if (window.__trackGeometry && this.matches('.kanban-card')) window.__cardGeometry.push('read');
+      return rect.call(this);
+    };
+    Element.prototype.animate = function (...args) {
+      if (window.__trackGeometry && this.matches('.kanban-card')) window.__cardGeometry.push(`animate:${this.dataset.cardId}`);
+      return animate.apply(this, args);
+    };
+  });
+  await page.evaluate(() => performance.mark('ledgerboard:profile-move-start'));
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.evaluate(() => performance.mark('ledgerboard:profile-move-end'));
+  const geometry = await page.evaluate(() => window.__cardGeometry);
+  await expect(page.locator('.kanban-column[data-column="next"] [data-card-id="AO-001"]')).toBeVisible();
+  const first = geometry.findIndex((entry) => entry.startsWith('animate:'));
+  expect(first).toBeGreaterThan(0);
+  expect(geometry.slice(first).filter((entry) => entry === 'read')).toEqual([]);
+  const animated = geometry.filter((entry) => entry.startsWith('animate:')).map((entry) => entry.slice(8));
+  expect(animated.length).toBeLessThanOrEqual(15);
+  const visible = await page.evaluate(async () => {
+    window.__trackGeometry = false;
+    await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    return [...new Set([...window.__oldVisible, ...window.__visibleCards()])];
+  });
+  expect(animated.filter((id) => !visible.includes(id))).toEqual([]);
+  expect(animated).not.toContain('AO-150');
+  if (process.env.LEDGERBOARD_PROFILE) console.log('Board move long tasks:', await page.evaluate(() => {
+    const start = performance.getEntriesByName('ledgerboard:profile-move-start')[0].startTime;
+    const end = performance.getEntriesByName('ledgerboard:profile-move-end')[0].startTime;
+    return window.__moveLongTasks.filter((entry) => entry.start >= start && entry.start < end);
+  }));
+});
+
+test('ticket diagram controls match the reference sizes and expose the plus and search icons', async ({ page }) => {
+  await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch', { tickets: ['AO-001'] }) }]);
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.locator('#cardDiagramChoose')).toHaveCSS('font-size', '14px');
+  await expect(page.locator('#cardDiagramChoose svg')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove the link' })).toHaveCSS('font-size', '14px');
+  await expect(page.locator('#cardDiagramPictureLabel')).toHaveCSS('font-size', '16px');
+  await page.getByRole('button', { name: 'Add another' }).click();
+  await expect(page.locator('.card-diagram-picker-tools label svg')).toBeVisible();
+  await expect(page.locator('#cardDiagramSearch')).toHaveCSS('font-size', '16px');
+  await page.locator('#cardPanelClose').click();
+  await page.getByRole('button', { name: 'Link diagrams' }).click();
+  await expect(page.locator('#boardDiagramTray > p')).toHaveCSS('font-size', '14.5px');
+});
+
+test('the phone tray stays above notices and the columns reach it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/pwa/#example');
+  await page.getByRole('button', { name: 'Link diagrams' }).click();
+  const tray = page.locator('#boardDiagramTray');
+  const notice = page.locator('#ledgerboardPreviewNotice');
+  await expect(tray).toBeVisible();
+  await expect(notice).toBeVisible();
+  const [trayBox, noticeBox, columnBox, tabsBox] = await Promise.all([
+    tray.boundingBox(), notice.boundingBox(), page.locator('.kanban-column[data-column="inbox"]').boundingBox(),
+    page.locator('#mobileColumnTabs').boundingBox(),
+  ]);
+  expect(trayBox.y + trayBox.height).toBeLessThan(noticeBox.y);
+  expect(Math.abs(columnBox.y + columnBox.height - trayBox.y)).toBeLessThanOrEqual(2);
+  expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual(trayBox.y);
+  await tray.getByRole('button', { name: 'Link Sign-up flow', exact: true }).click();
+  await tray.getByRole('combobox', { name: 'Choose a ticket for Sign-up flow' }).selectOption('AO-012');
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  const toastBox = await undo.locator('..').boundingBox();
+  expect(toastBox.y + toastBox.height).toBeLessThan(trayBox.y);
+  await undo.click();
 });
 
 test('the browser and Studio Back return to the same real ticket and focus its card', async ({ page }) => {

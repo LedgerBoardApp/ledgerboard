@@ -324,11 +324,15 @@ export class DiagramFileStore {
    * capped listing keeps the shallow entries, and in tree order. Links and
    * names a host could not address are skipped.
    */
-  public async tree(root: vscode.Uri): Promise<DiagramTree> {
+  public async tree(root: vscode.Uri, boardOnly = false): Promise<DiagramTree> {
     await this.idle();
     const rootLabel = `${baseName(root)}/${diagramTreeRules.DIAGRAMS_FOLDER}`;
     const directory = await this.diagramsFolder(root, false);
-    if (!directory) {return { entries: [], truncated: false, rootAvailable: true, folderExists: false, rootLabel };}
+    if (!directory) {
+      const tree: DiagramTree = { entries: [], truncated: false, rootAvailable: true, rootLabel };
+      if (boardOnly) {tree.folderExists = false;}
+      return tree;
+    }
     const entries: DiagramTreeEntry[] = [];
     const files: { entry: DiagramTreeEntry; uri: vscode.Uri }[] = [];
     const folders = [{ uri: directory, path: '', depth: 0 }];
@@ -377,7 +381,9 @@ export class DiagramFileStore {
         }
       }));
     }
-    return { entries: diagramTreeRules.sortTreeEntries(entries), truncated, rootAvailable: true, folderExists: true, rootLabel };
+    const tree: DiagramTree = { entries: diagramTreeRules.sortTreeEntries(entries), truncated, rootAvailable: true, rootLabel };
+    if (boardOnly) {tree.folderExists = true;}
+    return tree;
   }
 
   public async listPacks(root: vscode.Uri): Promise<Omit<DiagramPackListing, 'entries'> & { entries: Omit<DiagramPackListing['entries'][number], 'ref'>[] }> {
