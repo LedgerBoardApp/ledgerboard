@@ -24,17 +24,10 @@ const services = Object.freeze({
   'az-cosmos': 'database', 'aws-r53': 'internet',
 });
 
-const frameStyles = Object.freeze({
-  'az-rg': { stroke: '#85808f', dash: 'dashed' },
-  'az-vnet': { stroke: '#2b88d8', dash: 'dashed' },
-  'az-sn': { stroke: '#6aa8e6' },
-  'aws-cloud': {},
-  'aws-vpc': { stroke: '#8c4fff' },
-  'aws-priv': { stroke: '#00a4a6' },
-  'aws-pub': { stroke: '#7aa116' },
-  'g-proj': { stroke: '#b5b9c1' },
-  'g-region': { stroke: '#4285f4' },
-  'g-sn': { stroke: '#34a853' },
+const frameShapes = Object.freeze({
+  'az-rg': 'azure-resource-group', 'az-vnet': 'azure-virtual-network', 'az-sn': 'azure-subnet',
+  'aws-cloud': 'aws-cloud', 'aws-vpc': 'aws-vpc', 'aws-priv': 'aws-private-subnet', 'aws-pub': 'aws-public-subnet',
+  'g-proj': 'google-project', 'g-region': 'google-region', 'g-sn': 'google-subnet',
 });
 
 const host = {
@@ -197,9 +190,8 @@ function cloud(name, nodes, frames, edges) {
   for (const id of Object.keys(frames)) frameBox(id, children, bounds, frames);
   for (const [id, [label, style, members]] of Object.entries(frames)) {
     const [left, top, right, bottom] = bounds.get(id);
-    objects[id] = { kind: 'roundedRect', box: [left, top, Math.round((right - left) * 100) / 100, Math.round((bottom - top) * 100) / 100], text: label,
-      style: { fill: 'none', strokeWidth: 1.5, cornerRadius: 8, fontSize: 13, fontWeight: 'bold',
-        textAlign: 'left', verticalAlign: 'top', ...frameStyles[style] } };
+    objects[id] = { kind: 'shape', shape: `cloud-boundaries.${frameShapes[style]}`, box: [left, top, Math.round((right - left) * 100) / 100, Math.round((bottom - top) * 100) / 100], text: label,
+      style: { strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } };
     objects[`${id}-group`] = { kind: 'group', members: [id, ...members.map(member => frames[member] ? `${member}-group` : member)],
       extensions: { 'app.ledgerboard.container': { frame: id, pad: 20 } } };
     positions.set(id, [(left + right) / 2, (top + bottom) / 2]);
@@ -213,7 +205,7 @@ function cloud(name, nodes, frames, edges) {
     const aligned = a[0] === b[0] || a[1] === b[1];
     const fromEnd = end(from, b, children.has(from) ? bounds : new Map(), source);
     const toEnd = end(to, a, children.has(to) ? bounds : new Map(), target);
-    const bends = [];
+    const bends = options.bends?.map(point => at(...point)) ?? [];
     if (!aligned && options.before) {
       const start = cloudEnd(from, fromEnd, b, objects);
       const finish = cloudEnd(to, toEnd, a, objects);
@@ -233,6 +225,7 @@ function cloud(name, nodes, frames, edges) {
       ...(label ? { text: label } : {}),
       ...(bends.length ? { bends } : {}),
       style: { strokeWidth: options.soft ? 1.6 : 2, arrowEnd: 'arrow', routing: aligned ? 'straight' : 'elbow',
+        ...(options.labelPosition !== undefined ? { labelPosition: options.labelPosition } : {}),
         ...(options.soft ? { dash: 'dashed', stroke: '#85808f' } : {}) },
     };
   }
@@ -282,7 +275,8 @@ const examples = {
     sql: [5.05, 1.5, 'az-sqlmi', 'Finance data', 'SQL Managed Instance'],
   }, { hub: ['Hub VNet', 'az-vnet', ['vpn', 'fw', 'bastion', 'dns']],
     web: ['Spoke VNet: web', 'az-vnet', ['agw', 'aks']], fin: ['Spoke VNet: finance', 'az-vnet', ['vm', 'sql']] },
-  [['onprem', 'vpn'], ['vpn', 'fw'], ['fw', 'agw', 'peering'], ['fw', 'vm', 'peering'], ['agw', 'aks'], ['vm', 'sql']]),
+  [['onprem', 'vpn'], ['vpn', 'fw'], ['fw', 'agw', 'peering', { bends: [[3.1, 0.75], [3.1, 0]], labelPosition: 0.75 }],
+    ['fw', 'vm', 'peering', { bends: [[3.1, 0.75], [3.1, 1.5]], labelPosition: 0.75 }], ['agw', 'aks'], ['vm', 'sql']]),
   'aks-baseline': () => cloud('AKS baseline', {
     user: [0, 1, 'az-users', 'Customers'], agw: [1.3, 1, 'az-agw', 'Entry + WAF', 'App Gateway'],
     aks: [2.5, 1, 'az-aks', 'Cluster', 'AKS'], fw: [3.7, 1, 'az-fw', 'Firewall', 'Azure Firewall'],
@@ -309,6 +303,13 @@ const examples = {
     app: ['Private', 'aws-priv', ['a1', 'a2']], data: ['Private', 'aws-priv', ['d1', 'd2']] },
   [['user', 'dns'], ['dns', 'elb'], ['elb', 'a1'], ['elb', 'a2'], ['a1', 'd1'], ['a2', 'd2'], ['d1', 'd2', 'copies']]),
 };
+
+export const diagramStartingPoints = Object.freeze([
+  ['launch-flow', 'Flowchart'], ['site-map', 'Site map'], ['hosting-on-azure', 'Web app on Azure'],
+  ['company-network', 'Hub and spoke network'], ['aks-baseline', 'AKS baseline'], ['chat-with-data', 'Chat with your documents'],
+  ['hosting-on-aws', 'Web app on AWS'], ['three-tier', 'Three-tier web app'], ['newsletter-on-aws', 'Event-driven app'],
+  ['hosting-on-gcp', 'Web app on Google Cloud'], ['signup-reporting', 'Data pipeline'],
+].map(([id, name]) => Object.freeze({ id, name })));
 
 export function exampleIds() {
   return Object.keys(examples);

@@ -1,6 +1,6 @@
 # Shape packs
 
-A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships seven
+A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships eight
 built-in packs, and teams can install further packs (cloud provider icons, network symbols, domain
 notations) from local files without changing the renderer, the file format or the editor. A pack
 never contains code, markup or links: every coordinate is a small arithmetic expression over the
@@ -107,14 +107,14 @@ Unknown fields are rejected at every level, so a typo fails loudly instead of be
 | `keywords` | Optional, at most 24 words of at most 40 characters, used by search. |
 | `size` | Default `[width, height]` for a new object, each from 1 to 4096. |
 | `resize` | Optional `free` (default), `square` (keep width equal to height) or `aspect` (keep the default proportions): the constraint an editor applies while resizing. |
-| `container` | Optional boolean, default `false`. `true` inserts an empty, auto-fitted container with this shape as its frame. The built-in `basic.frame`, `azure-groups` and `aws-groups` shapes set it. The flag does not change an existing ungrouped shape. |
+| `container` | Optional boolean, default `false`. `true` inserts an empty, auto-fitted container with this shape as its frame. The built-in `basic.frame`, `azure-groups`, `aws-groups` and `cloud-boundaries` shapes set it. The flag does not change an existing ungrouped shape. |
 | `params` | Optional, at most 8 named numbers: `{ "r": { "default": 12, "min": 0, "max": 500 } }`. Names follow `[a-z][a-z0-9]{0,15}` and cannot be `w`, `h`, `min`, `max` or `clamp`. |
 | `geometry` | 1 to 16 paths, painted in order. The first path is the shape's body. |
 | `ports` | Optional, at most 32 connection points. |
 | `textBox` | Optional `{x, y, width, height}` of expressions: where the label is laid out. |
 | `labelTitle` | Optional boolean, default `false`. `true` defaults to top-aligned, centred text with 1.35 line spacing. The first authored paragraph is bold and 1 px larger, including when it wraps; later paragraphs are regular. The built-in `services` shapes use it. |
 | `outline` | Optional `path` (default) or `box`; see [Outline](#outline). |
-| `style` | Optional defaults: `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), and `dash` (`solid`, `dashed` or `dotted`). Used when the object's own style leaves them unset. |
+| `style` | Optional defaults: `fill`, `stroke` and `textColor` (`#RRGGBB`; `fill` and `stroke` also accept `none`), `dash` (`solid`, `dashed` or `dotted`), `textAlign` (`left`, `center` or `right`) and `verticalAlign` (`top`, `middle` or `bottom`). Used when the object's own style leaves them unset. |
 | `legacyKind` | Only for shapes that re-express a v1 symbol: the classic kind the symbol was drawn on. |
 
 ### Paths
@@ -366,7 +366,7 @@ Ties keep registration order, and an empty query lists every shape.
 
 ### Bundling a built-in pack (contributors)
 
-The seven built-ins are registered in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
+The eight built-ins are registered in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
 when it is intended to ship with the extension: record `license` and `origin` truthfully, confirm
 redistribution rights, add provenance below, and test every shape's geometry at several sizes.
 Users and teams should install local packs instead; do not bundle a team-specific pack.
@@ -408,12 +408,17 @@ Users and teams should install local packs instead; do not bundle a team-specifi
 | `annotation` (Annotation) | 10: note, sticky note, comment, bracket label, divider, badge, tag, highlight, banner and number marker | Notes, Markup | Original LedgerBoard geometry | MIT |
 | `azure-groups` (Azure groups) | 6: subscription, resource group, virtual network, subnet, region and availability zone; container boundaries without service icons | Boundaries | Original LedgerBoard geometry | MIT |
 | `aws-groups` (AWS groups) | 8: AWS Cloud, Region, Availability Zone, VPC, public subnet, private subnet, security group and Auto Scaling group; container frames without vendor artwork | Groups | Original LedgerBoard geometry | MIT |
+| `cloud-boundaries` (Cloud boundaries) | 11: Azure resource group, virtual network and subnet; AWS Cloud, VPC, public and private subnet; Google Cloud project, region, VPC network and subnet. Thin, tinted frames with top-left names | Azure, AWS, Google Cloud | Original LedgerBoard geometry | MIT |
 | `services` (Services) | 20 vendor-neutral icons: people, web page, gateway, container, database, queue, email, events, function, cache, cluster, server, storage, security, secret, monitoring, internet, phone, load balancer and AI model | Services | Original LedgerBoard artwork | MIT |
 
 `builtInShapePacks` exports these definitions exactly as registered. The v1 symbols also keep their
 own provenance rows in [the diagram README](README.md#built-in-symbol-provenance).
 The original service SVGs and their [pack data](../../images/service-icons/services.ledgerpack.json)
 are committed under `images/service-icons/`; no vendor artwork or external assets are used.
+`cloud-boundaries` provides the current cloud frames; `azure-groups` and `aws-groups` stay unchanged
+for existing diagrams. The new frames have 8 px corners, top-left names and a separate surface path
+under each tint. The surface and tint use `opacity` so the boundary and label remain legible in
+both themes; the Azure subnet uses only the surface.
 
 The [Azure architecture import guide](packs/azure.md) explains how to build local icon packs from
 Microsoft's official download and its current terms. The [mapping](packs/azure.map.json) records

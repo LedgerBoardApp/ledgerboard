@@ -30,6 +30,8 @@ async function showLinkedDiagrams(page, cardId) {
   await page.getByRole('menuitem', { name: 'Linked diagrams' }).click();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(tree(page).locator('[data-testid="tree-ticket-filter"]')).toContainText(cardId);
+  const folders = home(page).getByRole('button', { name: 'Folders', exact: true });
+  if (await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
 }
 
 test.describe('Studio ticket links', () => {

@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 
-import { menuItem } from './studio-chrome-fixture.mjs';
+import { homeBlank, homeOpen, menuItem } from './studio-chrome-fixture.mjs';
 
 /** Starts an editable diagram: a draft in the web app without a folder, a file in VS Code. */
 async function startDiagram(page, { standalone }) {
   await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
-  await page.locator(`[data-testid="${standalone ? 'home-try-draft' : 'home-new'}"]`).click();
+  await homeBlank(page);
   await expect(page.locator('#studioHome')).toBeHidden();
   // A new file in the folder asks for its name straight away; a draft does not.
   if (!standalone) await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
@@ -20,10 +20,13 @@ async function rename(page, name) {
   await expect(title).toHaveText(name);
 }
 
-/** Opens More → Version history… and returns the dialog that holds the version panels. */
+/** Opens Version history from Home or the drawing's More menu and returns its dialog. */
 async function openVersions(page) {
-  await page.locator('[data-testid="topbar-more"]').click();
-  await menuItem(page, 'Version history…').click();
+  if (await page.locator('#studioHome').isVisible()) await homeOpen(page, 'Version history…');
+  else {
+    await page.locator('[data-testid="topbar-more"]').click();
+    await menuItem(page, 'Version history…').click();
+  }
   const versions = page.locator('[data-testid="topbar-versions"]');
   await expect(versions).toBeVisible();
   return versions;
@@ -150,9 +153,10 @@ test('public web users connect to their own OneDrive and browse folders without 
   await mockOneDriveFolders(page);
   await page.goto('/?driveVersions&standalone#diagrams');
   await page.locator('#startDiagramsLink').click();
-  await expect(page.locator('[data-testid="home-choose-folder"]')).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__diagramOneDriveMock.connections.length)).toBe(0);
-  await page.getByRole('button', { name: 'Open from OneDrive…' }).click();
+  await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open from OneDrive…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Open from OneDrive' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Public Microsoft app client ID')).toBeHidden();
@@ -167,7 +171,7 @@ test('public web users connect to their own OneDrive and browse folders without 
   await dialog.getByRole('button', { name: 'Use this folder' }).click();
   await expect(dialog.getByText('Selected folder: Projects/Diagrams')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open from OneDrive…' })).toBeFocused();
+  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true })).toBeFocused();
   expect(await page.evaluate(() => window.__diagramOneDriveMock.disconnects)).toBe(0);
 });
 

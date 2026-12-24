@@ -32,7 +32,7 @@ const shapeKeys = new Set(['id', 'name', 'category', 'keywords', 'size', 'resize
   'textBox', 'outline', 'style', 'legacyKind', 'container', 'labelTitle']);
 const pathKeys = new Set(['d', 'icon', 'frame', 'fill', 'stroke', 'strokeWidth', 'opacity', 'round', 'fillRule']);
 const boxKeys = ['x', 'y', 'width', 'height'];
-const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash']);
+const styleKeys = new Set(['fill', 'stroke', 'textColor', 'dash', 'textAlign', 'verticalAlign']);
 const dashes = new Set(['solid', 'dashed', 'dotted']);
 const functions = new Map([
   ['min', { least: 2, most: 8, apply: values => Math.min(...values) }],
@@ -352,6 +352,10 @@ function inspectStyle(style, at, fail) {
   for (const [key, value] of Object.entries(style)) {
     if (key === 'dash') {
       if (!dashes.has(value)) fail(`${at}.${key}`, 'must be solid, dashed or dotted');
+    } else if (key === 'textAlign') {
+      if (!['left', 'center', 'right'].includes(value)) fail(`${at}.${key}`, 'must be left, center or right');
+    } else if (key === 'verticalAlign') {
+      if (!['top', 'middle', 'bottom'].includes(value)) fail(`${at}.${key}`, 'must be top, middle or bottom');
     } else if (!matches(value, colourPattern) && !(value === 'none' && key !== 'textColor')) {
       fail(`${at}.${key}`, 'must be a #RRGGBB colour');
     }

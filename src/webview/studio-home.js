@@ -1,7 +1,7 @@
 /**
  * LedgerBoard Diagram Studio: Home (`#studioHome`).
  *
- * Shown while no diagram is open. A hero with "New diagram", then a gallery of every
+ * Shown while no diagram is open. A gallery of every
  * diagram in the folder, grouped by folder, each card with a live thumbnail of its
  * first page. Thumbnails render lazily as cards scroll into view and are cached per
  * file version and theme. Cards open on click and have a menu to rename, duplicate,
@@ -16,7 +16,7 @@
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
   const { el, svgEl, icon, registerIcons } = studio.dom ?? {};
   const THUMB_CACHE_LIMIT = 200;
-  const RECENT_MIN = 5;
+  const FILTERS = [["all", "All"], ["flow", "Flowcharts"], ["azure", "Azure"], ["aws", "AWS"], ["gcp", "Google Cloud"]];
 
   registerIcons?.({
     "home-folder-plus": {
@@ -66,44 +66,6 @@
     return root.LedgerBoardDiagramLinks?.describeThumbnail(source, dark) ?? { kind: "unreadable" };
   }
 
-  /**
-   * A small inline drawing for the hero and empty states: three shapes joined by arrows,
-   * a sticky note and a pointer. Colours come from CSS classes so both themes work.
-   */
-  function illustration({ compact = false } = {}) {
-    const art = svgEl("svg", {
-      class: `studio-art${compact ? " studio-art--compact" : ""}`,
-      viewBox: "0 0 320 200",
-      "aria-hidden": "true",
-      focusable: "false",
-    });
-    const dots = svgEl("g", { class: "studio-art__dots" });
-    for (let y = 14; y < 200; y += 22) {
-      for (let x = 14; x < 320; x += 22) dots.append(svgEl("circle", { cx: x, cy: y, r: 1.1 }));
-    }
-    art.append(
-      dots,
-      svgEl("path", { class: "studio-art__wire", d: "M112 64C146 64 150 104 178 104" }),
-      svgEl("path", { class: "studio-art__wire", d: "M224 124C224 150 204 160 176 160" }),
-      svgEl("path", { class: "studio-art__wire studio-art__wire--dashed", d: "M70 88V136C70 150 82 158 96 158" }),
-      svgEl("path", { class: "studio-art__head", d: "M171 98L180 104L171 110" }),
-      svgEl("path", { class: "studio-art__head", d: "M183 154L174 160L183 166" }),
-      svgEl("path", { class: "studio-art__head", d: "M90 152L98 158L90 164" }),
-      svgEl("rect", { class: "studio-art__shape studio-art__shape--a", x: 28, y: 40, width: 84, height: 48, rx: 12 }),
-      svgEl("rect", { class: "studio-art__ink", x: 44, y: 56, width: 44, height: 6, rx: 3 }),
-      svgEl("rect", { class: "studio-art__ink studio-art__ink--soft", x: 44, y: 68, width: 30, height: 5, rx: 2.5 }),
-      svgEl("path", { class: "studio-art__shape studio-art__shape--b", d: "M224 72L262 104L224 136L186 104Z" }),
-      svgEl("rect", { class: "studio-art__ink", x: 210, y: 101, width: 28, height: 6, rx: 3 }),
-      svgEl("ellipse", { class: "studio-art__shape studio-art__shape--c", cx: 136, cy: 160, rx: 38, ry: 22 }),
-      svgEl("rect", { class: "studio-art__ink", x: 120, y: 157, width: 32, height: 6, rx: 3 }),
-      svgEl("g", { class: "studio-art__note", transform: "rotate(6 268 40)" },
-        svgEl("rect", { x: 244, y: 18, width: 50, height: 46, rx: 4 }),
-        svgEl("path", { class: "studio-art__note-line", d: "M252 32H284M252 41H280M252 50H272" })),
-      svgEl("path", { class: "studio-art__cursor", d: "M270 150L270 176L277 169L283 182L288 180L282 167L292 167Z" }),
-    );
-    return art;
-  }
-
   /** A neutral stand-in for a thumbnail that cannot be drawn. */
   function placeholder(kind) {
     const label = kind === "blank" ? "Empty canvas" : kind === "unsupported" ? "Newer format" : kind === "loading" ? "" : "Preview unavailable";
@@ -133,15 +95,32 @@
     const queue = [];
     let active = 0;
     let search = "";
+    let kind = "all";
+    let metadata = new Map();
+    let metadataSignature = "";
+    let metadataPending = "";
+    let lastFocus = "";
+    let pendingFocus = null;
     let dark = prefersDark(store?.getState?.().settings);
     let observer = null;
     let announceTimer = 0;
     let destroyed = false;
 
+    function treeFor(entries, fallback = { children: [] }) {
+      const tree = D.buildDiagramTree?.(entries) ?? fallback;
+      if (ctx.sample?.active()) {
+        const order = ctx.sample.order?.() ?? [];
+        const positions = new Map(order.map((id, index) => [id, index]));
+        if (positions.size) tree.children.sort((left, right) =>
+          (positions.get(left.file?.fileId) ?? order.length) - (positions.get(right.file?.fileId) ?? order.length));
+      }
+      return tree;
+    }
+
     function state() {
       if (ctx.sample?.active()) {
         const entries = ctx.sample.files?.() ?? [];
-        return { status: "ready", entries, tree: D.buildDiagramTree(entries), rootAvailable: true, rootLabel: "Website launch",
+        return { status: "ready", entries, tree: treeFor(entries), rootAvailable: true, rootLabel: "Website launch",
           filter: {}, linked: new Set(), linkedStatus: "ready" };
       }
       return directory?.state ?? { status: "ready", entries: [], tree: { children: [] }, rootAvailable: false, filter: {} };
@@ -159,8 +138,15 @@
     }
 
     function newDiagram(options = {}) {
-      if (ctx.newDiagram) return ctx.newDiagram(options);
-      return directory?.newDiagram?.(options);
+      const work = ctx.newDiagram ? ctx.newDiagram(options) : directory?.newDiagram?.(options);
+      return Promise.resolve(work).then((result) => {
+        if (result?.ok) {
+          const file = result.file;
+          const path = file?.path ?? state().entries?.find((entry) => entry.fileId === (file?.fileId ?? file?.id))?.path;
+          if (path) lastFocus = path;
+        }
+        return result;
+      });
     }
 
     // ---- Static structure ----
@@ -174,53 +160,25 @@
       "aria-haspopup": "menu", "aria-expanded": "false", title: "New diagram menu", "data-testid": "home-new-menu",
     }, icon("chevron-down", { size: 14 }), el("span", { class: "studio-new-menu-label", text: "New from template" }));
     const newGroup = el("div", { class: "studio-new-split studio-new-split--home" }, newButton, newMenu);
-    const folderButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-home__secondary",
-      "data-testid": "home-new-folder",
-    }, icon("home-folder-plus", { size: 16 }), el("span", { class: "studio-home__secondary-label", text: "New folder" }));
-    const draftButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-btn--ghost studio-home__draft",
-      "data-testid": "home-try-draft",
-    }, icon("tree-draft", { size: 16 }), el("span", { text: "Try without saving" }));
-    const openFileButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-btn--ghost studio-home__open-file",
-      title: "Open a .ledgerdraw file from this device",
-      "data-testid": "home-open-file",
-    }, icon("home-open-file", { size: 16 }), el("span", { text: "Open a file…" }));
-    const oneDriveButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-btn--ghost studio-home__open-file",
-      title: "Connect to Microsoft and choose a diagram in your own OneDrive",
-      "data-testid": "home-open-onedrive",
-    }, icon("bar-cloud", { size: 16 }), el("span", { text: "Open from OneDrive…" }));
-    const githubButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-btn--ghost studio-home__open-file",
-      title: "Connect to GitHub and choose a diagram in an installed repository",
-      "data-testid": "home-open-github",
-    }, icon("bar-code", { size: 16 }), el("span", { text: "Open from GitHub…" }));
-    const mermaidButton = el("button", {
-      type: "button",
-      class: "studio-btn studio-btn--ghost studio-home__import-mermaid",
-      title: "Turn a Mermaid flowchart into a new diagram",
-      "data-testid": "home-import-mermaid",
-    }, icon("home-mermaid", { size: 16 }), el("span", { text: "Import Mermaid…" }));
+    const foldersButton = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-home__folders", "aria-controls": "studioSidebar",
+      "aria-expanded": "false", "data-testid": "home-folders",
+    }, icon("tree-folder", { size: 16 }), el("span", { text: "Folders" }));
+    const openButton = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-home__open", "aria-haspopup": "menu", "aria-expanded": "false",
+      "data-testid": "home-open",
+    }, icon("home-open-file", { size: 16 }), el("span", { text: "Open" }), icon("chevron-down", { size: 13 }));
     const eyebrow = el("p", { class: "studio-home__eyebrow", "data-testid": "home-root" });
     const title = el("h1", { class: "studio-home__title", id: "studioHomeTitle" });
     const lede = el("p", { class: "studio-home__lede" });
-    const quietActions = el("div", { class: "studio-home__actions-quiet" }, openFileButton, oneDriveButton, githubButton, mermaidButton);
-    const actions = el("div", { class: "studio-home__actions" }, newGroup, folderButton, draftButton, quietActions);
-    const art = el("div", { class: "studio-home__art" }, illustration());
+    const quietActions = el("div", { class: "studio-home__actions-quiet" }, foldersButton, openButton);
     const hero = el("header", { class: "studio-home__hero", "data-testid": "home-hero" },
-      el("div", { class: "studio-home__hero-text" }, eyebrow, title, lede, actions), art);
+      el("div", { class: "studio-home__hero-text" }, eyebrow, title, lede));
     const searchInput = el("input", {
       type: "search",
       id: "studioHomeSearch",
       class: "studio-input studio-home__search-input",
-      placeholder: "Search diagrams",
+      placeholder: "Find a diagram",
       autocomplete: "off",
       spellcheck: "false",
       "aria-label": "Search diagrams",
@@ -230,11 +188,12 @@
     const searchBox = el("label", { class: "studio-home__search" }, icon("search", { size: 15 }), searchInput);
     const countNode = el("span", { class: "studio-home__count", "data-testid": "home-count" });
     const headingText = el("span", { text: "All diagrams" });
+    const filters = el("div", { class: "studio-home__filters", role: "group", "aria-label": "Diagram kinds" });
     const toolbar = el("div", { class: "studio-home__toolbar" },
-      el("h2", { class: "studio-home__heading" }, headingText, countNode), searchBox);
+      el("h2", { class: "studio-home__heading" }, headingText, countNode), filters, quietActions, searchBox, newGroup);
     const ticketStrip = el("div", { class: "studio-home__ticket", "data-testid": "home-ticket", hidden: true });
     const content = el("div", { class: "studio-home__content", id: "studioHomeContent", "aria-live": "off" });
-    const inner = el("div", { class: "studio-home__inner" }, hero, ticketStrip, toolbar, content);
+    const inner = el("div", { class: "studio-home__inner" }, toolbar, hero, ticketStrip, content);
     container.replaceChildren(inner);
     container.classList.add("studio-home--ready");
     container.setAttribute("aria-labelledby", "studioHomeTitle");
@@ -242,25 +201,37 @@
 
     newButton.addEventListener("click", () => {
       const ticketId = state().filter?.ticketId;
-      void newDiagram(ticketId ? { ticket: ticketId, name: `${ticketId} diagram` } : {});
+      void studio.templates?.newFromStart?.({ store, directory, newDiagram, ticket: ticketId, announce });
     });
     studio.templates?.bindMenu?.(newButton, newMenu, {
-      blank: () => newButton.click(),
-      template: () => void studio.templates.newFromTemplate({ store, directory, newDiagram, announce }),
+      blank: () => void newDiagram({ ticket: state().filter?.ticketId || undefined }),
+      template: () => void studio.templates?.newFromTemplate?.({ store, directory, newDiagram, announce }),
     });
-    folderButton.addEventListener("click", () => {
-      if (!state().rootAvailable) void directory?.chooseFolder?.();
-      else void createFolder();
+    newMenu.hidden = true;
+    foldersButton.addEventListener("click", () => {
+      ctx.layout?.showTab?.("diagrams");
+      ctx.layout?.toggleSidebar?.();
+      if (ctx.layout?.sidebarOpen?.()) ctx.focusTree?.();
     });
-    draftButton.addEventListener("click", () => void newDiagram({ draft: true }));
-    openFileButton.addEventListener("click", () => {
+    ctx.layout?.subscribe?.(() => {
+      foldersButton.setAttribute("aria-expanded", String(ctx.layout.sidebarOpen()));
+    });
+    openButton.addEventListener("click", () => {
+      const actions = [];
+      if (standalone && !state().rootAvailable) actions.push({ label: "Choose folder…", icon: "home-open-folder", onSelect: () => void directory?.chooseFolder?.() });
+      if (canOpenFile()) actions.push({ label: "Open a file…", icon: "home-open-file", onSelect: openFile });
+      if (canImportMermaid()) actions.push({ label: "Import Mermaid…", icon: "home-mermaid", onSelect: importMermaid });
+      if (standalone && typeof ctx.openOneDrive === "function") actions.push({ label: "Open from OneDrive…", icon: "bar-cloud", onSelect: () => void ctx.openOneDrive("open", openButton) });
+      if (typeof ctx.openGithub === "function" && ctx.githubAvailable?.() !== false) actions.push({ label: "Open from GitHub…", icon: "bar-code", onSelect: () => void ctx.openGithub("open", openButton) });
+      if (ctx.hasVersionHistory?.()) actions.push({ label: "Version history…", icon: "bar-history", onSelect: () => ctx.openVersionHistory?.(openButton) });
+      if (actions.length) ui?.menu?.(actions, { anchor: openButton, align: "end", label: "Open", returnFocus: openButton });
+    });
+    function openFile() {
       Promise.resolve(editor.openFromDevice?.()).catch((error) => toast(error?.message || "That file could not be opened.", "error"));
-    });
-    oneDriveButton.addEventListener("click", () => void ctx.openOneDrive?.("open", oneDriveButton));
-    githubButton.addEventListener("click", () => void ctx.openGithub?.("open", githubButton));
-    mermaidButton.addEventListener("click", () => {
+    }
+    function importMermaid() {
       Promise.resolve(editor.importMermaid?.()).catch((error) => toast(error?.message || "Mermaid import is not available.", "error"));
-    });
+    }
 
     function canOpenFile() {
       return typeof editor.openFromDevice === "function" && editor.transfers?.available?.openFile !== false;
@@ -270,12 +241,34 @@
       return typeof editor.importMermaid === "function" && editor.transfers?.available?.mermaidImport === true;
     }
 
-    async function createFolder() {
-      const created = await directory?.newFolder?.({ parent: "" });
-      if (created) {
-        ctx.revealInSidebar?.(created);
-        announce(`Created folder ${created}. Rename it in the sidebar.`);
+    function metadataOf(file) {
+      return metadata.get(file?.fileId) ?? (file?.tickets ? { tickets: file.tickets, kinds: D.diagramKinds?.(ctx.sample?.source?.(file.fileId)) ?? [] } : null);
+    }
+
+    function loadMetadata(current) {
+      const entries = current.entries ?? [];
+      if (!current.rootAvailable || current.status !== "ready" || !entries.length) {
+        if (metadataSignature) { metadata = new Map(); metadataSignature = ""; }
+        return;
       }
+      const key = entries.map(file => `${file.fileId}:${file.modified ?? ""}:${revisions.get(file.fileId) ?? 0}`).join("|");
+      if (metadataSignature === key || metadataPending === key) return;
+      metadataPending = key;
+      if (ctx.sample?.active()) {
+        metadata = new Map(entries.map(file => [file.fileId, {
+          tickets: file.tickets ?? [], kinds: D.diagramKinds?.(ctx.sample.source?.(file.fileId)) ?? [],
+        }]));
+        metadataSignature = key;
+        metadataPending = "";
+        return;
+      }
+      void directory?.readMetadata?.(entries).then((values) => {
+        if (destroyed || metadataPending !== key) return;
+        metadata = values ?? new Map();
+        metadataSignature = key;
+        metadataPending = "";
+        render({ force: true });
+      });
     }
 
     // ---- Thumbnails ----
@@ -337,14 +330,30 @@
       }
       const extra = card.querySelector(".studio-home__card-extra");
       if (extra) {
-        const linked = (description.tickets ?? []).slice(0, 2).map((id) => el("span", {
-          class: "studio-home__card-ticket",
-          title: tickets.find?.(id) ? `Linked to ${id}` : `Linked to ${id} (not on this board)`,
-        }, icon("tree-ticket", { size: 11 }), id));
-        const more = (description.tickets?.length ?? 0) > 2 ? el("span", { class: "studio-home__card-ticket", text: `+${description.tickets.length - 2}` }) : null;
+        const linked = ticketLabels(description.tickets ?? []);
         const pages = description.pages > 1 ? el("span", { class: "studio-home__card-pages", text: `${description.pages} pages` }) : null;
-        extra.replaceChildren(...[...linked, more, pages].filter(Boolean));
+        extra.replaceChildren(...[...linked, pages].filter(Boolean));
       }
+    }
+
+    function ticketLabels(ids) {
+      if (!ids.length) return [el("span", { class: "studio-home__card-unlinked", text: "Not on a ticket" })];
+      const linked = ids.slice(0, 2).map((id) => {
+        const ticket = tickets.find?.(id);
+        const status = ticket ? tickets.status?.(ticket.column ?? ticket.columnId) : null;
+        const glyph = el("span", { class: "studio-home__card-ticket-status", "aria-hidden": "true" });
+        if (status) {
+          glyph.style.color = status.color;
+          glyph.append(svgEl("svg", { viewBox: "0 0 24 24", width: 13, height: 13, "aria-hidden": "true" },
+            svgEl("use", { href: `#${status.icon}` })));
+        } else glyph.append(icon("tree-ticket", { size: 13 }));
+        return el("span", {
+          class: "studio-home__card-ticket", title: ticket ? `${id}: ${ticket.title}` : `${id} (not on this board)`,
+        }, glyph, el("span", { class: "studio-home__card-ticket-id", text: id }),
+        ticket?.title ? el("span", { class: "studio-home__card-ticket-title", text: ticket.title }) : null);
+      });
+      if (ids.length > 2) linked.push(el("span", { class: "studio-home__card-ticket", text: `+${ids.length - 2}` }));
+      return linked;
     }
 
     function loadThumbnail(card, file) {
@@ -372,7 +381,7 @@
             const target = record.target;
             if (target.__studioFile) loadThumbnail(target, target.__studioFile);
           }
-        }, { root: container, rootMargin: "240px 0px" });
+        }, { root: container, rootMargin: "0px" });
       }
       card.__studioFile = file;
       if (observer) observer.observe(card);
@@ -382,6 +391,7 @@
     // ---- Card actions ----
     async function renameCard(node) {
       if (!directory) return;
+      lastFocus = node.path;
       const stem = stemOf(node.name);
       const value = await ui?.dialog?.prompt?.({
         title: "Rename diagram",
@@ -393,11 +403,18 @@
       if (value === null || value === undefined || value.trim() === stem) return;
       const result = await directory.rename(node.path, value);
       if (!result?.ok) toast(result?.message || "The diagram could not be renamed.", "error");
-      else announce(`Renamed to ${stemOf(result.path.split("/").pop())}.`);
+      else {
+        lastFocus = result.path;
+        announce(`Renamed to ${stemOf(result.path.split("/").pop())}.`);
+        focusCard(lastFocus);
+      }
     }
 
     async function deleteCard(node) {
       if (!directory) return;
+      const cards = [...content.querySelectorAll(".studio-home__card")];
+      const index = cards.findIndex(card => card.dataset.path === node.path);
+      const next = cards[index + 1]?.dataset.path ?? cards[index - 1]?.dataset.path ?? "";
       const stem = stemOf(node.name);
       const ok = await ui?.dialog?.confirm?.({
         title: `Delete “${stem}”?`,
@@ -407,7 +424,14 @@
         confirmLabel: standalone ? "Delete permanently" : "Move to trash",
         danger: true,
       });
-      if (ok) await directory.delete(node.path);
+      if (ok) {
+        lastFocus = next;
+        pendingFocus = next;
+        const result = await directory.delete(node.path);
+        if (result?.ok) {
+          if (focusCard(next)) pendingFocus = null;
+        } else pendingFocus = null;
+      }
     }
 
     function moveItems(node) {
@@ -443,6 +467,7 @@
     }
 
     function openNode(node) {
+      lastFocus = node.path;
       if (ctx.sample?.active()) ctx.sample.open?.(node.file?.id);
       else if (directory?.open) directory.open(node.path);
       else if (node.file) void editor.openEntry?.(node.file);
@@ -453,13 +478,13 @@
       const stem = stemOf(node.name);
       const legacy = isLegacyName(node.name);
       const folder = node.path.split("/").slice(0, -1).join(" / ");
-      const age = D.studioTreeAge ? D.studioTreeAge(Number(file.modified), Date.now()) : "";
-      const metaParts = [showFolder ? (folder || "Top level") : "", age].filter(Boolean);
+      const metaParts = [showFolder ? (folder || "Top level") : ""].filter(Boolean);
       const open = el("button", {
         type: "button",
         class: "studio-home__card-open",
         "aria-label": `Open ${stem}${showFolder && folder ? ` in ${folder}` : ""}${legacy ? ", older format" : ""}`,
         "data-testid": "home-card-open",
+        draggable: !ctx.sample?.active() ? "true" : undefined,
       },
       el("span", { class: "studio-home__thumb", "data-state": "loading" }, placeholder("loading")),
       el("span", { class: "studio-home__card-body" },
@@ -467,7 +492,7 @@
         el("span", { class: "studio-home__card-meta" },
           legacy ? el("span", { class: "studio-home__card-badge", text: "Older format" }) : null,
           metaParts.length ? el("span", { class: "studio-home__card-where", text: metaParts.join(" · ") }) : null,
-          el("span", { class: "studio-home__card-extra" }))));
+          el("span", { class: "studio-home__card-extra" }, ticketLabels(metadataOf(file)?.tickets ?? [])))));
       const more = el("button", {
         type: "button",
         class: "studio-btn studio-btn--ghost studio-btn--icon studio-btn--small studio-home__card-more",
@@ -488,7 +513,17 @@
         "data-path": node.path,
         "data-testid": "home-card",
         "data-legacy": legacy ? "true" : undefined,
+        draggable: !ctx.sample?.active() ? "true" : undefined,
       }, open, link, more);
+      article.addEventListener("focusin", () => { lastFocus = node.path; });
+      article.addEventListener("dragstart", (event) => {
+        if (ctx.sample?.active() || event.target.closest?.('[data-testid="home-card-more"], [data-testid="home-card-link"]')) { event.preventDefault(); return; }
+        event.dataTransfer?.setData("application/x-ledgerboard-diagram-path", node.path);
+        event.dataTransfer?.setData("text/plain", stem);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+        root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag", { detail: { path: node.path, type: "file" } }));
+      });
+      article.addEventListener("dragend", () => root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag")));
       link.addEventListener("click", () => ctx.ticketLinksButton?.(link, file));
       open.addEventListener("click", () => openNode(node));
       open.addEventListener("keydown", (event) => {
@@ -515,24 +550,13 @@
       return article;
     }
 
-    function newTile(folder = "") {
-      return el("button", {
-        type: "button",
-        class: "studio-home__new-tile",
-        "data-testid": "home-new-tile",
-        "aria-label": folder ? `New diagram in ${folder}` : "New diagram",
-        onClick: () => void newDiagram({ folder }),
-      }, el("span", { class: "studio-home__new-tile-icon" }, icon("plus", { size: 22 })),
-      el("span", { class: "studio-home__new-tile-label", text: "New diagram" }));
-    }
-
     function section({ id, heading, headingIcon, path = null, cards, action, bare = false }) {
       const headingId = `studioHomeSection-${id}`;
       const grid = el("div", { class: "studio-home__grid" }, cards);
       if (bare) {
         return el("section", { class: "studio-home__section is-bare", "aria-label": heading, "data-section": id, "data-testid": "home-section" }, grid);
       }
-      return el("section", { class: "studio-home__section", "aria-labelledby": headingId, "data-section": id, "data-testid": "home-section" },
+      const group = el("section", { class: "studio-home__section", "aria-labelledby": headingId, "data-section": id, "data-testid": "home-section" },
         el("div", { class: "studio-home__section-head" },
           el("h3", { class: "studio-home__section-title", id: headingId },
             headingIcon ? icon(headingIcon, { size: 15 }) : null,
@@ -540,6 +564,23 @@
           el("span", { class: "studio-home__section-count", text: String(cards.filter((node) => node.classList.contains("studio-home__card")).length) }),
           action ?? null),
         grid);
+      if (path) {
+        group.addEventListener("dragover", (event) => {
+          if (!event.dataTransfer?.types.includes("application/x-ledgerboard-diagram-path")) return;
+          event.preventDefault();
+          group.classList.add("is-drop-target");
+        });
+        group.addEventListener("dragleave", (event) => { if (!group.contains(event.relatedTarget)) group.classList.remove("is-drop-target"); });
+        group.addEventListener("drop", (event) => {
+          const source = event.dataTransfer?.getData("application/x-ledgerboard-diagram-path");
+          if (!source) return;
+          event.preventDefault();
+          group.classList.remove("is-drop-target");
+          const problem = D.studioTreeMoveProblem?.(source, "file", path);
+          if (!problem) void directory?.move?.(source, path);
+        });
+      }
+      return group;
     }
 
     function crumbs(path) {
@@ -553,19 +594,23 @@
     // ---- Rendering ----
     function filtered(current) {
       const only = current.filter?.ticketId ? (current.linked ?? new Set()) : null;
-      if (D.studioTreeFilter) return D.studioTreeFilter(current.tree, { text: search, only });
-      return { tree: current.tree, matches: 0, total: 0 };
+      const all = D.studioTreeFiles?.(current.tree) ?? [];
+      const query = fold(search.trim());
+      const files = all.filter(node => {
+        if (only && !only.has(node.path)) return false;
+        const data = metadataOf(node.file);
+        if (kind !== "all" && !data?.kinds?.includes(kind)) return false;
+        if (!query) return true;
+        const linked = data?.tickets ?? [];
+        return [node.path, data?.title, ...linked, ...linked.map(id => tickets.find?.(id)?.title)]
+          .filter(Boolean).some(value => fold(value).includes(query));
+      });
+      const entries = files.map(node => ({ ...node.file, path: node.path, name: node.name, type: "file" }));
+      return { tree: treeFor(entries, current.tree), files, matches: files.length, total: all.length };
     }
 
     function countFiles(tree) {
       return D.studioTreeFiles ? D.studioTreeFiles(tree).length : 0;
-    }
-
-    function setButton(button, { label, iconName, testid, primary }) {
-      button.replaceChildren(icon(iconName, { size: 16 }), el("span", { text: label }));
-      if (testid) button.dataset.testid = testid;
-      button.classList.toggle("studio-btn--primary", Boolean(primary));
-      button.classList.toggle("studio-btn--ghost", !primary && button === draftButton);
     }
 
     function renderHero(current, total) {
@@ -573,40 +618,30 @@
       const ticketId = current.filter?.ticketId ?? "";
       const compact = rooted && total > 0;
       hero.dataset.size = compact ? "compact" : "full";
-      art.hidden = compact;
+      hero.hidden = compact;
       eyebrow.replaceChildren(...(rooted && current.rootLabel
         ? [icon("tree-folder", { size: 14 }), el("span", { class: "studio-home__root", title: current.rootLabel, text: current.rootLabel })]
         : [icon("home-sparkle", { size: 14 }), el("span", { text: "Diagram Studio" })]));
-      if (!rooted) {
-        title.textContent = standalone ? "Draw it out, right beside your board" : "Open a folder to keep your diagrams";
-        lede.textContent = standalone
-          ? "Choose your board’s folder and every drawing is kept there as a plain .ledgerdraw file."
-          : "Open your board’s folder in VS Code and every drawing is kept in its diagrams folder.";
-      } else if (!total) {
+      eyebrow.hidden = true;
+      if (!total) {
         title.textContent = "Draw your first diagram";
-        lede.textContent = "Sketch flows, architectures and plans, right beside your board.";
+        lede.textContent = "Start with an empty page, or change one of these.";
       } else {
         title.textContent = "Diagrams";
         lede.textContent = "";
       }
       lede.hidden = !lede.textContent;
-      // One primary action per state: New diagram, Choose folder… (web without a folder) or the draft
-      // (VS Code without a folder). With a ticket filter the ticket strip's "New linked diagram" leads.
-      newButton.hidden = !rooted || Boolean(ticketId);
+      newButton.hidden = Boolean(ticketId);
       newGroup.dataset.only = newButton.hidden ? "true" : "false";
       newMenu.setAttribute("aria-label", newButton.hidden ? "New from template" : "New diagram menu");
       newMenu.title = newButton.hidden ? "New from template" : "New diagram menu";
-      folderButton.hidden = ctx.sample?.active() || (!rooted && !standalone);
-      newMenu.hidden = Boolean(ctx.sample?.active());
-      if (rooted) setButton(folderButton, { label: "New folder", iconName: "home-folder-plus", testid: "home-new-folder", primary: false });
-      else setButton(folderButton, { label: "Choose folder…", iconName: "home-open-folder", testid: "home-choose-folder", primary: true });
-      draftButton.hidden = rooted;
-      setButton(draftButton, { label: "Try without saving", iconName: "tree-draft", testid: "home-try-draft", primary: !rooted && !standalone });
-      openFileButton.hidden = !canOpenFile();
-      oneDriveButton.hidden = ctx.sample?.active() || !standalone || typeof ctx.openOneDrive !== "function";
-      githubButton.hidden = ctx.sample?.active() || typeof ctx.openGithub !== "function" || ctx.githubAvailable?.() === false;
-      mermaidButton.hidden = ctx.sample?.active() || !rooted || !canImportMermaid();
-      quietActions.hidden = openFileButton.hidden && oneDriveButton.hidden && githubButton.hidden && mermaidButton.hidden;
+      newMenu.hidden = true;
+      foldersButton.hidden = !rooted;
+      foldersButton.setAttribute("aria-expanded", String(ctx.layout?.sidebarOpen?.() ?? false));
+      const cloud = !ctx.sample?.active() && ((standalone && typeof ctx.openOneDrive === "function")
+        || (typeof ctx.openGithub === "function" && ctx.githubAvailable?.() !== false));
+      openButton.hidden = !canOpenFile() && !cloud && !canImportMermaid() && !ctx.hasVersionHistory?.() && !(standalone && !rooted);
+      quietActions.hidden = foldersButton.hidden && openButton.hidden;
     }
 
     function renderTicket(current) {
@@ -659,31 +694,42 @@
           el("span", { class: "studio-home__skeleton-thumb" }), el("span", { class: "studio-home__skeleton-line" }))));
     }
 
-    function features(rooted) {
-      const item = (iconName, heading, text) => el("li", { class: "studio-home__feature" },
-        el("span", { class: "studio-home__feature-icon" }, icon(iconName, { size: 18 })),
-        el("span", { class: "studio-home__feature-text" }, el("strong", { text: heading }), el("span", { text })));
-      return el("ul", { class: "studio-home__features", "aria-label": "How diagrams are kept" },
-        item("tree-draft", "Saves automatically as you work", rooted
-          ? "No save button to forget. Every change is written to your folder."
-          : "Once your folder is chosen, every change is written to it. No save button to forget."),
-        item("tree-folder", "Plain files you own", "Each drawing is a readable .ledgerdraw file in your board’s folder."),
-        item("tree-ticket", "Linked to your work", "Attach diagrams to tickets and open them from the board."));
-    }
-
     let lastSignature = "";
     let lastHeroMode = "";
 
     function signature(current) {
       const entries = (current.entries ?? []).map((entry) => `${entry.path}|${entry.fileId ?? ""}|${entry.modified ?? ""}|${revisions.get(entry.fileId) ?? 0}`).join("\n");
       const linked = current.linked ? [...current.linked].sort().join("\n") : "-";
-      return [current.status, current.rootAvailable, current.rootLabel, current.error, search, current.filter?.ticketId,
+      return [current.status, current.rootAvailable, current.rootLabel, current.error, search, kind, metadataSignature, current.filter?.ticketId,
         current.returnTicket, current.linkedStatus, linked, dark, entries].join("\u0001");
+    }
+
+    function focusCard(path, control = "open") {
+      const cards = [...content.querySelectorAll(".studio-home__card")];
+      const card = cards.find(item => item.dataset.path === path);
+      const target = card?.querySelector(`[data-testid="home-card-${control}"]`) ?? card?.querySelector('[data-testid="home-card-open"]');
+      if (target) target.focus({ preventScroll: false });
+      else if (path === "") {
+        const fallback = newButton.hidden ? searchBox.hidden ? ticketStrip.querySelector("button") : searchInput : newButton;
+        if (fallback && !fallback.hidden) { fallback.focus(); return true; }
+      }
+      return Boolean(target);
+    }
+
+    function replaceContent(...nodes) {
+      const active = root.document.activeElement;
+      const card = content.contains(active) ? active.closest(".studio-home__card") : null;
+      const path = card?.dataset.path;
+      const control = active?.dataset?.testid?.replace("home-card-", "") || "open";
+      content.replaceChildren(...nodes);
+      if (pendingFocus !== null && focusCard(pendingFocus)) pendingFocus = null;
+      if (path) focusCard(path === lastFocus ? path : lastFocus || path, control);
     }
 
     function render({ force = false } = {}) {
       if (destroyed) return;
       const current = state();
+      loadMetadata(current);
       const next = signature(current);
       if (!force && next === lastSignature) return;
       lastSignature = next;
@@ -696,21 +742,34 @@
       if (lastHeroMode && heroMode !== lastHeroMode) container.scrollTop = 0;
       lastHeroMode = heroMode;
       const ticketId = current.filter?.ticketId ?? "";
-      toolbar.hidden = !rooted || (!total && current.status === "ready");
+      toolbar.hidden = false;
       headingText.textContent = ticketId ? "Linked diagrams" : "All diagrams";
+      headingText.parentElement.hidden = true;
       const linkedCount = current.linkedStatus === "ready" ? current.linked?.size ?? 0 : null;
       countNode.textContent = ticketId ? (linkedCount ? String(linkedCount) : "") : total ? String(total) : "";
+      searchBox.hidden = !rooted || !total;
+      filters.hidden = !rooted || !total;
+      const available = new Set([...metadata.values()].flatMap(item => item.kinds ?? []));
+      const choices = FILTERS.filter(([id]) => id === "all" || available.has(id));
+      if (kind !== "all" && !available.has(kind)) kind = "all";
+      if (filters.dataset.choices !== choices.map(([id]) => id).join("|")) {
+        filters.dataset.choices = choices.map(([id]) => id).join("|");
+        filters.replaceChildren(...choices.map(([id, label]) => el("button", {
+          type: "button", class: "studio-home__filter", "aria-pressed": String(kind === id), "data-kind": id,
+          onClick: () => { kind = id; render(); },
+        }, label)));
+      } else for (const button of filters.children) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
       container.dataset.status = current.status ?? "";
       observer?.disconnect();
 
       if (current.status === "idle" || (current.status === "loading" && !current.entries?.length)) {
         content.setAttribute("aria-busy", "true");
-        content.replaceChildren(skeleton());
+        replaceContent(skeleton());
         return;
       }
       content.removeAttribute("aria-busy");
       if (current.status === "error") {
-        content.replaceChildren(panel("error", {
+        replaceContent(panel("error", {
           iconName: "tree-alert",
           tone: "danger",
           heading: "Couldn’t read your diagrams",
@@ -720,12 +779,11 @@
         return;
       }
       if (!rooted) {
-        content.replaceChildren(features(false));
+        replaceContent(...[studio.templates?.startingGrid?.({ store, newDiagram, announce })].filter(Boolean));
         return;
       }
       if (!total) {
-        // The hero's New diagram is the only call to action until there is a drawing.
-        content.replaceChildren(el("div", { class: "studio-home__empty" }, features(true)));
+        replaceContent(el("div", { class: "studio-home__empty" }, studio.templates?.startingGrid?.({ store, newDiagram, announce })));
         return;
       }
       const view = filtered(current);
@@ -733,12 +791,12 @@
       if (ticketId) {
         if (current.linkedStatus !== "ready") {
           content.setAttribute("aria-busy", "true");
-          content.replaceChildren(skeleton());
+          replaceContent(skeleton());
           return;
         }
         if (!files.length && !search) {
           const ticket = tickets.find?.(ticketId);
-          content.replaceChildren(panel("no-linked", {
+          replaceContent(panel("no-linked", {
             iconName: "tree-ticket",
             heading: `Nothing linked to ${ticketId} yet`,
             message: ticket ? "Use New linked diagram above and the drawing stays linked to this ticket." : "This ticket is not on the current board.",
@@ -746,37 +804,33 @@
           return;
         }
       }
-      if (search && !files.length) {
-        content.replaceChildren(panel("no-match", {
+      if ((search || kind !== "all") && !files.length) {
+        replaceContent(panel("no-match", {
           iconName: "search",
           heading: "No matches",
-          message: `No diagram is named like “${search.trim()}”.`,
+          message: search ? `No diagram matches “${search.trim()}”.` : "No diagrams match this kind.",
           buttons: [el("button", { type: "button", class: "studio-btn", "data-testid": "home-clear-search", onClick: () => clearSearch(true) }, "Clear search")],
         }));
         return;
       }
       const sections = [];
-      if (search || ticketId) {
+      if (search || ticketId || kind !== "all") {
         sections.push(section({
-          id: ticketId && !search ? "linked" : "results",
-          heading: ticketId && !search ? "Linked diagrams" : `Results for “${search.trim()}”`,
+          id: ticketId && !search && kind === "all" ? "linked" : "results",
+          heading: ticketId && !search && kind === "all" ? "Linked diagrams" : search ? `Results for “${search.trim()}”` : FILTERS.find(([id]) => id === kind)[1],
           headingIcon: ticketId && !search ? "tree-ticket" : "search",
           cards: files.map((node) => card(node, { showFolder: true })),
           // The toolbar already names the linked list.
-          bare: Boolean(ticketId && !search),
+          bare: Boolean(ticketId && !search && kind === "all"),
         }));
       } else {
-        const recent = total >= RECENT_MIN && D.studioTreeRecent ? D.studioTreeRecent(view.tree, 4) : [];
-        if (recent.length) {
-          sections.push(section({ id: "recent", heading: "Recent", headingIcon: "home-clock", cards: recent.map((node) => card(node, { showFolder: true })) }));
-        }
         const groups = D.studioTreeSections ? D.studioTreeSections(view.tree) : [{ path: "", name: "", files }];
         const topLevel = groups.find((group) => !group.path);
-        if (!topLevel) groups.unshift({ path: "", name: "", files: [] });
-        const onlyTop = groups.length === 1 && !recent.length;
+        if (!topLevel && groups.some(group => group.path)) groups.unshift({ path: "", name: "", files: [] });
+        const onlyTop = groups.length === 1;
         groups.forEach((group, index) => {
           const cards = group.files.map((node) => card(node));
-          if (!group.path) cards.unshift(newTile(""));
+          if (!group.path && !cards.length) return;
           sections.push(section({
             id: group.path ? `folder-${index}` : "top",
             heading: onlyTop ? "All diagrams" : "Top level",
@@ -790,7 +844,7 @@
               "aria-label": `New diagram in ${group.path}`,
               title: `New diagram in ${group.path}`,
               "data-testid": "home-section-new",
-              onClick: () => void newDiagram({ folder: group.path }),
+              onClick: () => void studio.templates?.newFromStart?.({ store, directory, newDiagram, folder: group.path, announce }),
               onContextmenu: (event) => {
                 event.preventDefault();
                 ui?.menu?.([{ label: "New from template", icon: "home-sparkle",
@@ -801,11 +855,12 @@
           }));
         });
       }
-      content.replaceChildren(...sections);
+      replaceContent(...sections);
     }
 
     function clearSearch(focus) {
       search = "";
+      kind = "all";
       searchInput.value = "";
       render();
       if (focus) searchInput.focus();
@@ -827,7 +882,7 @@
         event.stopPropagation();
         clearSearch(true);
       } else if (event.key === "ArrowDown") {
-        const first = content.querySelector(".studio-home__card-open, .studio-home__new-tile");
+        const first = content.querySelector(".studio-home__card-open, .studio-start-card");
         if (first) {
           event.preventDefault();
           first.focus();
@@ -835,36 +890,19 @@
       }
     });
 
-    // Arrow keys move between cards spatially, like a grid.
+    // Arrow keys and Tab follow the same reading order, including across folder groups.
     content.addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-      const items = [...content.querySelectorAll(".studio-home__card-open, .studio-home__new-tile")];
+      const items = [...content.querySelectorAll(".studio-home__card-open, .studio-start-card")];
       const index = items.indexOf(event.target);
       if (index < 0) return;
       event.preventDefault();
+      event.stopPropagation();
       let target = null;
       if (event.key === "Home") target = items[0];
       else if (event.key === "End") target = items[items.length - 1];
-      else if (event.key === "ArrowLeft") target = items[index - 1];
-      else if (event.key === "ArrowRight") target = items[index + 1];
-      else {
-        const from = event.target.getBoundingClientRect();
-        const down = event.key === "ArrowDown";
-        let best = null;
-        let bestScore = Infinity;
-        for (const item of items) {
-          const box = item.getBoundingClientRect();
-          const dy = down ? box.top - from.bottom : from.top - box.bottom;
-          if (dy < -1) continue;
-          const score = dy * 4 + Math.abs(box.left + box.width / 2 - (from.left + from.width / 2));
-          if (item !== event.target && score < bestScore) {
-            best = item;
-            bestScore = score;
-          }
-        }
-        target = best;
-        if (!target && event.key === "ArrowUp") target = searchInput;
-      }
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") target = items[index - 1] ?? (event.key === "ArrowUp" && !searchBox.hidden ? searchInput : null);
+      else target = items[index + 1];
       target?.focus();
       target?.scrollIntoView?.({ block: "nearest" });
     });
@@ -901,9 +939,11 @@
 
     const api = {
       render: () => render({ force: true }),
-      focus() {
+      focus(path) {
+        if (path && focusCard(path)) { lastFocus = path; return; }
+        if (lastFocus && focusCard(lastFocus)) return;
         const target = content.querySelector(".studio-home__card-open") ?? (newButton.hidden ? null : newButton)
-          ?? container.querySelector(".studio-home__actions button:not([hidden])");
+          ?? ticketStrip.querySelector("button");
         target?.focus({ preventScroll: false });
       },
       focusSearch() {

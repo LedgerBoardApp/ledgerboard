@@ -228,7 +228,12 @@ test('cloud diagrams, real file writers, places and templates remain useful with
   await expect(canvas.locator('[data-object-id="api"]')).toHaveCount(1);
   const frame = canvas.locator('[data-object-id="all"] text');
   await expect(frame).toHaveAttribute('text-anchor', 'start');
-  expect(await frame.evaluate((node) => Number(node.getAttribute('x')) - Number(node.parentElement.querySelector('rect').getAttribute('x')))).toBe(8);
+  const inset = await frame.evaluate((node) => {
+    const [, x, y] = node.parentElement.querySelector('g[transform]').getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\)/);
+    return [Number(node.getAttribute('x')) - Number(x), Number(node.getAttribute('y')) - Number(y)];
+  });
+  expect(inset[0]).toBe(13);
+  expect(inset[1]).toBeCloseTo(17.8, 3);
   const gateway = async () => {
     const line = canvas.locator('[data-object-id="gateway-pages"] polyline.diagram-hit');
     const points = (await line.getAttribute('points')).split(' ').map((point) => point.split(',').map(Number));
@@ -418,7 +423,7 @@ test('compact service icons stay readable and dark drawings put a tile behind th
   await expect(picture).toHaveAttribute('data-thumb', 'drawing');
   await expect(picture.locator('[data-object-id="api"] [data-icon-tile]')).toHaveCount(1);
   await expect(picture.locator('[data-object-id="api"] text')).toHaveCount(0);
-  await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('transform', /scale\(1\.775\)/);
+  await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('transform', /scale\(1\.4\)/);
   await expect(picture.locator('[data-object-id="api"] path[transform]').first()).not.toHaveAttribute('vector-effect');
   await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('stroke-width', '2.6');
   await page.locator('#startThemeButton').click();

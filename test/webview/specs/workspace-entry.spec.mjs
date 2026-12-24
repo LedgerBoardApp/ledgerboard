@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 import { startHarness } from '../harness/server.mjs';
 import { boardAction, quickAdd, returnFromSample } from './helpers.mjs';
-import { diagramSource } from './studio-chrome-fixture.mjs';
+import { diagramSource, homeBlank } from './studio-chrome-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const require = createRequire(import.meta.url);
@@ -210,8 +210,10 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#diagramsView')).toBeVisible();
       await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
-      await expect(page.locator('#studioHomeTitle')).toHaveText('Draw it out, right beside your board');
-      await expect(page.locator('#studioHome [data-testid="home-choose-folder"]')).toBeVisible();
+      await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
+      await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(page.getByRole('menuitem', { name: 'Choose folder…' })).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(page.locator('#studioTreePanel')).toContainText('Choose a folder to keep your diagrams');
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -521,7 +523,8 @@ test('Home New diagram reuses an authorized folder without opening another picke
   await installDiagramFolder(page);
   await page.goto('/?standalone');
   await page.goto('/?standalone#diagrams');
-  await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
+  await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
   await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
   await page.evaluate(() => {
     window.__startPickerCalls = 0;
@@ -638,7 +641,7 @@ for (const viewport of [
     await expect(page.locator('#studioHome')).toBeVisible();
     const gallery = await workspaceHeader(page);
     expect(gallery).toEqual(board);
-    await page.locator('#studioHome [data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(page.locator('#studioCanvas')).toBeVisible();
     const diagram = await workspaceHeader(page);
     expect(diagram).toEqual(board);

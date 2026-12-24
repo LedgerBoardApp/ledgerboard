@@ -1220,7 +1220,7 @@
         return { ok: false, reason: "invalid", message: checked.reason };
       }
       if (sampleMode) {
-        const document = root.LedgerBoardSample.newDiagram(checked.stem, opts.ticket);
+        const document = root.LedgerBoardSample.newDiagram(checked.stem, opts.ticket, opts);
         openSample(root.LedgerBoardSample.diagram(model, document.id));
         return { ok: true, file: { ...document, fileId: document.id, name: `${checked.stem}.ledgerdraw`, sample: true } };
       }

@@ -41,7 +41,7 @@ test('discovers real links after the board paints and refreshes an outside edit 
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramGallery)).toBe('undefined');
   expect(await page.evaluate(() => window.LedgerBoardDiagram.listPacks().map((pack) => pack.id))).toEqual(['basic']);
-  await expect(picture.locator('[data-label-halo]')).toHaveCount(0);
+  await expect(picture.locator('[data-label-halo]')).toHaveCount(1);
   const outside = parseDiagram(diagramSource('launch', 'Launch', { tickets: ['AO-001'] }));
   outside.pages.p1.objects.a.text = 'Outside edit';
   await page.evaluate((source) => window.ledgerboardHarness.writeDiagramTreeExternally('Launch.ledgerdraw', source), writeDiagram(outside));
@@ -616,7 +616,7 @@ test('the tray is a violet bottom strip on a phone and the picker names its pict
   expect(errors).toEqual([]);
 });
 
-test('unreadable pictures stay calm and unreadably small labels are not drawn', async ({ page }) => {
+test('unreadable pictures stay calm and authored tiny labels stay truthful', async ({ page }) => {
   const large = parseDiagram(diagramSource('large', 'Large', { tickets: ['AO-001'] }));
   large.pages.p1.objects.a.box = [0, 0, 4000, 2000];
   const errors = await board(page, [
@@ -625,8 +625,8 @@ test('unreadable pictures stay calm and unreadably small labels are not drawn', 
   ]);
   const picture = page.locator('[data-linked-ticket="AO-001"] svg[viewBox]');
   await expect(picture).toBeVisible();
-  await expect(picture.locator('text')).toHaveCount(0);
-  await expect(picture.locator('[data-label-halo]')).toHaveCount(0);
+  await expect(picture.locator('text')).toHaveText(['Alpha', 'Beta', 'Gamma', 'calls']);
+  await expect(picture.locator('[data-label-halo]')).toHaveCount(1);
   await expect(picture).toHaveAttribute('viewBox', / 4200 2200$/);
   await page.locator('[data-card-id="AO-002"] h3').click();
   await page.getByRole('button', { name: 'Choose a diagram' }).click();

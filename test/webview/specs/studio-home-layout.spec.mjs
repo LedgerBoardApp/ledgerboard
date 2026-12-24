@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
-import { diagramSource, watchErrors } from './studio-chrome-fixture.mjs';
+import { diagramSource, homeOpen, watchErrors } from './studio-chrome-fixture.mjs';
 
 /** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
 async function openWebHome(page, viewport, names = ['Checkout']) {
@@ -11,7 +11,7 @@ async function openWebHome(page, viewport, names = ['Checkout']) {
   await page.goto('/?standalone#diagrams');
   await seedDiagramFolder(page, names.map((name) => ({ path: `${name}.ledgerdraw`, source: diagramSource(name.toLowerCase(), name) })));
   await page.locator('#startDiagramsLink').click();
-  await page.locator('#studioHome [data-testid="home-choose-folder"]').click();
+  await homeOpen(page, 'Choose folder…');
   await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(names.length);
   return errors;
 }
@@ -50,7 +50,8 @@ test.describe('Studio shell at short heights', () => {
       const errors = await openWebHome(page, { width, height });
       // Choosing the folder swaps the first-run hero for the gallery, which starts at its top.
       await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
-      await expect(page.locator('#studioHomeTitle')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('#studioHomeTitle')).toBeHidden();
+      await expect(page.locator('#studioHome [data-testid="home-new"]')).toBeInViewport({ ratio: 1 });
       await page.locator('#studioHome').getByRole('button', { name: 'Open Checkout', exact: true }).click();
       await expect(page.locator('#studioHome')).toBeHidden();
       await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout');
@@ -86,7 +87,7 @@ test.describe('Studio Home heading', () => {
   test('keeps the heading, its folder and New diagram readable at every width', async ({ page }) => {
     test.slow();
     const errors = await openWebHome(page, { width: 1280, height: 600 }, ['Checkout', 'Roadmap', 'Signup']);
-    const sidebar = page.locator('#studioTopbar [data-testid="topbar-sidebar"]');
+    const sidebar = page.locator('#studioHome [data-testid="home-folders"]');
     const problems = [];
     for (const open of [true, false]) {
       await page.setViewportSize({ width: 1280, height: 600 });
@@ -98,17 +99,13 @@ test.describe('Studio Home heading', () => {
         const found = await page.evaluate(() => {
           const homeBox = document.getElementById('studioHome').getBoundingClientRect();
           const title = document.getElementById('studioHomeTitle');
-          const box = title.getBoundingClientRect();
-          const lines = Math.round(box.height / parseFloat(getComputedStyle(title).lineHeight));
-          const root = document.querySelector('#studioHome .studio-home__root');
-          const rootBox = root?.getBoundingClientRect();
+          const toolbar = document.querySelector('#studioHome .studio-home__toolbar').getBoundingClientRect();
           const action = document.querySelector('#studioHome [data-testid="home-new"]');
           const actionBox = action.getBoundingClientRect();
           const inside = (rect) => rect.width > 0 && rect.left >= homeBox.left - 1 && rect.right <= homeBox.right + 1;
           const issues = [];
-          if (box.width < 120) issues.push(`title ${Math.round(box.width)}px wide`);
-          if (lines > 2) issues.push(`title ${lines} lines`);
-          if (!root || !root.checkVisibility() || rootBox.width < 40 || !inside(rootBox)) issues.push(`path ${Math.round(rootBox?.width ?? 0)}px wide`);
+          if (title.checkVisibility()) issues.push('populated title covers the gallery');
+          if (!inside(toolbar)) issues.push('toolbar off Home');
           if (!action.checkVisibility() || !inside(actionBox)) issues.push('New diagram off Home');
           return issues;
         });

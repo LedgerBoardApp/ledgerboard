@@ -3,17 +3,22 @@ import { expect, test } from '@playwright/test';
 import { diagramSource, hostSource, libraryEntries, lowContrastText, menuItem, openDiagrams, openFromTree, openPath, parseDiagram, treeItem } from './studio-chrome-fixture.mjs';
 
 const home = page => page.locator('#studioHome');
-const gallery = page => page.getByRole('dialog', { name: 'New from template' });
+const gallery = page => page.locator('dialog.studio-templates-dialog[open]');
 const search = page => gallery(page).getByRole('searchbox', { name: 'Search templates' });
 const card = (page, name) => gallery(page).getByRole('button', { name, exact: true });
 const title = page => page.getByTestId('topbar-title');
 
 async function openGallery(page, from) {
-  if (from === 'home') await home(page).getByTestId('home-new-menu').click();
-  if (from === 'tree') await page.getByTestId('tree-new-menu').click();
-  if (from === 'topbar') await page.getByTestId('topbar-new-menu').click();
-  await expect(menuItem(page, 'Blank diagram')).toBeVisible();
-  await menuItem(page, 'New from template').click();
+  if (from === 'home') {
+    await home(page).getByTestId('home-new').click();
+    await gallery(page).getByText('More templates', { exact: true }).click();
+    await page.keyboard.press('Tab');
+  } else {
+    if (from === 'tree') await page.getByTestId('tree-new-menu').click();
+    if (from === 'topbar') await page.getByTestId('topbar-new-menu').click();
+    await expect(menuItem(page, 'Blank diagram')).toBeVisible();
+    await menuItem(page, 'New from template').click();
+  }
   await expect(gallery(page)).toBeVisible();
 }
 
@@ -56,7 +61,7 @@ test('Home opens a grouped, searchable template gallery with rendered and memoiz
   await search(page).focus();
   await search(page).press('Escape');
   await expect(gallery(page)).toHaveCount(0);
-  await expect(home(page).getByTestId('home-new-menu')).toBeFocused();
+  await expect(home(page).getByTestId('home-new')).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -93,8 +98,7 @@ test('the gallery is keyboard accessible and creates in the current folder with 
   await page.getByTestId('topbar-home').click();
   await openFromTree(page, 'Checkout flow');
   await page.getByTestId('topbar-home').click();
-  await home(page).getByTestId('home-new-menu').click();
-  await menuItem(page, 'New from template').click();
+  await openGallery(page, 'home');
   await card(page, 'Swimlane process').click();
   await expect.poll(() => openPath(page)).toBe('Swimlane process.ledgerdraw');
   const second = parseDiagram(await hostSource(page, 'Swimlane process.ledgerdraw'));

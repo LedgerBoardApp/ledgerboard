@@ -16,11 +16,11 @@
   const definitions = [
     { id: diagramId, title: diagramTitle, tickets: [ticketId] },
     { id: "hosting-on-azure", title: "Hosting on Azure", tickets: ["AO-004"] },
-    { id: "signup-reporting", title: "Sign-up reporting", tickets: ["AO-008"] },
     { id: "signup-flow", title: "Sign-up flow", tickets: [] },
+    { id: "signup-reporting", title: "Sign-up reporting", tickets: ["AO-008"] },
     { id: "newsletter-on-aws", title: "Newsletter on AWS", tickets: [] },
-    { id: "site-map", title: "Site map", tickets: [] },
     { id: "company-network", title: "Company network", tickets: [] },
+    { id: "site-map", title: "Site map", tickets: [] },
   ];
   const documents = new Map();
   const revisions = new Map();
@@ -115,12 +115,16 @@
       tickets: [...(documents.get(entry.id)?.tickets ?? entry.tickets)] }));
   }
 
-  function newDiagram(title, ticket) {
+  function newDiagram(title, ticket, options = {}) {
     const id = `sample-new-${++newCount}`;
     const entry = { id, title, tickets: ticket ? [ticket] : [] };
     definitions.push(entry);
-    documents.set(id, { version: 2, id, title, tickets: [...entry.tickets],
-      pages: { p1: { name: "Page 1", objects: {}, order: [] } }, pageOrder: ["p1"] });
+    const D = typeof window !== "undefined" ? window.LedgerBoardDiagram : null;
+    const page = options.template ? D?.diagramTemplatePage?.(options.template, { version: 2 }) : null;
+    const document = options.document ? structuredClone(options.document) : { version: 2, id, title, tickets: [...entry.tickets],
+      pages: { p1: { name: "Page 1", objects: {}, order: [] } }, pageOrder: ["p1"] };
+    if (page) document.pages.p1 = page;
+    documents.set(id, { ...document, id, title, tickets: [...entry.tickets] });
     return entry;
   }
 

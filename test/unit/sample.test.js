@@ -97,6 +97,8 @@ test('sample diagrams are real, use original services and keep edits and links i
   const render = await import('../../src/webview/diagram-render.mjs');
   const D = { ...editor, ...transaction };
   const initial = sample.diagrams();
+  assert.deepEqual(initial.map((entry) => entry.id), ['launch-flow', 'hosting-on-azure', 'signup-flow', 'signup-reporting',
+    'newsletter-on-aws', 'company-network', 'site-map']);
   assert.deepEqual(initial.filter((entry) => entry.tickets.length).map((entry) => [entry.id, entry.tickets]), [
     ['launch-flow', ['AO-007']], ['hosting-on-azure', ['AO-004']], ['signup-reporting', ['AO-008']],
   ]);
@@ -108,7 +110,7 @@ test('sample diagrams are real, use original services and keep edits and links i
     assert.ok(render.renderPage(page, { version: 2 }).length);
     if (entry.id === 'hosting-on-azure' || entry.id === 'signup-reporting' || entry.id === 'newsletter-on-aws') {
       assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith('services.') && packs.resolveShape(object.shape)));
-      if (entry.id !== 'signup-reporting') assert.ok(Object.values(page.objects).some((object) => object.kind === 'roundedRect' && object.style.fill === 'none'));
+      if (entry.id !== 'signup-reporting') assert.ok(Object.values(page.objects).some((object) => object.shape?.startsWith('cloud-boundaries.')));
     }
   }
   const newFile = sample.newDiagram('A new ticket picture', 'AO-010');
@@ -118,6 +120,24 @@ test('sample diagrams are real, use original services and keep edits and links i
   assert.deepEqual(next.tickets, ['AO-010', 'AO-011']);
   sample.remember({ ...next, title: 'Edited in the preview' });
   assert.equal(sample.diagram(D, newFile.id).title, 'Edited in the preview');
+});
+
+test('new sample diagrams clone starting points into independent editable documents', async () => {
+  const editor = await import('../../src/webview/diagram-editor-model.mjs');
+  const transaction = await import('../../src/webview/diagram-transaction.mjs');
+  const examples = await import('../../src/webview/diagram-examples.mjs');
+  const D = { ...editor, ...transaction };
+  const original = examples.exampleDiagram('hosting-on-gcp');
+  const file = sample.newDiagram('A copied Google drawing', 'AO-010', { document: original });
+  const copied = sample.diagram(D, file.id);
+  assert.notEqual(copied.id, original.id);
+  assert.equal(copied.title, 'A copied Google drawing');
+  assert.deepEqual(copied.tickets, ['AO-010']);
+  assert.deepEqual(copied.pages, original.pages);
+  copied.pages.p1.objects.visitors.text = 'Changed';
+  assert.equal(sample.diagram(D, file.id).pages.p1.objects.visitors.text, 'Visitors');
+  assert.equal(original.pages.p1.objects.visitors.text, 'Visitors');
+  assert.equal(sample.diagrams().find((entry) => entry.id === file.id).name, 'A copied Google drawing.ledgerdraw');
 });
 
 test('the sample, landing and starters share every approved drawing and aligned service labels', async () => {
@@ -156,15 +176,17 @@ test('the sample, landing and starters share every approved drawing and aligned 
   const azure = sample.diagram(D, 'hosting-on-azure').pages.p1;
   assert.deepEqual(azure.objects.api.box, [558, 190, 112, 104]);
   assert.deepEqual(azure.objects.gateway.text.split('\n'), ['Public API', 'API Management']);
-  assert.equal(azure.objects.net.style.stroke, '#2b88d8');
-  assert.equal(azure.objects.net.style.dash, 'dashed');
+  assert.equal(azure.objects.net.shape, 'cloud-boundaries.azure-virtual-network');
+  assert.equal(packs.resolveShape(azure.objects.net.shape).style.stroke, '#2b88d8');
+  assert.equal(packs.resolveShape(azure.objects.net.shape).style.dash, 'dashed');
   assert.equal(azure.objects['net-secrets'].style.dash, 'dashed');
   assert.equal(azure.objects['net-monitor'].style.dash, 'dashed');
   assert.equal(azure.objects['net-secrets'].style.stroke, '#85808f');
-  assert.equal(azure.objects.all.kind, 'roundedRect');
-  assert.equal(azure.objects.all.style.fill, 'none');
+  assert.equal(azure.objects.all.kind, 'shape');
+  assert.equal(azure.objects.all.shape, 'cloud-boundaries.azure-resource-group');
+  assert.equal(packs.resolveShape(azure.objects.all.shape).style.fill, undefined);
   assert.equal(azure.objects.all.style.strokeWidth, 1.5);
-  assert.equal(azure.objects.all.style.cornerRadius, 8);
+  assert.equal(azure.objects.all.style.cornerRadius, undefined);
   assert.equal(azure.objects.all.style.fontSize, 13);
   const signup = sample.diagram(D, 'signup-flow').pages.p1.objects;
   assert.equal(signup['email-ok'].bends, undefined);
@@ -186,9 +208,9 @@ test('the sample, landing and starters share every approved drawing and aligned 
   }
   const aws = sample.diagram(D, 'hosting-on-aws').pages.p1.objects;
   const gcp = sample.diagram(D, 'hosting-on-gcp').pages.p1.objects;
-  assert.equal(aws.app.style.stroke, '#00a4a6');
-  assert.equal(aws.data.style.stroke, '#00a4a6');
-  assert.equal(gcp.net.style.stroke, '#4285f4');
-  assert.equal(gcp.app.style.stroke, '#34a853');
-  assert.equal(gcp.data.style.stroke, '#34a853');
+  assert.equal(packs.resolveShape(aws.app.shape).style.stroke, '#00a4a6');
+  assert.equal(packs.resolveShape(aws.data.shape).style.stroke, '#00a4a6');
+  assert.equal(packs.resolveShape(gcp.net.shape).style.stroke, '#4285f4');
+  assert.equal(packs.resolveShape(gcp.app.shape).style.stroke, '#34a853');
+  assert.equal(packs.resolveShape(gcp.data.shape).style.stroke, '#34a853');
 });

@@ -19,8 +19,9 @@ easy to review, diff and merge in Git.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
-- **Shape packs.** The Shapes library has seven built-in packs: Basic shapes, Flowchart, Symbols,
-  Annotation, Azure groups, AWS groups (original boundary frames) and Services (original vendor-neutral service icons). **Packs…**
+- **Shape packs.** The Shapes library has eight built-in packs: Basic shapes, Flowchart, Symbols,
+  Annotation, Azure groups, AWS groups (legacy boundary frames), Cloud boundaries (Azure, AWS and
+  Google Cloud) and Services (original vendor-neutral service icons). **Packs…**
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
   missing packs keep their placeholders.
 - **Local only by default.** The Studio collects no telemetry and makes no network requests unless
@@ -90,9 +91,10 @@ Related references:
   with the installed app. If access is missing, choose the folder again or open the file. An
   address does not store a draft.
 
-Without a diagrams folder, Home offers **Choose folder…** in the web app and asks you to open a
-folder in VS Code. **Try without saving** starts a draft that exists only in this window until you
-download it or choose **Save a copy as…**.
+Without a diagrams folder, Home still offers **Draw your first diagram** and the same starting
+points. In the web app, **Open** offers **Choose folder…**; in VS Code, open a workspace folder to
+keep diagrams. A drawing started without a folder exists only in this window until you download it
+or choose **Save a copy as…**.
 
 The Studio fills the window under the header and has four areas:
 
@@ -110,14 +112,16 @@ In a window 720 pixels wide or less, the sidebar and inspector open over the can
 ### Manage diagrams and folders
 
 **Home** appears when no diagram is open; choose **Diagrams** in the top bar to close the diagram
-and return to it. Home has **New diagram**, **New folder**, **Open a file…** where the host can open
-files, **Import Mermaid…** (see [Import Mermaid](#import-mermaid)) and a **Search diagrams** box.
-With five or more diagrams, **Recent** shows the four most recently changed. The other diagrams are
-grouped under **Top level**, or **All diagrams** when there are no folders, and one section per
-folder with its own **New here** button. Each card shows the diagram's folder and age, and an older
-`.ledger.json` diagram is marked **Older format** on Home and in the tree. While Home is showing,
-click a shape in the **Shapes** tab, or press <kbd>Enter</kbd> on it, to start a new diagram that
-contains it.
+and return to it. Home shows a picture, the name, linked tickets and a chain button for each
+diagram. The **Folders** button opens the closed-by-default folder tree. Diagrams are grouped under
+**Top level** and one heading per folder; each heading has a **New here** button. An older
+`.ledger.json` diagram is marked **Older format** on Home and in the tree. The gallery searches
+names, folders and linked tickets; filters for Flowcharts, Azure, AWS and Google Cloud appear only
+when their shapes are present. The quiet **Open** menu offers **Open a file…**, **Import Mermaid…**
+(see [Import Mermaid](#import-mermaid)), and OneDrive or GitHub when available. With no diagrams,
+Home shows **Draw your first diagram**, **Start with an empty page, or change one of these.** and
+the starting points as pictures. While Home is showing, click a shape in the **Shapes** tab, or
+press <kbd>Enter</kbd> on it, to start a new diagram that contains it.
 
 The **Diagrams** tab in the sidebar shows the same diagrams as a tree, with **New diagram**,
 **New folder**, **Refresh** and a search box above it. Select a diagram to open it, or right-click
@@ -125,11 +129,11 @@ a row, a card or empty space for its menu.
 
 | To | Do this |
 |---|---|
-| Create a diagram | Choose **New diagram** on Home, in the tree or in the top bar, **New here** on Home, or **New diagram here** in a folder's menu. A blank diagram opens with its name ready to type. The arrow beside **New diagram** also offers **New from template**. |
-| Create a folder | Choose **New folder** on Home or in the tree, or **New folder here** in a folder's menu, then type its name. |
+| Create a diagram | Choose **New diagram** on Home to pick an empty page or a starting point; the tree and top bar also offer **New diagram** and a template menu. Choose **New here** in a folder heading or **New diagram here** in its menu. A blank diagram opens with its name ready to type. |
+| Create a folder | Open **Folders** and choose **New folder**, or choose **New folder here** in a folder's menu, then type its name. |
 | Rename | Press <kbd>F2</kbd> or choose **Rename**. For the open diagram, you can also click its name in the top bar. |
 | Duplicate | Press <kbd>Ctrl</kbd>+<kbd>D</kbd> in the tree or on a Home card, or choose **Duplicate**. |
-| Move | Drag a row onto a folder, or onto empty space in the tree for the top level, or choose **Move to**. |
+| Move | Drag a picture or row onto a folder, or onto empty space in the tree for the top level, or choose **Move to**. |
 | Delete | Press <kbd>Delete</kbd> or <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> in the tree or on a Home card, or choose **Delete…** in its menu. VS Code offers **Move to trash…** instead. |
 | Find | Type in **Search diagrams** or the tree's search box. |
 | Show the open diagram in the tree | Choose **More actions** > **Show in sidebar**. |
@@ -148,17 +152,21 @@ not manage. Deleting a folder is refused, and nothing is removed, when the folde
 LedgerBoard does not manage, such as images or notes, or more than it can check (over 5,000 items
 or more than six levels deep). Remove those files in your file manager first.
 
-**More actions** > **Open a file…** opens a diagram from anywhere, and edits save back to that
-file. **Save a copy as…** writes the diagram to a new file you choose, and later changes save to
-the copy. **Close diagram** returns to Home.
+Home's **Open** menu or **More actions** > **Open a file…** opens a diagram from anywhere, and
+edits save back to that file. **Save a copy as…** writes the diagram to a new file you choose, and
+later changes save to the copy. **Close diagram** returns to Home.
 
 ### New from template
 
-Choose the arrow beside **New diagram** on Home, in the Diagrams tree or in the top bar, then choose
-**New from template**. The same action is in a folder's menu. The gallery groups eleven editable
-examples; search by name, category or keyword, and choose a card to create and open a diagram in the
-current folder. It is titled after the template; if that name is taken, the usual `2`, `3` suffix
-rules apply. The new drawing has its own ID and is independent of the reference.
+Choose **New diagram** on Home to open the starting-point gallery. It offers an empty page and
+eleven editable starting points: flowchart, site map, web app on Azure, hub and spoke network, AKS
+baseline, chat with your documents, web app on AWS, three-tier web app, event-driven app, web app
+on Google Cloud and data pipeline. Existing templates remain below **More templates**. The tree
+and top bar also have **New from template** in their arrow menu; the same action is in a folder's
+menu. Search by name, category or keyword in the template gallery and choose a card to create and
+open a diagram in the current folder. It is titled after the starting point; if that name is taken,
+the usual `2`, `3` suffix rules apply. The new drawing has its own ID and is independent of the
+reference.
 
 The five starters are **Process flow**, **Service map**, **Network sketch**, **Simple sequence** and
 **Low-fidelity wireframe**. The reference examples are **Flowchart with decisions**, **Swimlane

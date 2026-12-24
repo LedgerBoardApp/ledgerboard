@@ -152,6 +152,34 @@ export function diagramMetadata(source) {
   return { id, title, tickets };
 }
 
+/** Gallery kinds describe shapes, never titles, labels or filenames. */
+export function diagramKinds(document) {
+  if (typeof document === 'string') {
+    try {
+      const result = readDiagram(document);
+      if (result.kind !== 'editable') return [];
+      document = result.document;
+    } catch {
+      return [];
+    }
+  }
+  const kinds = new Set();
+  let flow = false;
+  for (const page of Object.values(document?.pages ?? {})) {
+    for (const object of Object.values(page.objects ?? {})) {
+      if (['rect', 'roundedRect', 'ellipse', 'diamond', 'arrow', 'line'].includes(object.kind)) flow = true;
+      if (object.kind !== 'shape' || typeof object.shape !== 'string') continue;
+      const ref = object.shape.toLowerCase();
+      if (/^(?:azure(?:[-.]|$)|az[-.]|cloud-boundaries\.azure-)/.test(ref)) kinds.add('azure');
+      else if (/^(?:aws(?:[-.]|$)|cloud-boundaries\.aws-)/.test(ref)) kinds.add('aws');
+      else if (/^(?:gcp(?:[-.]|$)|google[-.]|cloud-boundaries\.(?:google|gcp)-)/.test(ref)) kinds.add('gcp');
+      else if (ref.startsWith('flowchart.') || ref.startsWith('basic.') || ref.startsWith('services.')) flow = true;
+    }
+  }
+  if (!kinds.size && flow) kinds.add('flow');
+  return ['flow', 'azure', 'aws', 'gcp'].filter(kind => kinds.has(kind));
+}
+
 export function resolveDiagramRoute(entries, id, truncated) {
   if (truncated || !id) return null;
   const matches = entries.filter((entry) => entry.metadata?.id === id);

@@ -23,8 +23,11 @@ test('the first board action is ready without mounting hidden Studio or computin
   await expect(page.locator('#statusChart')).not.toBeEmpty();
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
-  await expect(page.locator('#studioTabDiagrams')).toBeVisible();
+  await expect(page.locator('#studioTabDiagrams')).toHaveCount(1);
+  await expect(page.locator('#studioTabDiagrams')).toBeHidden();
   await expect(page.locator('#studioHome')).toBeVisible();
+  await page.locator('#studioHome').getByRole('button', { name: 'Folders', exact: true }).click();
+  await expect(page.locator('#studioTabDiagrams')).toBeVisible();
   expect(await page.evaluate(() => window.ledgerboardHarness.posted
     .filter(({ type }) => type === 'diagramTree').length)).toBe(1);
   await page.locator('.view-tab[data-view="board"]').click();

@@ -386,7 +386,8 @@ test('available real linked metadata exposes a sibling accessible action without
     { path: 'Checkout.ledgerdraw', source },
   ]), diagramSource('checkout', 'Checkout', { tickets: ['AO-001'] }));
   await page.locator('.view-tab[data-view="diagrams"]').click();
-  await expect(page.locator('#studioHomeTitle')).toBeVisible();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  await expect(page.locator('#studioHome .studio-home__card-name')).toHaveText('Checkout');
   await page.locator('.view-tab[data-view="board"]').click();
   const action = page.locator('[data-linked-ticket="AO-001"]');
   await expect(action).toHaveAccessibleName('Open linked diagram: Checkout');

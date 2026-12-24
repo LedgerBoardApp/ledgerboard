@@ -144,6 +144,14 @@
   display: none;
 }
 
+.studio[data-home="true"] .studio-topbar {
+  display: none;
+}
+
+.studio[data-home="true"] .studio-canvas-host {
+  visibility: hidden;
+}
+
 .studio-icon {
   flex: none;
   fill: none;

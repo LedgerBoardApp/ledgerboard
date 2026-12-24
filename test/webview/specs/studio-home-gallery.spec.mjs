@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  diagramSource, dialog, hostPaths, hostSource, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree,
+  diagramSource, dialog, homeBlank, homeOpen, hostPaths, hostSource, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree,
   openPath, tree, treeItem, watchErrors,
 } from './studio-chrome-fixture.mjs';
 
@@ -32,7 +32,7 @@ test.describe('Studio Home gallery', () => {
     await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('5');
     await expect(home(page).locator('.studio-home__section-title')).toHaveText(['Top level', 'Architecture', 'Onboarding']);
     await expect.poll(() => cardNames(page)).toEqual(['Checkout flow', 'Old sketch', 'Data model', 'Services', 'Signup']);
-    await expect(home(page).locator('[data-testid="home-new-tile"]')).toHaveCount(1);
+    await expect(home(page).locator('[data-testid="home-new-tile"]')).toHaveCount(0);
 
     const checkout = card(page, 'Checkout flow.ledgerdraw');
     await expect(checkout).toHaveAttribute('data-thumb', 'drawing');
@@ -82,6 +82,7 @@ test.describe('Studio Home gallery', () => {
     await name.press('Enter');
     await expect.poll(() => hostPaths(page)).toContain('Architecture/Platform services.ledgerdraw');
     await expect(card(page, 'Architecture/Platform services.ledgerdraw')).toBeVisible();
+    await expect(home(page).getByRole('button', { name: 'Open Platform services', exact: true })).toBeFocused();
 
     await home(page).getByRole('button', { name: 'Actions for Checkout flow', exact: true }).click();
     await menuItem(page, 'Duplicate').click();
@@ -151,7 +152,7 @@ test.describe('Studio Home gallery', () => {
     await expect(page.locator('#studioAnnouncer')).toHaveText('1 diagram matches.');
 
     await search.fill('zzz');
-    await expect(home(page).locator('[data-testid="home-state-no-match"]')).toContainText('No diagram is named like “zzz”.');
+    await expect(home(page).locator('[data-testid="home-state-no-match"]')).toContainText('No diagram matches “zzz”.');
     await home(page).locator('[data-testid="home-clear-search"]').click();
     await expect(search).toBeFocused();
     await expect(search).toHaveValue('');
@@ -169,39 +170,34 @@ test.describe('Studio Home gallery', () => {
     const errors = await openDiagrams(page);
     await expect(home(page).locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
     await expect(home(page).locator('[data-testid="home-search"]')).toBeHidden();
-    // One call to action: the hero's New diagram. The tree and the gallery stay quiet.
+    // The toolbar offers New diagram; the tree and gallery stay quiet.
     await expect(page.locator('#diagramsView .studio-btn--primary:visible')).toHaveCount(1);
     await expect(home(page).locator('[data-testid="home-new"]')).toHaveClass(/studio-btn--primary/);
     await expect(home(page).locator('[data-testid="home-create-first"]')).toHaveCount(0);
     await expect(home(page).locator('[data-testid="home-new-tile"]')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
-    await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(1);
-    await expect(page.locator('#diagramsView').getByText('Saves automatically as you work', { exact: true })).toBeVisible();
-    await home(page).locator('[data-testid="home-new"]').click();
+    await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(0);
+    await expect(home(page).locator('.studio-start-card')).toHaveCount(12);
+    await homeBlank(page);
     await expect.poll(() => hostPaths(page)).toEqual(['Untitled diagram.ledgerdraw']);
     await expect(home(page)).toBeHidden();
     await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
     expect(errors).toEqual([]);
   });
 
-  test('opens a file from this device from the hero', async ({ page }) => {
+  test('opens a file from this device from the quiet Open menu', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
-    const open = home(page).locator('[data-testid="home-open-file"]');
-    await expect(open).toBeVisible();
     await page.evaluate((source) => window.ledgerboardHarness.queueDiagramOpen('From disk.ledgerdraw', source), diagramSource('disk', 'From disk'));
-    await open.click();
+    await homeOpen(page, 'Open a file…');
     await expect(home(page)).toBeHidden();
     await expect(page.locator('#studioTitle')).toHaveText('From disk');
     expect(await openPath(page)).toBeNull();
     expect(errors).toEqual([]);
   });
 
-  test('imports a Mermaid flowchart from the hero as a new diagram', async ({ page }) => {
+  test('imports a Mermaid flowchart from the quiet Open menu as a new diagram', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
-    const button = home(page).locator('[data-testid="home-import-mermaid"]');
-    await expect(button).toBeVisible();
-    await expect(button).not.toHaveClass(/studio-btn--primary/);
-    await button.click();
+    await homeOpen(page, 'Import Mermaid…');
     const transfer = page.locator('#diagramTransfer');
     const source = transfer.getByLabel('Mermaid flowchart');
     await expect(source).toBeFocused();
@@ -218,14 +214,14 @@ test.describe('Studio Home gallery', () => {
     const errors = await openDiagrams(page, {
       prepare: (target) => target.evaluate(() => window.ledgerboardHarness.setDiagramTreeAvailable(false)),
     });
-    await expect(home(page).locator('#studioHomeTitle')).toHaveText('Open a folder to keep your diagrams');
-    await expect(home(page).locator('[data-testid="home-new"]')).toBeHidden();
-    await expect(home(page).locator('[data-testid="home-choose-folder"]')).toBeHidden();
-    await expect(home(page).locator('[data-testid="home-open-file"]')).toBeVisible();
+    await expect(home(page).locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
+    await expect(home(page).locator('[data-testid="home-new"]')).toBeVisible();
+    await expect(home(page).locator('[data-testid="home-choose-folder"]')).toHaveCount(0);
+    await expect(home(page).getByRole('button', { name: 'Open', exact: true })).toBeVisible();
     await expect(page.locator('#diagramsView .studio-btn--primary:visible')).toHaveCount(1);
-    await expect(page.locator('#diagramsView').getByText(/without saving|not saved/i)).toHaveCount(1);
+    await expect(page.locator('#diagramsView').getByText(/without saving|not saved/i)).toHaveCount(0);
     await expect(page.locator('#diagramsView')).not.toContainText('written to disk');
-    await home(page).locator('[data-testid="home-try-draft"]').click();
+    await homeBlank(page);
     await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'draft');
     expect(errors).toEqual([]);
 
@@ -246,7 +242,7 @@ test.describe('Studio Home gallery', () => {
     const box = await card(page, 'Checkout flow.ledgerdraw').boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(640);
-    await page.locator('#studioSidebarToggle').click();
+    await home(page).getByRole('button', { name: 'Folders', exact: true }).click();
     await expect(tree(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tree(page)).toBeHidden();
@@ -308,11 +304,8 @@ test.describe('Studio Home gallery', () => {
   });
 });
 
-test.describe('Studio Home recent diagrams', () => {
-  // Dates older than a week print as a calendar day, so the day must not depend on the machine.
-  test.use({ timezoneId: 'UTC' });
-
-  test('lists the most recently changed diagrams first with a friendly age', async ({ page }) => {
+test.describe('Studio Home grouped diagrams', () => {
+  test('groups the drawings by folder instead of replacing the gallery with a recent list', async ({ page }) => {
     const now = Date.UTC(2025, 2, 14, 12, 0, 0);
     const minute = 60_000;
     const hour = 60 * minute;
@@ -327,21 +320,16 @@ test.describe('Studio Home recent diagrams', () => {
       entry('Zeta.ledgerdraw', 'Zeta', now - 20_000),
     ] });
     await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('6');
-    const recent = home(page).locator('[data-section="recent"]');
-    await expect(home(page).locator('[data-testid="home-section"]').first()).toHaveAttribute('data-section', 'recent');
-    await expect(recent.locator('.studio-home__card-name')).toHaveText(['Zeta', 'Gamma', 'Beta', 'Delta']);
-    await expect(recent.locator('.studio-home__card-where'))
-      .toHaveText(['Top level · Just now', 'Plans · 5 min ago', 'Top level · 2 h ago', 'Plans · Yesterday']);
-    await expect(card(page, 'Plans/Later/Epsilon.ledgerdraw').locator('.studio-home__card-where')).toHaveText('3 days ago');
-    await expect(card(page, 'Alpha.ledgerdraw').locator('.studio-home__card-where')).toHaveText('Feb 12');
-
-    await recent.getByRole('button', { name: 'Open Gamma in Plans', exact: true }).click();
+    await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
+    await expect(home(page).locator('.studio-home__section-title')).toHaveText(['Top level', 'Plans', 'Plans/Later']);
+    await expect(home(page).locator('[data-section="top"] .studio-home__card-name')).toHaveText(['Alpha', 'Beta', 'Zeta']);
+    await home(page).getByRole('button', { name: 'Open Gamma', exact: true }).click();
     await expect(home(page)).toBeHidden();
     expect(await openPath(page)).toBe('Plans/Gamma.ledgerdraw');
     expect(errors).toEqual([]);
   });
 
-  test('leaves Recent out of a small folder', async ({ page }) => {
+  test('keeps a small folder grouped without a recent section', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries().slice(0, 4).map((item, index) => ({ ...item, modified: Date.UTC(2025, 0, 1 + index) })) });
     await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('4');
     await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
@@ -368,15 +356,14 @@ test.describe('Studio Home in the web app', () => {
     }, diagramSource('roadmap', 'Roadmap'));
     await page.goto('/?standalone#diagrams');
     await page.locator('#startDiagramsLink').click();
-    await expect(home(page).locator('#studioHomeTitle')).toHaveText('Draw it out, right beside your board');
-    await expect(home(page).locator('[data-testid="home-try-draft"]')).toBeVisible();
-    // Choosing a folder is the one primary action; the only "not saved" statement is the draft button.
+    await expect(home(page).locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
+    await expect(home(page).locator('[data-testid="home-try-draft"]')).toHaveCount(0);
     await expect(page.locator('#diagramsView .studio-btn--primary:visible')).toHaveCount(1);
-    await expect(home(page).locator('[data-testid="home-choose-folder"]')).toHaveClass(/studio-btn--primary/);
-    await expect(page.locator('#diagramsView').getByText(/without saving|not saved/i)).toHaveCount(1);
+    await expect(home(page).locator('[data-testid="home-new"]')).toHaveClass(/studio-btn--primary/);
+    await expect(page.locator('#diagramsView').getByText(/without saving|not saved/i)).toHaveCount(0);
     await expect(page.locator('#diagramsView')).not.toContainText('written to disk');
-    await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(1);
-    await home(page).locator('[data-testid="home-choose-folder"]').click();
+    await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(0);
+    await homeOpen(page, 'Choose folder…');
     await expect.poll(() => cardNames(page)).toEqual(['Roadmap']);
     await expect(card(page, 'Roadmap.ledgerdraw')).toHaveAttribute('data-thumb', 'drawing');
 
