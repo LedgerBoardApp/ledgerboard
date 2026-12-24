@@ -569,9 +569,9 @@ test('exposes ordering and confirmed deletion in More actions without trapping T
   await menu.getByRole('menuitem', { name: 'Move to bottom' }).click();
   await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').last()).toHaveAttribute('data-card-id', 'AO-001');
   await expect(panel(page)).toBeVisible();
-  await page.locator('#cardLinkedDiagrams').focus();
+  await page.locator('#cardDiagramDraw').focus();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#cardLinkedDiagrams')).not.toBeFocused();
+  await expect(page.locator('#cardDiagramDraw')).not.toBeFocused();
   await page.locator('#cardPanelMore').click();
   await menu.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();

@@ -137,6 +137,10 @@ export default [
     rules: javascriptRules,
   },
   {
+    files: ["src/webview/diagram-pack-basic.mjs"],
+    languageOptions: { ecmaVersion: 2025 },
+  },
+  {
     // Webview runtime. `board-model.js` also carries a CommonJS shim so Node
     // tests and the webview can load exactly the same domain code.
     files: [

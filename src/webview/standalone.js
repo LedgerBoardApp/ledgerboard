@@ -1640,8 +1640,10 @@
       if (diagramFailureCode(error) !== "permission") throw error;
       return { entries: [], truncated: false, rootAvailable: false, rootLabel };
     }
-    const tree = { entries: [], truncated: false, rootAvailable: true, rootLabel };
+    const tree = { entries: [], truncated: false, rootAvailable: Boolean(root), rootLabel };
+    if (boardOnly) tree.folderExists = false;
     if (!directory) return tree;
+    if (boardOnly) tree.folderExists = true;
     const files = [];
     const folders = [{ handle: directory, path: "", depth: 0 }];
     for (let index = 0; index < folders.length && !tree.truncated; index += 1) {
@@ -2084,6 +2086,7 @@
       }
       case "diagramList":
         return { ok: true, ...await listDiagramFolder(message.boardOnly) };
+      case "diagramLinks":
       case "diagramTree":
         return { ok: true, ...await readDiagramTree(message.boardOnly) };
       case "diagramPackList":

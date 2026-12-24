@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const modules = Promise.all([
@@ -71,7 +73,7 @@ function assertInside([x, y], width, height, label) {
 test('the built-in packs register every shape with complete, searchable metadata', async () => {
   const api = await load();
   const registered = api.listPacks();
-  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups']);
+  assert.deepEqual(registered.map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'services']);
   assert.deepEqual(registered, [...api.builtInShapePacks].map(pack => api.listPacks().find(entry => entry.id === pack.id)));
   const all = registered.flatMap(pack => pack.shapes);
   assert.ok(all.filter(shape => shape.pack !== 'symbols').length >= 60, 'At least 60 general-purpose shapes ship');
@@ -93,6 +95,31 @@ test('the built-in packs register every shape with complete, searchable metadata
   assert.equal(api.resolveShape('basic.missing'), undefined);
   assert.equal(api.resolveShape('toString'), undefined);
   assert.equal(api.resolveShape(42), undefined);
+});
+
+test('the original service pack ships all twenty SVGs, searchable refs and bounded icon geometry', async () => {
+  const api = await load();
+  const folder = path.join(__dirname, '../../images/service-icons');
+  const original = JSON.parse(fs.readFileSync(path.join(folder, 'services.ledgerpack.json'), 'utf8'));
+  const pack = api.builtInShapePacks.find((entry) => entry.id === 'services');
+  assert.deepEqual(pack, original);
+  assert.equal(pack.origin, 'Original LedgerBoard artwork');
+  assert.equal(pack.license, 'MIT');
+  assert.deepEqual(pack.shapes.map((shape) => shape.id), [
+    'ai', 'cache', 'cluster', 'container', 'database', 'email', 'events', 'function', 'gateway', 'internet',
+    'load-balancer', 'monitor', 'people', 'phone', 'queue', 'secret', 'server', 'shield', 'storage', 'web-page',
+  ]);
+  for (const shape of pack.shapes) {
+    const source = fs.readFileSync(path.join(folder, `${shape.id}.svg`), 'utf8');
+    assert.match(source, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.doesNotMatch(source, /<image|<script|href=|https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+    for (const word of shape.keywords) assert.ok(api.searchShapes(word).includes(`services.${shape.id}`), `${shape.id} is searchable by ${word}`);
+    for (const [width, height] of [[32, 44], [64, 88], [128, 176]]) {
+      const geometry = api.shapeGeometry(`services.${shape.id}`, width, height);
+      assert.ok(geometry.paths.length > 0 && geometry.paths.every((item) => item.d && item.transform.scale > 0), `${shape.id} renders at ${width}x${height}`);
+      assert.ok(geometry.textBox.y >= 0 && geometry.textBox.y + geometry.textBox.height <= height);
+    }
+  }
 });
 
 test('Azure boundaries validate as original, searchable, dashed containers with distinct header geometry', async () => {
@@ -549,7 +576,8 @@ test('search ranks exact names, prefixes, words, keywords and substrings, and ho
   const total = api.listPacks().reduce((count, pack) => count + pack.shapes.length, 0);
   assert.equal(api.searchShapes('').length, total, 'An empty query lists every shape');
   assert.equal(api.searchShapes(null).length, total);
-  assert.deepEqual(api.searchShapes('database', { limit: 1 }), ['flowchart.database']);
+  const database = api.listPacks().find(pack => pack.shapes.some(shape => shape.id === 'database'));
+  assert.deepEqual(api.searchShapes('database', { limit: 1 }), [`${database.id}.database`]);
   assert.deepEqual(api.searchShapes('rect').slice(0, 2), ['rect', 'roundedRect']);
   assert.deepEqual(api.searchShapes('arrow left').slice(0, 1), ['basic.arrow-left']);
   assert.deepEqual(api.searchShapes('widget', { limit: -1 }), []);

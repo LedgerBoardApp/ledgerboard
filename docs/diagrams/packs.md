@@ -1,6 +1,6 @@
 # Shape packs
 
-A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships six
+A shape pack is a named library of drawing shapes written as plain JSON data. The Studio ships seven
 built-in packs, and teams can install further packs (cloud provider icons, network symbols, domain
 notations) from local files without changing the renderer, the file format or the editor. A pack
 never contains code, markup or links: every coordinate is a small arithmetic expression over the
@@ -365,7 +365,7 @@ Ties keep registration order, and an empty query lists every shape.
 
 ### Bundling a built-in pack (contributors)
 
-The six built-ins are maintained in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
+The seven built-ins are registered in `src/webview/diagram-pack-basic.mjs`. Only add a built-in
 when it is intended to ship with the extension: record `license` and `origin` truthfully, confirm
 redistribution rights, add provenance below, and test every shape's geometry at several sizes.
 Users and teams should install local packs instead; do not bundle a team-specific pack.
@@ -407,9 +407,12 @@ Users and teams should install local packs instead; do not bundle a team-specifi
 | `annotation` (Annotation) | 10: note, sticky note, comment, bracket label, divider, badge, tag, highlight, banner and number marker | Notes, Markup | Original LedgerBoard geometry | MIT |
 | `azure-groups` (Azure groups) | 6: subscription, resource group, virtual network, subnet, region and availability zone; container boundaries without service icons | Boundaries | Original LedgerBoard geometry | MIT |
 | `aws-groups` (AWS groups) | 8: AWS Cloud, Region, Availability Zone, VPC, public subnet, private subnet, security group and Auto Scaling group; container frames without vendor artwork | Groups | Original LedgerBoard geometry | MIT |
+| `services` (Services) | 20 vendor-neutral icons: people, web page, gateway, container, database, queue, email, events, function, cache, cluster, server, storage, security, secret, monitoring, internet, phone, load balancer and AI model | Services | Original LedgerBoard artwork | MIT |
 
 `builtInShapePacks` exports these definitions exactly as registered. The v1 symbols also keep their
 own provenance rows in [the diagram README](README.md#built-in-symbol-provenance).
+The original service SVGs and their [pack data](../../images/service-icons/services.ledgerpack.json)
+are committed under `images/service-icons/`; no vendor artwork or external assets are used.
 
 The [Azure architecture import guide](packs/azure.md) explains how to build local icon packs from
 Microsoft's official download and its current terms. The [mapping](packs/azure.map.json) records

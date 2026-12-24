@@ -250,8 +250,8 @@ test('faces toggle a person and stay in sync with the filter popover', async ({ 
   await expect(page.locator('#filterSummary')).toBeHidden();
 });
 
-for (const width of [390, 820, 1280]) {
-  for (const count of [0, 1, 14, 30]) {
+for (const width of [390, 600, 820, 1024, 1280]) {
+  for (const count of [0, 1, 4, 14, 30]) {
     test(`the toolbar fits ${count} people in one row at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openBoard(page, { scenario: 'empty' });
@@ -302,6 +302,7 @@ for (const width of [390, 820, 1280]) {
           add: rect(document.getElementById('addCardButton')),
           filters: rect(document.getElementById('filtersToggle')),
           analytics: rect(document.getElementById('boardAnalyticsButton')),
+          link: rect(document.getElementById('boardLinkDiagramsButton')),
           search: rect(document.querySelector(window.innerWidth <= 720 ? '#showSearchButton' : '#boardSearchControl')),
           page: document.documentElement.scrollWidth,
         };
@@ -311,6 +312,11 @@ for (const width of [390, 820, 1280]) {
       expect(geometry.add.right).toBeLessThanOrEqual(width);
       expect(Math.abs(geometry.filters.y - geometry.add.y)).toBeLessThan(2);
       expect(Math.abs(geometry.analytics.y - geometry.add.y)).toBeLessThan(2);
+      expect(Math.abs(geometry.link.y - geometry.add.y)).toBeLessThan(2);
+      expect(geometry.link.x).toBeGreaterThanOrEqual(0);
+      expect(geometry.link.right).toBeLessThanOrEqual(geometry.add.x);
+      await expect(page.locator('#boardLinkDiagramsButton')).toHaveAccessibleName('Link diagrams');
+      if (width <= 900) expect(geometry.link.width).toBeLessThanOrEqual(42);
       expect(Math.abs(geometry.search.y - geometry.add.y)).toBeLessThan(2);
       expect(geometry.search.width).toBeGreaterThanOrEqual(width <= 720 ? 40 : 140);
       expect(geometry.page).toBe(width);

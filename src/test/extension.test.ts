@@ -1263,6 +1263,7 @@ suite('Extension Test Suite', function () {
 			const store = new DiagramFileStore();
 			const rootLabel = `${path.basename(root.fsPath)}/diagrams`;
 			assert.deepEqual(await store.tree(root), { entries: [], truncated: false, rootAvailable: true, rootLabel });
+			assert.deepEqual(await store.tree(root, true), { entries: [], truncated: false, rootAvailable: true, folderExists: false, rootLabel });
 			assert.deepEqual(await vscode.workspace.fs.readDirectory(root), [], 'Listing must not create the diagrams folder.');
 
 			const files: Record<string, string> = {
@@ -1279,6 +1280,7 @@ suite('Extension Test Suite', function () {
 			};
 			await writeDiagramFiles(root, files);
 			const tree = await store.tree(root);
+			assert.equal((await store.tree(root, true)).folderExists, true);
 			assert.deepEqual(tree.entries.map(({ path: treePath, type }) => [treePath, type]), [
 				['Azure', 'folder'],
 				['Azure/Network', 'folder'],

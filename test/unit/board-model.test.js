@@ -18,6 +18,28 @@ test('empty board round-trips byte-for-byte', () => {
   assert.equal(board.columns.length, 5);
 });
 
+test('the per-ticket diagram picture is optional, preserved, and written only when off', () => {
+  const source = boardWith('- [ ] AO-001 — Picture · P2 · area:internal\n'
+    + '    - **Description:** Keep me.\n'
+    + '    - **Future field:** Keep me too.\n');
+  const board = model.parseBoard(source);
+  const ticket = board.columns[0].cards[0];
+  assert.equal(ticket.detailValues.diagramPicture, undefined);
+  ticket.detailValues.diagramPicture = 'off';
+  const saved = model.serializeBoard(board);
+  assert.match(saved, /    - \*\*Diagram picture:\*\* off/);
+  assert.match(saved, /    - \*\*Future field:\*\* Keep me too\./);
+  const warnings = model.validateBundleSources(saved, CONFIG, HISTORY).warnings.filter((item) => item.code === 'unsupported-detail');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0].message, /Future field/);
+  const restored = model.parseBoard(saved);
+  assert.equal(model.serializeBoard(restored), saved);
+  assert.equal(restored.columns[0].cards[0].detailValues.diagramPicture, 'off');
+  restored.columns[0].cards[0].detailValues.diagramPicture = '';
+  assert.doesNotMatch(model.serializeBoard(restored), /Diagram picture/);
+  assert.match(model.serializeBoard(restored), /Future field/);
+});
+
 test('a new browser draft is a valid independent bundle with the approved defaults', () => {
   const draft = model.createDraftBundle();
   const validation = model.validateBundleSources(draft.boardSource, draft.configSource, draft.historySource);

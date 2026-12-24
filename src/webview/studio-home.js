@@ -14,8 +14,7 @@
   "use strict";
 
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
-  const { el, svgEl, svgFromRecord, icon, registerIcons } = studio.dom ?? {};
-  const THUMB_PADDING = 24;
+  const { el, svgEl, icon, registerIcons } = studio.dom ?? {};
   const THUMB_CACHE_LIMIT = 200;
   const RECENT_MIN = 5;
 
@@ -56,12 +55,7 @@
 
   /** Whether thumbnails use the dark canvas theme: the canvas setting, else the editor theme. */
   function prefersDark(settings) {
-    if (settings?.theme === "dark") return true;
-    if (settings?.theme === "light") return false;
-    const body = root.document?.body;
-    if (!body) return false;
-    if (body.classList.contains("vscode-high-contrast-light") || body.classList.contains("vscode-light")) return false;
-    return body.classList.contains("vscode-dark") || body.classList.contains("vscode-high-contrast");
+    return root.LedgerBoardDiagramLinks?.prefersDark(settings) ?? false;
   }
 
   /**
@@ -69,34 +63,7 @@
    * `{kind: "blank"}` for an empty first page, or `{kind: "unreadable"}` / `{kind: "unsupported"}`.
    */
   function describeThumbnail(source, dark) {
-    const D = helpers();
-    if (typeof source !== "string" || !D.readDiagram || !D.renderPage) return { kind: "unreadable" };
-    let parsed;
-    try {
-      parsed = D.readDiagram(source);
-    } catch {
-      return { kind: "unreadable" };
-    }
-    if (parsed?.kind !== "editable") return { kind: "unsupported" };
-    const document = parsed.document;
-    const page = document.pages?.[document.pageOrder?.[0]];
-    if (!page) return { kind: "blank", pages: 0, tickets: document.tickets ?? [] };
-    const theme = dark ? D.darkTheme : D.lightTheme;
-    let records;
-    let bounds;
-    try {
-      records = D.renderPage(page, { theme, version: document.version });
-      bounds = D.pageBounds?.(page) ?? null;
-    } catch {
-      return { kind: "unreadable" };
-    }
-    const meta = { pages: document.pageOrder.length, tickets: Array.isArray(document.tickets) ? document.tickets : [] };
-    if (!records.length || !bounds) return { kind: "blank", ...meta };
-    const width = Math.max(1, bounds[2] - bounds[0]);
-    const height = Math.max(1, bounds[3] - bounds[1]);
-    const pad = Math.max(THUMB_PADDING, Math.max(width, height) * 0.06);
-    const viewBox = [bounds[0] - pad, bounds[1] - pad, width + pad * 2, height + pad * 2].map((value) => Number(value.toFixed(2)));
-    return { kind: "drawing", viewBox: viewBox.join(" "), background: theme?.background ?? "transparent", records, ...meta };
+    return root.LedgerBoardDiagramLinks?.describeThumbnail(source, dark) ?? { kind: "unreadable" };
   }
 
   /**
@@ -172,6 +139,11 @@
     let destroyed = false;
 
     function state() {
+      if (ctx.sample?.active()) {
+        const entries = ctx.sample.files?.() ?? [];
+        return { status: "ready", entries, tree: D.buildDiagramTree(entries), rootAvailable: true, rootLabel: "Website launch",
+          filter: {}, linked: new Set(), linkedStatus: "ready" };
+      }
       return directory?.state ?? { status: "ready", entries: [], tree: { children: [] }, rootAvailable: false, filter: {} };
     }
 
@@ -337,7 +309,7 @@
         queue.push(async () => {
           let description;
           try {
-            const source = directory?.readSource ? await directory.readSource(file) : null;
+            const source = ctx.sample?.active() ? ctx.sample.source?.(file.fileId) : directory?.readSource ? await directory.readSource(file) : null;
             description = source === null ? { kind: "unreadable" } : describeThumbnail(source, darkNow);
           } catch {
             description = { kind: "unreadable" };
@@ -358,13 +330,7 @@
       if (!thumb) return;
       thumb.dataset.state = description.kind;
       if (description.kind === "drawing") {
-        const svg = root.document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("viewBox", description.viewBox);
-        svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-        svg.setAttribute("class", "studio-home__thumb-svg");
-        svg.setAttribute("aria-hidden", "true");
-        svg.setAttribute("focusable", "false");
-        for (const record of description.records) svg.append(svgFromRecord(record));
+        const svg = root.LedgerBoardDiagramLinks.svg(description, "", { className: "studio-home__thumb-svg", hidden: true });
         thumb.replaceChildren(svg);
       } else {
         thumb.replaceChildren(placeholder(description.kind));
@@ -477,7 +443,8 @@
     }
 
     function openNode(node) {
-      if (directory?.open) directory.open(node.path);
+      if (ctx.sample?.active()) ctx.sample.open?.(node.file?.id);
+      else if (directory?.open) directory.open(node.path);
       else if (node.file) void editor.openEntry?.(node.file);
     }
 
@@ -510,12 +477,19 @@
         title: "More actions",
         "data-testid": "home-card-more",
       }, icon("more", { size: 16 }));
+      const link = el("button", {
+        type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-btn--small studio-home__card-link",
+        "aria-label": `Link ${stem} to tickets`, "aria-haspopup": "dialog", "aria-expanded": "false",
+        title: "Link to tickets", "data-testid": "home-card-link",
+      }, icon("shell-link", { size: 16 }));
+      link.hidden = !tickets.all?.().length;
       const article = el("article", {
         class: "studio-home__card",
         "data-path": node.path,
         "data-testid": "home-card",
         "data-legacy": legacy ? "true" : undefined,
-      }, open, more);
+      }, open, link, more);
+      link.addEventListener("click", () => ctx.ticketLinksButton?.(link, file));
       open.addEventListener("click", () => openNode(node));
       open.addEventListener("keydown", (event) => {
         if (event.key === "F2") {
@@ -622,15 +596,16 @@
       newGroup.dataset.only = newButton.hidden ? "true" : "false";
       newMenu.setAttribute("aria-label", newButton.hidden ? "New from template" : "New diagram menu");
       newMenu.title = newButton.hidden ? "New from template" : "New diagram menu";
-      folderButton.hidden = !rooted && !standalone;
+      folderButton.hidden = ctx.sample?.active() || (!rooted && !standalone);
+      newMenu.hidden = Boolean(ctx.sample?.active());
       if (rooted) setButton(folderButton, { label: "New folder", iconName: "home-folder-plus", testid: "home-new-folder", primary: false });
       else setButton(folderButton, { label: "Choose folder…", iconName: "home-open-folder", testid: "home-choose-folder", primary: true });
       draftButton.hidden = rooted;
       setButton(draftButton, { label: "Try without saving", iconName: "tree-draft", testid: "home-try-draft", primary: !rooted && !standalone });
       openFileButton.hidden = !canOpenFile();
-      oneDriveButton.hidden = !standalone || typeof ctx.openOneDrive !== "function";
-      githubButton.hidden = typeof ctx.openGithub !== "function" || ctx.githubAvailable?.() === false;
-      mermaidButton.hidden = !rooted || !canImportMermaid();
+      oneDriveButton.hidden = ctx.sample?.active() || !standalone || typeof ctx.openOneDrive !== "function";
+      githubButton.hidden = ctx.sample?.active() || typeof ctx.openGithub !== "function" || ctx.githubAvailable?.() === false;
+      mermaidButton.hidden = ctx.sample?.active() || !rooted || !canImportMermaid();
       quietActions.hidden = openFileButton.hidden && oneDriveButton.hidden && githubButton.hidden && mermaidButton.hidden;
     }
 

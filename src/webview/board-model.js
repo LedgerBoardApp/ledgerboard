@@ -67,6 +67,7 @@
   const DETAIL_FIELDS = [
     { key: "description", label: "Description" },
     { key: "assignee", label: "Assignee" },
+    { key: "diagramPicture", label: "Diagram picture" },
   ];
   const DETAIL_KEY_BY_LABEL = new Map(
     DETAIL_FIELDS.map((field) => [field.label.toLowerCase(), field.key]),
@@ -81,7 +82,7 @@
   const BOARD_TEMPLATE = [
     "# Kanban Board",
     "",
-    "> Markdown is the source of truth. Status is the column. Description and Assignee are optional detail fields.",
+    "> Markdown is the source of truth. Status is the column. Description, Assignee and Diagram picture are optional detail fields.",
     "> **Card format:** `AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>`",
     "",
     "---",
@@ -213,6 +214,7 @@
       columnId: card.columnId,
       description: card.detailValues.description,
       assignee: card.detailValues.assignee,
+      diagramPicture: card.detailValues.diagramPicture || "",
       raw: card.rawDetailLines.slice(),
     };
   }
@@ -709,16 +711,19 @@
   function mergeTicketFields(base, local, external, conflicts, resolutions) {
     const card = { ...external, detailValues: { ...external.detailValues } };
     const ticketId = card.id;
-    for (const field of ["title", "priority", "area", "description", "assignee", "column"]) {
-      const value = (item) => ["description", "assignee"].includes(field)
-        ? item.detailValues[field]
+    for (const field of ["title", "priority", "area", "description", "assignee", "diagramPicture", "column"]) {
+      const value = (item) => ["description", "assignee", "diagramPicture"].includes(field)
+        ? (item.detailValues[field] || "")
         : field === "column" ? item.columnId : item[field];
       const before = value(base);
       const here = value(local);
       const there = value(external);
       const conflict = ticketConflict(ticketId, field, before, here, there);
       const chosen = mergeField(before, here, there, conflict, resolutions, conflicts);
-      if (field === "description" || field === "assignee") card.detailValues[field] = chosen;
+      if (["description", "assignee", "diagramPicture"].includes(field)) {
+        if (field === "diagramPicture" && !chosen) delete card.detailValues[field];
+        else card.detailValues[field] = chosen;
+      }
       else if (field === "column") card.columnId = chosen;
       else card[field] = chosen;
     }
@@ -772,8 +777,9 @@
         changes.push({ id: `ticket:${id}:column`, kind: "ticket-moved", ticketId: id, title: current.card.title, column: current.columnId,
           field: "column", message: `${id} · ${current.card.title} was moved to ${columnMergeLabel(after, current.columnId)}.` });
       }
-      for (const field of ["title", "priority", "area", "description", "assignee"]) {
-        const value = (item) => ["description", "assignee"].includes(field) ? item.card.detailValues[field] : item.card[field];
+      for (const field of ["title", "priority", "area", "description", "assignee", "diagramPicture"]) {
+        const value = (item) => ["description", "assignee", "diagramPicture"].includes(field)
+          ? (item.card.detailValues[field] || "") : item.card[field];
         if (value(previous) !== value(current)) {
           changes.push({ id: `ticket:${id}:${field}`, kind: "ticket-updated", ticketId: id, title: current.card.title, column: current.columnId,
             field, message: `${id} · ${current.card.title}: ${field} changed.` });
@@ -1277,7 +1283,7 @@
         diagnostics.push(createDiagnostic(
           "unsupported-card-content",
           "error",
-          `${cardId} has unsupported content on line ${lineIndex + 1}. Card details must use indented Description or Assignee lines.`,
+          `${cardId} has unsupported content on line ${lineIndex + 1}. Card details must use indented Description, Assignee or Diagram picture lines.`,
           lineIndex + 1,
           { card: cardId },
         ));
@@ -1507,9 +1513,10 @@
       const key = DETAIL_KEY_BY_LABEL.get(detailMatch[1].trim().toLowerCase());
       previousDetailKey = key || "";
       if (key) {
+        if (key === "diagramPicture" && detailMatch[2].trim().toLowerCase() !== "off") return;
         detailValues[key] = key === "description"
           ? normalizeText(unescapeText(detailMatch[2]), "line")
-          : detailMatch[2].trim();
+          : key === "diagramPicture" ? "off" : detailMatch[2].trim();
       }
     });
     detailValues.description = normalizeText(detailValues.description, "description");
@@ -1651,7 +1658,11 @@
 
       emittedFields.add(key);
       const field = DETAIL_FIELDS.find((item) => item.key === key);
-      if (!canonical && snapshot && snapshot.values[key] === card.detailValues[key]) lines.push(line);
+      if (key === "diagramPicture" && card.detailValues[key] !== "off") {
+        previousDetailKey = key;
+        return;
+      }
+      if (!canonical && snapshot && snapshot.values[key] === (card.detailValues[key] || "")) lines.push(line);
       else lines.push(...serializeDetailValue(field, card.detailValues[key]));
       previousDetailKey = key;
     });
@@ -1666,6 +1677,7 @@
   }
 
   function serializeDetailValue(field, value) {
+    if (field.key === "diagramPicture" && value !== "off") return [];
     const normalized = normalizeText(value, field.key);
     if (!normalized) {
       return [];

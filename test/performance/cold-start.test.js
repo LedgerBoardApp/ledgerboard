@@ -17,6 +17,11 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   const deferred = scripts(template);
   assert.ok(deferred.some(({ name }) => name === 'diagram-tree-rules'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-modules'));
+  for (const name of ['model', 'packs', 'builtins', 'catalog', 'geometry', 'routing', 'render']) {
+    const chunk = deferred.find((entry) => entry.name === `diagram-thumbnails-${name}`);
+    assert.ok(chunk, `Pictures must load their ${name} chunk separately.`);
+    assert.ok(Buffer.byteLength(chunk.source) < 110_000, `The ${name} picture chunk must stay below 110000 bytes.`);
+  }
   assert.ok(deferred.some(({ name }) => name === 'studio-canvas'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-editor'));
   assert.ok(deferred.some(({ name }) => name === 'diagram-gallery'));
@@ -38,4 +43,17 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   for (const { name, source } of critical) {
     assert.doesNotThrow(() => new vm.Script(source), `${name} must remain valid classic-script JavaScript`);
   }
+});
+
+test('finding 50 links in 200 diagrams reads only the headers within 150ms', () => {
+  const links = require('../../src/webview/diagram-links.js');
+  const files = Array.from({ length: 200 }, (_, index) => {
+    const id = `d${index}`;
+    const ticket = `AO-${String(index + 1).padStart(3, '0')}`;
+    return `["ledgerdraw",2,${JSON.stringify({ id, title: `Diagram ${index}`, tickets: index < 50 ? [ticket] : [] })}]\n${' '.repeat(8192)}`;
+  });
+  const start = performance.now();
+  const found = files.map((source) => links.metadata(source)).filter((file) => file.tickets.length);
+  assert.equal(found.length, 50);
+  assert.ok(performance.now() - start < 150, 'Cheap board discovery must not parse complete drawing bodies.');
 });

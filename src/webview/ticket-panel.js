@@ -11,7 +11,7 @@
   };
   const textFields = ["title", "description"];
 
-  function create({ elements, model, getBoard, getState, apply, render, safety, reveal, restore: restoreFocus, error, linked, duplicate, move, remove, sample, getOptions }) {
+  function create({ elements, model, getBoard, getState, apply, render, safety, reveal, restore: restoreFocus, error, duplicate, move, remove, getOptions }) {
     const panel = elements.cardDialog;
     const timers = new Map();
     let id = null;
@@ -134,7 +134,6 @@
       field("description").readOnly = missing;
       for (const name of ["column", "assignee", "priority", "area"]) field(name).disabled = missing;
       elements.cardPanelMore.disabled = missing;
-      elements.cardLinkedDiagrams.disabled = missing || !linked()?.enabled;
     }
 
     function sync() {
@@ -154,9 +153,6 @@
       }
       namePanel(applied.title);
       growTitle();
-      const link = linked();
-      elements.cardLinkedDiagrams.disabled = !link?.enabled;
-      if (link) elements.cardLinkedText.textContent = link.text;
     }
 
     function commit(name, { focus = false, tidyField = false } = {}) {
@@ -268,7 +264,6 @@
       getState().cardFocusId = null;
       getState().cardRestored = false;
       elements.cardExternalNotice.hidden = true;
-      elements.cardDraftNotice.hidden = true;
       markDeleted(false);
       const match = found();
       const current = modelValues() || {
@@ -283,8 +278,6 @@
       setError("", "description");
       elements.cardId.value = match?.card.id || "";
       elements.deleteCardButton.hidden = !match;
-      elements.cardLinkedDiagrams.disabled = !linked()?.enabled;
-      elements.cardLinkedText.textContent = linked()?.text || "No diagram";
       namePanel(current.title);
       panel.show();
       panel.scrollTop = 0;
@@ -454,15 +447,6 @@
           commit(name);
         });
       }
-      elements.cardLinkedDiagrams.addEventListener("click", () => {
-        if (!flush({ focus: true })) {
-          elements.cardDraftNotice.hidden = false;
-          return;
-        }
-        elements.cardDraftNotice.hidden = true;
-        if (sample()) return linked()?.action?.();
-        linked()?.action?.();
-      });
       panel.addEventListener("focusout", (event) => {
         if (event.relatedTarget && !panel.contains(event.relatedTarget)) closeMenu();
       });

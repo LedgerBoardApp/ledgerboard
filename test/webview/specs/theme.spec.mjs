@@ -275,10 +275,10 @@ for (const width of [390, 1000, 1280]) {
   }
 }
 
-test('the fixed flow artwork uses themed wires and labels on the start and ticket surfaces', async ({ page }) => {
+test('the fixed start artwork and live ticket picture use themed wires and labels', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startThemeButton').click();
-  const paints = () => page.evaluate(() => {
+  const paints = (ticket = false) => page.evaluate((ticket) => {
     const resolve = (token) => {
       const probe = document.createElement('span');
       probe.style.color = `var(${token})`;
@@ -287,26 +287,28 @@ test('the fixed flow artwork uses themed wires and labels on the start and ticke
       probe.remove();
       return value;
     };
-    const art = document.getElementById('start-flow-art');
+    const art = ticket ? document.querySelector('[data-card-id="AO-007"]').parentElement.querySelector('.card-linked-preview .diagram-picture-art > svg') : document.getElementById('start-flow-art');
     const labels = [...art.querySelectorAll('text')].filter((node) => ['Yes', 'No'].includes(node.textContent));
+    const wire = ticket ? art.querySelector('[data-object-id="start-ready"] polyline:not(.diagram-hit), [data-object-id="start-ready"] path:not(.diagram-hit)') : art.querySelector('g > path');
     return {
-      wire: getComputedStyle(art.querySelector('g > path')).stroke,
+      wire: getComputedStyle(wire).stroke,
       ink: labels.map((node) => getComputedStyle(node).fill),
       expectedWire: resolve('--wire'), expectedInk: resolve('--ink'),
-      start: getComputedStyle(document.querySelector('#startHome .lilac')).backgroundColor,
-      ticket: document.querySelector('.card-linked-preview') ? getComputedStyle(document.querySelector('.card-linked-preview')).backgroundColor : null,
+      diagramInk: document.documentElement.dataset.theme === 'dark' ? 'rgb(230, 233, 239)' : 'rgb(23, 32, 42)',
+      start: ticket ? null : getComputedStyle(document.querySelector('#startHome .lilac')).backgroundColor,
+      ticket: ticket ? getComputedStyle(art.closest('.card-linked-preview')).backgroundColor : null,
     };
-  });
+  }, ticket);
   const start = await paints();
   expect(start.wire).toBe(start.expectedWire);
   expect(start.ink).toEqual([start.expectedInk, start.expectedInk]);
   expect(await contrast(page, start.wire, start.start)).toBeGreaterThanOrEqual(3);
   for (const ink of start.ink) expect(await contrast(page, ink, start.start)).toBeGreaterThanOrEqual(4.5);
   await page.locator('#startTogetherLink').click();
-  await expect(page.locator('.card-linked-preview')).toBeVisible();
-  const ticket = await paints();
-  expect(ticket.wire).toBe(ticket.expectedWire);
-  expect(ticket.ink).toEqual([ticket.expectedInk, ticket.expectedInk]);
+  await expect(page.locator('[data-card-id="AO-007"]').locator('..').locator('.card-linked-preview .diagram-picture-art > svg')).toHaveAccessibleName('Launch flow: first page');
+  const ticket = await paints(true);
+  expect(ticket.wire).toBe(ticket.diagramInk);
+  expect(ticket.ink).toEqual([ticket.diagramInk, ticket.diagramInk]);
   expect(await contrast(page, ticket.wire, ticket.ticket)).toBeGreaterThanOrEqual(3);
   for (const ink of ticket.ink) expect(await contrast(page, ink, ticket.ticket)).toBeGreaterThanOrEqual(4.5);
 });

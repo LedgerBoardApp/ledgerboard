@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { checkoutDiagram } = require('../fixtures/diagram-fixtures');
 
-test('GitHub host strips ticket links, preserves the local source and only saves explicit diagrams', async () => {
+test('GitHub host preserves ticket IDs and the local source and only saves explicit diagrams', async () => {
   const { createDiagramGithubHost } = await import('../../src/webview/diagram-github.mjs');
   const { writeDiagram, upgradeDocument, readDiagram } = await import('../../src/webview/diagram-codec.mjs');
   const source = writeDiagram(upgradeDocument(checkoutDiagram()));
@@ -21,7 +21,7 @@ test('GitHub host strips ticket links, preserves the local source and only saves
   assert.equal(saves[0][0], 'fixture/project');
   assert.equal(saves[0][1], 'diagrams');
   assert.equal(saves[0][3], 'main');
-  assert.deepEqual(readDiagram(saves[0][4]).document.tickets, []);
+  assert.deepEqual(readDiagram(saves[0][4]).document.tickets, ['AO-002']);
   assert.deepEqual(readDiagram(source).document.tickets, ['AO-002']);
   assert.equal((await host.handle({ type: 'diagramGithubSave', repository: 'fixture/project', path: 'diagrams', branch: 'main', name: 'checkout.ledgerdraw', source: '# BOARD.md' })).ok, false);
   assert.equal((await host.handle({ type: 'diagramGithubSave', repository: 'fixture/project', path: 'diagrams', branch: 'main', name: 'checkout.ledger.json', source })).code, 'invalid-file');

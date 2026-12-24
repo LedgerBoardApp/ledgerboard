@@ -389,6 +389,7 @@ export class BoardPanel implements vscode.Disposable {
             : { ok: false, message: 'Open a workspace folder to browse its diagrams.' });
           break;
         }
+        case 'diagramLinks':
         case 'diagramTree': {
           const root = this.diagramRoot();
           if (!root) {
@@ -396,7 +397,7 @@ export class BoardPanel implements vscode.Disposable {
             break;
           }
           this.watchDiagramTree(root);
-          await reply({ ok: true, ...(await this.diagrams.tree(root)) });
+          await reply({ ok: true, ...(await this.diagrams.tree(root, message.type === 'diagramLinks')) });
           break;
         }
         case 'diagramPackList': {

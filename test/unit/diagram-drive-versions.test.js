@@ -29,9 +29,10 @@ test('requires separate consent and publishes only canonical diagram bytes as a 
   assert.equal(file.kind, kind);
   assert.equal(file.mimeType, 'application/json');
   const { readDiagram, writeDiagram } = await import('../../src/webview/diagram-codec.mjs');
-  assert.equal(file.source, writeDiagram({ ...checkoutDiagram(), tickets: [] }));
+  assert.equal(file.source, writeDiagram(checkoutDiagram()));
   assert.deepEqual((await request('Open', { id: file.id })).file, { name: file.name, source: file.source });
   assert.equal(readDiagram(file.source).document.id, 'checkout');
+  assert.deepEqual(readDiagram(file.source).document.tickets, ['AO-002']);
   assert.doesNotMatch(JSON.stringify(result), /account-a|grant-|# Board|not diagram data/);
 });
 

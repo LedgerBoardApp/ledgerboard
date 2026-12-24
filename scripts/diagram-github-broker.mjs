@@ -482,7 +482,7 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
     try { parsed = readDiagram(data.source); } catch { throw problem(400, 'invalid-diagram'); }
     if (parsed.kind !== 'editable') throw problem(400, 'invalid-diagram');
     matchingFormat(name, parsed.document.version);
-    const source = writeDiagram({ ...parsed.document, tickets: [] });
+    const source = writeDiagram(parsed.document);
     const encoded = new TextEncoder().encode(source);
     if (encoded.length > maxBytes) throw problem(413, 'too-large');
     const current = await file(token, { ...data, path: full }).catch((error) => {

@@ -63,7 +63,7 @@ function inlineScript(source, moduleName, spaces = 6) {
 
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
-  if (fileName === 'app.js') {
+  if (['app.js', 'board-model.js', 'diagram-links.js', 'sample.js'].includes(fileName)) {
     // The board is cold-start critical; compact whitespace without renaming its API or changing literals.
     source = transformSync(source, {
       charset: 'utf8',
@@ -124,19 +124,31 @@ const STUDIO_BASE_SCRIPTS = ['studio-dom.js', 'studio-icons-canvas.js', 'studio-
 const STUDIO_CANVAS_SCRIPTS = ['studio-store.js', 'studio-canvas.js', 'studio-packs.js', 'studio-library.js'];
 const STUDIO_CHROME_SCRIPTS = ['studio-tree.js', 'studio-inspector.js', 'studio-topbar.js', 'studio-pages.js', 'studio-home.js', 'studio-templates.js'];
 const STUDIO_STYLES = ['studio.css', 'studio-canvas.css', 'studio-chrome.css'];
+const THUMBNAIL_MODULES = [
+  ['diagram-thumbnails-model', ['diagram-document.mjs', 'diagram-codec.mjs', 'diagram-transaction.mjs', 'diagram-layers.mjs']],
+  ['diagram-thumbnails-packs', ['diagram-packs.mjs']],
+  ['diagram-thumbnails-builtins', ['diagram-pack-basic.mjs']],
+  ['diagram-thumbnails-catalog', ['diagram-catalog.mjs']],
+  ['diagram-thumbnails-geometry', ['diagram-geometry.mjs', 'diagram-containers.mjs']],
+  ['diagram-thumbnails-routing', ['diagram-routing.mjs']],
+  ['diagram-thumbnails-render', ['diagram-render.mjs']],
+];
 const IMPORT_PATTERN = /^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)';\n/gm;
+const JSON_IMPORT_PATTERN = /^import ([A-Za-z_$][\w$]*) from '([^']+\.json)' with \{ type: 'json' \};\n/gm;
 const EXPORT_PATTERN = /^export ((?:async )?function|const|let|class) ([A-Za-z_$][\w$]*)/gm;
 
-function bundleModules(fileNames, globalName) {
+function bundleModules(fileNames, globalName, prior = [], { thumbnail = false } = {}) {
   const exportedBy = new Map();
   const bodies = fileNames.map((fileName, position) => {
     const exported = [];
-    const body = readSource(fileName)
+    let body = readSource(fileName)
+      .replace(JSON_IMPORT_PATTERN, (_, name, from) => `const ${name} = JSON.parse(${JSON.stringify(fs.readFileSync(path.resolve(SOURCE_ROOT, from), 'utf8').replace(/\r\n/g, '\n'))});\n`)
       .replace(IMPORT_PATTERN, (_, specifiers, from) => {
         const dependency = fileNames.indexOf(from);
-        if (dependency < 0 || dependency >= position) {
+        if (!prior.includes(from) && (dependency < 0 || dependency >= position)) {
           throw new Error(`${fileName} imports ${from}, which is not bundled before it.`);
         }
+        if (prior.includes(from)) return `const {${specifiers}} = root.LedgerBoardDiagramModules[${JSON.stringify(from)}];\n`;
         return `const {${specifiers}} = modules[${JSON.stringify(from)}];\n`;
       })
       .replace(EXPORT_PATTERN, (_, keyword, name) => {
@@ -147,6 +159,11 @@ function bundleModules(fileNames, globalName) {
         exported.push(name);
         return `${keyword} ${name}`;
       });
+    if (thumbnail && fileName === 'diagram-pack-basic.mjs') {
+      const registration = 'registerBuiltInShapePacks();';
+      if (!body.includes(registration)) throw new Error('The thumbnail pack registration hook is missing.');
+      body = body.replace(registration, '');
+    }
     if (/^(?:import|export)\b/m.test(body)) {
       throw new Error(`${fileName} uses module syntax the webview bundle does not support.`);
     }
@@ -157,7 +174,8 @@ function bundleModules(fileNames, globalName) {
     `"use strict";`,
     `const modules = Object.create(null);`,
     ...bodies,
-    `root.${globalName} = Object.freeze(Object.assign(Object.create(null), ...Object.values(modules)));`,
+    `root.LedgerBoardDiagramModules = Object.assign(root.LedgerBoardDiagramModules ?? Object.create(null), modules);`,
+    `root.${globalName} = Object.freeze(Object.assign(Object.create(null), root.${globalName} ?? {}, ...Object.values(modules)));`,
     `})(window);`,
   ].join('\n');
 }
@@ -167,7 +185,14 @@ function inlineScripts(fileNames) {
 }
 
 function buildWebviewHtml(_options = {}) {
-  const diagramModules = DIAGRAM_MODULES;
+  const thumbnailFiles = THUMBNAIL_MODULES.flatMap(([, files]) => files);
+  const diagramModules = DIAGRAM_MODULES.filter((file) => !thumbnailFiles.includes(file));
+  const prior = [];
+  const thumbnails = THUMBNAIL_MODULES.map(([name, files]) => {
+    const script = inlineScript(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true }), name);
+    prior.push(...files);
+    return script;
+  }).join('\n');
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_THEME -->', inlineTheme()],
     ['    <!-- LEDGERBOARD_ICON -->', inlineIcon()],
@@ -186,6 +211,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_TICKET_PANEL -->', inlineCritical('ticket-panel.js')],
     ['    <!-- LEDGERBOARD_SAMPLE -->', inlineCritical('sample.js', 'sample')],
     ['    <!-- LEDGERBOARD_SAMPLE_DATA -->', inlineSampleData()],
+    ['    <!-- LEDGERBOARD_DIAGRAM_LINKS -->', inlineCritical('diagram-links.js', 'diagram-links')],
     ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
     ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules')],
@@ -194,7 +220,8 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_AUTH -->', inlineScript(readSource('diagram-github-auth.js'), 'diagram-github-auth')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram'), 'diagram-modules')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_THUMBNAILS -->', thumbnails],
+    ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram', thumbnailFiles), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_STUDIO_BASE -->', inlineScripts(STUDIO_BASE_SCRIPTS)],
     ['    <!-- LEDGERBOARD_STUDIO_CANVAS -->', inlineScripts(STUDIO_CANVAS_SCRIPTS)],
     ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'), 'diagram-editor')],
@@ -249,4 +276,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { DIAGRAM_MODULES, INLINE_NONCE, OUTPUT_FILE, STUDIO_BASE_SCRIPTS, STUDIO_CANVAS_SCRIPTS, STUDIO_CHROME_SCRIPTS, STUDIO_STYLES, bundleModules, buildWebviewHtml, watchWebview, writeWebview };
+module.exports = { DIAGRAM_MODULES, THUMBNAIL_MODULES, INLINE_NONCE, OUTPUT_FILE, STUDIO_BASE_SCRIPTS, STUDIO_CANVAS_SCRIPTS, STUDIO_CHROME_SCRIPTS, STUDIO_STYLES, bundleModules, buildWebviewHtml, watchWebview, writeWebview };

@@ -114,7 +114,7 @@ test('GitHub broker lists only accessible repositories and diagram files and sav
   assert.equal(saved.status, 200);
   assert.equal((await saved.json()).sha, sha);
   assert.equal(readDiagram(contents).document.id, 'checkout');
-  assert.equal(readDiagram(contents).document.tickets.length, 0);
+  assert.deepEqual(readDiagram(contents).document.tickets, ['AO-002']);
   const read = await api('read', { repository: 'fixture/project', path: 'diagrams/checkout.ledgerdraw', branch: 'main' });
   assert.equal((await read.json()).source, contents);
   assert.equal((await api('save', { repository: 'fixture/project', path: 'diagrams', name: 'checkout.ledgerdraw', branch: 'main', source })).status, 409);

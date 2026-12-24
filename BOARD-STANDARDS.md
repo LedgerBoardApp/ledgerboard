@@ -73,7 +73,7 @@ The v1 shape is inventoried by this standard:
 
 | Surface | Stable identity or event shape | Compatibility rule |
 | --- | --- | --- |
-| `BOARD.md` | `AO-NNN` card IDs, checked state by column, stable column marker IDs, and optional Description and Assignee detail lines | Card IDs and ticket references are never renumbered. Unsupported detail fields remain source-preserved with a warning. |
+| `BOARD.md` | `AO-NNN` card IDs, checked state by column, stable column marker IDs, and optional Description, Assignee and Diagram picture detail lines | Card IDs and ticket references are never renumbered. Unsupported detail fields remain source-preserved with a warning. |
 | `KANBAN-CONFIG.md` | `workspace`, `appearance`, `columns`, label directory `entities`, and people directory `people` | Label, person, and column IDs remain stable. Legacy `customers` is accepted only as an input alias for `entities`. |
 | `KANBAN-HISTORY.md` | `baseline`, `created`, `moved`, `updated`, and `deleted` event objects keyed by card ID | History remains append-only. Unknown event fields stay in the original source; unsupported event types and malformed known fields fail validation. |
 
@@ -112,8 +112,8 @@ surfaces so a version-only code change cannot pass on its own.
 3. `KANBAN-HISTORY.md` is an append-only semantic event ledger used by Analytics.
 4. Define between 1 and 10 board columns in `KANBAN-CONFIG.md` and keep `BOARD.md` in that configured order.
 5. Use the exact one-line card grammar. Additional inline fields are invalid.
-6. Description and Assignee are the optional detail fields. Descriptions may continue with exactly six
-   leading spaces; Assignees must stay on one physical Markdown line.
+6. Description, Assignee and Diagram picture are the optional detail fields. Descriptions may continue
+   with exactly six leading spaces; Assignees and Diagram picture must stay on one physical Markdown line.
 7. Every card's `area` must match a label ID in `KANBAN-CONFIG.md`.
 8. Every non-empty Assignee must match a person ID in `KANBAN-CONFIG.md`.
 9. Card IDs are unique, monotonic, and never reused.
@@ -192,6 +192,7 @@ Optional details:
 - [ ] AO-003 — Confirm workspace prerequisites · P1 · area:project-alpha
     - **Description:** Confirm identity, network, access, and environment prerequisites with the delivery team.
     - **Assignee:** alex-smith
+    - **Diagram picture:** off
 ```
 
 The grammar is exactly:
@@ -285,20 +286,26 @@ before removing it so their state is explicitly resolved.
 
 ### Card details
 
-`Description` and `Assignee` are the supported optional card detail fields:
+`Description`, `Assignee` and `Diagram picture` are the supported optional card detail fields:
 
 ```markdown
     - **Description:** Document the required controls and review them with the delivery team.
     - **Assignee:** alex-smith
+    - **Diagram picture:** off
 ```
 
 Detail rules:
 
 - Indent the detail line with exactly four spaces.
-- Use the labels `**Description:**` and `**Assignee:**` exactly.
+- Use the labels `**Description:**`, `**Assignee:**` and `**Diagram picture:**` exactly.
 - A Description can span multiple physical lines. Indent each continuation line with exactly six spaces.
 - Keep each Assignee value on one physical Markdown line.
 - The Assignee value is a person ID from `KANBAN-CONFIG.md`; omit the line for unassigned work.
+- `Diagram picture` is an optional per-ticket preference; only `off` is written, and only when a
+  person turns off the picture on that ticket's card. The default is on and writes no line. Older
+  versions retain it as an unknown custom detail; current versions preserve it without a custom
+  badge or unsupported-field warning. It does not store diagram links: links live in the diagram
+  files' ticket ID lists, and a removed link never deletes a drawing.
 - Do not add `Next`, `Owner`, `Evidence`, `Artifact`, `Due`, or other detail fields.
 
 A description's continuation lines preserve the line breaks entered in the board. This keeps longer
@@ -649,12 +656,13 @@ PROCESS
    `<!-- ledgerboard-column:<id> -->` markers.
 9. Use exactly this card grammar:
    - [ ] AO-NNN — Ticket title · P1|P2|P3|P4 · area:<label-id>
-10. Description and Assignee are optional details:
+10. Description, Assignee and Diagram picture are optional details:
     - **Description:** Concise context.
       Additional context on a continuation line.
     - **Assignee:** <person-id>
+    - **Diagram picture:** off
    Description continuations use exactly six leading spaces. Assignees must stay on one physical
-   Markdown line.
+   Markdown line. Diagram picture is written only when off; omit it when on.
 11. Separate every pair of adjacent cards with exactly one blank physical line.
 12. Use checked boxes only in Done.
 13. Allocate monotonic IDs by scanning both current cards and history. Never reuse an ID.

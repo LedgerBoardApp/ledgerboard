@@ -3033,6 +3033,7 @@ dialog::backdrop {
 .toast[data-tone="success"] {
   --toast-accent: var(--success);
 }
+.toast button { flex: none; margin-left: auto; padding: 3px 6px; color: inherit; border: 1px solid currentColor; border-radius: 5px; background: transparent; font: inherit; font-weight: 700; }
 
 .toast[data-tone="warning"] {
   --toast-accent: var(--warning);

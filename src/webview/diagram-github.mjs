@@ -115,7 +115,7 @@ export function createDiagramGithubHost(broker) {
       if (message.type === 'diagramGithubSave') {
         const document = diagram(message.source);
         const name = filename(message.name, document);
-        const source = writeDiagram({ ...document, tickets: [] });
+        const source = writeDiagram(document);
         const result = await broker.save(message.repository, message.path ?? '', name, message.branch, source, message.expectedSha);
         if (typeof result?.sha !== 'string' || !result.sha) throw new DiagramGithubError('error');
         return { ok: true, ...state(), name, path: result.path, sha: result.sha };

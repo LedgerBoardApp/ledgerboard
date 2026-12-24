@@ -178,5 +178,5 @@ test('both diagram hosts expose the same local pack protocol and only built-ins 
   vm.runInThisContext(`(function (window) {
 ${bundleModules(DIAGRAM_MODULES, 'LedgerBoardDiagram')}
 })`)(window);
-  assert.deepEqual(window.LedgerBoardDiagram.listPacks().map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups']);
+  assert.deepEqual(window.LedgerBoardDiagram.listPacks().map(pack => pack.id), ['basic', 'flowchart', 'symbols', 'annotation', 'azure-groups', 'aws-groups', 'services']);
 });

@@ -25,8 +25,8 @@ Choose **Open from GitHub…** on the Diagrams home screen, or **More actions �
 with a diagram open. Connect with your own GitHub account, then select an installed repository,
 branch and folder. Only `.ledgerdraw` and `.ledger.json` files are shown; opening a file creates
 an unsaved local copy. Saving to an existing filename asks before replacement; GitHub retains
-the previous content in commit history. Ticket links are removed from GitHub copies. Local
-editing and autosave remain separate; diagram actions never upload board Markdown. The explicit
+the previous content in commit history. GitHub copies keep the diagram's ticket IDs, never ticket
+titles or board content. Local editing and autosave remain separate; diagram actions never upload board Markdown. The explicit
 board-copy action described above is separate and requires its own selection.
 
 The public registration is [LedgerBoard Diagrams](https://github.com/apps/ledgerboard-diagrams),
@@ -103,7 +103,8 @@ scope and Google's native picker. It cannot browse arbitrary Drive contents in t
 **Choose Drive folder…** asks Google to select a folder in My Drive; new versions are visible
 there, or in My Drive's root if no folder is selected. **Open existing Drive file…** lets you
 select an existing `.ledger.json`. Versions are created under reserved IDs, never replaced.
-Only the chosen diagram is sent; ticket links are removed from new versions. Reopening verifies
+Only the chosen diagram is sent; its ticket IDs stay in new versions, but ticket titles and board
+content are never sent. Reopening verifies
 the file identity, revision and digest. Sibling versions can be compared without modifying the
 local diagram.
 
