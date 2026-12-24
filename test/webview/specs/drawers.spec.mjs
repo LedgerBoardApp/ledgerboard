@@ -1,22 +1,22 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, openCardDialog, saveNow } from './helpers.mjs';
+import { boardSource, openBoard, openCardDialog, saveNow, quickAdd, boardAction } from './helpers.mjs';
 
 test('opens a full-height ticket drawer and returns focus to its opener', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
-  const opener = page.locator('#addCardButton');
+  const opener = page.locator('[data-card-id="AO-001"]');
   await opener.click();
-  const drawer = page.getByRole('dialog', { name: 'New ticket' });
+  const drawer = page.getByRole('dialog', { name: 'Edit AO-001' });
   await expect(drawer).toBeVisible();
   await expect(page.locator('#cardTitle')).toBeFocused();
-  await expect(drawer.getByRole('button', { name: 'Create ticket' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Save changes' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Status' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Priority' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Label' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Assignee' })).toBeVisible();
-  await expect(page.locator('#cardLinkedDiagrams')).toBeDisabled();
-  await expect(page.locator('#cardLinkedText')).toHaveText('No diagram');
+  await expect(page.locator('#cardLinkedDiagrams')).toBeEnabled();
+  await expect(page.locator('#cardLinkedText')).toHaveText('Linked diagrams');
   const bounds = await drawer.boundingBox();
   expect(bounds).toMatchObject({ x: 945, y: 0, width: 495, height: 900 });
   await expect(drawer.locator('.dialog-footer')).toHaveCSS('position', 'sticky');
@@ -114,9 +114,7 @@ for (const route of [
   test(`linked ticket navigation enters ${route.entry} diagrams and preserves back and forward`, async ({ page }) => {
     await page.goto(route.entry);
     await page.locator('#startNewBoardButton').click();
-    await page.locator('#addCardButton').click();
-    await page.locator('#cardTitle').fill('Original ticket');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Original ticket');
     await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
     await expect(page).toHaveURL(route.board);
     await openCardDialog(page, 'AO-001');
@@ -159,9 +157,7 @@ for (const route of [
 test('an unchanged ticket enters the Pages diagrams address immediately', async ({ page }) => {
   await page.goto('/pwa/');
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Original ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Original ticket');
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardLinkedDiagrams').click();
   await expect(page).toHaveURL(/\/pwa\/diagram\/$/);
@@ -170,8 +166,8 @@ test('an unchanged ticket enters the Pages diagrams address immediately', async 
 
 test('opens General, People & labels and Columns without replacing the board', async ({ page }) => {
   await openBoard(page);
-  const opener = page.locator('#boardSettingsButton');
-  await opener.click();
+  const opener = page.locator('#boardActionsToggle');
+  await boardAction(page, '#boardSettingsButton');
   const drawer = page.getByRole('dialog', { name: 'Board settings' });
   await expect(drawer).toBeVisible();
   await expect(page.locator('#settingsCloseIcon')).toBeFocused();
@@ -201,26 +197,27 @@ test('opens General, People & labels and Columns without replacing the board', a
   await expect(opener).toBeFocused();
 });
 
-test('rename selects the board name and avatars open the People & labels section', async ({ page }) => {
+test('rename selects the board name and the project menu opens People & labels', async ({ page }) => {
   await openBoard(page);
-  await page.locator('#boardRenameButton').click();
+  await boardAction(page, '#boardRenameButton');
   await expect(page.locator('#configBoardTitle')).toBeFocused();
   expect(await page.locator('#configBoardTitle').evaluate((input) => [input.selectionStart, input.selectionEnd]))
     .toEqual([0, 'Harness board'.length]);
   await page.keyboard.press('Escape');
-  await expect(page.locator('#boardRenameButton')).toBeFocused();
-  await page.locator('#boardMembers').click();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
+  await boardAction(page, '#boardSettingsButton');
+  await page.locator('#settingsPeopleTab').click();
   await expect(page.locator('#settingsPeopleTab')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#addPersonButton')).toBeFocused();
+  await expect(page.locator('#settingsPeopleTab')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#boardMembers')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('keeps analytics behind settings and autosaved writes when closing', async ({ page }) => {
   await openBoard(page);
-  const analytics = page.locator('.view-tab[data-view="analytics"]');
+  const analytics = page.locator('#boardAnalyticsButton');
   await analytics.click();
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await expect(page.locator('#analyticsView')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();
   await page.locator('#configBoardTitle').fill('Renamed in a drawer');
@@ -241,7 +238,7 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
   await page.goto('/?standalone');
   await page.locator('#startThemeButton').click();
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
   for (let index = 0; index < 4; index += 1) await page.locator('#addPersonButton').click();
   const drawer = page.locator('#settingsView');
@@ -261,26 +258,26 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
 test('traps keyboard focus in each drawer and closes from the backdrop', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
-  await page.locator('#addCardButton').click();
+  await openCardDialog(page, 'AO-001');
   await page.locator('#submitCardButton').focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#cardDialog .close-dialog-button')).toBeFocused();
   await page.mouse.click(10, 10);
   await expect(page.locator('#cardDialog')).toBeHidden();
-  await expect(page.locator('#addCardButton')).toBeFocused();
+  await expect(page.locator('[data-card-id="AO-001"]')).toBeFocused();
 
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsCloseButton').focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#settingsCloseIcon')).toBeFocused();
   await page.mouse.click(10, 10);
   await expect(page.locator('#settingsView')).toBeHidden();
-  await expect(page.locator('#boardSettingsButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('keeps validation and external notices accessible inside the active drawer', async ({ page }) => {
   await openBoard(page);
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
   const name = page.locator('#entityList').getByLabel('Label name').first();
   await name.fill('Northstar launch');

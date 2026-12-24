@@ -26,6 +26,14 @@ never overwritten. When direct directory access is unavailable, import a complet
 or start a new draft and edit it in browser memory. Export the validated ZIP before closing;
 replace any original files deliberately. That fallback is not live filesystem synchronization.
 
+The board opens quick add in the first column when empty. **New ticket**, a column's plus button,
+or <kbd>N</kbd> opens the same composer; <kbd>Enter</kbd> adds a ticket and keeps it open,
+<kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line, and <kbd>Escape</kbd> closes it. New tickets
+use the first configured label, P2, and no assignee. The existing ticket drawer edits details.
+Focus a ticket and use <kbd>Alt</kbd>+<kbd>Left</kbd> or <kbd>Alt</kbd>+<kbd>Right</kbd> to
+move it between columns. These actions use the same card IDs, order, and history events as dragging
+or editing; they do not change the Markdown contract.
+
 The selected folder can be any workspace folder, but it must contain these exact filenames at its root:
 
 ```text

@@ -14,9 +14,10 @@
   const diagramTitle = "Launch";
   const linkedTitle = "Launch flow";
   const palette = {
-    product: "warm", "sam-lee": "warm", design: "purple", "alex-morgan": "purple",
-    engineering: "blue", "mia-reyes": "blue", content: "green", "jo-chen": "green", research: "amber",
+    product: "amber", "sam-lee": "warm", design: "pink", "alex-morgan": "purple",
+    engineering: "blue", "mia-reyes": "blue", content: "green", "jo-chen": "green", research: "teal",
   };
+  const faces = { "alex-morgan": "lilac", "sam-lee": "coral", "jo-chen": "mint", "mia-reyes": "sky" };
   let fixture;
 
   function data() {
@@ -28,6 +29,18 @@
     const tone = palette[id];
     const original = [...data().entities, ...data().people].find((entry) => entry.id === id);
     return tone && original?.color === value ? `var(--sample-${tone}, ${value})` : value;
+  }
+
+  function avatar(value, id) {
+    const tone = faces[id];
+    const original = data().people.find((entry) => entry.id === id);
+    return tone && original?.color === value ? `var(--sample-face-${tone}, ${value})` : null;
+  }
+
+  function labelFill(value, id) {
+    const tone = palette[id];
+    const original = data().entities.find((entry) => entry.id === id);
+    return tone && original?.color === value ? `var(--sample-fill-${tone}, ${value})` : null;
   }
 
   function create() {
@@ -61,5 +74,5 @@
     return diagramModel.applyTransaction(document, []).document;
   }
 
-  return { create, diagram, color, ticketId, ticketTitle, diagramId, diagramTitle, linkedTitle };
+  return { create, diagram, color, avatar, labelFill, ticketId, ticketTitle, diagramId, diagramTitle, linkedTitle };
 });

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { closeSettings, columnCardIds, openBoard, openSettings, saveNow, waitForSaved } from './helpers.mjs';
+import { closeSettings, columnCardIds, openBoard, openCardDialog, openSettings, saveNow, waitForSaved } from './helpers.mjs';
 
 const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.configSource());
 const boardSource = (page) => page.evaluate(() => window.ledgerboardHarness.boardSource());
@@ -126,11 +126,11 @@ test.describe('settings view', () => {
 
   test('removes an unreferenced label from card options and saved configuration', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#addCardButton').click();
+    await openCardDialog(page, 'AO-001');
     await page.locator('#cardArea').selectOption('internal');
     await page.locator('#cardDialog .close-dialog-button').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.locator('#analyticsDetailedToggle').click();
     await page.locator('#analyticsArea').selectOption('internal');
     await openSettings(page, 'people');
@@ -196,7 +196,7 @@ test.describe('settings view', () => {
 
     await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
-    await page.locator('#addCardButton').click();
+    await openCardDialog(page, 'AO-001');
     await expect(page.locator('#cardAssignee option')).toHaveCount(6);
   });
 

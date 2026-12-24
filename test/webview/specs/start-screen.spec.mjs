@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 import { startHarness } from '../harness/server.mjs';
+import { boardAction, quickAdd, returnFromSample } from './helpers.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
@@ -65,24 +66,24 @@ async function clickArtwork(page, index) {
 }
 
 async function workspaceHeader(page) {
-  const header = page.locator('#startHeader');
-  const brand = page.locator('#startBrand');
+  const header = page.locator('#boardTopbar');
+  const brand = page.locator('#startHomeLink');
   const nav = workspace(page);
-  const guide = page.locator('#startGuideButton');
+  const project = page.locator('#boardActionsToggle');
   const theme = page.locator('#startThemeButton');
   await expect(header).toBeVisible();
   await expect(brand).toBeVisible();
   await expect(nav).toBeVisible();
-  await expect(guide).toBeVisible();
+  await expect(project).toBeVisible();
   await expect(theme).toBeVisible();
-  const [box, logo, icon, links, help, mode] = await Promise.all([
+  const [box, logo, icon, links, menu, mode] = await Promise.all([
     header.boundingBox(), brand.boundingBox(), brand.locator('svg').boundingBox(),
-    nav.boundingBox(), guide.boundingBox(), theme.boundingBox(),
+    nav.boundingBox(), project.boundingBox(), theme.boundingBox(),
   ]);
   return {
-    box, logo, icon, links, help, mode,
+    box, logo, icon, links, help: menu, mode,
     brandText: await brand.locator('span').isVisible(),
-    guideText: await guide.locator('span').isVisible(),
+    projectText: await project.locator('span').isVisible(),
   };
 }
 
@@ -111,7 +112,7 @@ test('the standalone entry shows only the approved choices and a working guide',
   await start(page).getByRole('link', { name: 'See how they work together' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await expect(page.locator('[data-sample-link="AO-007"]')).toBeVisible();
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await page.goto('/?standalone#together');
   await expect(page.getByRole('dialog', { name: 'How they work together' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'How they work together' })).toContainText('linked diagram');
@@ -127,18 +128,18 @@ test('both full illustrations launch their primary action without stealing indep
   await page.goto('/?standalone');
   await clickArtwork(page, 0);
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startOpenFolderButton').click();
   await expect(page.getByRole('dialog', { name: 'Open a board folder' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#startNewBoardButton').focus();
   await page.keyboard.press('Space');
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
 
   await clickArtwork(page, 1);
   await expect(page.locator('#studioCanvas')).toBeVisible();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.evaluate(() => {
     window.showOpenFilePicker = async () => [{
       name: 'Secondary action.ledgerdraw',
@@ -150,7 +151,7 @@ test('both full illustrations launch their primary action without stealing indep
   await page.locator('#startOpenFileButton').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('topbar-title')).toHaveText('Secondary action');
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startNewDiagramButton').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram');
@@ -169,7 +170,7 @@ test('the folder guide queued close preserves a later focus and Escape still res
   await expect(page.locator('#startNewBoardButton')).toBeFocused();
   await page.keyboard.press('Space');
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startOpenFolderButton').click();
   await page.evaluate(() => {
     window.__folderClosed = new Promise((resolve) => document.getElementById('startGuideDialog')
@@ -198,7 +199,7 @@ test('the illustration hit areas remain full at narrow widths', async ({ page })
     }
     await clickArtwork(page, index);
     await expect(page.locator(destination)).toBeVisible();
-    await workspace(page).getByRole('link', { name: 'Home' }).click();
+    await page.locator('#startHomeLink').click();
     await expect(start(page)).toBeVisible();
   }
 });
@@ -259,7 +260,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
       expect(await diagramTreeRequests(page)).toBe(1);
 
-      await workspace(page).getByRole('link', { name: 'Home' }).click();
+      await page.locator('#startHomeLink').click();
       await expect(start(page)).toBeVisible();
       expect(await diagramTreeRequests(page)).toBe(1);
       await start(page).getByRole('button', { name: 'New board' }).click();
@@ -317,16 +318,18 @@ test('draft board N and slash shortcuts work without interrupting inputs, dialog
   await page.keyboard.press('n');
   await expect(page.locator('#cardDialog')).toBeHidden();
   await start(page).getByRole('button', { name: 'New board' }).click();
-  await expect(page.locator('#draftBoardTitle')).toBeFocused();
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.locator('#draftBoardTitle').focus();
   await page.keyboard.press('n');
-  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await expect(page.locator('#addCardButton')).toHaveAttribute('aria-keyshortcuts', 'n');
   await expect(page.locator('#searchInput')).toHaveAttribute('aria-keyshortcuts', '/');
-  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
   await page.keyboard.type('n/');
-  await expect(page.locator('#cardTitle')).toHaveValue('n/');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('n/');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toHaveCount(0);
 
   await page.keyboard.press('/');
   await expect(page.locator('#searchInput')).toBeFocused();
@@ -337,13 +340,13 @@ test('draft board N and slash shortcuts work without interrupting inputs, dialog
   await page.locator('#draftBoardTitle').focus();
   for (const shortcut of ['Control+n', 'Alt+n', 'Meta+n']) {
     await page.keyboard.press(shortcut);
-    await expect(page.locator('#cardDialog')).toBeHidden();
+    await expect(page.locator('#quickAddComposer')).toHaveCount(0);
   }
   await page.keyboard.press('n');
-  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Shift+n');
-  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Edit Inbox column name' }).click();
@@ -352,28 +355,28 @@ test('draft board N and slash shortcuts work without interrupting inputs, dialog
   await column.press('End');
   await page.keyboard.type('n/');
   await expect(column).toHaveValue('Inboxn/');
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toHaveCount(0);
   await expect(page.locator('#searchInput')).not.toBeFocused();
   await page.keyboard.press('Escape');
 
-  await page.locator('#startGuideButton').click();
+  await boardAction(page, '#projectGuideButton');
   await page.keyboard.press('n');
   await page.keyboard.press('/');
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toHaveCount(0);
   await expect(page.locator('#searchInput')).not.toBeFocused();
   await page.keyboard.press('Escape');
-  await page.locator('.view-tab[data-view="settings"]').click();
+  await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsGeneralTab').focus();
   await page.keyboard.press('n');
   await page.keyboard.press('/');
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toHaveCount(0);
   await expect(page.locator('#searchInput')).not.toBeFocused();
   await page.keyboard.press('Escape');
   await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
   await workspace(page).getByRole('link', { name: 'Diagrams' }).focus();
   await page.keyboard.press('n');
   await page.keyboard.press('/');
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toHaveCount(0);
   await expect(page.locator('#searchInput')).not.toBeFocused();
 });
 
@@ -383,12 +386,10 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await expect(workspace(page).getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/#board$/);
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Kept across Home');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Kept across Home');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
 
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await expect(start(page)).toBeVisible();
   await expect(start(page).getByRole('heading', { name: 'Plan it. Draw it.' })).toBeFocused();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
@@ -397,7 +398,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await expect(fresh).toBeVisible();
   await fresh.getByRole('button', { name: 'Continue my draft' }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
   await page.goBack();
@@ -405,29 +406,32 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await page.goForward();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
 
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await start(page).getByRole('button', { name: 'New diagram' }).click();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioHome')).toBeHidden();
   await expect(page.locator('#studioSaveChip')).toContainText('Draft');
-  await expect(page.locator('.topbar')).toBeHidden();
-  await expect(page.locator('.statusbar')).toBeHidden();
+  await expect(page.locator('#boardTopbar')).toBeVisible();
+  await expect(page.locator('.statusbar')).toHaveCSS('width', '1px');
+  await expect(page.locator('.statusbar')).toHaveCSS('height', '1px');
+  await expect(page.locator('.statusbar')).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)');
+  await expect(page.locator('#statusMessage')).toHaveAttribute('role', 'status');
   await drawRectangle(page, [0, 0], [120, 60], 'Kept diagram');
   await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled diagram');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioScene')).toContainText('Kept diagram');
   await workspace(page).getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
-  await page.locator('.view-tab[data-view="settings"]').click();
+  await boardAction(page, '#boardSettingsButton');
   await expect(page.locator('#settingsView')).toBeVisible();
   await expect(workspace(page).getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   await page.locator('#settingsCloseButton').click();
   await workspace(page).getByRole('link', { name: 'Board' }).click();
-  await page.locator('.view-tab[data-view="analytics"]').click();
+  await page.locator('#boardAnalyticsButton').click();
   await expect(page.locator('#analyticsView')).toBeVisible();
   await workspace(page).getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
@@ -478,12 +482,12 @@ test('Home opens a valid board folder and returns to it without reopening the pi
   await expect(page.locator('#boardTitle')).toHaveText('Current board');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Current board');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   expect(await page.evaluate(() => window.__startPickerCalls)).toBe(1);
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.reload();
   await expect(start(page)).toBeVisible();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Current board');
@@ -530,7 +534,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
   await expect(page.getByTestId('topbar-title')).toHaveText('From home');
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();
-  await page.locator('#startGuideButton').click();
+  await boardAction(page, '#projectGuideButton');
   await page.getByRole('button', { name: 'About this build' }).click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
 });
@@ -549,7 +553,7 @@ test('Home New diagram reuses an authorized folder without opening another picke
       throw new Error('The folder was already chosen.');
     };
   });
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await start(page).getByRole('button', { name: 'New diagram' }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'saved');
@@ -571,7 +575,7 @@ test('the shared theme follows the browser, toggles in place and survives naviga
   await start(page).getByRole('button', { name: 'New diagram' }).click();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioCanvasHost')).toHaveAttribute('data-theme', 'dark');
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await expect(page.locator('html')).toHaveClass(/dark/);
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/dark/);
@@ -588,7 +592,8 @@ test('the web app and direct diagram URL expose distinct entry points', async ({
   await expect(start(page)).toBeHidden();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioHome')).toBeVisible();
-  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.locator('#boardTopbar')).toBeVisible();
+  await expect(page.locator('#startHeader')).toBeHidden();
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -642,24 +647,22 @@ for (const viewport of [
 
     expect(board.box.x).toBe(0);
     expect(board.box.width).toBe(viewport.width);
-    expect(board.box.height).toBe(viewport.width <= 720 ? 61 : 66);
-    const padding = viewport.width <= 378 ? 10 : viewport.width <= 720 ? 14 : Math.min(64, Math.max(24, viewport.width * 0.032));
+    expect(board.box.height).toBe(56);
+    const padding = viewport.width <= 760 ? 10 : 14;
     expect(board.logo.x).toBeCloseTo(padding, 0);
     expect(board.mode.x + board.mode.width).toBeCloseTo(viewport.width - padding, 0);
-    expect(board.icon.width).toBe(33);
-    expect(board.icon.height).toBe(33);
-    expect(board.brandText).toBe(viewport.width > 720);
-    expect(board.guideText).toBe(viewport.width > 720);
-    expect(board.logo.x + board.logo.width).toBeLessThan(board.links.x);
-    expect(board.links.x + board.links.width).toBeLessThan(board.help.x);
-    expect(board.help.x + board.help.width).toBeLessThanOrEqual(board.mode.x);
+    expect(board.icon.width).toBe(34);
+    expect(board.icon.height).toBe(34);
+    expect(board.brandText).toBe(false);
+    expect(board.projectText).toBe(true);
+    expect(board.logo.x + board.logo.width).toBeLessThan(board.help.x);
+    expect(board.help.x + board.help.width).toBeLessThanOrEqual(board.links.x);
+    expect(board.links.x + board.links.width).toBeLessThanOrEqual(board.mode.x);
     for (const link of await workspace(page).getByRole('link').all()) {
       const bounds = await link.boundingBox();
       expect(bounds.y).toBeGreaterThanOrEqual(board.box.y);
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(board.box.y + board.box.height);
     }
-    if (viewport.width > 720) expect(board.links.x + board.links.width / 2).toBeCloseTo(viewport.width / 2, 0);
-
     await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
     await expect(page.locator('#studioHome')).toBeVisible();
     const gallery = await workspaceHeader(page);
@@ -674,17 +677,17 @@ for (const viewport of [
     expect(toolbar.width).toBe(viewport.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 
-    await page.locator('#startGuideButton').click();
+    await boardAction(page, '#projectGuideButton');
     await expect(page.getByRole('dialog', { name: 'Quick guide' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('#startGuideButton')).toBeFocused();
+    await expect(page.locator('#boardActionsToggle')).toBeFocused();
     await workspace(page).getByRole('link', { name: 'Board' }).click();
     await expect(page.locator('#draftBoardHeading')).toBeVisible();
     expect(await workspaceHeader(page)).toEqual(board);
-    await page.locator('#startGuideButton').click();
+    await boardAction(page, '#projectGuideButton');
     await expect(page.getByRole('dialog', { name: 'Quick guide' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('#startGuideButton')).toBeFocused();
+    await expect(page.locator('#boardActionsToggle')).toBeFocused();
   });
 }
 
@@ -699,8 +702,8 @@ test('the narrow workspace header fits when Arial is the fallback font', async (
   await expect(page.locator('#startNav a').first()).toHaveCSS('font-family', 'Arial, sans-serif');
   const board = await workspaceHeader(page);
   expect(board.mode.x + board.mode.width).toBeCloseTo(310, 0);
-  expect(board.logo.x + board.logo.width).toBeLessThan(board.links.x);
-  expect(board.links.x + board.links.width).toBeLessThan(board.help.x);
+  expect(board.logo.x + board.logo.width).toBeLessThan(board.help.x);
+  expect(board.help.x + board.help.width).toBeLessThan(board.links.x);
 
   await workspace(page).getByRole('link', { name: 'Diagrams' }).click();
   await expect(page.locator('#studioHome')).toBeVisible();

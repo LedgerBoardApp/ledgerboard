@@ -19,17 +19,17 @@
       ["AO-011", "Sketch the mobile menu", "design", "P3", "mia-reyes"]
     ],
     "next": [
-      ["AO-010", "Write the launch email", "content", "P2", "alex-morgan", "Include the preview link and launch date."],
       ["AO-009", "Confirm launch checklist", "product", "P1", "jo-chen"],
-      ["AO-008", "Export the icon set", "design", "P3", "sam-lee"]
+      ["AO-008", "Report on sign-ups", "engineering", "P3", "sam-lee"],
+      ["AO-010", "Write the launch email", "content", "P2", "alex-morgan", "Include the preview link and launch date."]
     ],
     "doing": [
       ["AO-007", "Map launch flow", "product", "P2", "sam-lee"],
       ["AO-006", "Connect the sign-up form", "engineering", "P1", "jo-chen", "Show a confirmation after each successful submission."]
     ],
     "blocked": [
-      ["AO-005", "Review homepage layout", "design", "P2", "mia-reyes", "Check the layout on phones and tablets."],
-      ["AO-004", "Check redirects", "engineering", "P2"]
+      ["AO-004", "Move hosting to Azure", "engineering", "P2", "alex-morgan"],
+      ["AO-005", "Review homepage layout", "design", "P2", "mia-reyes", "Check the layout on phones and tablets."]
     ],
     "done": [
       ["AO-003", "Draft homepage copy", "content", "P2", "alex-morgan"],

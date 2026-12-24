@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { closeSettings, openBoard, openCardDialog, openSettings } from './helpers.mjs';
+import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction } from './helpers.mjs';
 
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
 const dark = { page: 'oklch(0.182 0.014 290)', ink: 'oklch(0.955 0.007 290)', coral: 'oklch(0.735 0.155 40)', violet: 'oklch(0.77 0.125 292)' };
@@ -64,8 +64,8 @@ for (const width of [390, 1280]) {
     await expect(page.locator('#addCardButton')).toHaveCSS('background-color', light.coral);
     await expect(page.locator('#addCardButton')).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.locator('#addCardButton').click();
-    await expect(page.locator('#cardDialog')).toBeVisible();
-    await expect(page.locator('#cardDialog')).toHaveCSS('font-family', /Schibsted/);
+    await expect(page.locator('#quickAddComposer')).toBeVisible();
+    await expect(page.locator('#quickAddComposer')).toHaveCSS('font-family', /Schibsted/);
   });
 }
 
@@ -197,9 +197,7 @@ test('chosen label colours keep their chips readable in both themes', async ({ p
 test('standalone label chips keep chosen colours readable in both themes', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('A labelled ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'A labelled ticket');
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.locator('#startThemeButton').click();
     for (const color of ['#ff8800', '#00aaff', '#888888', '#ffffff', '#000000']) {
@@ -376,7 +374,7 @@ test('keyboard hints and code use the embedded mono font', async ({ page }) => {
   await expect(page.locator('#settingsView code').first()).toHaveCSS('font-family', /Atkinson Mono/);
   await expect(page.locator('#searchInput + kbd')).toHaveCSS('font-family', /Atkinson Mono/);
   await page.goto('/?standalone#example');
-  await page.locator('#sampleFilesButton').click();
+  await boardAction(page, '#sampleFilesButton');
   await expect(page.locator('#sampleBoardSource')).toHaveCSS('font-family', /Atkinson Mono/);
   await page.goto('/?standalone#diagrams');
   await page.locator('#studioHome [data-testid="home-try-draft"]').click();
@@ -415,9 +413,7 @@ test('P2 bars use amber and sample ticket menu initials stay readable', async ({
 test('toasts use the approved shape and readable fixed colours', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Toast style');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Toast style');
   const toast = page.locator('.toast').last();
   await expect(toast).toBeVisible();
   await expect(toast).toHaveCSS('border-radius', '12px');

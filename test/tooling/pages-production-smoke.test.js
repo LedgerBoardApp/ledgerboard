@@ -24,7 +24,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
     '#importBoardFilesInput', '#boardView', '#ledgerboardOfflineNotice', '#diagramsView',
     '#studioHome', '#cardDialog', '#cardTitle', '#submitCardButton', '#saveButton',
     '#saveReviewDialog', '#replaceReviewedButton', '#saveStateLabel', '#exportBundleButton',
-    '[data-card-id="AO-001"]', 'link[rel="canonical"]',
+    '#quickAddComposer textarea', '[data-card-id="AO-001"]', 'link[rel="canonical"]',
   ]);
   const visible = new Set(home ? [] : ['#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton']);
   const homeSelectors = [
@@ -53,6 +53,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   let draft = false;
   let saved = false;
   let title = '';
+  let draftTitle = '';
   let selectedFiles = null;
   const card = '[data-card-id="AO-001"]';
   const context = {
@@ -124,7 +125,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         assert.equal(name, 'href');
         return `https://ledgerboard.app/${visible.has('#marketing') ? 'about' : 'diagram'}/`;
       },
-      textContent: async () => selector === card ? title : '',
+      textContent: async () => selector === card ? title || draftTitle : '',
       waitFor: async ({ state = 'visible' } = {}) => {
         calls.push(['wait', selector, state]);
         assert.equal(visible.has(selector), state === 'visible', `${selector} must be ${state}`);
@@ -139,6 +140,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           visible.add('#boardView');
           visible.add('#draftBoardHeading');
           visible.add('#startHomeLink');
+          visible.add('#quickAddComposer textarea');
         } else if (selector === '#startHomeLink') {
           assert.equal(draft, true);
           visible.delete('#appShell');
@@ -194,9 +196,21 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       },
       fill: async (value) => {
         calls.push(['fill', selector, value]);
-        assert.equal(selector, '#cardTitle');
-        assert.ok(visible.has('#cardDialog'));
-        title = value;
+        if (selector === '#quickAddComposer textarea') {
+          assert.ok(visible.has(selector));
+          draftTitle = value;
+        } else {
+          assert.equal(selector, '#cardTitle');
+          assert.ok(visible.has('#cardDialog'));
+          title = value;
+        }
+      },
+      press: async (key) => {
+        calls.push(['press', selector, key]);
+        assert.equal(selector, '#quickAddComposer textarea');
+        assert.equal(key, 'Enter');
+        assert.equal(draftTitle, 'Offline production ticket');
+        visible.add(card);
       },
     }),
   };
@@ -391,12 +405,16 @@ test('production smoke reaches current Home and a real Board action while offlin
     ['wait', '#appShell', 'hidden'],
     ['wait', '#ledgerboardOfflineNotice', 'visible'],
     ['wait', '#draftBoardHeading', 'visible'],
+    ['wait', '#quickAddComposer textarea', 'visible'],
+    ['wait', '[data-card-id="AO-001"]', 'visible'],
     ['wait', '#startHome', 'visible'],
     ['wait', '#diagramsView', 'visible'],
     ['wait', '#marketing', 'visible'],
     ['wait', '#site-title', 'visible'],
   ]);
   assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startNewBoardButton'));
+  assert.ok(fake.calls.some(([action, target, value]) => action === 'fill' && target === '#quickAddComposer textarea' && value === 'Offline production ticket'));
+  assert.ok(fake.calls.some(([action, target, value]) => action === 'press' && target === '#quickAddComposer textarea' && value === 'Enter'));
   assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startHomeLink'));
   assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/diagram/'));
   assert.ok(fake.calls.some(([action, target]) => action === 'goto' && target === 'https://ledgerboard.app/about/'));

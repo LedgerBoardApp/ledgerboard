@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { closeSettings, openBoard, openCardDialog, openSettings } from './helpers.mjs';
+import { boardAction, closeSettings, openBoard, openSettings, quickAdd, returnFromSample } from './helpers.mjs';
 
 async function openDraft(page) {
   await page.goto('/?standalone');
@@ -30,12 +30,14 @@ test('places the project, true save state and scoped navigation in a compact wor
   const workspace = page.locator('#boardWorkspace');
   await expect(workspace).toBeVisible();
   await expect(workspace.locator('#boardTitle')).toHaveText('Harness board');
-  await expect(workspace.locator('#saveStateLabel')).toHaveText('Up to date');
-  await expect(workspace.locator('.view-tab[data-view="board"]')).toHaveText('Tickets');
-  await expect(workspace.locator('.view-tab[data-view="analytics"]')).toHaveText('Analytics');
-  await expect(workspace.locator('#boardSettingsButton')).toHaveAccessibleName('Board settings');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Up to date');
+  await expect(page.locator('.view-tab[data-view="board"]')).toHaveText('Board');
+  await expect(workspace.locator('#boardAnalyticsButton')).toHaveText('Analytics');
   await expect(workspace.locator('#boardMembers .person-avatar')).toHaveCount(4);
-  await expect(workspace.locator('#boardActionsMenu')).toBeHidden();
+  await expect(page.locator('#boardActionsMenu')).toBeHidden();
+  await page.locator('#boardActionsToggle').click();
+  await expect(page.locator('#boardSettingsButton')).toHaveAccessibleName('Board settings');
+  await page.keyboard.press('Escape');
   await expect(workspace.locator('#searchInput')).toHaveAttribute('aria-keyshortcuts', '/');
   await expect(workspace.locator('#addCardButton')).toHaveAttribute('aria-keyshortcuts', 'n');
   await expect(page.locator('.board-stats')).toBeHidden();
@@ -68,7 +70,7 @@ test('opens filters as a keyboard popover and shows removable, resettable chips'
   await expect(page.locator('#filterCount')).toBeHidden();
   await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(6);
   await filters.click();
-  await page.locator('.view-tab[data-view="analytics"]').click();
+  await page.locator('#boardAnalyticsButton').click();
   await page.locator('.view-tab[data-view="board"]').click();
   await expect(page.locator('#filtersPopover')).toBeHidden();
   await expect(filters).toHaveAttribute('aria-expanded', 'false');
@@ -80,7 +82,9 @@ test('exposes secondary board actions through a keyboard menu without a legacy t
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#reloadButton')).toBeVisible();
-  await expect(page.locator('#reloadButton')).toBeFocused();
+  await expect(page.locator('#boardRenameButton')).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(page.locator('#aboutButton')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
@@ -93,7 +97,9 @@ test('launches the sample from a new board and keeps storage actions in context'
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
   await expect(page.locator('#boardView')).toHaveAccessibleName('Untitled board');
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#draftSaveButton')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#boardMembers')).toBeHidden();
   await expect(page.locator('#draftHint')).toContainText('Add it to Inbox');
   await expect(page.locator('.kanban-column[data-column="next"] .empty-column')).toHaveText('Ready to start');
@@ -102,7 +108,7 @@ test('launches the sample from a new board and keeps storage actions in context'
   await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Completed work');
   await page.locator('#boardGuideButton').click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
   await expect(page.locator('#boardGuideButton')).toBeFocused();
   await page.locator('#boardActionsToggle').click();
@@ -119,7 +125,7 @@ test('shows the empty-board hint for a connected board and names its real first 
   await openBoard(page, { scenario: 'empty' });
   await expect(page.locator('#draftHint')).toBeVisible();
   await expect(page.locator('#draftHint')).toContainText('Add it to Inbox');
-  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await page.getByRole('button', { name: 'Edit Inbox column name' }).click();
   const editor = page.getByRole('textbox', { name: 'Edit Inbox column name' });
   await editor.fill('Capture');
@@ -127,7 +133,7 @@ test('shows the empty-board hint for a connected board and names its real first 
   await expect(page.locator('#draftHint')).toContainText('Add it to Capture');
   await page.locator('#draftHintDismissButton').click();
   await expect(page.locator('#draftHint')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
 });
 
 test('keeps a narrow column navigator, a neighboring lane and touch search usable', async ({ page }) => {
@@ -135,9 +141,11 @@ test('keeps a narrow column navigator, a neighboring lane and touch search usabl
   await openBoard(page);
   const tabs = page.locator('#mobileColumnTabs .mobile-column-tab');
   await expect(tabs).toHaveCount(5);
-  await expect(tabs.filter({ hasText: 'Doing' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs.filter({ hasText: 'Inbox' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#saveStateLabel')).toBeVisible();
+  await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#connectButton')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(tabs.filter({ hasText: 'Review' })).toHaveAccessibleName('Review / Blocked, 1 ticket');
   await expect(tabs.filter({ hasText: 'Review' }).locator('.mobile-column-count')).toBeHidden();
   await tabs.filter({ hasText: 'Next' }).click();
@@ -164,10 +172,10 @@ test('applies configured density and completion styling without losing ticket de
   await openBoard(page);
   const done = page.locator('[data-card-id="AO-006"]');
   await expect(done).toHaveClass(/is-complete/);
-  await expect(done.locator('h3')).toHaveCSS('text-decoration-line', 'line-through');
+  await expect(done.locator('h3')).not.toHaveCSS('text-decoration-line', 'line-through');
   await expect(page.locator('[data-card-id="AO-004"] .priority-bars i')).toHaveCount(4);
-  await expect(page.locator('[data-card-id="AO-002"] .card-assignee')).toHaveText('Unassigned');
-  await page.locator('#boardSettingsButton').click();
+  await expect(page.locator('[data-card-id="AO-002"] .card-assignee')).toHaveText('No one yet');
+  await boardAction(page, '#boardSettingsButton');
   await page.getByRole('radio', { name: 'Compact' }).check();
   await closeSettings(page);
   await page.locator('.view-tab[data-view="board"]').click();
@@ -177,7 +185,7 @@ test('applies configured density and completion styling without losing ticket de
 
 test('renders dynamic columns and honors the configured accent in the active lane', async ({ page }) => {
   await openBoard(page);
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await openSettings(page, 'columns');
   await page.locator('#addColumnButton').click();
   await openSettings(page);
@@ -255,9 +263,7 @@ test('keeps a clamped draft lane through a board render and viewport resize', as
   await done.click();
   await settleBoardScroll(page);
   await expect(done).toHaveAttribute('aria-pressed', 'true');
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('A ticket while Done is selected');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'A ticket while Done is selected', { column: 'done' });
   await settleBoardScroll(page);
   await expect(done).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 600, height: 900 });
@@ -307,15 +313,16 @@ test('places lane counts next to their names and leaves long names and hover ren
 
 test('renders the reference status icon geometry for every default lane', async ({ page }) => {
   await openDraft(page);
-  await expect(page.locator('#board-inbox path')).toHaveAttribute('d', 'M3 13 6.5 5h11l3.5 8v6H3zm0 0h5l1.7 2.5h4.6L16 13h5');
-  await expect(page.locator('#board-next path')).toHaveAttribute('d', 'M8 12h8m-3.5-3.5L16 12l-3.5 3.5');
+  await expect(page.locator('#board-inbox circle')).toHaveAttribute('stroke-dasharray', '2.5 3.5');
+  await expect(page.locator('#board-next circle')).toHaveAttribute('r', '8.5');
+  await expect(page.locator('#board-next path')).toHaveCount(0);
   await expect(page.locator('#board-doing circle')).toHaveAttribute('r', '9');
   await expect(page.locator('#board-doing path')).toHaveAttribute('d', 'M12 5.8a6.2 6.2 0 0 1 0 12.4Z');
   await expect(page.locator('#board-blocked circle')).toHaveAttribute('r', '9');
-  await expect(page.locator('#board-blocked path')).toHaveAttribute('d', 'M10 9v6m4-6v6');
+  await expect(page.locator('#board-blocked path')).toHaveAttribute('d', 'M12 5.8a6.2 6.2 0 1 1-6.2 6.2H12Z');
   await expect(page.locator('#board-done circle')).toHaveAttribute('r', '9');
   await expect(page.locator('#board-done path')).toHaveAttribute('d', 'm8 12 2.6 2.6L16 9.4');
-  await expect(page.locator('#board-done path')).toHaveAttribute('stroke', '#fff');
+  await expect(page.locator('#board-done path')).toHaveAttribute('stroke', 'var(--on)');
 });
 
 test('uses the approved coral primary button tokens on a fresh draft', async ({ page }) => {
@@ -338,7 +345,7 @@ test('themes draft save and fresh-board confirmation surfaces and controls in da
   });
   await openDraft(page);
   await page.locator('#startThemeButton').click();
-  await page.locator('#draftSaveButton').click();
+  await boardAction(page, '#draftSaveButton');
   const save = page.locator('#draftSaveDialog');
   await expect(save).toBeVisible();
   await expect(save).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
@@ -352,9 +359,7 @@ test('themes draft save and fresh-board confirmation surfaces and controls in da
   await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('background-color', 'oklch(0.955 0.007 290)');
   await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('color', 'oklch(0.182 0.014 290)');
   await page.locator('#draftSaveCancelButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('A ticket to keep');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'A ticket to keep');
   await page.locator('#boardActionsToggle').click();
   await page.locator('#newBoardButton').click();
   const fresh = page.locator('#freshBoardDialog');
@@ -369,9 +374,7 @@ test('themes draft save and fresh-board confirmation surfaces and controls in da
 
 test('dismisses Board actions after export and restores focus to its toggle', async ({ page }) => {
   await openDraft(page);
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('A ticket to export');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'A ticket to export');
   const toggle = page.locator('#boardActionsToggle');
   await toggle.click();
   const download = page.waitForEvent('download');
@@ -382,13 +385,13 @@ test('dismisses Board actions after export and restores focus to its toggle', as
   expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
-  await page.locator('#draftSaveButton').click();
+  await boardAction(page, '#draftSaveButton');
   await expect(page.locator('#draftSaveDialog')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.activeElement.id))
     .toMatch(/draft(ChooseFolder|Export)Button/);
   await page.keyboard.press('Escape');
   await expect(page.locator('#draftSaveDialog')).toBeHidden();
-  await expect(page.locator('#draftSaveButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('describes draft loss in short status copy and keeps adapter diagnostics in About', async ({ page }) => {
@@ -397,12 +400,10 @@ test('describes draft loss in short status copy and keeps adapter diagnostics in
   await expect(status).toHaveText('Draft in this tab. Save to a folder or export a ZIP before reloading or closing.');
   await expect(status).not.toContainText('Browser-draft adapter');
   await expect(status).not.toContainText('Reload rechecks');
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('A ticket saved only in this tab');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'A ticket saved only in this tab');
   await expect(status).toHaveText('Changes saved in this tab. Save or export before reloading or closing to keep them.');
   await page.locator('#boardActionsToggle').click();
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   const details = page.locator('#aboutStorageDetails');
   await expect(details).toBeVisible();
   await details.locator('summary').click();

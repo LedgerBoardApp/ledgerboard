@@ -108,7 +108,7 @@ test.describe('ticket context-menu ordering', () => {
   test('handles empty and single-ticket columns without a write or history event', async ({ page }) => {
     await page.clock.install();
     await openBoard(page, { scenario: 'empty' });
-    await expect(page.locator('.card-list[data-column="inbox"] .empty-column')).toBeVisible();
+    await expect(page.locator('.card-list[data-column="inbox"] #quickAddComposer')).toBeVisible();
     await expect(page.locator('.kanban-card')).toHaveCount(0);
     await expect(menu(page)).toBeHidden();
 

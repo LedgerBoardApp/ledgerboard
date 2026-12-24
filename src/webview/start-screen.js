@@ -64,7 +64,7 @@
     }
 
     function updateLinks() {
-      for (const link of [byId("startBrand"), ...nav.querySelectorAll("[data-start-view]"), continueLink]) {
+      for (const link of [byId("startBrand"), byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]"), continueLink]) {
         const view = link === byId("startBrand") ? "home" : link === continueLink ? continueView : link.dataset.startView;
         const url = view && gallery.locationFor?.(view);
         if (url) link.href = url.href;
@@ -94,7 +94,7 @@
       if (view === "home") byId("startBrand").setAttribute("aria-current", "page");
       else byId("startBrand").removeAttribute("aria-current");
       if (view === "board" || view === "diagrams") lastWorkspace = view;
-      for (const link of nav.querySelectorAll("[data-start-view]")) {
+      for (const link of [byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]")]) {
         const selected = link.dataset.startView === (["settings", "analytics"].includes(view) ? "board" : view);
         if (selected) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
@@ -264,7 +264,7 @@
     setTheme(readTheme() === "dark");
     themeButton.addEventListener("click", () => setTheme(!root.document.documentElement.classList.contains("dark"), true));
     byId("startBrand").addEventListener("click", (event) => navigate(event, "home"));
-    for (const link of nav.querySelectorAll("[data-start-view]")) {
+    for (const link of [byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]")]) {
       link.addEventListener("click", (event) => navigate(event, link.dataset.startView));
     }
     continueLink.addEventListener("click", (event) => {

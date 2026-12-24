@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
+import { boardSource, columnCardIds, finishDrag, historySource, openBoard, openCardDialog, quickAdd, selectFilter, startDrag, waitForSaved } from './helpers.mjs';
 
 function external(page, edits) {
   return page.evaluate((edits) => {
@@ -218,10 +218,7 @@ test.describe('semantic board changes', () => {
 
   test('preserves concurrent ticket proposals until Keep both explicitly assigns a new ID', async ({ page }) => {
     await openBoard(page);
-    await openCardDialog(page, null);
-    await page.locator('#cardTitle').fill('Local proposal');
-    await page.locator('#cardArea').selectOption('internal');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Local proposal', { area: 'internal' });
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
       const document = window.LedgerBoardModel.parseBoard(harness.boardSource());

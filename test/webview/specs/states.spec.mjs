@@ -219,7 +219,7 @@ test.describe('load, save, and recovery states', () => {
 
     await expect(page.locator('#saveStateLabel')).toHaveText('Compatibility review');
     await expect(page.locator('#repairButton')).toBeVisible();
-    await page.locator('.view-tab[data-view="settings"]').click();
+    await boardAction(page, '#boardSettingsButton');
     await page.locator('#configWorkspaceName').fill('Silent migration attempt');
     await page.locator('#configWorkspaceName').blur();
     await page.locator('#settingsSaveButton').click();

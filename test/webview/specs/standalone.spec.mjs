@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { boardAction, dragCardTo, holdOrdinaryAutosave, openCardDialog, selectFilter, showBoardAction, waitForSaved } from './helpers.mjs';
+import { boardAction, dragCardTo, holdOrdinaryAutosave, openCardDialog, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -621,14 +621,13 @@ test('starts an editable standalone draft immediately without prompting or writi
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('.kanban-column').first()).toContainText('Inbox');
   await expect(page.locator('.kanban-column').last()).toContainText('Done');
-  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
   expect(await page.evaluate(() => ({ pickers: window.__draftPickerCalls, writes: window.__draftWrites })))
     .toEqual({ pickers: 0, writes: [] });
 
-  await openCardDialog(page, null);
-  await expect(page.locator('#cardArea')).toHaveValue('general');
-  await page.locator('#cardTitle').fill('Draft ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Draft ticket');
+  await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toHaveText('General');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Draft ticket');
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
@@ -641,10 +640,8 @@ test('explains dedicated folder access, then saves and reads back the complete d
   await installDraftFolder(page);
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Saved to an explicit folder');
-  await page.locator('#submitCardButton').click();
-  await page.locator('#draftSaveButton').click();
+  await quickAdd(page, 'Saved to an explicit folder');
+  await boardAction(page, '#draftSaveButton');
   await expect(page.locator('#draftSaveDialog')).toBeVisible();
   await expect(page.locator('#draftSaveDialog')).toContainText('dedicated folder');
   await expect(page.locator('#draftSaveDialog')).toContainText('subfolders');
@@ -675,10 +672,8 @@ test('refuses any existing board file without overwriting and keeps the draft ex
   await installDraftFolder(page, { 'KANBAN-CONFIG.md': 'existing configuration' });
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Kept after a folder conflict');
-  await page.locator('#submitCardButton').click();
-  await page.locator('#draftSaveButton').click();
+  await quickAdd(page, 'Kept after a folder conflict');
+  await boardAction(page, '#draftSaveButton');
   await page.locator('#draftChooseFolderButton').click();
   await expect(page.locator('#draftSaveMessage')).toContainText('KANBAN-CONFIG.md already exists');
   await expect(page.locator('#draftSaveDialog')).toBeVisible();
@@ -699,16 +694,14 @@ for (const race of ['content', 'writer', 'identity', 'stamp']) {
     await installDraftFolder(page);
     await page.goto('/?standalone=1#board');
     await page.locator('#welcomeNewBoardButton').click();
-    await openCardDialog(page, null);
-    await page.locator('#cardTitle').fill('Draft kept after a file race');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Draft kept after a file race');
     await waitForSaved(page);
     const external = draftBoardWithTicket('External board edit');
     await page.evaluate(({ race, external }) => {
       if (race === 'writer') window.__draftWriterRace = external;
       else window.__draftRace = { kind: race, source: external };
     }, { race, external });
-    await page.locator('#draftSaveButton').click();
+    await boardAction(page, '#draftSaveButton');
     await page.locator('#draftChooseFolderButton').click();
     await expect.poll(() => page.evaluate(() => window.__draftRaceInjected)).toBe(true);
     await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md');
@@ -734,9 +727,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
   await installDraftFolder(page);
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Original draft title');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Original draft title');
   await waitForSaved(page);
   await page.evaluate(() => {
     window.__draftSecondReadTitle = 'External title after verification';
@@ -745,7 +736,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
       if (event.data?.type === 'load' && event.data.bundle?.storageMode === 'direct') window.__draftDirectLoads += 1;
     });
   });
-  await page.locator('#draftSaveButton').click();
+  await boardAction(page, '#draftSaveButton');
   await page.locator('#draftChooseFolderButton').click();
   await expect.poll(() => page.evaluate(() => window.__draftSecondReadSource)).toBeTruthy();
   await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md did not match after readback');
@@ -773,10 +764,8 @@ for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', '
     await installDraftFolder(page);
     await page.goto('/?standalone=1#board');
     await page.locator('#welcomeNewBoardButton').click();
-    await openCardDialog(page, null);
-    await page.locator('#cardTitle').fill(`Kept after ${failure}`);
-    await page.locator('#submitCardButton').click();
-    await page.locator('#draftSaveButton').click();
+    await quickAdd(page, `Kept after ${failure}`);
+    await boardAction(page, '#draftSaveButton');
     await page.evaluate((failure) => {
       if (failure === 'partial') window.__draftFailure = 'KANBAN-CONFIG.md';
       else if (failure === 'readback') window.__draftReadbackFailure = 'KANBAN-HISTORY.md';
@@ -813,14 +802,12 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('#draftSaveButton')).toHaveText('Save to folder');
-  await page.locator('#draftSaveButton').click();
+  await boardAction(page, '#draftSaveButton');
   await expect(page.locator('#draftSaveDialog')).toContainText('This browser cannot open local folders');
   await expect(page.locator('#draftChooseFolderButton')).toBeHidden();
   await expect(page.locator('#draftExportButton')).toBeVisible();
   await page.locator('#draftSaveCancelButton').click();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Exported without folder access');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Exported without folder access');
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const download = await downloadPromise;
@@ -867,9 +854,7 @@ test('a new draft confirms before replacing work and an old reconnect cannot rep
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeHidden();
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Keep this draft');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Keep this draft');
   await waitForSaved(page);
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeVisible();
@@ -931,9 +916,7 @@ test('clears ticket filters only when a fresh draft actually starts', async ({ p
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeHidden();
   expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Keep existing draft');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Keep existing draft');
   await waitForSaved(page);
   await setFilters();
   await boardAction(page, '#newBoardButton');
@@ -945,10 +928,9 @@ test('clears ticket filters only when a fresh draft actually starts', async ({ p
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   expect(await filters()).toEqual({ search: '', area: '', assignee: '', priority: '' });
   await expect(page.locator('#draftHint')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add first ticket' }).click();
-  await page.locator('#cardTitle').fill('Future ticket');
-  await page.locator('#submitCardButton').click();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+  await quickAdd(page, 'Future ticket');
   await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
   await expect(page.locator('[data-card-id="AO-001"]')).not.toHaveClass(/is-filtered-out/);
 });
@@ -971,7 +953,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     await page.evaluate(() => {
       window.__providerReconnectGate = new Promise((resolve) => { window.__releaseProviderReconnect = resolve; });
     });
-    await page.locator('#connectButton').click();
+    await boardAction(page, '#connectButton');
     await page.locator(oneDrive ? '#submitOneDriveButton' : '#submitGoogleDriveButton').click();
     await expect.poll(() => page.evaluate(() => window.__providerReconnectStarted)).toBe(true);
     await boardAction(page, '#newBoardButton');
@@ -985,9 +967,7 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     await expect(page.locator('#connectButton')).toHaveText('Open board folder');
     await expect(page.locator('#connectionLabel')).toHaveText('Draft in this tab');
     await expect(page.locator('#saveStateLabel')).toHaveText('Draft in this tab');
-    await openCardDialog(page, null);
-    await page.locator('#cardTitle').fill('Kept after a stale provider reconnect');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Kept after a stale provider reconnect');
     await waitForSaved(page);
     await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
     const downloadPromise = page.waitForEvent('download');
@@ -1008,9 +988,7 @@ test('a draft starts even when revoking the previous Google Drive session fails'
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
   await expect(page.locator('#toastRegion')).toContainText('revocation could not be confirmed');
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Kept after a provider revocation failure');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Kept after a provider revocation failure');
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   const downloadPromise = page.waitForEvent('download');
@@ -1026,18 +1004,19 @@ test('draft actions and empty-board guidance stay accessible on a narrow viewpor
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('.kanban-column.is-mobile-active')).toHaveAttribute('data-column', 'inbox');
   await expect(page.locator('#draftHint')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add first ticket' })).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.locator('#draftHintDismissButton').click();
   await expect(page.locator('#addCardButton')).toBeFocused();
   await expect(page.locator('#draftHint')).toBeHidden();
-  await page.locator('#draftRenameButton').click();
+  await boardAction(page, '#draftRenameButton');
   await expect(page.locator('#configBoardTitle')).toBeFocused();
   await page.locator('#configBoardTitle').fill('Mobile draft');
   await page.locator('#settingsCloseButton').click();
   await page.locator('#startBoardLink').click();
   await expect(page.locator('#draftBoardTitle')).toHaveText('Mobile draft');
-  await page.locator('#draftSaveButton').click();
+  await boardAction(page, '#draftSaveButton');
   await expect(page.locator('#draftChooseFolderButton')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -1046,15 +1025,11 @@ test('a draft folder save preserves already autosaved history and pending edits'
   await installDraftFolder(page);
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
-  await page.getByRole('button', { name: 'Add first ticket' }).click();
-  await page.locator('#cardTitle').fill('Already autosaved');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Already autosaved');
   await waitForSaved(page);
   await holdOrdinaryAutosave(page);
-  await openCardDialog(page, null);
-  await page.locator('#cardTitle').fill('Pending when folder was chosen');
-  await page.locator('#submitCardButton').click();
-  await page.locator('#draftSaveButton').click();
+  await quickAdd(page, 'Pending when folder was chosen');
+  await boardAction(page, '#draftSaveButton');
   await page.locator('#draftChooseFolderButton').click();
   await expect(page.locator('#draftSaveDialog')).toBeHidden();
   const files = await draftFiles(page);
@@ -1305,6 +1280,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
   await expect(page.locator('#statusMessage')).toContainText('OneDrive app-folder adapter');
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
+  await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__oneDriveConfig)).toEqual({
     clientId: '11111111-2222-3333-4444-555555555555',
     tenant: 'contoso.onmicrosoft.com',
@@ -1350,6 +1326,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   await expect(page.locator('#statusMessage')).toContainText('Google Drive app-data adapter');
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending local Google Drive export');
@@ -1619,16 +1596,16 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
 
   await page.evaluate(() => { window.__oneDriveConnectFailure = 'The sign-in expired.'; });
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#oneDriveConnectDialog')).toBeVisible();
   await page.locator('#submitOneDriveButton').click();
   await expect(page.locator('#saveStateLabel')).toHaveText('OneDrive reconnect required');
   await expect(page.locator('#connectionLabel')).toContainText('consent required');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
-  await expect(page.locator('#connectButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 
   await page.evaluate(() => { window.__oneDriveConnectFailure = null; });
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await page.locator('#submitOneDriveButton').click();
   await expect(page.locator('#connectionState')).toHaveAttribute('data-state', 'online');
   await expect(page.locator('#connectionLabel')).toContainText('OneDrive app folder connected');
@@ -2011,7 +1988,7 @@ test('sample board and Studio suspend connected folder polling and resume extern
   await page.evaluate(() => {
     window.__standaloneSources['BOARD.md'] = window.__standaloneSources['BOARD.md'].replace('Confirm research themes', 'External edit while sampling');
   });
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await page.clock.runFor(1600);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit while sampling');
   expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(0);
@@ -2057,7 +2034,7 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
 
   await page.locator('#startHomeLink').click();
   await page.locator('#startTogetherLink').click();
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
   await page.locator('[data-card-id="AO-001"] h3').click();
   await page.locator('#cardTitle').fill('Unsubmitted first board');
@@ -2129,7 +2106,7 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
 async function suspendPristineConnectedTicket(page) {
   await page.locator('#startHomeLink').click();
   await page.locator('#startTogetherLink').click();
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
   await page.locator('[data-card-id="AO-001"] h3').click();
   await expect(page.locator('#cardTitle')).toHaveValue('Confirm research themes');
@@ -2224,10 +2201,8 @@ test('New board clears a pristine suspended ticket and does not block updates', 
     home: { guarded: false, status: 'clean' },
   });
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
-  await page.locator('#addCardButton').click();
-  await expect(page.locator('#cardTitle')).toHaveValue('');
-  await page.locator('#cardTitle').fill('New board ticket');
-  await page.locator('#submitCardButton').click();
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('');
+  await quickAdd(page, 'New board ticket');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('New board ticket');
 });
 
@@ -2240,7 +2215,7 @@ test('direct samples leave a remembered OPFS folder untouched and offer it after
   await expect(page.locator('#sampleMeta')).toBeVisible();
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await page.locator('#startOpenFolderButton').click();
   await expect(page.locator('#startSavedBoardButton')).toBeVisible();
   await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
@@ -2297,7 +2272,7 @@ test('an invalid remembered folder stays untouched on tour reload and sample sel
   await page.locator('#tourHeroSample').click();
   await expect(page.locator('#sampleMeta')).toBeVisible();
   expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#marketing')).toBeVisible();
   await page.locator('#startOpenApp').click();
   await page.locator('#startOpenFolderButton').click();
@@ -2365,6 +2340,12 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   await installStandaloneOpfs(page, createBundle(model));
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto('/?standalone=1#board');
+  await expect(page.getByRole('region', { name: 'What happens next' })).toBeHidden();
+  await page.locator('#welcomeConnectButton').focus();
+  await expect(page.locator('#welcomeConnectButton')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startOpenFolderButton').click();
   const guidance = page.getByRole('region', { name: 'What happens next' });
   await expect(guidance).toBeVisible();
   await expect(guidance.getByRole('listitem')).toHaveCount(3);
@@ -2372,11 +2353,8 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   await expect(guidance).toContainText('three Markdown files on your device');
   await expect(guidance).toContainText('does not upload board content');
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
-  await page.locator('#welcomeConnectButton').focus();
-  await expect(page.locator('#welcomeConnectButton')).toBeFocused();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
-  await page.keyboard.press('Enter');
+  await page.locator('#startChooseFolderButton').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(1);
 });
@@ -2566,7 +2544,7 @@ test('preserves edits and the save target after rejecting an incomplete replacem
     window.__standaloneWriteCalls = 0;
   });
   page.once('dialog', (dialog) => dialog.accept());
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
   await expect(page.locator('.kanban-card').filter({ hasText: 'Kept local edit' })).toBeVisible();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
@@ -2619,14 +2597,14 @@ for (const failure of ['permission', 'invalid Markdown']) {
       });
     }, failure);
     page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('#connectButton').click();
+    await boardAction(page, '#connectButton');
     await expect(page.locator('#statusMessage')).toContainText(
       failure === 'permission' ? 'Folder access was not granted' : 'KANBAN-CONFIG.md',
     );
     await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
     await expect(page.locator('.kanban-card').filter({ hasText: 'Edit survives rejected replacement' }))
       .toBeVisible();
-    await expect(page.locator('#connectButton')).toBeFocused();
+    await expect(page.locator('#boardActionsToggle')).toBeFocused();
     await waitForSaved(page);
     await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md']))
       .toContain('Edit survives rejected replacement');
@@ -2642,7 +2620,7 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
   await page.evaluate(() => {
     window.showDirectoryPicker = async () => { throw new window.DOMException('Dismissed', 'AbortError'); };
   });
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#directoryPermissionNote')).toContainText('not opened');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await page.evaluate(async () => {
@@ -2650,7 +2628,7 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
     const invalid = await root.getDirectoryHandle('invalid-board', { create: true });
     window.showDirectoryPicker = async () => invalid;
   });
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#folderRecoveryTitle')).toHaveText('No LedgerBoard files found');
   await page.reload();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -2667,7 +2645,7 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
     }
     window.showDirectoryPicker = async () => replacement;
   });
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#directoryPermissionNote')).toContainText('replacement-board');
   await page.reload();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -2749,6 +2727,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await expect(page.locator('#connectButton')).toHaveText('Import another bundle');
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
 
   await openCardDialog(page, 'AO-001');
@@ -2819,7 +2798,7 @@ test('switches from an imported bundle to the browser-folder adapter when a fold
     }));
   }, bundle);
 
-  await page.locator('#connectButton').click();
+  await boardAction(page, '#connectButton');
   await expect(page.locator('#connectButton')).toHaveText('direct-after-import');
   await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
   await expect(page.locator('#exportBundleButton')).toBeHidden();
@@ -2930,7 +2909,7 @@ for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'relea
   test(`sample Return stays pointer reachable with ${channel} notices at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize({ width, height });
     await page.goto(channel === 'release' ? '/pwa-release/#example' : '/pwa/#example');
-    await expect(page.locator('#sampleMeta')).toBeVisible();
+    await expect(page.locator('#sampleMeta')).toHaveText('Sample board');
     if (channel === 'release') {
       await page.evaluate(() => navigator.serviceWorker.ready);
       await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
@@ -2941,7 +2920,7 @@ for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'relea
       await expect(page.locator('#ledgerboardPreviewNotice')).toBeVisible();
     }
     const reachable = async () => {
-      const target = page.locator('#sampleReturn');
+      const target = page.locator('#startHomeLink');
       await target.scrollIntoViewIfNeeded();
       return target.evaluate((button) => {
         button.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -2953,7 +2932,7 @@ for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'relea
     const board = await reachable();
     expect(board.hit).toBe(true);
     expect(board.bottom).toBeLessThanOrEqual(height);
-    await page.locator('#sampleReturn').click();
+    await returnFromSample(page);
     await expect(page.locator('#startHome')).toBeVisible();
     await page.locator('#startTogetherLink').click();
     await page.locator('[data-sample-link="AO-007"]').click();
@@ -2961,7 +2940,7 @@ for (const [width, height, channel] of [[390, 844, 'release'], [320, 640, 'relea
     const studio = await reachable();
     expect(studio.hit).toBe(true);
     expect(studio.bottom).toBeLessThanOrEqual(height);
-    await page.locator('#sampleReturn').click();
+    await returnFromSample(page);
     await expect(page.locator('#startHome')).toBeVisible();
   });
 }
@@ -3120,7 +3099,7 @@ for (const width of [900, 360, 320]) {
     await expect(dismiss).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(notice).toBeHidden();
-    await expect(page.locator('#aboutButton')).toBeFocused();
+    await expect(page.locator('#boardActionsToggle')).toBeFocused();
   });
 }
 
@@ -3135,7 +3114,7 @@ test('the updated confirmation omits unavailable release notes and keeps dismiss
   await expect(notice.getByRole('button', { name: 'Dismiss' })).toBeVisible();
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toBeHidden();
-  await expect(page.locator('#aboutButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('About on the Pages shell names the running build and links only a release to its notes', async ({ page }) => {
@@ -3182,10 +3161,10 @@ test('a connected board keeps app updates discoverable in Board actions', async 
   await deployReplacement(page, id, 'release-9.9.0');
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
-  await expect(page.locator('#boardActionsToggle')).toHaveAttribute('aria-label', 'Board actions (update available)');
+  await expect(page.locator('#boardActionsToggle')).toHaveAttribute('aria-label', 'Harness board, project menu (update available)');
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#aboutButton')).toBeVisible();
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await expect(page.locator('#aboutUpdateButton')).toHaveText('Reload to update');
 });
@@ -3204,19 +3183,19 @@ test('installs a real replacement build, defers it with Later, and resumes it fr
 
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#ledgerboardUpdateNotice')).toBeHidden();
-  await expect(page.locator('#aboutButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
   await expect(page.locator('#aboutButton')).toHaveAttribute('aria-label', 'About LedgerBoard (update available)');
   await expect(page.locator('#welcomeConnectButton')).toBeEnabled();
   expect(await runningBuild(page)).toMatchObject({ version: '9.8.7' });
 
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.8.7');
   await expect(page.locator('#aboutUpdateCopy')).toContainText('LedgerBoard 9.9.0 is ready');
   await page.locator('#aboutUpdateButton').click();
 
   await expect(page.locator('#ledgerboardUpdatedNotice')).toContainText('now running LedgerBoard 9.9.0');
   expect(await runningBuild(page)).toMatchObject({ channel: 'release', version: '9.9.0' });
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.9.0');
   await expect(page.locator('#aboutUpdate')).toBeHidden();
 

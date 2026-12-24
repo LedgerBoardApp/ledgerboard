@@ -8,6 +8,18 @@
     void document.fonts.load('500 14px "Atkinson Mono"');
   }
 
+  function avatarFill(color, id) {
+    return (sampleActive() && sample.avatar(color, id)) || `color-mix(in srgb, ${color} 35%, var(--avatar-base))`;
+  }
+
+  function paintPersonAvatar(avatar, person) {
+    avatar.style.setProperty("--person-color", sampleColor(person.color, person.id));
+    avatar.style.setProperty("--person-fill", avatarFill(person.color, person.id));
+    avatar.style.setProperty("--person-ink", "var(--avatar-ink)");
+    avatar.dataset.initials = initials(person.name);
+    avatar.setAttribute("aria-hidden", "true");
+  }
+
   const model = window.LedgerBoardModel;
   const menuPosition = window.LedgerBoardMenuPosition;
   const vscode = acquireVsCodeApi();
@@ -25,9 +37,9 @@
   const SAVE_WRITE_TIMEOUT_MS = 30_000;
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
-  const COLUMN_COLORS = ["#647081", "#3570c8", "#d65330", "#7857c7", "#1e8668", "#7a5ca8"];
+  const COLUMN_COLORS = ["#647081", "#3570c8", "#d65330", "#b66b19", "#1e8668", "#a65b48"];
   const COLUMN_SYMBOLS = { inbox: "board-inbox", next: "board-next", doing: "board-doing", blocked: "board-blocked", done: "board-done" };
-  const DEFAULT_COLUMN_COLORS = { inbox: "#647081", next: "#3570c8", blocked: "#7857c7", done: "#1e8668" };
+  const DEFAULT_COLUMN_COLORS = { inbox: "var(--status-slate)", next: "var(--status-slate)", blocked: "var(--status-review)", done: "var(--success)" };
   const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Completed work" };
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
   const MERGE_RETRY_LIMIT = 2;
@@ -84,7 +96,7 @@
     cardOpener: null,
     cardFocusId: null,
     cardRestored: true,
-    mobileColumn: "doing",
+    mobileColumn: "inbox",
     mobileColumnIntent: null,
     editingCardId: null,
     pendingNewCard: false,
@@ -92,7 +104,9 @@
     editingColumnValue: "",
     editingColumnError: "",
     draggedCardId: null,
-    dragClickTimer: null,
+    quickAdd: null,
+    quickAddNode: null,
+    quickAddOpener: null,
     storageMode: "direct",
     needsExport: false,
     draftHintDismissed: false,
@@ -108,7 +122,7 @@
     requiresMigration: false,
     exportPending: false,
     directoryCanChoose: !standalone || (Boolean(window.isSecureContext) && typeof window.showDirectoryPicker === "function"),
-    suppressCardClick: false,
+    suppressCardClick: null,
     analytics: null,
     analyticsDetails: false,
     analyticsDrilldown: null,
@@ -227,13 +241,15 @@
 
   function collectElements() {
     const ids = [
-      "appShell", "workspaceName", "boardTitle", "boardWorkspace", "connectedBoardHeading", "boardMeta",
-      "globalViewTabs", "globalBoardActions", "boardViewTabs", "boardPeopleTools", "boardToolGroup",
+      "appShell", "workspaceName", "boardTitle", "boardWorkspace", "connectedBoardHeading",
+      "globalViewTabs", "globalBoardActions", "boardToolGroup", "projectName", "boardMarkSlot", "workspaceNavSlot", "workspaceThemeSlot",
       "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
+      "boardAnalyticsButton", "analyticsBackButton", "projectSaveButton", "sampleStartOwnButton", "draftSaveShortcut", "openAnotherBoardButton", "projectGuideButton",
+      "connectOneDriveMenuButton", "connectGoogleDriveMenuButton", "openGitHubMenuButton", "welcomeOneDriveButton", "welcomeGitHubButton", "welcomeSampleButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
       "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel", "boardAnalyticsTools",
-      "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail",
+      "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail", "saveStatePhrase", "saveStateAction",
       "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
       "boardCloudButton", "startCloudButton", "boardCloudDialog", "boardCloudClose",
@@ -251,7 +267,7 @@
       "saveReviewDialog", "saveReviewDetails", "saveReviewComparison", "saveReviewNotice",
       "keepLocalButton", "reviewReloadButton", "exportRecoveryButton", "replaceReviewedButton", "retryReviewedButton", "reviewLatestButton",
       "analyticsView", "analyticsCoverage", "analyticsTimeZone", "analyticsRangeSummary",
-      "analyticsScope", "analyticsDetailedToggle", "analyticsOverview", "analyticsDetails", "analyticsTitle",
+      "analyticsScope", "analyticsScopeValue", "analyticsDetailedToggle", "analyticsOverview", "analyticsDetails", "analyticsTitle",
       "overviewCompletionCount", "overviewProgress", "overviewCompletedLink", "overviewColumns",
       "overviewWorkload", "overviewCritical", "overviewCriticalTitle",
       "analyticsRange", "analyticsCustomRange", "analyticsStartDate", "analyticsEndDate",
@@ -473,7 +489,7 @@
     if (!sampleState) {
       const contents = sample.create();
       sampleState = createBoardState({ sample: true });
-      Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: "doing", analyticsDetails: false, analyticsPendingPreset: null });
+      Object.assign(sampleState, contents, { storageMode: "sample", rootName: "Website launch", mobileColumn: contents.board.columns[0].id, analyticsDetails: false, analyticsPendingPreset: null });
     }
     if (!sampleActive()) {
       realState = state;
@@ -533,6 +549,7 @@
     }
     if (route === "board" && sampleRoute === "diagram") sampleTicketFocus = true;
     sampleRoute = route;
+    if (sampleTicketFocus && route === "board") state.mobileColumn = model.findCard(state.board, sample.ticketId)?.column.id || firstColumnId();
     if (route !== "board" && elements.sampleFilesDialog.open) elements.sampleFilesDialog.close();
     if (route === "diagram") {
       setView("diagrams", { fromLocation: true });
@@ -614,17 +631,20 @@
 
   function updateSampleFooter() {
     const active = sampleActive();
+    const diagram = active ? diagramEditor?.suspendedDiagram() : null;
     elements.sampleFooter.hidden = !active;
     elements.boardCloudButton.hidden = !standalone || active;
+    elements.sampleReturn.hidden = !active || (!realState?.board && !diagram && sampleReturnView !== "about");
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
     elements.sampleFilesButton.hidden = !active;
     elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."
       : "Interactive preview · Changes stay in this tab until you reload.";
-    elements.sampleReturnLabel.textContent = (sampleReturnView === "diagrams" || !realState?.board) && diagramEditor?.suspendedDiagram() ? "Return to my diagram"
-      : realState?.storageMode === "draft" ? "Return to my draft"
-      : realState?.board ? "Return to my board" : realState?.currentView === "diagrams" ? "Return to my diagrams"
+    elements.sampleReturnLabel.textContent = diagram && sampleReturnView === "diagrams" ? "Return to my diagram"
+      : realState?.board
+      ? `Back to ${realState.config.workspace?.boardTitle || "my board"}`
+      : diagram ? "Return to my diagram"
       : sampleReturnView === "about" ? "Return to product tour" : "Return to Home";
     if (active) {
       elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
@@ -652,12 +672,17 @@
     elements.saveStateDetail.textContent = "Choose a local board folder";
     elements.connectionLabel.textContent = "Folder not selected";
     elements.connectButtonLabel.textContent = "Open board folder";
-    elements.welcomeTitle.textContent = "Open a local Markdown board.";
+    elements.welcomeTitle.textContent = "No board open yet.";
+    elements.welcomeCopy.textContent = "Start a new board or open an existing one.";
     elements.welcomeNewBoardButton.hidden = false;
     elements.welcomeConnectButton.classList.replace("primary-button", "secondary-button");
+    elements.welcomeSampleButton.hidden = false;
+    elements.welcomeGitHubButton.hidden = !document.getElementById("diagramGithubVersions");
+    elements.welcomeOneDriveButton.hidden = oneDriveAvailable || !document.getElementById("diagramOneDriveVersions");
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
-    elements.browserNote.textContent = "LedgerBoard reads and writes only the folder you choose. It makes no network requests.";
+    elements.browserNote.textContent = "Local files stay on your device. OneDrive or GitHub is contacted only when you choose to open or save there.";
+    document.getElementById("startFolderGuideSlot").append(elements.folderPermissionGuide);
     if (!sampleActive()) elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
     elements.addCardButton.setAttribute("aria-keyshortcuts", "n");
     elements.searchInput.setAttribute("aria-keyshortcuts", "/");
@@ -677,7 +702,10 @@
     elements.boardCloudSaveGithub.addEventListener("click", () => chooseBoardCloud("github", "save"));
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
-    elements.newBoardButton.addEventListener("click", requestNewBoard);
+    elements.newBoardButton.addEventListener("click", () => {
+      if (sampleActive()) leaveSample();
+      requestNewBoard();
+    });
     elements.welcomeNewBoardButton.addEventListener("click", requestNewBoard);
     elements.continueDraftButton.addEventListener("click", () => {
       elements.freshBoardDialog.close();
@@ -685,6 +713,7 @@
     });
     elements.startFreshBoardButton.addEventListener("click", startNewBoard);
     elements.draftSaveButton.addEventListener("click", openDraftSave);
+    elements.draftSaveShortcut.addEventListener("click", openDraftSave);
     elements.draftChooseFolderButton.addEventListener("click", saveDraftToFolder);
     elements.draftExportButton.addEventListener("click", () => {
       elements.draftSaveDialog.close();
@@ -694,6 +723,9 @@
     elements.draftSaveCancelButton.addEventListener("click", () => elements.draftSaveDialog.close());
     elements.draftSaveDialog.addEventListener("cancel", (event) => {
       if (state.draftFolderSaving) event.preventDefault();
+    });
+    elements.draftSaveDialog.addEventListener("close", () => {
+      if (!elements.draftSaveButton.getClientRects().length) elements.boardActionsToggle.focus();
     });
     elements.draftHintDismissButton.addEventListener("click", () => {
       state.draftHintDismissed = true;
@@ -710,22 +742,93 @@
       elements.configBoardTitle.focus();
       elements.configBoardTitle.select();
     });
-    elements.boardMembers.addEventListener("click", (event) => {
-      openSettings("people", event.currentTarget);
-      elements.addPersonButton.focus();
-    });
     elements.boardGuideButton.addEventListener("click", () => openSample("board"));
+    elements.projectGuideButton.addEventListener("click", () => {
+      closeBoardActions({ restoreFocus: true });
+      if (standalone) startScreen.openGuide("guide", elements.boardActionsToggle);
+      else {
+        const dialog = document.getElementById("startGuideDialog");
+        for (const pane of dialog.querySelectorAll(":scope > section")) pane.hidden = pane.id !== "startGuidePane";
+        dialog.setAttribute("aria-labelledby", "startGuideTitle");
+        dialog.showModal();
+        document.getElementById("startGuideClose").focus();
+      }
+    });
+    if (!standalone) {
+      document.getElementById("startGuideClose").addEventListener("click", () => document.getElementById("startGuideDialog").close());
+      document.getElementById("startGuideDialog").addEventListener("close", () => elements.boardActionsToggle.focus());
+      document.getElementById("startGuideSampleButton").hidden = true;
+      document.getElementById("startBuildButton").hidden = true;
+    }
+    elements.welcomeSampleButton.addEventListener("click", () => openSample("board"));
+    elements.sampleStartOwnButton.addEventListener("click", () => {
+      if (sampleActive()) leaveSample();
+      requestNewBoard();
+    });
+    elements.openAnotherBoardButton.addEventListener("click", () => {
+      if (sampleActive()) leaveSample();
+      connectRepository();
+    });
+    elements.projectSaveButton.addEventListener("click", () => {
+      closeBoardActions({ restoreFocus: true });
+      persistChanges({ manual: true });
+    });
+    elements.connectOneDriveMenuButton.addEventListener("click", () => {
+      if (oneDriveAvailable) openOneDriveConnection();
+      else {
+        closeBoardActions({ restoreFocus: true });
+        chooseBoardCloud("onedrive", "open", elements.boardActionsToggle);
+      }
+    });
+    elements.connectGoogleDriveMenuButton.addEventListener("click", openGoogleDriveConnection);
+    elements.openGitHubMenuButton.addEventListener("click", () => {
+      closeBoardActions({ restoreFocus: true });
+      chooseBoardCloud("github", "open", elements.boardActionsToggle);
+    });
+    elements.welcomeOneDriveButton.addEventListener("click", (event) => chooseBoardCloud("onedrive", "open", event.currentTarget));
+    elements.welcomeGitHubButton.addEventListener("click", (event) => chooseBoardCloud("github", "open", event.currentTarget));
+    elements.analyticsBackButton.addEventListener("click", () => setView("board"));
+    elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
+    elements.saveStateAction.addEventListener("click", () => {
+      if (state.mergeConflicts.length) {
+        state.mergePanelHidden = false;
+        renderMergeConflicts();
+        elements.mergeConflictPanel.scrollIntoView({ block: "nearest" });
+      } else if (state.externalChange) {
+        elements.externalChangeNotice.scrollIntoView({ block: "nearest" });
+        elements.externalCompareButton.focus();
+      } else if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+      else if (state.requiresMigration && !standalone) elements.repairButton.click();
+      else if (state.storageRecovery || state.saveOutcomeUnknown) {
+        if (state.saveReview) showSaveReview(state.saveReview, state.recoveryFailure);
+        else persistChanges({ manual: true, retry: true });
+      } else {
+        persistChanges({ manual: true, retry: true });
+      }
+    });
     elements.sampleReturn.addEventListener("click", () => leaveSample());
     elements.sampleFilesButton.addEventListener("click", openSampleFiles);
     elements.sampleFilesClose.addEventListener("click", () => elements.sampleFilesDialog.close());
     elements.sampleFilesDialog.addEventListener("close", () => {
-      if (sampleActive() && elements.sampleFilesButton.getClientRects().length) elements.sampleFilesButton.focus();
+      if (sampleActive()) focusBoardAction(elements.sampleFilesButton);
     });
     elements.boardActionsToggle.addEventListener("click", () => {
       if (elements.boardActionsMenu.hidden) openBoardActions();
       else closeBoardActions({ restoreFocus: true });
     });
+    elements.boardActionsToggle.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        openBoardActions();
+        if (event.key === "ArrowUp") boardActionItems().at(-1)?.focus();
+      }
+    });
     elements.boardActionsMenu.addEventListener("keydown", handleBoardActionsKeydown);
+    elements.boardActionsMenu.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element) || !event.target.closest("button")) return;
+      if (elements.boardActionsMenu.hidden) return;
+      closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") && elements.boardActionsMenu.contains(document.activeElement) });
+    });
     elements.filtersToggle.addEventListener("click", () => {
       if (elements.filtersPopover.hidden) openFilters();
       else closeFilters({ restoreFocus: true });
@@ -745,7 +848,7 @@
     elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
     elements.folderRecoveryKeepButton.addEventListener("click", () => {
       elements.folderRecoveryPanel.hidden = true;
-      elements.connectButton.focus();
+      focusBoardAction(elements.connectButton);
     });
     if (oneDriveAvailable) {
       elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
@@ -908,13 +1011,16 @@
       elements.freshBoardDialog,
       elements.draftSaveDialog,
     ].forEach((dialog) => dialog.addEventListener("close", resumeExternalRefresh));
-    elements.addCardButton.addEventListener("click", () => openCardDialog(null, firstColumnId()));
+    elements.addCardButton.addEventListener("click", () => openQuickAdd(globalQuickAddColumn(), elements.addCardButton));
     elements.searchInput.addEventListener("input", () => {
       renderBoard();
       if (elements.searchInput.value.trim()) revealFirstFilteredColumn();
     });
     elements.areaFilter.addEventListener("change", renderBoard);
-    elements.assigneeFilter.addEventListener("change", renderBoard);
+    elements.assigneeFilter.addEventListener("change", () => {
+      renderBoard();
+      renderBoardMembers();
+    });
     elements.priorityFilter.addEventListener("change", renderBoard);
     elements.boardCanvas.addEventListener("scroll", syncMobileColumnFromScroll, { passive: true });
     elements.boardCanvas.addEventListener("pointerdown", clearMobileColumnIntent, { passive: true });
@@ -1117,6 +1223,8 @@
       const selected = state.mobileColumn;
       closeCardActionMenu();
       revealMobileColumn({ instant: true });
+      positionFilters();
+      layoutBoardMembers();
       window.requestAnimationFrame(() => {
         if (window.innerWidth <= 1199 && state.board?.columns.some((column) => column.id === selected)) {
           selectMobileColumn(selected);
@@ -1127,11 +1235,38 @@
   }
 
   function handleBoardShortcut(event) {
-    if (state.currentView !== "board" || !state.board || elements.boardView.hidden
-        || event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
-    if (key !== "n" && key !== "/") return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (event.altKey && (key === "arrowleft" || key === "arrowright")) {
+      const card = target?.closest?.(".kanban-card[data-card-id]");
+      if (!card || state.currentView !== "board" || !state.board || elements.boardView.hidden
+          || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
+      const found = model.findCard(state.board, card.dataset.cardId);
+      if (!found) return;
+      const columnIndex = state.board.columns.findIndex((column) => column.id === found.column.id);
+      const destination = state.board.columns[columnIndex + (key === "arrowleft" ? -1 : 1)];
+      if (!destination) {
+        setStatus(`No further column to the ${key === "arrowleft" ? "left" : "right"}.`);
+        return;
+      }
+      if (state.ticketColumnFilter && state.ticketColumnFilter !== destination.id) state.ticketColumnFilter = null;
+      try {
+        moveTicket(card.dataset.cardId, destination.id);
+        selectMobileColumn(destination.id);
+        focusCard(card.dataset.cardId);
+        setStatus(`${card.dataset.cardId} moved to ${destination.label}`);
+      } catch (error) {
+        showError(error);
+      }
+      return;
+    }
+    if (state.currentView !== "board" || !state.board || elements.boardView.hidden
+        || event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
+    if (event.altKey) return;
+    if (key !== "n" && key !== "/") return;
     if (target?.isContentEditable || target?.closest?.(
       'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]',
     ) || document.querySelector("dialog[open]") || state.editingColumnId || state.draggedCardId
@@ -1139,7 +1274,7 @@
     if (key === "n") {
       if (elements.addCardButton.disabled) return;
       event.preventDefault();
-      openCardDialog(null, firstColumnId());
+      openQuickAdd(globalQuickAddColumn(), elements.addCardButton);
     } else if (!elements.searchInput.disabled) {
       event.preventDefault();
       showMobileSearch();
@@ -1147,67 +1282,93 @@
   }
 
   function placeWorkspaceControls() {
-    const workspace = Boolean(state.board) && ["board", "settings", "analytics"].includes(state.currentView);
+    const workspace = ["board", "settings", "analytics"].includes(state.currentView);
     const context = state.currentView === "settings" ? state.settingsContext : state.currentView;
     const active = document.activeElement;
     elements.appShell.dataset.boardLoaded = String(Boolean(state.board));
     elements.appShell.dataset.view = state.currentView;
     elements.boardWorkspace.hidden = !workspace;
     elements.boardToolbar.dataset.view = context;
-    elements.boardToolGroup.hidden = context !== "board";
-    elements.boardAnalyticsTools.hidden = context !== "analytics";
+    elements.boardToolGroup.hidden = context !== "board" || !state.board;
+    elements.boardAnalyticsTools.hidden = context !== "analytics" || !state.board;
     elements.filterSummary.hidden = context !== "board" || !boardHasFilters();
     elements.boardSettingsButton.setAttribute("aria-expanded", String(state.currentView === "settings"));
     elements.boardSettingsButton.setAttribute("aria-controls", "settingsView");
     elements.boardSettingsButton.setAttribute("aria-haspopup", "dialog");
-    const move = (element, parent, before = null) => {
-      if (element.parentElement !== parent || (before && element.nextElementSibling !== before)) {
-        parent.insertBefore(element, before?.parentElement === parent ? before : null);
+    elements.boardTab.querySelector(".view-tab-label").textContent = "Board";
+    elements.boardTab.setAttribute("aria-label", "Board");
+    elements.globalViewTabs.hidden = standalone;
+    elements.boardRenameButton.hidden = !state.board || isDraft();
+    elements.draftRenameButton.hidden = !isDraft();
+    elements.boardSettingsButton.hidden = !state.board;
+    elements.connectButton.hidden = standalone && !state.board && !state.directoryCanChoose;
+    elements.newBoardButton.hidden = !standalone || !state.board;
+    elements.openAnotherBoardButton.hidden = !standalone || !state.board || (!sampleActive() && !hasProviderStorage());
+    elements.projectSaveButton.hidden = !state.board || sampleActive() || isDraft() || elements.saveButton.disabled;
+    elements.boardCloudButton.hidden = !standalone || sampleActive();
+    elements.connectOneDriveMenuButton.hidden = !standalone || (!oneDriveAvailable && !document.getElementById("diagramOneDriveVersions")) || sampleActive() || Boolean(state.board);
+    elements.connectGoogleDriveMenuButton.hidden = !standalone || !googleDriveAvailable || sampleActive() || Boolean(state.board);
+    elements.openGitHubMenuButton.hidden = !standalone || !document.getElementById("diagramGithubVersions") || sampleActive() || Boolean(state.board);
+    elements.reloadButton.hidden = !state.board || isDraft() || sampleActive();
+    if (!standalone && !state.board) elements.disconnectBoardButton.hidden = true;
+    elements.sampleFilesButton.hidden = !sampleActive();
+    elements.sampleStartOwnButton.hidden = !sampleActive();
+    elements.draftSaveShortcut.hidden = !isDraft() || state.currentView === "diagrams";
+    elements.saveState.hidden = !state.board && elements.saveState.dataset.state !== "error";
+    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === "diagrams";
+    elements.boardActionsToggle.disabled = false;
+    if (state.board) {
+      if (standalone && !hasProviderStorage()) elements.connectButton.setAttribute("aria-label", "Open another board");
+      else elements.connectButton.removeAttribute("aria-label");
+      if (standalone && elements.connectButton.nextElementSibling !== elements.openAnotherBoardButton) {
+        elements.boardActionsMenu.insertBefore(elements.connectButton, elements.openAnotherBoardButton);
       }
-    };
-    if (workspace) {
-      for (const element of [elements.boardTab, elements.analyticsTab]) elements.boardViewTabs.append(element);
-      move(elements.boardSettingsButton, elements.boardPeopleTools, elements.boardPeopleTools.querySelector(".board-menu-wrap"));
-      const meta = [elements.saveState];
-      if (!isDraft()) meta.push(elements.connectButton);
-      meta.push(elements.saveButton, elements.connectionState, elements.mergeConflictIndicator, elements.repairButton);
-      for (const element of meta) elements.boardMeta.append(element);
-      const menu = [elements.reloadButton, elements.newBoardButton, elements.disconnectBoardButton, elements.exportBundleButton];
-      if (isDraft()) menu.push(elements.connectButton);
-      if (standalone) menu.push(elements.aboutButton);
-      for (const element of menu) {
-        element.setAttribute("role", "menuitem");
-        elements.boardActionsMenu.append(element);
-      }
-      if (!standalone) {
-        elements.aboutButton.removeAttribute("role");
-        elements.globalBoardActions.append(elements.aboutButton);
-      }
-      elements.boardTab.querySelector(".view-tab-label").textContent = "Tickets";
-      elements.boardTab.setAttribute("aria-label", "Tickets");
-      elements.boardSettingsButton.querySelector(".view-tab-label").textContent = "Board settings";
-      elements.boardSettingsButton.setAttribute("aria-label", "Board settings");
-      elements.boardSettingsButton.title = "Board settings";
     } else {
-      const tabs = [elements.boardTab, elements.boardSettingsButton, elements.analyticsTab, elements.diagramsTab];
-      tabs.forEach((element) => elements.globalViewTabs.append(element));
-      const controls = [
-        elements.saveState, elements.mergeConflictIndicator, elements.connectionState, elements.aboutButton,
-        elements.reloadButton, elements.repairButton, elements.connectButton, elements.newBoardButton,
-        elements.disconnectBoardButton, elements.exportBundleButton, elements.saveButton,
-      ];
-      for (const element of controls) {
-        element.removeAttribute("role");
-        elements.globalBoardActions.append(element);
+      elements.connectButton.removeAttribute("aria-label");
+      if (standalone && elements.connectButton.nextElementSibling !== elements.connectOneDriveMenuButton) {
+        elements.boardActionsMenu.insertBefore(elements.connectButton, elements.connectOneDriveMenuButton);
       }
-      elements.boardTab.querySelector(".view-tab-label").textContent = "Board";
-      elements.boardTab.removeAttribute("aria-label");
-      elements.boardSettingsButton.querySelector(".view-tab-label").textContent = "People & labels";
-      elements.boardSettingsButton.removeAttribute("aria-label");
-      elements.boardSettingsButton.removeAttribute("title");
-      closeBoardActions();
-      closeFilters();
     }
+    if (standalone) {
+      elements.connectButton.hidden = sampleActive() || (!state.board && !state.directoryCanChoose);
+      const header = document.getElementById("startHeader");
+      const nav = document.getElementById("startNav");
+      const home = document.getElementById("startHomeLink");
+      const guide = document.getElementById("startGuideButton");
+      const theme = document.getElementById("startThemeButton");
+      const utilities = header.querySelector(".start-utilities");
+      const marketing = ["home", "about"].includes(state.currentView);
+      if (marketing) {
+        if (home.parentElement !== nav) nav.prepend(home);
+        if (nav.parentElement !== header) header.insertBefore(nav, header.querySelector(".site-links"));
+        if (guide.parentElement !== utilities) utilities.prepend(guide);
+        if (theme.parentElement !== utilities) utilities.insertBefore(theme, utilities.querySelector("#startOpenApp"));
+        elements.boardMarkSlot.querySelector(".brand-mark").hidden = false;
+        header.hidden = false;
+      } else {
+        header.hidden = true;
+        if (home.parentElement !== elements.boardMarkSlot) elements.boardMarkSlot.append(home);
+        if (nav.parentElement !== elements.workspaceNavSlot) elements.workspaceNavSlot.append(nav);
+        nav.hidden = false;
+        if (theme.parentElement !== elements.workspaceThemeSlot) elements.workspaceThemeSlot.append(theme);
+        if (guide.parentElement !== header) header.append(guide);
+        elements.boardMarkSlot.querySelector(".brand-mark").hidden = true;
+      }
+    }
+    const menu = elements.boardActionsMenu;
+    const items = [...menu.children];
+    let last = -1;
+    let divider = -1;
+    items.forEach((item, index) => {
+      if (item.classList.contains("menu-divider")) {
+        item.hidden = true;
+        divider = index;
+      } else if (!item.hidden && !item.disabled) {
+        if (last >= 0 && divider >= 0) items[divider].hidden = false;
+        last = index;
+        divider = -1;
+      }
+    });
     if (elements.settingsView.open) placeDrawerNotices();
     if (active instanceof HTMLElement && active.isConnected && active !== document.body
         && active.getClientRects().length && document.activeElement !== active) active.focus({ preventScroll: true });
@@ -1228,7 +1389,13 @@
   }
 
   function boardActionItems() {
-    return [...elements.boardActionsMenu.querySelectorAll("button:not([hidden]):not(:disabled)")];
+    return [...elements.boardActionsMenu.querySelectorAll("button:not([hidden]):not(:disabled)")]
+      .filter((button) => getComputedStyle(button).display !== "none");
+  }
+
+  function focusBoardAction(button) {
+    if (button?.getClientRects().length) button.focus();
+    else if (elements.boardActionsToggle.getClientRects().length) elements.boardActionsToggle.focus();
   }
 
   function handleBoardActionsKeydown(event) {
@@ -1246,25 +1413,37 @@
     }
   }
 
-  function openFilters() {
+  function openFilters({ focus = "area" } = {}) {
     closeBoardActions();
     hideMobileSearch();
     elements.filtersPopover.hidden = false;
     elements.filtersToggle.setAttribute("aria-expanded", "true");
-    elements.areaFilter.focus();
+    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute("aria-expanded", "true");
+    positionFilters();
+    (focus === "assignee" ? elements.assigneeFilter : elements.areaFilter).focus();
+  }
+
+  function positionFilters() {
+    if (elements.filtersPopover.hidden) return;
+    const button = elements.filtersToggle.getBoundingClientRect();
+    const group = elements.boardToolGroup.getBoundingClientRect();
+    const width = elements.filtersPopover.getBoundingClientRect().width;
+    const left = Math.max(0, Math.min(button.left - group.left, group.width - width));
+    elements.filtersPopover.style.setProperty("--filters-left", `${left}px`);
   }
 
   function closeFilters({ restoreFocus = false } = {}) {
     if (elements.filtersPopover.hidden) return;
     elements.filtersPopover.hidden = true;
     elements.filtersToggle.setAttribute("aria-expanded", "false");
+    elements.boardMembers.querySelector(".board-person-overflow")?.setAttribute("aria-expanded", "false");
     if (restoreFocus) elements.filtersToggle.focus();
   }
 
   function dismissBoardTools(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (!target.closest("#filtersPopover, #filtersToggle")) closeFilters();
+    if (!target.closest("#filtersPopover, #filtersToggle, .board-person-overflow")) closeFilters();
     if (!target.closest("#boardActionsMenu, #boardActionsToggle, dialog")) closeBoardActions();
     if (!target.closest("#boardSearchControl, #showSearchButton, #filtersPopover, #filtersToggle")) hideMobileSearch();
   }
@@ -1277,6 +1456,7 @@
     elements.showSearchButton.setAttribute("aria-label", "Close search");
     elements.showSearchButton.querySelector("use").setAttribute("href", "#board-close");
     elements.searchInput.focus();
+    layoutBoardMembers();
   }
 
   function hideMobileSearch({ restoreFocus = false } = {}) {
@@ -1285,6 +1465,7 @@
     elements.showSearchButton.setAttribute("aria-label", "Show search");
     elements.showSearchButton.querySelector("use").setAttribute("href", "#board-search");
     if (restoreFocus) elements.showSearchButton.focus();
+    layoutBoardMembers();
   }
 
   function populateColumnSelect() {
@@ -1308,6 +1489,11 @@
     return currentColumns()[0]?.id || "";
   }
 
+  function globalQuickAddColumn() {
+    return window.innerWidth <= 1199 && state.board?.columns.some((column) => column.id === state.mobileColumn)
+      ? state.mobileColumn : firstColumnId();
+  }
+
   function isDraft() {
     return standalone && state.storageMode === "draft";
   }
@@ -1325,7 +1511,8 @@
     if (keepUnfinishedCard()) return;
     if (isDraft() && !draftHasContent() && !hasPendingBoardChanges()) {
       setView("board");
-      elements.draftBoardTitle.focus();
+      if (state.quickAdd) openQuickAdd(state.quickAdd.columnId);
+      else openQuickAdd(firstColumnId(), elements.addCardButton);
       return;
     }
     if (state.board && (hasPendingBoardChanges() || (isDraft() && draftHasContent()))) {
@@ -1354,6 +1541,7 @@
     state.pendingSave = null;
     state.exportPending = false;
     state.draftHintDismissed = false;
+    closeQuickAdd();
     clearTicketFilters();
     vscode.postMessage({ type: "newBoard" });
   }
@@ -1402,11 +1590,13 @@
     elements.appShell.dataset.draft = String(draft);
     elements.draftBoardHeading.hidden = !draft;
     elements.connectedBoardHeading.hidden = draft;
+    elements.draftBoardTitle.hidden = !draft;
+    elements.boardTitle.hidden = draft;
     elements.draftBoardStatus.hidden = !draft;
     elements.draftMetaDivider.hidden = !draft;
     elements.draftSaveButton.hidden = !draft;
     elements.boardView.setAttribute("aria-labelledby", draft ? "draftBoardTitle" : "boardTitle");
-    elements.newBoardButton.hidden = sampleActive() || !standalone || !state.board;
+    elements.newBoardButton.hidden = !standalone || !state.board;
     elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
     if (standalone) {
       labelBoardSaveControls(state.currentView === "diagrams");
@@ -1434,6 +1624,12 @@
     const first = state.board?.columns[0];
     if (first) elements.draftHintCopy.textContent = `Add it to ${first.label}, then move it across the board as work progresses.`;
     elements.draftHint.hidden = !empty || state.draftHintDismissed || boardHasFilters() || sampleActive();
+    if (elements.draftHint.hidden) {
+      if (elements.draftHint.parentElement !== elements.boardView) elements.boardView.append(elements.draftHint);
+    } else if (first) {
+      const list = elements.kanbanBoard.querySelector(`.card-list[data-column="${first.id}"]`);
+      if (list && elements.draftHint.parentElement !== list) list.append(elements.draftHint);
+    }
   }
 
   function boardHasFilters() {
@@ -1449,6 +1645,7 @@
     elements.priorityFilter.value = "";
     state.ticketColumnFilter = null;
     state.ticketOpenFilter = false;
+    renderBoardMembers();
   }
 
   function resetTicketFilters() {
@@ -1530,29 +1727,90 @@
   }
 
   function renderBoardMembers() {
+    const focused = document.activeElement?.dataset?.personFilter;
+    const overflowFocused = document.activeElement?.classList.contains("board-person-overflow");
     elements.boardMembers.replaceChildren();
     const people = state.config.people;
     elements.boardMembers.hidden = !state.board || people.length === 0;
     if (!state.board || !people.length) return;
-    people.slice(0, 4).forEach((person) => {
+    people.forEach((person) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "board-person";
+      button.dataset.personFilter = person.id;
+      button.setAttribute("aria-label", `Filter by ${person.name}`);
+      button.setAttribute("aria-pressed", String(elements.assigneeFilter.value === person.id));
+      button.title = person.name;
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
-      avatar.style.setProperty("--person-color", sampleColor(person.color, person.id));
-      avatar.style.setProperty("--person-ink", avatarTextColor(person.color));
-      avatar.dataset.initials = initials(person.name);
-      avatar.title = person.name;
-      avatar.setAttribute("aria-hidden", "true");
-      elements.boardMembers.append(avatar);
+      paintPersonAvatar(avatar, person);
+      button.append(avatar);
+      button.addEventListener("click", () => {
+        elements.assigneeFilter.value = elements.assigneeFilter.value === person.id ? "" : person.id;
+        renderBoard();
+        renderBoardMembers();
+        if (elements.assigneeFilter.value) revealFirstFilteredColumn();
+      });
+      elements.boardMembers.append(button);
     });
-    if (people.length > 4) {
-      const more = document.createElement("span");
-      more.className = "board-member-more";
-      more.dataset.count = `+${people.length - 4}`;
-      more.setAttribute("aria-hidden", "true");
-      elements.boardMembers.append(more);
-    }
-    elements.boardMembers.title = `People and labels: ${people.map((person) => person.name).join(", ")}`;
+    const overflow = document.createElement("button");
+    overflow.type = "button";
+    overflow.className = "board-person-overflow";
+    overflow.setAttribute("aria-expanded", String(!elements.filtersPopover.hidden));
+    overflow.setAttribute("aria-controls", "filtersPopover");
+    overflow.addEventListener("click", () => openFilters({ focus: "assignee" }));
+    elements.boardMembers.append(overflow);
+    elements.boardMembers.title = `Filter by person: ${people.map((person) => person.name).join(", ")}`;
     elements.boardMembers.setAttribute("aria-description", people.map((person) => person.name).join(", "));
+    layoutBoardMembers();
+    if (focused) {
+      const button = [...elements.boardMembers.children].find((item) => item.dataset.personFilter === focused && !item.hidden);
+      (button || (overflow.hidden ? null : overflow))?.focus({ preventScroll: true });
+    } else if (overflowFocused && !overflow.hidden) overflow.focus({ preventScroll: true });
+  }
+
+  function layoutBoardMembers() {
+    const group = elements.boardToolGroup;
+    const members = elements.boardMembers;
+    const faces = [...members.querySelectorAll(".board-person")];
+    const overflow = members.querySelector(".board-person-overflow");
+    if (group.hidden || !faces.length || !overflow) return;
+    const groupWidth = group.getBoundingClientRect().width;
+    if (!groupWidth) return;
+    const style = getComputedStyle(group);
+    const gap = Number.parseFloat(style.columnGap) || 0;
+    const children = [...group.children].filter((child) => child !== members && child.id !== "filtersPopover"
+      && !child.hidden && getComputedStyle(child).display !== "none" && getComputedStyle(child).position !== "absolute");
+    const fixed = children.reduce((width, child) => width + (child.classList.contains("toolbar-gap") ? 0 : child.getBoundingClientRect().width), 0);
+    const membersStyle = getComputedStyle(members);
+    const padding = (Number.parseFloat(membersStyle.paddingLeft) || 0) + (Number.parseFloat(membersStyle.paddingRight) || 0);
+    const available = groupWidth - fixed - gap * children.length - padding;
+    const faceStyle = getComputedStyle(faces[0]);
+    const faceWidth = (Number.parseFloat(faceStyle.width) || 0) + (Number.parseFloat(faceStyle.marginLeft) || 0);
+    const overflowStyle = getComputedStyle(overflow);
+    const overflowWidth = (Number.parseFloat(overflowStyle.width) || 0) + (Number.parseFloat(overflowStyle.marginLeft) || 0);
+    if (faceWidth <= 0) return;
+    let capacity = Math.max(1, Math.floor(available / faceWidth));
+    if (faces.length > capacity) capacity = Math.max(1, Math.floor((available - overflowWidth) / faceWidth));
+    const selected = elements.assigneeFilter.value;
+    const visible = new Set(faces.slice(0, capacity).map((face) => face.dataset.personFilter));
+    if (faces.some((face) => face.dataset.personFilter === selected) && !visible.has(selected)) {
+      visible.delete(faces[capacity - 1].dataset.personFilter);
+      visible.add(selected);
+    }
+    const active = document.activeElement;
+    faces.forEach((face) => {
+      face.hidden = !visible.has(face.dataset.personFilter);
+      face.setAttribute("aria-pressed", String(face.dataset.personFilter === selected));
+    });
+    const hidden = faces.length - visible.size;
+    overflow.hidden = hidden === 0;
+    overflow.textContent = `+${hidden}`;
+    overflow.setAttribute("aria-label", `Show ${hidden} more people`);
+    overflow.title = `Show ${hidden} more people`;
+    if (active?.dataset.personFilter && !visible.has(active.dataset.personFilter) && !overflow.hidden) {
+      overflow.focus({ preventScroll: true });
+    }
   }
 
   function connectRepository() {
@@ -1586,16 +1844,17 @@
 
   function closeBoardCloud() {
     if (elements.boardCloudDialog.open) elements.boardCloudDialog.close();
-    boardCloudFocus?.focus?.();
+    if (boardCloudFocus?.closest("#boardActionsMenu")) focusBoardAction(boardCloudFocus);
+    else boardCloudFocus?.focus?.();
   }
 
-  function chooseBoardCloud(provider, action) {
+  function chooseBoardCloud(provider, action, opener = boardCloudFocus) {
     if (action === "save" && !state.board) return;
-    const returnTo = boardCloudFocus;
     elements.boardCloudDialog.close();
     ensureDiagrams();
     const panel = provider === "github" ? diagramGithub : diagramOneDrive;
-    panel?.open(`board-${action}`, returnTo);
+    if (panel) panel.open(`board-${action}`, opener);
+    else showToast(`${provider === "github" ? "GitHub" : "OneDrive"} is unavailable in this build.`, "error");
   }
 
   function openSavedRepository() {
@@ -1854,6 +2113,7 @@
       keepUnfinishedCard();
       return;
     }
+    if (state.quickAdd && state.board && !sameBoardOrigin(payload)) closeQuickAdd();
     elements.folderRecoveryPanel.hidden = true;
     const externalRefresh = state.externalReloadPending;
     state.externalReloadPending = null;
@@ -2002,9 +2262,7 @@
 
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
-    elements.welcomeTitle.textContent = standalone
-      ? "Your local Markdown board."
-      : "Your delivery board, directly on the repository.";
+    elements.welcomeTitle.textContent = "No board open yet.";
     elements.welcomeCopy.replaceChildren(
       document.createTextNode("Open a LedgerBoard bundle to load "),
       createBoldText("BOARD.md"),
@@ -2146,12 +2404,15 @@
     }
     if (isDraft()) {
       setView("board");
-      elements.draftBoardTitle.focus();
+      if (board.columns.every((column) => column.cards.length === 0)) openQuickAdd(firstColumnId(), elements.addCardButton);
+      else elements.draftBoardTitle.focus();
+    } else if (!externalRefresh && board.columns.every((column) => column.cards.length === 0) && !sampleActive()) {
+      openQuickAdd(firstColumnId(), elements.addCardButton);
     }
     startScreen?.updateContinue();
     if (state.pendingNewCard) {
       state.pendingNewCard = false;
-      openCardDialog(null, firstColumnId());
+      openQuickAdd(firstColumnId(), elements.addCardButton);
     }
   }
 
@@ -2193,14 +2454,14 @@
     } else if (message.type === "externalChange") {
       handleExternalChange(message);
     } else if (message.type === "openNewCard") {
-      if (state.board) openCardDialog(null, firstColumnId());
+      if (state.board) openQuickAdd(firstColumnId(), elements.addCardButton);
       else state.pendingNewCard = true;
     } else if (message.type === "directoryState") {
       updateDirectoryState(message);
     } else if (message.type === "draftFolderSaved") {
       state.draftFolderSaving = false;
       if (elements.draftSaveDialog.open) elements.draftSaveDialog.close();
-      elements.connectButton.focus();
+      focusBoardAction(elements.connectButton);
       showToast("Draft saved to the selected folder after readback.", "success");
     } else if (message.type === "draftFolderError") {
       state.draftFolderSaving = false;
@@ -2331,7 +2592,7 @@
       "online",
     );
     showToast("OneDrive reconnected.", "success");
-    elements.connectButton.focus();
+    focusBoardAction(elements.connectButton);
   }
 
   function handleOneDriveError(failure) {
@@ -2377,7 +2638,7 @@
         : "Connect OneDrive";
       elements.connectOneDriveButton.focus();
     } else {
-      elements.connectButton.focus();
+      focusBoardAction(elements.connectButton);
     }
   }
 
@@ -2400,7 +2661,7 @@
       "online",
     );
     showToast("Google Drive reconnected.", "success");
-    elements.connectButton.focus();
+    focusBoardAction(elements.connectButton);
   }
 
   function handleGoogleDriveError(failure) {
@@ -2445,13 +2706,14 @@
         : "Connect Google Drive";
       elements.connectGoogleDriveButton.focus();
     } else {
-      elements.connectButton.focus();
+      focusBoardAction(elements.connectButton);
     }
   }
 
   function showDisconnectedBoard() {
     if (!standalone) return;
     if (keepUnfinishedCard()) return;
+    closeQuickAdd();
     elements.folderRecoveryPanel.hidden = true;
     const disconnectedProvider = ["onedrive", "google-drive"].includes(state.storageMode);
     const disconnectedName = state.storageMode === "google-drive" ? "Google Drive" : "OneDrive";
@@ -2478,7 +2740,8 @@
     state.storageRecovery = null;
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "ready";
-    elements.welcomeTitle.textContent = "Open a local Markdown board.";
+    elements.welcomeTitle.textContent = "No board open yet.";
+    elements.welcomeCopy.textContent = "Start a new board or open an existing one.";
     elements.connectOneDriveButton.hidden = !standalone || !oneDriveAvailable;
     elements.connectGoogleDriveButton.hidden = !standalone || !googleDriveAvailable;
     elements.welcomeNormalizeButton.hidden = true;
@@ -2581,7 +2844,7 @@
     if (state.board) {
       setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
       showToast(message || "The board could not be loaded.", "error");
-      elements.connectButton.focus();
+      focusBoardAction(elements.connectButton);
       return;
     }
     clearAutosaveTimer();
@@ -3377,6 +3640,12 @@
     if (state.draggedCardId) finishCardDrag();
     closeCardActionMenu();
     updateDraftHint();
+    if (elements.draftHint.parentElement !== elements.boardView) elements.boardView.append(elements.draftHint);
+    const focusedInput = captureBoardInputFocus();
+    const oldEditor = elements.kanbanBoard.querySelector(".column-title-editor");
+    if (oldEditor) oldEditor.dataset.redrawing = "true";
+    const oldCards = new Map([...elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")].map((card) => [card.dataset.cardId, card.getBoundingClientRect()]));
+    const oldScroll = new Map([...elements.kanbanBoard.querySelectorAll(".card-list")].map((list) => [list.dataset.column, list.scrollTop]));
     if (!state.board) {
       elements.kanbanBoard.replaceChildren();
       elements.mobileColumnTabs.replaceChildren();
@@ -3460,7 +3729,7 @@
         editor.addEventListener("focusout", (event) => {
           const nextTarget = event.relatedTarget;
           const stayingInsideEditor = nextTarget instanceof Node && editor.contains(nextTarget);
-          if (state.editingColumnId === column.id && !stayingInsideEditor) {
+          if (!editor.dataset.redrawing && state.editingColumnId === column.id && !stayingInsideEditor) {
             commitColumnHeaderEdit(input, column.id);
           }
         });
@@ -3496,7 +3765,7 @@
       addButton.textContent = "+";
       addButton.title = `Add ticket to ${column.label}`;
       addButton.setAttribute("aria-label", `Add ticket to ${column.label}`);
-      addButton.addEventListener("click", () => openCardDialog(null, column.id));
+      addButton.addEventListener("click", () => openQuickAdd(column.id, addButton));
       header.append(status, titleBlock, count, addButton);
 
       const cardList = document.createElement("div");
@@ -3518,30 +3787,45 @@
         cardList.append(cardElement);
       });
 
-      if (column.cards.length === 0) {
+      if (column.cards.length === 0 && state.quickAdd?.columnId !== column.id) {
         cardList.append(createEmptyColumn(column));
       } else if (visibleCount === 0) {
-        const empty = document.createElement("div");
-        empty.className = "empty-column";
-        const copy = document.createElement("div");
-        const strong = document.createElement("strong");
-        strong.textContent = "No matching tickets";
-        copy.append(strong, document.createTextNode("Adjust the search or filters."));
-        empty.append(copy);
-        cardList.append(empty);
+        if (column.cards.length > 0) {
+          const empty = document.createElement("div");
+          empty.className = "empty-column";
+          const copy = document.createElement("div");
+          const strong = document.createElement("strong");
+          strong.textContent = "No matching tickets";
+          copy.append(strong, document.createTextNode("Adjust the search or filters."));
+          empty.append(copy);
+          cardList.append(empty);
+        }
       }
+      if (state.quickAdd?.columnId === column.id && state.quickAddNode) cardList.append(state.quickAddNode);
+      if (oldScroll.has(column.id)) cardList.scrollTop = oldScroll.get(column.id);
 
       columnElement.append(header, cardList);
       elements.kanbanBoard.append(columnElement);
       elements.mobileColumnTabs.append(createMobileColumnTab(column));
     });
 
+    updateDraftHint();
     updateStats();
     renderFilterSummary(state.board.columns.reduce((sum, column) => sum + column.cards.length, 0), visibleTotal);
+    layoutBoardMembers();
     if (scroll > 0 && elements.boardCanvas.scrollWidth > elements.boardCanvas.clientWidth) {
       elements.boardCanvas.scrollLeft = scroll;
     } else {
       revealMobileColumn({ instant: true });
+    }
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const card of elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")) {
+        const before = oldCards.get(card.dataset.cardId);
+        if (!before || card.classList.contains("is-filtered-out")) continue;
+        const after = card.getBoundingClientRect();
+        if (Math.abs(before.left - after.left) + Math.abs(before.top - after.top) < 2) continue;
+        card.animate([{ transform: `translate(${before.left - after.left}px, ${before.top - after.top}px)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+      }
     }
     if (state.currentView === "analytics") {
       if (state.analyticsDetails) renderAnalytics();
@@ -3550,6 +3834,31 @@
         renderAnalyticsMode();
       }
     }
+    restoreBoardInputFocus(focusedInput);
+  }
+
+  function captureBoardInputFocus() {
+    const input = document.activeElement;
+    if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return null;
+    const column = input.closest(".kanban-column")?.dataset.column;
+    if (input.matches(".column-header-edit") && column) {
+      return { input, column, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+    }
+    if (input.closest("#quickAddComposer")) {
+      return { input, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
+    }
+    return null;
+  }
+
+  function restoreBoardInputFocus(focus) {
+    if (!focus) return;
+    const input = focus.column
+      ? elements.kanbanBoard.querySelector(`.kanban-column[data-column="${focus.column}"] .column-header-edit`)
+      : focus.input.isConnected ? focus.input : null;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(focus.start, focus.end, focus.direction);
+    if (!focus.column) input.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   function createBoardIcon(symbol, className = "board-icon") {
@@ -3560,6 +3869,131 @@
     use.setAttribute("href", `#${symbol}`);
     svg.append(use);
     return svg;
+  }
+
+  function openQuickAdd(columnId = firstColumnId(), opener = document.activeElement, { focus = true } = {}) {
+    if (!state.board || !state.board.columns.some((column) => column.id === columnId)) return;
+    if (state.quickAdd?.columnId === columnId && state.quickAddNode?.isConnected) {
+      if (focus) state.quickAddNode.querySelector("textarea").focus();
+      return;
+    }
+    if (state.quickAdd && state.quickAddNode) {
+      state.quickAdd.columnId = columnId;
+      state.quickAddNode.dataset.column = columnId;
+      const list = elements.kanbanBoard.querySelector(`.card-list[data-column="${columnId}"]`);
+      if (list) list.insertBefore(state.quickAddNode, elements.draftHint.parentElement === list ? elements.draftHint : null);
+      list?.querySelector(".draft-first-ticket")?.remove();
+      if (focus) state.quickAddNode.querySelector("textarea").focus();
+      selectMobileColumn(columnId);
+      return;
+    }
+    const composer = document.createElement("form");
+    composer.className = "quick-add";
+    composer.id = "quickAddComposer";
+    composer.setAttribute("aria-label", "New ticket");
+    composer.dataset.column = columnId;
+    const title = document.createElement("textarea");
+    title.rows = 2;
+    title.maxLength = 500;
+    title.placeholder = "What needs doing?";
+    title.setAttribute("aria-label", "Ticket title");
+    title.required = true;
+    const hint = document.createElement("span");
+    hint.className = "quick-add-hint";
+    hint.id = "quickAddHint";
+    hint.textContent = "Enter to add · Shift+Enter for a new line";
+    title.setAttribute("aria-describedby", hint.id);
+    const actions = document.createElement("div");
+    actions.className = "quick-add-actions";
+    const add = document.createElement("button");
+    add.type = "submit";
+    add.className = "primary-button";
+    add.textContent = "Add";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "secondary-button";
+    cancel.textContent = "Cancel";
+    actions.append(add, cancel);
+    composer.append(title, hint, actions);
+    state.quickAdd = { columnId, title: "" };
+    state.quickAddNode = composer;
+    state.quickAddOpener = opener instanceof HTMLElement ? opener : null;
+    title.addEventListener("input", () => {
+      state.quickAdd.title = title.value;
+      title.setCustomValidity("");
+    });
+    title.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        if (!event.repeat) submitQuickAdd();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeQuickAdd({ restoreFocus: true });
+      }
+    });
+    composer.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitQuickAdd();
+    });
+    cancel.addEventListener("click", () => closeQuickAdd({ restoreFocus: true }));
+    const list = elements.kanbanBoard.querySelector(`.card-list[data-column="${columnId}"]`);
+    list?.querySelector(".draft-first-ticket")?.remove();
+    if (list) list.insertBefore(composer, elements.draftHint.parentElement === list ? elements.draftHint : null);
+    selectMobileColumn(columnId);
+    if (focus) title.focus({ preventScroll: true });
+  }
+
+  function submitQuickAdd() {
+    if (!state.quickAdd || !state.quickAddNode) return;
+    const title = state.quickAddNode.querySelector("textarea");
+    const [first, ...lines] = title.value.split(/\r?\n/);
+    const values = {
+      title: first.trim(),
+      area: state.config.entities[0]?.id || "meta",
+      columnId: state.quickAdd.columnId,
+      priority: "P2",
+      detailValues: { description: lines.join("\n").trim(), assignee: "" },
+    };
+    try {
+      validateCardForm(values);
+      if (values.title.length > 140) throw new Error("Ticket titles can contain at most 140 characters.");
+      const id = addNewCard(values);
+      model.validateBoard(state.board);
+      markDirty("board");
+      state.quickAdd.title = "";
+      title.value = "";
+      title.setCustomValidity("");
+      renderBoard();
+      populateAreaFilter();
+      title.focus({ preventScroll: true });
+      showToast(`${id} added.`, "success");
+    } catch (error) {
+      if (error.message === "Ticket title is required.") {
+        title.setCustomValidity(error.message);
+        title.reportValidity();
+      } else showError(error);
+    }
+  }
+
+  function closeQuickAdd({ restoreFocus = false } = {}) {
+    if (!state.quickAdd) return;
+    const column = state.quickAdd.columnId;
+    const opener = state.quickAddOpener;
+    state.quickAdd = null;
+    state.quickAddNode?.remove();
+    state.quickAddNode = null;
+    state.quickAddOpener = null;
+    if (state.board?.columns.every((item) => item.cards.length === 0)) {
+      const list = elements.kanbanBoard.querySelector(`.card-list[data-column="${column}"]`);
+      if (list && column === firstColumnId()) {
+        list.insertBefore(createEmptyColumn(state.board.columns[0]), elements.draftHint.parentElement === list ? elements.draftHint : null);
+      }
+    }
+    if (restoreFocus) {
+      const target = opener?.isConnected && opener.getClientRects().length ? opener
+        : elements.kanbanBoard.querySelector(`.kanban-column[data-column="${column}"] .column-add-button`);
+      target?.focus({ preventScroll: true });
+    }
   }
 
   function startColumnHeaderEdit(columnId) {
@@ -3722,6 +4156,10 @@
     button.setAttribute("aria-controls", overview ? "cardDialog" : "cardActionMenu");
     if (!overview) button.setAttribute("aria-expanded", "false");
     button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
+    if (sampleActive()) {
+      const fill = sample.labelFill(entity.color, entity.id);
+      if (fill) button.style.setProperty("--entity-fill", fill);
+    }
 
     const topline = document.createElement("div");
     topline.className = "card-topline";
@@ -3777,12 +4215,9 @@
     const assignee = document.createElement("span");
     assignee.className = "card-assignee";
     if (person) {
-      assignee.style.setProperty("--person-color", sampleColor(person.color, person.id));
-      assignee.style.setProperty("--person-ink", avatarTextColor(person.color));
       const avatar = document.createElement("span");
       avatar.className = "person-avatar";
-      avatar.dataset.initials = initials(person.name);
-      avatar.setAttribute("aria-hidden", "true");
+      paintPersonAvatar(avatar, person);
       const name = document.createElement("span");
       name.className = "person-name";
       const short = document.createElement("span");
@@ -3795,7 +4230,7 @@
       name.title = person.name;
       assignee.append(avatar, name);
     } else {
-      assignee.textContent = "Unassigned";
+      assignee.textContent = "No one yet";
     }
     footer.append(" ", assignee);
     const customDetailCount = card.rawDetailLines.filter((line) => {
@@ -3812,28 +4247,24 @@
     button.append(" ", footer);
     button.setAttribute("aria-label", [
       entity.name, card.id, card.title, card.detailValues.description, card.priority,
-      person?.name || "Unassigned", customDetailCount ? `${customDetailCount} custom` : "",
+      person?.name || "No one yet", customDetailCount ? `${customDetailCount} custom` : "",
     ].filter(Boolean).join(", "));
 
     button.addEventListener("pointerdown", () => {
-      if (!state.draggedCardId) {
-        clearDragClickTimer();
-        state.suppressCardClick = false;
-      }
+      if (!state.draggedCardId) state.suppressCardClick = null;
     });
-    button.addEventListener("click", () => {
-      if (!state.suppressCardClick) {
-        openCardDialog(card.id, card.columnId);
-      }
+    button.addEventListener("click", (event) => {
+      const trailingDragClick = event.detail > 0 && state.suppressCardClick === card.id;
+      state.suppressCardClick = null;
+      if (!trailingDragClick) openCardDialog(card.id, card.columnId);
     });
     if (overview) return button;
     button.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      if (!state.suppressCardClick) {
-        openCardActionMenu(card, button, { x: event.clientX, y: event.clientY });
-      }
+      openCardActionMenu(card, button, { x: event.clientX, y: event.clientY });
     });
     button.addEventListener("keydown", (event) => {
+      if (["Enter", " ", "ContextMenu"].includes(event.key)) state.suppressCardClick = null;
       if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
         event.preventDefault();
         openCardActionMenu(card, button);
@@ -3843,9 +4274,8 @@
       if (state.draggedCardId) finishCardDrag();
       closeCardActionMenu();
       clearDropFeedback();
-      clearDragClickTimer();
       state.draggedCardId = card.id;
-      state.suppressCardClick = true;
+      state.suppressCardClick = card.id;
       button.classList.add("is-dragging");
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "move";
@@ -3889,22 +4319,11 @@
     return shell;
   }
 
-  function clearDragClickTimer() {
-    if (state.dragClickTimer !== null) window.clearTimeout(state.dragClickTimer);
-    state.dragClickTimer = null;
-  }
-
   function finishCardDrag() {
     const wasDragging = Boolean(state.draggedCardId);
     if (wasDragging) {
       state.draggedCardId = null;
       document.querySelectorAll(".kanban-card.is-dragging").forEach((card) => card.classList.remove("is-dragging"));
-      clearDragClickTimer();
-      // Ignore a drag-generated click, but let the next pointerdown start a fresh interaction.
-      state.dragClickTimer = window.setTimeout(() => {
-        state.dragClickTimer = null;
-        state.suppressCardClick = false;
-      }, 0);
     }
     clearDropFeedback();
     if (wasDragging) window.setTimeout(resumeExternalRefresh, 0);
@@ -3965,8 +4384,8 @@
     elements.diagramCardActionButton.disabled = unlinkedSample;
     elements.diagramCardActionButton.setAttribute("aria-disabled", String(unlinkedSample));
     elements.cardActionMenu.style.setProperty("--menu-entity-color", sampleColor(entity.color, entity.id));
-    elements.cardActionMenu.style.setProperty("--menu-person-color", person ? sampleColor(person.color, person.id) : "");
-    elements.cardActionMenu.style.setProperty("--menu-person-ink", person ? avatarTextColor(person.color) : "");
+    elements.cardActionMenu.style.setProperty("--menu-person-color", person ? avatarFill(person.color, person.id) : "");
+    elements.cardActionMenu.style.setProperty("--menu-person-ink", person ? "var(--avatar-ink)" : "");
     elements.cardActionMenu.setAttribute("aria-label", `Actions for ${card.id}: ${card.title}`);
     elements.cardActionMenuCardId.textContent = card.id;
     elements.cardActionMenuCardTitle.textContent = card.title;
@@ -3974,8 +4393,9 @@
     elements.cardActionMenuEntitySwatch.style.background = sampleColor(entity.color, entity.id);
     elements.cardActionMenuAssignee.hidden = !person;
     if (person) {
+      paintPersonAvatar(elements.cardActionMenuAvatar, person);
       elements.cardActionMenuAvatar.textContent = initials(person.name);
-      elements.cardActionMenuAvatar.style.background = sampleColor(person.color, person.id);
+      elements.cardActionMenuAvatar.style.background = avatarFill(person.color, person.id);
       elements.cardActionMenuAssigneeName.textContent = person.name;
     }
   }
@@ -4095,13 +4515,42 @@
 
   function focusCard(cardId) {
     const target = findVisibleCard(cardId);
-    if (target) target.focus();
-    else if (state.currentView === "analytics") focusAnalyticsTarget();
+    if (!target) {
+      if (state.currentView === "analytics") focusAnalyticsTarget();
+      return;
+    }
+    const list = target.closest(".card-list");
+    if (!list) {
+      target.focus();
+      return;
+    }
+    target.focus({ preventScroll: true });
+    const shell = target.closest(".kanban-card-shell") || target;
+    const style = getComputedStyle(list);
+    const gap = Number.parseFloat(style.rowGap) || 0;
+    let top = Number.parseFloat(style.paddingTop) || 0;
+    for (const child of list.children) {
+      if (!child.getClientRects().length) continue;
+      if (child === shell) break;
+      top += child.offsetHeight + gap;
+    }
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + shell.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + shell.offsetHeight - list.clientHeight;
+    }
+    const column = list.closest(".kanban-column");
+    if (column && window.innerWidth <= 1199) selectMobileColumn(column.dataset.column);
+    else if (column) {
+      const canvas = elements.boardCanvas.getBoundingClientRect();
+      const lane = column.getBoundingClientRect();
+      if (lane.left < canvas.left) elements.boardCanvas.scrollLeft += lane.left - canvas.left;
+      else if (lane.right > canvas.right) elements.boardCanvas.scrollLeft += lane.right - canvas.right;
+    }
   }
 
   function focusAnalyticsTarget() {
     const target = state.analyticsDetails ? elements.analyticsDrilldownTitle : elements.overviewCriticalTitle;
-    const fallback = elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsTab;
+    const fallback = elements.analyticsTitle.getClientRects().length ? elements.analyticsTitle : elements.analyticsBackButton;
     (target.getClientRects().length ? target : fallback).focus({ preventScroll: true });
   }
 
@@ -4133,7 +4582,7 @@
       icon.textContent = "+";
       icon.setAttribute("aria-hidden", "true");
       button.append(icon, document.createTextNode("Add first ticket"));
-      button.addEventListener("click", () => openCardDialog(null, column.id));
+      button.addEventListener("click", () => openQuickAdd(column.id, button));
       return button;
     }
     const empty = document.createElement("div");
@@ -4216,7 +4665,7 @@
     if (window.innerWidth > 1199 || !state.board || elements.boardView.hidden) return;
     const lanes = [...elements.kanbanBoard.querySelectorAll(".kanban-column")];
     const canvas = elements.boardCanvas.getBoundingClientRect();
-    const left = canvas.left + 4;
+    const left = canvas.left + (Number.parseFloat(getComputedStyle(elements.boardCanvas).paddingLeft) || 0);
     const intent = state.mobileColumnIntent;
     if (intent?.columnId === state.mobileColumn && Math.abs(elements.boardCanvas.scrollLeft - intent.left) <= 8) {
       const lane = lanes.find((item) => item.dataset.column === intent.columnId)?.getBoundingClientRect();
@@ -4504,6 +4953,10 @@
   function openCardDialog(cardId, defaultColumn) {
     startupMark("first-action", { once: true });
     if (!state.board) {
+      return;
+    }
+    if (!cardId) {
+      openQuickAdd(defaultColumn || firstColumnId());
       return;
     }
     const found = cardId ? model.findCard(state.board, cardId) : null;
@@ -5492,6 +5945,11 @@
     elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
+    elements.projectName.textContent = state.board
+      ? isDraft() ? elements.draftBoardTitle.textContent : elements.boardTitle.textContent
+      : "LedgerBoard";
+    elements.boardActionsToggle.setAttribute("aria-label",
+      `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`);
     renderBoardMembers();
     document.title = standalone && state.currentView === "home"
       ? "LedgerBoard · Start"
@@ -5510,7 +5968,11 @@
   }
 
   function openSettings(pane = "general", opener = document.activeElement) {
-    if (state.currentView !== "settings") state.settingsOpener = opener instanceof HTMLElement ? opener : null;
+    if (state.currentView !== "settings") {
+      state.settingsOpener = opener instanceof HTMLElement && opener.closest("#boardActionsMenu")
+        ? elements.boardActionsToggle : opener instanceof HTMLElement ? opener : null;
+    }
+    closeBoardActions();
     setView("settings");
     showSettingsPane(pane);
   }
@@ -5519,7 +5981,7 @@
     if (state.currentView !== "settings") return;
     const opener = state.settingsOpener;
     setView(state.settingsContext);
-    const target = opener?.isConnected && opener.getClientRects().length ? opener : elements.boardSettingsButton;
+    const target = opener?.isConnected && opener.getClientRects().length ? opener : elements.boardActionsToggle;
     if (target?.getClientRects().length) target.focus({ preventScroll: true });
   }
 
@@ -5610,6 +6072,7 @@
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", String(active));
     });
+    elements.boardAnalyticsButton.setAttribute("aria-pressed", String(context === "analytics"));
     if (view === "settings") {
       renderSettings();
       showSettingsPane(state.settingsPane);
@@ -5625,6 +6088,7 @@
     }
     if (context === "board" && state.board) {
       revealMobileColumn({ instant: true });
+      layoutBoardMembers();
       restoreSuspendedCard();
     }
     if (!fromLocation) {
@@ -5714,7 +6178,7 @@
     elements.analyticsDetails.hidden = !state.analyticsDetails;
     elements.analyticsDetailedToggle.setAttribute("aria-expanded", String(state.analyticsDetails));
     elements.analyticsDetailedToggle.textContent = state.analyticsDetails ? "Back to overview" : "Detailed reports";
-    elements.analyticsScope.textContent = state.analyticsDetails ? "Current board · Reports" : "Current board · All tickets";
+    elements.analyticsScopeValue.textContent = state.analyticsDetails ? "Reports" : "All tickets";
   }
 
   function renderAnalyticsOverview() {
@@ -5774,7 +6238,7 @@
   }
 
   function overviewColumnTone(id, index) {
-    const tones = { inbox: "slate", next: "blue", doing: "warm", blocked: "purple", done: "green" };
+    const tones = { inbox: "slate", next: "slate", doing: "warm", blocked: "review", done: "green" };
     return tones[id] ? `var(--overview-${tones[id]})` : columnColor(id, index);
   }
 
@@ -5788,9 +6252,8 @@
     label.className = "overview-row-label";
     if (person) {
       const avatar = document.createElement("span");
-      avatar.className = "overview-avatar";
-      avatar.setAttribute("aria-hidden", "true");
-      avatar.dataset.initials = initials(person.name);
+      avatar.className = "overview-avatar person-avatar";
+      paintPersonAvatar(avatar, person);
       avatar.title = person.name;
       label.append(avatar);
     }
@@ -6691,6 +7154,8 @@
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.title = retryBlocked ? "Recovery is required before saving"
       : state.saveInFlight ? "A save is in progress" : dirty ? "Save pending changes now" : "No unsaved changes";
+    elements.projectSaveButton.hidden = !state.board || sampleActive() || isDraft() || elements.saveButton.disabled;
+    elements.saveButton.hidden = sampleActive() || !state.board || elements.saveButton.disabled || state.currentView === "diagrams";
     elements.exportBundleButton.hidden = ![
       "draft", "imported", "onedrive", "google-drive", "provider",
     ].includes(state.storageMode);
@@ -7529,7 +7994,8 @@
 
   function openAbout(event) {
     const opener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
-    state.aboutOpener = opener instanceof HTMLElement ? opener : null;
+    state.aboutOpener = opener instanceof HTMLElement && opener.closest("#boardActionsMenu") ? elements.boardActionsToggle : opener instanceof HTMLElement ? opener : null;
+    closeBoardActions();
     renderAbout();
     if (!elements.aboutDialog.open) elements.aboutDialog.showModal();
   }
@@ -7540,8 +8006,8 @@
     const target = opener?.isConnected && opener.getClientRects().length > 0
       ? opener
       : standalone
-        ? document.getElementById(state.currentView === "about" ? "tourBuildButton" : state.currentView === "home" ? "startWhyButton" : "startGuideButton")
-        : elements.aboutButton;
+        ? document.getElementById(state.currentView === "about" ? "tourBuildButton" : state.currentView === "home" ? "startWhyButton" : "boardActionsToggle")
+        : elements.boardActionsToggle;
     target?.focus();
   }
 
@@ -7713,6 +8179,23 @@
     elements.saveStateLabel.textContent = state.mergeConflicts.length && ["pending", "saving"].includes(status)
       ? mergeConflictLabel() : label;
     elements.saveStateDetail.textContent = detail;
+    const conflict = state.mergeConflicts.length > 0 && ["pending", "saving"].includes(status);
+    const special = status === "error" || conflict || label === "Review required" || label === "External change";
+    let phrase = status === "saving" ? "Saving" : status === "saved" ? "Saved" : status === "pending" ? "Not saved yet" : status === "sample" ? "Sample, nothing is saved" : status === "error" ? "Could not save" : "Not connected";
+    if (status === "saved" && isDraft() && label === "Draft in this tab") phrase = "Not saved yet";
+    else if (status === "saved" && ["draft", "imported"].includes(state.storageMode) && label !== "Draft in this tab") phrase = "Saved in this tab";
+    if (status === "saved" && phrase === "Not saved yet") elements.saveStateIcon.textContent = "";
+    if (status === "idle" && !state.board) phrase = "";
+    if (conflict) phrase = mergeConflictLabel();
+    else if (label === "Review required") phrase = "Review changes";
+    else if (label === "External change") phrase = "Review external changes";
+    else if (label === "Migration required" || label === "Recovery required") phrase = label === "Migration required" ? "Review repair" : "Recovery required";
+    elements.saveStatePhrase.textContent = phrase;
+    elements.saveStateAction.textContent = phrase;
+    elements.saveStatePhrase.hidden = special;
+    elements.saveStateAction.hidden = !special;
+    elements.saveState.title = detail;
+    elements.saveState.hidden = !state.board && status !== "error";
     scheduleUpdateSafetyCheck();
   }
 

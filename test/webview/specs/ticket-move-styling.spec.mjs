@@ -275,13 +275,13 @@ test.describe('ticket move styling', () => {
       await expectReadable(page, 'AO-001');
       await expectReadable(page, 'AO-002');
       await expectReadable(page, 'AO-004');
-      await expect(card(page, 'AO-001').locator('.person-avatar')).toHaveCSS('color', 'rgb(0, 0, 0)');
-      await expect(card(page, 'AO-004').locator('.person-avatar')).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(card(page, 'AO-001').locator('.person-avatar')).toHaveCSS('color', 'rgb(39, 35, 56)');
+      await expect(card(page, 'AO-004').locator('.person-avatar')).toHaveCSS('color', 'rgb(39, 35, 56)');
       await card(page, 'AO-001').click({ button: 'right' });
-      await expect(page.locator('#cardActionMenuAvatar')).toHaveCSS('color', 'rgb(0, 0, 0)');
+      await expect(page.locator('#cardActionMenuAvatar')).toHaveCSS('color', 'rgb(39, 35, 56)');
       await page.keyboard.press('Escape');
       await card(page, 'AO-004').click({ button: 'right' });
-      await expect(page.locator('#cardActionMenuAvatar')).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(page.locator('#cardActionMenuAvatar')).toHaveCSS('color', 'rgb(39, 35, 56)');
       await page.keyboard.press('Escape');
     }
   });

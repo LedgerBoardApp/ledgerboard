@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { startHarness } from '../harness/server.mjs';
+import { quickAdd, returnFromSample } from './helpers.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const tour = (page) => page.locator('#marketing');
@@ -9,9 +10,7 @@ const touchIcon = (page) => page.locator('link[rel="apple-touch-icon"]');
 
 async function enterDraft(page) {
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Draft that belongs to this tab');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Draft that belongs to this tab');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Draft that belongs to this tab');
 }
 
@@ -146,7 +145,7 @@ for (const [entry, prefix] of [['root', '/'], ['prefixed', '/pwa/']]) {
       await expect(page.locator('#studioCanvas')).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`${prefix}diagram/$`));
       await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '../manifest.webmanifest');
-      await workspace(page).getByRole('link', { name: 'Home' }).click();
+      await page.locator('#startHomeLink').click();
       await expect(page.locator('#startHome')).toBeVisible();
       await page.goBack();
       await expect(page.locator('#studioCanvas')).toBeVisible();
@@ -180,12 +179,12 @@ for (const [entry, prefix] of [['root', '/'], ['prefixed', '/pwa/']]) {
 test('the offline tour and anchor aliases retain real board and Studio drafts through Back and Forward', async ({ page }) => {
   await page.goto('/?standalone');
   await enterDraft(page);
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startNewDiagramButton').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => Array.isArray(window.LedgerBoardStudio?.store?.getState()?.page?.order))).toBe(true);
   await drawRectangle(page, [0, 0], [120, 60], 'Real diagram draft');
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startWhyButton').click();
   await expect(page).toHaveURL(/\?standalone#about$/);
   await expect(tour(page)).toBeVisible();
@@ -198,7 +197,7 @@ test('the offline tour and anchor aliases retain real board and Studio drafts th
   await expect(tour(page)).toBeVisible();
   await page.goForward();
   await expect(page.locator('#studioScene')).toContainText('Ready?');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#studioScene')).toContainText(/Real\s*diagram\s*draft/);
   await workspace(page).getByRole('link', { name: 'Board' }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Draft that belongs to this tab');
@@ -223,7 +222,7 @@ test('standalone Back to top keeps the about address after Studio and reloads th
   await page.goto('/?standalone');
   await page.locator('#startNewDiagramButton').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
-  await workspace(page).getByRole('link', { name: 'Home' }).click();
+  await page.locator('#startHomeLink').click();
   await page.locator('#startWhyButton').click();
   await expect(page).toHaveURL(/\?standalone#about$/);
   for (let index = 0; index < 2; index += 1) {
@@ -264,7 +263,7 @@ test('the Markdown move demo toggles its own ticket without changing the editabl
   await expect(page.locator('.card-list[data-column="doing"] [data-card-id="AO-007"]')).toBeVisible();
   await expect(page.locator('.card-list[data-column="done"] [data-card-id="AO-007"]')).toHaveCount(0);
   await expect(page.locator('#sampleReturnLabel')).toHaveText('Return to product tour');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(tour(page)).toBeVisible();
   await expect(page.locator('#md-check')).toHaveText('[x]');
 });
@@ -294,7 +293,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       expect(focus.inPage).toBe(true);
       expect(focus.top).toBeGreaterThanOrEqual(0);
       expect(focus.bottom).toBeLessThanOrEqual(focus.viewport);
-      const header = await page.locator('#startHeader').boundingBox();
+      const header = await page.locator('#boardTopbar').boundingBox();
       expect(header.y).toBe(0);
       await page.goBack();
       await expect(tour(page)).toBeVisible();

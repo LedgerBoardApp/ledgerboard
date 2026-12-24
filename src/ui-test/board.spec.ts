@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Select } from 'selenium-webdriver/lib/select';
+import { Key, Origin } from 'selenium-webdriver';
 import { By, VSBrowser, WebView, Workbench, type WebElement } from 'vscode-extension-tester';
 
 const repository = path.resolve(__dirname, '..', '..');
@@ -91,6 +91,35 @@ async function fill(view: WebView, value: string): Promise<void> {
   assert.equal(await input.getAttribute('value'), value);
 }
 
+async function quickAdd(view: WebView, value: string): Promise<void> {
+  const input = await element(view, '#quickAddComposer textarea');
+  await input.sendKeys(value);
+  await input.sendKeys(Key.ENTER);
+  await element(view, '.kanban-column[data-column="inbox"] .kanban-card[data-card-id="AO-001"]');
+}
+
+async function dragTicket(view: WebView): Promise<void> {
+  const ticket = await element(view, '.kanban-column[data-column="inbox"] .kanban-card[data-card-id="AO-001"]');
+  const target = await element(view, '.card-list[data-column="doing"]');
+  const driver = VSBrowser.instance.driver;
+  const viewport = await driver.executeScript<number>('document.getElementById("boardCanvas").scrollLeft = 0; return innerWidth;');
+  const sourceRect = await ticket.getRect();
+  const targetRect = await target.getRect();
+  const visible = Math.min(targetRect.width, viewport - targetRect.x - 12);
+  assert.ok(sourceRect.x >= 0 && sourceRect.x < targetRect.x && visible > 40, 'The source and a usable part of the target must be visible in the editor.');
+  await driver.actions()
+    .move({ origin: ticket, x: Math.round(-sourceRect.width / 2 + 30), y: Math.round(-sourceRect.height / 2 + 20) })
+    .press()
+    .move({ origin: Origin.POINTER, x: 16, y: 10, duration: 150 })
+    .perform();
+  await wait('native ticket drag start', async () => (await ticket.getAttribute('class') ?? '').includes('is-dragging'));
+  await driver.actions()
+    .move({ origin: target, x: Math.round(visible / 2 - targetRect.width / 2), y: Math.round(-targetRect.height / 2 + 75), duration: 250 })
+    .release()
+    .perform();
+  await element(view, '.kanban-column[data-column="doing"] .kanban-card[data-card-id="AO-001"]');
+}
+
 async function submit(view: WebView): Promise<void> {
   const button = await element(view, '#submitCardButton');
   assert.equal(await button.isEnabled(), true);
@@ -123,6 +152,22 @@ async function openBoard(workbench: Workbench): Promise<WebView> {
   return new WebView();
 }
 
+async function boardStaysActive(workbench: Workbench): Promise<void> {
+  const title = `LedgerBoard · ${path.basename(environment('LEDGERBOARD_UI_WORKSPACE'))}`;
+  await wait('board stays the active editor', async () => await (await workbench.getEditorView().getActiveTab())?.getTitle() === title);
+}
+
+async function keyboardMove(view: WebView, workbench: Workbench, from: string, to: string, key: string): Promise<void> {
+  await inFrame(view, async () => {
+    const ticket = await element(view, `.kanban-column[data-column="${from}"] .kanban-card[data-card-id="AO-001"]`);
+    await VSBrowser.instance.driver.executeScript('arguments[0].focus();', ticket);
+    await ticket.sendKeys(Key.chord(Key.ALT, key));
+    await element(view, `.kanban-column[data-column="${to}"] .kanban-card[data-card-id="AO-001"]`);
+    assert.equal(await VSBrowser.instance.driver.executeScript('return document.activeElement.dataset.cardId;'), 'AO-001');
+  });
+  await boardStaysActive(workbench);
+}
+
 describe('Installed LedgerBoard VSIX', function () {
   this.timeout(240_000);
 
@@ -140,16 +185,20 @@ describe('Installed LedgerBoard VSIX', function () {
   it('initializes, edits, moves, persists and refreshes an externally changed board', async () => {
     const workbench = new Workbench();
     await VSBrowser.instance.setSize(1000, 700);
+    const navigation = path.join(environment('LEDGERBOARD_UI_WORKSPACE'), 'navigation.md');
+    fs.writeFileSync(navigation, '# Navigation fixture\n', 'utf8');
+    await VSBrowser.instance.openResources(navigation);
+    await wait('the previous editor', async () => await (await workbench.getEditorView().getActiveTab())?.getTitle() === 'navigation.md');
     await workbench.executeCommand('LedgerBoard: Initialize Board in Folder');
     let view = await openBoard(workbench);
     await dismissInitialization(workbench);
+    await boardStaysActive(workbench);
 
     await inFrame(view, async () => {
       const add = await element(view, '#addCardButton');
       assert.equal(await add.isEnabled(), true);
       await add.click();
-      await fill(view, firstTitle);
-      await submit(view);
+      await quickAdd(view, firstTitle);
       await saved(view);
     });
 
@@ -161,14 +210,18 @@ describe('Installed LedgerBoard VSIX', function () {
     });
     assert.ok(fs.existsSync(path.join(environment('LEDGERBOARD_UI_WORKSPACE'), 'KANBAN-CONFIG.md')));
 
+    await keyboardMove(view, workbench, 'inbox', 'inbox', Key.ARROW_LEFT);
+    await keyboardMove(view, workbench, 'inbox', 'next', Key.ARROW_RIGHT);
+    await keyboardMove(view, workbench, 'next', 'inbox', Key.ARROW_LEFT);
+    await inFrame(view, () => saved(view));
+
     await inFrame(view, async () => {
       const ticket = await element(view, '.kanban-column[data-column="inbox"] .kanban-card[data-card-id="AO-001"]');
       await ticket.click();
       await fill(view, movedTitle);
-      const select = new Select(await element(view, '#cardColumn'));
-      await select.selectByValue('doing');
       await submit(view);
-      await element(view, '.kanban-column[data-column="doing"] .kanban-card[data-card-id="AO-001"]');
+      await saved(view);
+      await dragTicket(view);
       await saved(view);
     });
 

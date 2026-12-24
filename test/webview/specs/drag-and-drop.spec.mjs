@@ -13,7 +13,41 @@ import {
   waitForSaved,
 } from './helpers.mjs';
 
+async function physicalDrag(page, id, column) {
+  const ticket = page.locator(`[data-card-id="${id}"]`);
+  const source = await ticket.boundingBox();
+  const target = await page.locator(`.card-list[data-column="${column}"]`).boundingBox();
+  if (!source || !target) throw new Error('The physical drag needs visible source and target lanes.');
+  await page.mouse.move(source.x + 35, source.y + 25);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 55, source.y + 35, { steps: 5 });
+  await page.mouse.move(target.x + target.width / 2, target.y + 240, { steps: 15 });
+  await page.mouse.up();
+  await expect(page.locator(`.card-list[data-column="${column}"] [data-card-id="${id}"]`)).toHaveCount(1);
+  return ticket;
+}
+
 test.describe('drag and drop', () => {
+  test('a physical drag ignores its trailing click and the next intentional click opens the ticket', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBoard(page);
+    const ticket = await physicalDrag(page, 'AO-001', 'doing');
+    await ticket.dispatchEvent('click', { detail: 1 });
+    await expect(page.locator('#cardDialog')).toBeHidden();
+    await ticket.click();
+    await expect(page.locator('#cardDialog')).toBeVisible();
+  });
+
+  test('Enter opens AO-002 after a drag without another pointer press', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBoard(page);
+    const ticket = await physicalDrag(page, 'AO-002', 'doing');
+    await ticket.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#cardDialog')).toBeVisible();
+    await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
+  });
+
   test('autosaves ticket moves without opening the bundle review', async ({ page }) => {
     await page.clock.install();
     await openBoard(page);
