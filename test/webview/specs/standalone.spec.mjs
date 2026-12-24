@@ -2042,11 +2042,11 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
     await expect(page.locator('#startContinue')).toBeVisible();
     expect(await safety()).toEqual({ guarded: true, status: 'editing' });
   };
-  const originalEditor = async () => {
+  const originalEditor = async ({ blocked = false } = {}) => {
     await expect(page.locator('#connectButton')).toHaveText('first-board');
     await expect(page.locator('#cardDialog')).toBeVisible();
     await expect(page.locator('#cardTitle')).toHaveValue('');
-    await expect(page.locator('#cardDialog')).toBeFocused();
+    await expect(page.locator(blocked ? '#cardTitle' : '#cardDialog')).toBeFocused();
     await expect(page.locator('#cardId')).toHaveValue('AO-001');
   };
 
@@ -2076,18 +2076,18 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
   await homeWithEdit();
   await page.locator('#startOpenFolderButton').click();
   await page.locator('#startChooseFolderButton').click();
-  await originalEditor();
+  await originalEditor({ blocked: true });
   await expect(page.locator('#cardDialog .toast').last()).toHaveText('Finish the ticket title before replacing or reloading this board.');
   expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(0);
 
   await homeWithEdit();
   await page.locator('#startNewBoardButton').click();
-  await originalEditor();
+  await originalEditor({ blocked: true });
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
 
   await homeWithEdit();
   await page.locator('#reloadButton').evaluate((button) => button.click());
-  await originalEditor();
+  await originalEditor({ blocked: true });
   await homeWithEdit();
   await page.evaluate(() => {
     const sources = window.__standaloneSources;
