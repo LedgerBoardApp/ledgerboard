@@ -162,6 +162,22 @@ test.describe('accessibility and keyboard use', () => {
         await expectAccessible(page);
       });
 
+      test('renders the project menu and People settings without violations', async ({ page }) => {
+        await openBoard(page);
+        await page.locator('#boardActionsToggle').click();
+        const menu = page.getByRole('menu', { name: 'Project menu' });
+        const settings = menu.getByRole('menuitem', { name: 'Board settings' });
+        await expect(menu).toBeVisible();
+        await expect(settings).toHaveRole('menuitem');
+        expect(await settings.getAttribute('aria-pressed')).toBeNull();
+        await expect(menu.getByRole('menuitem', { name: 'Reload from disk' })).toBeVisible();
+        await expectAccessible(page, '#boardActionsMenu');
+        await settings.click();
+        await page.locator('#settingsPeopleTab').click();
+        await expect(page.locator('#settingsPeoplePane')).toBeVisible();
+        await expectAccessible(page, '#settingsView');
+      });
+
       test('renders the ticket dialog without violations', async ({ page }) => {
         await openBoard(page);
         await openCardDialog(page, 'AO-004');

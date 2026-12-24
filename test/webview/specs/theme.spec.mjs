@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction } from './helpers.mjs';
+import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction, setHarnessTheme } from './helpers.mjs';
 
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
 const dark = { page: 'oklch(0.182 0.014 290)', ink: 'oklch(0.955 0.007 290)', coral: 'oklch(0.735 0.155 40)', violet: 'oklch(0.77 0.125 292)' };
@@ -409,6 +409,30 @@ test('P2 bars use amber and sample ticket menu initials stay readable', async ({
     await page.keyboard.press('Escape');
   }
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`settings people use board faces and ink actions in ${theme}`, async ({ page }) => {
+    await setHarnessTheme(page, theme);
+    await openBoard(page);
+    const boardFace = page.getByRole('button', { name: 'Filter by Alex Smith' }).locator('.person-avatar');
+    const boardPaint = await boardFace.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { text: style.color, surface: style.backgroundColor, initials: element.dataset.initials };
+    });
+    await openSettings(page, 'people');
+    const settingsFace = page.locator('#peopleList [data-directory-id="alex-smith"] .person-avatar');
+    await expect(settingsFace).toHaveAttribute('data-initials', 'AS');
+    const settingsPaint = await settingsFace.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { text: style.color, surface: style.backgroundColor, initials: element.dataset.initials };
+    });
+    expect(settingsPaint).toEqual(boardPaint);
+    expect(await contrast(page, settingsPaint.text, settingsPaint.surface)).toBeGreaterThanOrEqual(4.5);
+    for (const id of ['addPersonButton', 'addEntityButton']) {
+      await expect(page.locator(`#${id}`)).toHaveCSS('color', theme === 'light' ? light.ink : dark.ink);
+    }
+  });
+}
 
 test('toasts use the approved shape and readable fixed colours', async ({ page }) => {
   await page.goto('/?standalone');

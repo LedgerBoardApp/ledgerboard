@@ -62,7 +62,7 @@
               <div class="menu-divider" role="separator"></div>
               <button class="draft-icon-button" id="boardRenameButton" type="button" role="menuitem" aria-label="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
               <button class="draft-icon-button" id="draftRenameButton" type="button" role="menuitem" aria-label="Rename board" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
-              <button class="view-tab" id="boardSettingsButton" type="button" role="menuitem" data-view="settings" aria-pressed="false"><svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span>Board settings</span></button>
+              <button id="boardSettingsButton" type="button" role="menuitem" data-view="settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsView"><svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span>Board settings</span></button>
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
               <button class="secondary-button" id="draftSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Save to folder</span></button>
@@ -76,7 +76,7 @@
               <button class="secondary-button" id="openAnotherBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Open another board</span></button>
               <button class="secondary-button" id="exportBundleButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-export"/></svg><span>Export board bundle</span></button>
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
-              <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload Markdown files" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
+              <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
               <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden>Forget this folder</button>
               <div class="menu-divider" role="separator"></div>
               <button id="projectGuideButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>

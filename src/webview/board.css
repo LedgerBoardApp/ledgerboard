@@ -539,7 +539,7 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .board-drawer .color-input-wrap output { color: var(--drawer-muted); font: 13px/1.4 var(--mono); }
 .board-drawer .settings-hint { margin: 9px 0 18px; color: var(--drawer-muted); font-size: 13px; line-height: 1.5; }
 .people-heading-row, .entity-heading-row, .column-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 9px; }
-.board-drawer .link-button { min-height: 30px; padding: 0; color: var(--drawer-violet); background: none; border: 0; border-radius: 4px; font: 600 14px/1.4 var(--font); white-space: nowrap; }
+.board-drawer .link-button { min-height: 30px; padding: 0; color: var(--drawer-ink); background: none; border: 0; border-radius: 4px; font: 600 14px/1.4 var(--font); white-space: nowrap; }
 .board-drawer .link-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .board-drawer .link-button span { font-size: 14px; }
 .people-list-header, .entity-list-header { display: none; }
@@ -547,7 +547,7 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .entity-row, .person-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: center; gap: 11px; min-height: 39px; padding: 0; border: 0; }
 .entity-row:hover, .person-row:hover { background: transparent; }
 .directory-color { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; }
-.directory-color .person-avatar { width: 30px; height: 30px; flex-basis: 30px; color: var(--drawer-ink); background: color-mix(in srgb, var(--person-color) 25%, var(--drawer-card)); font: 680 11px/1 var(--font); }
+.directory-color .person-avatar { width: 30px; height: 30px; flex-basis: 30px; color: var(--person-ink, var(--avatar-ink)); background: var(--person-fill, var(--person-color)); font: 680 11px/1 var(--font); }
 .directory-color .directory-swatch { width: 14px; height: 14px; border-radius: 5px; background: var(--directory-color); }
 .board-drawer .directory-color input[type="color"] { position: absolute; inset: 0; width: 30px; height: 30px; padding: 0; opacity: 0; border: 0; cursor: pointer; }
 .directory-color:focus-within { outline: 2px solid var(--drawer-violet); outline-offset: 2px; }

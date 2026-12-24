@@ -1805,14 +1805,14 @@ suite('Extension Test Suite', function () {
 		);
 		assert.match(
 			html,
-			/oneDriveAvailable = standalone && Boolean\(window\.LedgerBoardOneDrive\)/,
+			/oneDriveAvailable\s*=\s*standalone\s*&&\s*Boolean\(window\.LedgerBoardOneDrive\)/,
 			'The shared UI must keep the connector opt-in and capability-driven.',
 		);
 		assert.match(html, /data-ledgerboard-module="onedrive-storage"/);
 		assert.match(html, /data-ledgerboard-module="google-drive-storage"/);
 		assert.match(
 			html,
-			/googleDriveAvailable = standalone && Boolean\(window\.LedgerBoardGoogleDrive\)/,
+			/googleDriveAvailable\s*=\s*standalone\s*&&\s*Boolean\(window\.LedgerBoardGoogleDrive\)/,
 			'The Google connector must also remain standalone-only.',
 		);
 	});

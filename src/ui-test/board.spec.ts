@@ -102,11 +102,25 @@ async function dragTicket(view: WebView): Promise<void> {
   const ticket = await element(view, '.kanban-column[data-column="inbox"] .kanban-card[data-card-id="AO-001"]');
   const target = await element(view, '.card-list[data-column="doing"]');
   const driver = VSBrowser.instance.driver;
-  const viewport = await driver.executeScript<number>('document.getElementById("boardCanvas").scrollLeft = 0; return innerWidth;');
+  const geometry = await driver.executeScript<{ viewport: number; canvas: { x: number; width: number } }>(
+    `const canvas = document.getElementById("boardCanvas"); canvas.scrollLeft = 0; const rect = canvas.getBoundingClientRect();
+     window.ledgerboardUiDragTrace = [];
+     for (const type of ["pointerdown", "pointerup", "dragstart", "dragenter", "dragover", "drop", "dragend"]) {
+       document.addEventListener(type, (event) => {
+         const target = event.target instanceof Element ? event.target.closest(".kanban-card,.card-list,.kanban-column,.quick-add") : null;
+         window.ledgerboardUiDragTrace.push({ type, target: target?.className, column: target?.dataset.column, x: event.clientX, y: event.clientY, buttons: event.buttons });
+         if (window.ledgerboardUiDragTrace.length > 60) window.ledgerboardUiDragTrace.shift();
+       }, true);
+     }
+     return { viewport: innerWidth, canvas: { x: rect.x, width: rect.width } };`,
+  );
   const sourceRect = await ticket.getRect();
   const targetRect = await target.getRect();
-  const visible = Math.min(targetRect.width, viewport - targetRect.x - 12);
-  assert.ok(sourceRect.x >= 0 && sourceRect.x < targetRect.x && visible > 40, 'The source and a usable part of the target must be visible in the editor.');
+  const visible = Math.min(targetRect.width, Math.min(geometry.viewport, geometry.canvas.x + geometry.canvas.width) - targetRect.x - 12);
+  assert.ok(sourceRect.x >= 0 && sourceRect.x < targetRect.x && visible > 40,
+    `The source and a usable part of the target must be visible in the editor: ${JSON.stringify({ geometry, sourceRect, targetRect, visible })}`);
+  const start = { x: sourceRect.x + 30, y: sourceRect.y + 20 };
+  const end = { x: targetRect.x + visible / 2, y: targetRect.y + 75 };
   await driver.actions()
     .move({ origin: ticket, x: Math.round(-sourceRect.width / 2 + 30), y: Math.round(-sourceRect.height / 2 + 20) })
     .press()
@@ -114,10 +128,17 @@ async function dragTicket(view: WebView): Promise<void> {
     .perform();
   await wait('native ticket drag start', async () => (await ticket.getAttribute('class') ?? '').includes('is-dragging'));
   await driver.actions()
-    .move({ origin: target, x: Math.round(visible / 2 - targetRect.width / 2), y: Math.round(-targetRect.height / 2 + 75), duration: 250 })
-    .release()
+    .move({ origin: Origin.POINTER, x: Math.round(end.x - start.x - 16), y: Math.round(end.y - start.y - 10), duration: 250 })
     .perform();
-  await element(view, '.kanban-column[data-column="doing"] .kanban-card[data-card-id="AO-001"]');
+  await driver.actions().move({ origin: Origin.POINTER, x: 1, y: 1, duration: 50 }).perform();
+  try {
+    await wait('native ticket drag target', async () => (await target.findElements(By.css('.is-drop-target'))).length > 0);
+    await driver.actions().release().perform();
+    await element(view, '.kanban-column[data-column="doing"] .kanban-card[data-card-id="AO-001"]');
+  } catch (error) {
+    const trace = await driver.executeScript('return window.ledgerboardUiDragTrace;');
+    throw new Error(`Native ticket drag did not reach Doing: ${JSON.stringify({ geometry, start, end, trace })}`, { cause: error });
+  }
 }
 
 async function submit(view: WebView): Promise<void> {
@@ -193,6 +214,12 @@ describe('Installed LedgerBoard VSIX', function () {
     let view = await openBoard(workbench);
     await dismissInitialization(workbench);
     await boardStaysActive(workbench);
+    if (await workbench.getSideBar().isDisplayed()) {
+      const explorer = await workbench.getActivityBar().getViewControl('Explorer');
+      assert.ok(explorer, 'The Explorer control must be available to close the primary sidebar.');
+      await explorer.closeView();
+      await wait('hidden primary sidebar', async () => !await workbench.getSideBar().isDisplayed());
+    }
 
     await inFrame(view, async () => {
       const add = await element(view, '#addCardButton');

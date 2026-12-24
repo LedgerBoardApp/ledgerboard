@@ -1076,10 +1076,10 @@
 
     document.querySelectorAll(".view-tab").forEach((button) => {
       button.addEventListener("click", () => {
-        if (button.dataset.view === "settings") openSettings("general", button);
-        else setView(button.dataset.view);
+        setView(button.dataset.view);
       });
     });
+    elements.boardSettingsButton.addEventListener("click", () => openSettings("general", elements.boardSettingsButton));
 
     elements.cardForm.addEventListener("submit", submitCard);
     elements.cardForm.addEventListener("input", () => {
@@ -5297,7 +5297,7 @@
     appearance.style.setProperty("--person-color", sampleColor(item.color, item.id));
     appearance.style.setProperty("--directory-color", sampleColor(item.color, item.id));
     if (appearance.firstElementChild.classList.contains("person-avatar")) {
-      appearance.firstElementChild.textContent = initials(item.name);
+      paintPersonAvatar(appearance.firstElementChild, item);
     }
   }
 
@@ -5624,6 +5624,7 @@
       entry.color = color.value;
       appearance.style.setProperty("--person-color", sampleColor(color.value, entry.id));
       appearance.style.setProperty("--directory-color", sampleColor(color.value, entry.id));
+      if (isPerson) paintPersonAvatar(marker, entry);
       markDirty("config");
       renderBoard();
       renderAnalytics();
@@ -5639,7 +5640,7 @@
     if (isPerson) {
       name.addEventListener("input", (event) => {
         directoryRows.get(row).item.name = event.target.value;
-        marker.textContent = initials(event.target.value);
+        paintPersonAvatar(marker, directoryRows.get(row).item);
         color.title = `${event.target.value} color`;
         color.setAttribute("aria-label", `${event.target.value} color`);
         remove.title = `Remove ${event.target.value}`;
