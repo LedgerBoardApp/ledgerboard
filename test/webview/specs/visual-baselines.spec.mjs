@@ -5,17 +5,6 @@ import { openBoard, openCardDialog, setHarnessTheme } from './helpers.mjs';
 const boardSurface = (page) => page.locator('#appShell > main');
 
 async function setVisualFonts(page) {
-  await page.evaluate(() => {
-    const style = document.createElement('style');
-    const nonce = document.querySelector('style[nonce]')?.nonce;
-    if (!nonce) throw new Error('The harness did not expose the nonce for visual test styles.');
-    style.nonce = nonce;
-    style.textContent = `
-      body, body * { font-family: "Liberation Sans", Arial, sans-serif !important; }
-      .card-id, code, kbd { font-family: "Liberation Mono", Consolas, monospace !important; }
-    `;
-    document.head.append(style);
-  });
   await page.evaluate(() => document.fonts.ready);
 }
 

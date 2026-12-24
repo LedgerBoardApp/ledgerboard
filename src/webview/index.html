@@ -4,14 +4,16 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#faf9f6">
+    <meta name="theme-color" content="#fff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#121118" media="(prefers-color-scheme: dark)">
     <meta name="description" content="Local-first Markdown Kanban. Your files stay yours.">
     <link rel="canonical" href="https://ledgerboard.app/">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard</title>
     <script type="application/json" id="ledgerboardBuildInfo">{"schema":1,"channel":"development","version":null,"revision":null,"releaseUrl":null}</script>
     <!-- LEDGERBOARD_SAMPLE_DATA -->
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317202a'/%3E%3Cpath d='M0 54h64v10H0z' fill='%23e24a35'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Arial' font-size='22' font-weight='700' fill='white'%3EAO%3C/text%3E%3C/svg%3E">
+    <!-- LEDGERBOARD_ICON -->
+    <!-- LEDGERBOARD_THEME -->
     <!-- LEDGERBOARD_STYLES -->
     <!-- LEDGERBOARD_START_STYLES -->
     <!-- LEDGERBOARD_BOARD_STYLES -->
@@ -48,7 +50,7 @@
       </svg>
       <header class="topbar">
         <div class="brand-block">
-          <div class="brand-mark" aria-hidden="true"><span>AO</span><svg class="draft-brand-mark" viewBox="0 0 38 38"><rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff35"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg></div>
+          <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 38 38" aria-hidden="true"><use href="#start-brand"/></svg></div>
           <span class="brand-title">LedgerBoard</span>
         </div>
 
@@ -1149,6 +1151,11 @@
         <details class="about-storage" id="aboutStorageDetails" hidden>
           <summary>Storage details</summary>
           <p id="aboutStorageNote"></p>
+        </details>
+        <details class="font-licences">
+          <summary>Font licences</summary>
+          <p>Schibsted Grotesk and Atkinson Hyperlegible Mono are bundled under the SIL Open Font License 1.1.</p>
+          <!-- LEDGERBOARD_FONT_LICENCES -->
         </details>
         <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>
           What's new in this version

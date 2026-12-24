@@ -3165,7 +3165,7 @@ test('Home keeps Pages update controls and focus reachable in dark mode', async 
   await deployReplacement(page, id, 'release-9.9.0');
   await expect(page.locator('#startWhyButton')).toHaveAttribute('aria-label', 'Why LedgerBoard (update available)');
   const notice = page.locator('#ledgerboardUpdateNotice');
-  expect(await notice.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(32, 33, 38)');
+  expect(await notice.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('oklch(0.252 0.018 290)');
   await page.locator('#ledgerboardUpdateLaterButton').click();
   await expect(page.locator('#startWhyButton')).toBeFocused();
   await page.locator('#startWhyButton').click();

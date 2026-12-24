@@ -10,7 +10,7 @@ const { checkoutDiagram } = require('../fixtures/diagram-fixtures.js');
 const { DIAGRAM_MODULES, bundleModules, buildWebviewHtml } = require('../../scripts/build-webview.js');
 const { buildPagesHtml, validatePagesHtml } = require('../../scripts/pages-site.js');
 
-const VS_CODE_POLICY = "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';";
+const VS_CODE_POLICY = "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';";
 
 function policyOf(html) {
   return html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
@@ -142,7 +142,7 @@ test('the Pages app ships opt-in diagram cloud controls without enabling board c
   const html = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(html), []);
   const policy = policyOf(html);
-  assert.equal(policy, "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';");
+  assert.equal(policy, "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';");
   assert.match(html, /data-ledgerboard-module="diagram-modules"/);
   assert.match(html, /id="diagramsView"/);
   assert.match(html, /data-board-cloud="false"/);

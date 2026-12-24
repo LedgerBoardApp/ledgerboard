@@ -334,13 +334,13 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     for (const [theme, paper, ink] of [
-      ['light', 'rgb(250, 249, 246)', 'rgb(27, 29, 35)'],
-      ['dark', 'rgb(20, 21, 25)', 'rgb(248, 247, 243)'],
+      ['light', 'rgb(255, 255, 255)', 'oklch(0.215 0.026 290)'],
+      ['dark', 'oklch(0.182 0.014 290)', 'oklch(0.955 0.007 290)'],
     ]) {
       if (theme === 'dark') await page.locator('#startThemeButton').click();
       await expect(page.locator('body')).toHaveCSS('background-color', paper);
       await expect(page.locator('#site-title')).toHaveCSS('color', ink);
-      await expect(page.locator('#marketing')).toHaveCSS('font-family', /Segoe UI/);
+      await expect(page.locator('#marketing')).toHaveCSS('font-family', /Schibsted/);
       await expect(page.locator('#hero-art svg')).toHaveCSS('display', 'block');
       await expect(page.locator('#startOpenApp')).toBeVisible();
       await expect(page.locator('#startOpenApp')).toHaveCSS('text-decoration-line', 'none');
@@ -412,7 +412,7 @@ test('Back to top scrolls and focuses on every selection, including on mobile wi
   }
   await page.setViewportSize({ width: 320, height: 844 });
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-  const footer = await page.locator('.site-footer .site-wrap').evaluate((wrap) => {
+  const footer = await page.locator('.site-footer .row.site-wrap').evaluate((wrap) => {
     const logo = wrap.querySelector('.brand svg').getBoundingClientRect();
     const build = wrap.querySelector('#tourBuildButton').getBoundingClientRect();
     const back = wrap.querySelector('[data-tour-view="about"]').getBoundingClientRect();

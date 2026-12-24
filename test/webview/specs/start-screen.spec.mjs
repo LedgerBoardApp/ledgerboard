@@ -563,11 +563,11 @@ test('the shared theme follows the browser, toggles in place and survives naviga
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   await expect(page.locator('#startThemeButton')).toHaveAttribute('aria-pressed', 'false');
   const paper = await page.locator('body').evaluate((node) => getComputedStyle(node).backgroundColor);
-  expect(paper).toBe('rgb(250, 249, 246)');
+  expect(paper).toBe('rgb(255, 255, 255)');
   await page.locator('#startThemeButton').click();
   await expect(page.locator('html')).toHaveClass(/dark/);
   await expect(page.locator('#startThemeButton')).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.locator('body').evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(20, 21, 25)');
+  expect(await page.locator('body').evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('oklch(0.182 0.014 290)');
   await start(page).getByRole('button', { name: 'New diagram' }).click();
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioCanvasHost')).toHaveAttribute('data-theme', 'dark');

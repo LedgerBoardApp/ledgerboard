@@ -109,6 +109,9 @@ The theme button switches between light and dark mode; the choice stays in this 
 hosted app opens directly to the tour at `/about/` and Diagram Studio at `/diagram/`; the
 standalone HTML uses `#about` and `#diagrams`.
 
+The site and VS Code share a theme and bundled, open-licensed fonts; no font network requests
+are made. The font licences are available in **About**.
+
 Try **See how they work together** on Home, **Explore sample board** on an empty board, or the
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket

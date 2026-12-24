@@ -21,6 +21,38 @@ function inlineStyle(source) {
   return `    <style nonce="${INLINE_NONCE}">\n${indent(source, 6)}\n    </style>`;
 }
 
+function inlineTheme() {
+  const fonts = [
+    ['__LEDGERBOARD_SCHIBSTED_FONT__', 'SchibstedGrotesk-latin.woff2'],
+    ['__LEDGERBOARD_ATKINSON_FONT__', 'AtkinsonHyperlegibleMono-latin.woff2'],
+  ];
+  let source = readSource('theme.css');
+  for (const [marker, file] of fonts) {
+    if (!source.includes(marker)) throw new Error(`Missing theme font marker: ${marker}`);
+    const bytes = fs.readFileSync(path.join(REPOSITORY_ROOT, 'fonts', file));
+    source = source.replace(marker, bytes.toString('base64'));
+  }
+  return inlineStyle(source);
+}
+
+function inlineIcon() {
+  const svg = fs.readFileSync(path.join(REPOSITORY_ROOT, 'images', 'icon.svg'), 'utf8')
+    .trim().replace(/\s*\n\s*/g, ' ');
+  return `    <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}">`;
+}
+
+function fontLicences() {
+  return [
+    ['Schibsted Grotesk', 'SchibstedGrotesk-OFL.txt'],
+    ['Atkinson Hyperlegible Mono', 'AtkinsonHyperlegibleMono-OFL.txt'],
+  ].map(([name, file]) => {
+    const text = fs.readFileSync(path.join(REPOSITORY_ROOT, 'fonts', file), 'utf8')
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replace(/[ \t]+$/gm, (spaces) => spaces.replaceAll(' ', '&#32;').replaceAll('\t', '&#9;'));
+    return `<details><summary>${name}</summary><pre>${text}</pre></details>`;
+  }).join('\n');
+}
+
 function inlineScript(source, moduleName, spaces = 6) {
   const moduleAttribute = moduleName ? ` data-ledgerboard-module="${moduleName}"` : '';
   const safeSource = source.replaceAll('</script', '<\\/script');
@@ -125,6 +157,8 @@ function inlineScripts(fileNames) {
 function buildWebviewHtml(_options = {}) {
   const diagramModules = DIAGRAM_MODULES;
   const replacements = new Map([
+    ['    <!-- LEDGERBOARD_THEME -->', inlineTheme()],
+    ['    <!-- LEDGERBOARD_ICON -->', inlineIcon()],
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
     ['    <!-- LEDGERBOARD_START_STYLES -->', inlineStyle(readSource('start.css'))],
     ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'))],
@@ -132,6 +166,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_START -->', indent(readSource('start.html'), 4)],
     ['    <!-- LEDGERBOARD_PRODUCT_TOUR -->', `    ${readSource('product-tour.html')}`],
+    ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineCritical('board-model.js')],
@@ -166,7 +201,7 @@ function buildWebviewHtml(_options = {}) {
     if (!html.includes(marker)) {
       throw new Error(`Missing webview build marker: ${marker.trim()}`);
     }
-    html = html.replace(marker, () => content);
+    html = html.replaceAll(marker, () => content);
   }
   return `${html.trimEnd()}\n`;
 }

@@ -195,12 +195,12 @@ test('renders dynamic columns and honors the configured accent in the active lan
 test('uses the approved standalone light and dark board surfaces', async ({ page }) => {
   await openDraft(page);
   const workspace = page.locator('#boardWorkspace');
-  await expect(workspace).toHaveCSS('background-color', 'rgb(250, 249, 246)');
+  await expect(workspace).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.locator('#startThemeButton').click();
-  await expect(workspace).toHaveCSS('background-color', 'rgb(20, 21, 25)');
+  await expect(workspace).toHaveCSS('background-color', 'oklch(0.182 0.014 290)');
   await expect(page.locator('.kanban-column').first()).toHaveCSS('border-radius', '16px');
   await page.locator('#startThemeButton').click();
-  await expect(workspace).toHaveCSS('background-color', 'rgb(250, 249, 246)');
+  await expect(workspace).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 });
 
 for (const width of [600, 768, 960, 1100]) {
@@ -318,25 +318,18 @@ test('renders the reference status icon geometry for every default lane', async 
   await expect(page.locator('#board-done path')).toHaveAttribute('stroke', '#fff');
 });
 
-test('uses the standalone dark primary button tokens on a fresh draft', async ({ page }) => {
+test('uses the approved coral primary button tokens on a fresh draft', async ({ page }) => {
   await openDraft(page);
   const add = page.locator('#addCardButton');
-  await expect(add).toHaveCSS('background-color', 'rgb(30, 32, 39)');
+  await expect(add).toHaveCSS('background-color', 'oklch(0.58 0.195 35)');
   await expect(add).toHaveCSS('color', 'rgb(255, 255, 255)');
   await page.locator('#startThemeButton').click();
   await expect(page.locator('html')).toHaveClass(/dark/);
-  await expect(add).toHaveCSS('background-color', 'rgb(245, 244, 241)');
-  await expect(add).toHaveCSS('color', 'rgb(24, 25, 30)');
+  await expect(add).toHaveCSS('background-color', 'oklch(0.735 0.155 40)');
+  await expect(add).toHaveCSS('color', 'oklch(0.19 0.03 290)');
   await add.hover();
-  await expect.poll(() => add.evaluate((button) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext('2d');
-    context.fillStyle = getComputedStyle(button).backgroundColor;
-    context.fillRect(0, 0, 1, 1);
-    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
-  })).toEqual([214, 213, 211]);
-  await expect(add).toHaveCSS('color', 'rgb(24, 25, 30)');
+  await expect(add).toHaveCSS('background-color', 'oklch(0.785 0.135 42)');
+  await expect(add).toHaveCSS('color', 'oklch(0.19 0.03 290)');
 });
 
 test('themes draft save and fresh-board confirmation surfaces and controls in dark mode', async ({ page }) => {
@@ -348,16 +341,16 @@ test('themes draft save and fresh-board confirmation surfaces and controls in da
   await page.locator('#draftSaveButton').click();
   const save = page.locator('#draftSaveDialog');
   await expect(save).toBeVisible();
-  await expect(save).toHaveCSS('background-color', 'rgb(32, 33, 38)');
-  await expect(save).toHaveCSS('color', 'rgb(248, 247, 243)');
-  await expect(save.locator('.draft-file-detail')).toHaveCSS('background-color', 'rgb(42, 43, 50)');
-  await expect(save.locator('.draft-file-detail')).toHaveCSS('border-top-color', 'rgb(52, 53, 62)');
-  await expect(save.locator('#draftSaveCopy')).toHaveCSS('color', 'rgb(179, 180, 191)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('background-color', 'rgb(32, 33, 38)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('color', 'rgb(248, 247, 243)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('border-top-color', 'rgb(76, 76, 87)');
-  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('background-color', 'rgb(245, 244, 241)');
-  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('color', 'rgb(24, 25, 30)');
+  await expect(save).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
+  await expect(save).toHaveCSS('color', 'oklch(0.955 0.007 290)');
+  await expect(save.locator('.draft-file-detail')).toHaveCSS('background-color', 'oklch(0.222 0.016 290)');
+  await expect(save.locator('.draft-file-detail')).toHaveCSS('border-top-color', 'oklch(0.345 0.02 290)');
+  await expect(save.locator('#draftSaveCopy')).toHaveCSS('color', 'oklch(0.81 0.014 290)');
+  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
+  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('color', 'oklch(0.955 0.007 290)');
+  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('border-top-color', 'oklab(0.6 0.00614268 -0.0168769)');
+  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('background-color', 'oklch(0.955 0.007 290)');
+  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('color', 'oklch(0.182 0.014 290)');
   await page.locator('#draftSaveCancelButton').click();
   await openCardDialog(page, null);
   await page.locator('#cardTitle').fill('A ticket to keep');
@@ -366,12 +359,12 @@ test('themes draft save and fresh-board confirmation surfaces and controls in da
   await page.locator('#newBoardButton').click();
   const fresh = page.locator('#freshBoardDialog');
   await expect(fresh).toBeVisible();
-  await expect(fresh).toHaveCSS('background-color', 'rgb(32, 33, 38)');
-  await expect(fresh.locator('#freshBoardCopy')).toHaveCSS('color', 'rgb(179, 180, 191)');
-  await expect(fresh.locator('#continueDraftButton')).toHaveCSS('background-color', 'rgb(245, 244, 241)');
-  await expect(fresh.locator('#continueDraftButton')).toHaveCSS('color', 'rgb(24, 25, 30)');
-  await expect(fresh.locator('#startFreshBoardButton')).toHaveCSS('background-color', 'rgb(32, 33, 38)');
-  await expect(fresh.locator('#startFreshBoardButton')).toHaveCSS('color', 'rgb(248, 247, 243)');
+  await expect(fresh).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
+  await expect(fresh.locator('#freshBoardCopy')).toHaveCSS('color', 'oklch(0.81 0.014 290)');
+  await expect(fresh.locator('#continueDraftButton')).toHaveCSS('background-color', 'oklch(0.955 0.007 290)');
+  await expect(fresh.locator('#continueDraftButton')).toHaveCSS('color', 'oklch(0.182 0.014 290)');
+  await expect(fresh.locator('#startFreshBoardButton')).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
+  await expect(fresh.locator('#startFreshBoardButton')).toHaveCSS('color', 'oklch(0.955 0.007 290)');
 });
 
 test('dismisses Board actions after export and restores focus to its toggle', async ({ page }) => {

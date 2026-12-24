@@ -1,0 +1,514 @@
+@font-face {
+  font-family: "Schibsted";
+  src: url("data:font/woff2;base64,__LEDGERBOARD_SCHIBSTED_FONT__") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Atkinson Mono";
+  src: url("data:font/woff2;base64,__LEDGERBOARD_ATKINSON_FONT__") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #fff;
+  --soft: oklch(.974 .004 290);
+  --card: #fff;
+  --ink: oklch(.215 .026 290);
+  --ink-2: oklch(.415 .022 290);
+  --ink-3: oklch(.505 .02 290);
+  --line: oklch(.895 .008 290);
+  --line-2: oklch(.935 .006 290);
+  --coral: oklch(.58 .195 35);
+  --coral-h: oklch(.53 .185 35);
+  --coral-ink: oklch(.45 .16 35);
+  --peach: oklch(.912 .052 47);
+  --peach-2: oklch(.969 .017 50);
+  --violet: oklch(.505 .205 288);
+  --violet-h: oklch(.45 .195 288);
+  --violet-ink: oklch(.405 .19 288);
+  --lilac: oklch(.876 .068 293);
+  --lilac-2: oklch(.956 .023 293);
+  --lilac-3: oklch(.928 .039 293);
+  --dots: oklch(.835 .055 293);
+  --on: #fff;
+  --wire: #2a2638;
+  --wire-2: oklch(.58 .03 290);
+  --tile: transparent;
+  --shade: 262 35% 18%;
+  --low: 0 1px 2px hsl(var(--shade)/.06);
+  --mid: 0 2px 4px hsl(var(--shade)/.05),0 10px 26px -8px hsl(var(--shade)/.2);
+  --high: 0 3px 8px hsl(var(--shade)/.07),0 26px 60px -16px hsl(var(--shade)/.34);
+  --font: Schibsted,"Segoe UI",system-ui,sans-serif;
+  --mono: "Atkinson Mono",ui-monospace,Consolas,monospace;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --dock: 44px;
+
+  --paper: var(--bg);
+  --surface: var(--card);
+  --surface-muted: var(--soft);
+  --surface-raised: var(--card);
+  --ink-soft: var(--ink-2);
+  --ink-faint: var(--ink-3);
+  --edge: var(--line);
+  --line-strong: var(--line);
+  --control-line: color-mix(in oklab, var(--ink-3) 68%, var(--line));
+  --accent: var(--coral);
+  --accent-dark: var(--coral-h);
+  --accent-ink: var(--on);
+  --accent-soft: var(--peach-2);
+  --focus: var(--violet);
+  --focus-ring: var(--violet);
+  --focus-halo: color-mix(in oklab, var(--focus) 22%, transparent);
+  --button: var(--ink);
+  --button-text: var(--bg);
+  --button-hover: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  --quiet-hover: var(--soft);
+  --orange: var(--coral-ink);
+  --success: oklch(.48 .12 160);
+  --success-soft: color-mix(in oklab, var(--success) 12%, var(--card));
+  --warning: oklch(.47 .13 72);
+  --warning-soft: color-mix(in oklab, var(--warning) 13%, var(--card));
+  --priority-p2: oklch(.7 .14 68);
+  --danger: oklch(.48 .18 25);
+  --danger-soft: color-mix(in oklab, var(--danger) 12%, var(--card));
+  --danger-signal: oklch(.72 .15 20);
+  --status-slate: var(--ink-3);
+  --status-blue: oklch(.49 .14 255);
+  --status-review: oklch(.55 .13 72);
+  --status-done: oklch(.55 .13 160);
+  --status-blocked: var(--violet);
+  --overview-green: var(--success);
+  --overview-slate: var(--status-slate);
+  --overview-blue: var(--status-blue);
+  --overview-purple: var(--violet);
+  --overview-warm: var(--coral);
+  --shadow-small: var(--low);
+  --card-hover-shadow: var(--mid);
+  --shadow-dialog: var(--high);
+  --shadow: var(--mid);
+  --overview-panel-shadow: var(--mid);
+  --toast-surface: #1d1929;
+  --toast-ink: #f5f3fa;
+  --toast-muted: #d5d1e2;
+  --drawer-scrim: hsl(var(--shade)/.36);
+  --field-surface: var(--card);
+  --field-line: var(--control-line);
+  --field-placeholder: var(--ink-3);
+  --disabled-ink: var(--ink-3);
+  --disabled-surface: var(--soft);
+  --disabled-icon-opacity: .32;
+  --disabled-text-opacity: .8;
+  --link: var(--violet-ink);
+  --start-paper: var(--bg);
+  --start-card: var(--card);
+  --start-soft: var(--soft);
+  --start-ink: var(--ink);
+  --start-ink-soft: var(--ink-2);
+  --start-ink-faint: var(--ink-3);
+  --start-edge: var(--line);
+  --start-line-strong: var(--line);
+  --start-violet: var(--violet);
+  --start-danger: var(--danger);
+  --board-paper: var(--bg);
+  --board-card: var(--card);
+  --board-ink: var(--ink);
+  --board-muted: var(--ink-2);
+  --board-quiet: var(--ink-3);
+  --board-edge: var(--line);
+  --board-line: var(--line);
+  --board-soft: var(--soft);
+  --board-lane: var(--peach-2);
+  --board-violet: var(--violet);
+  --board-button: var(--coral);
+  --board-button-hover: var(--coral-h);
+  --board-button-text: var(--on);
+  --board-shadow: var(--low);
+  /* Keep chosen label hues readable against both card surfaces. */
+  --entity-mix: 35%;
+  --drawer-paper: var(--bg);
+  --drawer-card: var(--card);
+  --drawer-ink: var(--ink);
+  --drawer-muted: var(--ink-2);
+  --drawer-quiet: var(--ink-3);
+  --drawer-edge: var(--line);
+  --drawer-line: var(--control-line);
+  --drawer-soft: var(--soft);
+  --drawer-violet: var(--violet);
+  --drawer-button: var(--ink);
+  --drawer-button-text: var(--bg);
+  --drawer-danger: var(--danger);
+  --drawer-shadow: var(--mid);
+  --draft-paper: var(--bg);
+  --draft-card: var(--card);
+  --draft-ink: var(--ink);
+  --draft-muted: var(--ink-2);
+  --draft-edge: var(--line);
+  --draft-soft: var(--soft);
+  --draft-line: var(--control-line);
+  --draft-violet: var(--violet);
+  --draft-button: var(--ink);
+  --draft-button-text: var(--bg);
+  --draft-danger: var(--danger);
+  --sample-green: var(--overview-green);
+  --sample-slate: var(--overview-slate);
+  --sample-blue: var(--overview-blue);
+  --sample-purple: var(--overview-purple);
+  --sample-amber: var(--warning);
+  --sample-warm: var(--overview-warm);
+  --sample-pink: var(--studio-guide);
+  --marketing-accent: var(--coral);
+  --marketing-green: var(--success);
+  --marketing-slate: var(--status-slate);
+  --marketing-blue: var(--status-blue);
+  --marketing-purple: var(--violet);
+  --marketing-amber: var(--warning);
+  --marketing-warm: var(--coral);
+  --marketing-quiet: var(--ink-3);
+  --marketing-inverse: var(--ink);
+  --marketing-inverse-ink: var(--bg);
+  --marketing-inverse-soft: var(--ink-2);
+  --marketing-inverse-line: var(--line);
+  --marketing-inverse-card: var(--soft);
+  --marketing-code: var(--ink);
+  --marketing-code-quiet: var(--ink-3);
+  --marketing-code-var: var(--coral-ink);
+  --marketing-code-key: var(--violet-ink);
+  --marketing-code-mark: var(--warning-soft);
+  --marketing-code-mark-ink: var(--warning);
+  --marketing-code-complete: var(--success-soft);
+  --marketing-code-complete-ink: var(--success);
+  --picker-spectrum: conic-gradient(from 90deg, #e03131, #f08c00, #f2c94c, #2f9e44, #0c8599, #1c7ed6, #7048e8, #c2255c, #e03131);
+  --studio-accent-ink: var(--violet-ink);
+  --studio-quiet: color-mix(in srgb, var(--ink-2) 70%, var(--ink-3));
+  --studio-warning-ink: color-mix(in srgb, var(--warning) 70%, var(--ink));
+  --studio-folder-ink: var(--warning);
+  --studio-file-ink: var(--focus);
+  --studio-hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --studio-active-bg: color-mix(in srgb, var(--violet) 11%, var(--surface));
+  --studio-selected-bg: color-mix(in srgb, var(--focus) 11%, transparent);
+  --studio-ring: 0 0 0 3px var(--focus-halo);
+  --studio-card-shadow: var(--low);
+  --studio-card-lift: var(--mid);
+  --studio-shimmer: color-mix(in srgb, var(--ink) 7%, transparent);
+  --studio-insp-quiet: color-mix(in srgb, var(--ink-2) 70%, var(--ink-3));
+  --studio-sel: var(--violet);
+  --studio-sel-ink: var(--violet-ink);
+  --studio-sel-soft: color-mix(in srgb, var(--studio-sel) 13%, var(--surface));
+  --studio-guide: oklch(.58 .2 350);
+  --art-note-fill: #ffe28c;
+  --art-note-line: #e6b84a;
+  --art-note-stroke: #9b7414;
+  --art-note-dark-fill: #6d5a24;
+  --art-note-dark-line: #a88a35;
+  --art-note-dark-stroke: #f5d98a;
+  --studio-knob-fill: #fff;
+  --studio-tip-bg: var(--ink);
+  --studio-tip-ink: var(--bg);
+  --studio-canvas-paper: #f7f8f6;
+  --studio-canvas-dot: rgb(23 32 42 / 17%);
+  --studio-chrome-ink: #17202a;
+  --studio-chrome-surface: #fff;
+  --studio-chrome-line: #d8ddd8;
+  --studio-minimap-paper: #f7f8f6;
+  --studio-minimap-page: #87939b;
+  --studio-minimap-object: #637887;
+  --studio-minimap-line: #536a7b;
+  --studio-minimap-view: var(--studio-sel);
+  --studio-dark-canvas-paper: #15191d;
+  --studio-dark-canvas-dot: rgb(226 234 240 / 15%);
+  --studio-dark-knob-fill: #f8fafc;
+  --studio-dark-chrome-ink: #edf2f5;
+  --studio-dark-chrome-surface: #252f36;
+  --studio-dark-chrome-line: #44525c;
+  --studio-dark-minimap-page: #8b9aa4;
+  --studio-dark-minimap-object: #9baeb9;
+  --studio-dark-minimap-line: #b0c1cb;
+  --print-paper: #fff;
+  --print-ink: #17202a;
+  --print-font: "Segoe UI",Arial,sans-serif;
+  --print-line: #d8ddd8;
+  --print-muted: #53606b;
+  --print-surface: #f9faf8;
+  --print-dot: rgb(23 32 42 / 17%);
+  --print-shadow: rgb(23 32 42 / 7%);
+  --print-focus: #156f9a;
+  --print-accent: #e24a35;
+  --canvas-selection-shadow: hsl(var(--shade)/.22);
+  --canvas-guide-shadow: hsl(var(--shade)/.18);
+  --control-radius: 9px;
+  --control-small-radius: 8px;
+  --control-large-radius: 12px;
+  --popover-radius: 13px;
+  --dialog-radius: 20px;
+  --drawer-radius: 18px;
+  --control-height: 38px;
+  --control-font-size: 15px;
+  --control-weight: 650;
+  --segmented-radius: 11px;
+  --segmented-item-radius: 8px;
+  --start-action-height: 48px;
+  --start-action-font: 15px;
+  --start-action-padding: 14px;
+  --motion-fast: 160ms;
+  --motion: 200ms;
+  --motion-slow: 260ms;
+  --control-motion: var(--motion-fast) var(--ease);
+  font-family: var(--font);
+  font-synthesis: none;
+}
+
+:root[data-theme="dark"],
+:root.dark:has(body[data-start-host="true"]),
+:root:has(body.vscode-dark),
+:root:has(body.vscode-high-contrast:not(.vscode-high-contrast-light)) {
+  color-scheme: dark;
+  --bg: oklch(.182 .014 290);
+  --soft: oklch(.222 .016 290);
+  --card: oklch(.252 .018 290);
+  --ink: oklch(.955 .007 290);
+  --ink-2: oklch(.81 .014 290);
+  --ink-3: oklch(.72 .017 290);
+  --line: oklch(.345 .02 290);
+  --line-2: oklch(.29 .018 290);
+  --coral: oklch(.735 .155 40);
+  --coral-h: oklch(.785 .135 42);
+  --coral-ink: oklch(.85 .09 45);
+  --peach: oklch(.3 .036 25);
+  --peach-2: oklch(.212 .01 20);
+  --violet: oklch(.77 .125 292);
+  --violet-h: oklch(.82 .1 292);
+  --violet-ink: oklch(.86 .075 293);
+  --lilac: oklch(.36 .085 289);
+  --lilac-2: oklch(.232 .028 290);
+  --lilac-3: oklch(.298 .052 290);
+  --dots: oklch(.375 .05 290);
+  --on: oklch(.19 .03 290);
+  --wire: oklch(.86 .02 290);
+  --wire-2: oklch(.62 .03 290);
+  --tile: oklch(.985 .003 290);
+  --shade: 262 40% 3%;
+  --success: oklch(.76 .11 160);
+  --warning: oklch(.79 .12 72);
+  --danger: oklch(.78 .13 20);
+  --status-blue: oklch(.76 .12 255);
+  --status-review: oklch(.78 .12 72);
+  --status-done: oklch(.77 .12 160);
+  --studio-guide: oklch(.76 .16 350);
+  --studio-sel-soft: color-mix(in srgb, var(--studio-sel) 20%, var(--surface));
+  --studio-warning-ink: color-mix(in srgb, var(--warning) 50%, var(--ink));
+  --studio-hover: color-mix(in srgb, var(--ink) 9%, transparent);
+  --studio-active-bg: color-mix(in srgb, var(--violet) 20%, var(--surface));
+  --studio-selected-bg: color-mix(in srgb, var(--focus) 16%, transparent);
+}
+
+:root:has(body.vscode-high-contrast-light) {
+  color-scheme: light;
+}
+
+:root:has(body.vscode-high-contrast-light) {
+  --bg: #fff;
+  --soft: oklch(.974 .004 290);
+  --card: #fff;
+  --ink: oklch(.215 .026 290);
+  --ink-2: oklch(.415 .022 290);
+  --ink-3: oklch(.505 .02 290);
+  --line: oklch(.895 .008 290);
+  --line-2: oklch(.935 .006 290);
+  --coral: oklch(.58 .195 35);
+  --coral-h: oklch(.53 .185 35);
+  --coral-ink: oklch(.45 .16 35);
+  --peach: oklch(.912 .052 47);
+  --peach-2: oklch(.969 .017 50);
+  --violet: oklch(.505 .205 288);
+  --violet-h: oklch(.45 .195 288);
+  --violet-ink: oklch(.405 .19 288);
+  --lilac: oklch(.876 .068 293);
+  --lilac-2: oklch(.956 .023 293);
+  --lilac-3: oklch(.928 .039 293);
+  --dots: oklch(.835 .055 293);
+  --on: #fff;
+  --wire: #2a2638;
+  --wire-2: oklch(.58 .03 290);
+  --tile: transparent;
+  --shade: 262 35% 18%;
+  --success: oklch(.48 .12 160);
+  --warning: oklch(.47 .13 72);
+  --danger: oklch(.48 .18 25);
+  --status-blue: oklch(.49 .14 255);
+  --status-review: oklch(.55 .13 72);
+  --status-done: oklch(.55 .13 160);
+  --studio-guide: oklch(.58 .2 350);
+}
+
+:root:has(body.vscode-high-contrast) {
+  --line: var(--ink-3);
+  --line-2: var(--ink-3);
+  --control-line: var(--ink);
+}
+
+:root:has(body.vscode-high-contrast) .studio-canvas-host.studio-canvas-ready {
+  --studio-chrome-line: var(--studio-chrome-ink);
+}
+
+:root body {
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+:root body :is(code, pre, kbd) { font-family: var(--mono) !important; }
+
+:root body :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root body :is(.primary-button, .secondary-button, .danger-button, .board-tool-button, .studio-btn, .start-btn),
+:root body #marketing .btn {
+  min-height: var(--control-height);
+  border-radius: var(--control-radius);
+  font-weight: var(--control-weight);
+  font-size: var(--control-font-size);
+  transition: background var(--control-motion), border-color var(--control-motion), color var(--control-motion);
+}
+
+:root body .studio-btn--small { min-height: 32px; font-size: 13px; border-radius: var(--control-small-radius); }
+:root body .studio-btn--icon { width: 34px; min-width: 34px; padding: 0; }
+:root body .studio-btn--small.studio-btn--icon { width: 32px; min-width: 32px; }
+:root body :is(.icon-button, .board-icon-button, .draft-icon-button, .start-icon-btn) { border-radius: var(--control-small-radius); }
+:root body .start .actions .start-btn { min-height: var(--start-action-height); border-radius: var(--control-large-radius); font-size: var(--start-action-font); }
+:root body #marketing .site-actions .btn { min-height: 52px; border-radius: var(--control-large-radius); font-size: 17px; }
+:root body :is(.field input, .field select, .field textarea, .studio-input, .studio-select) { border-radius: var(--control-radius); }
+:root body :is(.search-control, .board-tool-group .search-control) { height: var(--control-height); border-radius: var(--control-radius); }
+:root body :is(.search-control input, .board-tool-group .search-control input) { min-height: 34px; }
+:root body :is(.board-actions-menu, .filters-popover, .card-action-menu, .studio-menu, .studio-popover) { border-radius: var(--popover-radius); }
+:root body :is(.confirmation-dialog, .about-dialog, .draft-dialog, .start-dialog, .studio-dialog) { border-radius: var(--dialog-radius); }
+:root body :is(.primary-button, .secondary-button, .danger-button, .studio-btn):disabled {
+  opacity: 1;
+  color: var(--disabled-ink);
+  background: var(--disabled-surface);
+  border-color: var(--control-line);
+}
+:root body :is(.primary-button, .secondary-button, .danger-button, .studio-btn):disabled:hover {
+  color: var(--disabled-ink);
+  background: var(--disabled-surface);
+  border-color: var(--control-line);
+}
+:root body :is(input, select, textarea):disabled { color: var(--disabled-ink); }
+:root body button:disabled,
+:root body [aria-disabled="true"],
+:root body .is-disabled {
+  opacity: 1 !important;
+  color: var(--disabled-ink) !important;
+}
+
+:root body :is(.studio-btn--ghost, .studio-insp-reset):is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-text-opacity) !important;
+  color: var(--ink-2) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+:root body :is(.icon-button, .board-icon-button, .draft-icon-button, .start-icon-btn, .studio-btn--icon):is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-icon-opacity) !important;
+  color: var(--disabled-ink) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  cursor: default;
+}
+
+:root body button[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (max-width: 940px) {
+  :root { --start-action-height: 45px; --start-action-font: 14px; --start-action-padding: 10px; }
+}
+
+@media (max-width: 720px) {
+  :root { --start-action-height: 43px; --start-action-padding: 6px; }
+}
+
+@media (max-width: 370px) {
+  :root { --start-action-font: 13px; }
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme="dark"],
+  :root.dark:has(body[data-start-host="true"]),
+  :root:has(body.vscode-dark),
+  :root:has(body.vscode-high-contrast) {
+    --bg: Canvas;
+    --soft: Canvas;
+    --card: Canvas;
+    --ink: CanvasText;
+    --ink-2: CanvasText;
+    --ink-3: CanvasText;
+    --line: CanvasText;
+    --line-2: CanvasText;
+    --control-line: CanvasText;
+    --coral: Highlight;
+    --coral-h: Highlight;
+    --coral-ink: LinkText;
+    --violet: Highlight;
+    --violet-h: Highlight;
+    --violet-ink: LinkText;
+    --on: HighlightText;
+    --peach: Canvas;
+    --peach-2: Canvas;
+    --lilac: Canvas;
+    --lilac-2: Canvas;
+    --lilac-3: Canvas;
+    --dots: CanvasText;
+    --success: CanvasText;
+    --warning: CanvasText;
+    --priority-p2: Highlight;
+    --danger: CanvasText;
+    --status-slate: CanvasText;
+    --status-blue: CanvasText;
+    --status-review: CanvasText;
+    --status-done: CanvasText;
+    --status-blocked: CanvasText;
+    --studio-guide: CanvasText;
+    --studio-chrome-ink: CanvasText;
+    --studio-chrome-surface: Canvas;
+    --studio-chrome-line: CanvasText;
+    --studio-minimap-page: CanvasText;
+    --studio-minimap-object: CanvasText;
+    --studio-minimap-line: CanvasText;
+  }
+
+  :root body button,
+  :root body input,
+  :root body select,
+  :root body textarea,
+  :root body .primary-button,
+  :root body .secondary-button,
+  :root body .studio-btn {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background: ButtonFace;
+    border-color: ButtonText;
+  }
+
+  :root body button:disabled,
+  :root body input:disabled,
+  :root body select:disabled,
+  :root body textarea:disabled {
+    color: GrayText !important;
+    border-color: GrayText;
+  }
+
+  :root body :focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

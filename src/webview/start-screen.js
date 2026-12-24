@@ -45,8 +45,12 @@
 
     function setTheme(dark, persist = false) {
       root.document.documentElement.classList.toggle("dark", dark);
+      root.document.documentElement.dataset.theme = dark ? "dark" : "light";
       body.classList.toggle("vscode-dark", dark);
       body.classList.toggle("vscode-light", !dark);
+      for (const meta of root.document.querySelectorAll('meta[name="theme-color"]')) {
+        meta.content = dark ? "#121118" : "#fff";
+      }
       themeButton.setAttribute("aria-pressed", String(dark));
       themeButton.setAttribute("aria-label", dark ? "Light mode" : "Dark mode");
       themeButton.title = dark ? "Light mode" : "Dark mode";
