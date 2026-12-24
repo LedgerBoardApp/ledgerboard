@@ -69,6 +69,36 @@ for (const width of [390, 1280]) {
   });
 }
 
+test('the open board top bar shows only the shared mark in every state', async ({ page }) => {
+  await openBoard(page);
+  const mark = page.locator('#appShell > .topbar .brand-mark');
+  const assertMark = async () => {
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveText('');
+    await expect(mark.locator('span')).toHaveCount(0);
+    await expect(mark.locator('svg')).toHaveCount(1);
+    await expect(mark.locator('svg')).toBeVisible();
+    await expect(mark.locator('svg use')).toHaveAttribute('href', '#start-brand');
+  };
+  await assertMark();
+  for (const theme of ['light', 'dark', 'high-contrast', 'high-contrast-light']) {
+    await page.evaluate((theme) => {
+      document.body.classList.remove('vscode-light', 'vscode-dark', 'vscode-high-contrast', 'vscode-high-contrast-light');
+      document.body.classList.add(theme === 'light' ? 'vscode-light' : theme === 'dark' ? 'vscode-dark' : `vscode-${theme}`);
+      if (theme === 'high-contrast-light') document.body.classList.add('vscode-high-contrast');
+    }, theme);
+    await assertMark();
+  }
+  await page.locator('#appShell').evaluate((shell) => { shell.dataset.draft = 'true'; });
+  await assertMark();
+  await page.locator('#appShell').evaluate((shell) => { shell.dataset.draft = 'false'; });
+  await assertMark();
+  await page.goto('/?standalone');
+  await expect(page.locator('#startBrand svg use')).toHaveAttribute('href', '#start-brand');
+  await expect(page.locator('#startBrand svg')).toBeVisible();
+  await expect(page.locator('#startBrand svg')).toHaveText('');
+});
+
 test('the host themes keep their borders, focus and readable primary text', async ({ page }) => {
   await openBoard(page);
   await openCardDialog(page, 'AO-004');

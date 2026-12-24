@@ -4,11 +4,6 @@
   --card-gap: 10px;
 }
 
-body.vscode-dark .brand-mark,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .brand-mark {
-  color: var(--paper);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -104,22 +99,14 @@ button:disabled {
 }
 
 .brand-mark {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
+  width: 33px;
+  height: 33px;
+  flex: 0 0 33px;
   display: grid;
   place-items: center;
-  background: var(--ink);
-  color: var(--on);
-  border-radius: 6px;
-  font-family: var(--font);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0;
-  box-shadow: inset 0 -4px 0 var(--accent);
 }
 
-.draft-brand-mark { display: none; }
+.brand-mark > svg { display: block; width: 100%; height: 100%; }
 
 body:has(.app-shell[data-draft="true"]) { background: var(--paper); }
 .app-shell[data-draft="true"] button:focus-visible,
@@ -128,16 +115,6 @@ body:has(.app-shell[data-draft="true"]) { background: var(--paper); }
 .app-shell[data-draft="true"] textarea:focus-visible,
 .app-shell[data-draft="true"] .kanban-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-.app-shell[data-draft="true"] .brand-mark {
-  width: 33px;
-  height: 33px;
-  flex-basis: 33px;
-  background: transparent;
-  box-shadow: none;
-}
-
-.app-shell[data-draft="true"] .brand-mark > span { display: none; }
-.app-shell[data-draft="true"] .draft-brand-mark { display: block; width: 100%; height: 100%; }
 .app-shell[data-draft="true"] .brand-block .eyebrow { display: none; }
 .app-shell[data-draft="true"] .brand-block h1 {
   color: var(--ink);
@@ -3159,12 +3136,6 @@ dialog::backdrop {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
     padding: 10px 14px;
-  }
-
-  .brand-mark {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
   }
 
   .brand-block h1 {

@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>AO</title>
-  <rect x="1" y="1" width="62" height="62" rx="13" fill="#1b202a"/>
-  <path d="M1 53h62v1c0 6-4 9-10 9H11c-6 0-10-3-10-9Z" fill="#ff6645"/>
-  <path d="M16 13v14M32 13v19M48 13v10" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
-  <path d="M19 48l5-12 5 12m-8-4h6M35 42c0-3.8 1.8-6 5-6s5 2.2 5 6-1.8 6-5 6-5-2.2-5-6Z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38">
+  <title>LedgerBoard</title>
+  <rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff30"/>
+  <path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/>
+  <path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
 </svg>

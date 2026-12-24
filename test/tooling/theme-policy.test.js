@@ -8,6 +8,9 @@ const { repositoryPath } = require('../helpers/repository.js');
 const { buildWebviewHtml } = require('../../scripts/build-webview.js');
 const { inspectRepository, inspectStyles } = require('../../scripts/theme-policy.js');
 
+const MARK_ARTWORK = '<rect x=".5" y=".5" width="37" height="37" rx="9" fill="#1b202a" stroke="#ffffff30"/><path fill="#ff6645" d="M1.1 31h35.8c-1 4.1-4 6.5-9 6.5H10c-4.6 0-7.8-2.3-8.9-6.5Z"/><path d="M10.5 9.5v11M19 9.5v16M27.5 9.5V17" stroke="#fff" stroke-width="5" stroke-linecap="round"/>';
+const compactMarkup = (markup) => markup.replace(/>\s+</g, '><');
+
 test('component styles use the shared theme instead of literal colours or font stacks', () => {
   assert.deepEqual(inspectRepository(), []);
 });
@@ -105,9 +108,14 @@ test('the theme precedes every stylesheet and embeds both licensed fonts without
   const icon = html.match(/<link rel="icon" href="data:image\/svg\+xml,([^"]+)"/)?.[1];
   assert.ok(icon);
   const svg = decodeURIComponent(icon);
-  assert.match(svg, /M16 13v14M32 13v19M48 13v10/);
-  assert.match(svg, /<title>AO<\/title>/);
+  assert.match(svg, /<title>LedgerBoard<\/title>/);
+  assert.equal(compactMarkup(svg), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38"><title>LedgerBoard</title>${MARK_ARTWORK}</svg>`);
+  assert.doesNotMatch(svg, /<(?:text|tspan|image|use|g)\b/);
   assert.equal(svg, fs.readFileSync(repositoryPath('images', 'icon.svg'), 'utf8').trim().replace(/\s*\n\s*/g, ' '));
+  const brand = html.match(/<symbol id="start-brand" viewBox="0 0 38 38">([\s\S]*?)<\/symbol>/)?.[1];
+  assert.equal(compactMarkup(brand), MARK_ARTWORK);
+  const topbar = html.match(/<div class="brand-mark" aria-hidden="true">([\s\S]*?)<\/div>/)?.[1];
+  assert.equal(compactMarkup(topbar), '<svg viewBox="0 0 38 38" aria-hidden="true"><use href="#start-brand"/></svg>');
   for (const [path, size] of [[['images', 'icon.png'], 256], [['.github', 'pages', 'icon-192.png'], 192], [['.github', 'pages', 'icon-512.png'], 512]]) {
     const png = fs.readFileSync(repositoryPath(...path));
     assert.equal(png.readUInt32BE(16), size);

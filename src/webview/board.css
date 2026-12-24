@@ -16,7 +16,6 @@
   border-color: var(--board-edge);
   backdrop-filter: none;
 }
-.app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .brand-mark { width: 33px; height: 33px; flex-basis: 33px; }
 .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .brand-title { color: var(--board-ink); font: 740 20px/1.2 var(--font); letter-spacing: -.043em; }
 .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .view-switcher { grid-column: 2; grid-row: 1; width: auto; border: 0; background: none; padding: 0; }
 .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar .view-tab { min-height: 34px; padding: 6px 13px; color: var(--board-muted); }
