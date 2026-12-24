@@ -250,14 +250,16 @@ test('200 tickets render only nearby linked pictures', async ({ page }) => {
 
 test('moving a ticket in a 200-ticket column batches geometry reads and animates only visible cards', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  if (process.env.LEDGERBOARD_PROFILE) await page.addInitScript(() => {
-    window.__moveLongTasks = [];
-    if (window.PerformanceObserver?.supportedEntryTypes.includes('longtask')) {
-      new window.PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) window.__moveLongTasks.push({ start: entry.startTime, duration: entry.duration });
-      }).observe({ type: 'longtask', buffered: true });
-    }
-  });
+  if (process.env.LEDGERBOARD_PROFILE) {
+    await page.addInitScript(() => {
+      window.__moveLongTasks = [];
+      if (window.PerformanceObserver?.supportedEntryTypes.includes('longtask')) {
+        new window.PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) window.__moveLongTasks.push({ start: entry.startTime, duration: entry.duration });
+        }).observe({ type: 'longtask', buffered: true });
+      }
+    });
+  }
   await page.goto('/?scenario=cold-start&cards=194');
   await expect(page.locator('[data-card-id]')).toHaveCount(200);
   await page.locator('[data-card-id="AO-001"]').focus();
@@ -265,8 +267,8 @@ test('moving a ticket in a 200-ticket column batches geometry reads and animates
     window.__visibleCards = () => [...document.querySelectorAll('.kanban-card[data-card-id]')].filter((card) => {
       const rect = card.getBoundingClientRect();
       const list = card.closest('.card-list').getBoundingClientRect();
-      return rect.bottom > Math.max(0, list.top) && rect.top < Math.min(innerHeight, list.bottom)
-        && rect.right > Math.max(0, list.left) && rect.left < Math.min(innerWidth, list.right);
+      return rect.bottom > Math.max(0, list.top) && rect.top < Math.min(window.innerHeight, list.bottom)
+        && rect.right > Math.max(0, list.left) && rect.left < Math.min(window.innerWidth, list.right);
     }).map((card) => card.dataset.cardId);
     window.__oldVisible = window.__visibleCards();
     window.__cardGeometry = [];
@@ -299,11 +301,13 @@ test('moving a ticket in a 200-ticket column batches geometry reads and animates
   });
   expect(animated.filter((id) => !visible.includes(id))).toEqual([]);
   expect(animated).not.toContain('AO-150');
-  if (process.env.LEDGERBOARD_PROFILE) console.log('Board move long tasks:', await page.evaluate(() => {
-    const start = performance.getEntriesByName('ledgerboard:profile-move-start')[0].startTime;
-    const end = performance.getEntriesByName('ledgerboard:profile-move-end')[0].startTime;
-    return window.__moveLongTasks.filter((entry) => entry.start >= start && entry.start < end);
-  }));
+  if (process.env.LEDGERBOARD_PROFILE) {
+    console.log('Board move long tasks:', await page.evaluate(() => {
+      const start = performance.getEntriesByName('ledgerboard:profile-move-start')[0].startTime;
+      const end = performance.getEntriesByName('ledgerboard:profile-move-end')[0].startTime;
+      return window.__moveLongTasks.filter((entry) => entry.start >= start && entry.start < end);
+    }));
+  }
 });
 
 test('ticket diagram controls match the reference sizes and expose the plus and search icons', async ({ page }) => {
