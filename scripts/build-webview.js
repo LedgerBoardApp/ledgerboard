@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { transformSync } = require('esbuild');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
@@ -61,7 +62,18 @@ function inlineScript(source, moduleName, spaces = 6) {
 }
 
 function inlineCritical(fileName, moduleName) {
-  return inlineScript(readSource(fileName), moduleName, 0);
+  let source = readSource(fileName);
+  if (fileName === 'app.js') {
+    // The board is cold-start critical; compact whitespace without renaming its API or changing literals.
+    source = transformSync(source, {
+      charset: 'utf8',
+      legalComments: 'none',
+      minifyWhitespace: true,
+      minifyIdentifiers: false,
+      minifySyntax: false,
+    }).code;
+  }
+  return inlineScript(source, moduleName, 0);
 }
 
 function inlineSampleData() {

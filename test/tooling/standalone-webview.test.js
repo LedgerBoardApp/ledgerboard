@@ -84,7 +84,7 @@ test('the generated board bundles its scoped styles and real workspace controls'
   assert.match(html, /id="board-inbox"/);
   assert.match(html, /id="board-done"/);
   assert.doesNotMatch(html, /id="(?:sampleBanner|tryExampleButton)"/);
-  assert.match(html, /\n\(function startKanbanApp\(\) \{\n  "use strict";/);
+  assert.match(html, /\n\(function startKanbanApp\(\)\s*\{\s*"use strict";/);
 });
 
 test('the generated webview does not inject HTML indentation into classic script sources', () => {
@@ -100,8 +100,27 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const script = scripts.find((item) => item.source.includes(start));
-    assert.ok(script?.source === source, name);
+    if (name === 'app') {
+      assert.ok(script?.source.startsWith('(function startKanbanApp()'), name);
+      assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
+      assert.doesNotThrow(() => new vm.Script(script.source), name);
+    } else {
+      assert.ok(script?.source === source, name);
+    }
   }
+});
+
+test('the cold board compacts its app script without changing names or user-facing strings', () => {
+  const source = fs.readFileSync(repositoryPath('src', 'webview', 'app.js'), 'utf8');
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1]).find((value) => value.includes('function startKanbanApp'));
+  assert.ok(script);
+  assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.9);
+  for (const value of ['function startKanbanApp', 'function hasUnsavedLocalWork', 'No further column to the ', 'Ticket title', 'Filter by person']) {
+    assert.ok(script.includes(value), value);
+  }
+  assert.doesNotThrow(() => new vm.Script(script));
 });
 
 test('standalone storage never serializes board content for permission recovery', () => {
