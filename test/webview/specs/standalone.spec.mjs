@@ -2046,7 +2046,7 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
     await expect(page.locator('#connectButton')).toHaveText('first-board');
     await expect(page.locator('#cardDialog')).toBeVisible();
     await expect(page.locator('#cardTitle')).toHaveValue('');
-    await expect(page.locator('#cardTitle')).toBeFocused();
+    await expect(page.locator('#cardDialog')).toBeFocused();
     await expect(page.locator('#cardId')).toHaveValue('AO-001');
   };
 
