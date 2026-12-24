@@ -220,7 +220,7 @@ test('the debounce applies tidied text without eating a trailing space or newlin
   await expect(details).toHaveValue('first\nsecond');
 });
 
-test('keeps ordinary card names compact and shows long names in full with a tooltip', async ({ page }) => {
+test('keeps only the first name on cards and the full name in a tooltip', async ({ page }) => {
   await openBoard(page);
   const ticket = card(page, 'AO-001');
   const visibleName = ticket.locator('.person-short-name');
@@ -229,6 +229,7 @@ test('keeps ordinary card names compact and shows long names in full with a tool
   await expect(visibleName).toBeVisible();
   await expect(assignee).toHaveAttribute('title', 'Maya Chen');
   await expect(ticket).toContainText('Maya Chen');
+  await expect(ticket.locator('.person-name .visually-hidden')).toHaveText('Maya Chen');
   const longName = 'Alexandra Marianne Verylong Familyname';
   await page.evaluate((name) => {
     const model = window.LedgerBoardModel;
@@ -237,9 +238,10 @@ test('keeps ordinary card names compact and shows long names in full with a tool
     config.people.find((person) => person.id === 'maya-chen').name = name;
     harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
   }, longName);
-  await expect(visibleName).toHaveText(longName);
+  await expect(visibleName).toHaveText('Alexandra');
   await expect(visibleName).toBeVisible();
   await expect(assignee).toHaveAttribute('title', longName);
+  await expect(ticket.locator('.person-name .visually-hidden')).toHaveText(longName);
   await expect(ticket.locator('.person-name')).toHaveCSS('text-overflow', 'ellipsis');
 });
 
@@ -267,6 +269,8 @@ test('hand-written long names and ticket text open intact and stay within card e
   await expect(ticket.locator('h3')).toHaveText(values.title);
   await expect(ticket.locator('.card-entity')).toHaveAttribute('title', values.label);
   await expect(ticket.locator('.card-assignee')).toHaveAttribute('title', values.person);
+  await expect(ticket.locator('.person-short-name')).toHaveText(values.person);
+  await expect(ticket.locator('.person-name .visually-hidden')).toHaveText(values.person);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
     const geometry = await ticket.evaluate((element) => {
@@ -283,12 +287,14 @@ test('hand-written long names and ticket text open intact and stay within card e
       return { width: element.clientWidth, scroll: element.scrollWidth, title: getComputedStyle(title).overflowWrap,
         label: [getComputedStyle(label).whiteSpace, getComputedStyle(label).textOverflow],
         person: [getComputedStyle(person).whiteSpace, getComputedStyle(person).textOverflow],
-        priority: box(priority), priorityText: box(priorityText), assignee: box(assignee), personBox: box(person) };
+        personScroll: person.scrollWidth, priority: box(priority), priorityText: box(priorityText),
+        assignee: box(assignee), personBox: box(person) };
     });
     expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
     expect(geometry.title).toBe('anywhere');
     expect(geometry.label).toEqual(['nowrap', 'ellipsis']);
     expect(geometry.person).toEqual(['nowrap', 'ellipsis']);
+    expect(geometry.personScroll).toBeGreaterThan(geometry.personBox.width + 1);
     expect(geometry.priority.width).toBeGreaterThanOrEqual(geometry.priorityText.width + 12);
     expect(geometry.priority.right).toBeLessThanOrEqual(geometry.assignee.left);
     expect(geometry.priorityText.right).toBeLessThanOrEqual(geometry.personBox.left);

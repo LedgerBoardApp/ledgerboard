@@ -37,7 +37,6 @@
   const SAVE_WRITE_TIMEOUT_MS = 30_000;
   const SAVE_STAGE_RETRY_LIMIT = 2;
   const SAVE_STAGE_RETRY_DELAY_MS = 500;
-  const COMPACT_CARD_PERSON_NAME_LENGTH = 20;
   const COLUMN_COLORS = ["#647081", "#3570c8", "#d65330", "#b66b19", "#1e8668", "#a65b48"];
   const COLUMN_SYMBOLS = { inbox: "board-inbox", next: "board-next", doing: "board-doing", blocked: "board-blocked", done: "board-done" };
   const DEFAULT_COLUMN_COLORS = { inbox: "var(--status-slate)", next: "var(--status-slate)", blocked: "var(--status-review)", done: "var(--success)" };
@@ -4315,14 +4314,11 @@
       name.className = "person-name";
       const short = document.createElement("span");
       short.className = "person-short-name";
-      short.textContent = person.name.length <= COMPACT_CARD_PERSON_NAME_LENGTH ? person.name.split(/\s+/)[0] : person.name;
-      name.append(short);
-      if (short.textContent !== person.name) {
-        const full = document.createElement("span");
-        full.className = "visually-hidden";
-        full.textContent = person.name;
-        name.append(" ", full);
-      }
+      short.textContent = person.name.split(/\s+/)[0];
+      const full = document.createElement("span");
+      full.className = "visually-hidden";
+      full.textContent = person.name;
+      name.append(short, " ", full);
       name.title = person.name;
       assignee.title = person.name;
       assignee.append(avatar, name);

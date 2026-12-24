@@ -294,7 +294,8 @@ body[data-start-host="true"] .card-id { color: var(--board-quiet); }
 .card-assignee { min-width: 0; gap: 7px; color: var(--board-muted); font-size: 12px; font-weight: 520; }
 .card-assignee .person-avatar { order: 2; width: 26px; height: 26px; flex-basis: 26px; font: 680 11px/1 var(--font); }
 body[data-start-host="true"] .card-assignee .person-avatar { color: var(--board-ink); background: color-mix(in srgb, var(--person-color) 25%, var(--board-card)); }
-.card-assignee .person-name { order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-assignee .person-name { position: relative; order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-assignee .person-name > .visually-hidden { top: 0; left: 0; }
 .card-custom-detail { margin-left: 0; font-size: 10px; }
 .empty-column { min-height: 76px; padding: 28px 9px; color: var(--board-muted); background: transparent; border: 1px dashed var(--board-line); border-radius: 12px; font-size: 13px; line-height: 1.4; }
 .empty-column strong { color: var(--board-ink); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
