@@ -128,6 +128,8 @@ test.describe('settings view', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardArea').selectOption('internal');
+    await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toContainText('Internal');
+    await page.locator('#cardArea').selectOption('ledgerboard');
     await page.locator('#cardDialog .close-dialog-button').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
     await page.locator('#boardAnalyticsButton').click();

@@ -33,7 +33,6 @@
 .ticket-panel-menu button:hover, .ticket-panel-menu button:focus-visible { background: var(--board-soft); }
 .ticket-panel-menu .ticket-panel-danger { color: var(--danger); }
 .ticket-panel-body { display: flex; flex: 1; flex-direction: column; gap: 0; padding: 0 20px 20px; }
-.ticket-panel-body > #cardNoticeSlot:empty { display: none; }
 .ticket-panel-body .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
 .ticket-panel-body .field > span:not(.visually-hidden):not(.ticket-field-error) { color: var(--ink-3); font-size: 13.5px; font-weight: 400; }
 .ticket-panel-body .field input, .ticket-panel-body .field select, .ticket-panel-body .field textarea { min-width: 0; width: 100%; border: 1px solid var(--board-line); border-radius: 7px; background: var(--board-card); color: var(--board-ink); font-family: var(--font); }
@@ -70,4 +69,13 @@
   .ticket-panel { inset: 112px 0 0; width: 100%; max-width: 100%; border-right: 0; border-radius: 18px 18px 0 0; box-shadow: none; }
   .ticket-panel-header { padding: 14px 18px 0; }
   .ticket-panel-body { padding: 0 18px 20px; }
+}
+
+@media (forced-colors: active) {
+  .ticket-panel { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .ticket-panel-body .field input, .ticket-panel-body .field select, .ticket-panel-body .field textarea { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .ticket-panel-body .ticket-title-field textarea, .ticket-panel-body .ticket-description-field textarea { border: 1px solid CanvasText; }
+  .ticket-panel-body .ticket-title-field textarea:focus, .ticket-panel-body .ticket-description-field textarea:focus { outline: 2px solid Highlight; outline-offset: -1px; }
+  .ticket-panel-diagram button { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+  .ticket-panel-diagram button:disabled { color: GrayText; border-color: GrayText; }
 }

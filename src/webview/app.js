@@ -1195,7 +1195,8 @@
         ticketPanel.onKeydown(event);
         return;
       }
-      if (event.key === "Escape" && event.target instanceof HTMLSelectElement && event.target.matches(":open")) return;
+      if (event.key === "Escape" && event.target instanceof HTMLSelectElement
+          && window.CSS?.supports?.("selector(select:open)") && event.target.matches(":open")) return;
       if (event.key === "Escape" && !elements.filtersPopover.hidden) {
         event.preventDefault();
         event.stopPropagation();
@@ -1251,6 +1252,7 @@
     });
 
     window.addEventListener("beforeunload", (event) => {
+      if (ticketPanel.pending()) ticketPanel.flush();
       if (hasUnsavedLocalWork() || !sampleActive() && (ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || state.editingColumnId
           || (["draft", "imported"].includes(state.storageMode) && state.needsExport))) {
         event.preventDefault();

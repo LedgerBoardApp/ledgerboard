@@ -21,6 +21,7 @@
     let opener = null;
     let menuOpener = null;
     let selectPopup = false;
+    let keyboard = false;
     const nativeSelectState = Boolean(root.CSS?.supports?.("selector(select:open)"));
 
     function field(name) { return elements[fields[name]]; }
@@ -64,6 +65,10 @@
     }
 
     function growTitle() { growText("title"); growText("description"); }
+
+    function focusPanel() {
+      (keyboard ? field("title") : panel).focus({ preventScroll: true });
+    }
 
     function setError(message = "") {
       field("title").setAttribute("aria-invalid", message ? "true" : "false");
@@ -187,7 +192,7 @@
       if (cardId && !model.findCard(getBoard(), cardId)) return false;
       if (isOpen() && id === cardId) {
         if (!flush({ focus: true })) return false;
-        if (focus) field("title").focus({ preventScroll: true });
+        if (focus) focusPanel();
         return true;
       }
       if (isOpen() && !flush({ focus: true })) return false;
@@ -224,7 +229,7 @@
       namePanel(current.title);
       panel.show();
       panel.scrollTop = 0;
-      if (focus) field("title").focus({ preventScroll: true });
+      if (focus) focusPanel();
       growTitle();
       if (oldId !== id) getState().cardOpener = opener;
       render();
@@ -315,9 +320,11 @@
 
     function configure() {
       document.addEventListener("keydown", (event) => {
+        if (["Tab", "Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) keyboard = true;
         if (["Tab", "Enter", " "].includes(event.key) || event.target instanceof Node && panel.contains(event.target)) panel.dataset.keyboardFocus = "true";
       }, true);
       document.addEventListener("pointerdown", (event) => {
+        keyboard = false;
         panel.dataset.keyboardFocus = event.target instanceof Element && panel.contains(event.target)
           && event.target.matches("textarea, select") ? "true" : "false";
       }, true);

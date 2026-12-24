@@ -57,6 +57,7 @@ test.describe('stable Chromium board visuals', () => {
   test('matches the populated ticket panel', async ({ page }) => {
     await openBoard(page);
     await setVisualFonts(page);
+    await waitForLoadToast(page);
     await openCardDialog(page, 'AO-004');
     await expect(page.locator('#cardTitle')).toHaveValue('Ship assignment history');
     await expect(page.locator('#cardDialog')).toHaveScreenshot('ticket-dialog-linux.png', screenshot);

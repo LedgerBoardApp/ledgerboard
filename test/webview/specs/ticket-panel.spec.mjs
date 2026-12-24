@@ -32,6 +32,8 @@ test('keeps the board interactive beside a named ticket panel and restores keybo
   await page.locator('#searchInput').fill('');
   await card(page, 'AO-002').click();
   await expect(panel(page)).toHaveAccessibleName('AO-002, Define reporting signal');
+  await expect(panel(page)).toBeFocused();
+  await expect(page.locator('#cardTitle')).not.toBeFocused();
   await expect(page.locator('#cardTitle')).toHaveCSS('outline-style', 'none');
   await expect(card(page, 'AO-001')).not.toHaveClass(/is-open/);
   await expect(card(page, 'AO-002')).toHaveClass(/is-open/);
@@ -197,6 +199,23 @@ test('flushes a pending edit before reload without asking when the edit is alrea
   await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness.lastPosted('reload')))).toBe(true);
 });
 
+test('guards leave-page and update safety while applying pending text before a page reload', async ({ page }) => {
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Pending at page reload');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('editing');
+  expect(await page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  })).toBe(true);
+  await expect(card(page, 'AO-001')).toContainText('Pending at page reload');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unsaved');
+  await saveNow(page);
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
+});
+
 test('edits five tickets in a row without a confirmation and keeps board shortcuts working', async ({ page }) => {
   await openBoard(page);
   await holdOrdinaryAutosave(page);
@@ -257,7 +276,7 @@ test('keeps dragging and the selected column in sync while a panel is open', asy
   await expect(page.locator('#cardColumn')).toHaveValue('doing');
   await expect(card(page, 'AO-001')).toHaveClass(/is-open/);
   await expect(panel(page)).toBeVisible();
-  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(panel(page)).toBeFocused();
 });
 
 test('fills a phone and grows the title without hiding the other fields', async ({ page }) => {
@@ -318,7 +337,7 @@ test('updates a clean open panel externally and keeps a deleted ticket copyable'
   });
   await expect(page.locator('#cardTitle')).toHaveValue('External panel title');
   await expect(panel(page)).toHaveAccessibleName('AO-002, External panel title');
-  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(panel(page)).toBeFocused();
   await page.evaluate(() => {
     const harness = window.ledgerboardHarness;
     const board = window.LedgerBoardModel.parseBoard(harness.boardSource());
@@ -333,6 +352,20 @@ test('updates a clean open panel externally and keeps a deleted ticket copyable'
   await expect(card(page, 'AO-002')).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Close' }).click();
   await expect(panel(page)).toBeHidden();
+});
+
+test.describe('touch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('opens on the panel without raising the on-screen keyboard until a field is tapped', async ({ page }) => {
+    await openBoard(page);
+    await card(page, 'AO-001').tap();
+    await expect(panel(page)).toBeFocused();
+    await expect(page.locator('#cardTitle')).not.toBeFocused();
+    await page.locator('#cardTitle').tap();
+    await expect(page.locator('#cardTitle')).toBeFocused();
+    await expect(page.locator('#cardTitle')).toHaveCSS('outline-style', 'solid');
+  });
 });
 
 test('exposes ordering and confirmed deletion in More actions without trapping Tab', async ({ page }) => {

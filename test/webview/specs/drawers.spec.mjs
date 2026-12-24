@@ -9,7 +9,7 @@ test('opens a ticket panel beside the board and returns focus to its opener', as
   await opener.click();
   const drawer = page.getByRole('dialog', { name: 'AO-001, Confirm research themes' });
   await expect(drawer).toBeVisible();
-  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(drawer).toBeFocused();
   await expect(drawer.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
   await expect(drawer.getByRole('combobox', { name: 'Column' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Priority' })).toBeVisible();
