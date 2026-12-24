@@ -343,7 +343,7 @@ test.describe('Studio unsaved-work guards', () => {
     });
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Unsaved board title');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#unsavedIndicator')).toBeVisible();
 
     await page.locator('.view-tab[data-view="diagrams"]').click();

@@ -78,7 +78,7 @@ test('the Website launch sample uses the exact board and real local editing', as
 
   await page.locator('[data-card-id="AO-007"] h3').click();
   await page.locator('#cardTitle').fill('Launch flow edited');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Launch flow edited');
   await expect(page.locator('#saveStateLabel')).toHaveText('Interactive preview');
   await boardAction(page, '#sampleFilesButton');
@@ -493,10 +493,17 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(board(page)).toBeVisible();
   await expect(page.locator('#cardDialog')).toBeHidden();
   expect(await beforeUnload(page)).toBe(true);
-  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('editing');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
   await returnFromSample(page);
   await expect(page.locator('#cardDialog')).toBeVisible();
   await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted real title');
+  await page.locator('#cardTitle').fill('');
+  await page.evaluate(() => { window.location.hash = 'example'; });
+  await expect(board(page)).toBeVisible();
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('editing');
+  await returnFromSample(page);
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#cardTitle')).toHaveValue('');
 });
 
 test('a fresh standalone diagram draft is restored from its first linked sample opening', async ({ page }) => {
@@ -591,6 +598,7 @@ test('unlinked sample tickets have truthful drawer and context actions without f
   await expect(studio(page)).toBeHidden();
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
   await page.keyboard.press('Escape');
+  await expect(page.locator('#cardDialog')).toBeHidden();
   await card.focus();
   await page.keyboard.press('Shift+F10');
   await expect(page.locator('#cardActionMenu')).toBeVisible();

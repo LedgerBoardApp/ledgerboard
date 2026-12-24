@@ -17,6 +17,7 @@
     <!-- LEDGERBOARD_STYLES -->
     <!-- LEDGERBOARD_START_STYLES -->
     <!-- LEDGERBOARD_BOARD_STYLES -->
+    <!-- LEDGERBOARD_TICKET_PANEL_STYLES -->
     <!-- LEDGERBOARD_PRODUCT_TOUR_STYLES -->
     <template id="ledgerboardDiagramStyles">
     <!-- LEDGERBOARD_STUDIO_STYLES -->
@@ -861,33 +862,47 @@
       </div>
     </dialog>
 
-    <dialog class="card-dialog board-drawer" id="cardDialog" aria-labelledby="cardDialogTitle">
-      <div class="dialog-header">
+    <dialog class="card-dialog ticket-panel" id="cardDialog" aria-labelledby="cardDialogTitle" aria-modal="false" tabindex="-1">
+      <div class="ticket-panel-header">
         <div>
-          <p class="visually-hidden" id="cardDialogEyebrow">New ticket</p>
-          <h2 id="cardDialogTitle">New ticket</h2>
+          <p class="ticket-panel-id" id="cardDialogEyebrow">New ticket</p>
+          <h2 class="visually-hidden" id="cardDialogTitle">New ticket</h2>
         </div>
-        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
+        <div class="ticket-panel-actions">
+          <button class="icon-button ticket-more-button" id="cardPanelMore" type="button" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="cardPanelMenu"><svg class="board-icon" aria-hidden="true"><use href="#board-menu"/></svg></button>
+          <div class="ticket-panel-menu" id="cardPanelMenu" role="menu" aria-label="More actions" hidden>
+            <button id="duplicateCardButton" type="button" role="menuitem">Duplicate</button>
+            <button id="moveCardTopButton" type="button" role="menuitem">Move to top</button>
+            <button id="moveCardBottomButton" type="button" role="menuitem">Move to bottom</button>
+            <button class="ticket-panel-danger" id="deleteCardButton" type="button" role="menuitem" hidden>Delete</button>
+          </div>
+          <button class="icon-button close-dialog-button" id="cardPanelClose" type="button" data-close-dialog title="Close" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
+        </div>
       </div>
 
       <form method="dialog" id="cardForm">
-        <div class="dialog-body">
+        <div class="ticket-panel-body">
           <div id="cardNoticeSlot"></div>
           <p class="card-external-notice" id="cardExternalNotice" role="status" hidden></p>
           <input id="cardId" type="hidden">
-          <label class="field full-field">
-            <span>Ticket title</span>
-            <input id="cardTitle" type="text" maxlength="140" placeholder="What needs doing?" autocomplete="off" required autofocus>
+          <label class="field ticket-title-field">
+            <span class="visually-hidden">Ticket title</span>
+            <textarea id="cardTitle" rows="1" maxlength="140" placeholder="What needs doing?" autocomplete="off" aria-describedby="cardTitleError" required></textarea>
+            <span class="ticket-field-error" id="cardTitleError" role="alert" hidden></span>
           </label>
-          <label class="field full-field">
-            <span>Description <span class="drawer-optional">· Optional</span></span>
-            <textarea id="cardDescription" rows="4" maxlength="360" placeholder="Describe the work and what done looks like."></textarea>
+          <label class="field ticket-description-field">
+            <span class="visually-hidden">Details</span>
+            <textarea id="cardDescription" rows="1" maxlength="360" placeholder="Add details"></textarea>
           </label>
 
-          <div class="dialog-field-grid">
+          <div class="ticket-panel-fields">
             <label class="field">
-              <span>Status</span>
+              <span>Column</span>
               <select id="cardColumn"></select>
+            </label>
+            <label class="field">
+              <span>Person</span>
+              <select id="cardAssignee"></select>
             </label>
             <label class="field">
               <span>Priority</span>
@@ -902,24 +917,12 @@
               <span>Label</span>
               <select id="cardArea" required></select>
             </label>
-            <label class="field">
-              <span>Assignee</span>
-              <select id="cardAssignee"></select>
-            </label>
           </div>
-          <div class="field full-field drawer-linked-field">
-            <span id="cardLinkedLabel">Linked diagram</span>
-            <button class="drawer-linked-button" id="cardLinkedDiagrams" type="button" aria-labelledby="cardLinkedLabel cardLinkedText" disabled><span id="cardLinkedText">No diagram</span><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
+          <div class="ticket-panel-diagram">
+            <h3 id="cardLinkedLabel"><svg class="board-icon" aria-hidden="true"><use href="#board-diagram"/></svg>Diagram</h3>
+            <button class="drawer-linked-button" id="cardLinkedDiagrams" type="button" aria-labelledby="cardLinkedLabel cardLinkedText" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-diagram"/></svg><span id="cardLinkedText">No diagram</span><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
           </div>
-          <p class="card-external-notice" id="cardDraftNotice" role="alert" hidden>Save changes or Cancel before opening linked diagrams.</p>
-          <p class="drawer-hint" id="cardSaveHint">Changes are saved when you create or update the ticket.</p>
-        </div>
-
-        <div class="dialog-footer">
-          <button class="danger-button" id="deleteCardButton" type="button" hidden>Delete</button>
-          <span class="dialog-spacer"></span>
-          <button class="secondary-button" type="button" data-close-dialog>Cancel</button>
-          <button class="primary-button" id="submitCardButton" type="submit">Create ticket</button>
+          <p class="card-external-notice" id="cardDraftNotice" role="alert" hidden>Finish the ticket title before opening linked diagrams.</p>
         </div>
       </form>
     </dialog>
@@ -1212,6 +1215,7 @@
     <!-- LEDGERBOARD_HOST -->
     <!-- LEDGERBOARD_STORAGE -->
     <!-- LEDGERBOARD_MODEL -->
+    <!-- LEDGERBOARD_TICKET_PANEL -->
     <!-- LEDGERBOARD_SAMPLE -->
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->

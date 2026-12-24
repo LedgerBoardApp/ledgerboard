@@ -91,7 +91,7 @@ test.describe('board journeys across viewports and themes', () => {
     await openCardDialog(page, 'AO-007');
     await page.locator('#cardArea').selectOption('internal');
     await page.locator('#cardAssignee').selectOption('priya-shah');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await showColumn(page, 'inbox');
     await expect(ticket(page, 'AO-007')).toContainText('Validate viewport journeys');
@@ -108,7 +108,7 @@ test.describe('board journeys across viewports and themes', () => {
     await page.locator('#cardDescription').fill('Keep the saved ticket and history after reopening.');
     await page.locator('#cardPriority').selectOption('P1');
     await page.locator('#cardAssignee').selectOption('maya-chen');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(ticket(page, 'AO-007')).toContainText('Verify viewport journeys');
     await expect(ticket(page, 'AO-007')).toContainText('Maya Chen');
     await saveNow(page);
@@ -117,7 +117,7 @@ test.describe('board journeys across viewports and themes', () => {
 
     await openCardDialog(page, 'AO-007');
     await page.locator('#cardColumn').selectOption('doing');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('.card-list[data-column="doing"] [data-card-id="AO-007"]')).toHaveCount(1);
     expect(await columnCardIds(page, 'doing')).toEqual(['AO-004', 'AO-007']);
     await waitForSaved(page);

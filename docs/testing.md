@@ -78,7 +78,7 @@ npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium
 `npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
 It is part of `test:all` and `preflight`; the raw default `npx playwright test` remains
 Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the rendered board,
-ticket dialog, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
+ticket panel, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
 A/AA in both light and dark host themes. The existing keyboard, focus restoration, and
 accessible-name tests remain enabled.
 
@@ -88,9 +88,9 @@ accessible-name tests remain enabled.
 and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
 the caret and disables animations. It waits for `document.fonts.ready` so the bundled
 Schibsted Grotesk and Atkinson Hyperlegible Mono fonts load before capture. CI also verifies
-Ubuntu's `fonts-liberation` package for fallback scripts. Board captures wait for the initial
-load toast to disappear; no fixed sleep or masked overlay is used. The baselines are stored
-next to the spec, without a project name, as `*-linux.png`. The spec skips non-Chromium
+Ubuntu's `fonts-liberation` package for fallback scripts. Board and ticket captures wait for
+the initial load toast to disappear; no fixed sleep or masked overlay is used. The baselines
+are stored next to the spec, without a project name, as `*-linux.png`. The spec skips non-Chromium
 engines and non-Linux hosts; it is not a cross-platform screenshot contract.
 
 ```sh

@@ -11,7 +11,7 @@ const packageVersion = JSON.parse(
 async function renameCard(page, cardId, title) {
   await openCardDialog(page, cardId);
   await page.locator('#cardTitle').fill(title);
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await expect(page.locator('#cardDialog')).toBeHidden();
 }
 
@@ -146,13 +146,17 @@ test('a failed or declined save leaves the board open and reports why', async ({
   await expect(page.locator('#unsavedIndicator')).toBeVisible();
 });
 
-test('an open edit blocks an update until it is finished', async ({ page }) => {
+test('an open pristine ticket is safe and pending typing blocks an update until it is applied', async ({ page }) => {
   await openBoard(page);
   await openCardDialog(page, 'AO-001');
 
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety())).toMatchObject({ status: 'clean' });
+  await page.locator('#cardTitle').fill('Pending during the update');
   const safety = await page.evaluate(() => window.LedgerBoardSession.updateSafety());
   expect(safety).toMatchObject({ status: 'editing' });
   await page.keyboard.press('Escape');
   await expect(page.locator('#cardDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety())).toMatchObject({ status: 'unsaved' });
+  await waitForSaved(page);
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety())).toMatchObject({ status: 'clean' });
 });

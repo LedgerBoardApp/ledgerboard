@@ -103,7 +103,7 @@ export async function quickAdd(page, title, { description = '', column = 'inbox'
     if (priority) await page.locator('#cardPriority').selectOption(priority);
     if (assignee) await page.locator('#cardAssignee').selectOption(assignee);
     if (moveTo) await page.locator('#cardColumn').selectOption(moveTo);
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
   }
   return id;
 }

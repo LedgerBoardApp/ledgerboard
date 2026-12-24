@@ -8,7 +8,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Review before writing');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.clock.fastForward(3000);
     await waitForSaved(page);
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
@@ -21,7 +21,7 @@ test.describe('load, save, and recovery states', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending local change');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.evaluate(() => {
@@ -52,7 +52,7 @@ test.describe('load, save, and recovery states', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending while editor is dirty');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.evaluate(() => {
@@ -112,7 +112,7 @@ test.describe('load, save, and recovery states', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending local replacement');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.evaluate(() => {
@@ -135,7 +135,7 @@ test.describe('load, save, and recovery states', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Recovery evidence');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.evaluate(() => {
@@ -162,7 +162,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-004');
     await page.locator('#cardTitle').fill('Narrow review');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.keyboard.press('Control+s');
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.locator('#saveReviewDialog summary').click();
@@ -265,7 +265,7 @@ test.describe('load, save, and recovery states', () => {
 
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Renamed ticket');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await expect(page.locator('#unsavedIndicator')).toBeVisible();
     await expect(page.locator('#saveButton')).toBeEnabled();
@@ -279,7 +279,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Still local after timeout');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
 
     await page.locator('#saveButton').click();
@@ -301,7 +301,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Retained after transient retries');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.queueStageFailures([
       { code: 'offline-pending', message: 'Temporary read failure.', canRetry: true },
       { code: 'offline-pending', message: 'Temporary read failure.', canRetry: true },
@@ -328,7 +328,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Stalled first version');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.holdStageSave());
     await page.locator('#saveButton').click();
     await page.clock.fastForward(15_001);
@@ -336,7 +336,7 @@ test.describe('load, save, and recovery states', () => {
 
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Fresh retry version');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.resumeStageSave());
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
@@ -354,7 +354,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Retained after write timeout');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.locator('#saveButton').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
@@ -388,7 +388,7 @@ test.describe('load, save, and recovery states', () => {
 
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending provider write');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.saveError({
       code: 'partial-save',
       message: 'Persisted files: BOARD.md. Remaining files: KANBAN-HISTORY.md. Retry or reload.',
@@ -411,7 +411,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Provider outcome unknown');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => window.ledgerboardHarness.saveError({
       code: 'write-ambiguous',
       message: 'The provider write could not be verified. Reload or compare before continuing.',
@@ -434,7 +434,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Saved by shortcut');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#unsavedIndicator')).toBeVisible();
 
     await page.keyboard.press('Control+s');
@@ -449,7 +449,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Conflicting edit');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     // Simulate the file changing on disk between the read and the write.
     await page.evaluate(() => window.ledgerboardHarness.corruptDisk('# Rewritten elsewhere\n'));
@@ -467,7 +467,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local work in progress');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await page.evaluate(() => window.ledgerboardHarness.externalChange('BOARD.md'));
 

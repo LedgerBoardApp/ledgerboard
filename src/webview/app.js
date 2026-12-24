@@ -79,6 +79,9 @@
     activeSaveOperation: null,
     saveInFlight: false,
     saveQueued: false,
+    pendingBoardLoad: null,
+    reloadAfterPanelSave: false,
+    ticketEditDirty: false,
     saveOutcomeUnknown: false,
     pendingSave: null,
     saveFailureCount: 0,
@@ -152,6 +155,44 @@
   const sample = window.LedgerBoardSample;
 
   const elements = collectElements();
+  const ticketPanel = window.LedgerBoardTicketPanel.create({
+    elements, model, getBoard: () => state.board, getState: () => state,
+    getOptions: () => state.config,
+    apply: applyPanelField,
+    render: () => {
+      if (elements.cardDialog.open) {
+        elements.appShell.dataset.ticketPanel = "true";
+        elements.appShell.dataset.ticketId = state.editingCardId || "";
+      } else {
+        delete elements.appShell.dataset.ticketPanel;
+        delete elements.appShell.dataset.ticketId;
+      }
+      renderBoard();
+      populateAreaFilter();
+    },
+    safety: () => {
+      updateDirtyState();
+      scheduleUpdateSafetyCheck();
+      if (!ticketPanel.pending()) resumeExternalRefresh();
+    },
+    reveal: (cardId, column) => {
+      if (column) {
+        const label = state.board?.columns.find((item) => item.id === column)?.label || column;
+        setStatus(`${cardId} moved to ${label}`);
+      }
+      if (cardId) focusCard(cardId, { focus: false });
+    },
+    restore: (cardId, opener) => {
+      state.cardOpener = opener;
+      restoreCardFocus(cardId);
+    },
+    error: showError,
+    linked: cardPanelLink,
+    duplicate: duplicateTicket,
+    move: moveTicketToPosition,
+    remove: requestCardDeletion,
+    sample: sampleActive,
+  });
   let startScreen;
   let diagramEditor;
   let diagramGallery;
@@ -300,8 +341,9 @@
       "statusMessage", "unsavedIndicator", "lastLoadedLabel", "sampleFooter", "sampleFooterMessage", "sampleReturn", "sampleReturnLabel",
       "sampleMeta", "sampleMetaDivider", "sampleFilesButton", "sampleFilesDialog", "sampleFilesClose", "sampleBoardSource", "sampleConfigSource", "sampleHistorySource", "cardDialog", "cardForm",
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
-      "cardArea", "cardAssignee", "cardColumn", "cardPriority", "deleteCardButton", "submitCardButton",
-      "cardLinkedDiagrams", "cardLinkedText", "cardSaveHint", "cardDraftNotice",
+      "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
+      "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError",
+      "cardLinkedDiagrams", "cardLinkedText", "cardDraftNotice",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
       "cardActionMenu", "cardActionMenuCardId", "cardActionMenuCardTitle", "cardActionMenuEntitySwatch",
       "cardActionMenuEntityName", "cardActionMenuAssignee", "cardActionMenuAvatar", "cardActionMenuAssigneeName",
@@ -443,15 +485,15 @@
     const saved = state.sampleCard;
     if (!saved) return;
     if (!suspendedCardDirty(saved)) {
-      delete state.sampleCard;
-      return;
+      if (!saved.reopen) {
+        delete state.sampleCard;
+        return;
+      }
     }
     if (!state.board || saved.boardIdentity !== state.boardIdentity) return;
     if (saved.id && !model.findCard(state.board, saved.id)) return;
     openCardDialog(saved.id);
-    const fields = elements.cardForm.querySelectorAll(".field :is(input,textarea,select)");
-    fields.forEach((field, index) => { field.value = saved.values[index] ?? field.value; });
-    elements.cardDialog.draft = saved.draft;
+    if (suspendedCardDirty(saved)) ticketPanel.fromSuspended(saved);
     elements.cardDraftNotice.hidden = saved.draftNotice;
     elements.cardExternalNotice.hidden = saved.externalNotice;
     if (saved.externalText) elements.cardExternalNotice.textContent = saved.externalText;
@@ -502,15 +544,17 @@
       clearAutosaveTimer();
       clearSaveOperationTimers();
       if (elements.cardDialog.open) {
-        if (cardDirty()) {
+        const wasPending = cardDirty();
+        ticketPanel.flush();
+        if (wasPending || cardDirty()) {
           realState.sampleCard = {
-            values: cardValues(), id: state.editingCardId, draft: elements.cardDialog.draft?.slice(),
+            ...ticketPanel.suspended(),
             title: elements.cardDialogTitle.textContent, boardIdentity: state.boardIdentity,
             draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
-            externalText: elements.cardExternalNotice.textContent,
+            externalText: elements.cardExternalNotice.textContent, reopen: wasPending,
           };
         }
-        closeCardDialog({ restore: false });
+        closeCardDialog({ restore: false, force: true });
       }
       if (elements.settingsView.open) elements.settingsView.close();
       diagramEditor?.pauseForSample();
@@ -569,7 +613,7 @@
   function leaveSample({ fromLocation = false, home = false, about = false } = {}) {
     if (!sampleActive() || !realState) return;
     sampleUi = boardUi();
-    if (elements.cardDialog.open) closeCardDialog({ restore: false });
+    if (elements.cardDialog.open) closeCardDialog({ restore: false, force: true });
     if (elements.settingsView.open) elements.settingsView.close();
     if (elements.sampleFilesDialog.open) elements.sampleFilesDialog.close();
     state = realState;
@@ -615,7 +659,7 @@
     if (home) document.getElementById("startWelcome")?.focus({ preventScroll: true });
     else if (sampleReturnFocus?.isConnected && sampleReturnFocus.getClientRects().length) sampleReturnFocus.focus({ preventScroll: true });
     else if (state.currentView === "home") document.getElementById("startTogetherLink")?.focus({ preventScroll: true });
-    else if (state.currentView === "board") (isDraft() ? elements.draftBoardTitle : elements.boardTitle).focus({ preventScroll: true });
+    else if (state.currentView === "board" && !elements.cardDialog.open) (isDraft() ? elements.draftBoardTitle : elements.boardTitle).focus({ preventScroll: true });
     const messages = sampleHostMessages.splice(0);
     for (const message of messages) handleExtensionMessage({ data: message });
     if (state.activeSaveOperation) {
@@ -827,7 +871,7 @@
     elements.boardActionsMenu.addEventListener("click", (event) => {
       if (!(event.target instanceof Element) || !event.target.closest("button")) return;
       if (elements.boardActionsMenu.hidden) return;
-      closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") && elements.boardActionsMenu.contains(document.activeElement) });
+      closeBoardActions({ restoreFocus: !document.querySelector("dialog:modal") && elements.boardActionsMenu.contains(document.activeElement) });
     });
     elements.filtersToggle.addEventListener("click", () => {
       if (elements.filtersPopover.hidden) openFilters();
@@ -874,7 +918,7 @@
       try {
         exportBundle();
       } finally {
-        closeBoardActions({ restoreFocus: !document.querySelector("dialog[open]") });
+        closeBoardActions({ restoreFocus: !document.querySelector("dialog:modal") });
       }
     });
     elements.importBoardFilesButton.addEventListener("click", () => chooseImportFiles(elements.importBoardFilesInput));
@@ -911,10 +955,7 @@
       event.preventDefault();
       closeSettings();
     });
-    for (const [drawer, close] of [
-      [elements.cardDialog, () => closeCardDialog()],
-      [elements.settingsView, () => closeSettings()],
-    ]) {
+    for (const [drawer, close] of [[elements.settingsView, () => closeSettings()]]) {
       drawer.addEventListener("keydown", (event) => {
         if (event.key !== "Tab") return;
         const focusable = [...drawer.querySelectorAll(
@@ -1023,6 +1064,9 @@
     });
     elements.priorityFilter.addEventListener("change", renderBoard);
     elements.boardCanvas.addEventListener("scroll", syncMobileColumnFromScroll, { passive: true });
+    elements.boardCanvas.addEventListener("scroll", () => {
+      if (!elements.cardDialog.open && elements.boardCanvas.scrollLeft === 0) delete elements.appShell.dataset.ticketScroll;
+    }, { passive: true });
     elements.boardCanvas.addEventListener("pointerdown", clearMobileColumnIntent, { passive: true });
     elements.boardCanvas.addEventListener("touchstart", clearMobileColumnIntent, { passive: true });
     elements.boardCanvas.addEventListener("wheel", (event) => {
@@ -1081,28 +1125,9 @@
     });
     elements.boardSettingsButton.addEventListener("click", () => openSettings("general", elements.boardSettingsButton));
 
-    elements.cardForm.addEventListener("submit", submitCard);
     elements.cardForm.addEventListener("input", () => {
       if (!cardDirty()) elements.cardDraftNotice.hidden = true;
     });
-    elements.cardDialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      closeCardDialog();
-    });
-    elements.cardLinkedDiagrams.addEventListener("click", () => {
-      const id = state.editingCardId;
-      if (!id || (sampleActive() && id !== sample.ticketId)) return;
-      if (cardDirty()) {
-        elements.cardDraftNotice.hidden = false;
-        return;
-      }
-      state.cardOpener = null;
-      state.cardFocusId = null;
-      closeCardDialog({ restore: false });
-      if (sampleActive() && id === sample.ticketId) openSample("diagram");
-      else ensureDiagrams().gallery.showForTicket(id);
-    });
-    elements.deleteCardButton.addEventListener("click", () => requestCardDeletion());
     elements.cancelDeleteCardButton.addEventListener("click", cancelCardDeletion);
     elements.confirmDeleteCardButton.addEventListener("click", confirmCardDeletion);
     elements.deleteConfirmationDialog.addEventListener("cancel", (event) => {
@@ -1130,8 +1155,7 @@
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => {
         const dialog = button.closest("dialog");
-        if (dialog === elements.cardDialog) closeCardDialog();
-        else dialog.close();
+        if (dialog !== elements.cardDialog) dialog.close();
       });
     });
 
@@ -1166,13 +1190,22 @@
     });
 
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && document.querySelector("dialog:modal")) return;
+      if (event.key === "Escape" && !elements.cardPanelMenu.hidden) {
+        ticketPanel.onKeydown(event);
+        return;
+      }
+      if (event.key === "Escape" && event.target instanceof HTMLSelectElement
+          && window.CSS?.supports?.("selector(select:open)") && event.target.matches(":open")) return;
       if (event.key === "Escape" && !elements.filtersPopover.hidden) {
         event.preventDefault();
+        event.stopPropagation();
         closeFilters({ restoreFocus: true });
         return;
       }
       if (event.key === "Escape" && !elements.boardActionsMenu.hidden) {
         event.preventDefault();
+        event.stopPropagation();
         closeBoardActions({ restoreFocus: true });
         return;
       }
@@ -1186,11 +1219,16 @@
       }
       if (event.key === "Escape" && !elements.cardActionMenu.hidden) {
         event.preventDefault();
+        event.stopPropagation();
         closeCardActionMenu({ restoreFocus: true });
         return;
       }
       if (event.key === "Escape" && state.draggedCardId) {
         finishCardDrag();
+        return;
+      }
+      if (event.key === "Escape" && elements.cardDialog.open) {
+        ticketPanel.onKeydown(event);
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -1199,7 +1237,7 @@
           void diagramEditor?.save();
           return;
         }
-        if (state.dirtyBoard || state.dirtyConfig) {
+        if (ticketPanel.pending() || state.dirtyBoard || state.dirtyConfig) {
           persistChanges({ manual: true });
         }
       }
@@ -1207,13 +1245,15 @@
     });
 
     document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && ticketPanel.pending()) ticketPanel.flush();
       if (document.visibilityState === "hidden" && (state.dirtyBoard || state.dirtyConfig)) {
         persistChanges();
       }
     });
 
     window.addEventListener("beforeunload", (event) => {
-      if (hasUnsavedLocalWork() || !sampleActive() && (elements.cardDialog.open || suspendedCardDirty(state.sampleCard) || state.editingColumnId
+      if (ticketPanel.pending()) ticketPanel.flush();
+      if (hasUnsavedLocalWork() || !sampleActive() && (ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || state.editingColumnId
           || (["draft", "imported"].includes(state.storageMode) && state.needsExport))) {
         event.preventDefault();
         event.returnValue = "";
@@ -1240,7 +1280,7 @@
     if (event.altKey && (key === "arrowleft" || key === "arrowright")) {
       const card = target?.closest?.(".kanban-card[data-card-id]");
       if (!card || state.currentView !== "board" || !state.board || elements.boardView.hidden
-          || document.querySelector("dialog[open]")) return;
+          || document.querySelector("dialog:modal")) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
@@ -1269,7 +1309,7 @@
     if (key !== "n" && key !== "/") return;
     if (target?.isContentEditable || target?.closest?.(
       'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]',
-    ) || document.querySelector("dialog[open]") || state.editingColumnId || state.draggedCardId
+    ) || document.querySelector("dialog:modal") || state.editingColumnId || state.draggedCardId
         || !elements.cardActionMenu.hidden) return;
     if (key === "n") {
       if (elements.addCardButton.disabled) return;
@@ -1469,6 +1509,7 @@
   }
 
   function populateColumnSelect() {
+    const selected = elements.cardColumn.value;
     elements.cardColumn.replaceChildren();
     currentColumns().forEach((column) => {
       const option = document.createElement("option");
@@ -1476,6 +1517,7 @@
       option.textContent = column.label;
       elements.cardColumn.append(option);
     });
+    if (currentColumns().some((column) => column.id === selected)) elements.cardColumn.value = selected;
   }
 
   function currentColumns() {
@@ -1558,6 +1600,7 @@
 
   function saveDraftToFolder() {
     if (!isDraft() || state.draftFolderSaving) return;
+    if (!ticketPanel.flush({ focus: true })) return;
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: true });
     state.saveInFlight = false;
@@ -1986,7 +2029,8 @@
   }
 
   function hasPendingBoardChanges() {
-    return state.dirtyBoard || state.dirtyConfig
+    return (state.dirtyBoard && !(elements.cardDialog.open && state.ticketEditDirty && canAutosaveMove() && !hasProviderStorage()
+      && !["draft", "imported"].includes(state.storageMode) && !state.mergeConflicts.length)) || state.dirtyConfig
       || (state.storageMode === "imported" && state.needsExport)
       || (isDraft() && state.needsExport && draftHasContent());
   }
@@ -2055,6 +2099,7 @@
   }
 
   function exportBundle() {
+    if (!ticketPanel.flush({ focus: true })) return;
     if (!["draft", "imported", "onedrive", "google-drive", "provider"].includes(state.storageMode)
         || (state.saveInFlight && !isDraft())) return;
     if (hasProviderStorage()
@@ -2082,7 +2127,13 @@
   }
 
   function reloadRepository() {
-    if (keepUnfinishedCard()) return;
+    const panelSave = elements.cardDialog.open && (cardDirty() || state.ticketEditDirty);
+    if (keepUnfinishedCard({ save: panelSave })) return;
+    if (panelSave && state.saveInFlight && canAutosaveMove() && !hasProviderStorage()
+        && !["draft", "imported"].includes(state.storageMode) && !state.mergeConflicts.length) {
+      state.reloadAfterPanelSave = true;
+      return;
+    }
     if (state.recoveryFailure?.documentDiskDivergence) {
       updateSaveState(
         "error",
@@ -2108,11 +2159,18 @@
 
   function loadRepository(payload) {
     startupMark("board-load-start", { once: true });
-    if (state.sampleCard && !suspendedCardDirty(state.sampleCard)) delete state.sampleCard;
-    if (state.board && !sameBoardOrigin(payload) && hasUnfinishedCardEdit()) {
-      keepUnfinishedCard();
-      return;
+    const differentBoard = state.board && !sameBoardOrigin(payload);
+    if (state.sampleCard && (differentBoard || (!suspendedCardDirty(state.sampleCard) && !state.sampleCard.reopen))) delete state.sampleCard;
+    if (differentBoard) {
+      if (keepUnfinishedCard({ save: Boolean(elements.cardDialog.open && (cardDirty() || state.ticketEditDirty)) })) return;
+      if (state.saveInFlight && (state.pendingBoardLoad || (elements.cardDialog.open && state.ticketEditDirty))
+          && canAutosaveMove() && !hasProviderStorage() && !["draft", "imported"].includes(state.storageMode)) {
+        state.pendingBoardLoad = payload;
+        return;
+      }
     }
+    if (differentBoard && elements.cardDialog.open) closeCardDialog({ restore: false });
+    if (!state.externalReloadPending && elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
     if (state.quickAdd && state.board && !sameBoardOrigin(payload)) closeQuickAdd();
     elements.folderRecoveryPanel.hidden = true;
     const externalRefresh = state.externalReloadPending;
@@ -2193,6 +2251,8 @@
       state.storageRecovery
       && state.storageRecovery.base.configSource !== state.storageRecovery.next.configSource,
     );
+    if (differentBoard || !state.dirtyBoard) state.ticketEditDirty = false;
+    if (differentBoard) state.reloadAfterPanelSave = false;
     if (state.storageRecovery?.operationId) {
       const names = window.LedgerBoardStorage.BUNDLE_FILES;
       const source = window.LedgerBoardStorage.bundleSource;
@@ -2731,6 +2791,9 @@
     clearAnalyticsDrilldown();
     state.dirtyBoard = false;
     state.dirtyConfig = false;
+    state.ticketEditDirty = false;
+    state.pendingBoardLoad = null;
+    state.reloadAfterPanelSave = false;
     state.autoSaveMove = false;
     state.saveInFlight = false;
     state.saveOutcomeUnknown = false;
@@ -2922,7 +2985,7 @@
         state.mergeAutoBlocked = false;
         renderMergeConflicts();
       }
-      if (elements.cardDialog.open) {
+      if (ticketPanel.pending()) {
         elements.cardExternalNotice.textContent = "A board file changed outside LedgerBoard. Your typing is kept; review after applying it.";
         elements.cardExternalNotice.hidden = false;
       } else if (suspendedCardDirty(state.sampleCard)) {
@@ -2930,6 +2993,10 @@
         state.sampleCard.externalNotice = false;
       }
       const result = inspectSemanticExternal(message.bundle);
+      if (ticketPanel.pending() && result?.changes.some((change) => change.kind === "ticket-deleted" && change.ticketId === state.editingCardId)) {
+        elements.cardExternalNotice.textContent = "This ticket was deleted outside LedgerBoard. Your text is still here to copy.";
+        elements.cardExternalNotice.hidden = false;
+      }
       if (result?.conflicts.some((conflict) => ["history-rewrite", "bundle-invalid", "reference"].includes(conflict.kind))
         && !hasUnsavedBoardWork()) {
         state.externalChange = null;
@@ -3207,6 +3274,7 @@
   }
 
   function exportMergeRecovery() {
+    if (!ticketPanel.flush({ focus: true })) return;
     const content = sanitizeRecoveryExport({
       base: currentBundle(),
       local: state.board ? localBundle() : null,
@@ -3425,7 +3493,7 @@
   // Page reloads and updates check this; board refreshes check only the board.
   function hasUnsavedLocalWork() {
     if (sampleActive()) return updateSafety().status !== "clean";
-    return hasUnsavedBoardWork() || Boolean(diagramEditor?.hasUnsavedWork());
+    return hasUnsavedBoardWork() || ticketPanel.pending() || Boolean(diagramEditor?.hasUnsavedWork());
   }
 
   function hasUnsavedBoardWork() {
@@ -3437,10 +3505,9 @@
   }
 
   function hasEditInProgress() {
-    return suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || !elements.cardActionMenu.hidden
       || [
-        elements.cardDialog,
         elements.deleteConfirmationDialog,
         elements.columnRemovalDialog,
         elements.labelRemovalDialog,
@@ -3514,7 +3581,7 @@
   function renderExternalNotice() {
     const notice = state.externalChange;
     elements.externalChangeNotice.hidden = !notice;
-    if (notice?.kind === "deferred" && elements.cardDialog.open) elements.cardExternalNotice.hidden = true;
+    if (notice?.kind === "deferred" && elements.cardDialog.open && !ticketPanel.pending()) elements.cardExternalNotice.hidden = true;
     if (!notice) {
       delete elements.externalChangeNotice.dataset.kind;
       return;
@@ -3642,6 +3709,9 @@
     updateDraftHint();
     if (elements.draftHint.parentElement !== elements.boardView) elements.boardView.append(elements.draftHint);
     const focusedInput = captureBoardInputFocus();
+    const focusedCard = document.activeElement?.closest?.(".kanban-card[data-card-id]")?.dataset.cardId
+      || document.activeElement?.closest?.(".overview-card[data-overview-card-id]")?.dataset.overviewCardId
+      || document.activeElement?.closest?.("[data-analytics-card-id]")?.dataset.analyticsCardId;
     const oldEditor = elements.kanbanBoard.querySelector(".column-title-editor");
     if (oldEditor) oldEditor.dataset.redrawing = "true";
     const oldCards = new Map([...elements.kanbanBoard.querySelectorAll(".kanban-card[data-card-id]")].map((card) => [card.dataset.cardId, card.getBoundingClientRect()]));
@@ -3651,6 +3721,7 @@
       elements.mobileColumnTabs.replaceChildren();
       updateStats();
       renderFilterSummary();
+      ticketPanel.sync();
       return;
     }
 
@@ -3835,6 +3906,8 @@
       }
     }
     restoreBoardInputFocus(focusedInput);
+    if (focusedCard && document.activeElement === document.body) findVisibleCard(focusedCard)?.focus({ preventScroll: true });
+    ticketPanel.sync();
   }
 
   function captureBoardInputFocus() {
@@ -3873,6 +3946,7 @@
 
   function openQuickAdd(columnId = firstColumnId(), opener = document.activeElement, { focus = true } = {}) {
     if (!state.board || !state.board.columns.some((column) => column.id === columnId)) return;
+    if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
     if (state.quickAdd?.columnId === columnId && state.quickAddNode?.isConnected) {
       if (focus) state.quickAddNode.querySelector("textarea").focus();
       return;
@@ -4149,12 +4223,13 @@
     button.type = "button";
     button.className = overview ? "overview-card" : "kanban-card";
     button.classList.toggle("is-complete", card.checked || card.columnId === "done");
+    button.classList.toggle("is-open", Boolean(elements.cardDialog.open && state.editingCardId === card.id));
     button.draggable = !overview;
     if (overview) button.dataset.overviewCardId = card.id;
     else button.dataset.cardId = card.id;
-    button.setAttribute("aria-haspopup", overview ? "dialog" : "menu");
-    button.setAttribute("aria-controls", overview ? "cardDialog" : "cardActionMenu");
-    if (!overview) button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-controls", "cardDialog");
+    button.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === card.id));
     button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
     if (sampleActive()) {
       const fill = sample.labelFill(entity.color, entity.id);
@@ -4347,6 +4422,8 @@
     state.actionMenuCardId = card.id;
     state.actionMenuTrigger = trigger;
     trigger.setAttribute("aria-expanded", "true");
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-controls", "cardActionMenu");
     populateCardActionMenuContext(card);
     elements.cardActionMenu.hidden = false;
     positionCardActionMenu(trigger, pointer);
@@ -4356,7 +4433,9 @@
   function closeCardActionMenu({ restoreFocus = false } = {}) {
     const trigger = state.actionMenuTrigger;
     if (trigger?.isConnected) {
-      trigger.setAttribute("aria-expanded", "false");
+      trigger.setAttribute("aria-expanded", String(elements.cardDialog.open && state.editingCardId === trigger.dataset.cardId));
+      trigger.setAttribute("aria-haspopup", "dialog");
+      trigger.setAttribute("aria-controls", "cardDialog");
     }
     state.actionMenuCardId = null;
     state.actionMenuTrigger = null;
@@ -4473,6 +4552,10 @@
   function duplicateCardFromActionMenu() {
     const sourceCardId = state.actionMenuCardId;
     closeCardActionMenu();
+    duplicateTicket(sourceCardId);
+  }
+
+  function duplicateTicket(sourceCardId) {
     if (!sourceCardId) {
       showError(new Error("Choose a ticket to duplicate."));
       return;
@@ -4496,6 +4579,10 @@
   function moveCardFromActionMenu(position) {
     const cardId = state.actionMenuCardId;
     closeCardActionMenu({ restoreFocus: true });
+    moveTicketToPosition(cardId, position, { focus: true });
+  }
+
+  function moveTicketToPosition(cardId, position, { focus = false } = {}) {
     if (!cardId) return;
     const found = model.findCard(state.board, cardId);
     if (!found) {
@@ -4506,25 +4593,26 @@
     if (position === "top" ? found.cardIndex === 0 : found.cardIndex === found.column.cards.length - 1) return;
     try {
       if (moveTicket(cardId, found.column.id, targetIndex)) {
-        focusCard(cardId);
+        focusCard(cardId, { focus });
+        if (!focus) setStatus(`${cardId} moved to ${position}.`);
       }
     } catch (error) {
       showError(error);
     }
   }
 
-  function focusCard(cardId) {
+  function focusCard(cardId, { focus = true } = {}) {
     const target = findVisibleCard(cardId);
     if (!target) {
-      if (state.currentView === "analytics") focusAnalyticsTarget();
+      if (focus && state.currentView === "analytics") focusAnalyticsTarget();
       return;
     }
     const list = target.closest(".card-list");
     if (!list) {
-      target.focus();
+      if (focus) target.focus();
       return;
     }
-    target.focus({ preventScroll: true });
+    if (focus) target.focus({ preventScroll: true });
     const shell = target.closest(".kanban-card-shell") || target;
     const style = getComputedStyle(list);
     const gap = Number.parseFloat(style.rowGap) || 0;
@@ -4543,8 +4631,9 @@
     else if (column) {
       const canvas = elements.boardCanvas.getBoundingClientRect();
       const lane = column.getBoundingClientRect();
+      const visibleRight = elements.cardDialog.open && window.innerWidth > 760 ? elements.cardDialog.getBoundingClientRect().left : canvas.right;
       if (lane.left < canvas.left) elements.boardCanvas.scrollLeft += lane.left - canvas.left;
-      else if (lane.right > canvas.right) elements.boardCanvas.scrollLeft += lane.right - canvas.right;
+      else if (lane.right > visibleRight) elements.boardCanvas.scrollLeft += lane.right - visibleRight;
     }
   }
 
@@ -4952,103 +5041,57 @@
 
   function openCardDialog(cardId, defaultColumn) {
     startupMark("first-action", { once: true });
-    if (!state.board) {
-      return;
-    }
+    if (!state.board) return;
     if (!cardId) {
       openQuickAdd(defaultColumn || firstColumnId());
       return;
     }
-    const found = cardId ? model.findCard(state.board, cardId) : null;
-    const card = found?.card;
-    const active = document.activeElement;
-    state.cardOpener = active instanceof HTMLElement && active !== document.body && active.getClientRects().length
-      && !elements.cardActionMenu.contains(active) ? active : null;
-    state.cardFocusId = null;
-    state.cardRestored = false;
-    elements.cardExternalNotice.hidden = true;
-    elements.cardDraftNotice.hidden = true;
-    state.editingCardId = cardId;
-    state.pendingDeletionCardId = null;
-    state.deleteConfirmationFocusTarget = null;
-
-    elements.cardId.value = card?.id || "";
-    elements.cardTitle.value = card?.title || "";
-    elements.cardDescription.value = card?.detailValues.description || "";
-    elements.cardArea.value = card?.area || state.config.entities[0]?.id || "meta";
-    elements.cardAssignee.value = card?.detailValues.assignee || "";
-    elements.cardColumn.value = card?.columnId || defaultColumn || firstColumnId();
-    elements.cardPriority.value = card?.priority || "P2";
-    elements.cardDialog.draft = cardValues();
-    elements.cardDialogEyebrow.textContent = card ? card.id : "New ticket";
-    elements.cardDialogTitle.textContent = card ? `Edit ${card.id}` : "New ticket";
-    elements.submitCardButton.textContent = card ? "Save changes" : "Create ticket";
-    elements.deleteCardButton.hidden = !card;
-    const unlinkedSample = sampleActive() && card?.id !== sample.ticketId;
-    elements.cardLinkedDiagrams.disabled = !card || unlinkedSample;
-    elements.cardLinkedText.textContent = card && sampleActive() && card.id === sample.ticketId ? sample.diagramTitle
-      : card && !unlinkedSample ? "Linked diagrams" : "No diagram";
-    elements.cardLinkedDiagrams.querySelector("use").setAttribute("href", card && !unlinkedSample ? "#board-arrow" : "#board-chevron");
-    elements.cardSaveHint.textContent = sampleActive() ? "Changes stay in this tab until you reload."
-      : ["draft", "imported"].includes(state.storageMode)
-      ? "Changes stay in this tab until saved or exported."
-      : "Changes are saved when you create or update the ticket.";
-    elements.cardDialog.showModal();
-    elements.cardDialog.scrollTop = 0;
-    placeDrawerNotices();
-    elements.cardTitle.focus({ preventScroll: true });
-  }
-
-  function submitCard(event) {
-    event.preventDefault();
-    const values = readCardForm();
-    try {
-      validateCardForm(values);
-      let ticketMove = false;
-      let cardId = state.editingCardId;
-      if (state.editingCardId) {
-        ticketMove = updateExistingCard(state.editingCardId, values);
-      } else {
-        cardId = addNewCard(values);
-      }
-      model.validateBoard(state.board);
-      markDirty("board", { ticketMove });
-      renderBoard();
-      populateAreaFilter();
-      state.cardFocusId = cardId;
-      closeCardDialog();
-      if (ticketMove) focusCard(cardId);
-      showToast(state.editingCardId ? "Ticket updated." : "Ticket added.", "success");
-    } catch (error) {
-      showError(error);
+    if (!model.findCard(state.board, cardId)) {
+      showError(new Error(`Could not find ${cardId}. Reload the board and try again.`));
+      return;
     }
+    if (!ticketPanel.open(cardId, defaultColumn)) return;
+    placeDrawerNotices();
   }
 
-  function closeCardDialog({ restore = true } = {}) {
-    if (!elements.cardDialog.open) return;
-    if (!restore) state.cardRestored = true;
-    elements.cardDialog.close();
+  function cardPanelLink() {
+    const id = state.editingCardId;
+    const match = id && state.board ? model.findCard(state.board, id) : null;
+    if (!match) return null;
+    const unlinkedSample = sampleActive() && id !== sample.ticketId;
+    return {
+      enabled: !unlinkedSample,
+      text: sampleActive() ? (unlinkedSample ? "No diagram" : sample.diagramTitle) : "Linked diagrams",
+      action: () => {
+        if (unlinkedSample) return;
+        state.cardOpener = null;
+        state.cardFocusId = null;
+        closeCardDialog({ restore: false });
+        if (sampleActive() && id === sample.ticketId) openSample("diagram");
+        else ensureDiagrams().gallery.showForTicket(id);
+      },
+    };
+  }
+
+  function closeCardDialog({ restore = true, force = false } = {}) {
+    if (!ticketPanel.close({ restore, force })) return false;
     placeDrawerNotices();
     placeToastRegion();
-    if (restore) restoreCardFocus();
-  }
-
-  function cardValues() {
-    return Array.from(elements.cardForm.querySelectorAll(".field :is(input,textarea,select)"), (field) => field.value);
+    return true;
   }
 
   function cardDirty() {
-    const current = cardValues();
-    return elements.cardDialog.draft?.some((value, index) => value !== current[index]) ?? false;
+    return ticketPanel.pending();
   }
 
   function suspendedCardDirty(saved) {
-    return Boolean(saved?.draft?.some((value, index) => value !== saved.values[index]));
+    return Boolean(saved?.draft && Object.entries(saved.draft).some(([key, value]) =>
+      ["title", "description"].includes(key) && value !== saved.values[key]));
   }
 
   function hasUnfinishedCardEdit() {
     if (sampleActive()) return false;
-    if (elements.cardDialog.open && cardDirty()) return true;
+    if (cardDirty()) return true;
     return suspendedCardDirty(state.sampleCard);
   }
 
@@ -5058,20 +5101,26 @@
       && (state.storage?.adapterId || "") === (payload.storage?.adapterId || "");
   }
 
-  function keepUnfinishedCard() {
-    if (!hasUnfinishedCardEdit()) return false;
+  function keepUnfinishedCard({ save = false } = {}) {
+    if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) {
+      showToast("Finish the ticket title before replacing or reloading this board.", "warning");
+      return true;
+    }
+    if (save && state.dirtyBoard && !state.saveInFlight && canAutosaveMove() && !hasProviderStorage()
+        && !["draft", "imported"].includes(state.storageMode)) persistChanges();
+    if (!suspendedCardDirty(state.sampleCard)) return false;
     if (state.currentView !== "board") setView("board");
     if (!elements.cardDialog.open) restoreSuspendedCard();
     if (elements.cardDialog.open) elements.cardTitle.focus({ preventScroll: true });
-    showToast("Save changes or Cancel before replacing or reloading this board.", "warning");
+    showToast("Finish the ticket title before replacing or reloading this board.", "warning");
     return true;
   }
 
-  function restoreCardFocus() {
+  function restoreCardFocus(cardId = state.cardFocusId || state.editingCardId) {
     if (state.cardRestored) return;
     state.cardRestored = true;
     const submitted = state.cardFocusId;
-    const id = submitted || state.editingCardId;
+    const id = submitted || cardId;
     const opener = state.cardOpener;
     state.cardFocusId = null;
     state.cardOpener = null;
@@ -5088,19 +5137,6 @@
     }
   }
 
-  function readCardForm() {
-    return {
-      title: elements.cardTitle.value.trim(),
-      area: elements.cardArea.value.trim().toLowerCase(),
-      columnId: elements.cardColumn.value,
-      priority: elements.cardPriority.value,
-      detailValues: {
-        description: elements.cardDescription.value.trim(),
-        assignee: elements.cardAssignee.value,
-      },
-    };
-  }
-
   function validateCardForm(values) {
     if (!values.title) {
       throw new Error("Ticket title is required.");
@@ -5114,22 +5150,22 @@
     }
   }
 
-  function updateExistingCard(cardId, values) {
+  function applyPanelField(cardId, field, value) {
     const found = model.findCard(state.board, cardId);
-    if (!found) {
-      throw new Error(`Could not find ${cardId}. Reload the board and try again.`);
+    if (!found) return false;
+    if (field === "column") {
+      model.moveCard(state.board, cardId, value);
+      found.card.checked = value === "done";
+    } else if (field === "description" || field === "assignee") {
+      found.card.detailValues = { ...found.card.detailValues, [field]: value };
+    } else {
+      found.card[field] = value;
     }
-    const originalColumn = found.column.id;
-    found.card.priority = values.priority;
-    if (originalColumn !== values.columnId) {
-      model.moveCard(state.board, cardId, values.columnId);
-    }
-    const card = model.findCard(state.board, cardId).card;
-    card.title = values.title;
-    card.area = values.area;
-    card.detailValues = { ...card.detailValues, ...values.detailValues };
-    card.checked = values.columnId === "done";
-    return originalColumn !== values.columnId;
+    model.validateBoard(state.board);
+    markDirty("board", { ticketMove: field === "column" });
+    state.ticketEditDirty = true;
+    renderBoard();
+    return true;
   }
 
   function addNewCard(values) {
@@ -5189,10 +5225,10 @@
     elements.deleteConfirmationDialog.close();
     markDirty("board");
     renderBoard();
-    if (elements.cardDialog.open) {
-      closeCardDialog();
+    if (elements.cardDialog.open && state.editingCardId === cardId) {
+      closeCardDialog({ restore: false, force: true });
+      state.editingCardId = null;
     }
-    state.editingCardId = null;
     focusCardAfterDeletion(columnId, cardIndex);
     state.cardOpener = document.activeElement;
     showToast(`${found.card.id} deleted.`, "success");
@@ -6001,8 +6037,8 @@
   }
 
   function placeDrawerNotices() {
-    const target = elements.cardDialog.open ? elements.cardNoticeSlot
-      : elements.settingsView.open ? elements.settingsNoticeSlot : null;
+    const target = elements.settingsView.open ? elements.settingsNoticeSlot
+      : elements.cardDialog.open ? elements.cardNoticeSlot : null;
     for (const panel of [elements.externalChangeNotice, elements.mergeConflictPanel, elements.repairButton]) {
       const destination = panel === elements.repairButton && target !== elements.settingsNoticeSlot ? null : target;
       if (destination && panel.parentElement !== destination) {
@@ -6033,6 +6069,7 @@
       if (!fromLocation) navigation.write(view === "analytics" ? "example/analytics" : "example");
     }
     const previous = state.currentView;
+    if (previous !== view && elements.cardDialog.open && !closeCardDialog({ restore: false })) return;
     if (view === "settings" && previous !== "settings") {
       if (["board", "analytics"].includes(previous)) state.settingsContext = previous;
       else state.settingsContext = "board";
@@ -6443,6 +6480,7 @@
 
   function exportAnalytics() {
     if (!state.board) return;
+    if (!ticketPanel.flush({ focus: true })) return;
     renderAnalytics();
     const analytics = state.analytics;
     const includeAssignees = elements.analyticsShowAssignees.checked;
@@ -7150,7 +7188,7 @@
 
   function updateDirtyState() {
     scheduleUpdateSafetyCheck();
-    const dirty = state.dirtyBoard || state.dirtyConfig;
+    const dirty = state.dirtyBoard || state.dirtyConfig || ticketPanel.pending();
     const retryBlocked = state.storageRecovery?.canRetry === false;
     elements.saveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
     elements.settingsSaveButton.disabled = !dirty || state.saveInFlight || retryBlocked;
@@ -7319,6 +7357,7 @@
 
   function persistChanges({ manual = false, resolved = false, retry = false } = {}) {
     if (sampleActive()) return;
+    if (manual && !ticketPanel.flush({ focus: true })) return;
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
       return;
     }
@@ -7524,6 +7563,7 @@
     state.retryPending = null;
     state.baseRevision = result.revision || null;
     if (pending.saveBoard && state.boardRevision === pending.boardRevision) state.dirtyBoard = false;
+    if (!state.dirtyBoard) state.ticketEditDirty = false;
     if (pending.saveConfig && state.configRevision === pending.configRevision) {
       state.dirtyConfig = false;
       state.columnEditBaseline = null;
@@ -7593,6 +7633,17 @@
     if (state.exportPending && !state.dirtyBoard && !state.dirtyConfig && !state.saveQueued) {
       state.exportPending = false;
       vscode.postMessage({ type: "exportBundle" });
+      return;
+    }
+    if (state.pendingBoardLoad && !state.dirtyBoard && !state.dirtyConfig && !state.mergeConflicts.length && !state.saveQueued) {
+      const next = state.pendingBoardLoad;
+      state.pendingBoardLoad = null;
+      loadRepository(next);
+      return;
+    }
+    if (state.reloadAfterPanelSave && !state.dirtyBoard && !state.dirtyConfig && !state.mergeConflicts.length && !state.saveQueued) {
+      state.reloadAfterPanelSave = false;
+      vscode.postMessage({ type: "reload", discardRecovery: false });
       return;
     }
     if (state.saveQueued || ((state.dirtyBoard || state.dirtyConfig) && !state.mergeAutoBlocked)) scheduleAutosave();
@@ -7669,6 +7720,14 @@
   function failSave(failure) {
     const message = typeof failure === "string" ? failure : failure?.message;
     const pending = state.pendingSave;
+    if (state.reloadAfterPanelSave) {
+      state.reloadAfterPanelSave = false;
+      showToast("Reload is paused because the current board could not be saved.", "warning");
+    }
+    if (state.pendingBoardLoad) {
+      state.pendingBoardLoad = null;
+      showToast("The board switch is paused because the current board could not be saved.", "warning");
+    }
     finishSaveOperation(state.activeSaveOperation?.id);
     if (pending?.autoCommit && failure?.code === "stale-conflict" && !failure.recovery
       && !failure.documentDiskDivergence && state.mergeRetries < MERGE_RETRY_LIMIT) {
@@ -7920,6 +7979,7 @@
 
   function exportRecovery() {
     if (!state.saveReview) return;
+    if (!ticketPanel.flush({ focus: true })) return;
     const content = sanitizeRecoveryExport({
       review: state.saveReview,
       failure: state.recoveryFailure,
@@ -8024,9 +8084,8 @@
   }
 
   function hasOpenEdit() {
-    return suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
+    return ticketPanel.pending() || suspendedCardDirty(state.sampleCard) || Boolean(state.editingColumnId) || Boolean(state.draggedCardId)
       || [
-        elements.cardDialog,
         elements.deleteConfirmationDialog,
         elements.columnRemovalDialog,
         elements.labelRemovalDialog,
@@ -8068,7 +8127,7 @@
       return { status: "blocked", message: "A change needs a decision. Your edits are retained; export recovery before closing or resolve the affected fields." };
     }
     if (hasOpenEdit()) {
-      return { status: "editing", message: "Finish or cancel the open edit, then try the update again." };
+      return { status: "editing", message: "Finish the open edit, then try the update again." };
     }
     const diagram = diagramEditor?.updateSafety();
     if (diagram && diagram.status !== "clean") return diagram;
@@ -8233,7 +8292,8 @@
   }
 
   function placeToastRegion() {
-    const target = [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+    const modal = [...document.querySelectorAll("dialog:modal")].at(-1);
+    const target = modal || (elements.cardDialog.open && elements.cardDialog.contains(document.activeElement) ? elements.cardDialog : document.body);
     if (elements.toastRegion.parentElement !== target) target.append(elements.toastRegion);
   }
 

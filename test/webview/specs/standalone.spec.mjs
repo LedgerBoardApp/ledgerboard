@@ -821,6 +821,24 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
 });
 
+test('exports pending panel text in a draft ZIP without an extra save', async ({ page }) => {
+  await page.goto('/?standalone=1#board');
+  await page.locator('#welcomeNewBoardButton').click();
+  await quickAdd(page, 'Exported panel ticket');
+  await waitForSaved(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Exported pending title');
+  await page.locator('#cardDescription').fill('Exported pending details');
+  const downloadPromise = page.waitForEvent('download');
+  await boardAction(page, '#exportBundleButton');
+  const files = readStoredZip(await readFile(await (await downloadPromise).path()));
+  expect(files.get('BOARD.md')).toContain('AO-001 — Exported pending title');
+  expect(files.get('BOARD.md')).toContain('**Description:** Exported pending details');
+  expect(files.get('KANBAN-HISTORY.md')).toContain('Exported pending title');
+  await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+});
+
 test('a new draft confirms before replacing work and an old reconnect cannot replace it', async ({ page }) => {
   await installStandaloneOpfs(page, createBundle(model));
   await page.goto('/?standalone=1#board');
@@ -882,7 +900,7 @@ test('a new draft confirms before discarding unsaved work from an existing folde
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Unsaved folder edit');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await expect(page.locator('#unsavedIndicator')).toBeVisible();
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeVisible();
@@ -1132,7 +1150,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved in the air-gapped board');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
 
   const saved = await page.evaluate(() => ({ ...window.__standaloneSources }));
@@ -1196,7 +1214,7 @@ test('does not report its own browser-folder save as an external change', async 
   await openStandaloneFolder(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved from this tab');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
 
   // A later genuine edit anchors the assertion: once it is reported, any
@@ -1229,7 +1247,7 @@ test('merges browser-folder edits when another program changes a different ticke
   await openStandaloneFolder(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Unsaved local title');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
 
   await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Reporting signal from a script');
 
@@ -1288,7 +1306,7 @@ test('connects, saves, exports, and disconnects an opt-in OneDrive app folder', 
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Saved with OneDrive revisions');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await page.locator('#replaceReviewedButton').click();
@@ -1330,7 +1348,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending local Google Drive export');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await expect(page.locator('#saveReviewNotice')).toContainText('cannot atomically check and replace');
@@ -1377,7 +1395,7 @@ test('sanitizes provider metadata from Google Drive recovery downloads', async (
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Export this pending Drive repair');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await page.evaluate(() => {
@@ -1569,7 +1587,7 @@ test('keeps a OneDrive board pending through offline and reconnect states', asyn
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Preserved while OneDrive is offline');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.evaluate(() => { window.__oneDriveSaveFailure = 'No network route is available.'; });
   await page.locator('#saveButton').click();
 
@@ -1621,7 +1639,7 @@ test('keeps OneDrive partial-write recovery actionable after reload', async ({ p
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Recover after provider reload');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.evaluate(() => { window.__oneDriveWriteFailure = 'KANBAN-HISTORY.md'; });
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
@@ -1740,7 +1758,7 @@ test('preserves an ambiguous partial folder save and forbids an unsafe retry', a
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Resume the unfinished bundle save');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
 
@@ -1770,7 +1788,7 @@ test('blocks a reviewed save when a required file disappears', async ({ page }) 
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending after deletion');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await page.evaluate(() => window.__standaloneMissing.add('KANBAN-CONFIG.md'));
@@ -1791,7 +1809,7 @@ test('blocks a reviewed folder write when multiple files change after review', a
   await holdOrdinaryAutosave(page);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Pending folder change');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await page.evaluate(() => {
@@ -1817,7 +1835,7 @@ test('reconnects after a partial save without claiming the bundle was saved', as
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Visible after reconnect');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.locator('#saveButton').click();
   await confirmReviewed(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
@@ -1994,7 +2012,7 @@ test('sample board and Studio suspend connected folder polling and resume extern
   expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBeGreaterThan(0);
 });
 
-test('an unfinished connected ticket stays on its board through Home, Continue, replacement and reload', async ({ page }) => {
+test('an invalid connected ticket stays on its board through Home, Continue, replacement and reload', async ({ page }) => {
   const bundle = createBundle(model);
   const other = createBundle(model);
   other.boardSource = other.boardSource.replace('Confirm research themes', 'Another folder ticket');
@@ -2024,11 +2042,11 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
     await expect(page.locator('#startContinue')).toBeVisible();
     expect(await safety()).toEqual({ guarded: true, status: 'editing' });
   };
-  const originalEditor = async () => {
+  const originalEditor = async ({ blocked = false } = {}) => {
     await expect(page.locator('#connectButton')).toHaveText('first-board');
     await expect(page.locator('#cardDialog')).toBeVisible();
-    await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted first board');
-    await expect(page.locator('#cardTitle')).toBeFocused();
+    await expect(page.locator('#cardTitle')).toHaveValue('');
+    await expect(page.locator(blocked ? '#cardTitle' : '#cardDialog')).toBeFocused();
     await expect(page.locator('#cardId')).toHaveValue('AO-001');
   };
 
@@ -2037,7 +2055,7 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
   await returnFromSample(page);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
   await page.locator('[data-card-id="AO-001"] h3').click();
-  await page.locator('#cardTitle').fill('Unsubmitted first board');
+  await page.locator('#cardTitle').fill('');
   await page.goBack();
   await expect(page.locator('#sampleMeta')).toBeVisible();
   expect(await safety()).toEqual({ guarded: true, status: 'editing' });
@@ -2049,8 +2067,8 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
     save: await window.LedgerBoardSession.saveBeforeUpdate(),
     export: await window.LedgerBoardSession.exportBeforeUpdate(),
   }))).toEqual({
-    save: { ok: false, status: 'editing', message: 'Finish or cancel the open edit, then try the update again.' },
-    export: { ok: false, status: 'editing', message: 'Finish or cancel the open edit, then try the update again.' },
+    save: { ok: false, status: 'editing', message: 'Finish the open edit, then try the update again.' },
+    export: { ok: false, status: 'editing', message: 'Finish the open edit, then try the update again.' },
   });
   await page.locator('#startContinue').click();
   await originalEditor();
@@ -2058,18 +2076,18 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
   await homeWithEdit();
   await page.locator('#startOpenFolderButton').click();
   await page.locator('#startChooseFolderButton').click();
-  await originalEditor();
-  await expect(page.locator('#cardDialog .toast').last()).toHaveText('Save changes or Cancel before replacing or reloading this board.');
+  await originalEditor({ blocked: true });
+  await expect(page.locator('#cardDialog .toast').last()).toHaveText('Finish the ticket title before replacing or reloading this board.');
   expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(0);
 
   await homeWithEdit();
   await page.locator('#startNewBoardButton').click();
-  await originalEditor();
+  await originalEditor({ blocked: true });
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
 
   await homeWithEdit();
   await page.locator('#reloadButton').evaluate((button) => button.click());
-  await originalEditor();
+  await originalEditor({ blocked: true });
   await homeWithEdit();
   await page.evaluate(() => {
     const sources = window.__standaloneSources;
@@ -2084,7 +2102,8 @@ test('an unfinished connected ticket stays on its board through Home, Continue, 
   await page.locator('#startContinue').click();
   await originalEditor();
   await expect(page.locator('#cardExternalNotice')).toHaveText('A board file changed outside LedgerBoard. Your typing is kept; review after applying it.');
-  await page.locator('#cardDialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('#cardTitle').fill('Confirm research themes');
+  await page.locator('#cardDialog').getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('#cardDialog')).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit after suspension');
   expect(await safety()).toEqual({ guarded: false, status: 'clean' });
@@ -2168,7 +2187,7 @@ for (const [folderKind, folderName] of [['different-named', 'second-board'], ['s
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
     expect(await page.evaluate(() => window.__replacementPickerCalls)).toBe(1);
     const staleDrawer = await page.locator('#cardDialog').evaluate((dialog) => dialog.open);
-    if (staleDrawer) await page.locator('#submitCardButton').click();
+    if (staleDrawer) await page.locator('#cardPanelClose').click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
     expect(staleDrawer).toBe(false);
     expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
@@ -2178,7 +2197,7 @@ for (const [folderKind, folderName] of [['different-named', 'second-board'], ['s
     });
     await page.locator('[data-card-id="AO-001"] h3').click();
     await expect(page.locator('#cardTitle')).toHaveValue('Second folder ticket');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
     await expect.poll(() => page.evaluate(() => window.__replacementSources['BOARD.md'])).toContain('Second folder ticket');
@@ -2536,7 +2555,7 @@ test('preserves edits and the save target after rejecting an incomplete replacem
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Kept local edit');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await page.evaluate(async () => {
     const rejected = await (await navigator.storage.getDirectory())
       .getDirectoryHandle('incomplete-replacement', { create: true });
@@ -2574,7 +2593,7 @@ for (const failure of ['permission', 'invalid Markdown']) {
     await expect(page.locator('.kanban-column')).toHaveCount(5);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Edit survives rejected replacement');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate((failure) => {
       window.__rejectedWrites = 0;
       window.showDirectoryPicker = async () => ({
@@ -2732,7 +2751,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Exported from the fallback browser');
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   page.once('dialog', (dialog) => dialog.dismiss());
@@ -3031,7 +3050,7 @@ function runningBuild(page) {
 async function editFirstCard(page, title) {
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill(title);
-  await page.locator('#submitCardButton').click();
+  await page.locator('#cardPanelClose').click();
   await expect(page.locator('#unsavedIndicator')).toBeVisible();
 }
 

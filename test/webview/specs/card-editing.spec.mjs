@@ -181,15 +181,15 @@ test.describe('card editing', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
 
-    await expect(page.locator('#cardDialogTitle')).toHaveText('Edit AO-002');
+    await expect(page.locator('#cardDialogTitle')).toHaveText('AO-002, Define reporting signal');
     await expect(page.locator('#cardDialogEyebrow')).toHaveText('AO-002');
     await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
-    await expect(page.locator('#deleteCardButton')).toBeVisible();
+    await expect(page.locator('#cardPanelMore')).toBeVisible();
 
     await page.locator('#cardTitle').fill('Define reporting signals');
     await page.locator('#cardPriority').selectOption('P1');
     await page.locator('#cardAssignee').selectOption('maya-chen');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signals');
     await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Maya Chen');
@@ -208,6 +208,7 @@ test.describe('card editing', () => {
   test('cancels card deletion and keeps the card open for editing', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-005');
+    await page.locator('#cardPanelMore').click();
     await page.locator('#deleteCardButton').click();
 
     await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
@@ -225,6 +226,7 @@ test.describe('card editing', () => {
   test('deletes a card after explicit confirmation and persists it', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-005');
+    await page.locator('#cardPanelMore').click();
     await page.locator('#deleteCardButton').click();
     await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
     await page.locator('#confirmDeleteCardButton').click();
@@ -279,16 +281,18 @@ test.describe('card editing', () => {
     await expect(page.locator('.kanban-card')).toHaveCount(6);
   });
 
-  test('discards edits when the dialog is dismissed', async ({ page }) => {
+  test('applies edits when the panel is dismissed', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
 
-    await page.locator('#cardTitle').fill('Abandoned edit');
+    await page.locator('#cardTitle').fill('Applied on dismissal');
     await page.keyboard.press('Escape');
 
     await expect(page.locator('#cardDialog')).toBeHidden();
-    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
-    await expect(page.locator('#unsavedIndicator')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Applied on dismissal');
+    await expect(page.locator('#unsavedIndicator')).toBeVisible();
+    await saveNow(page);
+    expect(await boardSource(page)).toContain('Applied on dismissal');
   });
 
   test('moves a card between columns from the dialog', async ({ page }) => {
@@ -296,7 +300,7 @@ test.describe('card editing', () => {
     await openCardDialog(page, 'AO-001');
 
     await page.locator('#cardColumn').selectOption('done');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await expect(page.locator('.card-list[data-column="done"] [data-card-id="AO-001"]')).toBeVisible();
     await waitForSaved(page);

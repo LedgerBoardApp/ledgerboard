@@ -141,8 +141,8 @@ async function dragTicket(view: WebView): Promise<void> {
   }
 }
 
-async function submit(view: WebView): Promise<void> {
-  const button = await element(view, '#submitCardButton');
+async function closeTicket(view: WebView): Promise<void> {
+  const button = await element(view, '#cardPanelClose');
   assert.equal(await button.isEnabled(), true);
   await button.click();
   await wait('closed ticket dialog', async () => {
@@ -246,7 +246,7 @@ describe('Installed LedgerBoard VSIX', function () {
       const ticket = await element(view, '.kanban-column[data-column="inbox"] .kanban-card[data-card-id="AO-001"]');
       await ticket.click();
       await fill(view, movedTitle);
-      await submit(view);
+      await closeTicket(view);
       await saved(view);
       await dragTicket(view);
       await saved(view);
