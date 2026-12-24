@@ -279,6 +279,21 @@ test('ships Azure boundaries and AWS groups without bundling vendor artwork', ()
   assert.doesNotMatch(html, /icon-service|Azure_Public_Service_Icons|arch-center\.azureedge\.net|(?:Arch|Res)_(?:AWS|Amazon)-|Icon-package_07312026/i);
 });
 
+test('ships original cloud boundaries for Azure, AWS and Google Cloud', () => {
+  const html = readEntry('extension/media/index.html');
+  const { builtInShapePacks, listPacks, validatePack } = diagramCatalogue(html);
+  const pack = listPacks().find(entry => entry.id === 'cloud-boundaries');
+  assert.ok(pack, 'Cloud boundaries must ship without an icon download');
+  assert.equal(pack.origin, 'Original LedgerBoard geometry');
+  assert.equal(pack.license, 'MIT');
+  assert.equal(validatePack(builtInShapePacks.find(entry => entry.id === 'cloud-boundaries')).ok, true);
+  assert.deepEqual(Array.from(pack.categories, category => category.id), ['azure', 'aws', 'google']);
+  assert.deepEqual(Array.from(pack.shapes, shape => shape.id), ['azure-resource-group', 'azure-virtual-network', 'azure-subnet',
+    'aws-cloud', 'aws-vpc', 'aws-public-subnet', 'aws-private-subnet', 'google-project', 'google-region', 'google-vpc', 'google-subnet']);
+  assert.ok(pack.shapes.every(shape => shape.container && shape.geometry.every(path => !path.icon)
+    && shape.geometry[0].fill === 'fill' && shape.geometry[0].stroke === 'none' && shape.geometry.at(-1).fill === 'none'));
+});
+
 test('ships the original Services pack and every original SVG', () => {
   const pack = JSON.parse(readEntry('extension/images/service-icons/services.ledgerpack.json'));
   assert.equal(pack.id, 'services');
