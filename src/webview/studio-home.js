@@ -100,6 +100,7 @@
     let metadataSignature = "";
     let metadataPending = "";
     let lastFocus = "";
+    let lastSection = "";
     let pendingFocus = null;
     let dark = prefersDark(store?.getState?.().settings);
     let observer = null;
@@ -155,11 +156,6 @@
       class: "studio-btn studio-btn--primary studio-home__new",
       "data-testid": "home-new",
     }, icon("plus", { size: 16 }), el("span", { text: "New diagram" }));
-    const newMenu = el("button", {
-      type: "button", class: "studio-btn studio-btn--ghost studio-new-menu", "aria-label": "New diagram menu",
-      "aria-haspopup": "menu", "aria-expanded": "false", title: "New diagram menu", "data-testid": "home-new-menu",
-    }, icon("chevron-down", { size: 14 }), el("span", { class: "studio-new-menu-label", text: "New from template" }));
-    const newGroup = el("div", { class: "studio-new-split studio-new-split--home" }, newButton, newMenu);
     const foldersButton = el("button", {
       type: "button", class: "studio-btn studio-btn--ghost studio-home__folders", "aria-controls": "studioSidebar",
       "aria-expanded": "false", "data-testid": "home-folders",
@@ -168,12 +164,11 @@
       type: "button", class: "studio-btn studio-btn--ghost studio-home__open", "aria-haspopup": "menu", "aria-expanded": "false",
       "data-testid": "home-open",
     }, icon("home-open-file", { size: 16 }), el("span", { text: "Open" }), icon("chevron-down", { size: 13 }));
-    const eyebrow = el("p", { class: "studio-home__eyebrow", "data-testid": "home-root" });
     const title = el("h1", { class: "studio-home__title", id: "studioHomeTitle" });
     const lede = el("p", { class: "studio-home__lede" });
     const quietActions = el("div", { class: "studio-home__actions-quiet" }, foldersButton, openButton);
     const hero = el("header", { class: "studio-home__hero", "data-testid": "home-hero" },
-      el("div", { class: "studio-home__hero-text" }, eyebrow, title, lede));
+      el("div", { class: "studio-home__hero-text" }, title, lede));
     const searchInput = el("input", {
       type: "search",
       id: "studioHomeSearch",
@@ -186,11 +181,8 @@
       "data-testid": "home-search",
     });
     const searchBox = el("label", { class: "studio-home__search" }, icon("search", { size: 15 }), searchInput);
-    const countNode = el("span", { class: "studio-home__count", "data-testid": "home-count" });
-    const headingText = el("span", { text: "All diagrams" });
     const filters = el("div", { class: "studio-home__filters", role: "group", "aria-label": "Diagram kinds" });
-    const toolbar = el("div", { class: "studio-home__toolbar" },
-      el("h2", { class: "studio-home__heading" }, headingText, countNode), filters, quietActions, searchBox, newGroup);
+    const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchBox, newButton);
     const ticketStrip = el("div", { class: "studio-home__ticket", "data-testid": "home-ticket", hidden: true });
     const content = el("div", { class: "studio-home__content", id: "studioHomeContent", "aria-live": "off" });
     const inner = el("div", { class: "studio-home__inner" }, toolbar, hero, ticketStrip, content);
@@ -203,11 +195,6 @@
       const ticketId = state().filter?.ticketId;
       void studio.templates?.newFromStart?.({ store, directory, newDiagram, ticket: ticketId, announce });
     });
-    studio.templates?.bindMenu?.(newButton, newMenu, {
-      blank: () => void newDiagram({ ticket: state().filter?.ticketId || undefined }),
-      template: () => void studio.templates?.newFromTemplate?.({ store, directory, newDiagram, announce }),
-    });
-    newMenu.hidden = true;
     foldersButton.addEventListener("click", () => {
       ctx.layout?.showTab?.("diagrams");
       ctx.layout?.toggleSidebar?.();
@@ -413,8 +400,13 @@
     async function deleteCard(node) {
       if (!directory) return;
       const cards = [...content.querySelectorAll(".studio-home__card")];
-      const index = cards.findIndex(card => card.dataset.path === node.path);
-      const next = cards[index + 1]?.dataset.path ?? cards[index - 1]?.dataset.path ?? "";
+      const section = lastSection;
+      const index = cards.findIndex(card => card.dataset.path === node.path && (!section || card.closest("[data-section]")?.dataset.section === section));
+      const start = index < 0 ? cards.findIndex(card => card.dataset.path === node.path) : index;
+      const next = start < 0 ? null : cards.slice(start + 1).find(card => card.dataset.path !== node.path)
+        ?? cards.slice(0, start).reverse().find(card => card.dataset.path !== node.path);
+      const path = next?.dataset.path ?? "";
+      const nextSection = next?.closest("[data-section]")?.dataset.section ?? "";
       const stem = stemOf(node.name);
       const ok = await ui?.dialog?.confirm?.({
         title: `Delete “${stem}”?`,
@@ -425,11 +417,12 @@
         danger: true,
       });
       if (ok) {
-        lastFocus = next;
-        pendingFocus = next;
+        lastFocus = path;
+        lastSection = nextSection;
+        pendingFocus = { path, section: nextSection };
         const result = await directory.delete(node.path);
         if (result?.ok) {
-          if (focusCard(next)) pendingFocus = null;
+          if (focusCard(path, "open", nextSection)) pendingFocus = null;
         } else pendingFocus = null;
       }
     }
@@ -479,16 +472,20 @@
       const legacy = isLegacyName(node.name);
       const folder = node.path.split("/").slice(0, -1).join(" / ");
       const metaParts = [showFolder ? (folder || "Top level") : ""].filter(Boolean);
+      const age = D.studioTreeAge?.(Number(file.modified), Date.now()) ?? "";
+      const changed = age === "Just now" || age === "Yesterday" ? age.toLowerCase() : age;
+      const tooltip = changed ? `${stem}\nChanged ${changed}` : stem;
       const open = el("button", {
         type: "button",
         class: "studio-home__card-open",
         "aria-label": `Open ${stem}${showFolder && folder ? ` in ${folder}` : ""}${legacy ? ", older format" : ""}`,
         "data-testid": "home-card-open",
+        title: tooltip,
         draggable: !ctx.sample?.active() ? "true" : undefined,
       },
       el("span", { class: "studio-home__thumb", "data-state": "loading" }, placeholder("loading")),
       el("span", { class: "studio-home__card-body" },
-        el("span", { class: "studio-home__card-name", title: stem, text: stem }),
+        el("span", { class: "studio-home__card-name", title: tooltip, text: stem }),
         el("span", { class: "studio-home__card-meta" },
           legacy ? el("span", { class: "studio-home__card-badge", text: "Older format" }) : null,
           metaParts.length ? el("span", { class: "studio-home__card-where", text: metaParts.join(" · ") }) : null,
@@ -515,7 +512,10 @@
         "data-legacy": legacy ? "true" : undefined,
         draggable: !ctx.sample?.active() ? "true" : undefined,
       }, open, link, more);
-      article.addEventListener("focusin", () => { lastFocus = node.path; });
+      article.addEventListener("focusin", () => {
+        lastFocus = node.path;
+        lastSection = article.closest("[data-section]")?.dataset.section ?? "";
+      });
       article.addEventListener("dragstart", (event) => {
         if (ctx.sample?.active() || event.target.closest?.('[data-testid="home-card-more"], [data-testid="home-card-link"]')) { event.preventDefault(); return; }
         event.dataTransfer?.setData("application/x-ledgerboard-diagram-path", node.path);
@@ -619,10 +619,6 @@
       const compact = rooted && total > 0;
       hero.dataset.size = compact ? "compact" : "full";
       hero.hidden = compact;
-      eyebrow.replaceChildren(...(rooted && current.rootLabel
-        ? [icon("tree-folder", { size: 14 }), el("span", { class: "studio-home__root", title: current.rootLabel, text: current.rootLabel })]
-        : [icon("home-sparkle", { size: 14 }), el("span", { text: "Diagram Studio" })]));
-      eyebrow.hidden = true;
       if (!total) {
         title.textContent = "Draw your first diagram";
         lede.textContent = "Start with an empty page, or change one of these.";
@@ -632,10 +628,6 @@
       }
       lede.hidden = !lede.textContent;
       newButton.hidden = Boolean(ticketId);
-      newGroup.dataset.only = newButton.hidden ? "true" : "false";
-      newMenu.setAttribute("aria-label", newButton.hidden ? "New from template" : "New diagram menu");
-      newMenu.title = newButton.hidden ? "New from template" : "New diagram menu";
-      newMenu.hidden = true;
       foldersButton.hidden = !rooted;
       foldersButton.setAttribute("aria-expanded", String(ctx.layout?.sidebarOpen?.() ?? false));
       const cloud = !ctx.sample?.active() && ((standalone && typeof ctx.openOneDrive === "function")
@@ -704,9 +696,10 @@
         current.returnTicket, current.linkedStatus, linked, dark, entries].join("\u0001");
     }
 
-    function focusCard(path, control = "open") {
+    function focusCard(path, control = "open", section = lastSection) {
       const cards = [...content.querySelectorAll(".studio-home__card")];
-      const card = cards.find(item => item.dataset.path === path);
+      const matches = cards.filter(item => item.dataset.path === path);
+      const card = matches.find(item => item.closest("[data-section]")?.dataset.section === section) ?? matches[0];
       const target = card?.querySelector(`[data-testid="home-card-${control}"]`) ?? card?.querySelector('[data-testid="home-card-open"]');
       if (target) target.focus({ preventScroll: false });
       else if (path === "") {
@@ -720,10 +713,11 @@
       const active = root.document.activeElement;
       const card = content.contains(active) ? active.closest(".studio-home__card") : null;
       const path = card?.dataset.path;
+      const section = card?.closest("[data-section]")?.dataset.section ?? "";
       const control = active?.dataset?.testid?.replace("home-card-", "") || "open";
       content.replaceChildren(...nodes);
-      if (pendingFocus !== null && focusCard(pendingFocus)) pendingFocus = null;
-      if (path) focusCard(path === lastFocus ? path : lastFocus || path, control);
+      if (pendingFocus !== null && focusCard(pendingFocus.path, "open", pendingFocus.section)) pendingFocus = null;
+      if (path) focusCard(path === lastFocus ? path : lastFocus || path, control, section);
     }
 
     function render({ force = false } = {}) {
@@ -743,10 +737,6 @@
       lastHeroMode = heroMode;
       const ticketId = current.filter?.ticketId ?? "";
       toolbar.hidden = false;
-      headingText.textContent = ticketId ? "Linked diagrams" : "All diagrams";
-      headingText.parentElement.hidden = true;
-      const linkedCount = current.linkedStatus === "ready" ? current.linked?.size ?? 0 : null;
-      countNode.textContent = ticketId ? (linkedCount ? String(linkedCount) : "") : total ? String(total) : "";
       searchBox.hidden = !rooted || !total;
       filters.hidden = !rooted || !total;
       const available = new Set([...metadata.values()].flatMap(item => item.kinds ?? []));
@@ -820,20 +810,24 @@
           heading: ticketId && !search && kind === "all" ? "Linked diagrams" : search ? `Results for “${search.trim()}”` : FILTERS.find(([id]) => id === kind)[1],
           headingIcon: ticketId && !search ? "tree-ticket" : "search",
           cards: files.map((node) => card(node, { showFolder: true })),
-          // The toolbar already names the linked list.
           bare: Boolean(ticketId && !search && kind === "all"),
         }));
       } else {
         const groups = D.studioTreeSections ? D.studioTreeSections(view.tree) : [{ path: "", name: "", files }];
         const topLevel = groups.find((group) => !group.path);
         if (!topLevel && groups.some(group => group.path)) groups.unshift({ path: "", name: "", files: [] });
-        const onlyTop = groups.length === 1;
+        const recent = total >= 12 && D.studioTreeRecent ? D.studioTreeRecent(view.tree, 4) : [];
+        if (recent.length) sections.push(section({
+          id: "recent", heading: "Recent", headingIcon: "home-clock",
+          cards: recent.map((node) => card(node, { showFolder: true })),
+        }));
+        const onlyTop = groups.length === 1 && !recent.length;
         groups.forEach((group, index) => {
           const cards = group.files.map((node) => card(node));
           if (!group.path && !cards.length) return;
           sections.push(section({
             id: group.path ? `folder-${index}` : "top",
-            heading: onlyTop ? "All diagrams" : "Top level",
+            heading: onlyTop ? "Diagrams" : "Top level",
             headingIcon: group.path ? "tree-folder" : null,
             path: group.path || null,
             cards,
@@ -890,7 +884,7 @@
       }
     });
 
-    // Arrow keys and Tab follow the same reading order, including across folder groups.
+    // Horizontal arrows and Tab follow reading order; vertical arrows select the nearest picture above or below.
     content.addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
       const items = [...content.querySelectorAll(".studio-home__card-open, .studio-start-card")];
@@ -901,8 +895,23 @@
       let target = null;
       if (event.key === "Home") target = items[0];
       else if (event.key === "End") target = items[items.length - 1];
-      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") target = items[index - 1] ?? (event.key === "ArrowUp" && !searchBox.hidden ? searchInput : null);
-      else target = items[index + 1];
+      else if (event.key === "ArrowLeft") target = items[index - 1];
+      else if (event.key === "ArrowRight") target = items[index + 1];
+      else {
+        const down = event.key === "ArrowDown";
+        const from = items[index].getBoundingClientRect();
+        const center = from.left + from.width / 2;
+        let nearest = Infinity;
+        for (const candidate of items) {
+          if (candidate === items[index]) continue;
+          const box = candidate.getBoundingClientRect();
+          const dy = down ? box.top - from.bottom : from.top - box.bottom;
+          if (dy < -1) continue;
+          const score = dy * 4 + Math.abs(box.left + box.width / 2 - center);
+          if (score < nearest) { nearest = score; target = candidate; }
+        }
+        if (!target && !down && !searchBox.hidden) target = searchInput;
+      }
       target?.focus();
       target?.scrollIntoView?.({ block: "nearest" });
     });

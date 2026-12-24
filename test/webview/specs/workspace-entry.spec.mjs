@@ -230,7 +230,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await page.reload();
       await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
       await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
-      await expect(page.locator('#studioHome [data-testid="home-count"]')).toHaveText('1');
+      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
       await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -250,7 +250,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#boardView')).toBeVisible();
       await page.goForward();
       await expect(page.locator('#studioHome')).toBeVisible();
-      await expect(page.locator('#studioHome [data-testid="home-count"]')).toHaveText('1');
+      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
       expect(await diagramTreeRequests(page)).toBe(afterBoard);
     });
   });

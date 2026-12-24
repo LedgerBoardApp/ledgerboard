@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
+import { exampleDiagram } from '../../../src/webview/diagram-examples.mjs';
 import { diagramSource, hostPaths, libraryEntries, menuItem, openDiagrams, openPath, parseDiagram, hostSource, tree, treeItem } from './studio-chrome-fixture.mjs';
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 
@@ -27,6 +29,10 @@ test('the gallery starts with the folders closed and puts the real tree menu at 
   const errors = await openDiagrams(page, { seed: libraryEntries(), sidebar: false });
   await expect(page.locator('#diagramsView')).toHaveAttribute('data-sidebar', 'collapsed');
   await expect(tree(page)).toBeHidden();
+  await expect(home(page).getByTestId('home-new-menu')).toHaveCount(0);
+  await expect(home(page).getByTestId('home-root')).toHaveCount(0);
+  await expect(home(page).getByTestId('home-count')).toHaveCount(0);
+  await expect(home(page).getByText('All diagrams', { exact: true })).toHaveCount(0);
   await home(page).getByRole('button', { name: 'Folders', exact: true }).click();
   await expect(tree(page)).toBeVisible();
   const row = treeItem(page, 'Checkout flow');
@@ -72,8 +78,11 @@ test('gallery pictures wait still and draw only when visible with 300 diagrams i
   const seed = Array.from({ length: 300 }, (_, index) => ({
     path: `Folder ${Math.floor(index / 50)}/Nested ${Math.floor(index / 10)}/Drawing ${String(index).padStart(3, '0')}.ledgerdraw`,
     source: diagramSource(`drawing-${index}`, `Drawing ${index}`),
+    modified: Date.UTC(2026, 5, 15, 12) - index * 86_400_000,
   }));
   const errors = await openDiagrams(page, { seed, sidebar: false });
+  await expect(home(page).locator('[data-section="recent"] .studio-home__card')).toHaveCount(4);
+  await expect(home(page).getByTestId('home-card')).toHaveCount(304);
   const waiting = home(page).locator('.studio-home__thumb[data-state="loading"]');
   await expect.poll(() => waiting.count()).toBeGreaterThan(275);
   const visible = await home(page).evaluate((root) => {
@@ -132,7 +141,7 @@ test('gallery and sample tabs keep thumb targets and navigation usable at 320 pi
   await expect(home(page)).toBeVisible();
 });
 
-test('arrow keys follow reading order and Enter opens the focused picture', async ({ page }) => {
+test('horizontal arrows and Tab follow reading order while Enter opens the focused picture', async ({ page }) => {
   const errors = await openDiagrams(page, { seed: [
     { path: 'Alpha.ledgerdraw', source: diagramSource('alpha', 'Alpha') },
     { path: 'Beta.ledgerdraw', source: diagramSource('beta', 'Beta') },
@@ -143,11 +152,14 @@ test('arrow keys follow reading order and Enter opens the focused picture', asyn
   await page.keyboard.press('ArrowRight');
   await expect(open('Beta')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(open('Gamma')).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
   await expect(open('Beta')).toBeFocused();
-  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowLeft');
   await expect(open('Alpha')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(home(page).getByRole('searchbox', { name: 'Search diagrams' })).toBeFocused();
+  await open('Beta').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(open('Gamma')).toBeFocused();
   await page.keyboard.press('End');
   await expect(open('Gamma')).toBeFocused();
   await page.keyboard.press('Home');
@@ -159,6 +171,114 @@ test('arrow keys follow reading order and Enter opens the focused picture', asyn
   await expect(page.getByTestId('topbar-title')).toHaveText('Beta');
   await page.getByTestId('topbar-home').click();
   await expect(open('Beta')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('vertical arrows choose the picture above or below while horizontal arrows stay in reading order', async ({ page }) => {
+  const seed = Array.from({ length: 8 }, (_, index) => ({
+    path: `Drawing ${String(index + 1).padStart(2, '0')}.ledgerdraw`,
+    source: diagramSource(`drawing-${index + 1}`, `Drawing ${String(index + 1).padStart(2, '0')}`),
+  }));
+  const errors = await openDiagrams(page, { seed, sidebar: false, viewport: { width: 1280, height: 820 } });
+  const open = (number) => home(page).getByRole('button', { name: `Open Drawing ${String(number).padStart(2, '0')}`, exact: true });
+  const columns = await home(page).locator('.studio-home__grid').evaluate((grid) =>
+    getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+  expect(columns).toBe(4);
+  await open(1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(open(5)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(open(6)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(open(2)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(open(1)).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => home(page).locator('.studio-home__grid').evaluate((grid) =>
+    getComputedStyle(grid).gridTemplateColumns.split(' ').length)).toBe(1);
+  await open(1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(open(2)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(open(1)).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('Recent is the first row at twelve diagrams and the picture tooltip says when it changed', async ({ page }) => {
+  const now = Date.UTC(2026, 5, 15, 12);
+  const day = 86_400_000;
+  await page.clock.setFixedTime(now);
+  const entry = (index) => ({
+    path: `Drawing ${String(index).padStart(2, '0')}.ledgerdraw`,
+    source: diagramSource(`drawing-${index}`, `Drawing ${String(index).padStart(2, '0')}`),
+    modified: now - (index === 12 ? 2 : index + 2) * day,
+  });
+  const errors = await openDiagrams(page, { seed: Array.from({ length: 11 }, (_, index) => entry(index + 1)), sidebar: false });
+  await expect(home(page).getByTestId('home-card')).toHaveCount(11);
+  await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
+  await page.evaluate((item) => window.ledgerboardHarness.seedDiagramTree([item]), entry(12));
+  const recent = home(page).locator('[data-section="recent"]');
+  await expect(recent.getByRole('heading', { name: 'Recent' })).toBeVisible();
+  await expect(recent.locator('.studio-home__card-name')).toHaveText(['Drawing 12', 'Drawing 01', 'Drawing 02', 'Drawing 03']);
+  await expect(home(page).getByTestId('home-section').first()).toHaveAttribute('data-section', 'recent');
+  await expect(home(page).locator('[data-section="top"] .studio-home__card')).toHaveCount(12);
+  const open = recent.getByRole('button', { name: 'Open Drawing 12', exact: true });
+  await expect(open).toHaveAttribute('title', 'Drawing 12\nChanged 2 days ago');
+  await expect(recent.locator('.studio-home__card-name').first()).toHaveAttribute('title', 'Drawing 12\nChanged 2 days ago');
+  await open.click();
+  await expect(page.getByTestId('topbar-title')).toHaveText('Drawing 12');
+  await page.getByTestId('topbar-home').click();
+  await expect(open).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('deleting a grouped diagram focuses the next grouped picture when Recent repeats it', async ({ page }) => {
+  const now = Date.UTC(2026, 5, 15, 12);
+  await page.clock.setFixedTime(now);
+  const seed = Array.from({ length: 13 }, (_, index) => ({
+    path: `Drawing ${String(index + 1).padStart(2, '0')}.ledgerdraw`,
+    source: diagramSource(`drawing-${index + 1}`, `Drawing ${String(index + 1).padStart(2, '0')}`),
+    modified: now - (index + 2) * 86_400_000,
+  }));
+  const errors = await openDiagrams(page, { seed, sidebar: false });
+  const recent = home(page).locator('[data-section="recent"]');
+  const grouped = home(page).locator('[data-section="top"]');
+  await expect(recent.locator('.studio-home__card')).toHaveCount(4);
+  await expect(grouped.locator('.studio-home__card')).toHaveCount(13);
+  await grouped.getByRole('button', { name: 'Actions for Drawing 02', exact: true }).click();
+  await menuItem(page, 'Move to trash…').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to trash', exact: true }).click();
+  await expect(grouped.getByRole('button', { name: 'Open Drawing 03', exact: true })).toBeFocused();
+  await expect(recent.getByRole('button', { name: 'Open Drawing 03', exact: true })).not.toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('the gallery hides unreadable words in own drawings and still hides them after an example icon moves', async ({ page }) => {
+  const own = parseDiagram(diagramSource('large', 'Large'));
+  own.pages.p1.objects = Object.fromEntries(Array.from({ length: 160 }, (_, index) => [
+    `box${index}`, { kind: 'rect', box: [(index % 16) * 180, Math.floor(index / 16) * 140, 140, 90], text: `Step ${index}` },
+  ]));
+  own.pages.p1.order = Object.keys(own.pages.p1.objects);
+  const azure = exampleDiagram('hosting-on-azure');
+  azure.id = 'own-azure';
+  azure.title = 'Own Azure';
+  azure.pages.p1.objects.edge.box[0] += 15;
+  azure.pages.p1.objects.edge.box[1] += 10;
+  const errors = await openDiagrams(page, { seed: [
+    { path: 'Large.ledgerdraw', source: writeDiagram(own) },
+    { path: 'Own Azure.ledgerdraw', source: writeDiagram(azure) },
+  ], sidebar: false });
+  const large = card(page, 'Large.ledgerdraw').locator('.studio-home__thumb-svg');
+  await expect(large).toBeVisible();
+  await expect(large.locator('[data-object-id]')).toHaveCount(160);
+  await expect(large.locator('text')).toHaveCount(0);
+  const cloud = card(page, 'Own Azure.ledgerdraw').locator('.studio-home__thumb-svg');
+  await expect(cloud).toBeVisible();
+  await expect(cloud.locator('[data-object-id="all"] text')).toHaveCount(0);
+  await expect(cloud.locator('[data-object-id="net"] text')).toHaveCount(0);
+  await expect(cloud.locator('[data-object-id="accounts-replica"] text')).toHaveCount(0);
+  await expect(cloud.locator('[data-object-id="accounts-replica"] [data-label-halo]')).toHaveCount(0);
+  await expect.poll(() => cloud.locator('[data-object-id="edge"] path[transform]').count()).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
 

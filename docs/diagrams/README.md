@@ -114,7 +114,9 @@ In a window 720 pixels wide or less, the sidebar and inspector open over the can
 **Home** appears when no diagram is open; choose **Diagrams** in the top bar to close the diagram
 and return to it. Home shows a picture, the name, linked tickets and a chain button for each
 diagram. The **Folders** button opens the closed-by-default folder tree. Diagrams are grouped under
-**Top level** and one heading per folder; each heading has a **New here** button. An older
+**Top level** and one heading per folder; each heading has a **New here** button. With at least 12
+diagrams, **Recent** shows the four most recently changed diagrams first. Hover a picture or its
+name for the full name and when it was last changed. An older
 `.ledger.json` diagram is marked **Older format** on Home and in the tree. The gallery searches
 names, folders and linked tickets; filters for Flowcharts, Azure, AWS and Google Cloud appear only
 when their shapes are present. The quiet **Open** menu offers **Open a file…**, **Import Mermaid…**

@@ -41,8 +41,8 @@ test.describe('Studio ticket links', () => {
     await expect.poll(() => treeNames(page)).toEqual(['Checkout']);
     await expect(home(page).locator('[data-testid="home-ticket"]')).toContainText('AO-001');
     await expect(home(page).locator('.studio-home__card-name')).toHaveText(['Checkout']);
-    await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('1');
-    await expect(home(page).getByText('Linked diagrams', { exact: true })).toHaveCount(1);
+    await expect(home(page).getByTestId('home-card')).toHaveCount(1);
+    await expect(home(page).getByRole('region', { name: 'Linked diagrams', exact: true })).toHaveCount(1);
 
     await treeItem(page, 'Checkout').click();
     await expect(home(page)).toBeHidden();

@@ -29,7 +29,7 @@ test.describe('Studio Home gallery', () => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await expect(home(page)).toBeVisible();
     await expect(home(page).locator('#studioHomeTitle')).toHaveText('Diagrams');
-    await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('5');
+    await expect(home(page).getByTestId('home-card')).toHaveCount(5);
     await expect(home(page).locator('.studio-home__section-title')).toHaveText(['Top level', 'Architecture', 'Onboarding']);
     await expect.poll(() => cardNames(page)).toEqual(['Checkout flow', 'Old sketch', 'Data model', 'Services', 'Signup']);
     await expect(home(page).locator('[data-testid="home-new-tile"]')).toHaveCount(0);
@@ -319,7 +319,7 @@ test.describe('Studio Home grouped diagrams', () => {
       entry('Plans/Later/Epsilon.ledgerdraw', 'Epsilon', now - 3 * 24 * hour),
       entry('Zeta.ledgerdraw', 'Zeta', now - 20_000),
     ] });
-    await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('6');
+    await expect(home(page).getByTestId('home-card')).toHaveCount(6);
     await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
     await expect(home(page).locator('.studio-home__section-title')).toHaveText(['Top level', 'Plans', 'Plans/Later']);
     await expect(home(page).locator('[data-section="top"] .studio-home__card-name')).toHaveText(['Alpha', 'Beta', 'Zeta']);
@@ -331,7 +331,7 @@ test.describe('Studio Home grouped diagrams', () => {
 
   test('keeps a small folder grouped without a recent section', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries().slice(0, 4).map((item, index) => ({ ...item, modified: Date.UTC(2025, 0, 1 + index) })) });
-    await expect(home(page).locator('[data-testid="home-count"]')).toHaveText('4');
+    await expect(home(page).getByTestId('home-card')).toHaveCount(4);
     await expect(home(page).locator('[data-section="recent"]')).toHaveCount(0);
     expect(errors).toEqual([]);
   });

@@ -8,7 +8,6 @@
   const BATCH = 8;
   const CACHE = 200;
   const PADDING = 4;
-  let referencePages = null;
 
   function mark(name) {
     if (root?.ledgerboardStartupProfile === true || root?.document?.body?.dataset.ledgerboardProfile === "true") {
@@ -87,8 +86,8 @@
     return { id, paths, bounds, cx, cy, center, extent: Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) };
   }
 
-  function textVisible(record, scale, icon) {
-    return record.tag === "text" && (!icon || Number(record.attrs?.["font-size"] ?? 0) * scale >= 5);
+  function textVisible(record, scale, minimum = 4) {
+    return record.tag === "text" && Number(record.attrs?.["font-size"] ?? 14) * scale >= minimum;
   }
 
   function hasText(record) {
@@ -96,32 +95,27 @@
   }
 
   function hasVisibleLabel(record, scale) {
-    return textVisible(record, scale, true) && hasText(record) || Boolean(record.children?.some((child) => hasVisibleLabel(child, scale)));
+    return textVisible(record, scale, 5) && hasText(record) || Boolean(record.children?.some((child) => hasVisibleLabel(child, scale)));
   }
 
-  function referenceDrawing(document) {
+  function cloudBoundary(object) {
+    if (object?.kind !== "shape") return false;
+    const ref = object.shape ?? "";
+    if (/^(?:cloud-boundaries|azure-groups|aws-groups)\./.test(ref)) return true;
+    if (!/^(?:azure|aws|gcp|google|google-cloud|az)\./.test(ref)) return false;
     const D = root?.LedgerBoardDiagram;
-    if (!D?.exampleIds || !D.exampleDiagram) return false;
-    if (referencePages?.model !== D) referencePages = { model: D, pages: new Map() };
-    const page = document.pages?.[document.pageOrder?.[0]];
-    if (!page) return false;
-    const canonical = (value) => JSON.stringify(value, (key, item) => {
-      if (key === "members" && Array.isArray(item)) return [...item].sort();
-      return item && typeof item === "object" && !Array.isArray(item)
-        ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left.localeCompare(right))) : item;
-    });
-    const ids = D.exampleIds();
-    const ordered = ids.includes(document.id) ? [document.id, ...ids.filter((id) => id !== document.id)] : ids;
-    for (const id of ordered) {
-      if (!referencePages.pages.has(id)) {
-        const example = D.exampleDiagram(id)?.pages?.p1?.objects;
-        referencePages.pages.set(id, example ? Object.entries(example).map(([key, value]) => [key, canonical(value)]) : []);
-      }
-      const example = referencePages.pages.get(id);
-      if (example.length !== Object.keys(page.objects).length) continue;
-      if (example.every(([key, value]) => canonical(page.objects[key]) === value)) return true;
+    return D?.resolveShape?.(ref)?.container === true;
+  }
+
+  function touchesTarget(point, target) {
+    const D = root?.LedgerBoardDiagram;
+    if (target.icon) {
+      const local = D.worldToLocal?.(target.object, point) ?? [point[0] - target.object.box[0], point[1] - target.object.box[1]];
+      const [left, top, right, bottom] = target.icon.bounds;
+      return local[0] >= left - 2 && local[0] <= right + 2 && local[1] >= top - 2 && local[1] <= bottom + 2;
     }
-    return false;
+    if (!D.nodeOutline || !D.distanceToPolyline) return false;
+    return D.distanceToPolyline(point, D.nodeOutline(target.object), true) <= 2;
   }
 
   function iconTree(points, axis = 0) {
@@ -238,11 +232,11 @@
     return { ...record, children };
   }
 
-  function decorateIcons(records, page, { dark = false, compact = false, scale = 1 } = {}) {
+  function decorateIcons(records, page, { dark = false, compact = false, scale = 1, iconOf = (id) => iconInfo(page, id) } = {}) {
     const icons = new Map();
     for (const record of records) {
       const id = record.attrs?.["data-object-id"];
-      const icon = id && iconInfo(page, id);
+      const icon = id && iconOf(id);
       if (icon) icons.set(id, { ...icon, shown: compact && hasVisibleLabel(record, scale) });
     }
     const factors = new Map();
@@ -305,25 +299,42 @@
     const scale = Math.min(220 / (width + pad * 2), 112 / (height + pad * 2));
     const icons = new Map();
     const iconOf = (id) => {
-      if (!icons.has(id)) icons.set(id, Boolean(iconInfo(page, id)));
+      if (!icons.has(id)) icons.set(id, iconInfo(page, id));
       return icons.get(id);
     };
-    const reference = referenceDrawing(document) && Object.keys(page.objects).some(iconOf);
-    const compactLabel = (id) => {
+    const targets = Object.entries(page.objects).flatMap(([id, object]) => {
+      const icon = iconOf(id);
+      return icon || cloudBoundary(object) ? [{ id, object, icon }] : [];
+    });
+    const connected = (object) => {
+      if (!["arrow", "line"].includes(object?.kind)) return false;
+      return [object.from, object.to].some((end, index) => {
+        if (!Array.isArray(end)) return false;
+        const target = typeof end[0] === "string" && targets.find(item => item.id === end[0]);
+        if (target) return true;
+        if (!targets.length) return false;
+        const position = D.endpointPosition?.(page, end, index ? object.from : object.to);
+        return position && targets.some(candidate => touchesTarget([position.x, position.y], candidate));
+      });
+    };
+    const minimum = (id) => {
       const object = page.objects[id];
-      const boundary = object?.kind === "shape" && object.shape?.startsWith("cloud-boundaries.");
-      const connector = object?.kind === "arrow" || object?.kind === "line";
-      return reference && (boundary || connector) && Number(object.style?.fontSize ?? 14) * scale < 7;
+      if (cloudBoundary(object) || connected(object)) return 7;
+      return iconOf(id) ? 5 : 4;
+    };
+    const minimums = new Map();
+    const minimumOf = (id) => {
+      if (!minimums.has(id)) minimums.set(id, minimum(id));
+      return minimums.get(id);
     };
     const drawing = (record, owner) => {
       const id = record.attrs?.["data-object-id"] ?? owner;
-      if (record.tag === "text") {
-        if (!textVisible(record, scale, iconOf(id))) return null;
-        if (compactLabel(id)) return null;
-      }
+      const hiddenLabel = () => Number(page.objects[id]?.style?.fontSize ?? 14) * scale < minimumOf(id);
+      if (record.tag === "text" && !textVisible(record, scale, minimumOf(id))) return null;
       let attrs = record.attrs;
+      if (attrs?.["data-label-leader"] === "true" && hiddenLabel()) return null;
       if (record.tag === "rect" && attrs?.["data-label-halo"] === "true") {
-        if (compactLabel(id)) return null;
+        if (hiddenLabel()) return null;
         attrs = { ...attrs, fill: "var(--diagram-picture-paper, var(--lilac-3))" };
       }
       const stroke = attrs?.stroke;
@@ -338,7 +349,7 @@
       }
       return record.children ? { ...record, attrs, children: record.children.map((child) => drawing(child, id)).filter(Boolean) } : { ...record, attrs };
     };
-    const decorated = decorateIcons(records, page, { dark, compact: true, scale });
+    const decorated = decorateIcons(records, page, { dark, compact: true, scale, iconOf });
     return { kind: "drawing", viewBox, background: theme?.background ?? "transparent", records: decorated.map((record) => drawing(record)).filter(Boolean), ...meta };
   }
 

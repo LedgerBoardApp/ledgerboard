@@ -48,6 +48,10 @@ function iconFactor(record) {
   return match ? Number(match[1]) : 1;
 }
 
+function pictureLabel(records, id) {
+  return all(node(records, id), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' ');
+}
+
 test('small pictures keep a visible service label clear of its icon', async () => {
   const api = await load();
   const objects = {
@@ -161,18 +165,18 @@ test('compact service pictures keep connector lines and arrow tips at enlarged i
 test('pictures retain authored non-service labels and protect connector labels from their lines', async () => {
   const api = await load();
   const objects = {
-    first: { kind: 'rect', box: [0, 0, 80, 40], text: 'Keep me' },
-    second: { kind: 'rect', box: [1000, 0, 80, 40], text: 'Also keep me' },
-    link: { kind: 'arrow', from: ['first', 'east'], to: ['second', 'west'], text: 'Route', style: { arrowEnd: 'arrow' } },
+    first: { kind: 'rect', box: [0, 0, 120, 60], text: 'Keep me', style: { fontSize: 24 } },
+    second: { kind: 'rect', box: [1000, 0, 120, 60], text: 'Also keep me', style: { fontSize: 24 } },
+    link: { kind: 'arrow', from: ['first', 'east'], to: ['second', 'west'], text: 'Route', style: { arrowEnd: 'arrow', fontSize: 24 } },
   };
   const picture = api.describeThumbnail(api.writeDiagram(drawing(objects)), false);
   assert.deepEqual(all(node(picture.records, 'first'), 'text').flatMap((record) => record.children.map((child) => child.text)), ['Keep me']);
-  assert.deepEqual(all(node(picture.records, 'second'), 'text').flatMap((record) => record.children.map((child) => child.text)), ['Also keep', 'me']);
+  assert.deepEqual(all(node(picture.records, 'second'), 'text').flatMap((record) => record.children.map((child) => child.text)), ['Also', 'keep me']);
   assert.deepEqual(all(node(picture.records, 'link'), 'text').flatMap((record) => record.children.map((child) => child.text)), ['Route']);
   assert.equal(all(node(picture.records, 'link'), 'rect').find((record) => record.attrs?.['data-label-halo'])?.attrs.fill, 'var(--diagram-picture-paper, var(--lilac-3))');
 });
 
-test('only untouched cloud starting pictures omit tiny boundary and connector labels', async () => {
+test('cloud boundary and connected line labels use the same threshold in copies and edits', async () => {
   const api = await load();
   const document = api.exampleDiagram('company-network');
   const group = Object.entries(document.pages.p1.objects).find(([, object]) => object.shape === 'cloud-boundaries.azure-virtual-network')[0];
@@ -187,9 +191,9 @@ test('only untouched cloud starting pictures omit tiny boundary and connector la
   edited.pages.p1.objects[group].text = 'My custom boundary';
   edited.pages.p1.objects[edge].text = 'My custom route';
   const custom = api.describeThumbnail(api.writeDiagram(edited), false);
-  assert.equal(all(node(custom.records, group), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' '), 'My custom boundary');
-  assert.equal(all(node(custom.records, edge), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' '), 'My custom route');
-  assert.ok(all(node(custom.records, edge), 'rect').find((record) => record.attrs?.['data-label-halo']));
+  assert.equal(pictureLabel(custom.records, group), '');
+  assert.equal(pictureLabel(custom.records, edge), '');
+  assert.equal(all(node(custom.records, edge), 'rect').find((record) => record.attrs?.['data-label-halo']), undefined);
   const copied = structuredClone(document);
   copied.id = 'fresh-copy';
   const unchanged = api.describeThumbnail(api.writeDiagram(copied), false);
@@ -197,7 +201,7 @@ test('only untouched cloud starting pictures omit tiny boundary and connector la
   assert.equal(all(node(unchanged.records, edge), 'text').length, 0);
 });
 
-test('cloud hosting pictures omit tiny reference labels after groups are read from disk', async () => {
+test('cloud hosting pictures omit tiny boundary and connected line labels after a disk read or a moved icon', async () => {
   const api = await load();
   for (const [id, boundary, network] of [
     ['hosting-on-azure', 'rg-website-prod', 'VNet 10.20.0.0/16'],
@@ -219,6 +223,60 @@ test('cloud hosting pictures omit tiny reference labels after groups are read fr
     const changed = api.readDiagram(source).document;
     changed.pages.p1.objects.all.text = 'My own boundary';
     const custom = api.describeThumbnail(api.writeDiagram(changed), false);
-    assert.equal(all(node(custom.records, 'all'), 'text').flatMap((record) => record.children.map((child) => child.text)).join(' '), 'My own boundary');
+    assert.equal(pictureLabel(custom.records, 'all'), '');
+    if (id === 'hosting-on-azure') {
+      changed.pages.p1.objects.edge.box[0] += 15;
+      changed.pages.p1.objects.edge.box[1] += 10;
+      const moved = api.describeThumbnail(api.writeDiagram(changed), false);
+      assert.equal(pictureLabel(moved.records, 'all'), '');
+      assert.equal(pictureLabel(moved.records, 'net'), '');
+      const copies = Object.entries(changed.pages.p1.objects).find(([, object]) => object.text === 'copies')[0];
+      assert.equal(pictureLabel(moved.records, copies), '');
+      assert.equal(all(node(moved.records, copies), 'rect').find((record) => record.attrs?.['data-label-halo']), undefined);
+      assert.ok(all(node(moved.records, 'edge'), 'path').some((record) => record.attrs?.transform));
+    }
   }
+});
+
+test('every drawing uses 4 px for ordinary words, 5 for service names and 7 for boundaries and their connected lines', async () => {
+  const api = await load();
+  const extent = { kind: 'rect', box: [0, 0, 1000, 200], style: { fill: 'none', stroke: 'none' } };
+  const subject = (kind, fontSize) => {
+    if (kind === 'service') return { ...service([100, 20], 'Service'), style: { fontSize } };
+    if (kind === 'boundary') {
+      return { kind: 'shape', shape: 'cloud-boundaries.aws-vpc', box: [100, 10, 240, 100],
+        text: 'Boundary', style: { fontSize } };
+    }
+    if (kind === 'legacy') {
+      return { kind: 'shape', shape: 'azure-groups.resource-group', box: [100, 10, 240, 100],
+        text: 'Boundary', style: { fontSize } };
+    }
+    return { kind: 'diamond', box: [100, 20, 160, 70], text: 'Yes', style: { fontSize } };
+  };
+  const picture = (objects) => api.describeThumbnail(api.writeDiagram(drawing({ extent, ...objects })), false);
+  for (const [fontSize, ordinary, serviceLabel, boundary] of [[19, false, false, false], [20, true, false, false],
+    [23, true, false, false], [24, true, true, false], [33, true, true, false], [34, true, true, true]]) {
+    for (const [kind, expected] of [['ordinary', ordinary], ['service', serviceLabel], ['boundary', boundary], ['legacy', boundary]]) {
+      const records = picture({ subject: subject(kind, fontSize) }).records;
+      assert.equal(Boolean(pictureLabel(records, 'subject')), expected, `${kind} at ${fontSize} units`);
+    }
+    for (const [kind, end, expected] of [['ordinary', ['subject', 'east'], ordinary], ['service', ['subject', 'east'], boundary],
+      ['boundary', ['subject', 'east'], boundary], ['service', [150, 50], boundary], ['boundary', [100, 60], boundary]]) {
+      const objects = { subject: subject(kind, 14), other: { kind: 'rect', box: [850, 20, 80, 50] },
+        route: { kind: 'arrow', from: end, to: ['other', 'west'], text: 'Label', style: { fontSize, routing: 'straight' } } };
+      const records = picture(objects).records;
+      assert.equal(Boolean(pictureLabel(records, 'route')), expected, `${kind} connector at ${fontSize} units (${end})`);
+      assert.equal(Boolean(all(node(records, 'route'), 'rect').find((record) => record.attrs?.['data-label-halo'])), expected);
+    }
+  }
+});
+
+test('160 boxes in an own drawing show no ordinary word specks at thumbnail size', async () => {
+  const api = await load();
+  const objects = Object.fromEntries(Array.from({ length: 160 }, (_, index) => [
+    `box${index}`, { kind: 'rect', box: [(index % 16) * 180, Math.floor(index / 16) * 140, 140, 90], text: `Step ${index}` },
+  ]));
+  const picture = api.describeThumbnail(api.writeDiagram(drawing(objects)), false);
+  assert.equal(picture.records.length, 160);
+  assert.equal(picture.records.flatMap((record) => all(record, 'text')).length, 0);
 });
