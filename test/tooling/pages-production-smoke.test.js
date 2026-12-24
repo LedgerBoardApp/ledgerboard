@@ -22,7 +22,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   const exists = new Set([
     '#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton',
     '#importBoardFilesInput', '#boardView', '#ledgerboardOfflineNotice', '#diagramsView',
-    '#studioHome', '#cardDialog', '#cardTitle', '#submitCardButton', '#saveButton',
+    '#studioHome', '#cardDialog', '#cardTitle', '#cardPanelClose', '#saveButton',
     '#saveReviewDialog', '#replaceReviewedButton', '#saveStateLabel', '#exportBundleButton',
     '#quickAddComposer textarea', '[data-card-id="AO-001"]', 'link[rel="canonical"]',
   ]);
@@ -178,8 +178,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         } else if (selector === card) {
           visible.add('#cardDialog');
           visible.add('#cardTitle');
-          visible.add('#submitCardButton');
-        } else if (selector === '#submitCardButton') {
+          visible.add('#cardPanelClose');
+        } else if (selector === '#cardPanelClose') {
           visible.delete('#cardDialog');
         } else if (selector === '#saveButton') {
           assert.equal(title, 'Synthetic production smoke');

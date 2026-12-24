@@ -617,7 +617,7 @@
     function onKeydown(event) {
       if (!section || section.hidden || event.defaultPrevented) return;
       if (event.key === "Escape" && layout.overlay()) {
-        if (root.document.querySelector(".studio-menu, .studio-popover, dialog[open]")) return;
+        if (root.document.querySelector(".studio-menu, .studio-popover, dialog:modal")) return;
         if (layout.closeOverlays()) event.preventDefault();
         return;
       }

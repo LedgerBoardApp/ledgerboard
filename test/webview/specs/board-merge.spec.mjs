@@ -17,7 +17,7 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
     await page.locator('#cardTitle').fill('An ordinary local edit');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await waitForSaved(page);
     await expect(page.locator('#saveStateLabel')).toHaveText('Saved');
@@ -43,7 +43,7 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardAssignee').selectOption('jordan-lee');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Confirm research themes', 'External title'] });
 
     await waitForSaved(page);
@@ -59,7 +59,7 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local title');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Confirm research themes', 'External title'] });
 
     const panel = page.locator('#mergeConflictPanel');
@@ -81,10 +81,10 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local title');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await openCardDialog(page, 'AO-002');
     await page.locator('#cardTitle').fill('Unrelated local edit');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Confirm research themes', 'External title'] });
 
     const panel = page.locator('#mergeConflictPanel');
@@ -120,7 +120,7 @@ test.describe('semantic board changes', () => {
     await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local title');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted
       .filter((item) => item.type === 'confirmSave').length)).toBe(1);
     await page.evaluate(() => window.ledgerboardHarness.replaceSources({
@@ -139,7 +139,7 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardColumn').selectOption('doing');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
       const document = window.LedgerBoardModel.parseBoard(harness.boardSource());
@@ -157,6 +157,7 @@ test.describe('semantic board changes', () => {
   test('keeps delete versus edit explicit and exports unresolved work without claiming Saved', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
+    await page.locator('#cardPanelMore').click();
     await page.locator('#deleteCardButton').click();
     await page.locator('#confirmDeleteCardButton').click();
     await external(page, { board: ['Confirm research themes', 'External edit'] });
@@ -178,7 +179,7 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardDescription').fill('Local description');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Consolidate interview findings into three launch themes.', 'External description'] });
 
     const panel = page.locator('#mergeConflictPanel');
@@ -195,10 +196,10 @@ test.describe('semantic board changes', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local alpha');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await openCardDialog(page, 'AO-002');
     await page.locator('#cardTitle').fill('Local beta');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
       harness.externalWrite({ boardSource: harness.boardSource()
@@ -243,7 +244,7 @@ test.describe('semantic board changes', () => {
     await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
     await openCardDialog(page, 'AO-002');
     await page.locator('#cardTitle').fill('Saved while dragging');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted
       .filter((item) => item.type === 'confirmSave').length)).toBe(1);
     await startDrag(page, 'AO-001', 'doing');

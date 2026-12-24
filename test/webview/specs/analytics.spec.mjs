@@ -128,7 +128,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#cardDialog')).toBeVisible();
     await page.locator('#cardTitle').fill('Updated critical ticket');
     await page.locator('#cardAssignee').selectOption('maya-chen');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#overviewCritical [data-overview-card-id="AO-004"]')).toBeFocused();
     await expect(page.locator('#overviewCritical')).toContainText('Updated critical ticket');
     await expect(page.getByRole('button', { name: 'Maya Chen: 2 open tickets' })).toBeVisible();
@@ -144,7 +144,7 @@ test.describe('analytics view', () => {
 
     await page.locator('#overviewCritical [data-overview-card-id="AO-004"]').click();
     await page.locator('#cardPriority').selectOption('P2');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#overviewCritical')).toHaveText('No open P1 tickets.');
     await expect(page.locator('#overviewCriticalTitle')).toBeFocused();
   });
@@ -453,7 +453,7 @@ test.describe('analytics view', () => {
     await selectDoing(page);
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
     await page.locator('#cardColumn').selectOption('done');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
     await expect(page.locator('#statusTotal')).toHaveText('4 WIP tickets');
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
@@ -472,7 +472,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
     await page.locator('#cardPriority').selectOption('P2');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
     await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
@@ -521,6 +521,7 @@ test.describe('analytics view', () => {
     await detailedReports(page);
     await selectDoing(page);
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
+    await page.locator('#cardPanelMore').click();
     await page.locator('#deleteCardButton').click();
     await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
     await page.locator('#confirmDeleteCardButton').click();

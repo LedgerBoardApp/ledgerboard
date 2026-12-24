@@ -108,6 +108,7 @@ test.describe('accessibility and keyboard use', () => {
     await openBoard(page);
     await page.locator('[data-card-id="AO-001"]').focus();
     await page.keyboard.press('Enter');
+    await page.locator('#cardPanelMore').click();
     await page.locator('#deleteCardButton').click();
 
     const confirmation = page.locator('#deleteConfirmationDialog');
@@ -118,7 +119,7 @@ test.describe('accessibility and keyboard use', () => {
     await page.keyboard.press('Escape');
     await expect(confirmation).toBeHidden();
     await expect(page.locator('#cardDialog')).toBeVisible();
-    await expect(page.locator('#deleteCardButton')).toBeFocused();
+    await expect(page.locator('#cardPanelMore')).toBeFocused();
   });
 
   test('announces status changes in a live region', async ({ page }) => {
@@ -178,10 +179,11 @@ test.describe('accessibility and keyboard use', () => {
         await expectAccessible(page, '#settingsView');
       });
 
-      test('renders the ticket dialog without violations', async ({ page }) => {
+      test('renders the ticket panel and interactive board without violations', async ({ page }) => {
         await openBoard(page);
         await openCardDialog(page, 'AO-004');
         await expectAccessible(page, '#cardDialog');
+        await expectAccessible(page);
       });
 
       for (const pane of ['general', 'people', 'columns']) {

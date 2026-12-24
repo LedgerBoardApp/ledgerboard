@@ -54,7 +54,7 @@ test.describe('stable Chromium board visuals', () => {
     await expect(boardSurface(page)).toHaveScreenshot('board-narrow-linux.png', screenshot);
   });
 
-  test('matches the populated ticket dialog', async ({ page }) => {
+  test('matches the populated ticket panel', async ({ page }) => {
     await openBoard(page);
     await setVisualFonts(page);
     await openCardDialog(page, 'AO-004');

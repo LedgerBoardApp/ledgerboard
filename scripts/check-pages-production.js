@@ -419,7 +419,7 @@ async function smokeFallbackContext(browser, url) {
     if (home) await page.locator('#startHome').waitFor({ state: 'hidden' });
     await page.locator('[data-card-id="AO-001"]').click();
     await page.locator('#cardTitle').fill('Synthetic production smoke');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     assert.ok((await page.locator('[data-card-id="AO-001"]').textContent()).includes('Synthetic production smoke'));
     await page.locator('#saveButton').click();
     await page.locator('#saveReviewDialog').waitFor({ state: 'visible' });

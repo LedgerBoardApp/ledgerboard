@@ -109,7 +109,7 @@
         const target = view === "home" ? byId("startWelcome") : nav.querySelector('[aria-current="page"]');
         target?.focus({ preventScroll: true });
       }
-      if (view === "about" && !root.document.querySelector("dialog[open]")) focusTour(anchor ?? gallery.aboutAnchor?.() ?? "");
+      if (view === "about" && !root.document.querySelector("dialog:modal")) focusTour(anchor ?? gallery.aboutAnchor?.() ?? "");
       if (fromLocation && view === "home") {
         if (root.location.hash === "#together") openGuide("together", byId("startTogetherLink"));
       }

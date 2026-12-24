@@ -36,8 +36,9 @@ or proprietary export.
 1. Open a folder in VS Code.
 2. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette.
 3. Add people and labels, assign tickets, and drag cards between columns.
-4. Move or edit tickets; ordinary changes save automatically. The top bar briefly says **Saving**,
-   then **Saved**. Commit the resulting Markdown diff when ready.
+4. Open a ticket to edit it beside the board; selects apply immediately, and text applies when
+   you leave the field or pause for about a second. Ordinary changes save automatically. The top
+   bar briefly says **Saving**, then **Saved**. Commit the resulting Markdown diff when ready.
 
 Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
@@ -50,7 +51,7 @@ Disjoint edits, including changes to different fields of the same ticket, merge 
 If the same field was changed differently, a nonmodal panel keeps both values and offers **Keep mine**
 or **Use on-disk**; descriptions can also be combined. Delete-versus-edit and concurrent ticket ID
 proposals remain explicit decisions. Unrelated edits can still save while a field decision is pending.
-An open ticket editor keeps your typing and shows a notice inside it. Malformed external content
+An open ticket panel keeps your typing and shows a notice inside it. Malformed external content
 leaves the last valid board on screen with an explanation until the file is fixed.
 
 Moves and edits made while an external refresh is loading are kept, including changes saved before
@@ -117,8 +118,8 @@ same action in **Quick guide** for the editable `Website launch` sample. Its `Ma
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
 network requests, and are reset on reload. The project menu offers **Back to** the board or draft
-that was open before trying it. **Continue** also restores unfinished ticket edits; save or cancel them before
-switching boards or reloading. For direct entry, use `#example` for the board, `#flow` for the
+that was open before trying it. **Continue** also restores unfinished ticket edits; valid text
+applies before switching views or boards. For direct entry, use `#example` for the board, `#flow` for the
 linked diagram, and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
 `/#flow`, and `/#example/analytics`). The standalone `#together` address opens the guide.
 
@@ -232,9 +233,9 @@ remain available independently, including before a hosted deployment.
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
-  and confirmed deletion. The ticket side drawer edits existing tickets; an existing ticket
-  can open its linked diagrams from there. Choose **Save changes** or **Cancel** before opening
-  linked diagrams if ticket fields have unsubmitted edits. Choose **Move to top** or **Move to bottom**
+  and confirmed deletion. The nonmodal ticket panel edits existing tickets beside the board;
+  it has no Save or Cancel button and applies text before opening linked diagrams. Choose
+  **Move to top** or **Move to bottom** from **More actions** in the panel
   to reprioritize the ticket in its current column without dragging. Focus a ticket and press
   <kbd>Shift</kbd>+<kbd>F10</kbd> or the <kbd>ContextMenu</kbd> key for the same actions.
   <kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd> move the focused ticket

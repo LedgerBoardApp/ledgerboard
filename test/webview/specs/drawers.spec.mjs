@@ -2,24 +2,23 @@ import { expect, test } from '@playwright/test';
 
 import { boardSource, openBoard, openCardDialog, saveNow, quickAdd, boardAction } from './helpers.mjs';
 
-test('opens a full-height ticket drawer and returns focus to its opener', async ({ page }) => {
+test('opens a ticket panel beside the board and returns focus to its opener', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
   const opener = page.locator('[data-card-id="AO-001"]');
   await opener.click();
-  const drawer = page.getByRole('dialog', { name: 'Edit AO-001' });
+  const drawer = page.getByRole('dialog', { name: 'AO-001, Confirm research themes' });
   await expect(drawer).toBeVisible();
   await expect(page.locator('#cardTitle')).toBeFocused();
-  await expect(drawer.getByRole('button', { name: 'Save changes' })).toBeVisible();
-  await expect(drawer.getByRole('combobox', { name: 'Status' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+  await expect(drawer.getByRole('combobox', { name: 'Column' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Priority' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Label' })).toBeVisible();
-  await expect(drawer.getByRole('combobox', { name: 'Assignee' })).toBeVisible();
+  await expect(drawer.getByRole('combobox', { name: 'Person' })).toBeVisible();
   await expect(page.locator('#cardLinkedDiagrams')).toBeEnabled();
   await expect(page.locator('#cardLinkedText')).toHaveText('Linked diagrams');
   const bounds = await drawer.boundingBox();
-  expect(bounds).toMatchObject({ x: 945, y: 0, width: 495, height: 900 });
-  await expect(drawer.locator('.dialog-footer')).toHaveCSS('position', 'sticky');
+  expect(bounds).toMatchObject({ x: 1024, y: 112, width: 416, height: 788 });
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(opener).toBeFocused();
@@ -29,16 +28,16 @@ test('uses the existing linked diagrams workflow for an edited ticket', async ({
   await openBoard(page);
   const address = page.url();
   await openCardDialog(page, 'AO-002');
-  const drawer = page.getByRole('dialog', { name: 'Edit AO-002' });
+  const drawer = page.getByRole('dialog', { name: 'AO-002, Define reporting signal' });
   await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'More actions' })).toBeVisible();
   await drawer.getByRole('button', { name: 'Linked diagrams' }).click();
   await expect(drawer).toBeHidden();
   await expect(page).toHaveURL(address);
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-002');
   await page.locator('[data-testid="tree-back-to-ticket"]').click();
-  await expect(page.getByRole('dialog', { name: 'Edit AO-002' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'AO-002, Define reporting signal' })).toBeVisible();
   await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
   await expect(page).toHaveURL(address);
 });
@@ -53,49 +52,40 @@ const editableFields = [
 ];
 
 for (const field of editableFields) {
-  test(`guards an unsaved ${field.name} before linked diagrams and does not leak it to another ticket`, async ({ page }) => {
+  test(`applies a pending ${field.name} before linked diagrams and does not leak it to another ticket`, async ({ page }) => {
     await openBoard(page);
-    const persisted = await boardSource(page);
     await openCardDialog(page, 'AO-002');
     const drawer = page.locator('#cardDialog');
     const control = drawer.locator(field.selector);
     const original = await control.inputValue();
     const set = (value) => field.select ? control.selectOption(value) : control.fill(value);
+    expect(original).not.toBe(field.value);
     await set(field.value);
-    await drawer.locator('#cardLinkedDiagrams').click();
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole('alert')).toHaveText('Save changes or Cancel before opening linked diagrams.');
-    await expect(control).toHaveValue(field.value);
-    await expect(page.locator('#diagramsView')).toBeHidden();
-    await expect(page.locator('#unsavedIndicator')).toBeHidden();
-    expect(await boardSource(page)).toBe(persisted);
-    await set(original);
-    await expect(drawer.getByRole('alert')).toBeHidden();
     await drawer.locator('#cardLinkedDiagrams').click();
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-002');
     await page.locator('[data-testid="tree-back-to-ticket"]').click();
     await expect(drawer).toBeVisible();
-    await expect(control).toHaveValue(original);
-    await set(field.value);
-    await drawer.getByRole('button', { name: 'Cancel' }).click();
+    await expect(control).toHaveValue(field.value);
+    await expect(drawer.getByRole('alert')).toBeHidden();
+    await drawer.getByRole('button', { name: 'Close' }).click();
     await openCardDialog(page, 'AO-001');
     await expect(control).toHaveValue(field.next);
     await expect(drawer.getByRole('alert')).toBeHidden();
   });
 }
 
-test('saving a guarded ticket keeps its submitted edits and clears the warning for linked diagrams', async ({ page }) => {
+test('an invalid title guards linked diagrams without losing the other field', async ({ page }) => {
   await openBoard(page);
   await openCardDialog(page, 'AO-002');
   const drawer = page.locator('#cardDialog');
-  await drawer.locator('#cardTitle').fill('Unsaved revision');
+  await drawer.locator('#cardTitle').fill('   ');
   await drawer.locator('#cardDescription').fill('Submitted description');
   await drawer.locator('#cardLinkedDiagrams').click();
-  await expect(drawer.getByRole('alert')).toBeVisible();
+  await expect(drawer.locator('#cardDraftNotice')).toHaveText('Finish the ticket title before opening linked diagrams.');
+  await expect(page.locator('#diagramsView')).toBeHidden();
   await drawer.locator('#cardTitle').fill('Define reporting signal');
-  await expect(drawer.getByRole('alert')).toBeVisible();
-  await drawer.getByRole('button', { name: 'Save changes' }).click();
+  await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(drawer).toBeHidden();
   await saveNow(page);
   expect(await boardSource(page)).toContain('**Description:** Submitted description');
@@ -123,25 +113,15 @@ for (const route of [
     await drawer.locator('#cardTitle').fill('Unsaved revision');
     await drawer.locator('#cardDescription').fill('Unsubmitted editing');
     await drawer.locator('#cardLinkedDiagrams').click();
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole('alert')).toHaveText('Save changes or Cancel before opening linked diagrams.');
-    await expect(drawer.locator('#cardTitle')).toHaveValue('Unsaved revision');
-    await expect(drawer.locator('#cardDescription')).toHaveValue('Unsubmitted editing');
-    await expect(page).toHaveURL(route.board);
-    await drawer.getByRole('button', { name: 'Cancel' }).click();
-    await openCardDialog(page, 'AO-001');
-    await expect(drawer.locator('#cardTitle')).toHaveValue('Original ticket');
-    await expect(drawer.locator('#cardDescription')).toHaveValue('');
-    await drawer.locator('#cardLinkedDiagrams').click();
     await expect(page).toHaveURL(route.diagrams);
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-001');
     await page.locator('[data-testid="tree-back-to-ticket"]').click();
     await expect(page).toHaveURL(route.board);
     await expect(drawer).toBeVisible();
-    await expect(drawer.locator('#cardTitle')).toHaveValue('Original ticket');
-    await expect(drawer.locator('#cardDescription')).toHaveValue('');
-    await drawer.getByRole('button', { name: 'Cancel' }).click();
+    await expect(drawer.locator('#cardTitle')).toHaveValue('Unsaved revision');
+    await expect(drawer.locator('#cardDescription')).toHaveValue('Unsubmitted editing');
+    await drawer.getByRole('button', { name: 'Close' }).click();
     await openCardDialog(page, 'AO-001');
     await drawer.locator('#cardLinkedDiagrams').click();
     await expect(page).toHaveURL(route.diagrams);
@@ -255,16 +235,17 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
   await expect(page.locator('#settingsCloseButton')).toBeInViewport();
 });
 
-test('traps keyboard focus in each drawer and closes from the backdrop', async ({ page }) => {
+test('lets Tab leave the ticket panel and keeps the settings drawer modal', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
   await openCardDialog(page, 'AO-001');
-  await page.locator('#submitCardButton').focus();
+  await page.locator('#cardLinkedDiagrams').focus();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#cardDialog .close-dialog-button')).toBeFocused();
+  await expect(page.locator('#cardLinkedDiagrams')).not.toBeFocused();
   await page.mouse.click(10, 10);
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#cardDialog')).toBeHidden();
-  await expect(page.locator('[data-card-id="AO-001"]')).toBeFocused();
 
   await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsCloseButton').focus();

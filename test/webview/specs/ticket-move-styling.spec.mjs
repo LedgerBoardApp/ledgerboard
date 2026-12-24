@@ -197,7 +197,7 @@ test.describe('ticket move styling', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('#cardDialog')).toBeVisible();
     await page.locator('#cardColumn').selectOption('doing');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await expect.poll(() => columnCardIds(page, 'doing')).toEqual(['AO-004', 'AO-001']);
     await expect(card(page, 'AO-001')).toBeFocused();
     await waitForSaved(page);
@@ -290,7 +290,7 @@ test.describe('ticket move styling', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-004');
     await page.locator('#cardColumn').selectOption('next');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await waitForSaved(page);
     const unrelated = await paint(page, 'AO-002');
 

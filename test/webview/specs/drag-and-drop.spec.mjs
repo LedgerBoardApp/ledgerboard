@@ -75,7 +75,7 @@ test.describe('drag and drop', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardColumn').selectOption('done');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await page.clock.fastForward(1001);
     await waitForSaved(page);
@@ -165,7 +165,7 @@ test.describe('drag and drop', () => {
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
     await page.locator('#cardTitle').fill('Manual title edit');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await dragCardTo(page, 'AO-001', 'doing');
 
     await page.clock.fastForward(3000);

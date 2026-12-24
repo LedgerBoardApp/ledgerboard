@@ -1,0 +1,361 @@
+import { expect, test } from '@playwright/test';
+
+import { boardSource, columnCardIds, dragCardTo, holdOrdinaryAutosave, historySource, openBoard, openCardDialog, quickAdd, saveNow } from './helpers.mjs';
+
+const card = (page, id) => page.locator(`[data-card-id="${id}"]`);
+const panel = (page) => page.locator('#cardDialog');
+
+test('keeps the board interactive beside a named ticket panel and restores keyboard focus', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openBoard(page);
+  await card(page, 'AO-001').focus();
+  await page.keyboard.press('Enter');
+  await expect(panel(page)).toHaveAccessibleName('AO-001, Confirm research themes');
+  await expect(panel(page)).toHaveAttribute('aria-modal', 'false');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(page.locator('#cardTitle')).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#cardDescription')).toBeFocused();
+  await expect(page.locator('#cardDescription')).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Shift+Tab');
+  await expect(card(page, 'AO-001')).toHaveClass(/is-open/);
+  const bounds = await panel(page).boundingBox();
+  expect(bounds).toMatchObject({ x: 864, y: 112, width: 416, height: 608 });
+  await expect(panel(page).getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  await expect(page.locator('#boardCanvas')).toHaveCSS('overflow-x', 'auto');
+  await page.locator('#searchInput').fill('assignment');
+  await expect(card(page, 'AO-004')).not.toHaveClass(/is-filtered-out/);
+  await expect(card(page, 'AO-001')).toHaveClass(/is-filtered-out/);
+  await page.locator('#searchInput').fill('');
+  await card(page, 'AO-002').click();
+  await expect(panel(page)).toHaveAccessibleName('AO-002, Define reporting signal');
+  await expect(page.locator('#cardTitle')).toHaveCSS('outline-style', 'none');
+  await expect(card(page, 'AO-001')).not.toHaveClass(/is-open/);
+  await expect(card(page, 'AO-002')).toHaveClass(/is-open/);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await expect(card(page, 'AO-002')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('reveals a far ticket without moving the toolbar or jumping when the panel closes', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openBoard(page);
+  const toolbar = await page.locator('#addCardButton').boundingBox();
+  await openCardDialog(page, 'AO-006');
+  const side = await panel(page).boundingBox();
+  const ticket = await card(page, 'AO-006').boundingBox();
+  expect(ticket.x + ticket.width).toBeLessThanOrEqual(side.x);
+  expect((await page.locator('#addCardButton').boundingBox()).x).toBe(toolbar.x);
+  const scroll = await page.locator('#boardCanvas').evaluate((canvas) => canvas.scrollLeft);
+  expect(scroll).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await expect(card(page, 'AO-006')).toBeFocused();
+  expect(await page.locator('#boardCanvas').evaluate((canvas) => canvas.scrollLeft)).toBe(scroll);
+  expect(errors).toEqual([]);
+});
+
+test('returns from the top-level Diagrams view to the board with applied text', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Applied before Diagrams');
+  await page.locator('#boardTab').evaluate((button) => button.click());
+  await page.locator('#diagramsTab').click();
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('#diagramsView')).toBeVisible();
+  await page.locator('#boardTab').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await expect(card(page, 'AO-001')).toContainText('Applied before Diagrams');
+  expect(errors).toEqual([]);
+});
+
+test('debounces text without losing it on redraw and applies selects immediately', async ({ page }) => {
+  await page.clock.install();
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  await title.fill('First draft');
+  await title.fill('Final title');
+  await expect(card(page, 'AO-001')).toContainText('Confirm research themes');
+  await expect(page.locator('#unsavedIndicator')).toBeVisible();
+  await page.clock.fastForward(950);
+  await expect(card(page, 'AO-001')).toContainText('Confirm research themes');
+  await page.clock.fastForward(60);
+  await expect(card(page, 'AO-001')).toContainText('Final title');
+  await expect(title).toBeFocused();
+  await page.locator('#cardPriority').selectOption('P1');
+  await expect(card(page, 'AO-001').locator('.card-priority')).toContainText('P1');
+  await expect(page.locator('#cardPriority')).toHaveValue('P1');
+  await expect(panel(page)).toBeVisible();
+  await saveNow(page);
+  await title.fill('Title while a save redraws');
+  await title.evaluate((input) => input.setSelectionRange(4, 9));
+  await page.evaluate(() => document.querySelector('#searchInput').dispatchEvent(new Event('input', { bubbles: true })));
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([4, 9]);
+  await title.blur();
+  await saveNow(page);
+  expect(await boardSource(page)).toContain('AO-001 — Title while a save redraws · P1');
+  const events = await page.evaluate((source) => window.LedgerBoardModel.parseHistory(source).events
+    .filter((event) => event.card === 'AO-001' && event.event === 'updated'), await historySource(page));
+  expect(events).toHaveLength(2);
+  expect(events[0].changes).toEqual(['title', 'priority']);
+  expect(events[1].changes).toEqual(['title']);
+});
+
+test('keeps a multiline title on one Markdown line', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  await title.fill('A title that wraps\nbut stays on one Markdown line');
+  await expect(title).toHaveValue('A title that wraps but stays on one Markdown line');
+  await title.press('End');
+  await title.press('Enter');
+  await expect(title).toHaveValue('A title that wraps but stays on one Markdown line ');
+  await title.press('Backspace');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => boardSource(page)).toContain('A title that wraps but stays on one Markdown line');
+  const source = await boardSource(page);
+  expect(source).toContain('AO-001 — A title that wraps but stays on one Markdown line ·');
+  expect(source).not.toContain('A title that wraps\nbut stays');
+});
+
+test('flushes both text fields before switching tickets, leaving the view, saving and closing', async ({ page }) => {
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Applied on switch');
+  await card(page, 'AO-002').click();
+  await expect(card(page, 'AO-001')).toContainText('Applied on switch');
+  await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
+  await page.locator('#cardDescription').fill('Applied on view change');
+  await page.locator('#boardAnalyticsButton').click();
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('#analyticsView')).toBeVisible();
+  await page.locator('#boardTab').click();
+  await expect(card(page, 'AO-002')).toContainText('Applied on view change');
+  await openCardDialog(page, 'AO-002');
+  await page.locator('#cardTitle').fill('Applied on manual save');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#saveReviewDialog')).toBeVisible();
+  await page.locator('#replaceReviewedButton').click();
+  await expect.poll(() => boardSource(page)).toContain('Applied on manual save');
+  await expect.poll(() => boardSource(page)).toContain('Applied on view change');
+  await page.locator('#cardDescription').fill('Applied on close');
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await expect(card(page, 'AO-002')).toContainText('Applied on close');
+  await saveNow(page);
+  expect(await boardSource(page)).toContain('Applied on close');
+});
+
+test('persists an open edit before a different board replaces the current one', async ({ page }) => {
+  await openBoard(page);
+  await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Saved before switching boards');
+  await page.evaluate(() => {
+    const model = window.LedgerBoardModel;
+    const bundle = model.createDraftBundle();
+    const config = model.parseConfig(bundle.configSource);
+    config.workspace.boardTitle = 'Next board';
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+      ...bundle, rootName: 'Next board', configSource: model.serializeConfig(bundle.configSource, config),
+      storage: { adapterId: 'vscode-workspace', capabilities: { conditionalWrite: false } },
+    } } }));
+  });
+  await expect(card(page, 'AO-001')).toContainText('Saved before switching boards');
+  await expect(page.locator('#boardTitle')).toHaveText('Harness board');
+  await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness.lastPosted('confirmSave')))).toBe(true);
+  await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+  await expect(page.locator('#boardTitle')).toHaveText('Next board');
+  await expect(panel(page)).toBeHidden();
+  await expect.poll(() => boardSource(page)).toContain('Saved before switching boards');
+});
+
+test('flushes a pending edit before reload without asking when the edit is already saved', async ({ page }) => {
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  await page.evaluate(() => window.ledgerboardHarness.holdConfirmedSave());
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Applied before reload');
+  await page.locator('#reloadButton').evaluate((button) => button.click());
+  await expect(card(page, 'AO-001')).toContainText('Applied before reload');
+  await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness.lastPosted('confirmSave')))).toBe(true);
+  await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  await page.evaluate(() => window.ledgerboardHarness.releaseConfirmedSave());
+  await expect.poll(() => boardSource(page)).toContain('Applied before reload');
+  await expect(card(page, 'AO-001')).toContainText('Applied before reload');
+  await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness.lastPosted('reload')))).toBe(true);
+});
+
+test('edits five tickets in a row without a confirmation and keeps board shortcuts working', async ({ page }) => {
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  const ids = ['AO-001', 'AO-002', 'AO-003', 'AO-004', 'AO-005'];
+  for (const [index, id] of ids.entries()) {
+    await openCardDialog(page, id);
+    await page.locator('#cardTitle').fill(`Immediate edit ${index + 1}`);
+    await expect(panel(page)).toBeVisible();
+    await expect(page.locator('#saveReviewDialog')).toBeHidden();
+  }
+  await page.keyboard.press('Escape');
+  for (const [index, id] of ids.entries()) await expect(card(page, id)).toContainText(`Immediate edit ${index + 1}`);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardColumn').focus();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardColumn').selectOption('doing');
+  await expect(page.locator('#statusMessage')).toHaveText('AO-001 moved to Doing');
+  await expect(page.locator('.card-list[data-column="doing"] [data-card-id="AO-001"]')).toHaveCount(1);
+  await expect(panel(page)).toBeVisible();
+  await card(page, 'AO-001').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(page.locator('.card-list[data-column="blocked"] [data-card-id="AO-001"]')).toHaveCount(1);
+  await expect(page.locator('#cardColumn')).toHaveValue('blocked');
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await quickAdd(page, 'Added beside an open ticket');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.locator('#cardTitle')).toHaveValue('Immediate edit 1');
+  expect(await columnCardIds(page, 'blocked')).toContain('AO-001');
+});
+
+test('closes an open select before the panel and closes a closed select panel in one Escape', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  const select = page.locator('#cardColumn');
+  await select.focus();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await openCardDialog(page, 'AO-001');
+  await select.click();
+  await expect.poll(() => select.evaluate((element) => element.matches(':open'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => select.evaluate((element) => element.matches(':open'))).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+});
+
+test('keeps dragging and the selected column in sync while a panel is open', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  await dragCardTo(page, 'AO-001', 'doing');
+  await expect(page.locator('.card-list[data-column="doing"] [data-card-id="AO-001"]')).toHaveCount(1);
+  await expect(page.locator('#cardColumn')).toHaveValue('doing');
+  await expect(card(page, 'AO-001')).toHaveClass(/is-open/);
+  await expect(panel(page)).toBeVisible();
+  await expect(page.locator('#cardTitle')).toBeFocused();
+});
+
+test('fills a phone and grows the title without hiding the other fields', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  const bounds = await panel(page).boundingBox();
+  expect(bounds).toMatchObject({ x: 0, y: 112, width: 390, height: 732 });
+  const title = page.locator('#cardTitle');
+  const initial = await title.boundingBox();
+  await title.fill('A longer title that grows across several lines on a phone without losing the ticket details');
+  await expect.poll(async () => (await title.boundingBox()).height).toBeGreaterThan(initial.height);
+  const details = page.locator('#cardDescription');
+  await expect(details).toBeVisible();
+  await expect(details).toHaveAttribute('placeholder', 'Add details');
+  await expect(details).toHaveCSS('resize', 'none');
+  await expect(page.locator('.ticket-description-field > span')).toHaveClass('visually-hidden');
+  await details.fill('');
+  const detailsHeight = (await details.boundingBox()).height;
+  await details.fill('A longer description that grows in place across several lines on a phone.\nIt keeps the next fields visible without a resize handle.');
+  await expect.poll(async () => (await details.boundingBox()).height).toBeGreaterThan(detailsHeight);
+  await expect(page.locator('#cardColumn')).toBeVisible();
+  await expect(page.locator('#cardPanelClose')).toBeVisible();
+});
+
+test('refuses an empty title beside the field without replacing the old title', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  const details = page.locator('#cardDescription');
+  await title.fill('   ');
+  await page.keyboard.press('Tab');
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#cardTitleError')).toHaveText('Ticket title is required.');
+  await expect(details).toBeFocused();
+  await expect(details).toHaveCSS('outline-style', 'solid');
+  const error = await page.locator('#cardTitleError').boundingBox();
+  const detailsBounds = await details.boundingBox();
+  expect(detailsBounds.y - (error.y + error.height)).toBeGreaterThanOrEqual(6);
+  await expect(card(page, 'AO-001')).toContainText('Confirm research themes');
+  expect(await boardSource(page)).toContain('Confirm research themes');
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(title).toBeFocused();
+  await title.fill('A valid title');
+  await title.blur();
+  await expect(title).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('#cardTitleError')).toBeHidden();
+  await expect(card(page, 'AO-001')).toContainText('A valid title');
+});
+
+test('updates a clean open panel externally and keeps a deleted ticket copyable', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-002');
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    harness.externalWrite({ boardSource: harness.boardSource().replace('Define reporting signal', 'External panel title') });
+  });
+  await expect(page.locator('#cardTitle')).toHaveValue('External panel title');
+  await expect(panel(page)).toHaveAccessibleName('AO-002, External panel title');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    const board = window.LedgerBoardModel.parseBoard(harness.boardSource());
+    const found = window.LedgerBoardModel.findCard(board, 'AO-002');
+    found.column.cards.splice(found.cardIndex, 1);
+    harness.externalWrite({ boardSource: window.LedgerBoardModel.serializeBoard(board) });
+  });
+  await expect(page.locator('#cardExternalNotice')).toContainText('deleted outside LedgerBoard');
+  await expect(page.locator('#cardTitle')).toHaveValue('External panel title');
+  await expect(page.locator('#cardTitle')).toHaveJSProperty('readOnly', true);
+  await expect(panel(page)).toBeVisible();
+  await expect(card(page, 'AO-002')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await expect(panel(page)).toBeHidden();
+});
+
+test('exposes ordering and confirmed deletion in More actions without trapping Tab', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardPanelMore').click();
+  const menu = panel(page).getByRole('menu', { name: 'More actions' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Duplicate', 'Move to top', 'Move to bottom', 'Delete']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(panel(page)).toBeVisible();
+  await expect(page.locator('#cardPanelMore')).toBeFocused();
+  await page.locator('#cardPanelMore').click();
+  await menu.getByRole('menuitem', { name: 'Move to bottom' }).click();
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').last()).toHaveAttribute('data-card-id', 'AO-001');
+  await expect(panel(page)).toBeVisible();
+  await page.locator('#cardLinkedDiagrams').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#cardLinkedDiagrams')).not.toBeFocused();
+  await page.locator('#cardPanelMore').click();
+  await menu.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.locator('#cardPanelMore')).toBeFocused();
+});

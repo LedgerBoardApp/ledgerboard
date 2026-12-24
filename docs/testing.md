@@ -78,7 +78,7 @@ npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium
 `npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
 It is part of `test:all` and `preflight`; the raw default `npx playwright test` remains
 Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the rendered board,
-ticket dialog, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
+ticket panel, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
 A/AA in both light and dark host themes. The existing keyboard, focus restoration, and
 accessible-name tests remain enabled.
 

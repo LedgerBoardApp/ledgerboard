@@ -42,7 +42,7 @@ test.describe('external Markdown changes', () => {
       } else {
         await openCardDialog(page, 'AO-001');
         await page.locator('#cardColumn').selectOption(target);
-        await page.locator('#submitCardButton').click();
+        await page.locator('#cardPanelClose').click();
       }
       await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
 
@@ -171,7 +171,7 @@ test.describe('external Markdown changes', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local work in progress');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     const reloadsBefore = await externalReloads(page);
 
     await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
@@ -203,7 +203,7 @@ test.describe('external Markdown changes', () => {
     await holdOrdinaryAutosave(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Still editing locally');
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
     await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
 
     await page.locator('#mergeConflictDismiss').click();
@@ -239,7 +239,7 @@ test.describe('external Markdown changes', () => {
     await page.locator('#cardTitle').fill('Applied after the external write');
 
     await externalWrite(page, { board: RENAME_AO_002 });
-    await page.locator('#submitCardButton').click();
+    await page.locator('#cardPanelClose').click();
 
     await expect(page.locator('#externalChangeNotice')).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Applied after the external write');
