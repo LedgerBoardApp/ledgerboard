@@ -244,18 +244,33 @@ test('hand-written long names and ticket text open intact and stay within card e
   await expect(ticket.locator('h3')).toHaveText(values.title);
   await expect(ticket.locator('.card-entity')).toHaveAttribute('title', values.label);
   await expect(ticket.locator('.card-assignee')).toHaveAttribute('title', values.person);
-  const geometry = await ticket.evaluate((element) => {
-    const title = element.querySelector('h3');
-    const label = element.querySelector('.card-entity span:last-child');
-    const person = element.querySelector('.person-name');
-    return { width: element.clientWidth, scroll: element.scrollWidth, title: getComputedStyle(title).overflowWrap,
-      label: [getComputedStyle(label).whiteSpace, getComputedStyle(label).textOverflow],
-      person: [getComputedStyle(person).whiteSpace, getComputedStyle(person).textOverflow] };
-  });
-  expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
-  expect(geometry.title).toBe('anywhere');
-  expect(geometry.label).toEqual(['nowrap', 'ellipsis']);
-  expect(geometry.person).toEqual(['nowrap', 'ellipsis']);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+    const geometry = await ticket.evaluate((element) => {
+      const title = element.querySelector('h3');
+      const label = element.querySelector('.card-entity span:last-child');
+      const person = element.querySelector('.person-name');
+      const priority = element.querySelector('.card-priority');
+      const priorityText = priority.querySelector('span:last-child');
+      const assignee = element.querySelector('.card-assignee');
+      const box = (node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width };
+      };
+      return { width: element.clientWidth, scroll: element.scrollWidth, title: getComputedStyle(title).overflowWrap,
+        label: [getComputedStyle(label).whiteSpace, getComputedStyle(label).textOverflow],
+        person: [getComputedStyle(person).whiteSpace, getComputedStyle(person).textOverflow],
+        priority: box(priority), priorityText: box(priorityText), assignee: box(assignee), personBox: box(person) };
+    });
+    expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
+    expect(geometry.title).toBe('anywhere');
+    expect(geometry.label).toEqual(['nowrap', 'ellipsis']);
+    expect(geometry.person).toEqual(['nowrap', 'ellipsis']);
+    expect(geometry.priority.width).toBeGreaterThanOrEqual(geometry.priorityText.width + 12);
+    expect(geometry.priority.right).toBeLessThanOrEqual(geometry.assignee.left);
+    expect(geometry.priorityText.right).toBeLessThanOrEqual(geometry.personBox.left);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openCardDialog(page, 'AO-001');
   await expect(page.locator('#cardTitle')).toHaveValue(values.title);
   await expect(page.locator('#cardTitleError')).toBeHidden();
