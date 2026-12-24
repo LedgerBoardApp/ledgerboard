@@ -280,6 +280,8 @@ test('cloud diagrams, real file writers, places and templates remain useful with
   await expect(page.locator('.landing-file-tabs button svg')).toHaveCount(2);
   await expect(text.locator('span').first()).toHaveText('## Doing <!-- ledgerboard-column:doing -->');
   await expect(text).toContainText('## Doing <!-- ledgerboard-column:doing -->');
+  await expect(board(page).getByRole('region', { name: 'Doing', exact: true })).toHaveCount(1);
+  await expect(files(page).getByRole('region', { name: 'Doing, text example', exact: true })).toHaveCount(1);
   await expect(files(page).locator('.card-linked-preview')).toHaveCount(0);
   await expect(files(page).locator('.card-description')).toHaveCount(0);
   await expect(text).toContainText('- [ ] AO-007');
@@ -415,7 +417,8 @@ test('compact service icons stay readable and dark drawings put a tile behind th
   await picture.scrollIntoViewIfNeeded();
   await expect(picture).toHaveAttribute('data-thumb', 'drawing');
   await expect(picture.locator('[data-object-id="api"] [data-icon-tile]')).toHaveCount(1);
-  await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('transform', /scale\(1\.8\)/);
+  await expect(picture.locator('[data-object-id="api"] text')).toHaveCount(0);
+  await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('transform', /scale\(1\.775\)/);
   await expect(picture.locator('[data-object-id="api"] path[transform]').first()).not.toHaveAttribute('vector-effect');
   await expect(picture.locator('[data-object-id="api"] path[transform]').first()).toHaveAttribute('stroke-width', '2.6');
   await page.locator('#startThemeButton').click();

@@ -326,7 +326,7 @@
         const column = state.board.columns.find((item) => item.id === id);
         const section = element("section", "kanban-column");
         section.dataset.column = id;
-        section.setAttribute("aria-label", name);
+        section.setAttribute("aria-label", key === "files" && id === "doing" ? "Doing, text example" : name);
         section.style.setProperty("--column-color", id === "doing" ? "var(--accent)" : id === "done" ? "var(--success)" : id === "blocked" ? "var(--status-review)" : "var(--status-slate)");
         const heading = element("div", "column-header");
         heading.append(icon(`board-${id === "blocked" ? "blocked" : id === "doing" ? "doing" : id === "done" ? "done" : "next"}`, "column-status"));
