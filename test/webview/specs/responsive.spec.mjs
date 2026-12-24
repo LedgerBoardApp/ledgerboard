@@ -15,6 +15,9 @@ test.describe('narrow layout', () => {
 
   test('switches the active column when a tab is chosen', async ({ page }) => {
     await openBoard(page);
+    await expect(page.locator('.kanban-column[data-column="inbox"]'))
+      .toHaveClass(/is-mobile-active/);
+    await page.locator('#mobileColumnTabs .mobile-column-tab').nth(2).click();
     await expect(page.locator('.kanban-column[data-column="doing"]'))
       .toHaveClass(/is-mobile-active/);
 

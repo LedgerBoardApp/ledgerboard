@@ -72,6 +72,9 @@ test.describe('board journeys across viewports and themes', () => {
     const doing = page.locator('#mobileColumnTabs [data-column="doing"]');
     if (testInfo.project.use.viewport.width < 1200) {
       await expect(doing).toBeVisible();
+      await expect(page.locator('#mobileColumnTabs [data-column="inbox"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(doing).toHaveAttribute('aria-pressed', 'false');
+      await doing.click();
       await expect(doing).toHaveAttribute('aria-pressed', 'true');
     } else {
       await expect(doing).toBeHidden();
@@ -82,8 +85,13 @@ test.describe('board journeys across viewports and themes', () => {
     await openBoard(page);
     await holdOrdinaryAutosave(page);
     await quickAdd(page, 'Validate viewport journeys', {
-      description: 'Record the ticket state across themes.', area: 'internal', assignee: 'priya-shah',
+      description: 'Record the ticket state across themes.',
     });
+    await saveNow(page);
+    await openCardDialog(page, 'AO-007');
+    await page.locator('#cardArea').selectOption('internal');
+    await page.locator('#cardAssignee').selectOption('priya-shah');
+    await page.locator('#submitCardButton').click();
 
     await showColumn(page, 'inbox');
     await expect(ticket(page, 'AO-007')).toContainText('Validate viewport journeys');
@@ -128,6 +136,7 @@ test.describe('board journeys across viewports and themes', () => {
     expect(savedBoard).toMatch(/## Done[\s\S]*AO-006[\s\S]*- \[x\] AO-007 — Verify viewport journeys · P1 · area:internal/);
     expect(await ticketEvents(page, 'AO-007')).toEqual([
       { event: 'created', to: 'inbox' },
+      { event: 'updated', to: 'inbox', changes: ['area', 'assignee'] },
       { event: 'updated', to: 'inbox', changes: ['title', 'description', 'priority', 'assignee'] },
       { event: 'moved', from: 'inbox', to: 'doing' },
       { event: 'moved', from: 'doing', to: 'done' },

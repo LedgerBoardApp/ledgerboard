@@ -46,6 +46,8 @@ test.describe('stable Chromium board visuals', () => {
     await page.setViewportSize({ width: 620, height: 900 });
     await openBoard(page);
     await setVisualFonts(page);
+    await expect(page.locator('#mobileColumnTabs [data-column="inbox"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#mobileColumnTabs [data-column="doing"]').click();
     await expect(page.locator('#mobileColumnTabs [data-column="doing"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-card-id="AO-004"]')).toBeVisible();
     await waitForLoadToast(page);
