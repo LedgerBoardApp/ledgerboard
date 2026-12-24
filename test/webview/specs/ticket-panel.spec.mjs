@@ -220,6 +220,29 @@ test('the debounce applies tidied text without eating a trailing space or newlin
   await expect(details).toHaveValue('first\nsecond');
 });
 
+test('keeps ordinary card names compact and shows long names in full with a tooltip', async ({ page }) => {
+  await openBoard(page);
+  const ticket = card(page, 'AO-001');
+  const visibleName = ticket.locator('.person-short-name');
+  const assignee = ticket.locator('.card-assignee');
+  await expect(visibleName).toHaveText('Maya');
+  await expect(visibleName).toBeVisible();
+  await expect(assignee).toHaveAttribute('title', 'Maya Chen');
+  await expect(ticket).toContainText('Maya Chen');
+  const longName = 'Alexandra Marianne Verylong Familyname';
+  await page.evaluate((name) => {
+    const model = window.LedgerBoardModel;
+    const harness = window.ledgerboardHarness;
+    const config = model.parseConfig(harness.configSource());
+    config.people.find((person) => person.id === 'maya-chen').name = name;
+    harness.externalWrite({ configSource: model.serializeConfig(harness.configSource(), config) });
+  }, longName);
+  await expect(visibleName).toHaveText(longName);
+  await expect(visibleName).toBeVisible();
+  await expect(assignee).toHaveAttribute('title', longName);
+  await expect(ticket.locator('.person-name')).toHaveCSS('text-overflow', 'ellipsis');
+});
+
 test('hand-written long names and ticket text open intact and stay within card edges', async ({ page }) => {
   await openBoard(page);
   const values = { title: 'T'.repeat(160), details: 'D'.repeat(10_010), label: 'L'.repeat(95), person: 'P'.repeat(95),
