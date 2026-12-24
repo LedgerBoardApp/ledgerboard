@@ -63,6 +63,7 @@ test('the ticket picker links once, supports Undo, and stores the picture prefer
   const card = page.locator('[data-card-id="AO-001"]');
   await card.locator('h3').click();
   await expect(page.getByText('If a picture would help, link one.')).toBeVisible();
+  await expect(page.locator('#cardLinkedDiagrams')).toHaveCount(0);
   await page.getByRole('button', { name: 'Choose a diagram' }).click();
   await page.getByRole('searchbox', { name: 'Find a diagram' }).fill('Launch');
   await page.getByRole('button', { name: 'Link Launch' }).click();
@@ -80,6 +81,78 @@ test('the ticket picker links once, supports Undo, and stores the picture prefer
   await page.getByRole('button', { name: 'Remove the link' }).click();
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual([]);
   await expect(page.getByRole('checkbox', { name: 'Show the picture on the card' })).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('drawing from a ticket saves its pending title and links the new file', async ({ page }) => {
+  const errors = await board(page);
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.locator('#cardTitle').fill('Pending drawing title');
+  await page.getByRole('button', { name: 'Draw a new one' }).click();
+  await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Pending drawing title');
+  await expect.poll(() => hostSource(page, 'Pending drawing title.ledgerdraw')).not.toBeNull();
+  const diagram = parseDiagram(await hostSource(page, 'Pending drawing title.ledgerdraw'));
+  expect(diagram.title).toBe('Pending drawing title');
+  expect(diagram.tickets).toEqual(['AO-001']);
+  expect(errors).toEqual([]);
+});
+
+test('a second picker press for an in-flight link is ignored', async ({ page }) => {
+  const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.getByRole('button', { name: 'Choose a diagram' }).click();
+  await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+  const choice = page.getByRole('button', { name: 'Link Launch' });
+  await choice.click();
+  await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await choice.click();
+  expect(await page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+  await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001']);
+  await expect(page.getByRole('button', { name: 'Remove the link' })).toBeVisible();
+  await expect(page.locator('#toastRegion')).toContainText('Linked Launch to AO-001.');
+  await expect(page.locator('#toastRegion')).not.toContainText('changed outside LedgerBoard');
+  expect(await page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('different ticket links to one diagram run in order without a false outside conflict', async ({ page }) => {
+  const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.getByRole('button', { name: 'Link Launch to tickets' }).click();
+  await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
+  await page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' }).check();
+  await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await page.getByRole('checkbox', { name: 'AO-002: Define reporting signal' }).check();
+  expect(await page.evaluate(() => window.ledgerboardHarness.heldDiagramSaveCount())).toBe(1);
+  await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
+  await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001', 'AO-002']);
+  await expect(page.getByRole('checkbox', { name: 'AO-002: Define reporting signal' })).toBeChecked();
+  await expect(page.locator('#toastRegion')).not.toContainText('changed outside LedgerBoard');
+  expect(errors).toEqual([]);
+});
+
+test('the diagram ticket list uses the same status glyphs and colors as board headings', async ({ page }) => {
+  const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
+  await page.evaluate(() => {
+    const source = window.ledgerboardHarness.configSource();
+    const config = window.LedgerBoardModel.parseConfig(source);
+    config.appearance.accent = '#3570c8';
+    window.ledgerboardHarness.externalWrite({ configSource: window.LedgerBoardModel.serializeConfig(source, config) });
+  });
+  await expect(page.locator('.kanban-column[data-column="doing"] .column-status')).toHaveCSS('color', 'rgb(53, 112, 200)');
+  const headings = await page.locator('.kanban-column').evaluateAll((columns) => Object.fromEntries(columns.map((column) => {
+    const icon = column.querySelector('.column-status');
+    return [column.dataset.column, { icon: icon.querySelector('use').getAttribute('href'), color: getComputedStyle(icon).color }];
+  })));
+  await page.locator('.view-tab[data-view="diagrams"]').click();
+  await page.getByRole('button', { name: 'Link Launch to tickets' }).click();
+  const rows = page.locator('.studio-ticket-links label');
+  for (const [ticket, column] of [['AO-001', 'inbox'], ['AO-002', 'inbox'], ['AO-003', 'next'], ['AO-004', 'doing'], ['AO-005', 'blocked']]) {
+    const icon = rows.filter({ hasText: ticket }).locator('.studio-ticket-status');
+    await expect(icon.locator('use')).toHaveAttribute('href', headings[column].icon);
+    await expect(icon).toHaveCSS('color', headings[column].color);
+  }
   expect(errors).toEqual([]);
 });
 

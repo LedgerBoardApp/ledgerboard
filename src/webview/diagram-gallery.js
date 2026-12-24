@@ -241,16 +241,12 @@
       ],
     },
     "shell-link": { viewBox: "0 0 30 24", paths: ["M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3", "M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3"] },
-    "shell-ticket-inbox": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
-    "shell-ticket-next": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z",
-    "shell-ticket-doing": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM10 5v10",
-    "shell-ticket-blocked": "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM5 10h10",
   });
 
-  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
+  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, ticketStatus, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
     const model = root.LedgerBoardDiagram ?? {};
-    const { el, icon } = studio.dom ?? {};
+    const { el, icon, svgEl } = studio.dom ?? {};
     const byId = (id) => root.document.getElementById(id);
     const section = byId("diagramsView");
     const store = editor?.store ?? null;
@@ -270,6 +266,7 @@
       },
       open: (id) => openTicket?.(id),
       all: () => allTickets?.() ?? [],
+      status: (id) => ticketStatus?.(id) ?? { icon: "board-custom", color: "var(--ink-3)" },
       linked: (file) => ticketLinks?.(file) ?? [],
       link: (file, id, linked) => linkTicket?.(file, id, linked),
     };
@@ -569,8 +566,11 @@
               if (!ok) checkbox.checked = !checked;
             });
           });
-          const glyph = el("span", { class: "studio-ticket-status", "aria-hidden": "true" },
-            icon(studio.icons?.[`shell-ticket-${ticket.column}`] ? `shell-ticket-${ticket.column}` : "shell-ticket-next", { size: 16 }));
+          const status = tickets.status(ticket.column);
+          const glyph = el("span", { class: "studio-ticket-status", "aria-hidden": "true" });
+          glyph.style.color = status.color;
+          glyph.append(svgEl("svg", { viewBox: "0 0 24 24", width: 16, height: 16, "aria-hidden": "true" },
+            svgEl("use", { href: `#${status.icon}` })));
           glyph.dataset.status = ticket.column || "inbox";
           return el("label", {}, glyph, el("span", { class: "studio-ticket-number", text: ticket.id }),
             el("span", { class: "studio-ticket-title", text: ticket.title }), checkbox);

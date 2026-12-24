@@ -590,11 +590,13 @@ test('unlinked sample tickets have truthful drawer and context actions without f
   const card = page.locator('[data-card-id="AO-006"]');
   await card.locator('h3').click();
   await expect(page.locator('#cardDialog')).toBeVisible();
-  await expect(page.locator('#cardLinkedDiagrams')).toBeDisabled();
-  await expect(page.locator('#cardLinkedDiagrams')).toContainText('No diagram');
+  await expect(page.locator('#cardLinkedDiagrams')).toHaveCount(0);
+  await expect(page.locator('#cardDiagramChoose')).toBeEnabled();
+  await expect(page.locator('#cardDiagramDraw')).toBeEnabled();
   await page.locator('#cardTitle').focus();
-  await page.locator('#cardLinkedDiagrams').evaluate((button) => button.click());
-  await expect(page.locator('#cardTitle')).toBeFocused();
+  await page.locator('#cardDiagramChoose').click();
+  await expect(page.locator('#cardDiagramPicker')).toBeVisible();
+  await expect(page.locator('#cardDiagramSearch')).toBeFocused();
   await expect(studio(page)).toBeHidden();
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   await page.keyboard.press('Escape');

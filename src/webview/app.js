@@ -217,16 +217,15 @@
       restoreCardFocus(cardId);
     },
     error: showError,
-    linked: cardPanelLink,
     duplicate: duplicateTicket,
     move: moveTicketToPosition,
     remove: requestCardDeletion,
-    sample: sampleActive,
   });
   let diagramPickerTicket = null;
   let diagramTrayOpen = false;
   let diagramTraySignature = "";
   let diagramPanelSignature = "";
+  const diagramLinkQueues = new Map();
   let diagramReturnTicket = null;
   let diagramReturnPanel = false;
   let cardPreviewFrame = 0;
@@ -276,6 +275,7 @@
         openCardDialog(id);
       },
       allTickets: ticketList,
+      ticketStatus: (columnId) => columnStatus(columnId, state.board?.columns.findIndex((column) => column.id === columnId) ?? -1),
       ticketLinks: (file) => diagramLinks.find(file?.fileId)?.tickets ?? file?.tickets ?? [],
       linkTicket: (file, id, linked) => changeDiagramLink(file, id, linked),
       showView: setView,
@@ -397,7 +397,6 @@
       "cardDialogEyebrow", "cardDialogTitle", "cardId", "cardTitle", "cardDescription",
       "cardArea", "cardAssignee", "cardColumn", "cardPriority", "cardPanelMore", "cardPanelMenu", "cardPanelClose",
       "duplicateCardButton", "moveCardTopButton", "moveCardBottomButton", "deleteCardButton", "cardTitleError", "cardDescriptionError",
-      "cardLinkedDiagrams", "cardLinkedText", "cardDraftNotice",
       "cardDiagramContent", "cardDiagramHint", "cardDiagramLinks", "cardDiagramChoose", "cardDiagramDraw",
       "cardDiagramPicker", "cardDiagramSearch", "cardDiagramChoices", "cardDiagramCancel", "cardDiagramPicture", "cardDiagramPictureLabel",
       "deleteConfirmationDialog", "deleteConfirmationMessage", "cancelDeleteCardButton", "confirmDeleteCardButton",
@@ -550,7 +549,6 @@
     if (saved.id && !model.findCard(state.board, saved.id)) return;
     openCardDialog(saved.id);
     if (suspendedCardDirty(saved)) ticketPanel.fromSuspended(saved);
-    elements.cardDraftNotice.hidden = saved.draftNotice;
     elements.cardExternalNotice.hidden = saved.externalNotice;
     if (saved.externalText) elements.cardExternalNotice.textContent = saved.externalText;
     delete state.sampleCard;
@@ -607,7 +605,7 @@
           realState.sampleCard = {
             ...ticketPanel.suspended(),
             title: elements.cardDialogTitle.textContent, boardIdentity: state.boardIdentity,
-            draftNotice: elements.cardDraftNotice.hidden, externalNotice: elements.cardExternalNotice.hidden,
+            externalNotice: elements.cardExternalNotice.hidden,
             externalText: elements.cardExternalNotice.textContent, reopen: wasPending,
           };
         }
@@ -1211,9 +1209,6 @@
     });
     elements.boardSettingsButton.addEventListener("click", () => openSettings("general", elements.boardSettingsButton));
 
-    elements.cardForm.addEventListener("input", () => {
-      if (!cardDirty()) elements.cardDraftNotice.hidden = true;
-    });
     elements.cancelDeleteCardButton.addEventListener("click", cancelCardDeletion);
     elements.confirmDeleteCardButton.addEventListener("click", confirmCardDeletion);
     elements.deleteConfirmationDialog.addEventListener("cancel", (event) => {
@@ -3851,7 +3846,7 @@
       const header = document.createElement("header");
       header.className = "column-header";
       header.dataset.editing = String(state.editingColumnId === column.id);
-      const status = createBoardIcon(COLUMN_SYMBOLS[column.id] || "board-custom", "column-status");
+      const status = createBoardIcon(columnStatus(column.id, columnIndex).icon, "column-status");
       const titleBlock = document.createElement("div");
       titleBlock.className = "column-title-block";
       const title = document.createElement("h2");
@@ -5116,7 +5111,11 @@
 
   function columnColor(columnId, index) {
     if (columnId === "doing") return state.config.appearance.accent;
-    return DEFAULT_COLUMN_COLORS[columnId] || COLUMN_COLORS[index % COLUMN_COLORS.length];
+    return DEFAULT_COLUMN_COLORS[columnId] || COLUMN_COLORS[Math.max(0, index) % COLUMN_COLORS.length];
+  }
+
+  function columnStatus(columnId, index) {
+    return { icon: COLUMN_SYMBOLS[columnId] || "board-custom", color: columnColor(columnId, index) };
   }
 
   function populateAreaFilter() {
@@ -5257,24 +5256,6 @@
     placeDrawerNotices();
   }
 
-  function cardPanelLink() {
-    const id = state.editingCardId;
-    const match = id && state.board ? model.findCard(state.board, id) : null;
-    if (!match) return null;
-    return {
-      enabled: !sampleActive() || diagramLinks.linked(id).length > 0,
-      text: sampleActive() ? (diagramLinks.linked(id).length ? diagramLinks.linked(id)[0].title : "No diagram") : "Linked diagrams",
-      action: () => {
-        if (sampleActive() && !diagramLinks.linked(id).length) return;
-        state.cardOpener = null;
-        state.cardFocusId = null;
-        closeCardDialog({ restore: false });
-        if (sampleActive()) openLinkedDiagram(diagramLinks.linked(id)[0], id);
-        else ensureDiagrams().gallery.showForTicket(id);
-      },
-    };
-  }
-
   function diagramButton(label, action, { icon = "board-diagram", className = "" } = {}) {
     const button = document.createElement("button");
     button.type = "button";
@@ -5345,7 +5326,32 @@
       .filter((card) => card.column !== "done" && !card.checked);
   }
 
-  async function changeDiagramLink(file, ticketId, linked, { undo = true } = {}) {
+  function changeDiagramLink(file, ticketId, linked, { undo = true } = {}) {
+    if (!file?.fileId || !ticketId) return Promise.resolve(false);
+    const fileId = file.fileId;
+    let queue = diagramLinkQueues.get(fileId);
+    if (!queue) {
+      queue = { tail: Promise.resolve(), active: new Map() };
+      diagramLinkQueues.set(fileId, queue);
+    }
+    const key = `${ticketId}:${linked}`;
+    if (queue.active.has(key)) return queue.active.get(key);
+    const operation = queue.tail.then(() => performDiagramLink(file, ticketId, linked, { undo })).catch((error) => {
+      showError(error);
+      void diagramLinks.refresh();
+      return false;
+    });
+    queue.active.set(key, operation);
+    queue.tail = operation;
+    const cleanup = () => {
+      if (queue.active.get(key) === operation) queue.active.delete(key);
+      if (queue.tail === operation && !queue.active.size) diagramLinkQueues.delete(fileId);
+    };
+    void operation.then(cleanup, cleanup);
+    return operation;
+  }
+
+  async function performDiagramLink(file, ticketId, linked, { undo = true } = {}) {
     if (!file?.fileId || !ticketId) return false;
     const current = diagramLinks.find(file.fileId) ?? { ...file, title: file.title || window.LedgerBoardDiagramLinks.nameOf(file) };
     const has = current.tickets?.includes(ticketId);
@@ -5375,7 +5381,8 @@
             showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
             return false;
           }
-          return changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo })
+            : changeDiagramLink(upgraded.file, ticketId, linked, { undo });
         }
         result = await diagramEditor.setTicketLink(ticketId, linked);
       } else {
@@ -5401,7 +5408,8 @@
             showToast(upgraded?.message || "Upgrade this diagram to a writable copy before linking it.", "warning");
             return false;
           }
-          return changeDiagramLink(upgraded.file, ticketId, linked, { undo });
+          return upgraded.file.fileId === current.fileId ? performDiagramLink(upgraded.file, ticketId, linked, { undo })
+            : changeDiagramLink(upgraded.file, ticketId, linked, { undo });
         }
         const tickets = new Set(read.document.tickets);
         if (tickets.has(ticketId) === linked) {
@@ -5474,9 +5482,6 @@
         elements.cardDiagramLinks.append(row);
         picture(open, file, { caption: true });
       }
-      elements.cardLinkedDiagrams.hidden = sampleActive() || links.length > 0 || !available;
-      elements.cardLinkedDiagrams.disabled = !available || (sampleActive() && !links.length);
-      elements.cardLinkedText.textContent = sampleActive() && !links.length ? "No diagram" : "Linked diagrams";
       elements.cardDiagramPicker.hidden = !picking;
       elements.cardDiagramPictureLabel.hidden = !available || !links.length || picking;
       renderDiagramChoices();
@@ -5505,7 +5510,7 @@
       button.addEventListener("click", () => {
         if (linked) { showToast(`${id} is already linked to ${file.title}.`, "info"); return; }
         void changeDiagramLink(file, id, true).then((ok) => {
-          if (!ok) return;
+          if (!ok || diagramPickerTicket !== id) return;
           diagramPickerTicket = null;
           renderTicketDiagrams();
           elements.cardDiagramChoose.focus();
@@ -5522,7 +5527,7 @@
 
   function toggleDiagramPicker() {
     const id = state.editingCardId;
-    if (!id) return;
+    if (!id || !ticketPanel.flush({ focus: true })) return;
     diagramPickerTicket = diagramPickerTicket === id ? null : id;
     if (diagramPickerTicket) elements.cardDiagramSearch.value = "";
     renderTicketDiagrams();
@@ -5531,10 +5536,10 @@
 
   function drawLinkedDiagram() {
     const id = state.editingCardId;
-    const card = id && model.findCard(state.board, id)?.card;
+    if (!id || !ticketPanel.flush({ focus: true })) return;
+    const card = model.findCard(state.board, id)?.card;
     if (!card) return;
     if (!sampleActive() && (!diagramLinks.available() || !diagramLinks.folder())) {
-      if (!ticketPanel.flush({ focus: true })) return;
       closeCardDialog({ restore: false });
       ensureDiagrams().gallery.showForTicket(id);
       return;

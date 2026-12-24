@@ -487,7 +487,7 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .board-drawer .dialog-body > .field, .board-drawer .dialog-field-grid { margin-bottom: 19px; }
 .board-drawer .field { display: block; min-width: 0; color: var(--drawer-ink); font: 590 14px/1.5 var(--font); }
 .board-drawer .field > span:first-child { display: block; }
-.board-drawer .field input[type="text"], .board-drawer .field textarea, .board-drawer .field select, .drawer-linked-button {
+.board-drawer .field input[type="text"], .board-drawer .field textarea, .board-drawer .field select {
   display: block; width: 100%; min-width: 0; min-height: 43px; margin: 7px 0 0; padding: 9px 11px;
   color: var(--drawer-ink); background: var(--drawer-card); border: 1px solid var(--drawer-line); border-radius: 9px;
   font: 420 15px/1.5 var(--font);
@@ -498,12 +498,6 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .drawer-optional { color: var(--drawer-muted); font-size: 13px; font-weight: 400; }
 .board-drawer .dialog-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .board-drawer .dialog-field-grid .field { min-width: 0; }
-.board-drawer .drawer-linked-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
-.board-drawer .drawer-linked-button .board-icon { width: 17px; height: 17px; color: var(--drawer-muted); }
-.board-drawer .drawer-linked-button:disabled { cursor: default; opacity: 1; }
-.board-drawer .drawer-linked-button:disabled .board-icon { width: 17px; height: 17px; }
-.board-drawer .drawer-linked-button:hover:not(:disabled) { background: var(--drawer-soft); }
-.drawer-hint { margin: 0; color: var(--drawer-muted); font-size: 13px; line-height: 1.5; }
 .board-drawer .dialog-footer {
   position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap;
   gap: 10px; min-height: 78px; margin-top: auto; padding: 18px 28px; color: var(--drawer-ink);
@@ -600,7 +594,7 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 @media (forced-colors: active) {
   .board-drawer { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .board-drawer .dialog-header, .board-drawer .settings-heading, .board-drawer .dialog-footer, .settings-tabs { border-color: CanvasText; }
-  .board-drawer .field input, .board-drawer .field textarea, .board-drawer .field select, .drawer-linked-button, .directory-fields, .column-name-input { color: CanvasText; background: Canvas; border-color: CanvasText; }
+  .board-drawer .field input, .board-drawer .field textarea, .board-drawer .field select, .directory-fields, .column-name-input { color: CanvasText; background: Canvas; border-color: CanvasText; }
   .board-drawer .dialog-footer .primary-button, .board-drawer .dialog-footer .secondary-button { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
   .board-drawer .dialog-footer .danger-button, .board-drawer .link-button { color: LinkText; }
   .settings-tab[aria-selected="true"]::after { background: Highlight; }

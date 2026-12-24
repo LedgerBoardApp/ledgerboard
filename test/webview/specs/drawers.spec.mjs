@@ -15,8 +15,9 @@ test('opens a ticket panel beside the board and returns focus to its opener', as
   await expect(drawer.getByRole('combobox', { name: 'Priority' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Label' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Person' })).toBeVisible();
-  await expect(page.locator('#cardLinkedDiagrams')).toBeEnabled();
-  await expect(page.locator('#cardLinkedText')).toHaveText('Linked diagrams');
+  await expect(page.locator('#cardLinkedDiagrams')).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'Choose a diagram' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Draw a new one' })).toBeVisible();
   const bounds = await drawer.boundingBox();
   expect(bounds).toMatchObject({ x: 1024, y: 112, width: 416, height: 788 });
   await page.keyboard.press('Escape');
@@ -24,20 +25,21 @@ test('opens a ticket panel beside the board and returns focus to its opener', as
   await expect(opener).toBeFocused();
 });
 
-test('uses the existing linked diagrams workflow for an edited ticket', async ({ page }) => {
+test('chooses a diagram inside an edited ticket without leaving the board', async ({ page }) => {
   await openBoard(page);
   const address = page.url();
   await openCardDialog(page, 'AO-002');
   const drawer = page.getByRole('dialog', { name: 'AO-002, Define reporting signal' });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'More actions' })).toBeVisible();
-  await drawer.getByRole('button', { name: 'Linked diagrams' }).click();
-  await expect(drawer).toBeHidden();
+  await drawer.getByRole('button', { name: 'Choose a diagram' }).click();
+  await expect(drawer.getByRole('searchbox', { name: 'Find a diagram' })).toBeFocused();
+  await expect(drawer.getByText('No diagrams yet.')).toBeVisible();
   await expect(page).toHaveURL(address);
-  await expect(page.locator('#diagramsView')).toBeVisible();
-  await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-002');
-  await page.locator('[data-testid="tree-back-to-ticket"]').click();
+  await expect(page.locator('#diagramsView')).toBeHidden();
+  await drawer.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog', { name: 'AO-002, Define reporting signal' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Choose a diagram' })).toBeFocused();
   await expect(page.locator('#cardTitle')).toHaveValue('Define reporting signal');
   await expect(page).toHaveURL(address);
 });
@@ -52,7 +54,7 @@ const editableFields = [
 ];
 
 for (const field of editableFields) {
-  test(`applies a pending ${field.name} before linked diagrams and does not leak it to another ticket`, async ({ page }) => {
+  test(`applies a pending ${field.name} before choosing a diagram and does not leak it to another ticket`, async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-002');
     const drawer = page.locator('#cardDialog');
@@ -61,11 +63,9 @@ for (const field of editableFields) {
     const set = (value) => field.select ? control.selectOption(value) : control.fill(value);
     expect(original).not.toBe(field.value);
     await set(field.value);
-    await drawer.locator('#cardLinkedDiagrams').click();
-    await expect(page.locator('#diagramsView')).toBeVisible();
-    await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-002');
-    await page.locator('[data-testid="tree-back-to-ticket"]').click();
-    await expect(drawer).toBeVisible();
+    await drawer.locator('#cardDiagramChoose').click();
+    await expect(drawer.locator('#cardDiagramPicker')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Cancel' }).click();
     await expect(control).toHaveValue(field.value);
     await expect(drawer.getByRole('alert')).toBeHidden();
     await drawer.getByRole('button', { name: 'Close' }).click();
@@ -75,15 +75,20 @@ for (const field of editableFields) {
   });
 }
 
-test('an invalid title guards linked diagrams without losing the other field', async ({ page }) => {
+test('an invalid title guards diagram choices and drawing without losing the other field', async ({ page }) => {
   await openBoard(page);
   await openCardDialog(page, 'AO-002');
   const drawer = page.locator('#cardDialog');
   await drawer.locator('#cardTitle').fill('   ');
   await drawer.locator('#cardDescription').fill('Submitted description');
-  await drawer.locator('#cardLinkedDiagrams').click();
-  await expect(drawer.locator('#cardDraftNotice')).toHaveText('Finish the ticket title before opening linked diagrams.');
+  await drawer.locator('#cardDiagramChoose').click();
+  await expect(drawer.locator('#cardTitleError')).toHaveText('Ticket title is required.');
+  await expect(drawer.locator('#cardTitle')).toBeFocused();
+  await expect(drawer.locator('#cardDiagramPicker')).toBeHidden();
+  await drawer.locator('#cardDiagramDraw').click();
+  await expect(drawer.locator('#cardTitleError')).toHaveText('Ticket title is required.');
   await expect(page.locator('#diagramsView')).toBeHidden();
+  await expect(drawer.locator('#cardDraftNotice')).toHaveCount(0);
   await drawer.locator('#cardTitle').fill('Define reporting signal');
   await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(drawer).toBeHidden();
@@ -93,8 +98,8 @@ test('an invalid title guards linked diagrams without losing the other field', a
   await expect(drawer.locator('#cardTitle')).toHaveValue('Define reporting signal');
   await expect(drawer.locator('#cardDescription')).toHaveValue('Submitted description');
   await expect(drawer.getByRole('alert')).toBeHidden();
-  await drawer.locator('#cardLinkedDiagrams').click();
-  await expect(page.locator('#diagramsView')).toBeVisible();
+  await drawer.locator('#cardDiagramChoose').click();
+  await expect(drawer.locator('#cardDiagramPicker')).toBeVisible();
 });
 
 for (const route of [
@@ -239,9 +244,9 @@ test('lets Tab leave the ticket panel and keeps the settings drawer modal', asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page);
   await openCardDialog(page, 'AO-001');
-  await page.locator('#cardLinkedDiagrams').focus();
+  await page.locator('#cardDiagramDraw').focus();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#cardLinkedDiagrams')).not.toBeFocused();
+  await expect(page.locator('#cardDiagramDraw')).not.toBeFocused();
   await page.mouse.click(10, 10);
   await expect(page.locator('#cardDialog')).toBeVisible();
   await page.keyboard.press('Escape');
