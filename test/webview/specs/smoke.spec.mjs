@@ -9,6 +9,7 @@ import {
   holdOrdinaryAutosave,
   openBoard,
   openCardDialog,
+  quickAdd,
   saveNow,
   selectFilter,
   setHarnessTheme,
@@ -71,6 +72,9 @@ test.describe('board journeys across viewports and themes', () => {
     const doing = page.locator('#mobileColumnTabs [data-column="doing"]');
     if (testInfo.project.use.viewport.width < 1200) {
       await expect(doing).toBeVisible();
+      await expect(page.locator('#mobileColumnTabs [data-column="inbox"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(doing).toHaveAttribute('aria-pressed', 'false');
+      await doing.click();
       await expect(doing).toHaveAttribute('aria-pressed', 'true');
     } else {
       await expect(doing).toBeHidden();
@@ -80,14 +84,13 @@ test.describe('board journeys across viewports and themes', () => {
   test('creates, edits, moves, saves and reopens a ticket with matching Markdown and history', async ({ page }) => {
     await openBoard(page);
     await holdOrdinaryAutosave(page);
-    await openCardDialog(page, null);
-
-    await page.locator('#cardTitle').fill('Validate viewport journeys');
-    await page.locator('#cardDescription').fill('Record the ticket state across themes.');
+    await quickAdd(page, 'Validate viewport journeys', {
+      description: 'Record the ticket state across themes.',
+    });
+    await saveNow(page);
+    await openCardDialog(page, 'AO-007');
     await page.locator('#cardArea').selectOption('internal');
-    await page.locator('#cardPriority').selectOption('P2');
     await page.locator('#cardAssignee').selectOption('priya-shah');
-    await page.locator('#cardColumn').selectOption('inbox');
     await page.locator('#submitCardButton').click();
 
     await showColumn(page, 'inbox');
@@ -96,7 +99,9 @@ test.describe('board journeys across viewports and themes', () => {
     expect(await columnCardIds(page, 'inbox')).toEqual(['AO-001', 'AO-002', 'AO-007']);
     await saveNow(page);
     expect(await boardSource(page)).toContain('- [ ] AO-007 — Validate viewport journeys · P2 · area:internal');
-    expect(await ticketEvents(page, 'AO-007')).toEqual([{ event: 'created', to: 'inbox' }]);
+    expect(await ticketEvents(page, 'AO-007')).toEqual([
+      { event: 'created', to: 'inbox' }, { event: 'updated', to: 'inbox', changes: ['area', 'assignee'] },
+    ]);
 
     await openCardDialog(page, 'AO-007');
     await page.locator('#cardTitle').fill('Verify viewport journeys');
@@ -131,6 +136,7 @@ test.describe('board journeys across viewports and themes', () => {
     expect(savedBoard).toMatch(/## Done[\s\S]*AO-006[\s\S]*- \[x\] AO-007 — Verify viewport journeys · P1 · area:internal/);
     expect(await ticketEvents(page, 'AO-007')).toEqual([
       { event: 'created', to: 'inbox' },
+      { event: 'updated', to: 'inbox', changes: ['area', 'assignee'] },
       { event: 'updated', to: 'inbox', changes: ['title', 'description', 'priority', 'assignee'] },
       { event: 'moved', from: 'inbox', to: 'doing' },
       { event: 'moved', from: 'doing', to: 'done' },
@@ -176,7 +182,7 @@ test.describe('board journeys across viewports and themes', () => {
     await expect(visibleCards(page)).toHaveCount(6);
     await expect(page.locator('#unsavedIndicator')).toBeHidden();
 
-    await page.locator('#analyticsTab').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#analyticsOverview')).toBeVisible();
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · All tickets');
     await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets completed');
@@ -190,7 +196,7 @@ test.describe('board journeys across viewports and themes', () => {
     await page.getByRole('button', { name: 'Remove filter: Done' }).click();
     await expect(visibleCards(page)).toHaveCount(6);
 
-    await page.locator('#analyticsTab').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.locator('#analyticsDetailedToggle').click();
     await expect(page.locator('#analyticsDetails')).toBeVisible();
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · Reports');

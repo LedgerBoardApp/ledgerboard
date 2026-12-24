@@ -348,6 +348,11 @@ async function smokePrimaryContext(browser, url, expectedSha, expectedBuild) {
     if (home) {
       await page.locator('#startNewBoardButton').click();
       await page.locator('#draftBoardHeading').waitFor({ state: 'visible' });
+      await page.locator('#quickAddComposer textarea').waitFor({ state: 'visible' });
+      await page.locator('#quickAddComposer textarea').fill('Offline production ticket');
+      await page.locator('#quickAddComposer textarea').press('Enter');
+      await page.locator('[data-card-id="AO-001"]').waitFor({ state: 'visible' });
+      assert.ok((await page.locator('[data-card-id="AO-001"]').textContent()).includes('Offline production ticket'));
       await page.locator('#startHomeLink').click();
       await page.locator('#startHome').waitFor({ state: 'visible' });
     }

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, openCardDialog, waitForSaved } from './helpers.mjs';
+import { boardSource, openBoard, openCardDialog, waitForSaved, boardAction } from './helpers.mjs';
 
 const packageVersion = JSON.parse(
   await readFile(new URL('../../../package.json', import.meta.url), 'utf8'),
@@ -31,7 +31,7 @@ function saveBeforeUpdateResult(page) {
 test('opens About from an open board, closes with Escape, and restores focus', async ({ page }) => {
   await openBoard(page);
 
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   const about = page.getByRole('dialog', { name: 'About LedgerBoard' });
   await expect(about).toBeVisible();
   // The harness serves an unstamped panel, which must not borrow a release.
@@ -41,19 +41,18 @@ test('opens About from an open board, closes with Escape, and restores focus', a
 
   await page.keyboard.press('Escape');
   await expect(about).toBeHidden();
-  await expect(page.locator('#aboutButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
-test('opens About from the welcome screen and returns focus there', async ({ page }) => {
+test('opens About from the welcome project menu and returns focus there', async ({ page }) => {
   await page.goto('/?standalone#board');
   await expect(page.locator('#welcomePanel')).toBeVisible();
 
-  await page.locator('#welcomeAboutButton').focus();
-  await page.keyboard.press('Enter');
+  await boardAction(page, '#aboutButton');
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(page.locator('#aboutDialog')).toBeHidden();
-  await expect(page.locator('#welcomeAboutButton')).toBeFocused();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('opens the product tour from standalone Home and keeps its build dialog reachable', async ({ page }) => {
@@ -70,7 +69,7 @@ test('the installed VS Code extension shows its own version without a web reload
   await page.goto('/?installedExtension');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   await expect(page.locator('#aboutVersion')).toHaveText(`LedgerBoard ${packageVersion}`);
   await expect(page.locator('#aboutChannel')).toContainText(
     `version ${packageVersion} of the installed LedgerBoard VS Code extension`,
@@ -90,8 +89,10 @@ test('keeps About reachable and inside the viewport at a narrow width', async ({
   await page.setViewportSize({ width: 620, height: 900 });
   await openBoard(page);
 
+  await expect(page.locator('#boardActionsToggle')).toBeInViewport({ ratio: 1 });
+  await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#aboutButton')).toBeInViewport({ ratio: 1 });
-  await page.locator('#aboutButton').click();
+  await boardAction(page, '#aboutButton');
   const box = await page.locator('#aboutDialog').boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(620);

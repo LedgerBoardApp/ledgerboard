@@ -36,7 +36,7 @@ or proprietary export.
 1. Open a folder in VS Code.
 2. Run **LedgerBoard: Initialize Board in Folder** from the Command Palette.
 3. Add people and labels, assign tickets, and drag cards between columns.
-4. Move or edit tickets; ordinary changes save automatically. The toolbar briefly says **Saving…**,
+4. Move or edit tickets; ordinary changes save automatically. The top bar briefly says **Saving**,
    then **Saved**. Commit the resulting Markdown diff when ready.
 
 Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
@@ -98,11 +98,11 @@ or go straight to a new diagram or an existing diagram file without a board. The
 writes local files directly, includes all styles and scripts inside the HTML file, and makes no
 network requests.
 
-Use **Home**, **Board**, and **Diagrams** in the workspace header to switch without losing work
-in the current tab. Home offers **Continue** for the board or diagram you last used; a draft or
-imported file still needs to be saved or exported before closing or reloading. The **Quick guide**
-explains folder permissions and keyboard shortcuts; on narrow screens it is the question-mark
-icon in the shared workspace header. **Why LedgerBoard** opens the product tour:
+Use the mark for **Home** and the **Board** and **Diagrams** tabs in the shared top bar to switch
+without losing work in the current tab. Home offers **Continue** for the board or diagram you last
+used; a draft or imported file still needs to be saved or exported before closing or reloading.
+The project menu contains **Quick guide**, which explains folder permissions and keyboard shortcuts.
+**Why LedgerBoard** opens the product tour:
 explore the board, linked diagram and sample analytics, or move a sample ticket in the Markdown
 example. **About this build** in the tour footer and **Quick guide** still open build information.
 The theme button switches between light and dark mode; the choice stays in this browser. The
@@ -116,8 +116,8 @@ Try **See how they work together** on Home, **Explore sample board** on an empty
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
-network requests, and are reset on reload. **Return** restores the board or draft that was open
-before trying it. **Continue** also restores unfinished ticket edits; save or cancel them before
+network requests, and are reset on reload. The project menu offers **Back to** the board or draft
+that was open before trying it. **Continue** also restores unfinished ticket edits; save or cancel them before
 switching boards or reloading. For direct entry, use `#example` for the board, `#flow` for the
 linked diagram, and `#example/analytics` for the sample overview (on the hosted app: `/#example`,
 `/#flow`, and `/#example/analytics`). The standalone `#together` address opens the guide.
@@ -131,15 +131,15 @@ the current tab; edits autosave there and the save status says **Saved in this t
 claim that VS Code or a source folder received those edits. Reloading or closing the tab discards
 an unexported draft; **Save to folder** or **Export board bundle** keeps it.
 
-The board header shows the current project and its real save status. Use **Tickets** and
-**Analytics** to switch views of the same board; **Board settings** opens a side drawer without
-replacing the current view. Its **General**, **People & labels**, and **Columns** tabs hold the
-board name, directory, columns, and appearance configuration. The board name and avatar controls
-open the matching section. **Close** returns to the current view without undoing autosaved edits.
-Search by ticket ID, title, or details; **Filters**
+The top bar shows the current project and its real save status. Open the project menu to rename
+the board, open **Board settings**, or find reload, new board, export, and folder controls.
+**Board settings** opens a side drawer without replacing the current view. Its **General**,
+**People & labels**, and **Columns** tabs hold the board name, directory, columns, and appearance
+configuration. **Close** returns to the current view without undoing autosaved edits. **Analytics**
+opens a separate view of the same board; **Back to tickets** returns to the board.
+Search by ticket ID, title, or details with <kbd>/</kbd>. The faces filter by person; **Filters**
 combines label, assignee, and priority with removable chips. On narrow screens, use the column
-tabs or swipe the board to reach another lane. **Board actions** holds reload, new board,
-export, and folder controls; **About LedgerBoard** is there in the web app when a board is open.
+tabs or swipe the board to reach another lane. **About LedgerBoard** is in the project menu.
 
 **Save to folder** explains the folder-wide permission first, then opens the browser picker only
 after **Choose folder**. Pick a dedicated folder without existing board files. LedgerBoard writes
@@ -223,16 +223,22 @@ remain available independently, including before a hosted deployment.
 - P1-P4 priorities
 - Search and label, assignee, and priority filters
 - Responsive desktop and narrow-editor layouts
+- **New ticket**, a column's plus button, or <kbd>N</kbd> opens quick add in that column.
+  <kbd>Enter</kbd> adds a ticket and keeps the composer open; <kbd>Shift</kbd>+<kbd>Enter</kbd>
+  starts a new line, and <kbd>Escape</kbd> or **Cancel** closes it. New tickets use the first
+  label, P2, and no assignee. A new empty board opens with the composer ready.
 - Clear destination and insertion indicators while dragging tickets; cancelling leaves cards
   unchanged, with readable hover and keyboard focus in light and dark themes
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
 - Field-level conflict decisions, raw Markdown comparison, and recovery export for incomplete writes
 - Left-click card editing and a right-click action menu for editing, duplication, linked diagrams,
-  and confirmed deletion. The ticket side drawer supports creation and editing; an existing ticket
+  and confirmed deletion. The ticket side drawer edits existing tickets; an existing ticket
   can open its linked diagrams from there. Choose **Save changes** or **Cancel** before opening
   linked diagrams if ticket fields have unsubmitted edits. Choose **Move to top** or **Move to bottom**
   to reprioritize the ticket in its current column without dragging. Focus a ticket and press
   <kbd>Shift</kbd>+<kbd>F10</kbd> or the <kbd>ContextMenu</kbd> key for the same actions.
+  <kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd> move the focused ticket
+  to a neighboring column and announce the move.
 - Append-only deletion history that remains visible in analytics activity without affecting current board totals
 
 ### People, labels, and appearance

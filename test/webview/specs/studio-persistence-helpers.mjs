@@ -33,7 +33,7 @@ export async function openStudio(page, { standalone = false } = {}) {
 }
 
 export async function showDiagrams(page) {
-  const standalone = await page.locator('#startHeader').isVisible();
+  const standalone = await page.locator('body').getAttribute('data-start-host') === 'true';
   await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
 }

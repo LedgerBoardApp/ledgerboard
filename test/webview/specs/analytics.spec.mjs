@@ -18,7 +18,7 @@ async function selectDoing(page) {
 test.describe('analytics view', () => {
   test('opens a quiet overview scoped to the current board independently of detailed filters', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
 
     await expect(page.locator('#analyticsOverview')).toBeVisible();
     await expect(page.locator('#analyticsDetails')).toBeHidden();
@@ -46,9 +46,40 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · All tickets');
   });
 
+  test('overview faces match the board and status colors stay distinct from diagrams', async ({ page }) => {
+    await openBoard(page);
+    const face = await page.locator('#boardMembers [data-person-filter="maya-chen"] .person-avatar').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, fill: style.backgroundColor };
+    });
+    await page.locator('#boardAnalyticsButton').click();
+    const overview = await page.locator('#overviewWorkload [data-overview-assignee="maya-chen"] .overview-avatar').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, fill: style.backgroundColor };
+    });
+    expect(overview).toEqual(face);
+    const tones = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const color = (value) => {
+        probe.style.color = value;
+        return getComputedStyle(probe).color;
+      };
+      const tones = {
+        slate: color('var(--status-slate)'), review: color('var(--status-review)'),
+        next: color(document.querySelector('[data-overview-column="next"]').style.getPropertyValue('--tone')),
+        blocked: color(document.querySelector('[data-overview-column="blocked"]').style.getPropertyValue('--tone')),
+      };
+      probe.remove();
+      return tones;
+    });
+    expect(tones.next).toBe(tones.slate);
+    expect(tones.blocked).toBe(tones.review);
+  });
+
   test('drills into exact columns and open assignees by keyboard with removable filters', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     const done = page.getByRole('button', { name: 'Done: 1 ticket' });
     await done.focus();
     await page.keyboard.press('Enter');
@@ -60,13 +91,13 @@ test.describe('analytics view', () => {
     await page.getByRole('button', { name: 'Remove filter: Done' }).click();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(6);
 
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.locator('#overviewCompletedLink').click();
     await expect(page.getByRole('button', { name: 'Remove filter: Done' })).toBeVisible();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(1);
     await page.getByRole('button', { name: 'Clear all' }).click();
 
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.getByRole('button', { name: 'Jordan Lee: 2 open tickets' }).focus();
     await page.keyboard.press('Space');
     await expect(page.locator('#filterSummary')).toContainText('2 of 6 tickets');
@@ -76,7 +107,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('[data-card-id="AO-005"]')).not.toHaveClass(/is-filtered-out/);
     await page.getByRole('button', { name: 'Clear all' }).click();
 
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.getByRole('button', { name: 'Unassigned: 1 open ticket' }).click();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(1);
     await expect(page.locator('[data-card-id="AO-002"]')).not.toHaveClass(/is-filtered-out/);
@@ -84,7 +115,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#cardDialog')).toBeVisible();
     await page.locator('#cardDialog [aria-label="Close"]').click();
     await page.getByRole('button', { name: 'Clear all' }).click();
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.getByRole('button', { name: 'Priya Shah: 0 open tickets' }).click();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Remove filter: Assignee: Priya Shah' })).toBeVisible();
@@ -92,7 +123,7 @@ test.describe('analytics view', () => {
 
   test('updates the overview after moves and critical ticket edits and restores focus', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.locator('#overviewCritical [data-overview-card-id="AO-004"]').click();
     await expect(page.locator('#cardDialog')).toBeVisible();
     await page.locator('#cardTitle').fill('Updated critical ticket');
@@ -105,7 +136,7 @@ test.describe('analytics view', () => {
 
     await page.locator('.view-tab[data-view="board"]').click();
     await dragCardTo(page, 'AO-001', 'done');
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#overviewCompletionCount')).toHaveText('2 of 6 tickets completed');
     await expect(page.locator('#overviewProgress strong')).toHaveText('33%');
     await expect(page.getByRole('button', { name: 'Done: 2 tickets' })).toBeVisible();
@@ -120,7 +151,7 @@ test.describe('analytics view', () => {
 
   test('refreshes overview data and an open critical drawer from an external board', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.getByRole('button', { name: 'Inbox: 2 tickets' }).focus();
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
@@ -138,7 +169,7 @@ test.describe('analytics view', () => {
 
   test('shows empty and custom workflows without inventing columns or completions', async ({ page }) => {
     await openBoard(page, { scenario: 'empty' });
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#overviewCompletionCount')).toHaveText('No tickets on this board yet.');
     await expect(page.locator('#overviewProgress strong')).toHaveText('0%');
     await expect(page.locator('#overviewCompletedLink')).toBeDisabled();
@@ -183,14 +214,14 @@ test.describe('analytics view', () => {
 
   test('keeps overview geometry and toolbar controls usable at desktop and mobile widths', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await page.locator('.overview-panel').evaluateAll((panels) => panels.map((panel) => {
       const rect = panel.getBoundingClientRect();
       return { x: rect.x, y: rect.y, width: rect.width };
     }));
     expect(desktop).toHaveLength(3);
-    expect(desktop[0].x).toBeCloseTo(46, 0);
+    expect(desktop[0].x).toBeCloseTo(16, 0);
     expect(desktop[1].y).toBe(desktop[0].y);
     expect(desktop[2].y).toBe(desktop[0].y);
     expect(desktop[0].width).toBeGreaterThan(desktop[1].width);
@@ -201,8 +232,8 @@ test.describe('analytics view', () => {
       const rect = panel.getBoundingClientRect();
       return { x: rect.x, y: rect.y, width: rect.width };
     }));
-    expect(mobile[0].x).toBe(16);
-    expect(mobile[1].x).toBe(16);
+    expect(mobile[0].x).toBe(10);
+    expect(mobile[1].x).toBe(10);
     expect(mobile[1].y).toBeGreaterThan(mobile[0].y);
     expect(mobile[2].y).toBeGreaterThan(mobile[1].y);
     expect(await page.locator('#overviewProgress').evaluate((ring) => ring.getBoundingClientRect().width)).toBe(112);
@@ -218,18 +249,18 @@ test.describe('analytics view', () => {
     test(`keeps the analytics toolbar and scope in bounds at ${width}px with wider fonts`, async ({ page }) => {
       await openBoard(page);
       await page.setViewportSize({ width, height: 844 });
-      await page.locator('.view-tab[data-view="analytics"]').click();
+      await page.locator('#boardAnalyticsButton').click();
 
       for (const font of [null, 'Arial', 'Verdana']) {
         if (font) {
           await page.evaluate((family) => {
-            for (const element of document.querySelectorAll('.board-view-tabs .view-tab, #analyticsDetailedToggle, #analyticsScope')) {
+            for (const element of document.querySelectorAll('#analyticsBackButton, #analyticsDetailedToggle, #analyticsScope')) {
               element.style.fontFamily = `${family}, sans-serif`;
               element.style.letterSpacing = '0.06em';
             }
           }, font);
         }
-        const tabs = page.locator('#boardViewTabs');
+        const back = page.locator('#analyticsBackButton');
         const tools = page.locator('#boardAnalyticsTools');
         for (const details of [false, true]) {
           if (details) await detailedReports(page);
@@ -245,12 +276,12 @@ test.describe('analytics view', () => {
               const { x, y, right, bottom, width, height } = element.getBoundingClientRect();
               return { x, y, right, bottom, width, height };
             };
-            const tabs = document.querySelector('#boardViewTabs');
+            const back = document.querySelector('#analyticsBackButton');
             const tools = document.querySelector('#boardAnalyticsTools');
             const toggle = document.querySelector('#analyticsDetailedToggle');
             const scope = document.querySelector('#analyticsScope');
             return {
-              strip: rect(strip), tabs: rect(tabs), tools: rect(tools), toggle: rect(toggle), scope: rect(scope),
+              strip: rect(strip), back: rect(back), tools: rect(tools), toggle: rect(toggle), scope: rect(scope),
               toggleFits: toggle.scrollWidth <= toggle.clientWidth && toggle.scrollHeight <= toggle.clientHeight,
               scopeFits: scope.scrollWidth <= scope.clientWidth && scope.scrollHeight <= scope.clientHeight,
               fontSize: Number.parseFloat(getComputedStyle(toggle).fontSize),
@@ -259,7 +290,8 @@ test.describe('analytics view', () => {
           });
           expect(geometry.strip.height, `${width}px, ${font ?? 'default'}, details=${details}: ${JSON.stringify(geometry)}`).toBeLessThan(60);
           expect(geometry.pageWidth).toBe(width);
-          expect(geometry.tabs.right).toBeLessThanOrEqual(geometry.tools.x);
+          expect(geometry.back.x).toBeGreaterThanOrEqual(geometry.tools.x);
+          expect(geometry.back.right).toBeLessThanOrEqual(geometry.toggle.x);
           expect(geometry.tools.x).toBeGreaterThanOrEqual(geometry.strip.x);
           expect(geometry.tools.right).toBeLessThanOrEqual(geometry.strip.right);
           for (const control of [geometry.toggle, geometry.scope]) {
@@ -273,7 +305,7 @@ test.describe('analytics view', () => {
           expect(geometry.fontSize).toBeGreaterThanOrEqual(11);
           if (details) await toggle.click();
         }
-        await expect(tabs).toBeVisible();
+        await expect(back).toBeVisible();
         await expect(tools).toBeVisible();
       }
     });
@@ -304,7 +336,7 @@ test.describe('analytics view', () => {
         return original(...args);
       };
     });
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#overviewCritical .overview-card')).toHaveCount(50);
     expect(await page.locator('#overviewCritical .overview-card').evaluateAll((cards) =>
       cards.map((card) => card.dataset.overviewCardId))).toEqual(expected);
@@ -316,7 +348,7 @@ test.describe('analytics view', () => {
 
   test('does not rebuild detailed history while filtering tickets after visiting analytics', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await page.evaluate(() => {
       const model = window.LedgerBoardModel;
       const original = model.buildAnalytics;
@@ -330,13 +362,13 @@ test.describe('analytics view', () => {
     await page.locator('#searchInput').fill('AO-001');
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(1);
     expect(await page.evaluate(() => window.analyticsBuilds)).toBe(0);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     expect(await page.evaluate(() => window.analyticsBuilds)).toBe(1);
   });
 
   test('renders headline metrics from the fixture history', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
 
     await expect(page.locator('#analyticsView')).toBeVisible();
@@ -354,7 +386,7 @@ test.describe('analytics view', () => {
 
   test('respects the selected reporting range', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
 
     const initial = await page.locator('#analyticsRangeSummary').textContent();
@@ -364,14 +396,14 @@ test.describe('analytics view', () => {
 
   test('includes unsaved lifecycle movements when analytics is reopened', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await expect(page.locator('#completedWorkTotal')).toHaveText('0 completed');
     await expect(page.locator('#historyEventCount')).toHaveText('3 events');
 
     await page.locator('.view-tab[data-view="board"]').click();
     await dragCardTo(page, 'AO-001', 'done');
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
 
     await expect(page.locator('#completedWorkTotal')).toHaveText('1 completed');
@@ -381,7 +413,7 @@ test.describe('analytics view', () => {
 
   test('narrows analytics with the shared filters', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await expect(page.locator('#analyticsHealthSummary')).toContainText('5 open');
 
@@ -393,7 +425,7 @@ test.describe('analytics view', () => {
 
   test('drills into separate WIP and completed-work chart data', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await page.locator('#analyticsRange').selectOption('custom');
     await page.locator('#analyticsStartDate').fill('2026-03-01');
@@ -416,7 +448,7 @@ test.describe('analytics view', () => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
@@ -434,7 +466,7 @@ test.describe('analytics view', () => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await page.locator('#priorityChart .analytics-bar-row').filter({ hasText: 'P1' }).click();
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
@@ -449,7 +481,7 @@ test.describe('analytics view', () => {
 
   test('clears a detailed selection when a filter excludes its supporting tickets', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
     await page.locator('#analyticsArea').focus();
@@ -464,7 +496,7 @@ test.describe('analytics view', () => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').focus();
@@ -485,7 +517,7 @@ test.describe('analytics view', () => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
     await page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]').click();
@@ -501,7 +533,7 @@ test.describe('analytics view', () => {
 
   test('clears a detailed selection across same-name imported bundles and drafts', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
     await page.evaluate(() => {
@@ -545,7 +577,7 @@ test.describe('analytics view', () => {
         historySource: harness.historySource(),
       } } }));
     });
-    if (await page.locator('#boardView').isVisible()) await page.locator('.view-tab[data-view="analytics"]').click();
+    if (await page.locator('#boardView').isVisible()) await page.locator('#boardAnalyticsButton').click();
     if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
@@ -558,7 +590,7 @@ test.describe('analytics view', () => {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await openBoard(page, { scenario: 'empty' });
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
 
     await expect(page.locator('#analyticsView')).toBeVisible();
@@ -570,7 +602,7 @@ test.describe('analytics view', () => {
 
   test('exports the current analytics selection', async ({ page }) => {
     await openBoard(page);
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
     await selectDoing(page);
 
@@ -583,7 +615,7 @@ test.describe('analytics view', () => {
     expect(exported.distribution.entities).toEqual(exported.distribution.labels);
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
     await page.locator('.view-tab[data-view="board"]').click();
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
   });
 });

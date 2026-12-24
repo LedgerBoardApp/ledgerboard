@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, saveNow } from './helpers.mjs';
+import { boardSource, openBoard, saveNow, showBoardAction } from './helpers.mjs';
 
 const configSource = (page) => page.evaluate(() => window.ledgerboardHarness.configSource());
 
@@ -26,7 +26,9 @@ test.describe('direct column header editing', () => {
 
     await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Capture');
     await expect(page.locator('.kanban-column[data-column="inbox"] .kanban-card')).toHaveCount(2);
-    await expect(page.locator('.view-tab[data-view="settings"]')).toBeVisible();
+    await showBoardAction(page, '#boardSettingsButton');
+    await expect(page.locator('#boardSettingsButton')).toBeVisible();
+    await page.keyboard.press('Escape');
     await saveNow(page);
 
     expect(await boardSource(page)).toContain('## Capture <!-- ledgerboard-column:inbox -->');
@@ -48,6 +50,26 @@ test.describe('direct column header editing', () => {
     await expect(page.locator('.kanban-column[data-column="doing"] h2')).toHaveText('In progress');
     await expect(page.locator('.mobile-column-tab').filter({ hasText: 'In progress' })).toHaveCount(1);
     await expect(page.locator('.kanban-column[data-column="doing"] .kanban-card')).toHaveCount(1);
+  });
+
+  test('a redraw preserves the focused column name and its selection', async ({ page }) => {
+    await openBoard(page);
+    await page.getByRole('button', { name: 'Edit Inbox column name' }).click();
+    const editor = page.getByRole('textbox', { name: 'Edit Inbox column name' });
+    await editor.fill('Capture queue');
+    await editor.evaluate((input) => input.setSelectionRange(2, 8, 'backward'));
+    await page.evaluate(() => {
+      const filter = document.getElementById('priorityFilter');
+      filter.value = 'P2';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.locator('#filterSummary')).toContainText('P2');
+    await expect(editor).toBeFocused();
+    expect(await editor.evaluate((input) => [input.selectionStart, input.selectionEnd, input.selectionDirection])).toEqual([2, 8, 'backward']);
+    await page.keyboard.type('X');
+    await expect(editor).toHaveValue('CaXqueue');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Inbox');
   });
 
   test('cancels without dirtying the board and recovers from an invalid name', async ({ page }) => {

@@ -78,19 +78,39 @@ export async function holdOrdinaryAutosave(page) {
   });
 }
 
-/** Open the create/edit dialog for a card, or the create dialog when id is null. */
+/** Open the editor for an existing ticket. */
 export async function openCardDialog(page, cardId) {
-  if (cardId) {
-    await page.locator(`[data-card-id="${cardId}"]`).click();
-  } else {
-    await page.locator('#addCardButton').click();
-  }
+  if (!cardId) throw new Error('Use quickAdd for a new ticket and openCardDialog for an existing ticket.');
+  await page.locator(`[data-card-id="${cardId}"]`).click();
   await expect(page.locator('#cardDialog')).toBeVisible();
+}
+
+export async function quickAdd(page, title, { description = '', column = 'inbox', area, priority, assignee, moveTo } = {}) {
+  const composer = page.locator('#quickAddComposer');
+  if (await composer.isHidden() || await composer.getAttribute('data-column') !== column) {
+    const columnButton = page.locator(`.kanban-column[data-column="${column}"] .column-add-button`);
+    if (await columnButton.isVisible()) await columnButton.click();
+    else await page.locator('#addCardButton').click();
+  }
+  await composer.locator('textarea').fill(description ? `${title}\n${description}` : title);
+  await composer.locator('textarea').press('Enter');
+  const card = page.locator('.kanban-card').filter({ has: page.locator('h3').and(page.getByText(title, { exact: true })) });
+  await expect(card).toHaveCount(1);
+  const id = await card.getAttribute('data-card-id');
+  if (area || priority || assignee || moveTo) {
+    await openCardDialog(page, id);
+    if (area) await page.locator('#cardArea').selectOption(area);
+    if (priority) await page.locator('#cardPriority').selectOption(priority);
+    if (assignee) await page.locator('#cardAssignee').selectOption(assignee);
+    if (moveTo) await page.locator('#cardColumn').selectOption(moveTo);
+    await page.locator('#submitCardButton').click();
+  }
+  return id;
 }
 
 export async function openSettings(page, pane = 'general') {
   const drawer = page.locator('#settingsView');
-  if (await drawer.isHidden()) await page.locator('#boardSettingsButton').click();
+  if (await drawer.isHidden()) await boardAction(page, '#boardSettingsButton');
   const tab = page.locator(`#settings${pane[0].toUpperCase()}${pane.slice(1)}Tab`);
   if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
   await expect(drawer).toBeVisible();
@@ -111,6 +131,12 @@ export async function showBoardAction(page, selector) {
 export async function boardAction(page, selector) {
   await showBoardAction(page, selector);
   await page.locator(selector).click();
+}
+
+export async function returnFromSample(page) {
+  const button = page.locator('#sampleReturn');
+  if (await button.evaluate((element) => element.hidden)) await page.locator('#startHomeLink').click();
+  else await boardAction(page, '#sampleReturn');
 }
 
 export async function selectFilter(page, selector, value) {

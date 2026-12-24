@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardAction, boardSource, columnCardIds, historySource, openBoard, openCardDialog, saveNow, waitForSaved } from './helpers.mjs';
+import { boardAction, boardSource, columnCardIds, historySource, openBoard, openCardDialog, quickAdd, saveNow, waitForSaved } from './helpers.mjs';
 
 test.describe('card editing', () => {
   test('places the first pointer-invoked action menu beside the pointer', async ({ page }) => {
@@ -47,19 +47,21 @@ test.describe('card editing', () => {
     await openBoard(page);
     for (const width of [320, 360]) {
       await page.setViewportSize({ width, height: 400 });
+      await page.locator('#mobileColumnTabs [data-column="doing"]').click();
       await expect(page.locator('.kanban-column[data-column="doing"]')).toBeInViewport();
       await expect.poll(() => page.evaluate(() => {
         const canvas = document.getElementById('boardCanvas').getBoundingClientRect();
         const lane = document.querySelector('.kanban-column[data-column="doing"]').getBoundingClientRect();
-        return Math.abs(lane.left - canvas.left);
-      })).toBeLessThan(2);
+        return lane.left - canvas.left;
+      })).toBe(10);
       const card = page.locator('[data-card-id="AO-004"]');
       await card.scrollIntoViewIfNeeded();
-      await expect(card).toBeInViewport({ ratio: 1 });
+      await expect(card).toBeInViewport();
       const cardBounds = await card.boundingBox();
       if (!cardBounds) {
         throw new Error('AO-004 was not rendered for the viewport resize positioning test.');
       }
+      expect(cardBounds.y + 20).toBeLessThan(400);
       await page.mouse.click(
         Math.round(cardBounds.x + cardBounds.width / 2),
         Math.round(cardBounds.y + 20),
@@ -131,18 +133,10 @@ test.describe('card editing', () => {
 
   test('creates a card and persists it to BOARD.md and history', async ({ page }) => {
     await openBoard(page);
-    await openCardDialog(page, null);
-
-    await expect(page.locator('#cardDialogTitle')).toHaveText('New ticket');
-    await expect(page.locator('#deleteCardButton')).toBeHidden();
-
-    await page.locator('#cardTitle').fill('Harden the release gate');
-    await page.locator('#cardDescription').fill('Require every layer to pass before publishing.');
-    await page.locator('#cardArea').selectOption('internal');
-    await page.locator('#cardPriority').selectOption('P1');
-    await page.locator('#cardColumn').selectOption('next');
-    await page.locator('#cardAssignee').selectOption('priya-shah');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Harden the release gate', {
+      description: 'Require every layer to pass before publishing.', area: 'internal', priority: 'P1',
+      column: 'next', assignee: 'priya-shah',
+    });
 
     await expect(page.locator('#cardDialog')).toBeHidden();
     const created = page.locator('[data-card-id="AO-007"]');
@@ -163,12 +157,9 @@ test.describe('card editing', () => {
 
   test('persists multiline descriptions as canonical continuation lines', async ({ page }) => {
     await openBoard(page);
-    await openCardDialog(page, null);
-
-    await page.locator('#cardTitle').fill('Capture release evidence');
-    await page.locator('#cardDescription').fill('Record the decision.\nKeep the supporting evidence.');
-    await page.locator('#cardArea').selectOption('internal');
-    await page.locator('#submitCardButton').click();
+    await quickAdd(page, 'Capture release evidence', {
+      description: 'Record the decision.\nKeep the supporting evidence.', area: 'internal',
+    });
 
     const created = page.locator('[data-card-id="AO-007"]');
     await expect(created).toContainText('Keep the supporting evidence.');
@@ -277,15 +268,14 @@ test.describe('card editing', () => {
     await expect(page.locator('#unsavedIndicator')).toBeHidden();
   });
 
-  test('rejects a card with no title and keeps the dialog open', async ({ page }) => {
+  test('rejects a card with no title and keeps the composer open', async ({ page }) => {
     await openBoard(page);
-    await openCardDialog(page, null);
+    await page.locator('#addCardButton').click();
+    await page.locator('#quickAddComposer textarea').fill('   ');
+    await page.locator('#quickAddComposer').getByRole('button', { name: 'Add' }).click();
 
-    await page.locator('#cardTitle').fill('   ');
-    await page.locator('#submitCardButton').click();
-
-    await expect(page.locator('#toastRegion')).toContainText('Ticket title is required.');
-    await expect(page.locator('#cardDialog')).toBeVisible();
+    await expect(page.locator('#quickAddComposer textarea')).toHaveJSProperty('validationMessage', 'Ticket title is required.');
+    await expect(page.locator('#quickAddComposer')).toBeVisible();
     await expect(page.locator('.kanban-card')).toHaveCount(6);
   });
 
@@ -314,11 +304,11 @@ test.describe('card editing', () => {
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
   });
 
-  test('opens the create dialog when the host requests a new card', async ({ page }) => {
+  test('opens quick add when the host requests a new card', async ({ page }) => {
     await openBoard(page);
     await page.evaluate(() => window.ledgerboardHarness.openNewCard());
 
-    await expect(page.locator('#cardDialog')).toBeVisible();
-    await expect(page.locator('#cardColumn')).toHaveValue('inbox');
+    await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'inbox');
+    await expect(page.locator('#cardDialog')).toBeHidden();
   });
 });

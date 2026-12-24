@@ -53,7 +53,8 @@ test.describe('board rendering', () => {
     await openBoard(page, { scenario: 'empty' });
 
     await expect(page.locator('.kanban-card')).toHaveCount(0);
-    await expect(page.locator('.empty-column')).toHaveCount(5);
+    await expect(page.locator('.empty-column')).toHaveCount(4);
+    await expect(page.locator('.kanban-column[data-column="inbox"] #quickAddComposer')).toBeVisible();
     await expect(page.locator('#activeCount')).toHaveText('0');
   });
 

@@ -3074,7 +3074,7 @@ dialog::backdrop {
   }
 
   .command-strip {
-    top: 111px;
+    top: 0;
     grid-template-columns: minmax(220px, 1fr) 145px 145px 105px auto;
   }
 
@@ -3122,7 +3122,7 @@ dialog::backdrop {
   }
 
   .topbar:has(#exportBundleButton:not([hidden])) ~ main .command-strip {
-    top: 111px;
+    top: 0;
   }
 }
 

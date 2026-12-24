@@ -13,11 +13,11 @@ test('the first board action is ready without mounting hidden Studio or computin
     .filter(({ type }) => ['diagramDriveStatus', 'diagramOneDriveStatus', 'diagramTree'].includes(type)))).toEqual([]);
 
   await page.locator('#addCardButton').click();
-  await expect(page.locator('#cardDialog')).toBeVisible();
-  await expect(page.locator('#cardColumn')).toHaveValue('inbox');
-  await page.locator('#cardDialog [aria-label="Close"]').click();
+  await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'inbox');
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await page.locator('#quickAddComposer').getByRole('button', { name: 'Cancel' }).click();
 
-  await page.locator('.view-tab[data-view="analytics"]').click();
+  await page.locator('#boardAnalyticsButton').click();
   await expect(page.locator('#metricActive')).toHaveText('5');
   await expect(page.locator('#statusChart')).not.toBeEmpty();
   await page.locator('.view-tab[data-view="diagrams"]').click();
@@ -28,7 +28,7 @@ test('the first board action is ready without mounting hidden Studio or computin
     .filter(({ type }) => type === 'diagramTree').length)).toBe(1);
   await page.locator('.view-tab[data-view="board"]').click();
   await page.locator('#addCardButton').click();
-  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
 });
 
 test('the first ticket action uses board data changed while the initial host load is held', async ({ page }) => {
@@ -38,7 +38,7 @@ test('the first ticket action uses board data changed while the initial host loa
   await expect(page.locator('#addCardButton')).toBeDisabled();
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await page.evaluate(() => window.ledgerboardHarness.openNewCard());
-  await expect(page.locator('#cardDialog')).toBeHidden();
+  await expect(page.locator('#quickAddComposer')).toBeHidden();
 
   await page.evaluate(() => {
     const harness = window.ledgerboardHarness;
@@ -48,9 +48,8 @@ test('the first ticket action uses board data changed while the initial host loa
     harness.releaseInitialLoad();
   });
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Current disk ticket');
-  await expect(page.locator('#cardDialog')).toBeVisible();
-  await expect(page.locator('#cardColumn')).toHaveValue('inbox');
-  await page.locator('#cardDialog [aria-label="Close"]').click();
+  await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'inbox');
+  await page.locator('#quickAddComposer').getByRole('button', { name: 'Cancel' }).click();
   await page.locator('[data-card-id="AO-001"]').click();
   await expect(page.locator('#cardTitle')).toHaveValue('Current disk ticket');
 });

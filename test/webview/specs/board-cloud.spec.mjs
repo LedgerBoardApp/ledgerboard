@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { createBundle } from '../harness/bundle.mjs';
+import { boardAction } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -35,7 +36,7 @@ test('the public board can be saved explicitly to GitHub and opened as a local c
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#boardWorkspace')).toBeVisible();
-  await page.getByRole('button', { name: 'Cloud storage…' }).click();
+  await boardAction(page, '#boardCloudButton');
   const chooser = page.getByRole('dialog', { name: 'Board cloud storage' });
   await chooser.getByRole('button', { name: 'Save to GitHub' }).click();
   const github = page.getByRole('dialog', { name: 'Save board to GitHub' });
@@ -46,7 +47,7 @@ test('the public board can be saved explicitly to GitHub and opened as a local c
   await expect(github.getByRole('status').first()).toContainText('Saved board');
   expect(await page.evaluate(() => window.__boardCloudMock.saved[0].path)).toBe('boards');
   await github.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.getByRole('button', { name: 'Cloud storage…' }).click();
+  await boardAction(page, '#boardCloudButton');
   await page.getByRole('dialog', { name: 'Board cloud storage' }).getByRole('button', { name: 'Open from GitHub' }).click();
   const open = page.getByRole('dialog', { name: 'Open board from GitHub' });
   await open.getByRole('button', { name: 'Open board from this folder' }).click();
@@ -59,7 +60,7 @@ test('the public board can choose an arbitrary OneDrive folder and save all thre
   await mock(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await page.getByRole('button', { name: 'Cloud storage…' }).click();
+  await boardAction(page, '#boardCloudButton');
   await page.getByRole('dialog', { name: 'Board cloud storage' }).getByRole('button', { name: 'Save to OneDrive' }).click();
   const dialog = page.getByRole('dialog', { name: 'Save board to OneDrive' });
   await dialog.getByRole('button', { name: 'Open folder Boards' }).click();
@@ -86,4 +87,18 @@ test('public Pages offers explicit board copies without enabling legacy automati
   await expect(page.locator('#connectOneDriveButton')).toBeHidden();
   await expect(page.locator('#connectGoogleDriveButton')).toBeHidden();
   await expect(page.locator('body')).toHaveAttribute('data-board-cloud', 'false');
+});
+
+test('the empty Pages board places explicit OneDrive and GitHub actions beside each other', async ({ page }) => {
+  await mock(page);
+  await page.goto('/pwa/#board');
+  const oneDrive = page.locator('#welcomeOneDriveButton');
+  const github = page.locator('#welcomeGitHubButton');
+  await expect(oneDrive).toBeVisible();
+  await expect(github).toBeVisible();
+  const [first, second] = await Promise.all([oneDrive.boundingBox(), github.boundingBox()]);
+  expect(first.y).toBe(second.y);
+  expect(first.x + first.width).toBeLessThan(second.x);
+  await oneDrive.click();
+  await expect(page.getByRole('dialog', { name: 'Open board from OneDrive' })).toBeVisible();
 });

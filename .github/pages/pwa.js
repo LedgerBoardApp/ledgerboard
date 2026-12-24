@@ -100,10 +100,10 @@
 
   function aboutTarget() {
     const header = document.getElementById('startHeader');
+    const boardActions = document.getElementById('boardActionsToggle');
     if (header && !header.hidden) {
       const why = document.getElementById('startWhyButton');
       const guide = document.getElementById('startGuideButton');
-      const boardActions = document.getElementById('boardActionsToggle');
       const tourBuild = document.getElementById('tourBuildButton');
       if (why?.getClientRects().length) return why;
       if (tourBuild?.getClientRects().length) return tourBuild;
@@ -111,6 +111,7 @@
       if (boardActions?.getClientRects().length) return boardActions;
       if (guide?.getClientRects().length) return guide;
     }
+    if (boardActions?.getClientRects().length) return boardActions;
     return aboutButton;
   }
 
@@ -251,9 +252,16 @@
     }
     noticeControls.root.hidden = !update.available || update.deferred;
     if (aboutSection) aboutSection.hidden = !update.available;
-    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Board actions'], ['tourBuildButton', 'About this build']]) {
+    for (const [id, label] of [['aboutButton', 'About LedgerBoard'], ['startWhyButton', 'Why LedgerBoard'], ['startGuideButton', 'Quick guide'], ['boardActionsToggle', 'Project menu'], ['tourBuildButton', 'About this build']]) {
       const button = document.getElementById(id);
       if (!button) continue;
+      if (id === 'boardActionsToggle') {
+        const name = document.getElementById('projectName')?.textContent || 'LedgerBoard';
+        button.setAttribute('aria-label', `${name}, project menu${update.available ? ' (update available)' : ''}`);
+        if (update.available) button.dataset.updateAvailable = 'true';
+        else delete button.dataset.updateAvailable;
+        continue;
+      }
       if (update.available) button.dataset.updateAvailable = 'true';
       else delete button.dataset.updateAvailable;
       button.setAttribute('aria-label', update.available ? `${label} (update available)` : label);

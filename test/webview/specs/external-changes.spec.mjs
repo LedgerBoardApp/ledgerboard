@@ -162,7 +162,7 @@ test.describe('external Markdown changes', () => {
     await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toHaveText('Northstar programme');
     await expect(page.locator('#areaFilter option[value="northstar"]')).toHaveText('Northstar programme');
     await expect(page.locator('#statusMessage')).toContainText('KANBAN-CONFIG.md changed outside LedgerBoard');
-    await page.locator('.view-tab[data-view="analytics"]').click();
+    await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#entityChart')).toContainText('Northstar programme');
   });
 

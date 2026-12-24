@@ -13,8 +13,8 @@ test('the isolated Website launch sample uses the exact board and validates as a
     ['blocked', 'Review / Blocked', 2], ['done', 'Done', 3],
   ]);
   assert.deepEqual(state.board.columns.flatMap(({ cards }) => cards).map(({ id }) => id), [
-    'AO-012', 'AO-011', 'AO-010', 'AO-009', 'AO-008', 'AO-007',
-    'AO-006', 'AO-005', 'AO-004', 'AO-003', 'AO-002', 'AO-001',
+    'AO-012', 'AO-011', 'AO-009', 'AO-008', 'AO-010', 'AO-007',
+    'AO-006', 'AO-004', 'AO-005', 'AO-003', 'AO-002', 'AO-001',
   ]);
   assert.equal(model.nextCardId(state.board, state.historyEvents), 'AO-013');
   assert.deepEqual(model.buildAnalyticsOverview(state.board).critical, ['AO-009', 'AO-006']);
@@ -23,17 +23,30 @@ test('the isolated Website launch sample uses the exact board and validates as a
   assert.equal(linked.title, 'Map launch flow');
   assert.equal(linked.detailValues.assignee, 'sam-lee');
   assert.equal(state.config.people.find(({ id }) => id === 'sam-lee').name, 'Sam Lee');
+  assert.equal(model.findCard(state.board, 'AO-008').card.area, 'engineering');
+  assert.equal(model.findCard(state.board, 'AO-004').card.detailValues.assignee, 'alex-morgan');
   assert.equal(state.boardSource.includes('Launch flow'), false);
   linked.title = 'Edited locally';
   assert.equal(model.findCard(sample.create().board, sample.ticketId).card.title, 'Map launch flow');
 });
 
 test('sample palette aliases only the original owners and never changes stored custom colors', () => {
-  assert.equal(sample.color('#d65330', 'product'), 'var(--sample-warm, #d65330)');
+  assert.equal(sample.color('#d65330', 'product'), 'var(--sample-amber, #d65330)');
   assert.equal(sample.color('#d65330', 'sam-lee'), 'var(--sample-warm, #d65330)');
-  assert.equal(sample.color('#7857c7', 'design'), 'var(--sample-purple, #7857c7)');
+  assert.equal(sample.color('#7857c7', 'design'), 'var(--sample-pink, #7857c7)');
+  assert.equal(sample.color('#7857c7', 'alex-morgan'), 'var(--sample-purple, #7857c7)');
+  assert.equal(sample.color('#3570c8', 'engineering'), 'var(--sample-blue, #3570c8)');
+  assert.equal(sample.color('#1e8668', 'content'), 'var(--sample-green, #1e8668)');
+  assert.equal(sample.color('#c57820', 'research'), 'var(--sample-teal, #c57820)');
   assert.equal(sample.color('#d65330', 'general'), '#d65330');
   assert.equal(sample.color('#123456', 'product'), '#123456');
+  assert.equal(sample.avatar('#7857c7', 'alex-morgan'), 'var(--sample-face-lilac, #7857c7)');
+  assert.equal(sample.avatar('#d65330', 'sam-lee'), 'var(--sample-face-coral, #d65330)');
+  assert.equal(sample.avatar('#1e8668', 'jo-chen'), 'var(--sample-face-mint, #1e8668)');
+  assert.equal(sample.avatar('#3570c8', 'mia-reyes'), 'var(--sample-face-sky, #3570c8)');
+  assert.equal(sample.avatar('#123456', 'alex-morgan'), null);
+  assert.equal(sample.labelFill('#d65330', 'product'), 'var(--sample-fill-amber, #d65330)');
+  assert.equal(sample.labelFill('#123456', 'product'), null);
   assert.equal(sample.create().config.entities.find(({ id }) => id === 'product').color, '#d65330');
 });
 

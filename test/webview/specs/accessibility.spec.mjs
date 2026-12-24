@@ -24,10 +24,11 @@ test.describe('accessibility and keyboard use', () => {
       'LedgerBoard, AO-004, Ship assignment history, Add people, assignment controls, and audit values., P1, Alex Smith',
     );
     await expect(page.locator('[data-card-id="AO-002"]')).toHaveAccessibleName(
-      'LedgerBoard, AO-002, Define reporting signal, Decide which assignee metrics belong in analytics., P3, Unassigned',
+      'LedgerBoard, AO-002, Define reporting signal, Decide which assignee metrics belong in analytics., P3, No one yet',
     );
-    await expect(page.locator('#boardMembers')).toHaveAccessibleName('People and labels');
+    await expect(page.locator('#boardMembers')).toHaveAccessibleName('Filter by person');
     await expect(page.locator('#boardMembers')).toHaveAccessibleDescription('Alex Smith, Maya Chen, Jordan Lee, Priya Shah');
+    await expect(page.getByRole('button', { name: 'Filter by Alex Smith' })).toBeVisible();
   });
 
   test('exposes exactly one main landmark and a labelled board region', async ({ page }) => {
@@ -41,7 +42,7 @@ test.describe('accessibility and keyboard use', () => {
     await openBoard(page);
 
     const board = page.locator('.view-tab[data-view="board"]');
-    const analytics = page.locator('.view-tab[data-view="analytics"]');
+    const analytics = page.locator('#boardAnalyticsButton');
     await expect(board).toHaveAttribute('aria-pressed', 'true');
     await expect(analytics).toHaveAttribute('aria-pressed', 'false');
 
@@ -129,7 +130,7 @@ test.describe('accessibility and keyboard use', () => {
 
   test('labels every card form control', async ({ page }) => {
     await openBoard(page);
-    await page.locator('#addCardButton').click();
+    await openCardDialog(page, 'AO-001');
     await expect(page.locator('#cardDialog')).toBeVisible();
 
     for (const id of ['cardTitle', 'cardDescription', 'cardArea', 'cardAssignee', 'cardColumn', 'cardPriority']) {
@@ -161,6 +162,22 @@ test.describe('accessibility and keyboard use', () => {
         await expectAccessible(page);
       });
 
+      test('renders the project menu and People settings without violations', async ({ page }) => {
+        await openBoard(page);
+        await page.locator('#boardActionsToggle').click();
+        const menu = page.getByRole('menu', { name: 'Project menu' });
+        const settings = menu.getByRole('menuitem', { name: 'Board settings' });
+        await expect(menu).toBeVisible();
+        await expect(settings).toHaveRole('menuitem');
+        expect(await settings.getAttribute('aria-pressed')).toBeNull();
+        await expect(menu.getByRole('menuitem', { name: 'Reload from disk' })).toBeVisible();
+        await expectAccessible(page, '#boardActionsMenu');
+        await settings.click();
+        await page.locator('#settingsPeopleTab').click();
+        await expect(page.locator('#settingsPeoplePane')).toBeVisible();
+        await expectAccessible(page, '#settingsView');
+      });
+
       test('renders the ticket dialog without violations', async ({ page }) => {
         await openBoard(page);
         await openCardDialog(page, 'AO-004');
@@ -177,14 +194,14 @@ test.describe('accessibility and keyboard use', () => {
 
       test('renders the analytics overview without violations', async ({ page }) => {
         await openBoard(page);
-        await page.locator('#analyticsTab').click();
+        await page.locator('#boardAnalyticsButton').click();
         await expect(page.locator('#analyticsOverview')).toBeVisible();
         await expectAccessible(page, '#analyticsView');
       });
 
       test('renders detailed analytics without violations', async ({ page }) => {
         await openBoard(page);
-        await page.locator('#analyticsTab').click();
+        await page.locator('#boardAnalyticsButton').click();
         await page.locator('#analyticsDetailedToggle').click();
         await expect(page.locator('#analyticsDetails')).toBeVisible();
         await expectAccessible(page, '#analyticsView');

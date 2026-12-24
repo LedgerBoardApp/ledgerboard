@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { dragCardTo, openBoard } from './helpers.mjs';
+import { dragCardTo, openBoard, quickAdd, boardAction, returnFromSample } from './helpers.mjs';
 import { diagramSource } from './studio-chrome-fixture.mjs';
 import { drawRectangle, openFromTree } from './studio-persistence-helpers.mjs';
 
@@ -17,9 +17,7 @@ async function openSample(page) {
 async function realDraft(page) {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Real draft ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Real draft ticket');
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
 }
 
@@ -44,28 +42,35 @@ test('the Website launch sample uses the exact board and real local editing', as
   await expect(columns.locator('.column-count')).toHaveText(['2', '3', '2', '2', '3']);
   await expect(page.locator('.kanban-card')).toHaveCount(12);
   await expect(columns.nth(0).locator('.card-id')).toHaveText(['AO-012', 'AO-011']);
-  await expect(columns.nth(1).locator('.card-id')).toHaveText(['AO-010', 'AO-009', 'AO-008']);
+  await expect(columns.nth(1).locator('.card-id')).toHaveText(['AO-009', 'AO-008', 'AO-010']);
   await expect(columns.nth(2).locator('.card-id')).toHaveText(['AO-007', 'AO-006']);
-  await expect(columns.nth(3).locator('.card-id')).toHaveText(['AO-005', 'AO-004']);
+  await expect(columns.nth(3).locator('.card-id')).toHaveText(['AO-004', 'AO-005']);
   await expect(columns.nth(4).locator('.card-id')).toHaveText(['AO-003', 'AO-002', 'AO-001']);
   await expect(columns.nth(4).locator('.kanban-card.is-complete')).toHaveCount(3);
   await expect(page.locator('.kanban-card[data-card-id="AO-007"]')).toContainText('Map launch flow');
   await expect(page.locator('.kanban-card[data-card-id="AO-007"]')).toContainText('Sam');
   await expect(page.locator('.kanban-card[data-card-id="AO-012"]')).toContainText('Collect beta feedback');
-  await expect(page.locator('.kanban-card[data-card-id="AO-012"]')).toContainText('Unassigned');
+  await expect(page.locator('.kanban-card[data-card-id="AO-012"]')).toContainText('No one yet');
+  await expect(page.locator('.kanban-card[data-card-id="AO-008"] .card-entity')).toHaveText('Engineering');
+  await expect(page.locator('.kanban-card[data-card-id="AO-004"] .card-assignee')).toContainText('Alex');
   await expect(page.locator('.kanban-card[data-card-id="AO-006"]')).toContainText('Show a confirmation after each successful submission.');
   await expect(linked(page)).toHaveAccessibleName('Open linked diagram: Launch flow');
   await expect(linked(page)).toHaveAttribute('href', /#flow$/);
   await expect(linked(page).locator('svg[viewBox]')).toBeVisible();
   await expect(linked(page).locator('svg use[href="#board-arrow"]')).toHaveCount(1);
   await expect(page.locator('#sampleReturn')).toHaveText('Return to Home');
+  await expect(page.locator('#sampleReturn')).toBeHidden();
   await expect(page.locator('#statusMessage')).toContainText('Changes stay in this tab until you reload.');
   await expect(page.locator('#welcomePanel')).toBeHidden();
   await expect(page.locator('#sampleMeta')).toHaveText('Sample board');
+  await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#sampleFilesButton')).toBeVisible();
+  await expect(page.locator('#newBoardButton')).toBeVisible();
+  await expect(page.locator('#openAnotherBoardButton')).toBeVisible();
+  await page.keyboard.press('Escape');
   const lane = await columns.first().boundingBox();
-  expect(lane.y).toBeGreaterThan(245);
-  expect(lane.y).toBeLessThan(260);
+  expect(lane.y).toBeGreaterThan(110);
+  expect(lane.y).toBeLessThan(125);
   await expect(page.locator('#studioCanvasHost')).not.toHaveClass(/studio-canvas-ready/);
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
   const requests = await page.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name));
@@ -76,20 +81,18 @@ test('the Website launch sample uses the exact board and real local editing', as
   await page.locator('#submitCardButton').click();
   await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Launch flow edited');
   await expect(page.locator('#saveStateLabel')).toHaveText('Interactive preview');
-  await page.locator('#sampleFilesButton').click();
+  await boardAction(page, '#sampleFilesButton');
   await expect(page.getByRole('dialog', { name: 'Sample Markdown files' })).toBeVisible();
   await expect(page.locator('#sampleBoardSource')).toContainText('Launch flow edited');
   await expect(page.locator('#sampleConfigSource')).toContainText('Website launch');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#sampleFilesButton')).toBeFocused();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('A sample ticket');
-  await page.locator('#submitCardButton').click();
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
+  await quickAdd(page, 'A sample ticket');
   await expect(page.locator('[data-card-id="AO-013"]')).toContainText('A sample ticket');
   await dragCardTo(page, 'AO-007', 'next');
   await expect(page.locator('.card-list[data-column="next"] [data-card-id="AO-007"]')).toBeVisible();
   await expect(linked(page)).toBeVisible();
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#startHome')).toBeVisible();
   await page.locator('#startTogetherLink').click();
   await expect(page.locator('[data-card-id="AO-007"]')).toContainText('Launch flow edited');
@@ -101,11 +104,11 @@ test('the linked preview keeps the approved lilac and geometry at narrow widths 
   const preview = linked(page).locator('svg[viewBox]');
   const card = page.locator('[data-card-id="AO-007"]');
   await expect(page.locator('#boardCloudButton')).toBeHidden();
+  await page.locator('#mobileColumnTabs [data-column="doing"]').click();
   const bounds = await card.boundingBox();
   expect(bounds.x).toBeGreaterThan(15);
   expect(bounds.x).toBeLessThan(30);
-  expect(bounds.y).toBeGreaterThan(308);
-  expect(bounds.y).toBeLessThan(322);
+  expect(bounds.y).toBe(168);
   expect(bounds.height).toBeGreaterThan(275);
   expect(bounds.height).toBeLessThan(286);
   for (const theme of ['light', 'dark']) {
@@ -137,16 +140,25 @@ test('the linked preview stretches across the card at every responsive width', a
 });
 
 test('sample colors follow the approved dark palette without changing stored or custom colors', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   await openSample(page);
   const product = page.locator('[data-card-id="AO-007"] .card-entity');
   const avatar = page.locator('[data-card-id="AO-007"] .person-avatar');
   const priority = page.locator('[data-card-id="AO-007"] .priority-bars i.on').first();
-  await expect(product.locator('.entity-swatch')).toHaveCSS('background-color', 'oklch(0.58 0.195 35)');
+  const lightSwatch = await page.evaluate(() => {
+    const element = document.createElement('span');
+    element.style.color = 'var(--sample-amber)';
+    document.body.append(element);
+    const color = getComputedStyle(element).color;
+    element.remove();
+    return color;
+  });
+  await expect(product.locator('.entity-swatch')).toHaveCSS('background-color', lightSwatch);
   await page.locator('#startThemeButton').click();
   const expected = await page.evaluate(() => {
     const element = document.createElement('span');
-    element.style.color = 'color-mix(in srgb, var(--sample-warm) var(--entity-mix), var(--board-ink))';
-    element.style.backgroundColor = 'color-mix(in srgb, var(--sample-warm) 25%, var(--board-card))';
+    element.style.color = 'color-mix(in srgb, var(--sample-amber) var(--sample-entity-mix), var(--board-ink))';
+    element.style.backgroundColor = 'var(--sample-face-coral)';
     document.body.append(element);
     const style = getComputedStyle(element);
     const colors = { label: style.color, avatar: style.backgroundColor };
@@ -156,13 +168,21 @@ test('sample colors follow the approved dark palette without changing stored or 
   await expect(product).toHaveCSS('color', expected.label);
   await expect(priority).toHaveCSS('background-color', 'oklch(0.7 0.14 68)');
   const swatch = await product.locator('.entity-swatch').evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(swatch).toBe('oklch(0.735 0.155 40)');
+  const darkSwatch = await page.evaluate(() => {
+    const element = document.createElement('span');
+    element.style.color = 'var(--sample-amber)';
+    document.body.append(element);
+    const color = getComputedStyle(element).color;
+    element.remove();
+    return color;
+  });
+  expect(swatch).toBe(darkSwatch);
   const avatarColor = await avatar.evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(avatarColor).toBe(expected.avatar);
-  await page.locator('#sampleFilesButton').click();
+  await boardAction(page, '#sampleFilesButton');
   await expect(page.locator('#sampleConfigSource')).toContainText('#d65330');
   await page.keyboard.press('Escape');
-  await page.locator('#boardSettingsButton').click();
+  await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
   await page.getByLabel('Product color').evaluate((input) => {
     input.value = '#123456';
@@ -172,9 +192,7 @@ test('sample colors follow the approved dark palette without changing stored or 
   await expect(product.locator('.entity-swatch')).toHaveCSS('background-color', 'rgb(18, 52, 86)');
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Real color');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Real color');
   const realColor = await page.locator('[data-card-id="AO-001"] .card-entity .entity-swatch').evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(realColor).toBe('rgb(214, 83, 48)');
 });
@@ -184,15 +202,15 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
   await page.locator('#startTogetherLink').click();
   await expect(board(page)).toBeVisible();
   await expect(page).toHaveURL(/#example$/);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#boardGuideButton')).toHaveText('Explore sample board');
   await page.locator('#boardGuideButton').click();
   await expect(board(page)).toBeVisible();
-  await expect(page.locator('#sampleReturn')).toHaveText('Return to my draft');
-  await page.locator('#sampleReturn').click();
+  await expect(page.locator('#sampleReturn')).toHaveText('Back to Untitled board');
+  await returnFromSample(page);
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await page.locator('#startGuideButton').click();
+  await boardAction(page, '#projectGuideButton');
   await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
@@ -296,7 +314,7 @@ test('direct sample routes never resume a real folder and analytics opens withou
   await expect(page.locator('#overviewCritical')).toContainText('Connect the sign-up form');
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram)).toBe('undefined');
   expect(await page.evaluate(() => window.__sampleReads)).toBe(0);
-  await page.locator('#boardTab').click();
+  await page.locator('#startBoardLink').click();
   await expect(board(page)).toBeVisible();
   await expect(page).toHaveURL(/#example$/);
   await page.goBack();
@@ -310,10 +328,8 @@ test('direct sample routes never resume a real folder and analytics opens withou
 test('sample and real drafts, filters and unsaved diagrams stay separate, including identical ticket IDs', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Real AO-001');
-  await page.locator('#submitCardButton').click();
-  await page.locator('#analyticsTab').click();
+  await quickAdd(page, 'Real AO-001');
+  await page.locator('#boardAnalyticsButton').click();
   await page.locator('#overviewColumns [data-overview-column="inbox"]').click();
   await page.locator('#searchInput').fill('Real AO-001');
   await page.locator('#startHomeLink').click();
@@ -327,7 +343,7 @@ test('sample and real drafts, filters and unsaved diagrams stay separate, includ
   await linked(page).click();
   await expect(page.locator('#studioScene')).not.toContainText(/Real\s*unsaved\s*diagram/);
   await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket="AO-007"]')).toBeEnabled();
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Real AO-001');
   await expect(page.locator('#searchInput')).toHaveValue('Real AO-001');
   await expect(page.locator('#filterSummary')).toContainText('Inbox');
@@ -359,7 +375,7 @@ test('an in-flight real diagram save finishes before the sample opens without ex
   await expect(page.locator('#studioScene')).toContainText('Launch');
   await expect(page.locator('#studioScene')).not.toContainText(/Real\s*file\s*edit/);
   await expect(page.locator('#sampleReturn')).toHaveText('Return to my diagram');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#studioScene')).toContainText(/Real\s*file\s*edit/);
   await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramTreeSource('Real.ledgerdraw'))).toContain('Real file edit');
 });
@@ -400,7 +416,7 @@ test('suspended draft work guards reload at every sample route and restores trut
   await expect(studio(page)).toBeVisible();
   await expect(page).toHaveURL(/#flow$/);
   expect(await beforeUnload(page)).toBe(true);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(board(page)).toBeVisible();
   await expect(page.locator('#saveStateLabel')).toHaveText(saveLabel);
   await expect(page.locator('#saveStateDetail')).toHaveText(saveDetail);
@@ -454,7 +470,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   expect(await beforeUnload(page)).toBe(false);
   await linked(page).click();
   expect(await beforeUnload(page)).toBe(false);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await page.locator('#startNewDiagramButton').click();
   await expect(studio(page)).toBeVisible();
   await readyPage(page);
@@ -465,13 +481,11 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   expect(await beforeUnload(page)).toBe(true);
   await linked(page).click();
   expect(await beforeUnload(page)).toBe(true);
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*work/);
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Real draft ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Real draft ticket');
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
   await page.locator('[data-card-id="AO-001"] h3').click();
   await page.locator('#cardTitle').fill('Unsubmitted real title');
@@ -480,7 +494,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(page.locator('#cardDialog')).toBeHidden();
   expect(await beforeUnload(page)).toBe(true);
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('editing');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#cardDialog')).toBeVisible();
   await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted real title');
 });
@@ -498,7 +512,7 @@ test('a fresh standalone diagram draft is restored from its first linked sample 
   await expect(page.locator('#studioScene')).toContainText('Ready?');
   expect(await beforeUnload(page)).toBe(true);
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await readyPage(page);
   const recovered = await page.evaluate(() => {
@@ -515,14 +529,14 @@ test('a fresh standalone diagram draft is restored from its first linked sample 
 
 test('sample detailed analytics never reads or overwrites real presets, even on direct entry', async ({ page }) => {
   await realDraft(page);
-  await page.locator('#analyticsTab').click();
+  await page.locator('#boardAnalyticsButton').click();
   await page.locator('#analyticsDetailedToggle').click();
   await page.locator('#analyticsSearch').fill('Test prior state');
   await page.locator('#analyticsSavePreset').click();
   expect(await page.evaluate(() => window.acquireVsCodeApi().getState().analytics.search)).toBe('Test prior state');
   await page.locator('#startHomeLink').click();
   await page.locator('#startTogetherLink').click();
-  await page.locator('#analyticsTab').click();
+  await page.locator('#boardAnalyticsButton').click();
   await page.locator('#analyticsDetailedToggle').click();
   await expect(page.locator('#analyticsSearch')).toHaveValue('');
   await page.locator('#analyticsRestorePreset').click();
@@ -534,8 +548,8 @@ test('sample detailed analytics never reads or overwrites real presets, even on 
   await page.locator('#analyticsRestorePreset').click();
   await expect(page.locator('#analyticsSearch')).toHaveValue('Sample query');
   expect(await page.evaluate(() => window.acquireVsCodeApi().getState().analytics.search)).toBe('Test prior state');
-  await page.locator('#sampleReturn').click();
-  await page.locator('#analyticsTab').click();
+  await returnFromSample(page);
+  await page.locator('#boardAnalyticsButton').click();
   await expect(page.locator('#analyticsSearch')).toBeVisible();
   await expect(page.locator('#analyticsSearch')).toHaveValue('Test prior state');
   await page.locator('#analyticsRestorePreset').click();
@@ -593,9 +607,7 @@ test('unlinked sample tickets have truthful drawer and context actions without f
 
 test('real recovery notices and pending review remain suspended, not exposed in the sample', async ({ page }) => {
   await openBoard(page);
-  await page.locator('#addCardButton').click();
-  await page.locator('#cardTitle').fill('Recovery ticket');
-  await page.locator('#submitCardButton').click();
+  await quickAdd(page, 'Recovery ticket');
   await page.keyboard.press('Control+s');
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await page.evaluate(() => { window.location.hash = 'example'; });
@@ -604,7 +616,7 @@ test('real recovery notices and pending review remain suspended, not exposed in 
   await expect(page.locator('#mergeConflictPanel')).toBeHidden();
   await expect(page.locator('#externalChangeNotice')).toBeHidden();
   await expect(page.locator('#statusMessage')).toContainText('Interactive preview');
-  await page.locator('#sampleReturn').click();
+  await returnFromSample(page);
   await expect(page.locator('#saveReviewDialog')).toBeVisible();
   await expect(page.locator('#saveStateLabel')).toHaveText('Review required');
   await expect(page.locator('#statusMessage')).not.toContainText('Interactive preview');
