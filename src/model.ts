@@ -188,9 +188,13 @@ interface BoardModelApi {
   MIN_COLUMNS: number;
   MAX_COLUMNS: number;
   MAX_COLUMN_NAME_LENGTH: number;
+  MAX_TITLE_LENGTH: number;
+  MAX_DESCRIPTION_LENGTH: number;
   SUPPORTED_BUNDLE_VERSIONS: readonly number[];
   analyzeBoardSource(markdown: string): BoardSourceAnalysis;
   normalizeBoardSource(markdown: string): { source: string; diagnostics: BoardDiagnostic[]; changed: boolean };
+  normalizeText(value: string, field?: 'title' | 'description' | 'name'): string;
+  ticketTextIssue(error: unknown): { ticketId: string; field: 'title' | 'description' | 'assignee' | 'priority' | 'area' | 'column' } | null;
   planBundleRepair(boardSource: string, configSource: string, historySource: string): BoardRepairPlan;
   appendHistory(markdown: string, events: HistoryEvent[]): string;
   createCard(document: BoardDocument, values?: Partial<Card> & { historyEvents?: HistoryEvent[] }): Card;

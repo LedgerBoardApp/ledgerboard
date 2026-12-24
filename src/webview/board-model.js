@@ -23,8 +23,11 @@
   const MIN_COLUMNS = 1;
   const MAX_COLUMNS = 10;
   const MAX_COLUMN_NAME_LENGTH = 40;
+  const MAX_TITLE_LENGTH = 140;
+  const MAX_DESCRIPTION_LENGTH = 10000;
   const COLUMN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
   const COLUMN_MARKER_PATTERN = /^##\s+(.+?)\s*<!--\s*ledgerboard-column:([a-z0-9][a-z0-9-]*)\s*-->\s*$/;
+  const CONFIG_FENCE_PATTERN = /```json\s*([\s\S]*?)```/i;
   const BUNDLE_FORMAT_VERSION = 1;
   const SUPPORTED_BUNDLE_VERSIONS = Object.freeze([BUNDLE_FORMAT_VERSION]);
   const CONFIG_FIELDS = new Set([
@@ -57,8 +60,10 @@
   ]);
 
   const CARD_PATTERN = /^- \[([ xX])\] (AO-\d{3,}) — (.+) · (P[1-4]) · area:([a-z0-9][a-z0-9-]*)$/;
-  const DETAIL_PATTERN = /^\s{4}- \*\*([^*]+):\*\*\s*(.*)$/;
+  const DETAIL_PATTERN = /^\s{4}- \*\*([^*]+):\*\*[^\S\u00a0]*(.*)$/;
   const DESCRIPTION_CONTINUATION_PATTERN = /^ {6}(?! )(.*)$/;
+  const LEADING_TEXT_ESCAPE_PATTERN = /^(?:\u00a0|\\u00a0)+/;
+  const LEADING_TEXT_TOKEN_PATTERN = /\u00a0|\\u00a0/g;
   const DETAIL_FIELDS = [
     { key: "description", label: "Description" },
     { key: "assignee", label: "Assignee" },
@@ -129,6 +134,112 @@
     "",
   ].join("\n");
   const reorderedByDocument = new WeakMap();
+  const cardSources = new WeakMap();
+  const columnSources = new WeakMap();
+
+  function normalizeText(value, field = "name") {
+    const text = String(value ?? "");
+    const lines = text.replace(/\r\n|[\r\n\u2028\u2029]/g, "\n")
+      .split("\n").map((line) => line.replace(/^[ \t]+/, (prefix) => prefix.replace(/\t/g, "    ")).replace(/ +$/g, ""));
+    if (field === "line") return lines.join("\n");
+    if (field === "description") return lines.join("\n").trim();
+    const single = lines.join(" ");
+    return field === "title" ? single.replace(/ +$/g, "") : single.trim();
+  }
+
+  function encodeLeadingText(text) {
+    const leading = text.match(/^[ \u00a0]*/)[0];
+    const encoded = leading.replace(/[ \u00a0]/g, (character) => character === " " ? "\u00a0" : "\\u00a0");
+    return { encoded, remainder: text.slice(leading.length) };
+  }
+
+  function decodeLeadingText(text) {
+    const leading = text.match(LEADING_TEXT_ESCAPE_PATTERN)?.[0] || "";
+    return {
+      decoded: leading.replace(LEADING_TEXT_TOKEN_PATTERN, (token) => token === "\u00a0" ? " " : "\u00a0"),
+      remainder: text.slice(leading.length),
+    };
+  }
+
+  function continuationMarker(text) {
+    return text.trim() === "---" || text.startsWith("```");
+  }
+
+  function escapeText(text, continuation = false) {
+    const { encoded, remainder } = encodeLeadingText(text);
+    if (continuation && continuationMarker(remainder)) return `${encoded}\\${remainder}`;
+    if (/^\\+u00a0/.test(remainder)
+      || (continuation && /^\\+(?:---\s*$|```)/.test(remainder))) return `${encoded}\\${remainder}`;
+    return `${encoded}${remainder}`;
+  }
+
+  function unescapeText(text, continuation = false) {
+    const { decoded, remainder } = decodeLeadingText(text);
+    if (/^\\+u00a0/.test(remainder) || (continuation && /^\\+(?:---\s*$|```)/.test(remainder))) {
+      return decoded + remainder.slice(1);
+    }
+    return decoded + remainder;
+  }
+
+  function serializeTitle(title, cardId) {
+    const value = normalizeText(title, "title");
+    if (!value.trim()) throw new Error(`Ticket title for ${cardId} is required.`);
+    return value;
+  }
+
+  function ticketTextIssue(error) {
+    const message = error?.message || String(error || "");
+    const keys = { description: "description", details: "description", assignee: "assignee", person: "assignee",
+      title: "title", priority: "priority", label: "area", area: "area", column: "column" };
+    const id = typeof error?.ticketId === "string" ? error.ticketId : typeof error?.card === "string" ? error.card : null;
+    const key = typeof error?.field === "string" ? error.field.toLowerCase() : "";
+    const field = Object.hasOwn(keys, key) ? keys[key] : null;
+    if (id && field) return { ticketId: id, field };
+    const before = message.match(/\b(Description|Details|Assignee|Person|Title|Priority|Label|Area|Column)\s+(?:for|of)\s+(AO-\d{3,})\b/i);
+    const after = message.match(/\b(AO-\d{3,})\s*:\s*(Description|Details|Assignee|Person|Title|Priority|Label|Area|Column)\b/i);
+    const match = before || after;
+    if (!match) return null;
+    return before ? { ticketId: before[2], field: keys[before[1].toLowerCase()] }
+      : { ticketId: after[1], field: keys[after[2].toLowerCase()] };
+  }
+
+  function cardSnapshot(card) {
+    return {
+      id: card.id,
+      title: card.title,
+      priority: card.priority,
+      area: card.area,
+      checked: card.checked,
+      columnId: card.columnId,
+      description: card.detailValues.description,
+      assignee: card.detailValues.assignee,
+      raw: card.rawDetailLines.slice(),
+    };
+  }
+
+  function unchangedCard(card) {
+    const snapshot = cardSources.get(card.rawDetailLines);
+    return snapshot && sameMergeValue(snapshot.values, cardSnapshot(card));
+  }
+
+  function rememberCard(card, lines) {
+    cardSources.set(card.rawDetailLines, { lines: lines.slice(), values: cardSnapshot(card) });
+  }
+
+  function rememberColumn(column) {
+    columnSources.set(column, {
+      cards: column.cards.slice(),
+      ids: column.cards.map((card) => card.id),
+      label: column.label,
+    });
+  }
+
+  function unchangedColumn(column) {
+    const snapshot = columnSources.get(column);
+    return snapshot && snapshot.label === column.label
+      && sameMergeValue(snapshot.ids, column.cards.map((card) => card.id))
+      && column.cards.every((card, index) => snapshot.cards[index] === card && unchangedCard(card));
+  }
 
   function parseBoard(markdown) {
     if (typeof markdown !== "string") {
@@ -184,7 +295,7 @@
     }
 
     diagnostics.push(...inspectCardLayout(parseSource));
-    const canonicalSource = serializeBoard(board);
+    const canonicalSource = serializeBoard(board, true);
     if (canonicalSource !== parseSource && !diagnostics.some((item) => item.severity === "error")) {
       const difference = firstLineDifference(parseSource, canonicalSource);
       diagnostics.push(createDiagnostic(
@@ -822,8 +933,7 @@
   }
 
   function serializeMergeConfig(markdown, config) {
-    const json = JSON.stringify(config, null, 2);
-    return markdown.replace(/```json\s*[\s\S]*?```/i, `\`\`\`json\n${json}\n\`\`\``);
+    return replaceConfigJson(markdown, JSON.stringify(config, null, 2));
   }
 
   function planBundleMergeSave({ request, current, at }) {
@@ -1094,7 +1204,8 @@
         if (cardIndex > 0) {
           const previousId = lines[cardStarts[cardIndex - 1]].match(CARD_PATTERN)?.[2] || "previous card";
           let blankLines = 0;
-          for (let lineIndex = cardStart - 1; lineIndex >= 0 && lines[lineIndex].trim() === ""; lineIndex -= 1) {
+          for (let lineIndex = cardStart - 1; lineIndex >= cardStarts[cardIndex - 1] + 1
+            && lines[lineIndex].trim() === ""; lineIndex -= 1) {
             blankLines += 1;
           }
           if (blankLines !== 1) {
@@ -1203,6 +1314,8 @@
     error.line = first?.line || null;
     error.diagnostics = analysis.diagnostics;
     error.canNormalize = analysis.canNormalize;
+    if (first?.card) error.ticketId = first.card;
+    if (first?.field) error.field = first.field;
     return error;
   }
 
@@ -1346,7 +1459,7 @@
       return parseCard(lines.slice(cardStart, cardEnd), heading.id);
     });
 
-    return {
+    const column = {
       id: heading.id,
       label: heading.label,
       headingIndex: heading.headingIndex,
@@ -1355,6 +1468,8 @@
       zoneEnd,
       cards,
     };
+    rememberColumn(column);
+    return column;
   }
 
   function trimTrailingBlankLines(lines, end, minimum) {
@@ -1382,7 +1497,7 @@
           ? line.match(DESCRIPTION_CONTINUATION_PATTERN)
           : null;
         if (continuation) {
-          detailValues.description += `\n${continuation[1]}`;
+          detailValues.description += `\n${normalizeText(unescapeText(continuation[1], true), "line")}`;
           return;
         }
         previousDetailKey = "";
@@ -1392,11 +1507,14 @@
       const key = DETAIL_KEY_BY_LABEL.get(detailMatch[1].trim().toLowerCase());
       previousDetailKey = key || "";
       if (key) {
-        detailValues[key] = detailMatch[2].trim();
+        detailValues[key] = key === "description"
+          ? normalizeText(unescapeText(detailMatch[2]), "line")
+          : detailMatch[2].trim();
       }
     });
+    detailValues.description = normalizeText(detailValues.description, "description");
 
-    return {
+    const card = {
       checked: match[1].trim().toLowerCase() === "x",
       id: match[2],
       title: match[3],
@@ -1406,21 +1524,26 @@
       detailValues,
       rawDetailLines,
     };
+    rememberCard(card, cardLines);
+    return card;
   }
 
   function emptyDetailValues() {
     return { description: "", assignee: "" };
   }
 
-  function serializeBoard(document) {
+  function serializeBoard(document, canonical = false) {
     validateBoard(document);
     const lines = document.lines.slice();
+    if (!canonical && document.source === lines.join(document.newline)
+      && document.columns.every(unchangedColumn)) return document.source;
 
     [...document.columns]
       .sort((left, right) => right.zoneStart - left.zoneStart)
       .forEach((column) => {
+        if (!canonical && unchangedColumn(column)) return;
         const replacement = column.cards.length > 0
-          ? serializeCards(column.cards)
+          ? serializeCards(column.cards, canonical)
           : ["<!-- empty -->"];
         lines.splice(column.zoneStart, column.zoneEnd - column.zoneStart, ...replacement);
       });
@@ -1432,6 +1555,10 @@
     validateBoard(document);
     const configuredColumns = normalizeColumns(columns);
     validateColumns(configuredColumns);
+    if (sameMergeValue(document.columns.map((column) => ({ id: column.id, name: column.label })),
+      configuredColumns.map((column) => ({ id: column.id, name: column.name })))) {
+      return document;
+    }
 
     const currentById = new Map(document.columns.map((column) => [column.id, column]));
     const configuredIds = new Set(configuredColumns.map((column) => column.id));
@@ -1480,22 +1607,26 @@
     return parseBoard(lines.join(document.newline));
   }
 
-  function serializeCards(cards) {
+  function serializeCards(cards, canonical = false) {
     const lines = [];
     cards.forEach((card, index) => {
       if (index > 0) {
         lines.push("");
       }
-      lines.push(...serializeCard(card));
+      lines.push(...serializeCard(card, canonical));
     });
     return lines;
   }
 
-  function serializeCard(card) {
+  function serializeCard(card, canonical = false) {
+    const snapshot = cardSources.get(card.rawDetailLines);
+    if (!canonical && unchangedCard(card)) return snapshot.lines.slice();
     const checkbox = card.columnId === "done" || card.checked ? "x" : " ";
+    const title = snapshot && snapshot.values.title === card.title ? card.title : serializeTitle(card.title, card.id);
     const lines = [
-      `- [${checkbox}] ${card.id} — ${card.title} · ${card.priority} · area:${card.area}`,
+      `- [${checkbox}] ${card.id} — ${title} · ${card.priority} · area:${card.area}`,
     ];
+    if (snapshot && snapshot.lines[0] === lines[0]) lines[0] = snapshot.lines[0];
     const emittedFields = new Set();
     let previousDetailKey = "";
 
@@ -1503,6 +1634,7 @@
       const detailMatch = line.match(DETAIL_PATTERN);
       if (!detailMatch) {
         if (previousDetailKey === "description" && DESCRIPTION_CONTINUATION_PATTERN.test(line)) {
+          if (!canonical && snapshot && snapshot.values.description === card.detailValues.description) lines.push(line);
           return;
         }
         lines.push(line);
@@ -1519,7 +1651,8 @@
 
       emittedFields.add(key);
       const field = DETAIL_FIELDS.find((item) => item.key === key);
-      lines.push(...serializeDetailValue(field, card.detailValues[key]));
+      if (!canonical && snapshot && snapshot.values[key] === card.detailValues[key]) lines.push(line);
+      else lines.push(...serializeDetailValue(field, card.detailValues[key]));
       previousDetailKey = key;
     });
 
@@ -1533,18 +1666,18 @@
   }
 
   function serializeDetailValue(field, value) {
-    const normalized = String(value ?? "").trim().replace(/\r\n|\r|\n/g, "\n");
+    const normalized = normalizeText(value, field.key);
     if (!normalized) {
       return [];
     }
     if (field.key !== "description") {
-      return [`    - **${field.label}:** ${normalized}`];
+      return [`    - **${field.label}:** ${normalized.trim()}`];
     }
 
     const [firstLine, ...continuationLines] = normalized.split("\n");
     return [
-      `    - **${field.label}:** ${firstLine}`,
-      ...continuationLines.map((line) => `      ${line}`),
+      `    - **${field.label}:**${firstLine ? ` ${escapeText(firstLine)}` : ""}`,
+      ...continuationLines.map((line) => `      ${escapeText(line, true)}`),
     ];
   }
 
@@ -1552,6 +1685,7 @@
     const seenIds = new Set();
     const seenColumns = new Set();
     const issues = [];
+    let ticketIssue = null;
 
     if (!document || !Array.isArray(document.columns)
       || document.columns.length < MIN_COLUMNS || document.columns.length > MAX_COLUMNS) {
@@ -1576,15 +1710,19 @@
         }
         if (column.id === "done" && !card.checked) {
           issues.push(`${card.id} must use [x] in Done.`);
+          ticketIssue = { ticketId: card.id, field: "column" };
         }
         if (column.id !== "done" && card.checked) {
           issues.push(`${card.id} must use [ ] outside Done.`);
+          ticketIssue = { ticketId: card.id, field: "column" };
         }
       });
     });
 
     if (issues.length > 0) {
-      throw new Error(issues.join("\n"));
+      const error = new Error(issues.join("\n"));
+      if (issues.length === 1 && ticketIssue) Object.assign(error, ticketIssue);
+      throw error;
     }
 
     return true;
@@ -2743,11 +2881,18 @@
     if (typeof markdown !== "string") {
       throw new TypeError("Configuration content must be a string.");
     }
-    const match = markdown.match(/```json\s*([\s\S]*?)```/i);
+    const match = markdown.match(CONFIG_FENCE_PATTERN);
     if (!match) {
       throw new Error("KANBAN-CONFIG.md must contain one fenced JSON block.");
     }
     return JSON.parse(match[1]);
+  }
+
+  function replaceConfigJson(markdown, json) {
+    const escaped = json.replace(/```/g, () => "\\u0060\\u0060\\u0060");
+    const replacement = () => `\`\`\`json\n${escaped}\n\`\`\``;
+    return CONFIG_FENCE_PATTERN.test(markdown) ? markdown.replace(CONFIG_FENCE_PATTERN, replacement)
+      : `# Kanban Configuration\n\nManaged by the local Kanban page.\n\n${replacement()}\n`;
   }
 
   function analyzeConfigSource(markdown) {
@@ -2889,14 +3034,13 @@
   function serializeConfig(markdown, config) {
     const normalized = normalizeConfig(config);
     validateConfig(normalized);
-    if (/```json\s*[\s\S]*?```/i.test(markdown)) {
-      analyzeConfigSource(markdown);
+    if (CONFIG_FENCE_PATTERN.test(markdown)) {
+      const source = analyzeConfigSource(markdown);
+      if (source.declaredVersion !== null && !Object.hasOwn(source.source, "customers")
+        && sameMergeValue(source.config, normalized)) return markdown;
     }
     const json = JSON.stringify(normalized, null, 2);
-    if (/```json\s*[\s\S]*?```/i.test(markdown)) {
-      return markdown.replace(/```json\s*[\s\S]*?```/i, `\`\`\`json\n${json}\n\`\`\``);
-    }
-    return `# Kanban Configuration\n\nManaged by the local Kanban page.\n\n\`\`\`json\n${json}\n\`\`\`\n`;
+    return replaceConfigJson(markdown, json);
   }
 
   function validateConfig(config) {
@@ -3030,7 +3174,16 @@
     if (!Array.isArray(normalized.people)) {
       normalized.people = [];
     }
+    if (normalized.workspace && typeof normalized.workspace === "object") {
+      normalized.workspace = { ...normalized.workspace };
+      for (const field of ["name", "boardTitle"]) {
+        if (typeof normalized.workspace[field] === "string") {
+          normalized.workspace[field] = normalizeText(normalized.workspace[field]);
+        }
+      }
+    }
     normalized.entities = normalizeDirectory(normalized.entities);
+    normalized.people = normalizeDirectory(normalized.people);
     normalized.columns = normalizeColumns(normalized.columns);
     delete normalized.customers;
     return normalized;
@@ -3046,7 +3199,7 @@
       }
       return {
         ...item,
-        name: typeof item.name === "string" ? item.name.trim() : item.name,
+        name: typeof item.name === "string" ? normalizeText(item.name) : item.name,
       };
     });
   }
@@ -3061,7 +3214,7 @@
       }
       return {
         ...column,
-        name: typeof column.name === "string" ? column.name.trim() : column.name,
+        name: typeof column.name === "string" ? normalizeText(column.name) : column.name,
       };
     });
   }
@@ -3130,6 +3283,8 @@
     COLUMNS,
     MAX_COLUMNS,
     MAX_COLUMN_NAME_LENGTH,
+    MAX_TITLE_LENGTH,
+    MAX_DESCRIPTION_LENGTH,
     MIN_COLUMNS,
     analyzeBoardSource,
     appendHistory,
@@ -3147,6 +3302,7 @@
     moveCard,
     nextCardId,
     normalizeBoardSource,
+    normalizeText,
     planBundleMigration,
     planBundleRepair,
     planBundleSave,
@@ -3158,6 +3314,7 @@
     serializeBoard,
     serializeConfig,
     SUPPORTED_BUNDLE_VERSIONS,
+    ticketTextIssue,
     validateBundleSources,
     validateBoard,
     validateConfig,

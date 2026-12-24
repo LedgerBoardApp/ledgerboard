@@ -302,7 +302,12 @@ Detail rules:
 - Do not add `Next`, `Owner`, `Evidence`, `Artifact`, `Due`, or other detail fields.
 
 A description's continuation lines preserve the line breaks entered in the board. This keeps longer
-context readable in both Markdown and the visual editor.
+context readable in both Markdown and the visual editor. The visual ticket panel accepts 10,000
+characters in Details and reports an oversized paste without discarding it; the file format has no
+length limit. The file format does not limit ticket titles or configured names except for the
+40-character column-name rule below. The visual editor retains its existing limits for new edits: 140 characters
+for a ticket title, 80 for a board, person or label name, and 60 for a workspace name. Longer
+text already in a file opens without being cut.
 
 Example: a multiline description:
 
@@ -313,6 +318,24 @@ Example: a multiline description:
 ```
 
 LedgerBoard writes continuation lines with six spaces when a description contains line breaks.
+
+Text is preserved with these reversible v1 rules:
+
+- Unicode line separators U+2028/U+2029 become line breaks (a space in a single-line field).
+  Tabs at the start of a line become four ordinary spaces; trailing ordinary spaces are removed.
+  Names trim whitespace at both ends, including U+00A0. Details trim whitespace and blank lines
+  at both ends.
+- In a continuation, write leading ordinary spaces after the six-space indent as U+00A0
+  (no-break spaces); readers turn those back into ordinary spaces. Write a literal leading U+00A0
+  as `\u00a0`, and double an existing backslash immediately before that escape.
+- If a continuation's own text is exactly `---` or starts with three backticks, prefix it with one
+  backslash. Prefix an existing backslash there with one more; readers remove exactly one. This
+  also applies after encoded leading whitespace.
+- In JSON strings, write each literal triple backtick as `\u0060\u0060\u0060`. It is ordinary JSON
+  escaping and prevents a name from closing the configuration fence.
+
+For example, `  - Child` on a continuation is written as six ordinary spaces followed by two
+U+00A0 characters and `- Child`; `---` is written as six ordinary spaces followed by `\---`.
 
 ### Line endings and normalization
 

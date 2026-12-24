@@ -268,7 +268,7 @@ body[data-sample-pending="true"] #diagramsView > :is(#studioBanners, #studioTopb
 .sample-files-dialog details { margin: 12px 0; }
 .sample-files-dialog summary { cursor: pointer; font-weight: 650; }
 .sample-files-dialog pre { max-height: 38vh; overflow: auto; padding: 12px; color: var(--board-ink); background: var(--board-soft); border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.kanban-card { display: grid; gap: 0; padding: 15px; color: var(--board-ink); background: var(--board-card); border: 1px solid color-mix(in srgb, var(--board-edge) 80%, transparent); border-radius: 13px; box-shadow: var(--board-shadow); user-select: none; -webkit-user-select: none; transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
+.kanban-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 15px; color: var(--board-ink); background: var(--board-card); border: 1px solid color-mix(in srgb, var(--board-edge) 80%, transparent); border-radius: 13px; box-shadow: var(--board-shadow); user-select: none; -webkit-user-select: none; transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
 .kanban-card::before { display: none; }
 .kanban-card:hover { color: var(--board-ink); background: color-mix(in srgb, var(--board-card) 98%, var(--column-tone)); border-color: color-mix(in srgb, var(--board-line) 74%, var(--board-quiet)); box-shadow: var(--mid); transform: none; }
 body[data-start-host="true"] .kanban-card:hover { background: var(--board-card); }

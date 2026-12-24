@@ -239,10 +239,12 @@ function draftBoardWithTicket(title) {
 
 async function draftFiles(page) {
   return page.evaluate(async () => {
+    const directory = window.__draftDirectory
+      || await (await navigator.storage.getDirectory()).getDirectoryHandle(window.__draftFolderName);
     const result = {};
     for (const name of ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']) {
       try {
-        result[name] = await (await (await window.__draftDirectory.getFileHandle(name)).getFile()).text();
+        result[name] = await (await (await directory.getFileHandle(name)).getFile()).text();
       } catch (error) {
         if (error.name !== 'NotFoundError') throw error;
       }
@@ -666,6 +668,39 @@ test('explains dedicated folder access, then saves and reads back the complete d
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
   await page.reload();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Saved to an explicit folder');
+});
+
+test('saves typed and pasted ticket text in a real folder and reopens it unchanged', async ({ page }) => {
+  await installDraftFolder(page);
+  await page.goto('/?standalone=1#board');
+  await page.locator('#welcomeNewBoardButton').click();
+  await quickAdd(page, 'Text round trip');
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  const details = page.locator('#cardDescription');
+  await title.fill('  Text\u2028round\u2029trip  ');
+  await title.blur();
+  await expect(title).toHaveValue('  Text round trip');
+  await details.fill('Start\n  - child\n\t- tabbed\n---\n```js\nconst a = 1;\n```\n\\---\n\\```\n<!-- empty -->\n## Next\n- [ ] AO-009 — Fake · P2 · area:general\n- **Assignee:** someone\n😀 אבג');
+  await details.blur();
+  const expected = 'Start\n  - child\n    - tabbed\n---\n```js\nconst a = 1;\n```\n\\---\n\\```\n<!-- empty -->\n## Next\n- [ ] AO-009 — Fake · P2 · area:general\n- **Assignee:** someone\n😀 אבג';
+  await expect(details).toHaveValue(expected);
+  await page.locator('#cardPanelClose').click();
+  await waitForSaved(page);
+  await boardAction(page, '#draftSaveButton');
+  await page.locator('#draftChooseFolderButton').click();
+  await expect(page.locator('#draftSaveDialog')).toBeHidden();
+  const first = await draftFiles(page);
+  expect(model.validateBundleSources(first['BOARD.md'], first['KANBAN-CONFIG.md'], first['KANBAN-HISTORY.md']).cardCount).toBe(1);
+  expect(model.findCard(model.parseBoard(first['BOARD.md']), 'AO-001').card.detailValues.description).toBe(expected);
+
+  await page.reload();
+  await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
+  await openCardDialog(page, 'AO-001');
+  await expect(title).toHaveValue('  Text round trip');
+  await expect(details).toHaveValue(expected);
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => draftFiles(page)).toEqual(first);
 });
 
 test('refuses any existing board file without overwriting and keeps the draft exportable', async ({ page }) => {

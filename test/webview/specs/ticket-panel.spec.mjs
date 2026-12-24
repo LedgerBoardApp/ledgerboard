@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, columnCardIds, dragCardTo, holdOrdinaryAutosave, historySource, openBoard, openCardDialog, quickAdd, saveNow } from './helpers.mjs';
+import { boardSource, columnCardIds, dragCardTo, holdOrdinaryAutosave, historySource, openBoard, openCardDialog, openSettings, quickAdd, saveNow } from './helpers.mjs';
 
 const card = (page, id) => page.locator(`[data-card-id="${id}"]`);
 const panel = (page) => page.locator('#cardDialog');
@@ -129,6 +129,149 @@ test('keeps a multiline title on one Markdown line', async ({ page }) => {
   const source = await boardSource(page);
   expect(source).toContain('AO-001 — A title that wraps but stays on one Markdown line ·');
   expect(source).not.toContain('A title that wraps\nbut stays');
+});
+
+test('reports oversized titles and Details without cutting the paste, and keeps 10,000 details characters', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  const details = page.locator('#cardDescription');
+  const error = page.locator('#cardDescriptionError');
+  const titleText = `Title ${'x'.repeat(155)}`;
+  await title.fill(titleText);
+  await expect(title).toHaveValue(titleText);
+  await expect(page.locator('#cardTitleError')).toHaveText('Ticket titles can contain at most 140 characters. Shorten it to save.');
+  await title.fill('A title');
+  await expect(page.locator('#cardTitleError')).toBeHidden();
+  await details.fill('x'.repeat(10_000));
+  await expect(details).toHaveValue('x'.repeat(10_000));
+  await expect(error).toBeHidden();
+  await details.blur();
+  await saveNow(page);
+  expect((await boardSource(page)).includes('A title')).toBe(true);
+  expect((await boardSource(page)).includes('x'.repeat(10_000))).toBe(true);
+
+  await openCardDialog(page, 'AO-001');
+  await details.fill(`${'x'.repeat(10_000)}y`);
+  await expect(details).toHaveValue(`${'x'.repeat(10_000)}y`);
+  await expect(details).toHaveAttribute('aria-invalid', 'true');
+  await expect(error).toHaveText('Details can contain at most 10,000 characters. Shorten it to save.');
+  await details.blur();
+  await expect(error).toBeVisible();
+  await page.locator('#cardPanelClose').click();
+  await expect(panel(page)).toBeVisible();
+  await expect(details).toBeFocused();
+  await details.fill('Shortened');
+  await expect(error).toBeHidden();
+  await details.blur();
+  await saveNow(page);
+  await expect.poll(() => boardSource(page)).toContain('Shortened');
+});
+
+test('a ticket-specific save refusal names the field without moving focus, and the bar leads back to it', async ({ page }) => {
+  await openBoard(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDescription').fill('Kept while saving');
+  await page.locator('#cardPanelClose').click();
+  await page.locator('#searchInput').focus();
+  await page.evaluate(() => window.ledgerboardHarness.queueStageFailures([{
+    code: 'validation-failure',
+    message: 'Description for AO-001 must use exactly six spaces before its continuation on line 49.',
+  }]));
+  await page.locator('#saveButton').dispatchEvent('click');
+  await expect(page.locator('#saveStateDetail')).toHaveText('Could not save AO-001: check its Details field.');
+  await expect(page.locator('#saveStateDetail')).not.toContainText('line 49');
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await page.locator('#saveStateAction').click();
+  await expect(panel(page)).toBeVisible();
+  await expect(page.locator('#cardDescription')).toBeFocused();
+  await expect(page.locator('#cardDescription')).toHaveValue('Kept while saving');
+});
+
+test('the debounce applies tidied text without eating a trailing space or newline while typing', async ({ page }) => {
+  await page.clock.install();
+  await openBoard(page);
+  await holdOrdinaryAutosave(page);
+  await openCardDialog(page, 'AO-001');
+  const title = page.locator('#cardTitle');
+  const details = page.locator('#cardDescription');
+  await title.fill('buy milk ');
+  await page.clock.fastForward(1100);
+  await expect(title).toHaveValue('buy milk ');
+  await expect(card(page, 'AO-001').locator('h3')).toHaveText('buy milk');
+  await title.press('End');
+  await title.pressSequentially('and bread');
+  await expect(title).toHaveValue('buy milk and bread');
+  await title.press('Enter');
+  await page.clock.fastForward(1100);
+  await expect(title).toHaveValue('buy milk and bread ');
+  await title.pressSequentially('next');
+  await expect(title).toHaveValue('buy milk and bread next');
+  await title.blur();
+  await expect(title).toHaveValue('buy milk and bread next');
+  await details.fill('first  \n');
+  await page.clock.fastForward(1100);
+  await expect(details).toHaveValue('first  \n');
+  await details.press('End');
+  await details.pressSequentially('second');
+  await expect(details).toHaveValue('first  \nsecond');
+  await details.blur();
+  await expect(details).toHaveValue('first\nsecond');
+});
+
+test('hand-written long names and ticket text open intact and stay within card edges', async ({ page }) => {
+  await openBoard(page);
+  const values = { title: 'T'.repeat(160), details: 'D'.repeat(10_010), label: 'L'.repeat(95), person: 'P'.repeat(95),
+    workspace: 'W'.repeat(90), board: 'B'.repeat(90) };
+  await page.evaluate((values) => {
+    const model = window.LedgerBoardModel;
+    const harness = window.ledgerboardHarness;
+    const board = model.parseBoard(harness.boardSource());
+    const config = model.parseConfig(harness.configSource());
+    const card = model.findCard(board, 'AO-001').card;
+    card.title = values.title;
+    card.detailValues.description = values.details;
+    card.detailValues.assignee = config.people[0].id;
+    card.area = config.entities[0].id;
+    config.entities[0].name = values.label;
+    config.people[0].name = values.person;
+    config.workspace.name = values.workspace;
+    config.workspace.boardTitle = values.board;
+    harness.externalWrite({ boardSource: model.serializeBoard(board), configSource: model.serializeConfig(harness.configSource(), config) });
+  }, values);
+  const ticket = card(page, 'AO-001');
+  await expect(ticket.locator('h3')).toHaveText(values.title);
+  await expect(ticket.locator('.card-entity')).toHaveAttribute('title', values.label);
+  await expect(ticket.locator('.card-assignee')).toHaveAttribute('title', values.person);
+  const geometry = await ticket.evaluate((element) => {
+    const title = element.querySelector('h3');
+    const label = element.querySelector('.card-entity span:last-child');
+    const person = element.querySelector('.person-name');
+    return { width: element.clientWidth, scroll: element.scrollWidth, title: getComputedStyle(title).overflowWrap,
+      label: [getComputedStyle(label).whiteSpace, getComputedStyle(label).textOverflow],
+      person: [getComputedStyle(person).whiteSpace, getComputedStyle(person).textOverflow] };
+  });
+  expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
+  expect(geometry.title).toBe('anywhere');
+  expect(geometry.label).toEqual(['nowrap', 'ellipsis']);
+  expect(geometry.person).toEqual(['nowrap', 'ellipsis']);
+  await openCardDialog(page, 'AO-001');
+  await expect(page.locator('#cardTitle')).toHaveValue(values.title);
+  await expect(page.locator('#cardTitleError')).toBeHidden();
+  await expect(page.locator('#cardDescription')).toHaveValue(values.details);
+  await expect(page.locator('#cardDescriptionError')).toBeHidden();
+  await page.locator('#cardPanelClose').click();
+  await openSettings(page);
+  await expect(page.locator('#configWorkspaceName')).toHaveValue(values.workspace);
+  await expect(page.locator('#configWorkspaceName')).toHaveAttribute('maxlength', '60');
+  await expect(page.locator('#configBoardTitle')).toHaveValue(values.board);
+  await expect(page.locator('#configBoardTitle')).toHaveAttribute('maxlength', '80');
+  await openSettings(page, 'people');
+  await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveValue(values.person);
+  await expect(page.locator('#peopleList input[aria-label="Person name"]').first()).toHaveAttribute('maxlength', '80');
+  await expect(page.locator('#entityList input[aria-label="Label name"]').first()).toHaveValue(values.label);
+  await expect(page.locator('#entityList input[aria-label="Label name"]').first()).toHaveAttribute('maxlength', '80');
 });
 
 test('flushes both text fields before switching tickets, leaving the view, saving and closing', async ({ page }) => {
@@ -293,7 +436,7 @@ test('fills a phone and grows the title without hiding the other fields', async 
   await expect(details).toBeVisible();
   await expect(details).toHaveAttribute('placeholder', 'Add details');
   await expect(details).toHaveCSS('resize', 'none');
-  await expect(page.locator('.ticket-description-field > span')).toHaveClass('visually-hidden');
+  await expect(page.locator('.ticket-description-field > span.visually-hidden')).toHaveText('Details');
   await details.fill('');
   const detailsHeight = (await details.boundingBox()).height;
   await details.fill('A longer description that grows in place across several lines on a phone.\nIt keeps the next fields visible without a resize handle.');
