@@ -15,36 +15,38 @@ body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startToget
 
 .ledgerboard-pwa-notice {
   padding: 14px 16px;
-  color: #17202a;
-  background: #fff;
-  border: 1px solid #bec6bf;
-  border-left: 4px solid #e24a35;
-  border-radius: 6px;
-  box-shadow: 0 8px 30px rgb(23 32 42 / 18%);
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--coral);
+  border-radius: var(--control-large-radius);
+  box-shadow: var(--mid);
 }
 
 .ledgerboard-pwa-notice p {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--control-font-size);
   line-height: 1.45;
 }
 
 .ledgerboard-pwa-notice button {
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 7px 12px;
-  color: #fff;
-  background: #17202a;
-  border: 0;
-  border-radius: 4px;
+  color: var(--on);
+  background: var(--ink);
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
   cursor: pointer;
   font: inherit;
-  font-weight: 650;
+  font-size: var(--control-font-size);
+  font-weight: var(--control-weight);
+  transition: background var(--control-motion), color var(--control-motion), border-color var(--control-motion);
 }
 
 .ledgerboard-pwa-notice button:focus-visible,
 .ledgerboard-pwa-notice a:focus-visible {
-  outline: 3px solid #156f9a;
-  outline-offset: 3px;
+  outline: 3px solid var(--violet);
+  outline-offset: 2px;
 }
 
 .ledgerboard-pwa-notice h2 {
@@ -55,7 +57,7 @@ body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startToget
 .ledgerboard-pwa-notice a {
   display: inline-block;
   margin: 0 0 10px;
-  color: #156f9a;
+  color: var(--violet);
   font-size: 13px;
   font-weight: 650;
 }
@@ -65,7 +67,7 @@ body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startToget
 }
 
 .ledgerboard-pwa-notice .ledgerboard-update-status[data-tone="error"] {
-  color: #b93324;
+  color: var(--coral-h);
 }
 
 .ledgerboard-pwa-actions {
@@ -75,14 +77,17 @@ body[data-sample="true"] #sampleReturn, body[data-start-view="home"] #startToget
 }
 
 .ledgerboard-pwa-notice button.is-secondary {
-  color: #17202a;
-  background: #fff;
-  border: 1px solid #bec6bf;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--control-line);
 }
 
 .ledgerboard-pwa-notice button:disabled {
   cursor: progress;
-  opacity: 0.6;
+  opacity: 1;
+  color: var(--disabled-ink);
+  background: var(--disabled-surface) !important;
+  border-color: var(--control-line) !important;
 }
 
 body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice {
@@ -98,7 +103,7 @@ body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice button {
 body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice button.is-secondary {
   color: var(--ink);
   background: var(--surface);
-  border-color: var(--line-strong);
+  border-color: var(--control-line);
 }
 body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice a { color: var(--violet); }
 body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice .ledgerboard-update-status[data-tone="error"] { color: var(--orange); }
@@ -114,9 +119,9 @@ body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice .ledgerboard-up
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-top: 3px solid var(--accent);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgb(23 32 42 / 18%), 0 2px 6px rgb(23 32 42 / 8%);
+  border-top: 3px solid var(--coral);
+  border-radius: var(--control-large-radius);
+  box-shadow: var(--mid);
 }
 
 .ledgerboard-updated-icon {
@@ -125,8 +130,8 @@ body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice .ledgerboard-up
   place-items: center;
   width: 36px;
   height: 36px;
-  color: #167d74;
-  background: #e6f5f2;
+  color: var(--success);
+  background: var(--success-soft);
   border-radius: 50%;
 }
 
@@ -169,21 +174,21 @@ body[data-start-host="true"].vscode-dark .ledgerboard-pwa-notice .ledgerboard-up
 }
 
 .ledgerboard-updated-notice a:hover {
-  color: #105675;
+  color: var(--violet-ink);
 }
 
 .ledgerboard-updated-notice button.is-secondary {
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 6px 13px;
   color: var(--ink);
   background: var(--surface);
-  border-color: var(--line-strong);
-  font-size: 12px;
+  border-color: var(--control-line);
+  font-size: var(--control-font-size);
 }
 
 .ledgerboard-updated-notice button.is-secondary:hover {
   background: var(--surface-muted);
-  border-color: var(--ink-faint);
+  border-color: var(--control-line);
 }
 
 @media (max-width: 620px) {

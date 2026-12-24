@@ -45,36 +45,39 @@ test.describe('card editing', () => {
 
   test('places an action menu in the visible area after a viewport resize', async ({ page }) => {
     await openBoard(page);
-    await page.setViewportSize({ width: 320, height: 400 });
-    await expect(page.locator('.kanban-column[data-column="doing"]')).toBeInViewport();
-    await expect.poll(() => page.evaluate(() => {
-      const canvas = document.getElementById('boardCanvas').getBoundingClientRect();
-      const lane = document.querySelector('.kanban-column[data-column="doing"]').getBoundingClientRect();
-      return Math.abs(lane.left - canvas.left);
-    })).toBeLessThan(2);
-    const card = page.locator('[data-card-id="AO-004"]');
-    await card.scrollIntoViewIfNeeded();
-    await expect(card).toBeInViewport({ ratio: 1 });
-    const cardBounds = await card.boundingBox();
-    if (!cardBounds) {
-      throw new Error('AO-004 was not rendered for the viewport resize positioning test.');
-    }
-    await page.mouse.click(
-      Math.round(cardBounds.x + cardBounds.width / 2),
-      Math.round(cardBounds.y + 20),
-      { button: 'right' },
-    );
+    for (const width of [320, 360]) {
+      await page.setViewportSize({ width, height: 400 });
+      await expect(page.locator('.kanban-column[data-column="doing"]')).toBeInViewport();
+      await expect.poll(() => page.evaluate(() => {
+        const canvas = document.getElementById('boardCanvas').getBoundingClientRect();
+        const lane = document.querySelector('.kanban-column[data-column="doing"]').getBoundingClientRect();
+        return Math.abs(lane.left - canvas.left);
+      })).toBeLessThan(2);
+      const card = page.locator('[data-card-id="AO-004"]');
+      await card.scrollIntoViewIfNeeded();
+      await expect(card).toBeInViewport({ ratio: 1 });
+      const cardBounds = await card.boundingBox();
+      if (!cardBounds) {
+        throw new Error('AO-004 was not rendered for the viewport resize positioning test.');
+      }
+      await page.mouse.click(
+        Math.round(cardBounds.x + cardBounds.width / 2),
+        Math.round(cardBounds.y + 20),
+        { button: 'right' },
+      );
 
-    const menu = page.locator('#cardActionMenu');
-    await expect(menu).toBeVisible();
-    const menuBounds = await menu.boundingBox();
-    if (!menuBounds) {
-      throw new Error('The resized action menu did not expose its viewport bounds.');
+      const menu = page.locator('#cardActionMenu');
+      await expect(menu).toBeVisible();
+      const menuBounds = await menu.boundingBox();
+      if (!menuBounds) {
+        throw new Error('The resized action menu did not expose its viewport bounds.');
+      }
+      expect(menuBounds.x).toBeGreaterThanOrEqual(12);
+      expect(menuBounds.y).toBeGreaterThanOrEqual(12);
+      expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(width - 12);
+      expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(388);
+      await page.keyboard.press('Escape');
     }
-    expect(menuBounds.x).toBeGreaterThanOrEqual(12);
-    expect(menuBounds.y).toBeGreaterThanOrEqual(12);
-    expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(308);
-    expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(388);
   });
 
   test('opens a themed card action menu on right-click with edit, duplicate, ordering, and delete actions', async ({ page }) => {

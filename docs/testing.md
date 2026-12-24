@@ -86,11 +86,12 @@ accessible-name tests remain enabled.
 
 `test/webview/specs/visual-baselines.spec.mjs` captures only `#appShell > main` at 1280x720 and 620x900
 and `#cardDialog` after opening a populated ticket. The project fixes the light theme, hides
-the caret and disables animations; it explicitly uses Liberation Sans and Liberation Mono
-from Ubuntu's `fonts-liberation` package. Board captures wait for the initial load toast to
-disappear; no fixed sleep or masked overlay is used. The baselines are stored next to the spec,
-without a project name, as `*-linux.png`. The spec skips non-Chromium engines and non-Linux
-hosts; it is not a cross-platform screenshot contract.
+the caret and disables animations. It waits for `document.fonts.ready` so the bundled
+Schibsted Grotesk and Atkinson Hyperlegible Mono fonts load before capture. CI also verifies
+Ubuntu's `fonts-liberation` package for fallback scripts. Board captures wait for the initial
+load toast to disappear; no fixed sleep or masked overlay is used. The baselines are stored
+next to the spec, without a project name, as `*-linux.png`. The spec skips non-Chromium
+engines and non-Linux hosts; it is not a cross-platform screenshot contract.
 
 ```sh
 npx playwright install chromium

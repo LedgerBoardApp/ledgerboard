@@ -2,11 +2,6 @@
 
 /* I: inspector, shape library and page tabs (owned by studio-inspector.js, studio-library.js and studio-pages.js) */
 
-/* Secondary text: between --ink-soft and --ink-faint, readable (4.5:1) on muted surfaces in both themes. */
-body {
-  --studio-insp-quiet: color-mix(in srgb, var(--ink-soft) 70%, var(--ink-faint));
-}
-
 /* I: shape library */
 
 .studio-lib-panel {
@@ -178,7 +173,7 @@ body {
   min-height: 34px;
   padding: 0 34px 0 32px;
   background: var(--surface-muted);
-  border-color: transparent;
+  border-color: var(--control-line);
   border-radius: 9px;
 }
 
@@ -283,7 +278,7 @@ body {
 
 .studio-lib-chevron {
   color: var(--ink-faint);
-  transition: transform 140ms ease;
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .studio-lib-toggle[aria-expanded="true"] .studio-lib-chevron {
@@ -363,7 +358,7 @@ body {
   cursor: grab;
   content-visibility: auto;
   contain-intrinsic-size: auto 70px;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
 
 .studio-lib-item:hover {
@@ -485,7 +480,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  box-shadow: 0 8px 24px hsl(var(--shade)/.18);
   pointer-events: none;
 }
 
@@ -534,7 +529,7 @@ body {
 .studio-insp-tab[aria-selected="true"] {
   color: var(--ink);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.14);
 }
 
 .studio-insp-panel {
@@ -606,7 +601,7 @@ body {
 
 .studio-insp-section-chevron {
   color: var(--studio-insp-quiet);
-  transition: transform 140ms ease;
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .studio-insp-section.is-collapsed .studio-insp-section-chevron {
@@ -851,9 +846,9 @@ body {
   position: absolute;
   inset: 3px 4px;
   content: "";
-  background: var(--line-strong);
+  background: var(--control-line);
   border-radius: 999px;
-  transition: background-color 140ms ease;
+  transition: background-color var(--motion-fast) var(--ease);
 }
 
 .studio-insp-switch-thumb {
@@ -862,10 +857,10 @@ body {
   left: 6px;
   width: 14px;
   height: 14px;
-  background: #fff;
+  background: var(--card);
   border-radius: 50%;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
-  transition: transform 140ms ease;
+  box-shadow: 0 1px 2px hsl(var(--shade)/.30);
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .studio-insp-switch[aria-checked="true"]::before {
@@ -901,7 +896,7 @@ body {
   border: 1px solid transparent;
   border-radius: 7px;
   cursor: text;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
 }
 
 .studio-insp-number:hover {
@@ -996,20 +991,20 @@ body {
   width: 14px;
   height: 14px;
   margin-top: -5px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent);
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: 0 1px 3px hsl(var(--shade)/.28);
   appearance: none;
 }
 
 .studio-insp-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  background: #fff;
+  background: var(--card);
   border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent);
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
+  box-shadow: 0 1px 3px hsl(var(--shade)/.28);
 }
 
 .studio-insp-slider.is-mixed::-webkit-slider-runnable-track {
@@ -1058,7 +1053,7 @@ body {
   background: var(--swatch, transparent);
   border-radius: 5px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
-  transition: transform 120ms ease;
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .studio-insp-swatch:hover:not(:disabled) .studio-insp-swatch-chip {
@@ -1078,8 +1073,7 @@ body {
 }
 
 .studio-insp-swatch--none .studio-insp-swatch-chip {
-  background:
-    linear-gradient(to top right, transparent calc(50% - 0.8px), var(--danger) calc(50% - 0.8px), var(--danger) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+  background: linear-gradient(to top right, transparent calc(50% - 0.8px), var(--danger) calc(50% - 0.8px), var(--danger) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
     var(--surface);
 }
 
@@ -1096,7 +1090,7 @@ body {
 .studio-insp-swatch--default .studio-insp-swatch-check,
 .studio-insp-swatch--none .studio-insp-swatch-check {
   padding: 1px;
-  color: #fff;
+  color: var(--on);
   background: var(--focus);
   border-radius: 50%;
 }
@@ -1136,7 +1130,7 @@ body {
   flex: none;
   width: 28px;
   height: 28px;
-  background: conic-gradient(from 90deg, #e03131, #f08c00, #f2c94c, #2f9e44, #0c8599, #1c7ed6, #7048e8, #c2255c, #e03131);
+  background: var(--picker-spectrum);
   border-radius: 7px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
 }
@@ -1242,8 +1236,8 @@ body {
   min-width: 0;
   padding: 0;
   color: var(--ink);
-  font: 500 12px/1 var(--vscode-editor-font-family, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
-  text-transform: uppercase;
+  font: 500 12px/1 var(--mono);
+  text-transform: none;
   background: transparent;
   border: 0;
   outline: none;
@@ -1582,7 +1576,7 @@ body {
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--line));
   border-radius: 8px;
-  box-shadow: var(--shadow-small, 0 4px 14px rgb(0 0 0 / 12%));
+  box-shadow: var(--shadow-small, 0 4px 14px hsl(var(--shade)/.12));
 }
 
 .studio-insp-layer-edit {
@@ -1635,13 +1629,13 @@ body {
 .studio-insp-icon-button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.12);
 }
 
 .studio-insp-icon-button[aria-pressed="true"] {
   color: var(--focus);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.14);
 }
 
 .studio-insp-icon-button:disabled {
@@ -2075,7 +2069,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: var(--shadow-small, 0 4px 14px rgb(0 0 0 / 12%));
+  box-shadow: var(--shadow-small, 0 4px 14px hsl(var(--shade)/.12));
 }
 
 .studio-pages-host[hidden] {
@@ -2456,31 +2450,7 @@ body {
 /* T: shared tokens */
 
 .studio {
-  --studio-accent-ink: var(--accent-dark);
-  /* Secondary and warning text that stays at or above 4.5:1 on the paper, surface and muted backgrounds. */
-  --studio-quiet: color-mix(in srgb, var(--ink-soft) 70%, var(--ink-faint));
-  --studio-warning-ink: color-mix(in srgb, var(--warning) 70%, var(--ink));
-  --studio-folder-ink: #b7832a;
-  --studio-file-ink: var(--focus);
-  --studio-hover: color-mix(in srgb, var(--ink) 6%, transparent);
-  --studio-active-bg: color-mix(in srgb, var(--accent) 11%, var(--surface));
-  --studio-selected-bg: color-mix(in srgb, var(--focus) 11%, transparent);
-  --studio-ring: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
-  --studio-card-shadow: 0 1px 2px rgb(23 32 42 / 6%);
-  --studio-card-lift: 0 14px 32px rgb(23 32 42 / 12%), 0 2px 6px rgb(23 32 42 / 6%);
-  --studio-shimmer: color-mix(in srgb, var(--ink) 7%, transparent);
-}
-
-body.vscode-dark .studio,
-body.vscode-high-contrast .studio {
-  --studio-accent-ink: #ff9b8a;
-  --studio-warning-ink: color-mix(in srgb, var(--warning) 50%, var(--ink));
-  --studio-folder-ink: #e2b25c;
-  --studio-hover: color-mix(in srgb, var(--ink) 9%, transparent);
-  --studio-active-bg: color-mix(in srgb, var(--accent) 20%, var(--surface));
-  --studio-selected-bg: color-mix(in srgb, var(--focus) 16%, transparent);
-  --studio-card-shadow: 0 1px 2px rgb(0 0 0 / 24%);
-  --studio-card-lift: 0 16px 36px rgb(0 0 0 / 38%), 0 2px 6px rgb(0 0 0 / 20%);
+  --studio-radius: 12px;
 }
 
 @keyframes studio-t-shimmer {
@@ -2615,7 +2585,7 @@ body.vscode-high-contrast .studio {
   border: 0;
   border-radius: 7px;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease);
 }
 
 .studio-tab:hover {
@@ -2625,7 +2595,7 @@ body.vscode-high-contrast .studio {
 .studio-tab[aria-selected="true"] {
   color: var(--ink);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(23 32 42 / 12%), 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.12), 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
 }
 
 .studio-tab__label {
@@ -2678,7 +2648,7 @@ body.vscode-high-contrast .studio {
   bottom: 0;
   width: 2px;
   background: transparent;
-  transition: background-color 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease);
 }
 
 .studio-resize:hover::after,
@@ -2714,6 +2684,8 @@ body.vscode-high-contrast .studio {
 .studio[data-narrow="true"] .studio-sidebar,
 .studio[data-narrow="true"] .studio-inspector {
   position: absolute;
+  /* Span the grid so the overlay's width is not tied to a collapsed side track. */
+  grid-column: 1 / -1;
   top: 0;
   bottom: 0;
   z-index: 20;
@@ -2733,13 +2705,13 @@ body.vscode-high-contrast .studio {
 .studio[data-narrow="true"][data-sidebar="expanded"] .studio-sidebar {
   visibility: visible;
   border-right: 1px solid var(--line);
-  animation: studio-t-slide-left 160ms ease-out;
+  animation: studio-t-slide-left var(--motion-fast) var(--ease);
 }
 
 .studio[data-narrow="true"][data-inspector="expanded"] .studio-inspector {
   visibility: visible;
   border-left: 1px solid var(--line);
-  animation: studio-t-slide-right 160ms ease-out;
+  animation: studio-t-slide-right var(--motion-fast) var(--ease);
 }
 
 .studio[data-narrow="true"]:is([data-sidebar="expanded"], [data-inspector="expanded"]) .studio-stage::after {
@@ -2747,7 +2719,7 @@ body.vscode-high-contrast .studio {
   position: absolute;
   inset: 0;
   z-index: 15;
-  background: rgb(17 24 31 / 34%);
+  background: hsl(var(--shade)/.34);
 }
 
 /* T: top bar */
@@ -2901,7 +2873,7 @@ body.vscode-high-contrast .studio {
   border: 1px solid transparent;
   border-radius: 8px;
   cursor: default;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease);
 }
 
 .studio-topbar__title[data-editable="true"] {
@@ -2952,14 +2924,14 @@ body.vscode-high-contrast .studio {
   width: max-content;
   max-width: 320px;
   padding: 7px 10px;
-  color: #fff;
+  color: var(--on);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   background: var(--danger);
   border-radius: 8px;
   box-shadow: var(--shadow-small);
-  animation: studio-t-rise 120ms ease-out;
+  animation: studio-t-rise var(--motion-fast) var(--ease);
 }
 
 .studio-topbar__save {
@@ -2979,7 +2951,7 @@ body.vscode-high-contrast .studio {
   border: 1px solid transparent;
   border-radius: 999px;
   cursor: default;
-  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease);
 }
 
 .studio-topbar__save:hover {
@@ -3029,15 +3001,9 @@ body.vscode-high-contrast .studio {
   background: var(--line-strong);
 }
 
-body.vscode-dark .studio-topbar__save[data-status="attention"],
-body.vscode-high-contrast .studio-topbar__save[data-status="attention"] {
-  color: #ff9aa8;
-}
 
-body.vscode-dark .studio-topbar__save[data-status="draft"],
-body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
-  color: #f0bf6a;
-}
+
+
 
 .studio-topbar__tickets {
   display: inline-flex;
@@ -3282,7 +3248,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   border: 1px solid transparent;
   border-radius: 8px;
   outline: none;
-  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease);
   appearance: none;
 }
 
@@ -3375,7 +3341,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .studio-tree__ticket-id {
@@ -3472,7 +3438,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   border-radius: 7px;
   cursor: pointer;
   user-select: none;
-  transition: background-color 100ms ease, color 100ms ease;
+  transition: background-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 
 .studio-tree__item:hover {
@@ -3536,7 +3502,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
 }
 
 .studio-tree__twisty .studio-icon {
-  transition: transform 140ms ease;
+  transition: transform var(--motion-fast) var(--ease);
 }
 
 .studio-tree__item[aria-expanded="true"] .studio-tree__twisty .studio-icon {
@@ -3621,7 +3587,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   border-radius: 6px;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--motion-fast) var(--ease);
 }
 
 .studio-tree__more:hover {
@@ -3681,14 +3647,14 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   left: 0;
   z-index: 5;
   padding: 6px 8px;
-  color: #fff;
+  color: var(--on);
   font-size: 11.5px;
   line-height: 1.4;
   white-space: normal;
   background: var(--danger);
   border-radius: 6px;
   box-shadow: var(--shadow-small);
-  animation: studio-t-rise 120ms ease-out;
+  animation: studio-t-rise var(--motion-fast) var(--ease);
 }
 
 .studio-tree__rootdrop {
@@ -3731,7 +3697,7 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   gap: 8px;
   padding: 28px 14px;
   text-align: center;
-  animation: studio-t-rise 160ms ease-out;
+  animation: studio-t-rise var(--motion-fast) var(--ease);
 }
 
 .studio-tree__state[data-state="loading"] {
@@ -3820,14 +3786,11 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
   gap: 32px;
   padding: clamp(24px, 4cqi, 40px) clamp(20px, 4cqi, 44px);
   overflow: hidden;
-  background:
-    radial-gradient(110% 150% at 100% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 55%),
-    radial-gradient(90% 130% at 0% 100%, color-mix(in srgb, var(--focus) 9%, transparent), transparent 60%),
-    var(--surface);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 20px;
   box-shadow: var(--studio-card-shadow);
-  animation: studio-t-rise 200ms ease-out;
+  animation: studio-t-rise var(--motion) var(--ease);
 }
 
 .studio-home__hero[data-size="compact"] {
@@ -3969,13 +3932,13 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
 }
 
 .studio-home__new.studio-btn--primary {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 6px 18px color-mix(in srgb, var(--accent) 32%, transparent);
-  transition: background-color 120ms ease, box-shadow 160ms ease, transform 160ms ease;
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--card) 18%, transparent), 0 6px 18px color-mix(in srgb, var(--violet) 32%, transparent);
+  transition: background-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
 
 .studio-home__new.studio-btn--primary:hover {
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 10px 24px color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--card) 18%, transparent), 0 10px 24px color-mix(in srgb, var(--violet) 38%, transparent);
 }
 
 .studio-home__art {
@@ -4038,15 +4001,15 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
 }
 
 .studio-art__note rect {
-  fill: #ffe28c;
-  stroke: #e6b84a;
+  fill: var(--art-note-fill);
+  stroke: var(--art-note-line);
   stroke-width: 1.2;
-  filter: drop-shadow(0 4px 6px rgb(23 32 42 / 14%));
+  filter: drop-shadow(0 4px 6px hsl(var(--shade)/.14));
 }
 
 .studio-art__note-line {
   fill: none;
-  stroke: #9b7414;
+  stroke: var(--art-note-stroke);
   stroke-width: 1.6;
   stroke-linecap: round;
   opacity: 0.6;
@@ -4067,13 +4030,13 @@ body.vscode-high-contrast .studio-topbar__save[data-status="draft"] {
 
 body.vscode-dark .studio-art__note rect,
 body.vscode-high-contrast .studio-art__note rect {
-  fill: #6d5a24;
-  stroke: #a88a35;
+  fill: var(--art-note-dark-fill);
+  stroke: var(--art-note-dark-line);
 }
 
 body.vscode-dark .studio-art__note-line,
 body.vscode-high-contrast .studio-art__note-line {
-  stroke: #f5d98a;
+  stroke: var(--art-note-dark-stroke);
 }
 
 .studio-home__ticket {
@@ -4085,7 +4048,7 @@ body.vscode-high-contrast .studio-art__note-line {
   background: color-mix(in srgb, var(--focus) 8%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--focus) 28%, var(--line));
   border-radius: 14px;
-  animation: studio-t-rise 160ms ease-out;
+  animation: studio-t-rise var(--motion-fast) var(--ease);
 }
 
 .studio-home__ticket-icon {
@@ -4110,7 +4073,7 @@ body.vscode-high-contrast .studio-art__note-line {
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .studio-home__ticket-id {
@@ -4191,7 +4154,7 @@ body.vscode-high-contrast .studio-art__note-line {
   font-size: 13px;
   border-radius: 10px;
   outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease);
 }
 
 .studio-home__search-input.studio-input:focus {
@@ -4210,7 +4173,7 @@ body.vscode-high-contrast .studio-art__note-line {
 .studio-home__section {
   display: grid;
   gap: 12px;
-  animation: studio-t-rise 180ms ease-out;
+  animation: studio-t-rise var(--motion) var(--ease);
 }
 
 .studio-home__section-head {
@@ -4300,7 +4263,7 @@ body.vscode-high-contrast .studio-art__note-line {
   border-radius: 14px;
   box-shadow: var(--studio-card-shadow);
   cursor: pointer;
-  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  transition: transform var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease);
 }
 
 .studio-home__card-open:hover {
@@ -4338,7 +4301,7 @@ body.vscode-high-contrast .studio-art__note-line {
   width: 100%;
   height: 100%;
   padding: 10px 12px;
-  transition: transform 220ms ease;
+  transition: transform var(--motion-slow) var(--ease);
 }
 
 .studio-home__card-open:hover .studio-home__thumb-svg {
@@ -4446,7 +4409,7 @@ body.vscode-high-contrast .studio-art__note-line {
   bottom: 10px;
   color: var(--ink-faint);
   opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
 }
 
 .studio-home__card:is(:hover, :focus-within) .studio-home__card-more,
@@ -4482,7 +4445,7 @@ body.vscode-high-contrast .studio-art__note-line {
   border: 1.5px dashed var(--line-strong);
   border-radius: 14px;
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  transition: color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease);
 }
 
 .studio-home__new-tile:hover {
@@ -4504,11 +4467,11 @@ body.vscode-high-contrast .studio-art__note-line {
   color: var(--ink-soft);
   background: var(--surface-muted);
   border-radius: 14px;
-  transition: color 140ms ease, background-color 140ms ease, transform 160ms ease;
+  transition: color var(--motion-fast) var(--ease), background-color var(--motion-fast) var(--ease), transform var(--motion-fast) var(--ease);
 }
 
 .studio-home__new-tile:hover .studio-home__new-tile-icon {
-  color: #fff;
+  color: var(--on);
   background: var(--accent);
   transform: scale(1.06);
 }
@@ -4574,7 +4537,7 @@ body.vscode-high-contrast .studio-art__note-line {
   background: var(--surface);
   border: 1px dashed var(--line-strong);
   border-radius: 16px;
-  animation: studio-t-rise 160ms ease-out;
+  animation: studio-t-rise var(--motion-fast) var(--ease);
 }
 
 .studio-home__state-icon {

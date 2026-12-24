@@ -12,3 +12,6 @@ docs/diagrams/spec/conformance/** -text whitespace=blank-at-eol,space-before-tab
 # Images must never be treated as text. text=auto already detects this, and
 # declaring it keeps the intent explicit.
 *.png binary
+
+# Keep upstream OFL texts verbatim, including their original trailing spaces.
+fonts/*-OFL.txt -whitespace

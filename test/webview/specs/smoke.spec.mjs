@@ -56,8 +56,8 @@ test.describe('board journeys across viewports and themes', () => {
     await expect(page.locator('body')).toHaveClass(new RegExp(`vscode-${colorScheme}`));
     expect(await page.locator('body').evaluate((body) => {
       const style = getComputedStyle(body);
-      return { scheme: style.colorScheme, paper: style.getPropertyValue('--paper').trim() };
-    })).toEqual({ scheme: colorScheme, paper: colorScheme === 'dark' ? '#1d2429' : '#f4f5f2' });
+      return { scheme: style.colorScheme, paper: style.backgroundColor };
+    })).toEqual({ scheme: colorScheme, paper: colorScheme === 'dark' ? 'oklch(0.182 0.014 290)' : 'rgb(255, 255, 255)' });
 
     await expect(page.locator('#boardView')).toBeVisible();
     await expect(page.locator('#boardTitle')).toHaveText('Harness board');

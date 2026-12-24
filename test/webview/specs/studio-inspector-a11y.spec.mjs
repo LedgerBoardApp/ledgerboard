@@ -11,6 +11,7 @@ const PANELS = ['#studioLibraryPanel', '#studioInspector', '#studioPages'];
  */
 function audit(page) {
   return page.evaluate((selectors) => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const parse = (value) => {
       const rgb = /rgba?\(([^)]+)\)/.exec(value);
       if (rgb) {
@@ -18,9 +19,17 @@ function audit(page) {
         return { r, g, b, a };
       }
       const srgb = /color\(srgb ([^)]+)\)/.exec(value);
-      if (!srgb) return null;
-      const [r, g, b, a = 1] = srgb[1].split(/[\s/]+/).filter(Boolean).map(Number);
-      return { r: r * 255, g: g * 255, b: b * 255, a };
+      if (srgb) {
+        const [r, g, b, a = 1] = srgb[1].split(/[\s/]+/).filter(Boolean).map(Number);
+        return { r: r * 255, g: g * 255, b: b * 255, a };
+      }
+      if (!window.CSS.supports('color', value)) return null;
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = 'transparent';
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+      return { r, g, b, a: a / 255 };
     };
     const luminance = ({ r, g, b }) => {
       const [lr, lg, lb] = [r, g, b].map((channel) => {

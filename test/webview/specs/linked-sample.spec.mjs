@@ -106,9 +106,9 @@ test('the linked preview keeps the approved lilac and geometry at narrow widths 
   expect(bounds.height).toBeLessThan(286);
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.locator('#startThemeButton').click();
-    await expect(linked(page)).toHaveCSS('background-color', 'rgb(230, 224, 255)');
+    await expect(linked(page)).toHaveCSS('background-color', theme === 'light' ? 'oklch(0.928 0.039 293)' : 'oklch(0.298 0.052 290)');
     await expect(linked(page)).toHaveCSS('background-image', /radial-gradient/);
-    await expect(linked(page)).toHaveCSS('color', 'rgb(73, 49, 158)');
+    await expect(linked(page)).toHaveCSS('color', theme === 'light' ? 'oklch(0.405 0.19 288)' : 'oklch(0.86 0.075 293)');
     await expect(preview).toHaveCSS('height', '112px');
     await expect(linked(page)).toBeVisible();
   }
@@ -137,12 +137,12 @@ test('sample colors follow the approved dark palette without changing stored or 
   const product = page.locator('[data-card-id="AO-007"] .card-entity');
   const avatar = page.locator('[data-card-id="AO-007"] .person-avatar');
   const priority = page.locator('[data-card-id="AO-007"] .priority-bars i.on').first();
-  await expect(product.locator('.entity-swatch')).toHaveCSS('background-color', 'rgb(214, 83, 48)');
+  await expect(product.locator('.entity-swatch')).toHaveCSS('background-color', 'oklch(0.58 0.195 35)');
   await page.locator('#startThemeButton').click();
   const expected = await page.evaluate(() => {
     const element = document.createElement('span');
-    element.style.color = 'color-mix(in srgb, #ff906c 67%, #f8f7f3)';
-    element.style.backgroundColor = 'color-mix(in srgb, #ff906c 25%, #202126)';
+    element.style.color = 'color-mix(in srgb, var(--sample-warm) var(--entity-mix), var(--board-ink))';
+    element.style.backgroundColor = 'color-mix(in srgb, var(--sample-warm) 25%, var(--board-card))';
     document.body.append(element);
     const style = getComputedStyle(element);
     const colors = { label: style.color, avatar: style.backgroundColor };
@@ -150,9 +150,9 @@ test('sample colors follow the approved dark palette without changing stored or 
     return colors;
   });
   await expect(product).toHaveCSS('color', expected.label);
-  await expect(priority).toHaveCSS('background-color', 'rgb(255, 191, 116)');
+  await expect(priority).toHaveCSS('background-color', 'oklch(0.7 0.14 68)');
   const swatch = await product.locator('.entity-swatch').evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(swatch).toBe('rgb(255, 144, 108)');
+  expect(swatch).toBe('oklch(0.735 0.155 40)');
   const avatarColor = await avatar.evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(avatarColor).toBe(expected.avatar);
   await page.locator('#sampleFilesButton').click();

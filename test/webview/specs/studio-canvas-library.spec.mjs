@@ -129,9 +129,9 @@ test.describe('Studio canvas library drops', () => {
 
     let before = await pageOrder(page);
     // Right of the drawer the canvas is covered by the drawer's scrim.
-    expect(await dropAt([360, 400], { [MIME]: 'diamond' })).toEqual({ accepted: true, target: 'studioStage' });
+    expect(await dropAt([360, 300], { [MIME]: 'diamond' })).toEqual({ accepted: true, target: 'studioStage' });
     let [shape] = await waitForAdded(page, before, 1);
-    expect(shape.box).toEqual(await dropBox(page, 'diamond', [360, 400]));
+    expect(shape.box).toEqual(await dropBox(page, 'diamond', [360, 300]));
 
     await page.getByRole('button', { name: 'Hide sidebar' }).click();
     before = await pageOrder(page);

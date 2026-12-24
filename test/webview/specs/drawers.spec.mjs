@@ -248,7 +248,7 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
   await expect(drawer).toBeVisible();
   const bounds = await drawer.boundingBox();
   expect(bounds).toMatchObject({ x: 38, y: 0, width: 352, height: 844 });
-  await expect(drawer).toHaveCSS('background-color', 'rgb(32, 33, 38)');
+  await expect(drawer).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
   const footer = drawer.locator('.dialog-footer');
   await expect(footer).toHaveCSS('position', 'sticky');
   await drawer.evaluate((element) => { element.scrollTop = element.scrollHeight; });

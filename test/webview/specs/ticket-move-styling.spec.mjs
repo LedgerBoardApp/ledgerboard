@@ -217,16 +217,16 @@ test.describe('ticket move styling', () => {
       await setTheme(page, theme);
       const dark = theme === 'vscode-dark' || theme === 'vscode-high-contrast';
       const column = page.locator('.kanban-column[data-column="inbox"]');
-      await expect.poll(() => column.evaluate((element) => {
-        const value = getComputedStyle(element).backgroundColor;
-        const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number);
-        return channels.reduce((sum, channel) => sum + channel, 0) / 3;
-      })).toBeLessThan(dark ? 100 : 256);
+      const brightness = () => column.evaluate((element) => {
+        const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        context.fillStyle = getComputedStyle(element).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+        return (r + g + b) / 3;
+      });
+      await expect.poll(brightness).toBeLessThan(dark ? 100 : 256);
       if (!dark) {
-        await expect.poll(() => column.evaluate((element) => {
-          const value = getComputedStyle(element).backgroundColor;
-          return value.match(/[\d.]+/g).slice(0, 3).map(Number).reduce((sum, channel) => sum + channel, 0) / 3;
-        })).toBeGreaterThan(200);
+        await expect.poll(brightness).toBeGreaterThan(200);
       }
       await page.mouse.move(5, 5);
       await card(page, 'AO-002').hover();

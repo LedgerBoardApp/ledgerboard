@@ -57,6 +57,10 @@ test('the Launch flow is an editable v2 diagram linked only to the sample ticket
   assert.deepEqual(page.objects.start.box, [37, 60, 104, 52]);
   assert.equal(page.objects['ready-launch'].text, 'Yes');
   assert.equal(page.objects['ready-refine'].text, 'No');
+  for (const id of ['start-ready', 'ready-launch', 'ready-refine', 'refine-start']) {
+    assert.equal(page.objects[id].style.stroke, undefined, `${id} uses the canvas theme wire`);
+    assert.equal(page.objects[id].style.textColor, undefined, `${id} uses the canvas theme ink`);
+  }
   const downward = routing.connectorGeometry(page, 'ready-refine');
   const label = render.connectorLabelBox(page, 'ready-refine');
   assert.equal(downward.points.length, 2, 'the downward connector stays straight');

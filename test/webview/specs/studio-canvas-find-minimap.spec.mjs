@@ -137,7 +137,13 @@ test('mini-map is a single focusable canvas, toggles by shortcut and View option
   await expect(page.locator('#studioMinimap [data-object-id]')).toHaveCount(0);
   await expect(mini(page)).toHaveAttribute('data-page-bounds', '[0,0,360,220]');
   await expect(mini(page)).toHaveAttribute('data-visible-bounds', /^\[/);
-  await expect.poll(() => mini(page).evaluate((canvas) => [...canvas.getContext('2d').getImageData(1, 1, 1, 1).data])).toEqual([31, 111, 235, 255]);
+  const selectionColor = await page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    context.fillStyle = getComputedStyle(document.getElementById('studioCanvasHost')).getPropertyValue('--violet');
+    context.fillRect(0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data];
+  });
+  await expect.poll(() => mini(page).evaluate((canvas) => [...canvas.getContext('2d').getImageData(1, 1, 1, 1).data])).toEqual(selectionColor);
   const click = await pointOnMini(page, [300, 150]);
   await page.mouse.click(click.x, click.y);
   await expect.poll(() => centreOn(page, [300, 150])).toBe(true);

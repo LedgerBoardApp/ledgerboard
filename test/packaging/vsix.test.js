@@ -118,6 +118,17 @@ test('ships every webview asset the panel loads', () => {
   assert.ok(![...names].some((name) => name.startsWith('extension/.github/pages/')));
 });
 
+test('ships both font licences and their provenance with the embedded fonts', () => {
+  for (const file of ['SchibstedGrotesk-OFL.txt', 'AtkinsonHyperlegibleMono-OFL.txt', 'README.md']) {
+    assert.equal(readEntry(`extension/fonts/${file}`), fs.readFileSync(repositoryPath('fonts', file), 'utf8'));
+  }
+  const html = readEntry('extension/media/index.html');
+  assert.match(html, /font-src data:;/);
+  assert.match(html, /font-family: "Schibsted"/);
+  assert.match(html, /font-family: "Atkinson Mono"/);
+  assert.match(html, /SIL OPEN FONT LICENSE Version 1\.1/);
+});
+
 test('ships no retired Draw editor, note store, sample or review script', () => {
   const html = readEntry('extension/media/index.html');
   assert.doesNotMatch(html, /LedgerBoardDraw|data-ledgerboard-module="draw-sample"|id="drawView"/);

@@ -164,8 +164,8 @@
 
   body[data-studio-print] {
     overflow: visible !important;
-    color: #17202a;
-    background: #fff !important;
+    color: var(--print-ink);
+    background: var(--print-paper) !important;
   }
 
   body[data-studio-print] > :not(#studioPrint) {
@@ -196,8 +196,8 @@
   .studio-print-page-title {
     flex: none;
     margin: 0 0 4mm;
-    color: #17202a;
-    font: 600 12pt "Segoe UI", Arial, sans-serif;
+    color: var(--print-ink);
+    font: 600 12pt var(--print-font);
   }
 
   .studio-print-page svg {
@@ -243,9 +243,9 @@
   line-height: 1;
   white-space: nowrap;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 8px;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 
 .studio-btn:hover:not(:disabled) {
@@ -259,19 +259,18 @@
 }
 
 .studio-btn--primary {
-  color: #fff;
-  background: var(--accent-dark);
-  border-color: var(--accent-dark);
+  color: var(--on);
+  background: var(--violet);
+  border-color: var(--violet);
 }
 
 .studio-btn--primary:hover:not(:disabled) {
-  background: var(--accent-dark);
-  border-color: var(--accent-dark);
-  filter: brightness(0.9);
+  background: var(--violet-h);
+  border-color: var(--violet-h);
 }
 
 .studio-btn--danger {
-  color: #fff;
+  color: var(--on);
   background: var(--danger);
   border-color: var(--danger);
 }
@@ -311,8 +310,8 @@
 }
 
 .studio :is(button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .studio-input,
@@ -323,7 +322,7 @@
   color: var(--ink);
   font-size: 13px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 8px;
 }
 
@@ -368,7 +367,7 @@
   gap: 2px;
   background: var(--surface-muted);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--segmented-radius);
 }
 
 .studio-segmented > button {
@@ -383,7 +382,7 @@
   font-weight: 600;
   background: transparent;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--segmented-item-radius);
 }
 
 .studio-segmented > button:hover {
@@ -394,7 +393,7 @@
 .studio-segmented > button[aria-checked="true"] {
   color: var(--ink);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.14);
 }
 
 .studio-chip {
@@ -435,7 +434,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .studio-scroll {
@@ -454,7 +453,7 @@
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  box-shadow: 0 14px 40px rgb(23 32 42 / 22%), 0 2px 6px rgb(23 32 42 / 10%);
+  box-shadow: var(--high);
 }
 
 .studio-menu {
@@ -490,7 +489,7 @@
 
 .studio-menu-item:hover:not(:disabled),
 .studio-menu-item:focus-visible {
-  color: #fff;
+  color: var(--on);
   background: var(--focus);
   outline: none;
 }
@@ -499,7 +498,7 @@
 .studio-menu-item:focus-visible kbd {
   color: inherit;
   background: transparent;
-  border-color: rgb(255 255 255 / 40%);
+  border-color: color-mix(in oklab, var(--card) 40%, transparent);
 }
 
 .studio-menu-item.is-danger {
@@ -508,7 +507,7 @@
 
 .studio-menu-item.is-danger:hover:not(:disabled),
 .studio-menu-item.is-danger:focus-visible {
-  color: #fff;
+  color: var(--on);
   background: var(--danger);
 }
 
@@ -539,7 +538,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .studio-dialog {
@@ -553,7 +552,7 @@
 }
 
 .studio-dialog::backdrop {
-  background: rgb(17 24 31 / 48%);
+  background: hsl(var(--shade)/.48);
 }
 
 .studio-dialog-form {

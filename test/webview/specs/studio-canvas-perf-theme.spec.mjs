@@ -134,11 +134,19 @@ function chromeColours(page) {
     const host = document.getElementById('studioCanvasHost');
     const knob = document.querySelector('[data-testid="studio-handle-se"] .studio-knob');
     const box = document.querySelector('.studio-sel-box');
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgb = (value) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+      return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+    };
     return {
-      paper: getComputedStyle(host).backgroundColor,
-      stroke: getComputedStyle(knob).stroke,
-      fill: getComputedStyle(knob).fill,
-      frame: getComputedStyle(box).stroke,
+      paper: rgb(getComputedStyle(host).backgroundColor),
+      stroke: rgb(getComputedStyle(knob).stroke),
+      fill: rgb(getComputedStyle(knob).fill),
+      frame: rgb(getComputedStyle(box).stroke),
     };
   });
 }
@@ -552,10 +560,20 @@ test.describe('Studio canvas themes', () => {
     const hint = page.locator('.studio-empty-hint');
     await expect(hint).toBeVisible();
     await expect(hint).toContainText('/');
-    const colours = await page.evaluate(() => ({
-      ink: getComputedStyle(document.querySelector('.studio-empty-hint')).color,
-      paper: getComputedStyle(document.getElementById('studioCanvasHost')).backgroundColor,
-    }));
+    const colours = await page.evaluate(() => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const rgb = (value) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+        return `rgb(${r}, ${g}, ${b})`;
+      };
+      return {
+        ink: rgb(getComputedStyle(document.querySelector('.studio-empty-hint')).color),
+        paper: rgb(getComputedStyle(document.getElementById('studioCanvasHost')).backgroundColor),
+      };
+    });
     expect(contrast(colours.ink, colours.paper)).toBeGreaterThanOrEqual(3);
   });
 });

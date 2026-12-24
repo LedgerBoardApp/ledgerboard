@@ -231,6 +231,13 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.equal(manifest.name, 'LedgerBoard');
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
+  assert.equal(manifest.background_color, '#ffffff');
+  assert.equal(manifest.theme_color, '#ffffff');
+  assert.match(html, /name="theme-color" content="#fff" media="\(prefers-color-scheme: light\)"/);
+  assert.match(html, /name="theme-color" content="#121118" media="\(prefers-color-scheme: dark\)"/);
+  assert.match(html, /font-src data:;/);
+  assert.match(html, /SIL OPEN FONT LICENSE Version 1\.1/);
+  assert.match(aboutHtml, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
   assert.deepEqual(manifest.icons.map((icon) => icon.src), ['./icon-192.png', './icon-512.png']);
   assert.deepEqual(fs.readFileSync(path.join(outputDirectory, 'icon-512.png')), fs.readFileSync(repositoryPath('.github', 'pages', 'icon-512.png')));

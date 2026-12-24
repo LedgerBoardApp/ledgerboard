@@ -58,7 +58,7 @@ test('media contains one self-contained offline HTML application', () => {
 test('the standalone build includes the shared start shell before the host app', () => {
   const html = buildWebviewHtml();
   const shell = html.indexOf('id="startHome"');
-  const styles = html.indexOf('--start-paper: #faf9f6');
+  const styles = html.indexOf('--start-paper: var(--bg)');
   const controller = html.indexOf('data-ledgerboard-module="start-screen"');
   const app = html.indexOf('function hasUnsavedLocalWork');
   assert.ok(styles > 0 && shell > styles && controller > shell && app > controller);
@@ -75,7 +75,7 @@ test('the standalone build includes the shared start shell before the host app',
 
 test('the generated board bundles its scoped styles and real workspace controls', () => {
   const html = buildWebviewHtml();
-  const boardStyles = html.indexOf('--board-paper: var(--paper)');
+  const boardStyles = html.indexOf('--board-pad: clamp(');
   const studioStyles = html.indexOf('/* Studio layout.');
   assert.ok(boardStyles > 0 && studioStyles > boardStyles);
   for (const id of ['boardWorkspace', 'boardActionsMenu', 'filtersPopover', 'boardMembers', 'boardGuideButton']) {

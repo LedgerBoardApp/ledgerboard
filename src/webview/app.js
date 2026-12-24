@@ -3,6 +3,11 @@
 
   if (window.__ledgerboardOneDriveOAuthCallback) return;
 
+  if (document.fonts) {
+    void document.fonts.load('400 16px Schibsted');
+    void document.fonts.load('500 14px "Atkinson Mono"');
+  }
+
   const model = window.LedgerBoardModel;
   const menuPosition = window.LedgerBoardMenuPosition;
   const vscode = acquireVsCodeApi();
@@ -3717,7 +3722,6 @@
     button.setAttribute("aria-controls", overview ? "cardDialog" : "cardActionMenu");
     if (!overview) button.setAttribute("aria-expanded", "false");
     button.style.setProperty("--entity-color", sampleColor(entity.color, entity.id));
-    button.style.setProperty("--entity-mix", entityTextMix(entity.color));
 
     const topline = document.createElement("div");
     topline.className = "card-topline";
@@ -3919,11 +3923,6 @@
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   }
 
-  function entityTextMix(color) {
-    const luminance = colorLuminance(color);
-    return luminance < 0.08 || luminance > 0.65 ? "35%" : standalone ? "67%" : "55%";
-  }
-
   function openCardActionMenu(card, trigger, pointer = null) {
     closeCardActionMenu();
     state.actionMenuCardId = card.id;
@@ -3989,8 +3988,8 @@
       menuBounds: menu.getBoundingClientRect(),
       viewport: { width: window.innerWidth, height: window.innerHeight },
     });
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
+    menu.style.left = `${Math.floor(left)}px`;
+    menu.style.top = `${Math.floor(top)}px`;
   }
 
   function dismissCardActionMenuOnOutsideClick(event) {
@@ -5486,6 +5485,7 @@
     const density = state.config.appearance?.density || "comfortable";
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-dark", shadeColor(accent, -24));
+    document.documentElement.style.setProperty("--accent-ink", avatarTextColor(accent));
     elements.appShell.dataset.density = density;
     elements.kanbanBoard.querySelectorAll('[data-column="doing"]').forEach((column) => column.style.setProperty("--column-color", accent));
     elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent));
