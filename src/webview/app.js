@@ -157,6 +157,11 @@
   const sample = window.LedgerBoardSample;
 
   const elements = collectElements();
+  let boardRenderPending = null;
+  // These notices sit above the board; showing one mid-press moves the control under the pointer.
+  let externalNoticePending = false;
+  let externalSummaryPending = false;
+  const boardPress = window.LedgerBoardPress.guard(elements.kanbanBoard, flushBoardRender);
   const boardLinksByTicket = new Map();
   const diagramLinks = window.LedgerBoardDiagramLinks.create({
     post: (message) => vscode.postMessage(message),
@@ -3341,6 +3346,10 @@
   }
 
   function renderExternalSummary() {
+    if (boardPress.held()) {
+      externalSummaryPending = true;
+      return;
+    }
     const changes = state.externalSummary;
     elements.externalChangeSummary.hidden = changes.length === 0;
     if (!changes.length) return;
@@ -3694,6 +3703,10 @@
   }
 
   function renderExternalNotice() {
+    if (boardPress.held()) {
+      externalNoticePending = true;
+      return;
+    }
     const notice = state.externalChange;
     elements.externalChangeNotice.hidden = !notice;
     if (notice?.kind === "deferred" && elements.cardDialog.open && !ticketPanel.pending()) elements.cardExternalNotice.hidden = true;
@@ -3819,6 +3832,10 @@
   }
 
   function renderBoard({ animate = true } = {}) {
+    if (boardPress.held()) {
+      boardRenderPending = { animate: (boardRenderPending?.animate ?? true) && animate };
+      return;
+    }
     if (state.draggedCardId) finishCardDrag();
     closeCardActionMenu();
     updateDraftHint();
@@ -4037,6 +4054,23 @@
       cardPreviewObserver.observe(elements.kanbanBoard);
     }
     scheduleCardPreviews();
+  }
+
+  function flushBoardRender() {
+    if (state.draggedCardId || boardPress.held()) return;
+    if (externalNoticePending) {
+      externalNoticePending = false;
+      renderExternalNotice();
+    }
+    if (externalSummaryPending) {
+      externalSummaryPending = false;
+      renderExternalSummary();
+    }
+    if (boardRenderPending) {
+      const options = boardRenderPending;
+      boardRenderPending = null;
+      renderBoard(options);
+    }
   }
 
   function captureCardPositions() {
@@ -4622,7 +4656,10 @@
       document.querySelectorAll(".kanban-card.is-dragging").forEach((card) => card.classList.remove("is-dragging"));
     }
     clearDropFeedback();
-    if (wasDragging) window.setTimeout(resumeExternalRefresh, 0);
+    if (wasDragging) {
+      window.setTimeout(resumeExternalRefresh, 0);
+      if (boardRenderPending || externalNoticePending || externalSummaryPending) window.requestAnimationFrame(flushBoardRender);
+    }
   }
 
   function avatarTextColor(color) {

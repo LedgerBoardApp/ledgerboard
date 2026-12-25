@@ -53,9 +53,19 @@ still runs only rendering and label colors; `chromium-narrow` still runs only re
 Firefox or WebKit. Run `npx playwright test --project='chromium-smoke-*'` for just the Chromium
 matrix, or `npx playwright test --project='chromium-smoke-*' --repeat-each=3` to repeat it.
 Run `npx playwright test --repeat-each=3` to verify all webview specs, including the matrix.
-The smoke spec explicitly disables retries in every environment; the rest of the suite retains
-the general policy of one retry in CI and none locally. A first-attempt smoke failure is never
-silently accepted.
+The smoke spec explicitly disables retries in every environment; the rest of the
+suite retains the general policy of one retry in CI and none locally. A first-attempt smoke
+failure is never silently accepted.
+
+The `webview-tests` job also runs `test/webview/specs/pages-production.spec.mjs` in
+`chromium-dark`. It builds the real committed Pages artifact in a temporary directory, gets a
+free port, and runs the same `scripts/check-pages-production.js` CLI as release promotion
+with `--preview`. It checks the reported build revision and removes the temporary artifact.
+`test/webview/specs/press.spec.mjs` in that job holds real mouse, touch and Space presses across
+board and gallery redraws and inspector changes, then verifies the action and latest content appear
+after release. It also verifies lost focus or a finger scrolling away releases a held control
+without waiting for a missing key or pointer release, and that typing in quick add remains
+uninterrupted.
 
 ## Standalone browser compatibility and accessibility
 
@@ -73,6 +83,7 @@ npx playwright install --with-deps firefox webkit
 npx playwright test --project=firefox-smoke --project=webkit-smoke
 npm run test:browser-compatibility
 npx playwright test test/webview/specs/accessibility.spec.mjs --project=chromium-dark
+npx playwright test test/webview/specs/pages-production.spec.mjs test/webview/specs/press.spec.mjs --project=chromium-dark
 ```
 
 `npm run test:browser-compatibility` installs the two binaries and runs just their smoke tests.
@@ -81,6 +92,14 @@ Chromium-only. The accessibility spec uses `@axe-core/playwright` to scan the re
 ticket panel, all three settings panes, and overview and detailed analytics for WCAG 2.0/2.1
 A/AA in both light and dark host themes. The existing keyboard, focus restoration, and
 accessible-name tests remain enabled.
+
+The same smoke spec exercises the Pages service worker's first visit, same-version metadata
+arriving late, a real update discovered in an earlier visit, and an update found by the browser
+while a tab stays open. The page does not request repeated update checks itself.
+It verifies that the dot, notice, and **Reload to update** stay usable, and that WebKit does not
+frame the whole ticket panel when a mouse opens it while keyboard focus still frames its controls.
+These checks run in `browser-compatibility` for Firefox and WebKit as well as in the Chromium
+smoke matrix.
 
 ## Linux Chromium visual baselines
 

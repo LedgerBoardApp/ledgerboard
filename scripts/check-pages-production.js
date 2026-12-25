@@ -405,17 +405,30 @@ async function smokeFallbackContext(browser, url) {
     const page = await context.newPage();
     await page.goto(url.href, { waitUntil: 'load' });
     const home = await page.locator('#startHome').count() > 0;
+    let importAction = '#importBoardFilesButton';
     if (home) {
       await page.locator('#startHome').waitFor({ state: 'visible' });
-      await page.locator('#startOpenFolderButton').click();
-      await page.locator('#startFolderPane').waitFor({ state: 'visible' });
-      await page.locator('#startFolderUnavailable').waitFor({ state: 'visible' });
-      await page.locator('#startImportFilesButton').waitFor({ state: 'visible' });
-    } else {
-      await page.locator('#fallbackImportActions').waitFor({ state: 'visible' });
+      const folder = page.locator('#startOpenFolderButton');
+      if (await folder.count()) {
+        const menu = page.locator('#landingOpenMenuButton');
+        if (await menu.count() && !await folder.isVisible()) await menu.click();
+        await folder.click();
+        await page.locator('#startFolderPane').waitFor({ state: 'visible' });
+        await page.locator('#startFolderUnavailable').waitFor({ state: 'visible' });
+        await page.locator('#startImportFilesButton').waitFor({ state: 'visible' });
+        importAction = '#startImportFilesButton';
+      } else if (await page.locator('#startImportFilesButton').isVisible()) {
+        importAction = '#startImportFilesButton';
+      } else {
+        const board = page.locator('#startBoardLink');
+        const app = page.locator('#landingOpenApp');
+        if (await board.isVisible()) await board.click();
+        else if (await app.isVisible()) await app.click();
+      }
     }
+    if (importAction === '#importBoardFilesButton') await page.locator('#fallbackImportActions').waitFor({ state: 'visible' });
     const chooserPromise = page.waitForEvent('filechooser');
-    await page.locator(home ? '#startImportFilesButton' : '#importBoardFilesButton').click();
+    await page.locator(importAction).click();
     const chooser = await chooserPromise;
     await chooser.setFiles([
       { name: 'BOARD.md', mimeType: 'text/markdown', buffer: Buffer.from(bundle.boardSource) },

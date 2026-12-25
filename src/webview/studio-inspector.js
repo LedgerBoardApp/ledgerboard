@@ -85,7 +85,9 @@
     let pending = false;
     let gesture = null;
     let renaming = null;
-    let pressing = false;
+    // Pointer presses include fields: leaving one can redraw before the next click; Space holds buttons.
+    const press = root.LedgerBoardPress.guard(container, flushPending, { pointerSelector: "*" });
+    cleanups.push(() => press.destroy());
     // The `data-control` that had focus when the current render started.
     let renderFocus;
 
@@ -157,7 +159,7 @@
     }
 
     function render() {
-      if (gesture?.open || blockedByInput() || renaming || pressing) {
+      if (gesture?.open || blockedByInput() || renaming || press.held()) {
         pending = true;
         return;
       }
@@ -1864,25 +1866,6 @@
     };
     container.addEventListener("keydown", onHistoryKey, true);
     cleanups.push(() => container.removeEventListener("keydown", onHistoryKey, true));
-    // A press keeps the controls it started on: leaving a field applies it and would otherwise redraw the
-    // panel between pointerdown and click, so the click lands on a replaced node and is lost. The redraw
-    // waits for the release; it is scheduled for the next frame, after the click has been dispatched.
-    const onPress = (event) => {
-      if (event.isPrimary !== false) pressing = true;
-    };
-    const onRelease = (event) => {
-      // Element blurs reach a capturing window listener too; only the window losing focus ends a press.
-      if (!pressing || (event.type === "blur" && event.target !== root)) return;
-      pressing = false;
-      flushPending();
-    };
-    container.addEventListener("pointerdown", onPress, true);
-    for (const type of ["pointerup", "pointercancel", "blur"]) root.addEventListener(type, onRelease, true);
-    cleanups.push(() => {
-      container.removeEventListener("pointerdown", onPress, true);
-      for (const type of ["pointerup", "pointercancel", "blur"]) root.removeEventListener(type, onRelease, true);
-    });
-
     selectTab(tab);
 
     return Object.freeze({

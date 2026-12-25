@@ -20,6 +20,7 @@
 }
 
 .ticket-panel[open] { display: flex; flex-direction: column; }
+:root body .ticket-panel:focus { outline: none; outline-width: 0; outline-offset: 0; }
 .ticket-panel::backdrop { display: none; }
 .ticket-panel form { min-height: 0; max-height: none; display: flex; flex-direction: column; flex: 1; }
 .ticket-panel-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 0; min-height: 44px; }
