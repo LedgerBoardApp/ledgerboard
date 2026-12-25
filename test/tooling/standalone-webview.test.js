@@ -28,7 +28,8 @@ test('media contains one self-contained offline HTML application', () => {
   assert.match(html, /id="welcomeDropzone"/);
   assert.match(html, /id="exportBundleButton"/);
   assert.match(html, /id="welcomeNewBoardButton"/);
-  assert.match(html, /id="draftSaveDialog"/);
+  assert.doesNotMatch(html, /id="draftSaveDialog"/);
+  assert.match(html, /id="projectPlaceDialog"/);
   assert.match(html, /id="freshBoardDialog"/);
   assert.match(html, /id="connectOneDriveButton"/);
   assert.match(html, /id="connectGoogleDriveButton"/);
@@ -38,7 +39,7 @@ test('media contains one self-contained offline HTML application', () => {
   assert.doesNotMatch(html, /id="(?:tryExampleButton|openDrawLink|sampleBanner|cardDrawNoteButton|drawNoteCardActionButton)"/);
   assert.match(
     html,
-    /default-src 'none'; base-uri 'none'; connect-src https:\/\/graph\.microsoft\.com https:\/\/login\.microsoftonline\.com https:\/\/\*\.1drv\.com https:\/\/\*\.sharepoint\.com https:\/\/www\.googleapis\.com https:\/\/api\.ledgerboard\.app; form-action 'none'/,
+    /default-src 'none'; base-uri 'none'; connect-src https:\/\/graph\.microsoft\.com https:\/\/login\.microsoftonline\.com https:\/\/\*\.1drv\.com https:\/\/\*\.sharepoint\.com https:\/\/my\.microsoftpersonalcontent\.com https:\/\/www\.googleapis\.com https:\/\/api\.ledgerboard\.app; form-action 'none'/,
   );
   assert.match(html, /img-src data:; object-src 'none'/);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/);
@@ -105,7 +106,7 @@ test('the generated webview does not inject HTML indentation into classic script
   })) {
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
-    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'landing'].includes(name);
+    const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
     const expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
     }).code.trimEnd() : source;
@@ -248,7 +249,11 @@ test('OneDrive stays opt-in, least privilege, and credential-free in board state
   assert.match(connector, /Files\.ReadWrite\.AppFolder/);
   assert.match(connector, /code_challenge_method:\s*"S256"/);
   assert.match(connector, /@microsoft\.graph\.downloadUrl/);
-  assert.match(connector, /redirect: "error"/);
+  assert.match(connector, /redirect = "manual"/);
+  assert.match(connector, /response\.type === "opaqueredirect"/);
+  assert.match(connector, /redirect: "follow"/);
+  assert.match(connector, /downloadUrl\(new URL\(location, target\)\.href\)/);
+  assert.match(connector, /microsoftHost/);
   assert.doesNotMatch(connector, /graphRequest\(\s*`\/me\/drive\/items\/.*\/content`/);
   assert.doesNotMatch(connector, /client_secret|refresh_token[^)]*boardSource|accessToken[^}]*boardSource/s);
   assert.match(connector, /"If-Match": expectedEtag/);
@@ -339,6 +344,9 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /Microsoft identity\/Graph\s+origins/);
   assert.match(privacy, /OneDrive storage/);
   assert.match(privacy, /Google Drive storage/);
+  assert.match(privacy, /working copy in this browser's IndexedDB/);
+  assert.match(privacy, /tokens stay in the current tab's memory, never in the working copy/);
+  assert.match(privacy, /Google Drive is not\s+offered on public Pages/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
   assert.match(browserSupport, /Import\/edit\/export fallback/);

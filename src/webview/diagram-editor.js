@@ -143,6 +143,7 @@
       setTicketLink,
       handleHostMessage,
       hasUnsavedWork,
+      hasConfirmedDownload,
       hasOpenGesture: () => store.hasOpenGesture(),
       updateSafety,
       isOpen: () => store.getState().open,
@@ -350,6 +351,12 @@
       return Boolean(current) && backup !== null && backup === canonical(current);
     }
 
+    function hasConfirmedDownload(suspended = false) {
+      if (!suspended) return hasBackup();
+      const document = realContext?.store.state.document;
+      return Boolean(document && realContext.backup !== null && realContext.backup === canonical(document));
+    }
+
     function hasPendingInput() {
       if (elements?.diagramTransfer.open && PENDING_INPUT_MODES.has(transfer?.mode)) return true;
       if (store.pending.hasPending()) return true;
@@ -394,7 +401,8 @@
       const context = realContext;
       if (context.store.text || context.store.pending.hasPending()) return { status: "editing", message: "Your original diagram has an unfinished edit." };
       const document = context.store.state.document;
-      if (document && (context.external || (document !== context.savedDocument && canonical(document) !== context.savedSource))) {
+      if (document && (context.external || (document !== context.savedDocument && canonical(document) !== context.savedSource))
+          && !hasConfirmedDownload(true)) {
         return { status: "diagram", message: "Your original diagram has unsaved changes." };
       }
       return { status: "clean", message: "" };

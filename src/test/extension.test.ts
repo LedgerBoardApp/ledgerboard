@@ -9,7 +9,7 @@ import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } 
 import { buildInfoContract, stampExtensionBuildInfo } from '../buildInfo';
 import { diagramDriveReply } from '../diagramDriveBridge';
 import { diagramGithubReply } from '../diagramGithubBridge';
-import { createVsCodeDiagramDriveHost, createVsCodeDiagramGithubHost, createVsCodeDiagramOneDriveConnect } from '../diagramCloudHosts';
+import { createVsCodeDiagramDriveHost, createVsCodeDiagramGithubHost, createVsCodeDiagramOneDriveConnect, explicitGoogleDriveBroker } from '../diagramCloudHosts';
 import { DIAGRAM_BYTE_LIMIT, DiagramFileError, DiagramFileStore, readDiagramSource } from '../diagramFiles';
 import { DiagramModelRequests } from '../diagramModel';
 import { DiagramOneDriveHost, type DiagramOneDriveItem, type DiagramOneDriveSession, type ConnectDiagramOneDrive } from '../diagramOneDriveHost';
@@ -1048,9 +1048,13 @@ suite('Extension Test Suite', function () {
 	test('the production diagram cloud hosts are available without a board or startup network request', async () => {
 		const drive = createVsCodeDiagramDriveHost();
 		const status = await drive.handle({ type: 'diagramDriveStatus' });
-		assert.equal(status.available, true);
+		assert.equal(status.available, false);
 		assert.equal(status.connected, false);
 		assert.equal(status.folder, null);
+		const inspect = (values: Record<string, unknown>) => ({ inspect: () => ({ key: 'ledgerBoard.googleDriveBrokerUrl', ...values }) });
+		assert.equal(explicitGoogleDriveBroker(inspect({ defaultValue: 'https://default.example.test' })), undefined);
+		assert.equal(explicitGoogleDriveBroker(inspect({ globalValue: 'https://global.example.test' })), 'https://global.example.test');
+		assert.equal(explicitGoogleDriveBroker(inspect({ workspaceFolderValue: 'https://workspace.example.test', globalValue: 'https://global.example.test' })), 'https://workspace.example.test');
 		assert.equal(typeof createVsCodeDiagramOneDriveConnect(), 'function');
 		assert.equal((await drive.dispose()).ok, true);
 		const github = createVsCodeDiagramGithubHost();
@@ -1802,7 +1806,7 @@ suite('Extension Test Suite', function () {
 
 		assert.match(
 			html,
-			/if \(typeof window\.acquireVsCodeApi === "function"\) return;/,
+			/if\s*\(\s*typeof\s+window\.acquireVsCodeApi\s*===\s*"function"\s*\)\s*return\s*;\s*const\s+storage\s*=\s*window\.LedgerBoardStorage;/,
 			'The standalone OneDrive host must stop before selecting an adapter inside VS Code.',
 		);
 		assert.match(

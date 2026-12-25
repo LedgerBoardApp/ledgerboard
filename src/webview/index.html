@@ -12,7 +12,7 @@
     <meta property="og:description" content="A Kanban board and a diagram editor. Link a live diagram to a ticket, then keep it all in plain text. Free and open source. No account.">
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://my.microsoftpersonalcontent.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';">
     <title>LedgerBoard · Put the diagram on the ticket.</title>
     <script type="application/json" id="ledgerboardBuildInfo">{"schema":1,"channel":"development","version":null,"revision":null,"releaseUrl":null}</script>
     <!-- LEDGERBOARD_SAMPLE_DATA -->
@@ -66,6 +66,8 @@
               <div class="menu-divider" role="separator"></div>
               <button class="draft-icon-button" id="boardRenameButton" type="button" role="menuitem" aria-label="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
               <button class="draft-icon-button" id="draftRenameButton" type="button" role="menuitem" aria-label="Rename board" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
+              <button id="projectRenameButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename this project</span></button>
+              <button id="projectPlaceButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Choose where it lives</span></button>
               <button id="boardSettingsButton" type="button" role="menuitem" data-view="settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsView"><svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span>Board settings</span></button>
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
@@ -109,6 +111,7 @@
               <small><span class="save-state-scope" id="saveStateScope" hidden>Board</span><span id="saveStateDetail">Open the repository</span></small>
             </span>
           </div>
+          <span class="visually-hidden" id="projectSaveAnnouncer" role="status" aria-live="polite" aria-atomic="true"></span>
           <button class="secondary-button" id="sampleStartOwnButton" type="button" hidden>Start my own</button>
           <button class="secondary-button" id="draftSaveShortcut" type="button" aria-label="Save to folder" hidden>Save to folder</button>
           <button class="secondary-button merge-indicator" id="mergeConflictIndicator" type="button" hidden>
@@ -134,7 +137,7 @@
           <h1 class="visually-hidden" id="draftBoardTitle" tabindex="-1">Untitled board</h1>
           <div class="visually-hidden" id="connectedBoardHeading" aria-hidden="true" hidden></div><div class="visually-hidden" id="draftBoardHeading" aria-hidden="true" hidden></div>
           <p class="visually-hidden" id="workspaceName">Workspace</p>
-          <span class="visually-hidden" id="draftBoardStatus" aria-hidden="true" hidden>Draft in this tab</span><span class="visually-hidden" id="draftMetaDivider" aria-hidden="true" hidden>·</span>
+          <span class="visually-hidden" id="draftBoardStatus" aria-hidden="true" hidden></span><span class="visually-hidden" id="draftMetaDivider" aria-hidden="true" hidden>·</span>
           <span class="visually-hidden" id="sampleMeta" aria-hidden="true" hidden>Sample board</span><span class="visually-hidden" id="sampleMetaDivider" aria-hidden="true" hidden>·</span>
           <div class="command-strip" id="boardToolbar">
             <div class="board-tool-group" id="boardToolGroup">
@@ -981,23 +984,39 @@
       </div>
     </dialog>
 
-    <dialog class="confirmation-dialog draft-dialog" id="draftSaveDialog" aria-labelledby="draftSaveTitle" aria-describedby="draftSaveCopy">
+    <dialog class="confirmation-dialog project-place-dialog" id="projectPlaceDialog" aria-labelledby="projectPlaceTitle" aria-describedby="projectPlaceCopy">
       <div class="dialog-header">
-        <h2 id="draftSaveTitle">Save to a local folder</h2>
-        <button class="icon-button close-dialog-button" id="draftSaveCloseButton" type="button" aria-label="Close" title="Close">×</button>
+        <h2 id="projectPlaceTitle" tabindex="-1">Where should this project live?</h2>
+        <button class="icon-button close-dialog-button" id="projectPlaceClose" type="button" aria-label="Close" title="Close">×</button>
       </div>
       <div class="dialog-body">
-        <p id="draftSaveCopy">Keep these three Markdown files together in a dedicated folder.</p>
-        <div class="draft-file-detail"><code>BOARD.md</code> · Tickets<br><code>KANBAN-CONFIG.md</code> · Settings<br><code>KANBAN-HISTORY.md</code> · History</div>
-        <p>Folder permission also covers subfolders. Choose a folder that contains only this project. LedgerBoard does not overwrite existing board files.</p>
-        <p id="draftFolderUnavailable" hidden>This browser cannot open local folders. Export the complete ZIP instead.</p>
-        <p class="draft-save-message" id="draftSaveMessage" role="alert" hidden></p>
+        <p id="projectPlaceCopy">Choose once. After that every change saves by itself. You can move it later.</p>
+        <label class="project-place-name" id="projectPlaceNameField">Project name<input id="projectPlaceName" type="text" value="Untitled project" maxlength="120" autocomplete="off" spellcheck="false"></label>
+        <div class="project-places" aria-label="Places">
+          <button class="project-place" id="projectPlaceComputer" type="button"><svg aria-hidden="true"><use href="#landing-computer"/></svg><strong>This computer</strong><span>In a folder you pick. No account needed.</span><small>Any folder</small></button>
+          <button class="project-place" id="projectPlaceOneDrive" type="button"><svg aria-hidden="true"><use href="#landing-onedrive"/></svg><strong>OneDrive</strong><span>Open it on any computer you sign in to.</span><small id="projectPlaceOneDrivePath">App folder</small></button>
+          <button class="project-place" id="projectPlaceGithub" type="button"><svg aria-hidden="true"><use href="#landing-github"/></svg><strong>GitHub</strong><span>Beside your code, with every change in its history.</span><small>A repository you pick</small></button>
+        </div>
+        <div class="project-place-more">
+          <button class="project-place-browse" id="projectPlaceMore" type="button">Somewhere else in my OneDrive</button>
+          <div class="project-place-folders" id="projectPlaceFolders" hidden>
+            <button class="secondary-button" id="projectPlaceBack" type="button">Back</button>
+            <div id="projectPlaceFolderList"></div>
+            <button class="primary-button" id="projectPlaceHere" type="button">Save here</button>
+          </div>
+          <p class="project-place-summary" id="projectPlaceSummary" aria-live="polite"></p>
+          <p class="project-place-message" id="projectPlaceMessage" role="status" hidden></p>
+          <div class="project-place-wait" id="projectPlaceWait" hidden>
+            <button class="secondary-button" id="projectPlaceCancel" type="button">Cancel</button>
+            <button class="secondary-button" id="projectPlaceRetry" type="button">Try again</button>
+          </div>
+        </div>
       </div>
-      <div class="dialog-footer">
-        <button class="secondary-button" id="draftSaveCancelButton" type="button">Cancel</button>
-        <button class="secondary-button" id="draftExportButton" type="button">Export ZIP</button>
-        <button class="primary-button" id="draftChooseFolderButton" type="button">Choose folder</button>
-      </div>
+    </dialog>
+
+    <dialog class="confirmation-dialog project-rename-dialog" id="projectRenameDialog" aria-labelledby="projectRenameTitle">
+      <div class="dialog-header"><h2 id="projectRenameTitle">Rename this project</h2><button class="icon-button close-dialog-button" id="projectRenameClose" type="button" aria-label="Close">×</button></div>
+      <form id="projectRenameForm"><label>Project name<input id="projectRenameName" maxlength="120" autocomplete="off" spellcheck="false"></label><div class="dialog-footer"><button class="secondary-button" id="projectRenameCancel" type="button">Cancel</button><button class="primary-button" type="submit">Rename</button></div></form>
     </dialog>
 
     <dialog class="confirmation-dialog" id="boardCloudDialog" aria-labelledby="boardCloudTitle">
@@ -1240,6 +1259,8 @@
     <!-- LEDGERBOARD_SAMPLE -->
     <!-- LEDGERBOARD_DIAGRAM_LINKS -->
     <!-- LEDGERBOARD_ONEDRIVE -->
+    <!-- LEDGERBOARD_PROJECT_STORAGE -->
+    <!-- LEDGERBOARD_PROJECT_ONEDRIVE -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
     <!-- LEDGERBOARD_DIAGRAM_LOADER -->
     <!-- LEDGERBOARD_STANDALONE -->

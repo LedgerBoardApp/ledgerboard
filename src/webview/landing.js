@@ -46,7 +46,7 @@
     return copy(root.LedgerBoardSample.diagram(D, cloud === "flow" ? "signup-flow" : `hosting-on-${cloud}`));
   }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, card, measurePictures, dropFeedback, clearDrop }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, card, measurePictures, dropFeedback, clearDrop }) {
     const doc = root.document;
     const byId = (id) => doc.getElementById(id);
     const body = doc.body;
@@ -186,12 +186,17 @@
     function updateContinue() {
       const board = getBoard();
       const diagram = getDiagram();
+      const project = getProject?.();
       let view = lastWorkspace;
       if (view === "diagrams" && !diagram) view = board ? "board" : null;
       if (view === "board" && !board) view = diagram ? "diagrams" : null;
       if (!view && board) view = "board";
       if (!view && diagram) view = "diagrams";
       let title = view === "board" ? board?.title : diagram?.title;
+      if (project && (!title || !board && !diagram)) {
+        title = project.name || "Untitled project";
+        view = project.kind === "board" ? "board" : "diagrams";
+      } else if (project?.kind === "board" && board) title = project.name || board.title;
       if (!title && directory.hasSavedBoard && directory.folderName) { title = directory.folderName; view = "saved"; }
       resume.hidden = !title;
       continueView = title ? view : null;

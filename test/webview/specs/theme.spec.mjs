@@ -381,6 +381,7 @@ test('keyboard hints and code use the embedded mono font', async ({ page }) => {
   await expect(page.locator('#startGuidePane kbd').first()).toHaveCSS('font-family', /Atkinson Mono/);
   await page.keyboard.press('Escape');
   await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await openSettings(page);
   await expect(page.locator('#settingsView code').first()).toHaveCSS('font-family', /Atkinson Mono/);
   await expect(page.locator('#searchInput + kbd')).toHaveCSS('font-family', /Atkinson Mono/);

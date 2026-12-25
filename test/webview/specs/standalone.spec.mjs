@@ -10,6 +10,11 @@ import { boardAction, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn,
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
 
+async function chooseDraftFolder(page) {
+  await boardAction(page, '#projectPlaceButton');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+}
+
 function isOneDriveDownloadUrl(value) {
   try {
     const parsed = new URL(String(value));
@@ -617,8 +622,8 @@ test('starts an editable standalone draft immediately without prompting or writi
   await expect(page.locator('#welcomeNewBoardButton')).toHaveText('New board');
   await page.locator('#welcomeNewBoardButton').click();
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
-  await expect(page.locator('#draftSaveButton')).toHaveText('Save to folder');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await expect(page.locator('#draftSaveShortcut')).toHaveText('Choose where to save');
   await expect(page.locator('#draftHint')).toContainText('Add it to Inbox, then move it across the board as work progresses.');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('.kanban-column').first()).toContainText('Inbox');
@@ -632,10 +637,10 @@ test('starts an editable standalone draft immediately without prompting or writi
   await expect(page.locator('[data-card-id="AO-001"] .card-entity')).toHaveText('General');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Draft ticket');
   await waitForSaved(page);
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
   expect(await page.evaluate(() => ({ pickers: window.__draftPickerCalls, writes: window.__draftWrites })))
     .toEqual({ pickers: 0, writes: [] });
-  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
 });
 
 test('explains dedicated folder access, then saves and reads back the complete draft', async ({ page }) => {
@@ -643,16 +648,15 @@ test('explains dedicated folder access, then saves and reads back the complete d
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await quickAdd(page, 'Saved to an explicit folder');
-  await boardAction(page, '#draftSaveButton');
-  await expect(page.locator('#draftSaveDialog')).toBeVisible();
-  await expect(page.locator('#draftSaveDialog')).toContainText('dedicated folder');
-  await expect(page.locator('#draftSaveDialog')).toContainText('subfolders');
-  await expect(page.locator('#draftSaveDialog')).toContainText('does not overwrite');
+  await chooseDraftFolder(page);
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await expect(page.locator('#projectPlaceComputer')).toContainText('In a folder you pick');
+  await expect(page.locator('#projectPlaceSummary')).toContainText('One folder holds');
   expect(await page.evaluate(() => ({ pickers: window.__draftPickerCalls, writes: window.__draftWrites })))
     .toEqual({ pickers: 0, writes: [] });
 
-  await page.locator('#draftChooseFolderButton').click();
-  await expect(page.locator('#draftSaveDialog')).toBeHidden();
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
   await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
   await expect(page.locator('#connectButton')).toHaveText('draft-folder');
@@ -660,7 +664,7 @@ test('explains dedicated folder access, then saves and reads back the complete d
   expect(Object.keys(files)).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
   expect(files['BOARD.md']).toContain('Saved to an explicit folder');
   expect(files['KANBAN-HISTORY.md']).toContain('"event":"created"');
-  expect(model.parseConfig(files['KANBAN-CONFIG.md']).workspace.boardTitle).toBe('Untitled board');
+  expect(model.parseConfig(files['KANBAN-CONFIG.md']).workspace.boardTitle).toBe('Untitled project');
   expect(model.validateBundleSources(files['BOARD.md'], files['KANBAN-CONFIG.md'], files['KANBAN-HISTORY.md']).cardCount).toBe(1);
   expect(await page.evaluate(() => window.__draftWrites))
     .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
@@ -687,9 +691,9 @@ test('saves typed and pasted ticket text in a real folder and reopens it unchang
   await expect(details).toHaveValue(expected);
   await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
-  await boardAction(page, '#draftSaveButton');
-  await page.locator('#draftChooseFolderButton').click();
-  await expect(page.locator('#draftSaveDialog')).toBeHidden();
+  await chooseDraftFolder(page);
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   const first = await draftFiles(page);
   expect(model.validateBundleSources(first['BOARD.md'], first['KANBAN-CONFIG.md'], first['KANBAN-HISTORY.md']).cardCount).toBe(1);
   expect(model.findCard(model.parseBoard(first['BOARD.md']), 'AO-001').card.detailValues.description).toBe(expected);
@@ -708,15 +712,15 @@ test('refuses any existing board file without overwriting and keeps the draft ex
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
   await quickAdd(page, 'Kept after a folder conflict');
-  await boardAction(page, '#draftSaveButton');
-  await page.locator('#draftChooseFolderButton').click();
-  await expect(page.locator('#draftSaveMessage')).toContainText('KANBAN-CONFIG.md already exists');
-  await expect(page.locator('#draftSaveDialog')).toBeVisible();
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await chooseDraftFolder(page);
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceMessage')).toContainText('KANBAN-CONFIG.md already exists');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   expect(await page.evaluate(() => ({ writes: window.__draftWrites, creates: window.__draftCreates })))
     .toEqual({ writes: [], creates: [] });
   expect(await draftFiles(page)).toEqual({ 'KANBAN-CONFIG.md': 'existing configuration' });
-  await page.locator('#draftSaveCancelButton').click();
+  await page.locator('#projectPlaceClose').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept after a folder conflict');
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
@@ -736,19 +740,17 @@ for (const race of ['content', 'writer', 'identity', 'stamp']) {
       if (race === 'writer') window.__draftWriterRace = external;
       else window.__draftRace = { kind: race, source: external };
     }, { race, external });
-    await boardAction(page, '#draftSaveButton');
-    await page.locator('#draftChooseFolderButton').click();
+    await chooseDraftFolder(page);
+    await page.locator('#projectPlaceComputer').click();
     await expect.poll(() => page.evaluate(() => window.__draftRaceInjected)).toBe(true);
-    await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md');
-    await expect(page.locator('#draftSaveMessage')).toContainText(/changed|replaced/);
-    await expect(page.locator('#draftSaveMessage')).toContainText('not overwritten');
-    await expect(page.locator('#draftSaveDialog')).toBeVisible();
+    await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+    await expect(page.locator('#projectPlaceDialog')).toBeVisible();
     await expect(page.locator('#draftBoardHeading')).toBeVisible();
     expect(await page.evaluate(() => [...window.__draftWritten])).toEqual([]);
     const files = await draftFiles(page);
     if (race === 'identity' || race === 'stamp') expect(files['BOARD.md']).toBe('');
     else expect(files['BOARD.md']).toBe(external);
-    await page.locator('#draftSaveCancelButton').click();
+    await page.locator('#projectPlaceClose').click();
     const downloadPromise = page.waitForEvent('download');
     await boardAction(page, '#exportBundleButton');
     const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
@@ -771,13 +773,13 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
       if (event.data?.type === 'load' && event.data.bundle?.storageMode === 'direct') window.__draftDirectLoads += 1;
     });
   });
-  await boardAction(page, '#draftSaveButton');
-  await page.locator('#draftChooseFolderButton').click();
+  await chooseDraftFolder(page);
+  await page.locator('#projectPlaceComputer').click();
   await expect.poll(() => page.evaluate(() => window.__draftSecondReadSource)).toBeTruthy();
-  await expect(page.locator('#draftSaveMessage')).toContainText('BOARD.md did not match after readback');
-  await expect(page.locator('#draftSaveDialog')).toBeVisible();
+  await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await expect(page.locator('#connectionLabel')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await expect(page.locator('#connectButton')).toHaveText('Open board folder');
   await expect(page.locator('#toastRegion')).not.toContainText('Draft saved to the selected folder');
   expect(await page.evaluate(() => window.__draftDirectLoads)).toBe(0);
@@ -785,7 +787,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
   const files = await draftFiles(page);
   expect(files['BOARD.md']).toContain('External title after verification');
   expect(model.validateBundleSources(files['BOARD.md'], files['KANBAN-CONFIG.md'], files['KANBAN-HISTORY.md']).cardCount).toBe(1);
-  await page.locator('#draftSaveCancelButton').click();
+  await page.locator('#projectPlaceClose').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Original draft title');
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
@@ -800,27 +802,27 @@ for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', '
     await page.goto('/?standalone=1#board');
     await page.locator('#welcomeNewBoardButton').click();
     await quickAdd(page, `Kept after ${failure}`);
-    await boardAction(page, '#draftSaveButton');
+    await chooseDraftFolder(page);
     await page.evaluate((failure) => {
       if (failure === 'partial') window.__draftFailure = 'KANBAN-CONFIG.md';
       else if (failure === 'readback') window.__draftReadbackFailure = 'KANBAN-HISTORY.md';
       else if (failure === 'postreadback') window.__draftPostReadbackFailure = true;
       else window.__draftPickerError = failure;
     }, failure);
-    await page.locator('#draftChooseFolderButton').click();
-    await expect(page.locator('#draftSaveMessage')).toContainText(
+    await page.locator('#projectPlaceComputer').click();
+    await expect(page.locator('#projectPlaceMessage')).toContainText(
       failure === 'AbortError' ? 'not saved' : failure === 'NotAllowedError' ? 'not granted' : 'could not be saved',
     );
     if (failure === 'partial') {
-      await expect(page.locator('#draftSaveMessage')).toContainText('Files already created were left in the folder.');
-      await expect(page.locator('#draftSaveMessage')).toContainText('Completed writes: BOARD.md.');
+      await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+      expect(await page.evaluate(() => [...window.__draftWritten])).toEqual(['BOARD.md']);
     } else if (failure === 'readback' || failure === 'postreadback') {
-      await expect(page.locator('#draftSaveMessage')).toContainText('Files already created were left in the folder.');
-      await expect(page.locator('#draftSaveMessage')).toContainText('Completed writes: BOARD.md, KANBAN-CONFIG.md, KANBAN-HISTORY.md.');
+      await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+      expect(await page.evaluate(() => [...window.__draftWritten])).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
     }
-    await expect(page.locator('#draftSaveDialog')).toBeVisible();
-    await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
-    await page.locator('#draftSaveCancelButton').click();
+    await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+    await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+    await page.locator('#projectPlaceClose').click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText(`Kept after ${failure}`);
     const downloadPromise = page.waitForEvent('download');
     await boardAction(page, '#exportBundleButton');
@@ -836,12 +838,11 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   });
   await page.goto('/?standalone=1#board');
   await page.locator('#welcomeNewBoardButton').click();
-  await expect(page.locator('#draftSaveButton')).toHaveText('Save to folder');
-  await boardAction(page, '#draftSaveButton');
-  await expect(page.locator('#draftSaveDialog')).toContainText('This browser cannot open local folders');
-  await expect(page.locator('#draftChooseFolderButton')).toBeHidden();
-  await expect(page.locator('#draftExportButton')).toBeVisible();
-  await page.locator('#draftSaveCancelButton').click();
+  await expect(page.locator('#draftSaveShortcut')).toHaveText('Choose where to save');
+  await chooseDraftFolder(page);
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Works in Chrome and Edge');
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
+  await page.locator('#projectPlaceClose').click();
   await quickAdd(page, 'Exported without folder access');
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
@@ -852,7 +853,7 @@ test('exports a complete draft ZIP in browsers without a folder API', async ({ p
   expect(files.get('BOARD.md')).toContain('Exported without folder access');
   expect(files.get('KANBAN-HISTORY.md')).toContain('"event":"created"');
   expect(model.validateBundleSources(files.get('BOARD.md'), files.get('KANBAN-CONFIG.md'), files.get('KANBAN-HISTORY.md')).cardCount).toBe(1);
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
 });
 
@@ -893,7 +894,7 @@ test('a new draft confirms before replacing work and an old reconnect cannot rep
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof window.__releaseDraftReconnect)).toBe('function');
   await page.locator('#welcomeNewBoardButton').click();
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await page.evaluate(() => new Promise((resolve) => {
     window.addEventListener('message', function onState(event) {
       if (event.data?.type === 'directoryState') {
@@ -903,27 +904,22 @@ test('a new draft confirms before replacing work and an old reconnect cannot rep
     });
     window.__releaseDraftReconnect();
   }));
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await quickAdd(page, 'Keep this draft');
   await waitForSaved(page);
   await boardAction(page, '#newBoardButton');
-  await expect(page.locator('#freshBoardDialog')).toBeVisible();
-  await expect(page.locator('#freshBoardDialog')).toContainText('Save it to a folder or export a ZIP');
-  await page.locator('#continueDraftButton').click();
-  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Keep this draft');
-  await boardAction(page, '#newBoardButton');
-  await page.locator('#startFreshBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await expect(page.locator('.kanban-card')).toHaveCount(0);
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
-  await boardAction(page, '#disconnectBoardButton');
-  await expect(page.locator('#welcomePanel')).toBeVisible();
-  await expect(page.locator('#openSavedBoardButton')).toBeVisible();
-  await page.locator('#openSavedBoardButton').click();
-  await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
+  expect(await page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const projects = await store.list();
+    return (await Promise.all(projects.map((project) => store.read(project.id, 'BOARD.md')))).some((source) => source?.includes('Keep this draft'));
+  })).toBe(true);
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
 });
 
@@ -944,7 +940,7 @@ test('a new draft confirms before discarding unsaved work from an existing folde
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Unsaved folder edit');
   await boardAction(page, '#newBoardButton');
   await page.locator('#startFreshBoardButton').click();
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).not.toContain('Unsaved folder edit');
 });
@@ -973,11 +969,7 @@ test('clears ticket filters only when a fresh draft actually starts', async ({ p
   await waitForSaved(page);
   await setFilters();
   await boardAction(page, '#newBoardButton');
-  await expect(page.locator('#freshBoardDialog')).toBeVisible();
-  await page.locator('#continueDraftButton').click();
-  expect(await filters()).toEqual({ search: 'Keep', area: 'general', assignee: '__unassigned__', priority: 'P1' });
-  await boardAction(page, '#newBoardButton');
-  await page.locator('#startFreshBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await expect(page.locator('.kanban-card')).toHaveCount(0);
   expect(await filters()).toEqual({ search: '', area: '', assignee: '', priority: '' });
   await expect(page.locator('#draftHint')).toBeVisible();
@@ -1011,18 +1003,18 @@ for (const provider of ['OneDrive', 'Google Drive']) {
     await expect.poll(() => page.evaluate(() => window.__providerReconnectStarted)).toBe(true);
     await boardAction(page, '#newBoardButton');
     await expect(page.locator('#draftBoardHeading')).toBeVisible();
-    await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+    await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
     await page.evaluate(() => new Promise((resolve) => {
       window.__releaseProviderReconnect();
       window.requestAnimationFrame(resolve);
     }));
     await expect.poll(() => page.evaluate(() => window.__providerReconnectFinished)).toBe(true);
     await expect(page.locator('#connectButton')).toHaveText('Open board folder');
-    await expect(page.locator('#connectionLabel')).toHaveText('Draft in this tab');
-    await expect(page.locator('#saveStateLabel')).toHaveText('Draft in this tab');
+    await expect(page.locator('#connectionLabel')).toHaveText('');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
     await quickAdd(page, 'Kept after a stale provider reconnect');
     await waitForSaved(page);
-    await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
     const downloadPromise = page.waitForEvent('download');
     await boardAction(page, '#exportBundleButton');
     const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
@@ -1039,11 +1031,11 @@ test('a draft starts even when revoking the previous Google Drive session fails'
   await page.evaluate(() => { window.__googleDriveDisconnectFailure = true; });
   await boardAction(page, '#newBoardButton');
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await expect(page.locator('#toastRegion')).toContainText('revocation could not be confirmed');
   await quickAdd(page, 'Kept after a provider revocation failure');
   await waitForSaved(page);
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Only in this browser');
   const downloadPromise = page.waitForEvent('download');
   await boardAction(page, '#exportBundleButton');
   const archive = readStoredZip(await readFile(await (await downloadPromise).path()));
@@ -1063,14 +1055,13 @@ test('draft actions and empty-board guidance stay accessible on a narrow viewpor
   await page.locator('#draftHintDismissButton').click();
   await expect(page.locator('#addCardButton')).toBeFocused();
   await expect(page.locator('#draftHint')).toBeHidden();
-  await boardAction(page, '#draftRenameButton');
-  await expect(page.locator('#configBoardTitle')).toBeFocused();
-  await page.locator('#configBoardTitle').fill('Mobile draft');
-  await page.locator('#settingsCloseButton').click();
-  await page.locator('#startBoardLink').click();
-  await expect(page.locator('#draftBoardTitle')).toHaveText('Mobile draft');
-  await boardAction(page, '#draftSaveButton');
-  await expect(page.locator('#draftChooseFolderButton')).toBeVisible();
+  await boardAction(page, '#projectRenameButton');
+  await expect(page.locator('#projectRenameName')).toBeFocused();
+  await page.locator('#projectRenameName').fill('Mobile project');
+  await page.locator('#projectRenameForm').getByRole('button', { name: 'Rename' }).click();
+  await expect(page.locator('#projectName')).toHaveText('Mobile project');
+  await chooseDraftFolder(page);
+  await expect(page.locator('#projectPlaceComputer')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -1082,9 +1073,9 @@ test('a draft folder save preserves already autosaved history and pending edits'
   await waitForSaved(page);
   await holdOrdinaryAutosave(page);
   await quickAdd(page, 'Pending when folder was chosen');
-  await boardAction(page, '#draftSaveButton');
-  await page.locator('#draftChooseFolderButton').click();
-  await expect(page.locator('#draftSaveDialog')).toBeHidden();
+  await chooseDraftFolder(page);
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   const files = await draftFiles(page);
   const history = model.parseHistory(files['KANBAN-HISTORY.md']).events;
   expect(history.map(({ card, event }) => [card, event])).toEqual([
@@ -1152,7 +1143,7 @@ test('uses Microsoft download URLs without bearer headers in a browser', async (
     'https://evil.example/.files.1drv.com/BOARD.md?source=tenant.files.1drv.com',
   )).toBe(false);
   expect(downloads.every(({ authorization, ifMatch, redirect }) =>
-    authorization === undefined && ifMatch === undefined && redirect === 'error')).toBe(true);
+    authorization === undefined && ifMatch === undefined && redirect === 'manual')).toBe(true);
   expect(result.requests.every(({ url }) => !/\/items\/[^/]+\/content$/.test(url))).toBe(true);
 });
 
@@ -2254,7 +2245,7 @@ test('New board clears a pristine suspended ticket and does not block updates', 
     sample: { guarded: false, status: 'clean' },
     home: { guarded: false, status: 'clean' },
   });
-  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
   await expect(page.locator('#quickAddComposer textarea')).toHaveValue('');
   await quickAdd(page, 'New board ticket');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('New board ticket');
@@ -3324,10 +3315,10 @@ test('a download-only update waits for the diagram copy and the separate board b
   const diagramsTab = page.locator('#startDiagramsLink');
   await expect(diagramsTab).toBeInViewport({ ratio: 1 });
   await diagramsTab.click();
-  // Without a diagrams folder a new drawing is a draft that exists only in this tab.
+  // An explicitly unsaved drawing remains a separate download-only copy.
   await page.evaluate(async () => {
     const { editor, store } = window.LedgerBoardStudio;
-    await editor.createNew();
+    await editor.createNew({ draft: true });
     store.addNode({ text: 'Kept separately from the board' });
   });
   await deployReplacement(page, id, 'release-9.9.0');

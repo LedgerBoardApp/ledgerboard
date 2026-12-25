@@ -76,8 +76,8 @@ test('phone actions fit without hiding project names or the search and jump cont
   expect(lane.y + lane.height).toBeLessThanOrEqual(jump.y);
   await page.goto('/pwa/');
   await page.locator('#startNewBoardButton').click();
-  await expect(page.locator('#draftSaveShortcut')).toHaveAccessibleName('Save to folder');
-  await expect(page.locator('#saveState')).toBeHidden();
+  await expect(page.locator('#draftSaveShortcut')).toHaveAccessibleName('Choose where to save');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   const geometry = await page.evaluate(() => {
     const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
     return { project: rect('#boardActionsToggle').right, nav: rect('#startNav').left,

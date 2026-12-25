@@ -199,13 +199,14 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
   assert.match(html, /data-ledgerboard-module=["']diagram-onedrive-panel["']/);
   assert.match(html, /id="diagramOneDriveVersions"/);
-  assert.match(html, /id="diagramDriveVersions"/);
-  assert.match(html, /data-ledgerboard-module="diagram-drive-panel"/);
+  assert.doesNotMatch(html, /id="diagramDriveVersions"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-panel"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-auth"/);
   assert.match(html, /data-ledgerboard-module="diagram-github-panel"/);
   assert.match(html, /ledgerboard-diagram-version-v1/);
   assert.deepEqual(validatePagesHtml(html), []);
-  const missingDrivePanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-panel">[\s\S]*?<\/script>/, '');
-  assert.deepEqual(validatePagesHtml(missingDrivePanel), [
+  const missingOneDrivePanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-panel">[\s\S]*?<\/script>/, '');
+  assert.deepEqual(validatePagesHtml(missingOneDrivePanel), [
     'Pages artifact is missing the opt-in diagram cloud controls.',
   ]);
   const missingGithubPanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-github-panel">[\s\S]*?<\/script>/, '');
@@ -263,7 +264,7 @@ test('Pages builds from a committed source ref even when the application documen
   }).map((file) => [file.name, file.content]));
   const html = files.get('index.html').toString('utf8');
   assert.ok(html.length > 1024 * 1024);
-  assert.match(html, /id="diagramDriveVersions"/);
+  assert.doesNotMatch(html, /id="diagramDriveVersions"/);
   for (const name of ['icon-192.png', 'icon-512.png']) {
     const committedIcon = childProcess.execFileSync('git', ['show', `${HEAD}:.github/pages/${name}`], { cwd: REPOSITORY_ROOT });
     assert.deepEqual(files.get(name), committedIcon);

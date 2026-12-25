@@ -300,7 +300,7 @@ test('the browser compatibility job installs and runs only the two opt-in engine
   assert.ok(browser.includes(`mcr.microsoft.com/playwright:v${version}-noble`));
 });
 
-test('Firefox and WebKit target only smoke and cannot leak into the default Chromium suite', async () => {
+test('Firefox and WebKit target smoke and project storage without leaking into other specs', async () => {
   const { default: config } = await import('../../playwright.config.mjs');
   const projects = new Map(config.projects.map((project) => [project.name, project]));
   for (const [name, engine, descriptor] of [
@@ -311,7 +311,7 @@ test('Firefox and WebKit target only smoke and cannot leak into the default Chro
     assert.ok(project, `Missing ${name}`);
     const { devices } = await import('@playwright/test');
     assert.equal(project.default, false);
-    assert.equal(project.testMatch, '**/smoke.spec.mjs');
+    assert.deepEqual(project.testMatch, ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs']);
     assert.equal(project.testIgnore, undefined);
     assert.equal(project.use.browserName, engine);
     assert.equal(project.use.defaultBrowserType, devices[descriptor].defaultBrowserType);
@@ -338,7 +338,7 @@ test('visual baselines are Chromium-only, Linux-only and project independent', a
   const dark = projects.get('chromium-dark');
   assert.ok(dark.testIgnore.includes('**/visual-baselines.spec.mjs'));
   for (const name of ['firefox-smoke', 'webkit-smoke']) {
-    assert.equal(projects.get(name)?.testMatch, '**/smoke.spec.mjs');
+    assert.deepEqual(projects.get(name)?.testMatch, ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs']);
   }
   const spec = fs.readFileSync(path.join(REPOSITORY_ROOT, 'test/webview/specs/visual-baselines.spec.mjs'), 'utf8');
   assert.match(spec, /process\.platform !== 'linux'/);

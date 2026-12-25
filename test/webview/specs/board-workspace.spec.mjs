@@ -8,6 +8,10 @@ async function openDraft(page) {
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
 }
 
+async function chooseDraftFolder(page) {
+  await boardAction(page, '#projectPlaceButton');
+}
+
 async function settleBoardScroll(page) {
   await page.evaluate(() => new Promise((resolve) => {
     const canvas = document.getElementById('boardCanvas');
@@ -96,9 +100,9 @@ test('launches the sample from a new board and keeps storage actions in context'
   await openDraft(page);
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
   await expect(page.locator('#boardView')).toHaveAccessibleName('Untitled board');
-  await expect(page.locator('#draftBoardStatus')).toHaveText('Draft in this tab');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await page.locator('#boardActionsToggle').click();
-  await expect(page.locator('#draftSaveButton')).toBeVisible();
+  await expect(page.locator('#projectPlaceButton')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#boardMembers')).toBeHidden();
   await expect(page.locator('#draftHint')).toContainText('Add it to Inbox');
@@ -339,26 +343,23 @@ test('uses the approved coral primary button tokens on a fresh draft', async ({ 
   await expect(add).toHaveCSS('color', 'oklch(0.19 0.03 290)');
 });
 
-test('themes draft save and fresh-board confirmation surfaces and controls in dark mode', async ({ page }) => {
+test('themes project place and fresh-board confirmation surfaces and controls in dark mode', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: () => {} });
+    Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined });
   });
   await openDraft(page);
   await page.locator('#startThemeButton').click();
-  await boardAction(page, '#draftSaveButton');
-  const save = page.locator('#draftSaveDialog');
+  await chooseDraftFolder(page);
+  const save = page.locator('#projectPlaceDialog');
   await expect(save).toBeVisible();
   await expect(save).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
   await expect(save).toHaveCSS('color', 'oklch(0.955 0.007 290)');
-  await expect(save.locator('.draft-file-detail')).toHaveCSS('background-color', 'oklch(0.222 0.016 290)');
-  await expect(save.locator('.draft-file-detail')).toHaveCSS('border-top-color', 'oklch(0.345 0.02 290)');
-  await expect(save.locator('#draftSaveCopy')).toHaveCSS('color', 'oklch(0.81 0.014 290)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('background-color', 'oklch(0.252 0.018 290)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('color', 'oklch(0.955 0.007 290)');
-  await expect(save.locator('#draftSaveCancelButton')).toHaveCSS('border-top-color', 'oklab(0.6 0.00614268 -0.0168769)');
-  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('background-color', 'oklch(0.955 0.007 290)');
-  await expect(save.locator('#draftChooseFolderButton')).toHaveCSS('color', 'oklch(0.182 0.014 290)');
-  await page.locator('#draftSaveCancelButton').click();
+  await expect(save.locator('#projectPlaceCopy')).toHaveCSS('color', 'oklch(0.81 0.014 290)');
+  await expect(save.locator('#projectPlaceComputer')).toHaveCSS('background-color', 'oklch(0.222 0.016 290)');
+  await expect(save.locator('#projectPlaceComputer')).toHaveCSS('color', 'oklch(0.955 0.007 290)');
+  await expect(save.locator('#projectPlaceComputer')).toHaveCSS('border-top-width', '0px');
+  await page.locator('#projectPlaceClose').click();
   await quickAdd(page, 'A ticket to keep');
   await page.locator('#boardActionsToggle').click();
   await page.locator('#newBoardButton').click();
@@ -385,29 +386,29 @@ test('dismisses Board actions after export and restores focus to its toggle', as
   expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
   await expect(page.locator('#boardActionsMenu')).toBeHidden();
   await expect(toggle).toBeFocused();
-  await boardAction(page, '#draftSaveButton');
-  await expect(page.locator('#draftSaveDialog')).toBeVisible();
+  await chooseDraftFolder(page);
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.activeElement.id))
-    .toMatch(/draft(ChooseFolder|Export)Button/);
+    .toBe('projectPlaceName');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#draftSaveDialog')).toBeHidden();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
 test('describes draft loss in short status copy and keeps adapter diagnostics in About', async ({ page }) => {
   await openDraft(page);
   const status = page.locator('#statusMessage');
-  await expect(status).toHaveText('Draft in this tab. Save to a folder or export a ZIP before reloading or closing.');
+  await expect(status).toHaveText('');
   await expect(status).not.toContainText('Browser-draft adapter');
   await expect(status).not.toContainText('Reload rechecks');
   await quickAdd(page, 'A ticket saved only in this tab');
-  await expect(status).toHaveText('Changes saved in this tab. Save or export before reloading or closing to keep them.');
+  await expect(status).toHaveText('');
   await page.locator('#boardActionsToggle').click();
   await boardAction(page, '#aboutButton');
   const details = page.locator('#aboutStorageDetails');
   await expect(details).toBeVisible();
   await details.locator('summary').click();
-  await expect(page.locator('#aboutStorageNote')).toContainText('Browser-draft adapter');
-  await expect(page.locator('#aboutStorageNote')).toContainText('exists only in this tab');
+  await expect(page.locator('#aboutStorageNote')).toContainText('Browser-project adapter');
+  await expect(page.locator('#aboutStorageNote')).toContainText('kept in this browser');
   await expect(page.locator('#aboutStorageNote')).not.toContainText('Reload rechecks');
 });

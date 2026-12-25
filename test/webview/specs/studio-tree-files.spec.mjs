@@ -377,19 +377,18 @@ test.describe('Studio diagram tree states', () => {
     await expect(tree(page).locator('.studio-tree__notice')).toContainText('Some diagrams are not listed');
   });
 
-  test('asks the web app to choose a folder before saving', async ({ page }) => {
+  test('offers a project place after a standalone diagram is saved in this browser', async ({ page }) => {
     await page.goto('/?standalone#diagrams');
     await page.locator('#startDiagramsLink').click();
     await expect(tree(page)).toContainText('Choose a folder to keep your diagrams');
     await expect(tree(page).locator('.studio-tree__state button')).toHaveCount(0);
     await expect(tree(page).locator('.studio-tree__state')).not.toContainText('null');
     await homeBlank(page);
-    await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'draft');
-    // With Home out of the way the tree offers the folder, quietly.
+    await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'saved');
+    await expect(page.locator('#draftSaveShortcut')).toBeVisible();
     await showFolders(page);
-    const choose = tree(page).locator('[data-testid="tree-choose-folder"]');
-    await expect(choose).toBeVisible();
-    await expect(choose).not.toHaveClass(/studio-btn--primary/);
+    await expect(tree(page).getByRole('treeitem', { name: 'Untitled diagram', exact: true })).toBeVisible();
+    await expect(tree(page).locator('[data-testid="tree-choose-folder"]')).toHaveCount(0);
     await expect(tree(page).locator('[data-testid="tree-try-draft"]')).toHaveCount(0);
   });
 });

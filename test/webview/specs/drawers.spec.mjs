@@ -103,8 +103,8 @@ test('an invalid title guards diagram choices and drawing without losing the oth
 });
 
 for (const route of [
-  { entry: '/?standalone', diagrams: /#diagrams$/, board: /#board$/ },
-  { entry: '/pwa/', diagrams: /\/pwa\/diagram\/$/, board: /\/pwa\/#board$/ },
+  { entry: '/?standalone', diagrams: /#d=[\w-]+$/, board: /#board$/ },
+  { entry: '/pwa/', diagrams: /\/pwa\/diagram\/#d=[\w-]+$/, board: /\/pwa\/#board$/ },
 ]) {
   test(`linked ticket navigation enters ${route.entry} diagrams and preserves back and forward`, async ({ page }) => {
     await page.goto(route.entry);
@@ -120,16 +120,19 @@ for (const route of [
     await drawer.locator('#cardDiagramDraw').click();
     await expect(page).toHaveURL(route.diagrams);
     await expect(page.locator('#diagramsView')).toBeVisible();
-    await expect(page.locator('[data-testid="tree-ticket-filter"]')).toContainText('AO-001');
-    await page.locator('[data-testid="home-back-to-ticket"]').click();
+    await expect(page.locator('#studioCanvas')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().document.tickets)).toEqual(['AO-001']);
+    await page.locator('#studioTopbar').getByRole('button', { name: 'Back to ticket AO-001', exact: true }).click();
     await expect(page).toHaveURL(route.board);
     await expect(drawer).toBeVisible();
     await expect(drawer.locator('#cardTitle')).toHaveValue('Unsaved revision');
     await expect(drawer.locator('#cardDescription')).toHaveValue('Unsubmitted editing');
     await drawer.getByRole('button', { name: 'Close' }).click();
-    await openCardDialog(page, 'AO-001');
-    await drawer.locator('#cardDiagramDraw').click();
+    await page.locator('[data-card-id="AO-001"] h3').click();
+    await expect(drawer).toBeVisible();
+    await drawer.locator('#cardDiagramLinks').getByRole('button', { name: 'Open linked diagram: Unsaved revision' }).click();
     await expect(page).toHaveURL(route.diagrams);
+    await expect(page.locator('#studioCanvas')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(route.board);
     await expect(page.locator('#boardView')).toBeVisible();
@@ -145,8 +148,9 @@ test('an unchanged ticket enters the Pages diagrams address immediately', async 
   await quickAdd(page, 'Original ticket');
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardDiagramDraw').click();
-  await expect(page).toHaveURL(/\/pwa\/diagram\/$/);
+  await expect(page).toHaveURL(/\/pwa\/diagram\/#d=[\w-]+$/);
   await expect(page.locator('#diagramsView')).toBeVisible();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
 });
 
 test('opens General, People & labels and Columns without replacing the board', async ({ page }) => {

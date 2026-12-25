@@ -15,11 +15,12 @@ The LedgerBoard web application has two distinct pieces of data flow:
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
 The production Pages document permits only reviewed Microsoft identity/Graph origins, the Google
-APIs origin, and the LedgerBoard broker for explicit diagram cloud actions. GitHub uses the same
-reviewed broker origin; GitHub user tokens stay on that broker, never in browser storage. No request is
-made until the user chooses to connect, select a folder, save, or reopen. Public Pages offers
-explicit board copies to OneDrive and GitHub; legacy automatic board cloud connectors remain
-disabled. The `media/index.html` artifact has the same reviewed origin allowlist.
+APIs origin, and the LedgerBoard broker for explicit diagram cloud actions. Google Drive is not
+offered on public Pages. GitHub uses the reviewed broker origin; GitHub user tokens stay on that
+broker, never in browser storage. No request is made until the user chooses to connect, select a
+folder, save, or reopen. Public Pages offers project storage in OneDrive and explicit board copies
+to GitHub; legacy automatic board cloud connectors remain disabled. The `media/index.html`
+artifact has the same reviewed origin allowlist.
 Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
 A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
 it requires a separately reviewed mode, origin, scope, credential boundary, disclosure, and user
@@ -59,7 +60,8 @@ The Pages shell and the VS Code webview retain the strict Content Security Polic
 
 - `default-src 'none'` denies unreviewed resource classes;
 - `connect-src` permits only the exact reviewed Microsoft, Google API and broker origins; local
-  mode makes no request to them;
+  mode makes no request to them; personal OneDrive file contents may use the exact
+  `https://my.microsoftpersonalcontent.com` origin;
 - `script-src` permits only the reviewed nonce-bearing inline script;
 - `style-src` permits only the reviewed nonce-bearing inline style;
 - `object-src 'none'` and `form-action 'none'` block plugin and form exfiltration paths;
@@ -77,7 +79,7 @@ LedgerBoard UI for offline relaunch, but it must never cache directory contents,
 Markdown sources, parsed boards, analytics exports, people, or ticket text.
 
 If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle alone in
-IndexedDB for reconnection. The record contains the handle and no board or history text. A
+IndexedDB for reconnection. That record contains the handle and no board or history text. A
 subsequent visit queries read/write permission without prompting and automatically loads and
 validates the current on-disk bundle when access is still granted. Direct landing-page and sample
 entry, including reload, defer the file reads; the previous board can still be opened explicitly
@@ -87,6 +89,16 @@ bundle leaves the remembered selection intact. Only a successfully opened folder
 **Forget board folder** deletes that one IndexedDB record and clears the in-memory reference; it
 does not delete or modify files in the selected folder. Browser site-data removal and permission
 revocation are additional supported removal paths.
+
+New projects have a separate working copy in this browser's IndexedDB. It includes the board,
+history, settings, diagrams, shape packs, and their links, plus a project name, selected place,
+and file revisions used to avoid overwriting another computer's changes. The copy is local data,
+not part of the application-shell cache. It is kept for **Continue** after a tab closes; if the
+browser refuses persistent storage, the app keeps it in memory only and says it will be gone when
+the tab closes. Choosing OneDrive sends only project files to the chosen folder, not the entire
+device. Microsoft tokens stay in the current tab's memory, never in the working copy, and are
+refreshed there while the tab is open. No account name or provider file ID is stored with the
+project. Removing a project from this device does not delete its OneDrive copy.
 
 The fallback import workflow stores a validated bundle only in JavaScript memory for the current
 tab. It does not put Markdown, people, analytics, or archive bytes into IndexedDB, localStorage,
@@ -130,16 +142,12 @@ They must:
 - receive their own threat model, CSP, credential handling, retention policy, and incident
   response before publication.
 
-The separate-origin OneDrive proof of concept is documented in
-[OneDrive storage](onedrive-storage.md). Its explicit board connector mode uses only the
-app-folder scope and keeps the access token in current-tab memory. The public Pages build
-disables that board mode. The diagram connector uses the same narrow default scope and an
-optional, separate consent for the user's own OneDrive folders.
-The Google Drive proof of concept is documented in
-[Google Drive storage](google-drive-storage.md). Its `drive.appdata` access uses an injected
-reviewed token broker; Google client secrets and refresh tokens remain outside this static app.
-The public Pages build removes that board mode and its provider code. Diagram versions instead
-use only `drive.file` and Google's native picker through a separate broker grant.
+The OneDrive project connector is documented in [OneDrive storage](onedrive-storage.md). Its
+default is the narrow app-folder scope, with a separate consent for a folder elsewhere in the
+user's OneDrive. Access and refresh tokens stay in the current tab's memory only.
+The [Google Drive storage](google-drive-storage.md) proof of concept is not offered on public
+Pages. VS Code offers it only when a reviewed broker address is explicitly configured. Google
+client secrets and refresh tokens remain outside the static app.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

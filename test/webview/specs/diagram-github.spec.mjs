@@ -60,7 +60,7 @@ test('the toolbar saves to GitHub and asks before replacing a file', async ({ pa
   await mockGithub(page);
   await start(page);
   await homeBlank(page);
-  await page.locator('[data-testid="topbar-title"]').click();
+  await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
   await page.locator('[data-testid="topbar-title-input"]').fill('My diagram');
   await page.locator('[data-testid="topbar-title-input"]').press('Enter');
   await page.locator('[data-testid="topbar-more"]').click();

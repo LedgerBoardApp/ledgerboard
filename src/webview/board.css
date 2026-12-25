@@ -698,6 +698,73 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .board-actions-menu #sampleReturn .board-icon { transform: rotate(180deg); }
 .menu-divider { height: 1px; margin: 3px 5px; background: var(--line); }
 
+.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 26px 28px 28px; }
+.project-place-dialog > .dialog-header { min-height: 0; padding: 0; margin-bottom: 4px; border: 0; }
+.project-place-dialog .dialog-body { padding: 0; }
+.project-place-dialog h2 { font-size: 30px; line-height: 1.1; letter-spacing: -.025em; }
+.project-place-dialog p { color: var(--ink-2); }
+.project-place-dialog #projectPlaceCopy { font-size: 16.5px; }
+.project-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 22px 0 14px; }
+.project-place-name[hidden] + .project-places { margin-top: 10px; }
+.project-place { display: flex; min-width: 0; min-height: 222px; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px 20px 17px; color: var(--ink); background: var(--soft); border: 0; border-radius: 17px; text-align: left; font: 450 15px/1.4 var(--font); }
+.project-place:hover, .project-place:focus-visible { background: var(--card); box-shadow: 0 0 0 2px var(--ink), var(--mid); }
+.project-place[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+.project-place:disabled { opacity: .4; }
+.project-place svg { width: 58px; height: 44px; margin-bottom: 12px; color: var(--ink); fill: none; stroke: currentColor; stroke-width: 2.4; }
+.project-place, .topbar-actions { --landing-cloud: var(--status-blue); --landing-cloud-dark: color-mix(in oklab, var(--status-blue) 80%, var(--avatar-ink)); --landing-cloud-light: color-mix(in oklab, var(--status-blue) 45%, var(--avatar-base)); }
+.project-place strong { font-size: 20.5px; letter-spacing: -.028em; }
+.project-place span { color: var(--ink-2); }
+.project-place small { margin-top: auto; padding-top: 8px; color: var(--ink-3); font-size: 13.5px; overflow-wrap: anywhere; }
+.project-place[aria-current="true"] small { color: var(--ink); font-weight: 650; }
+.project-place-name, .project-rename-dialog label { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; }
+.project-place-name input, .project-rename-dialog input { min-height: 42px; padding: 7px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 450 14px var(--font); }
+.project-place-more { display: grid; gap: 8px; }
+.project-place-browse { justify-self: start; padding: 0; min-height: 34px; color: var(--ink-2); background: transparent; border: 0; text-decoration: underline; text-underline-offset: 3px; font: 450 12px var(--font); }
+.project-place-summary { display: block; margin: 10px 0 0; font-size: 16px; line-height: 1.6; }
+.project-place-summary b { color: var(--ink); font-weight: 660; }
+.project-place-summary svg { display: inline-block; width: 17px; height: 17px; margin: 0 5px 0 3px; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 2; }
+.project-place-summary .is-b { color: var(--coral); }
+.project-place-summary .is-d { color: var(--violet); }
+.project-place-message { margin: 0; font-size: 13px; }
+.project-place-message[data-tone="error"] { color: var(--danger); }
+.project-place-wait { display: flex; gap: 8px; }
+.topbar-actions .save-state[data-place="onedrive"] { padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); }
+.topbar-actions .save-state[data-place="onedrive"] .save-state-copy #saveStateAction { min-height: 34px; text-decoration: none; }
+.topbar-actions .save-state[data-place="onedrive"] { position: relative; }
+.topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
+.topbar-actions .save-state[data-place="onedrive"] .save-state-icon { width: 24px; height: 18px; flex-basis: 24px; color: var(--ink); background: transparent; }
+.topbar-actions .save-state[data-place="onedrive"] .save-state-icon:empty { display: none; }
+.topbar-actions .save-state[data-place="onedrive"] .save-state-icon:has(svg) { border: 0; animation: none; }
+.project-cloud-icon { width: 24px; height: 18px; fill: none; stroke: none; }
+.topbar-actions .save-state[data-place="local"] .save-state-icon { display: none; }
+.topbar-actions .save-state[data-place="onedrive"][data-project-state="auth"] { color: var(--ink-2); }
+.project-place-folders { display: grid; gap: 8px; }
+.project-place-folders > button { justify-self: start; }
+.project-place-folders #projectPlaceFolderList { display: grid; max-height: 190px; overflow: auto; gap: 3px; }
+.project-place-folders #projectPlaceFolderList button { min-height: 34px; text-align: left; }
+.project-rename-dialog { width: min(420px, calc(100vw - 28px)); }
+.project-rename-dialog form { padding: 0 20px 18px; }
+.project-rename-dialog .dialog-footer { padding: 0; }
+@media (max-width: 760px) {
+  .project-place-dialog { padding: 18px 16px 20px; }
+  .project-place-dialog h2 { font-size: 24px; }
+  .project-places { grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
+  .project-place { min-height: 70px; display: grid; grid-template-columns: 50px 1fr; gap: 2px 14px; padding: 14px 15px; }
+  .project-place svg { grid-row: 1 / 4; align-self: center; width: 46px; height: 35px; margin: 3px 0 0; }
+  .project-place span, .project-place small { grid-column: 2; }
+  .app-shell[data-project="true"] .topbar-actions .save-state { display: flex; }
+  .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStatePhrase,
+  .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStateAction { max-width: 25vw; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] { gap: 0; padding-inline: 7px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"]:not([data-project-state="saved"]) .save-state-icon { display: none; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction { width: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
+  .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut { min-width: 42px; font-size: 0; }
+  .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut::after { content: "Save"; font-size: 12px; }
+}
+
 .board-workspace { flex: none; width: 100%; max-width: none; margin: 0; padding: 0; }
 .app-shell[data-board-loaded="false"] .board-workspace { display: none; }
 .board-workspace .command-strip { min-height: 56px; margin: 0; padding: 9px 16px; gap: 12px; border: 0; }
