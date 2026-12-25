@@ -227,7 +227,8 @@ remain available independently, including before a hosted deployment.
 - **New ticket**, a column's plus button, or <kbd>N</kbd> opens quick add in that column.
   <kbd>Enter</kbd> adds a ticket and keeps the composer open; <kbd>Shift</kbd>+<kbd>Enter</kbd>
   starts a new line, and <kbd>Escape</kbd> or **Cancel** closes it. New tickets use the first
-  label, P2, and no assignee. A new empty board opens with the composer ready.
+  label, P2, and no assignee. A new empty board opens with the composer ready. Each new ticket
+  appears in its column and is announced to screen readers without covering the board.
 - Clear destination and insertion indicators while dragging tickets; cancelling leaves cards
   unchanged, with readable hover and keyboard focus in light and dark themes
 - Automatic ticket moves and ordinary edits; safe semantic merges for disjoint external changes
@@ -245,8 +246,9 @@ remain available independently, including before a hosted deployment.
 ### People, labels, and appearance
 
 Add people by name in the **People & labels** settings tab, then optionally assign a ticket in its editor.
-Assigned people appear on cards with compact avatars and can be used to filter the board. Assigning,
-reassigning, and clearing an assignee writes the previous and new person IDs to the history ledger.
+Assigned people appear on cards with compact avatars and can be used to filter the board. On phones,
+extra people stay reachable in **Filters** without crowding **New ticket**. Assigning, reassigning,
+and clearing an assignee writes the previous and new person IDs to the history ledger.
 While entering people or labels, Tab moves from the name to the ID. Automatic saves keep the active
 field and any unfinished text in place.
 

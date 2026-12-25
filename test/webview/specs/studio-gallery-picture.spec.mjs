@@ -57,7 +57,7 @@ test('the gallery searches linked ticket titles, shows only present kinds and of
     { path: 'Plans/Checkout.ledgerdraw', source: diagramSource('checkout', 'Checkout', { tickets: ['AO-001'] }) },
     { path: 'Plans/Azure named only.ledgerdraw', source: diagramSource('named', 'Azure named only') },
   ] });
-  await expect(home(page).getByRole('button', { name: 'Flowcharts', exact: true })).toBeVisible();
+  await expect(home(page).locator('.studio-home__filters')).toBeHidden();
   await expect(home(page).getByRole('button', { name: 'Azure', exact: true })).toHaveCount(0);
   const search = home(page).getByRole('searchbox', { name: 'Search diagrams' });
   await search.fill('AO-001');
@@ -96,7 +96,7 @@ test('gallery pictures wait still and draw only when visible with 300 diagrams i
   await expect.poll(() => home(page).locator('.studio-home__thumb-svg').count()).toBe(visible);
   expect(await home(page).locator('.studio-home__thumb-svg').count()).toBeLessThan(25);
   const animations = await waiting.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).animationName).filter((name) => name !== 'none'));
-  await expect(home(page).getByRole('button', { name: 'Flowcharts', exact: true })).toBeVisible();
+  await expect(home(page).locator('.studio-home__filters')).toBeHidden();
   await page.evaluate(() => Promise.all(document.getElementById('studioHome').getAnimations({ subtree: true })
     .filter((animation) => animation.effect?.getTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => {}))));
   const gallery = await measure(page);

@@ -246,13 +246,23 @@
   position: relative;
   display: flex;
   align-items: center;
+  gap: 6px;
+}
+
+.studio-lib-search-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
 .studio-lib-search-icon {
   position: absolute;
+  top: 50%;
   left: 10px;
   color: var(--ink-faint);
   pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .studio .studio-lib-search-input {
@@ -278,8 +288,10 @@
 
 .studio-lib-search-hint {
   position: absolute;
+  top: 50%;
   right: 9px;
   pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .studio-lib-search-input:focus ~ .studio-lib-search-hint,
@@ -289,8 +301,10 @@
 
 .studio-lib-clear {
   position: absolute;
+  top: 50%;
   right: 4px;
   color: var(--ink-soft);
+  transform: translateY(-50%);
 }
 
 .studio-lib-clear[hidden] {
@@ -3256,9 +3270,10 @@
   }
 
   .studio-topbar__end { justify-content: flex-end; gap: 6px; }
-  .studio-topbar__start { gap: 3px; }
+  .studio-topbar__start { gap: 6px; }
   .studio-topbar__title-wrap { flex: 1; }
   .studio-topbar__title { max-width: 100%; }
+  .studio-topbar__title-input { width: min(var(--title-width, 220px), 100%); max-width: 100%; min-width: 0; }
   .studio-topbar__tickets { flex: none; margin: 0; max-width: 125px; }
   .studio-topbar__ticket { max-width: 125px; padding: 0 5px; }
   .studio-topbar__ticket-label { display: inline; }
@@ -3346,19 +3361,54 @@
     min-height: 29px;
   }
 
+  .studio[data-phone="true"][data-home="false"] .studio-lib-search-hint,
   .studio[data-phone="true"][data-home="false"] .studio-lib-cloud-note {
-    grid-column: 1 / -1;
-    margin: 0;
+    display: none;
   }
 
+  .studio[data-phone="true"][data-home="false"] .studio-lib-packs-button {
+    flex: none;
+    min-height: 29px;
+    padding-inline: 5px;
+  }
+
+  .studio[data-phone="true"][data-home="false"] .studio-lib-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 3px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-padding-inline: 8px;
+    scroll-snap-type: x proximity;
+  }
+
+  .studio[data-phone="true"][data-home="false"] .studio-lib-section:not([hidden]),
+  .studio[data-phone="true"][data-home="false"] .studio-lib-packs:not([hidden]),
+  .studio[data-phone="true"][data-home="false"] .studio-lib-pack-body:not([hidden]),
+  .studio[data-phone="true"][data-home="false"] .studio-lib-group,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-group-body:not([hidden]) { display: contents; }
+
+  .studio[data-phone="true"][data-home="false"] .studio-lib-heading,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-quick-heading,
+  .studio[data-phone="true"][data-home="false"] .studio-lib-results-title { display: none; }
+
   .studio[data-phone="true"][data-home="false"] .studio-lib-grid {
-    grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 0;
   }
 
   .studio[data-phone="true"][data-home="false"] .studio-lib-item {
-    min-height: 60px;
+    flex: none;
+    width: 66px;
+    min-height: 72px;
     padding: 2px 0;
+    scroll-snap-align: start;
   }
+
+  .studio[data-phone="true"][data-home="false"] .studio-lib-empty { flex: 1 0 100%; }
 }
 
 /* T: diagram tree */

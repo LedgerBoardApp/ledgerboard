@@ -3011,6 +3011,9 @@ dialog::backdrop {
 .toast {
   --toast-edge: transparent;
   --toast-accent: var(--coral);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   width: min(360px, calc(100vw - 36px));
   padding: 9px 11px 9px 17px;
   color: var(--toast-ink);
@@ -3023,6 +3026,8 @@ dialog::backdrop {
   line-height: 1.45;
   animation: toast-in var(--motion) var(--ease);
 }
+
+.toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .toast[data-tone="error"] {
   --toast-accent: var(--danger-signal);

@@ -115,7 +115,22 @@ test('the linked preview keeps the approved lilac and geometry at narrow widths 
   expect(bounds.x).toBeLessThan(30);
   expect(bounds.y).toBe(168);
   expect(bounds.height).toBeGreaterThan(230);
-  expect(bounds.height).toBeLessThan(255);
+  const layout = await card.evaluate((node) => {
+    const rect = (element) => element.getBoundingClientRect();
+    const space = rect(node.querySelector('.card-linked-space'));
+    const picture = rect(node.parentElement.querySelector('.card-linked-preview'));
+    const footer = rect(node.querySelector('.card-footer'));
+    const style = getComputedStyle(node);
+    return {
+      space: space.height, picture: picture.height, gap: footer.top - picture.bottom,
+      bottom: footer.bottom - rect(node).top + (Number.parseFloat(style.paddingBottom) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0),
+    };
+  });
+  expect(layout.space).toBe(142);
+  expect(layout.picture).toBeCloseTo(layout.space, 1);
+  expect(layout.gap).toBeGreaterThanOrEqual(11);
+  expect(layout.gap).toBeLessThanOrEqual(15);
+  expect(bounds.height).toBeCloseTo(layout.bottom, 1);
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.locator('#startThemeButton').click();
     await expect(linked(page)).toHaveCSS('background-color', theme === 'light' ? 'oklch(0.928 0.039 293)' : 'oklch(0.298 0.052 290)');
@@ -340,6 +355,8 @@ test('sample and real drafts, filters and unsaved diagrams stay separate, includ
   await memoryOnly(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('.kanban-column')).toHaveCount(5);
+  await expect(page.locator('#appShell')).toHaveAttribute('data-project', 'true');
   await quickAdd(page, 'Real AO-001');
   await page.locator('#boardAnalyticsButton').click();
   await page.locator('#overviewColumns [data-overview-column="inbox"]').click();
@@ -360,6 +377,9 @@ test('sample and real drafts, filters and unsaved diagrams stay separate, includ
   await expect(page.locator('#searchInput')).toHaveValue('Real AO-001');
   await expect(page.locator('#filterSummary')).toContainText('Inbox');
   await expect(page.locator('#filterSummary')).toContainText('Search: Real AO-001');
+  await page.locator('#startBoardLink').click();
+  await expect(board(page)).toBeVisible();
+  await expect(page.locator('#appShell')).toHaveAttribute('data-view', 'board');
   await page.locator('#startDiagramsLink').click();
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*diagram/);
   await expect(page.locator('#studioSaveChip')).toContainText('Saved');

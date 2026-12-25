@@ -127,6 +127,8 @@
     const expanded = readExpanded();
     const entries = new Map();
     const cleanups = [];
+    const phoneMedia = root.matchMedia?.("(max-width: 560px)");
+    let phone = Boolean(phoneMedia?.matches);
     let signature = "";
     let query = "";
     let provider = "shapes";
@@ -159,15 +161,17 @@
     const packsButton = el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
       "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…");
     const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true }, "Uses built-in service icons until official icons are added.");
-    const head = el("div", { class: "studio-lib-head" },
-      el("div", { class: "studio-lib-search" }, icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
-        el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton),
-      tabs);
+    const searchField = el("div", { class: "studio-lib-search-field" },
+      icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
+      el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton);
+    const searchRow = el("div", { class: "studio-lib-search" }, searchField);
+    const head = el("div", { class: "studio-lib-head" }, searchRow, tabs);
     const recentSection = el("section", { class: "studio-lib-section", dataset: { section: "recent" }, hidden: true });
     const resultsSection = el("section", { class: "studio-lib-section studio-lib-results", dataset: { section: "results" }, hidden: true, "aria-live": "off" });
     const packsHost = el("div", { class: "studio-lib-packs" });
     const body = el("div", { class: "studio-lib-body studio-scroll", id: `${id}Body` }, recentSection, resultsSection, packsHost);
-    const wrapper = el("div", { class: "studio-lib" }, head, body, el("div", { class: "studio-lib-footer" }, cloudNote, packsButton));
+    const footer = el("div", { class: "studio-lib-footer" }, cloudNote, packsButton);
+    const wrapper = el("div", { class: "studio-lib" }, head, body, footer);
     clear(container).append(wrapper);
     container.classList.add("studio-lib-panel");
 
@@ -178,7 +182,7 @@
           observer.unobserve(record.target);
           paint(record.target);
         }
-      }, { root: body, rootMargin: "160px 0px" })
+      }, { root: body, rootMargin: "160px" })
       : null;
 
     // ---- Sections and items ---------------------------------------------------------------------
@@ -238,7 +242,7 @@
     }
 
     function toggle({ key, label, count, level, region, thumb, onOpen, fallback = true }) {
-      const open = isExpanded(key, fallback);
+      const open = phone || isExpanded(key, fallback);
       const button = el("button", {
         type: "button", class: `studio-lib-toggle studio-lib-toggle--${level}`, "aria-expanded": String(open), tabindex: "-1",
         "aria-controls": region.id, dataset: { nav: "header", key },
@@ -250,6 +254,7 @@
       region.hidden = !open;
       if (open) onOpen?.();
       button.addEventListener("click", () => {
+        if (phone) return;
         const next = button.getAttribute("aria-expanded") !== "true";
         button.setAttribute("aria-expanded", String(next));
         region.hidden = !next;
@@ -258,6 +263,14 @@
         if (next) onOpen?.();
       });
       return el(level === "pack" ? "h2" : "h3", { class: "studio-lib-heading" }, button);
+    }
+
+    function syncPhoneLayout() {
+      const parent = phone ? searchRow : footer;
+      if (packsButton.parentElement !== parent) parent.append(packsButton);
+      footer.hidden = phone;
+      cloudNote.hidden = phone || provider === "shapes";
+      recentSection.hidden = phone || Boolean(query) || !recentSection.querySelector("[data-nav='item']");
     }
 
     function packThumb(section) {
@@ -340,6 +353,7 @@
         tab.setAttribute("aria-selected", String(selected));
         tab.tabIndex = selected ? 0 : -1;
       }
+      body.scrollLeft = 0;
       buildPacks();
     }
 
@@ -356,7 +370,7 @@
       const nodes = provider === "shapes" ? [...quickShapes(), ...sections
         .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)] : sections.map(cloudSection);
       packsHost.classList.toggle("studio-lib-cloud", provider !== "shapes");
-      cloudNote.hidden = provider === "shapes";
+      syncPhoneLayout();
       clear(packsHost).append(...nodes);
       if (!sections.length) {
         packsHost.append(el("p", { class: "studio-lib-empty" }, "No shape packs are installed."));
@@ -390,7 +404,7 @@
       clear(recentSection).append(
         toggle({ key: "recent", label: "Recently used", level: "pack", region, thumb: el("span", { class: "studio-lib-thumb" }, icon("lib-recent", { size: 16 })) }),
         region);
-      recentSection.hidden = !list.length || Boolean(query);
+      recentSection.hidden = phone || !list.length || Boolean(query);
     }
 
     function renderResults() {
@@ -420,7 +434,7 @@
       packsHost.hidden = Boolean(query);
       if (query) renderResults();
       else clear(resultsSection);
-      recentSection.hidden = Boolean(query) || !recentSection.querySelector("[data-nav='item']");
+      recentSection.hidden = phone || Boolean(query) || !recentSection.querySelector("[data-nav='item']");
       syncRoving();
       if (focus) search.focus();
     }
@@ -429,6 +443,7 @@
 
     function navigable() {
       return [...body.querySelectorAll("[data-nav]")].filter((node) => {
+        if (phone && node.dataset.nav === "header") return false;
         const hidden = node.closest("[hidden]");
         return !hidden || !body.contains(hidden);
       });
@@ -463,6 +478,14 @@
     }
 
     function moveInGrid(node, key) {
+      if (phone) {
+        const items = navigable().filter((item) => item.dataset.nav === "item");
+        const index = items.indexOf(node);
+        const next = m.libraryRovingIndex(index, key, { count: items.length });
+        if (next !== index && items[next]) setCurrent(items[next], true);
+        else if (index === 0 && key === "ArrowLeft") search.focus();
+        return;
+      }
       const gridNode = node.closest(".studio-lib-grid");
       const items = [...gridNode.querySelectorAll("[data-nav='item']")];
       const index = items.indexOf(node);
@@ -794,6 +817,11 @@
     });
     listen(container, "focusin", refreshIfChanged);
     listen(container, "pointerenter", refreshIfChanged);
+    if (phoneMedia) listen(phoneMedia, "change", (event) => {
+      phone = event.matches;
+      syncPhoneLayout();
+      buildPacks();
+    });
     const host = document.getElementById("studioCanvasHost");
     listen(host, "dragover", onHostDragOver);
     listen(host, "drop", onHostDrop);
