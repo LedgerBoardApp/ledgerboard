@@ -234,7 +234,7 @@ test.describe('Studio autosave', () => {
     const pageName = await page.evaluate(() => window.LedgerBoardStudio.store.getState().page.name);
     await expect(activeTab).toHaveText(pageName);
 
-    await page.getByRole('tab', { name: 'Layers' }).click();
+    await chooseFromMenu(page, 'topbar-more', 'Layers');
     await page.getByRole('button', { name: 'Add layer' }).click();
     const rename = page.getByRole('textbox', { name: /^Rename layer / });
     await rename.fill('Active services');

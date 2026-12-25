@@ -272,11 +272,13 @@ test('the selection summary names one object or counts several by kind', async (
     c: { kind: 'arrow', from: ['a', 'east'], to: ['b', 'west'] },
     i: { kind: 'ink', points: [[0, 0], [1, 1]] },
     g: { kind: 'group', members: ['a', 'b'] },
+    s: { kind: 'shape', shape: 'services.internet', box: [0, 0, 48, 48], text: 'Front Door' },
   });
   assert.equal(inspectorSummary(diagram, []), null);
   assert.equal(inspectorSummary(diagram, ['zzz']), null);
   assert.deepEqual(inspectorSummary(diagram, ['a']), { title: 'Rectangle', detail: 'Checkout', count: 1 });
   assert.deepEqual(inspectorSummary(diagram, ['b']), { title: 'Document', detail: '', count: 1 });
+  assert.deepEqual(inspectorSummary(diagram, ['s']), { title: 'Front Door', detail: '', count: 1 });
   assert.deepEqual(inspectorSummary(diagram, ['a', 'b', 't', 'c', 'i', 'g']), {
     title: '6 objects', detail: '2 shapes, 1 text, 1 connector, 1 pen stroke, 1 group', count: 6,
   });

@@ -156,6 +156,49 @@ test('styled elbows route around shapes, drop collinear joints and label the mid
   }), 'the detour is orthogonal');
 });
 
+test('an explicit corner radius rounds elbows without changing square or straight geometry', async () => {
+  const api = await load();
+  const square = api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e');
+  const rounded = api.connectorGeometry(lowered({ style: { routing: 'elbow', cornerRadius: 8 } }), 'e');
+  assert.equal(square.path, 'M140 30 L252 30 L252 230 L260 230');
+  assert.match(rounded.path, /Q200 30 200 38/);
+  assert.match(rounded.path, /Q200 230 208 230/);
+  assert.deepEqual(xy(rounded), [[140, 30], [200, 30], [200, 230], [260, 230]]);
+  const straight = api.connectorGeometry(lowered({ style: { routing: 'straight', cornerRadius: 8 } }), 'e');
+  assert.equal(straight.path, 'M140 30 L260 230');
+});
+
+test('rounded elbows reserve 24 at bound ends, keep a free end straight and leave square routes alone', async () => {
+  const api = await load();
+  const page = lowered({ style: { routing: 'elbow', cornerRadius: 8 } });
+  const near = { ...page, objects: { ...page.objects, b: { ...page.objects.b, box: [188, 200, 140, 60] } } };
+  const geometry = api.connectorGeometry(near, 'e');
+  const points = xy(geometry);
+  assert.equal(points[1][0] - points[0][0], 24);
+  assert.equal(points.at(-1)[0] - points.at(-2)[0], 24);
+  const tight = { ...page, objects: { ...page.objects, b: { ...page.objects.b, box: [160, 200, 140, 60] } } };
+  const tightPoints = xy(api.connectorGeometry(tight, 'e'));
+  assert.equal(tightPoints[1][0] - tightPoints[0][0], 10);
+  assert.equal(tightPoints.at(-1)[0] - tightPoints.at(-2)[0], 10);
+  const loose = { ...page, objects: { ...page.objects, e: { ...page.objects.e, to: [320, 190] } } };
+  assert.deepEqual(xy(api.connectorGeometry(loose, 'e')), [[140, 30], [320, 190]]);
+  assert.equal(api.connectorGeometry(loose, 'e').path, 'M140 30 L320 190');
+  assert.deepEqual(xy(api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e')),
+    [[140, 30], [252, 30], [252, 230], [260, 230]]);
+});
+
+test('rounded paths cap short segments and preserve empty, straight and duplicate points', async () => {
+  const api = await load();
+  assert.equal(api.roundedConnectorPath([], 8), '');
+  assert.equal(api.roundedConnectorPath([[0, 0]], 8), 'M0 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0]], 8), 'M0 0 L10 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [20, 0]], 8), 'M0 0 L10 0 L20 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [10, 0]], 8), 'M0 0 L10 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [0, 0], [10, 10]], 8), 'M0 0 L10 10');
+  assert.equal(api.roundedConnectorPath([[0, 0], [4, 0], [4, 4]], 8), 'M0 0 Q4 0 4 4');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [10, 10], [20, 10]], 20), 'M0 0 L5 0 Q10 0 10 5 Q10 10 15 10 L20 10');
+});
+
 test('legacy obstacle-routed connectors keep their version 1 paths and labels', async () => {
   const api = await load();
   const page = lowered({ extensions: legacy });

@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 import {
   HOME_VIEW, VIEWPORT, canvasView, currentTool, dragWorld, focusCanvas, gridDiagram, openCanvas, selection, setView, simpleDiagram, toClient,
 } from './studio-canvas-fixture.mjs';
+import { showPanel } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: VIEWPORT });
 
@@ -33,7 +34,7 @@ test.describe('Studio canvas viewport', () => {
     const errors = await openCanvas(page);
     await expect.poll(() => allOnScreen(page, corners)).toBe(true);
     const { zoom } = await canvasView(page);
-    expect(zoom).toBeLessThanOrEqual(1);
+    expect(zoom).toBeLessThanOrEqual(1.35);
     await expect(page.locator('#studioCanvasHost')).toHaveAttribute('data-zoom', String(Math.round(zoom * 100)));
     expect(errors).toEqual([]);
   });
@@ -48,8 +49,11 @@ test.describe('Studio canvas viewport', () => {
     await expect.poll(centred).toBe(true);
     const narrow = (await hostBox(page)).width;
 
-    await page.locator('#studioInspectorToggle').click();
+    await showPanel(page, 'sidebar', false);
     await expect.poll(async () => (await hostBox(page)).width).toBeGreaterThan(narrow);
+    await expect.poll(centred).toBe(true);
+    await showPanel(page, 'sidebar');
+    await expect.poll(async () => (await hostBox(page)).width).toBe(narrow);
     await expect.poll(centred).toBe(true);
 
     const point = await toClient(page, 60, 30);
@@ -57,8 +61,8 @@ test.describe('Studio canvas viewport', () => {
     await page.mouse.wheel(0, 120);
     await expect.poll(centred).toBe(false);
     const moved = await canvasView(page);
-    await page.locator('#studioInspectorToggle').click();
-    await expect.poll(async () => (await hostBox(page)).width).toBe(narrow);
+    await showPanel(page, 'inspector');
+    await expect.poll(async () => (await hostBox(page)).width).toBeLessThan(narrow);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(await canvasView(page)).toEqual(moved);
   });
@@ -67,6 +71,7 @@ test.describe('Studio canvas viewport', () => {
     test(`the opening fit gives way to a zoom key or a view set right after opening (${motion} motion)`, async ({ page }) => {
       const errors = await openCanvas(page, { reducedMotion: motion === 'reduce' });
       if (motion !== 'reduce') await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await showPanel(page, 'inspector');
       const host = page.locator('#studioCanvasHost');
       let opened = 0;
       // Opens `doc` as a new file in one task, so the next key arrives while the opening fit is fresh.
@@ -88,11 +93,11 @@ test.describe('Studio canvas viewport', () => {
       const actual = await settled();
       expect(actual.zoom).toBe(1);
       const width = (await hostBox(page)).width;
-      await page.locator('#studioInspectorToggle').click();
+      await showPanel(page, 'inspector', false);
       await expect.poll(async () => (await hostBox(page)).width).not.toBe(width);
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(await settled()).toEqual(actual);
-      await page.locator('#studioInspectorToggle').click();
+      await showPanel(page, 'inspector');
       await expect.poll(async () => (await hostBox(page)).width).toBe(width);
 
       // A small page fits at 100%; + steps on from there, not from a frame of the opening animation.

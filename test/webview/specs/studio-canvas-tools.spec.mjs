@@ -4,6 +4,7 @@ import {
   HOME_VIEW, VIEWPORT, addedObjects, canUndo, clickWorld, currentTool, dragWorld, dropBox, emptyDiagram,
   focusCanvas, openCanvas, pageOrder, shapeRefOf, simpleDiagram, studioObject, studioState, textInput, waitForAdded,
 } from './studio-canvas-fixture.mjs';
+import { showShapes } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: VIEWPORT });
 
@@ -265,7 +266,9 @@ test.describe('Studio canvas tools', () => {
   });
 
   test('the shape picker arms a library shape, remembers it as recent and opens the library', async ({ page }) => {
-    await openCanvas(page, { view: HOME_VIEW, panel: 'tree' });
+    await openCanvas(page, { view: HOME_VIEW });
+    await page.getByTestId('topbar-more').click();
+    await page.getByRole('menuitem', { name: 'Folders', exact: true }).click();
     await page.locator('#studioDockShapes').click();
     const pop = page.locator('.studio-dock-pop');
     await expect(pop).toBeVisible();
@@ -297,7 +300,9 @@ test.describe('Studio canvas tools', () => {
 
   test('"More shapes…" reopens a hidden sidebar on the Shapes tab with the search focused', async ({ page }) => {
     await openCanvas(page, { view: HOME_VIEW, panel: 'tree' });
-    await page.locator('#studioSidebarToggle').click();
+    await page.getByTestId('topbar-more').click();
+    await page.getByRole('menuitem', { name: 'View options' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show sidebar' }).click();
     await expect(page.locator('#studioSidebar')).toBeHidden();
     await page.locator('#studioDockShapes').click();
     await page.locator('#studioDockMoreShapes').click();
@@ -315,7 +320,7 @@ test.describe('Studio canvas tools', () => {
     await openCanvas(page, { doc: emptyDiagram(), view: HOME_VIEW });
     const hint = page.locator('#studioEmptyHint');
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText('Drag a shape from the library');
+    await expect(hint).toContainText('Drag a shape in, or start from one of these.');
     await focusCanvas(page);
     await page.keyboard.press('r');
     await dragWorld(page, [0, 0], [100, 60], { release: false });
@@ -329,16 +334,14 @@ test.describe('Studio canvas tools', () => {
   });
 
   for (const viewport of [VIEWPORT, { width: 620, height: 800 }]) {
-    test(`the empty-page hint's search button opens the shape library search at ${viewport.width} px`, async ({ page }) => {
+    test(`the empty page keeps shape search in the library at ${viewport.width} px`, async ({ page }) => {
       await page.setViewportSize(viewport);
       const errors = await openCanvas(page, { doc: emptyDiagram() });
-      const search = page.getByRole('button', { name: 'Search shapes' });
-      await expect(search).toBeVisible();
-      await expect(page.locator('#studioEmptyHint')).toContainText('press / on the canvas');
-      await search.click();
+      await expect(page.locator('#studioEmptyHint').getByRole('button', { name: 'Search shapes' })).toHaveCount(0);
+      await showShapes(page);
       await expect(page.locator('#studioTabShapes')).toHaveAttribute('aria-selected', 'true');
       const field = page.locator('#studioLibrarySearch');
-      await expect(field).toBeFocused();
+      await field.focus();
       await expect(field).toBeInViewport();
       const before = await pageOrder(page);
       await page.keyboard.type('diamond');
@@ -350,13 +353,11 @@ test.describe('Studio canvas tools', () => {
     });
   }
 
-  test('the empty-page hint\'s search button works from the keyboard', async ({ page }) => {
+  test('the empty-page search shortcut works from the keyboard', async ({ page }) => {
     await openCanvas(page, { doc: emptyDiagram() });
     await focusCanvas(page);
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Search shapes' })).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#studioLibrarySearch')).toBeFocused();
+    await page.keyboard.press('/');
+    await expect(page.locator('#studioQuickCreateInput')).toBeFocused();
   });
 
   test('Esc returns any tool to Select', async ({ page }) => {

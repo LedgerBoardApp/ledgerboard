@@ -459,11 +459,15 @@
       ], { label: `Actions for ${stemOf(node.name)}`, ...options });
     }
 
-    function openNode(node) {
+    function openNode(node, source) {
       lastFocus = node.path;
-      if (ctx.sample?.active()) ctx.sample.open?.(node.file?.id);
-      else if (directory?.open) directory.open(node.path);
-      else if (node.file) void editor.openEntry?.(node.file);
+      const change = () => {
+        if (ctx.sample?.active()) return ctx.sample.open?.(node.file?.id);
+        if (directory?.open) return directory.open(node.path, { wait: true });
+        if (node.file) return editor.openEntry?.(node.file);
+      };
+      const outcome = ctx.transition ? ctx.transition({ source, target: "#studioCanvasHost", change }) : change();
+      if (outcome?.catch) void outcome.catch((error) => root.console?.error?.(error));
     }
 
     function card(node, { showFolder = false } = {}) {
@@ -525,7 +529,7 @@
       });
       article.addEventListener("dragend", () => root.document.dispatchEvent(new root.CustomEvent("studio-diagram-drag")));
       link.addEventListener("click", () => ctx.ticketLinksButton?.(link, file));
-      open.addEventListener("click", () => openNode(node));
+      open.addEventListener("click", () => openNode(node, open.querySelector(".studio-home__thumb")));
       open.addEventListener("keydown", (event) => {
         if (event.key === "F2") {
           event.preventDefault();
@@ -816,22 +820,22 @@
         const groups = D.studioTreeSections ? D.studioTreeSections(view.tree) : [{ path: "", name: "", files }];
         const topLevel = groups.find((group) => !group.path);
         if (!topLevel && groups.some(group => group.path)) groups.unshift({ path: "", name: "", files: [] });
+        const hasFolders = D.studioTreeFolders ? D.studioTreeFolders(current.tree).length > 0 : groups.some(group => group.path);
         const recent = total >= 12 && D.studioTreeRecent ? D.studioTreeRecent(view.tree, 4) : [];
         if (recent.length) sections.push(section({
           id: "recent", heading: "Recent", headingIcon: "home-clock",
-          cards: recent.map((node) => card(node, { showFolder: true })),
+          cards: recent.map((node) => card(node, { showFolder: hasFolders })),
         }));
-        const onlyTop = groups.length === 1 && !recent.length;
         groups.forEach((group, index) => {
           const cards = group.files.map((node) => card(node));
           if (!group.path && !cards.length) return;
           sections.push(section({
             id: group.path ? `folder-${index}` : "top",
-            heading: onlyTop ? "Diagrams" : "Top level",
+            heading: group.path ? group.name || group.path : hasFolders ? "Top level" : "All diagrams",
             headingIcon: group.path ? "tree-folder" : null,
             path: group.path || null,
             cards,
-            bare: onlyTop,
+            bare: false,
             action: group.path ? el("button", {
               type: "button",
               class: "studio-btn studio-btn--ghost studio-btn--small studio-home__section-new",

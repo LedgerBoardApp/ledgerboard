@@ -2,10 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const servicePack = require('../../images/service-icons/services.ledgerpack.json');
 
 const modules = Promise.all([
   import('../../src/webview/diagram-canvas-gestures.mjs'),
   import('../../src/webview/diagram-pack-basic.mjs'),
+  import('../../src/webview/diagram-packs.mjs'),
 ]).then(([gestures]) => gestures);
 
 const close = (actual, expected, epsilon = 1e-6) => assert.ok(Math.abs(actual - expected) < epsilon, `${actual} ≈ ${expected}`);
@@ -91,6 +93,34 @@ test('quick-connect spots sit on each side with outward normals and page directi
   const turned = canvasSides({ kind: 'rect', box: [0, 0, 100, 50], rotation: 90 });
   assert.deepEqual(turned.map(side => side.direction), ['east', 'south', 'west', 'north']);
   closePoint(turned[0].point, [75, 25]);
+});
+
+test('service connection dots use the icon ports, not the middle of the label box', async () => {
+  const { canvasSides } = await modules;
+  const service = { kind: 'shape', shape: 'services.container', box: [10, 20, 112, 104] };
+  const sides = canvasSides(service);
+  assert.deepEqual(sides.find(side => side.side === 'east').point, [102, 52]);
+  assert.deepEqual(sides.find(side => side.side === 'west').point, [30, 52]);
+  assert.deepEqual(sides.find(side => side.side === 'north').point, [66, 20]);
+  assert.deepEqual(sides.find(side => side.side === 'south').point, [66, 124]);
+  assert.deepEqual(canvasSides({ kind: 'shape', box: [0, 0, 100, 50] }),
+    canvasSides({ kind: 'rect', box: [0, 0, 100, 50] }), 'a missing pack ref still has ordinary connection spots');
+});
+
+test('service dots fall back to the whole box when a pack lacks all four named ports', async () => {
+  const { canvasSides } = await modules;
+  const { registerPack, unregisterPack } = await import('../../src/webview/diagram-packs.mjs');
+  assert.equal(unregisterPack('services'), true);
+  try {
+    registerPack({ ...servicePack, shapes: [{ ...servicePack.shapes[0],
+      ports: [{ id: 'north', x: 'w/2', y: 0, dir: 'north' }] }] });
+    const sides = canvasSides({ kind: 'shape', shape: 'services.ai', box: [10, 20, 112, 104] });
+    assert.deepEqual(sides.map(side => side.side), ['north', 'east', 'south', 'west']);
+    assert.deepEqual(sides[1].point, [122, 72]);
+  } finally {
+    unregisterPack('services');
+    registerPack(servicePack);
+  }
 });
 
 test('connector targets snap to ports, attach inside outlines and skip excluded, locked and hidden shapes', async () => {

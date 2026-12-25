@@ -48,6 +48,10 @@
   outline-offset: -2px;
 }
 
+.studio[data-keyboard="false"] .studio-canvas-host .studio-canvas:focus-visible {
+  outline: none;
+}
+
 /* A large page keeps the canvas on its own compositor layer: a wheel or pinch zoom scales it as a
    picture until the zoom rests, instead of laying out thousands of labels again on every step. */
 .studio-canvas-host[data-culling] .studio-canvas {
@@ -64,6 +68,10 @@
 .studio-canvas-host[data-zooming]:has(> .studio-canvas:focus-visible) {
   outline: 2px solid color-mix(in srgb, var(--studio-sel) 70%, transparent);
   outline-offset: -2px;
+}
+
+.studio[data-keyboard="false"] .studio-canvas-host[data-zooming]:has(> .studio-canvas:focus-visible) {
+  outline: none;
 }
 
 /* The edge the scaled canvas uncovers takes the canvas's gestures, touch included. */
@@ -395,8 +403,8 @@ path.studio-hover-outline {
   z-index: 1;
   display: grid;
   justify-items: center;
-  gap: 4px;
-  width: min(320px, calc(100% - 48px));
+  gap: 12px;
+  width: min(640px, calc(100% - 32px));
   color: var(--ink-faint);
   text-align: center;
   transform: translate(-50%, -50%);
@@ -404,23 +412,127 @@ path.studio-hover-outline {
   animation: studio-canvas-fade 240ms ease both;
 }
 
-.studio-empty-hint-art {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  margin-bottom: 10px;
-  color: var(--studio-sel);
-  background: color-mix(in srgb, var(--studio-sel) 9%, transparent);
-  border: 1.5px dashed color-mix(in srgb, var(--studio-sel) 45%, transparent);
-  border-radius: 16px;
-}
-
 .studio-empty-hint-title {
   margin: 0;
+  color: var(--ink-2);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.studio-empty-starts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  pointer-events: auto;
+}
+
+.studio-empty-start {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.studio-empty-start-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1.7;
+  padding: 8px;
+  background: var(--card);
+  border-radius: 9px;
+  box-shadow: var(--low), 0 0 0 1px var(--line);
+}
+
+.studio-empty-start-art svg { width: 100%; height: 100%; }
+.studio-empty-start:hover .studio-empty-start-art { box-shadow: 0 0 0 2px var(--violet); }
+
+@media (max-width: 560px) {
+  .studio-empty-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.studio-selection-toolbar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--low);
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+}
+
+.studio-selection-toolbar[hidden],
+.studio-selection-colours[hidden],
+.studio-selection-action[hidden] {
+  display: none;
+}
+
+.studio-selection-colours {
+  display: flex;
+  gap: 3px;
+  padding: 0 3px;
+}
+
+.studio-selection-colour {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.studio-selection-colour::before {
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  background: var(--swatch);
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 50%;
+  content: "";
+}
+
+.studio-selection-colour[aria-pressed="true"]::before {
+  outline: 2px solid var(--studio-sel);
+  outline-offset: 1px;
+}
+
+.studio-selection-action {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
   color: var(--ink-soft);
-  font-size: 15px;
-  font-weight: 650;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.studio-selection-action:hover:not(:disabled) {
+  color: var(--studio-sel-ink);
+  background: var(--studio-sel-soft);
+}
+
+.studio-selection-action:disabled {
+  opacity: 0.4;
 }
 
 .studio-empty-hint-text {
@@ -490,7 +602,7 @@ path.studio-hover-outline {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
-  box-shadow: var(--low);
+  box-shadow: 0 1px 2px hsl(var(--shade)/.06);
   backdrop-filter: none;
 }
 
@@ -548,14 +660,7 @@ body.vscode-high-contrast .studio-dock.studio-dock-ready {
 }
 
 .studio-dock-key {
-  position: absolute;
-  right: 3px;
-  bottom: 2px;
-  color: var(--ink-faint);
-  font-size: 9px;
-  font-weight: 650;
-  line-height: 1;
-  pointer-events: none;
+  display: none;
 }
 
 .studio-dock-button.is-active .studio-dock-key {

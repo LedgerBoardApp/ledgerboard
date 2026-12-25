@@ -26,9 +26,12 @@
 
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
   const MIME = "application/x-ledgerboard-shape";
+  const MIME_NAME = "application/x-ledgerboard-shape-name";
+  const MIME_KEY = "application/x-ledgerboard-shape-key";
   const STATE_KEY = "ledgerboard.studio.library.sections";
   const LARGE_PACK = 120;
   const CELL = 40;
+  const SHAPES_PACKS = ["basic", "flowchart", "symbols", "annotation", "services"];
   const mounts = new WeakMap();
   const previews = new Map();
   let counter = 0;
@@ -64,13 +67,18 @@
     return node;
   }
 
-  function buildPreview(ref, cell, { padding = 3, strokeWidth = 1.5 } = {}) {
+  function buildPreview(ref, cell, { padding = 3, strokeWidth = 1.5, fill } = {}) {
     const m = model();
     const svg = dom().svgEl("svg", {
       class: "studio-lib-svg", viewBox: `0 0 ${cell} ${cell}`, width: cell, height: cell, "aria-hidden": "true", focusable: "false",
     });
     try {
-      const plan = m.libraryPreview(ref, { cell, padding, strokeWidth });
+      if (ref === "text") {
+        svg.append(dom().svgEl("text", { x: cell / 2, y: cell / 2 + 7, "text-anchor": "middle", fill: "currentColor",
+          "font-size": "23", "font-family": "var(--font)", "font-weight": "600" }, "Aa"));
+        return svg;
+      }
+      const plan = m.libraryPreview(ref, { cell, padding, strokeWidth, fill });
       const record = plan && m.renderObject(plan.page, "preview", { theme: m.libraryPreviewTheme });
       if (!record) throw new Error(`No preview for ${ref}`);
       svg.append(recordToSvg(record));
@@ -84,7 +92,7 @@
 
   /** A cached, cloned preview of `ref` drawn in a `cell`-unit square. */
   function preview(ref, version, cell = CELL, options) {
-    const key = `${ref}@${version}|${cell}`;
+    const key = `${ref}@${version}|${cell}|${options?.padding ?? 3}|${options?.strokeWidth ?? 1.5}|${options?.fill ?? ""}`;
     if (!previews.has(key)) previews.set(key, buildPreview(ref, cell, options));
     return previews.get(key).cloneNode(true);
   }
@@ -121,9 +129,11 @@
     const cleanups = [];
     let signature = "";
     let query = "";
+    let provider = "shapes";
     let announceTimer = 0;
     let drawerTimer = 0;
     let drawerClosedForDrag = false;
+    let paletteOpen = false;
 
     const listen = (target, type, handler, options) => {
       target?.addEventListener(type, handler, options);
@@ -134,23 +144,30 @@
 
     const search = el("input", {
       class: "studio-input studio-lib-search-input", id: "studioLibrarySearch", type: "search", autocomplete: "off",
-      spellcheck: "false", placeholder: "Search shapes", "aria-label": "Search shapes", "aria-controls": `${id}Body`,
+      spellcheck: "false", placeholder: "Find a shape", "aria-label": "Search shapes", "aria-controls": `${id}Body`,
       "aria-keyshortcuts": m.inspectorAriaShortcuts(["/", "mod+k"], { mac }),
     });
     const clearButton = el("button", {
       type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-btn--small studio-lib-clear", hidden: true,
       "aria-label": "Clear search", title: "Clear search", onClick: () => setQuery("", { focus: true }),
     }, icon("close", { size: 14 }));
+    const tabs = el("div", { class: "studio-lib-tabs", role: "tablist", "aria-label": "Shape libraries" },
+      ...[["shapes", "Shapes"], ["azure", "Azure"], ["aws", "AWS"], ["google", "Google"]].map(([key, name]) => el("button", {
+        type: "button", role: "tab", class: "studio-lib-tab", "aria-selected": String(key === provider), tabindex: key === provider ? "0" : "-1",
+        dataset: { provider: key }, onClick: () => setProvider(key),
+      }, name)));
+    const packsButton = el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
+      "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…");
+    const cloudNote = el("p", { class: "studio-lib-cloud-note", hidden: true }, "Uses built-in service icons until official icons are added.");
     const head = el("div", { class: "studio-lib-head" },
       el("div", { class: "studio-lib-search" }, icon("search", { size: 16, className: "studio-lib-search-icon" }), search,
         el("kbd", { class: "studio-kbd studio-lib-search-hint", "aria-hidden": "true" }, "/"), clearButton),
-      el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-btn--small studio-lib-packs-button",
-        "data-testid": "studio-packs-open", onClick: () => studio.packsUi?.open({ manager, announce, standalone: ctx.standalone }) }, "Packs…"));
+      tabs);
     const recentSection = el("section", { class: "studio-lib-section", dataset: { section: "recent" }, hidden: true });
     const resultsSection = el("section", { class: "studio-lib-section studio-lib-results", dataset: { section: "results" }, hidden: true, "aria-live": "off" });
     const packsHost = el("div", { class: "studio-lib-packs" });
     const body = el("div", { class: "studio-lib-body studio-scroll", id: `${id}Body` }, recentSection, resultsSection, packsHost);
-    const wrapper = el("div", { class: "studio-lib" }, head, body);
+    const wrapper = el("div", { class: "studio-lib" }, head, body, el("div", { class: "studio-lib-footer" }, cloudNote, packsButton));
     clear(container).append(wrapper);
     container.classList.add("studio-lib-panel");
 
@@ -173,16 +190,23 @@
     function paint(button) {
       const holder = button.querySelector(".studio-lib-preview");
       if (!holder || holder.childElementCount) return;
-      const entry = entries.get(button.dataset.ref);
-      if (entry) holder.append(preview(entry.ref, packVersion(entry)));
+      const entry = entries.get(button.dataset.key ?? button.dataset.ref);
+      if (entry) {
+        const service = entry.ref?.startsWith("services.");
+        holder.append(preview(entry.ref, packVersion(entry), service ? 56 : CELL, {
+          ...(service ? { padding: 1 } : {}),
+          ...(entry.fill ? { fill: entry.fill } : {}),
+        }));
+      }
     }
 
     function item(entry) {
-      entries.set(entry.ref, entry);
+      const key = entry.key ?? entry.ref;
+      entries.set(key, entry);
       const label = m.libraryEntryLabel(entry);
       const button = el("button", {
         type: "button", class: "studio-lib-item", draggable: "true", tabindex: "-1", title: `${entry.name} — ${entry.packName}`,
-        "aria-label": label, dataset: { ref: entry.ref, nav: "item" },
+        "aria-label": label, dataset: { ref: entry.ref, key, nav: "item", ...(entry.text !== undefined ? { text: entry.text } : {}) },
       }, el("span", { class: "studio-lib-preview", "aria-hidden": "true" }), el("span", { class: "studio-lib-name", "aria-hidden": "true" }, entry.name));
       if (observer) observer.observe(button);
       else paint(button);
@@ -191,6 +215,26 @@
 
     function grid(list, label) {
       return el("div", { class: "studio-lib-grid", role: "group", "aria-label": label }, list.map(item));
+    }
+
+    function quickShapes() {
+      const quick = [
+        ["rect", "Box"], ["flowchart.terminator", "Start or end"], ["diamond", "Decision", "#ddd5ff"],
+        ["annotation.note", "Note", "#ffe298"], ["text", "Text"],
+      ].map(([ref, name, fill]) => {
+        const shape = m.resolveShape(ref);
+        if (ref !== "text" && !shape) return null;
+        return { ref: shape?.ref ?? ref, name, id: ref, pack: shape?.pack ?? "basic", packName: "Shapes", quick: true,
+          key: `quick:${ref}`, remember: shape?.ref ?? ref, ...(fill ? { fill } : {}) };
+      }).filter(Boolean);
+      const frame = m.resolveShape("basic.frame");
+      const group = frame ? [{ ref: frame.ref, name: "Group", id: "group", pack: frame.pack, packName: "Shapes", quick: true,
+        boundary: true, text: "Group", key: "quick:group", remember: frame.ref }] : [];
+      return [
+        el("section", { class: "studio-lib-section studio-lib-quick" }, el("h2", { class: "studio-lib-quick-heading" }, "Shapes"), grid(quick, "Shapes")),
+        ...(group.length ? [el("section", { class: "studio-lib-section studio-lib-quick" },
+          el("h2", { class: "studio-lib-quick-heading" }, "Boundaries"), grid(group, "Boundaries"))] : []),
+      ];
     }
 
     function toggle({ key, label, count, level, region, thumb, onOpen, fallback = true }) {
@@ -213,7 +257,7 @@
         writeExpanded(expanded);
         if (next) onOpen?.();
       });
-      return el(level === "pack" ? "h3" : "h4", { class: "studio-lib-heading" }, button);
+      return el(level === "pack" ? "h2" : "h3", { class: "studio-lib-heading" }, button);
     }
 
     function packThumb(section) {
@@ -264,10 +308,39 @@
 
     function readSections() {
       try {
-        return m.librarySections(manager?.palette?.() ?? m.listPacks());
+        const sections = m.librarySections(manager?.palette?.() ?? m.listPacks());
+        return sections.sort((a, b) => {
+          const left = SHAPES_PACKS.indexOf(a.id);
+          const right = SHAPES_PACKS.indexOf(b.id);
+          return left < 0 ? right < 0 ? 0 : 1 : right < 0 ? -1 : left - right;
+        });
       } catch (error) {
         return [{ id: "packs", name: "Shape packs", count: 0, groups: [], error: `Packs could not be read: ${error.message}` }];
       }
+    }
+
+    function cloudSection(group) {
+      const key = `cloud:${provider}:${group.name}`;
+      const region = el("div", { class: "studio-lib-group-body", id: `${id}-${key.replace(/[^A-Za-z0-9_-]/g, "_")}` });
+      const fill = () => {
+        if (region.dataset.built) return;
+        region.dataset.built = "true";
+        region.append(grid(group.shapes, group.name));
+      };
+      const node = el("section", { class: "studio-lib-section studio-lib-cloud-group", dataset: { section: key } },
+        toggle({ key, label: group.name, level: "pack", region, onOpen: fill }), region);
+      return node;
+    }
+
+    function setProvider(next) {
+      if (!["shapes", "azure", "aws", "google"].includes(next) || provider === next) return;
+      provider = next;
+      for (const tab of tabs.querySelectorAll("[role=tab]")) {
+        const selected = tab.dataset.provider === provider;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+      }
+      buildPacks();
     }
 
     function buildPacks() {
@@ -279,8 +352,11 @@
         packs = [];
       }
       signature = m.librarySignature(packs);
-      const sections = readSections();
-      const nodes = sections.map(packSection);
+      const sections = provider === "shapes" ? readSections() : m.cloudLibrarySections(provider, manager?.palette?.() ?? packs);
+      const nodes = provider === "shapes" ? [...quickShapes(), ...sections
+        .filter(section => !["azure-groups", "aws-groups", "cloud-boundaries"].includes(section.id)).map(packSection)] : sections.map(cloudSection);
+      packsHost.classList.toggle("studio-lib-cloud", provider !== "shapes");
+      cloudNote.hidden = provider === "shapes";
       clear(packsHost).append(...nodes);
       if (!sections.length) {
         packsHost.append(el("p", { class: "studio-lib-empty" }, "No shape packs are installed."));
@@ -325,7 +401,7 @@
         list = [];
       }
       const title = list.length ? `${list.length === 200 ? "200+" : list.length} ${list.length === 1 ? "shape" : "shapes"}` : "No matches";
-      clear(resultsSection).append(el("h3", { class: "studio-section-title studio-lib-results-title" }, title));
+      clear(resultsSection).append(el("h2", { class: "studio-section-title studio-lib-results-title" }, title));
       if (list.length) resultsSection.append(grid(list, `Search results for ${query}`));
       else {
         resultsSection.append(el("div", { class: "studio-lib-empty" }, icon("lib-empty", { size: 28 }),
@@ -471,19 +547,20 @@
       return true;
     }
 
-    function afterInsert(outcome) {
+    function afterInsert(outcome, edit = false) {
       if (outcome?.ok === false) return;
       revealSelection();
       if (closeDrawer()) store?.canvas?.focus?.();
+      if (edit && outcome?.select?.[0]) store?.canvas?.editText?.(outcome.select[0]);
     }
 
-    function place(entry, { connect = false } = {}) {
+    function place(entry, { connect = false, edit = false } = {}) {
       const state = store?.getState?.();
       if (!state) return;
       if (!state.document) {
         // With no diagram open, the shell can start a new one that contains the shape.
         if (typeof ctx.startWithShape === "function") {
-          void Promise.resolve(ctx.startWithShape(entry.ref)).then((started) => {
+          void Promise.resolve(ctx.startWithShape(entry.ref, entry.text, entry.remember ?? entry.key)).then((started) => {
             if (started) afterInsert({ ok: true });
           }, (error) => root.console?.error(error));
           return;
@@ -497,15 +574,15 @@
           announce("Select one shape to connect the new shape to.");
           return;
         }
-        afterInsert(store.insertShape(entry.ref, { connectFrom: from }));
+        afterInsert(store.insertShape(entry.ref, { connectFrom: from, text: entry.text, remember: entry.remember ?? entry.key }), edit && entry.quick);
         return;
       }
       // The store places the whole shape in the free spot nearest the view centre (`findFreeSpot`).
-      afterInsert(store.insertShape(entry.ref, { near: viewCentre(state) }));
+      afterInsert(store.insertShape(entry.ref, { near: viewCentre(state), text: entry.text, remember: entry.remember ?? entry.key }), edit && entry.quick);
     }
 
     function itemMenu(node, point) {
-      const entry = entries.get(node.dataset.ref);
+      const entry = entries.get(node.dataset.key ?? node.dataset.ref);
       if (!entry || !studio.ui?.menu) return;
       const state = store?.getState?.();
       const canConnect = Boolean(state && connectSource(state));
@@ -530,9 +607,11 @@
 
     function onDragStart(event) {
       const node = event.target.closest?.(".studio-lib-item");
-      const entry = node && entries.get(node.dataset.ref);
+      const entry = node && entries.get(node.dataset.key ?? node.dataset.ref);
       if (!entry || !event.dataTransfer) return;
       event.dataTransfer.setData(MIME, entry.ref);
+      if (entry.text) event.dataTransfer.setData(MIME_NAME, entry.text);
+      if (entry.remember ?? entry.key) event.dataTransfer.setData(MIME_KEY, entry.remember ?? entry.key);
       event.dataTransfer.effectAllowed = "copy";
       try {
         event.dataTransfer.setDragImage(dragGhost(entry), 32, 32);
@@ -593,10 +672,13 @@
       const ref = event.dataTransfer.getData(MIME);
       const state = store?.getState?.();
       if (!ref || !state?.document) return;
+      const text = event.dataTransfer.getData(MIME_NAME);
+      const remember = event.dataTransfer.getData(MIME_KEY);
       const rect = event.currentTarget.getBoundingClientRect();
       const view = state.view ?? { x: 0, y: 0, zoom: 1 };
       const zoom = view.zoom || 1;
-      store.insertShape(ref, { at: [Math.round(view.x + (event.clientX - rect.left) / zoom), Math.round(view.y + (event.clientY - rect.top) / zoom)] });
+      store.insertShape(ref, { at: [Math.round(view.x + (event.clientX - rect.left) / zoom), Math.round(view.y + (event.clientY - rect.top) / zoom)],
+        text: text || undefined, remember: remember || undefined });
     }
 
     // ---- Events ---------------------------------------------------------------------------------
@@ -634,7 +716,7 @@
         }
         return;
       }
-      const entry = entries.get(node.dataset.ref);
+      const entry = entries.get(node.dataset.key ?? node.dataset.ref);
       if (key === "Enter" || key === " ") {
         event.preventDefault();
         if (entry) place(entry, { connect: event.altKey });
@@ -660,7 +742,7 @@
         if (!first) return;
         event.preventDefault();
         if (event.key === "Enter") {
-          const entry = entries.get(first.dataset.ref);
+          const entry = entries.get(first.dataset.key ?? first.dataset.ref);
           if (entry) place(entry, { connect: event.altKey });
           return;
         }
@@ -670,13 +752,25 @@
 
     listen(search, "input", () => setQuery(search.value));
     listen(search, "keydown", onSearchKey);
+    listen(tabs, "keydown", (event) => {
+      const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+      if (!keys.includes(event.key)) return;
+      const list = [...tabs.querySelectorAll("[role=tab]")];
+      const index = list.indexOf(event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+      setProvider(list[next].dataset.provider);
+      list[next].focus();
+    });
     listen(body, "keydown", onBodyKey);
     listen(body, "click", (event) => {
       const node = event.target.closest?.(".studio-lib-item");
       if (!node) return;
       setCurrent(node);
-      const entry = entries.get(node.dataset.ref);
-      if (entry) place(entry, { connect: event.altKey });
+      const entry = entries.get(node.dataset.key ?? node.dataset.ref);
+      if (entry) place(entry, { connect: event.altKey, edit: event.detail > 0 });
     });
     listen(body, "contextmenu", (event) => {
       const node = event.target.closest?.(".studio-lib-item");
@@ -706,23 +800,32 @@
 
     const visibility = typeof root.MutationObserver === "function"
       ? new root.MutationObserver(() => {
-        if (!container.hidden) refreshIfChanged();
+        if (!container.hidden) {
+          refreshIfChanged();
+          refreshPalette();
+        } else paletteOpen = false;
       })
       : null;
     visibility?.observe(container, { attributes: true, attributeFilter: ["hidden"] });
 
-    if (store?.on) cleanups.push(store.on("packs", buildPacks));
-    if (store?.subscribe) {
-      cleanups.push(store.subscribe(() => {
+    function refreshPalette() {
+      const next = !container.hidden && layout?.sidebarOpen?.() !== false;
+      if (next && !paletteOpen) {
         renderRecents();
         syncRoving();
-      }, ["recentShapes"]));
+      }
+      paletteOpen = next;
     }
 
+    if (store?.on) cleanups.push(store.on("packs", buildPacks));
+    if (layout?.subscribe) cleanups.push(layout.subscribe(refreshPalette));
+
+    paletteOpen = !container.hidden && layout?.sidebarOpen?.() !== false;
     buildPacks();
 
     const api = Object.freeze({
       focusSearch,
+      setProvider,
       destroy() {
         for (const cleanup of cleanups.splice(0)) cleanup();
         observer?.disconnect();
@@ -737,5 +840,5 @@
     return { api };
   }
 
-  studio.library = Object.freeze({ mount, MIME });
+  studio.library = Object.freeze({ mount, MIME, MIME_NAME, MIME_KEY });
 })(window);

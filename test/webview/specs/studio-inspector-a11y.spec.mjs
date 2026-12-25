@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { inspectorTab, openStudio, simpleDiagram } from './studio-panels-fixture.mjs';
+import { inspectorTab, openInspector as openStudio, showArrange, simpleDiagram } from './studio-panels-fixture.mjs';
 
 const PANELS = ['#studioLibraryPanel', '#studioInspector', '#studioPages'];
 
@@ -123,6 +123,11 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('the visible Auto theme label is included in its accessible name', async ({ page }) => {
+  await openStudio(page, { doc: simpleDiagram() });
+  await expect(page.locator('#studioInspector').getByRole('button', { name: 'Auto: match the editor', exact: true })).toHaveText('Auto');
+});
+
 test('keeps swatch colours and marks the pressed state in forced colours', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   const errors = await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
@@ -151,6 +156,7 @@ test.describe('platform shortcuts', () => {
     const errors = await openStudio(page, { doc: simpleDiagram(), selection: ['a', 'b'] });
     const inspector = page.locator('#studioInspector');
     const button = (name) => inspector.getByRole('button', { name, exact: true });
+    await showArrange(page);
     await expect(button('Duplicate')).toHaveAttribute('title', 'Duplicate (⌘D)');
     await expect(inspector.getByRole('button', { name: /^Delete / })).toHaveAttribute('title', 'Delete (⌫)');
     await expect(button('Bring to front (⇧⌘])')).toHaveAttribute('title', 'Bring to front (⇧⌘])');
@@ -192,6 +198,7 @@ test.describe('platform shortcuts', () => {
     });
     const errors = await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
     const inspector = page.locator('#studioInspector');
+    await showArrange(page);
     await expect(inspector.getByRole('button', { name: 'Duplicate', exact: true })).toHaveAttribute('title', 'Duplicate (Ctrl+D)');
     await expect(inspector.getByRole('button', { name: /^Delete / })).toHaveAttribute('title', 'Delete (Del)');
     await expect(inspector.getByRole('button', { name: 'Bring to front (Ctrl+Shift+])', exact: true })).toBeVisible();

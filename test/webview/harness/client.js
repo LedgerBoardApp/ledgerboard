@@ -193,6 +193,7 @@
   const diagramExports = [];
   let diagramFileNumber = 0;
   let holdDiagramSaves = false;
+  const heldDiagramReads = [];
   const heldDiagramSaves = [];
   let diagramOneDriveSession;
   let diagramGithubSession;
@@ -566,6 +567,10 @@
         .map(([fileId, file]) => ({ fileId, name: file.name }));
       reply({ ok: true, entries, truncated: false });
     } else if (message.type === "diagramRead") {
+      if (heldDiagramReads.holding) {
+        heldDiagramReads.push(message);
+        return;
+      }
       const file = diagramFiles.get(message.fileId);
       reply(file ? { ok: true, file: { fileId: message.fileId, name: file.name, source: file.source } }
         : { ok: false, code: "stale", message: "The diagram was deleted." });
@@ -874,6 +879,11 @@
     writeDiagramExternally: (name, source) => { diagramFiles.get(diagramFileId(name)).source = source; },
     signalDiagramChange: (name) => dispatch({ type: "diagramChanged", fileId: diagramFileId(name) }),
     holdDiagramSaves: () => { holdDiagramSaves = true; },
+    holdDiagramReads: () => { heldDiagramReads.holding = true; },
+    releaseDiagramReads: () => {
+      heldDiagramReads.holding = false;
+      for (const message of heldDiagramReads.splice(0)) handleDiagramMessage(message);
+    },
     heldDiagramSaveCount: () => heldDiagramSaves.length,
     releaseDiagramSaves: () => {
       holdDiagramSaves = false;

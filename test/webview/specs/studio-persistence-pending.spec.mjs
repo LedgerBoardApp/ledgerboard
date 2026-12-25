@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   announcements, banner, checkoutSource, clickObject, editor, openFromTree, openSeeded, openStudio, parse, posted,
-  recordAnnouncements, refreshTree, saveStatus, seed, showOnCanvas, store, studioState, treeItem, treeSource, writeExternally,
+  recordAnnouncements, refreshTree, saveStatus, seed, showInspector, showOnCanvas, store, studioState, treeItem, treeSource, writeExternally,
 } from './studio-persistence-helpers.mjs';
 
 /**
@@ -79,6 +79,7 @@ test.describe('Studio pending input', () => {
   test('typing in the Text field is unsaved work until Ctrl+S commits and saves it as one step', async ({ page }) => {
     await openSeeded(page, PATH, checkoutSource());
     await clickObject(page, 'a');
+    await showInspector(page);
     await inspectorText(page).fill('Unfinished edit');
     await expect(inspectorText(page)).toBeFocused();
     await expect(saveChip(page)).toHaveText('Unsaved changes');
@@ -109,6 +110,7 @@ test.describe('Studio pending input', () => {
   test('a change on disk while the Text field is pending keeps both versions instead of overwriting either', async ({ page }) => {
     await openSeeded(page, PATH, checkoutSource());
     await clickObject(page, 'a');
+    await showInspector(page);
     await inspectorText(page).fill('Unfinished edit');
     await expect(saveChip(page)).toHaveText('Unsaved changes');
 
@@ -216,6 +218,7 @@ test.describe('Studio text limit', () => {
     const longest = 'y'.repeat(4096);
 
     await clickObject(page, 'a');
+    await showInspector(page);
     await inspectorText(page).fill(tooLong);
     await inspectorText(page).blur();
     await expect(page.locator('.toast[data-tone="warning"]').last()).toHaveText(overLimit(1));
@@ -250,6 +253,7 @@ test.describe('Studio text limit', () => {
   test('Ctrl+S with an over-long Text draft warns once and says how far over it is', async ({ page }) => {
     await openSeeded(page, PATH, checkoutSource());
     await clickObject(page, 'a');
+    await showInspector(page);
     await recordNotices(page);
     await inspectorText(page).fill('x'.repeat(4113));
     await expect(inspectorText(page)).toBeFocused();
@@ -276,6 +280,7 @@ test.describe('Studio text limit', () => {
     await openSeeded(page, PATH, checkoutSource());
     const sentence = 'Customer authorisation and payment method validation required before dispatch';
     await clickObject(page, 'a');
+    await showInspector(page);
     await inspectorText(page).fill(sentence);
     await inspectorText(page).blur();
     await expect.poll(async () => (await studioState(page)).objects.a.text).toBe(sentence);

@@ -2,8 +2,8 @@
    library) and studio-chrome.css (top bar, tree, inspector, pages, home). */
 
 .studio {
-  --studio-sidebar-width: 288px;
-  --studio-inspector-width: 296px;
+  --studio-sidebar-width: 236px;
+  --studio-inspector-width: 280px;
   --studio-canvas-bg: var(--paper);
   --studio-dot: var(--line-strong);
   --studio-radius: 12px;
@@ -14,6 +14,28 @@
   overflow: hidden;
   color: var(--ink);
   background: var(--paper);
+}
+
+html {
+  view-transition-name: none;
+}
+
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(root) {
+  display: none;
 }
 
 .studio[hidden] {
@@ -88,6 +110,10 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+.studio-transition-picture {
+  pointer-events: none;
 }
 
 .studio-canvas {

@@ -4,6 +4,7 @@ const test = require('node:test');
 const modules = Promise.all([
   import('../../src/webview/diagram-geometry.mjs'),
   import('../../src/webview/diagram-packs.mjs'),
+  import('../../src/webview/diagram-pack-basic.mjs'),
 ]);
 
 async function load() {
@@ -176,6 +177,17 @@ test('anchors, nearest ports and node endpoints resolve every port form', async 
     assert.deepEqual(api.portPoint(box, 'east'), [100, 25]);
     assert.equal(api.facingPort([0, 0, 100, 50], [50, -10]), 'north');
   });
+});
+
+test('automatic service ends follow the icon ports while classic ends keep their perimeter', async () => {
+  const api = await load();
+  const service = { kind: 'shape', shape: 'services.container', box: [0, 0, 112, 104] };
+  const target = { kind: 'shape', shape: 'services.database', box: [320, 0, 112, 104] };
+  assert.deepEqual(api.nodeEndpoint(service, 'auto', [376, 32]), { x: 92, y: 32, dx: 1, dy: 0 });
+  assert.deepEqual(api.nodeEndpoint(target, 'auto', [56, 32]), { x: 340, y: 32, dx: -1, dy: 0 });
+  assert.deepEqual(api.nodeEndpoint(service, 'auto', [56, -100]), { x: 56, y: 0, dx: 0, dy: -1 });
+  assert.deepEqual(api.nodeEndpoint(service, 'auto', [56, 200]), { x: 56, y: 104, dx: 0, dy: 1 });
+  assert.deepEqual(api.nodeEndpoint(rect([0, 0, 112, 104]), 'auto', [376, 32]), { x: 112, y: 48.5, dx: 1, dy: 0 });
 });
 
 test('bounds and view fitting cover empty, nested and oversized content', async () => {

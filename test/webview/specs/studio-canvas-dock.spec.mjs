@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 import { currentTool, focusCanvas, openCanvas, studioState } from './studio-canvas-fixture.mjs';
+import { showPanel } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -9,8 +10,8 @@ const TOOL_IDS = ['select', 'hand', 'rect', 'rounded', 'ellipse', 'diamond', 'ar
 
 async function setPanels(page, { sidebar, inspector }) {
   const view = page.locator('#diagramsView');
-  for (const [name, open, toggle] of [['sidebar', sidebar, '#studioSidebarToggle'], ['inspector', inspector, '#studioInspectorToggle']]) {
-    if (((await view.getAttribute(`data-${name}`)) === 'expanded') !== open) await page.locator(toggle).click();
+  for (const [name, open] of [['sidebar', sidebar], ['inspector', inspector]]) {
+    await showPanel(page, name, open);
     await expect(view).toHaveAttribute(`data-${name}`, open ? 'expanded' : 'collapsed');
   }
 }
@@ -59,7 +60,8 @@ test.describe('Studio canvas: tool dock layout', () => {
 
   test('a narrow dock moves its last tools to a keyboard-operable "More tools" menu with their shortcuts', async ({ page }) => {
     const errors = await openCanvas(page);
-    await page.setViewportSize({ width: 480, height: 800 });
+    await page.setViewportSize({ width: 800, height: 800 });
+    await setPanels(page, { sidebar: true, inspector: true });
     const more = page.locator('#studioDockMore');
     await expect(more).toBeVisible();
     await expect(page.locator('#studioTool-select')).toBeVisible();

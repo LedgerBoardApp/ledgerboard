@@ -615,6 +615,32 @@ test('curved, elbow and sketched connectors and their hit targets', async () => 
   assert.equal(renderObject(page({ e: { kind: 'arrow', from: ['gone', 'east'], to: [10, 10] } }), 'e'), null, 'a connector without its node draws nothing');
 });
 
+test('rounded elbows share their path in the studio, SVG exports and PNG plans without changing square elbows', async () => {
+  const { renderObject, sceneSvg, allPagesSvg, scenePngPlan, connectorGeometry } = await load();
+  const drawing = (radius) => documentOf(connected({ style: { routing: 'elbow', ...(radius === undefined ? {} : { cornerRadius: radius }) } },
+    [0, 0, 100, 60], [300, 200, 100, 60]));
+  const rounded = drawing(8);
+  const record = renderObject(rounded.pages.p1, 'e', { interactive: true });
+  const hit = record.children.find(child => child.attrs?.class === 'diagram-hit');
+  const line = record.children.find(child => child.tag === 'path' && child.attrs?.class !== 'diagram-hit');
+  assert.equal(hit.tag, 'path');
+  assert.equal(hit.attrs.d, connectorGeometry(rounded.pages.p1, 'e').path);
+  assert.match(line.attrs.d, /Q/);
+  assert.notEqual(hit.attrs.d, line.attrs.d, 'the hit target covers the arrowhead setback too');
+  for (const output of [sceneSvg(rounded, 'p1'), allPagesSvg(rounded), scenePngPlan(rounded, 'p1').svg]) {
+    assert.match(output, /<path[^>]*d="[^"]*Q/);
+  }
+  const square = drawing();
+  assert.equal(renderObject(square.pages.p1, 'e').children[0].tag, 'polyline');
+  assert.doesNotMatch(sceneSvg(square, 'p1'), /<path[^>]*d="[^"]*Q/);
+  assert.equal(renderObject(drawing(0).pages.p1, 'e').children[0].tag, 'polyline');
+  const old = renderObject(rounded.pages.p1, 'e', { version: 1, interactive: true });
+  assert.equal(old.children[0].tag, 'path');
+  assert.equal(old.children[1].tag, 'path');
+  assert.match(old.children[1].attrs.d, /Q/);
+  assert.equal(renderObject(square.pages.p1, 'e', { version: 1 }).children[0].tag, 'polyline');
+});
+
 test('connector labels sit on a halo in the background colour', async () => {
   const { renderObject, lightTheme, darkTheme } = await load();
   const nodes = connected({ text: 'send', style: { textColor: '#aa0000' } });
@@ -624,6 +650,8 @@ test('connector labels sit on a halo in the background colour', async () => {
   assert.equal(renderObject(nodes, 'e', { theme: darkTheme }).children[2].attrs.fill, darkTheme.background);
   assert.equal(renderObject(nodes, 'e', { theme: { ...lightTheme, background: 'none', fill: '#fafafa' } }).children[2].attrs.fill, '#fafafa', 'a transparent export uses the fill colour');
   assert.equal(renderObject(nodes, 'e', { theme: { ...lightTheme, background: undefined, fill: '#fafafa' } }).children[2].attrs.fill, '#fafafa');
+  assert.equal(renderObject(nodes, 'e', { theme: { ...lightTheme, labelBackground: 'var(--studio-canvas-paper)' } }).children[2].attrs.fill,
+    'var(--studio-canvas-paper)', 'only the editor supplies the canvas-coloured halo');
   const multi = renderObject(connected({ kind: 'line', text: 'two\nlines' }), 'e', { measure: fixedWidth });
   assert.deepEqual(multi.children[1].attrs.height, String(2 * 16.8 + 8));
   assert.equal(multi.children[2].attrs.fill, lightTheme.text);

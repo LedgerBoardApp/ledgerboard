@@ -16,7 +16,9 @@
   "use strict";
 
   const LAYOUT_KEY = "ledgerboard.studio.layout";
+  const INSPECTOR_LAYOUT_VERSION = 2;
   const NARROW_QUERY = "(max-width: 720px)";
+  const PHONE_QUERY = "(max-width: 560px)";
   const MIN_SIDEBAR = 220;
   const MAX_SIDEBAR = 440;
   const RESIZE_STEP = 16;
@@ -36,7 +38,7 @@
       if (!saved || typeof saved !== "object") return {};
       return {
         sidebar: typeof saved.sidebar === "boolean" ? saved.sidebar : undefined,
-        inspector: typeof saved.inspector === "boolean" ? saved.inspector : undefined,
+        inspector: saved.inspectorVersion === INSPECTOR_LAYOUT_VERSION && typeof saved.inspector === "boolean" ? saved.inspector : undefined,
         tab: TABS.includes(saved.tab) ? saved.tab : undefined,
         width: Number.isFinite(saved.width) ? saved.width : undefined,
       };
@@ -75,6 +77,156 @@
     }
   }
 
+  let transitionIndex = 0;
+  function transition({ source, target, change }) {
+    const doc = root.document;
+    const resolve = (value, result) => typeof value === "function" ? value(result) : typeof value === "string" ? doc.querySelector(value) : value;
+    if (typeof doc.startViewTransition !== "function" || root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return change();
+    const from = resolve(source);
+    if (!from) return change();
+    const name = `studio-picture-${++transitionIndex}`;
+    let picture = null;
+    let released = false;
+    // Native transitions can take the captured subtree out of hit testing; capture only an inert picture.
+    const visual = (node) => {
+      if (released) return null;
+      if (node?.id !== "studioCanvasHost") return node;
+      if (!picture) {
+        const stage = node.parentElement;
+        if (!stage) return node;
+        picture = doc.createElement("div");
+        picture.className = "studio-canvas-host studio-canvas-ready studio-transition-picture";
+        picture.dataset.studioTransition = node.id;
+        picture.setAttribute("aria-hidden", "true");
+        picture.inert = true;
+        stage.insertBefore(picture, node);
+      }
+      const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "studio-canvas");
+      svg.setAttribute("aria-hidden", "true");
+      const scene = root.LedgerBoardStudio?.store?.canvas?.snapshot?.() ?? node.querySelector("#studioScene")?.cloneNode(true);
+      let visualScene = scene;
+      if (!scene?.childElementCount && from?.querySelector?.("svg")) {
+        const source = from.querySelector("svg");
+        const group = doc.createElementNS("http://www.w3.org/2000/svg", "g");
+        for (const child of source.children) group.append(child.cloneNode(true));
+        if (source.getAttribute("viewBox")) svg.setAttribute("viewBox", source.getAttribute("viewBox"));
+        visualScene = group;
+      }
+      if (visualScene) {
+        for (const child of [visualScene, ...visualScene.querySelectorAll("*")]) {
+          for (const attr of [...child.attributes]) {
+            if (attr.name === "id" || attr.name === "tabindex" || attr.name === "data-object-id" || attr.name.startsWith("aria-")) child.removeAttribute(attr.name);
+          }
+        }
+        svg.append(visualScene);
+      }
+      picture.replaceChildren(svg);
+      picture.dataset.theme = node.dataset.theme ?? "light";
+      picture.dataset.grid = node.dataset.grid ?? "on";
+      for (const key of ["--studio-grid-dot", "background-size", "background-position"]) {
+        const value = node.style.getPropertyValue(key);
+        if (value) picture.style.setProperty(key, value);
+      }
+      return picture;
+    };
+    const fromPicture = visual(from);
+    const clear = (node) => {
+      if (node?.style?.getPropertyValue("view-transition-name") === name) node.style.removeProperty("view-transition-name");
+    };
+    fromPicture.style.setProperty("view-transition-name", name);
+    let to = null;
+    let called = false;
+    let settled = false;
+    let nativeDone = false;
+    let expired = false;
+    let finish;
+    let commit;
+    let active = null;
+    let deadline = 0;
+    let release = null;
+    const interact = (event) => {
+      if (event.target === doc.body || !doc.getElementById("diagramsView")?.contains(event.target)) return;
+      active?.skipTransition?.();
+    };
+    const outcome = new Promise((resolve, reject) => { finish = { resolve, reject }; });
+    const callbackWait = new Promise((resolve) => { commit = resolve; });
+    const settle = (done, value) => {
+      if (settled) return;
+      settled = true;
+      root.clearTimeout(deadline);
+      done(value);
+      commit();
+      if (nativeDone) root.setTimeout(() => release?.(), 0);
+    };
+    const invoke = () => {
+      if (called) return outcome;
+      called = true;
+      try {
+        const result = change();
+        clear(fromPicture);
+        to = visual(resolve(target, result && typeof result.then === "function" ? undefined : result));
+        to?.style?.setProperty("view-transition-name", name);
+        if (result && typeof result.then === "function") {
+          Promise.resolve(result).then((value) => {
+            clear(fromPicture);
+            if (!released) {
+              const next = visual(resolve(target, value));
+              if (next !== to) clear(to);
+              to = next;
+              to?.style?.setProperty("view-transition-name", name);
+            }
+            settle(finish.resolve, value);
+          }, (error) => {
+            clear(fromPicture);
+            settle(finish.reject, error);
+          });
+        } else settle(finish.resolve, result);
+      } catch (error) {
+        clear(fromPicture);
+        settle(finish.reject, error);
+      }
+      return outcome;
+    };
+    deadline = root.setTimeout(() => {
+      if (settled) return;
+      expired = true;
+      invoke();
+      active?.skipTransition?.();
+      commit();
+      release?.();
+    }, 200);
+    try {
+      // The native update must not wait for file I/O: only the operation's caller awaits it.
+      const run = doc.startViewTransition(() => { invoke(); return callbackWait; });
+      active = run;
+      doc.addEventListener("pointerdown", interact, true);
+      doc.addEventListener("keydown", interact, true);
+      const clearAll = () => {
+        if (!settled && !expired) { nativeDone = true; return; }
+        released = true;
+        clear(fromPicture);
+        clear(to);
+        picture?.remove();
+        doc.removeEventListener("pointerdown", interact, true);
+        doc.removeEventListener("keydown", interact, true);
+      };
+      release = clearAll;
+      run.updateCallbackDone?.catch?.(clearAll);
+      run.ready?.catch?.(clearAll);
+      run.finished?.then(clearAll, clearAll);
+    } catch (error) {
+      released = true;
+      root.clearTimeout(deadline);
+      clear(fromPicture);
+      picture?.remove();
+      doc.removeEventListener("pointerdown", interact, true);
+      doc.removeEventListener("keydown", interact, true);
+      return called ? outcome : change();
+    }
+    return outcome;
+  }
+
   /**
    * Sidebar/inspector visibility, the active sidebar tab and the sidebar width.
    * Wide layouts remember the choice; at narrow widths both panels are overlays
@@ -86,24 +238,29 @@
     const saved = readLayout();
     const prefs = {
       sidebar: saved.sidebar ?? true,
-      inspector: saved.inspector ?? (root.innerWidth || 1280) >= 1100,
-      tab: saved.tab ?? "diagrams",
+      inspector: saved.inspector ?? false,
+      tab: saved.tab ?? null,
       width: saved.width ?? null,
     };
+    let tabPreference = saved.tab ?? null;
     const media = root.matchMedia?.(NARROW_QUERY) ?? null;
+    const phoneMedia = root.matchMedia?.(PHONE_QUERY) ?? null;
     let narrow = Boolean(media?.matches);
+    let phone = Boolean(phoneMedia?.matches);
     let overlay = null;
     let homeSidebar = false;
+    let phoneSidebar = saved.sidebar !== false;
 
     const isOpen = () => Boolean(store?.getState?.().open);
-    const sidebarOpen = () => (!isOpen() ? homeSidebar : narrow ? overlay === "sidebar" : prefs.sidebar);
-    const inspectorOpen = () => (narrow ? overlay === "inspector" : prefs.inspector);
-    const persist = () => writeLayout(prefs);
+    const sidebarOpen = () => (!isOpen() ? homeSidebar : narrow ? phone ? phoneSidebar : overlay === "sidebar" : prefs.sidebar);
+    const inspectorOpen = () => prefs.inspector;
+    const persist = () => writeLayout({ ...prefs, tab: tabPreference, inspectorVersion: INSPECTOR_LAYOUT_VERSION });
+    const tab = () => prefs.tab ?? (isOpen() ? "shapes" : "diagrams");
 
     function width() {
       if (prefs.width) return clampWidth(prefs.width);
       const measured = byId("studioSidebar")?.getBoundingClientRect?.().width;
-      return clampWidth(measured || 288);
+      return clampWidth(measured || 236);
     }
 
     function apply() {
@@ -113,6 +270,7 @@
       section.dataset.inspector = !home && inspectorOpen() ? "expanded" : "collapsed";
       section.dataset.home = String(home);
       section.dataset.narrow = String(narrow);
+      section.dataset.phone = String(phone);
       if (prefs.width && !narrow) section.style.setProperty("--studio-sidebar-width", `${clampWidth(prefs.width)}px`);
       else section.style.removeProperty("--studio-sidebar-width");
     }
@@ -146,7 +304,10 @@
       if (!isOpen()) {
         homeSidebar = open;
         if (narrow) overlay = open ? "sidebar" : null;
-      } else if (narrow) overlay = open ? "sidebar" : null;
+      } else if (narrow) {
+        if (phone) phoneSidebar = open;
+        else overlay = open ? "sidebar" : null;
+      }
       else {
         prefs.sidebar = open;
         persist();
@@ -159,20 +320,24 @@
     function setInspector(open, { quiet = false } = {}) {
       if (open === inspectorOpen()) return;
       const restore = open ? null : rescueFocus("studioInspector", "studioInspectorToggle");
-      if (narrow) overlay = open ? "inspector" : null;
-      else {
-        prefs.inspector = open;
-        persist();
-      }
+      prefs.inspector = open;
+      if (narrow && !phone && open) overlay = "inspector";
+      else if (narrow && !phone && overlay === "inspector") overlay = null;
+      persist();
       notify();
+      store?.emit?.("inspector-layout", { open });
       restore?.();
-      if (!quiet) announce?.(open ? "Inspector shown." : "Inspector hidden.");
+      if (!quiet) announce?.(open ? "Format panel shown." : "Format panel hidden.");
     }
 
-    function showTab(tab) {
-      if (!TABS.includes(tab) || prefs.tab === tab) return;
+    function showTab(tab, { persist: keep = true } = {}) {
+      if (!TABS.includes(tab)) return;
+      if (keep && tabPreference !== tab) {
+        tabPreference = tab;
+        persist();
+      }
+      if (prefs.tab === tab) return;
       prefs.tab = tab;
-      persist();
       notify();
     }
 
@@ -192,19 +357,25 @@
     }
 
     function closeOverlays() {
+      if (phone) return false;
       if (!narrow || !overlay) return false;
       const which = overlay;
       if (which === "sidebar") setSidebar(false, { quiet: true });
-      else setInspector(false, { quiet: true });
+      else {
+        overlay = null;
+        notify();
+      }
       return true;
     }
 
     function onMedia(event) {
-      narrow = Boolean(event.matches);
-      overlay = null;
+      narrow = Boolean(media?.matches);
+      phone = Boolean(phoneMedia?.matches);
+      overlay = narrow && !phone && prefs.inspector ? "inspector" : null;
       notify();
     }
     media?.addEventListener?.("change", onMedia);
+    phoneMedia?.addEventListener?.("change", onMedia);
 
     apply();
     return {
@@ -215,7 +386,7 @@
       setSidebar,
       setInspector,
       showTab,
-      tab: () => prefs.tab,
+      tab,
       isNarrow: () => narrow,
       overlay: () => (narrow ? overlay : null),
       closeOverlays,
@@ -230,6 +401,7 @@
       destroy() {
         listeners.clear();
         media?.removeEventListener?.("change", onMedia);
+        phoneMedia?.removeEventListener?.("change", onMedia);
       },
     };
   }
@@ -340,6 +512,15 @@
       mounted.library?.focusSearch?.();
     }
 
+    function showInspector(tab = "format", { toggle = false } = {}) {
+      if (toggle && layout.inspectorOpen()) {
+        layout.setInspector(false);
+        return;
+      }
+      layout.setInspector(true);
+      mounted.inspector?.show?.(tab);
+    }
+
     async function newDiagram(options = {}) {
       if (sample?.active()) {
         return sample.new?.(options) ?? Promise.resolve({ ok: false, reason: "sample" });
@@ -353,6 +534,26 @@
     async function newFromStart() {
       await ensureStarted();
       return newDiagram({ draft: !directory?.state.rootAvailable });
+    }
+
+    function thumbnail(path) {
+      if (!path) return null;
+      return [...byId("studioHome")?.querySelectorAll?.('[data-testid="home-card"]') ?? []]
+        .find((card) => card.dataset.path === path)?.querySelector(".studio-home__thumb") ?? null;
+    }
+
+    function closeWithTransition() {
+      const file = store?.getState?.().file;
+      const path = file?.path ?? (sample?.active() ? file?.name : null);
+      return transition({
+        source: "#studioCanvasHost",
+        target: (result) => result !== false ? thumbnail(path) : null,
+        change: () => {
+          if (!sample?.active()) return editor.closeDiagram?.();
+          sample.back?.();
+          return true;
+        },
+      });
     }
 
     // ---- Shapes on Home ----
@@ -385,7 +586,7 @@
       return [Math.round(view.x + size.width / 2 / zoom), Math.round(view.y + size.height / 2 / zoom)];
     }
 
-    async function startWithShape(ref) {
+    async function startWithShape(ref, text, remember) {
       if (!ref || !store || startingWithShape || store.getState().document) return false;
       startingWithShape = true;
       try {
@@ -394,7 +595,7 @@
         await nextFrame();
         const state = store.getState();
         if (!state.document) return false;
-        return Boolean(store.insertShape?.(ref, { at: canvasCentre(state) })?.ok);
+        return Boolean(store.insertShape?.(ref, { at: canvasCentre(state), text, remember })?.ok);
       } finally {
         startingWithShape = false;
       }
@@ -403,31 +604,31 @@
     function homeShape(event) {
       if (store?.getState?.().document) return null;
       const item = event.target.closest?.(".studio-lib-item[data-ref]");
-      if (item) return item.dataset.ref;
+      if (item) return item;
       if (event.type === "keydown" && event.target.id === "studioLibrarySearch" && event.target.value.trim()) {
         const first = [...byId("studioLibraryPanel").querySelectorAll(".studio-lib-item[data-ref]")]
           .find((node) => !node.hidden && node.getClientRects().length);
-        return first?.dataset.ref ?? null;
+        return first ?? null;
       }
       return null;
     }
 
     function onHomeShapeClick(event) {
-      const ref = homeShape(event);
-      if (!ref) return;
+      const item = homeShape(event);
+      if (!item) return;
       event.preventDefault();
       event.stopPropagation();
-      void startWithShape(ref);
+      void startWithShape(item.dataset.ref, item.dataset.text, item.dataset.key);
     }
 
     function onHomeShapeKey(event) {
       const onItem = event.key === "Enter" || (event.key === " " && event.target.id !== "studioLibrarySearch");
       if (!onItem || event.altKey || event.ctrlKey || event.metaKey) return;
-      const ref = homeShape(event);
-      if (!ref) return;
+      const item = homeShape(event);
+      if (!item) return;
       event.preventDefault();
       event.stopPropagation();
-      void startWithShape(ref);
+      void startWithShape(item.dataset.ref, item.dataset.text, item.dataset.key);
     }
 
     function buildShapesNote() {
@@ -457,13 +658,15 @@
 
     function mountAll() {
       if (!section || !store) return;
-      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample, ticketLinksButton, backToTicket, backLabel,
+      const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample, ticketLinksButton, backToTicket, backLabel, transition, closeWithTransition,
         openOneDrive: standalone ? openOneDrive : undefined, openGithub, githubAvailable };
       mounted.tree = directory ? mountPart("tree", "studioTreePanel", base) : null;
       mounted.topbar = mountPart("topbar", "studioTopbar", {
         ...base,
         versionHost: byId("studioVersionPanels"),
         focusTree,
+        showLibrary,
+        showInspector,
         newDiagram,
       });
       mounted.home = mountPart("home", "studioHome", { ...base, newDiagram, revealInSidebar, focusTree,
@@ -522,10 +725,15 @@
 
     function renderTabs() {
       const current = layout.tab();
+      if (section) section.dataset.sidebarTab = current;
       for (const button of tabs) {
         const selected = button.dataset.tab === current;
         button.setAttribute("aria-selected", String(selected));
         button.tabIndex = selected ? 0 : -1;
+        if (button.dataset.tab === "shapes" && store?.getState?.().open) {
+          button.setAttribute("aria-hidden", "true");
+          button.tabIndex = -1;
+        } else button.removeAttribute("aria-hidden");
       }
       const tree = byId("studioTreePanel");
       const library = byId("studioLibraryPanel");
@@ -669,11 +877,12 @@
       layout.apply();
       renderShapesNote();
       const changed = wasOpen !== null && wasOpen !== open;
+      if (open && (changed || wasOpen === null)) layout.showTab("shapes", { persist: false });
+      if (!open && changed) layout.showTab("diagrams", { persist: false });
       wasOpen = open;
       if (!changed || !section || section.hidden) return;
       const lost = !active || active === root.document.body || !active.isConnected;
       if (open) {
-        layout.closeOverlays();
         const keep = isEditable(active) || active?.closest?.("dialog");
         if (!keep) byId("studioCanvas")?.focus({ preventScroll: true });
       } else if (lost || (stage?.contains(active) && !home?.contains(active))) {
@@ -685,7 +894,7 @@
 
     function onKeydown(event) {
       if (!section || section.hidden || event.defaultPrevented) return;
-      if (event.key === "Escape" && layout.overlay()) {
+      if (event.key === "Escape" && layout.overlay() === "sidebar") {
         if (root.document.querySelector(".studio-menu, .studio-popover, dialog:modal")) return;
         if (layout.closeOverlays()) event.preventDefault();
         return;
@@ -699,12 +908,18 @@
       }
     }
 
+    function keyboardFrame(event) {
+      if (!section) return;
+      if (event.type === "pointerdown") section.dataset.keyboard = "false";
+      else if (event.key === "Tab") section.dataset.keyboard = "true";
+    }
+
     function onStagePointer(event) {
       if (!layout.overlay()) return;
       const sidebar = byId("studioSidebar");
       const inspector = byId("studioInspector");
       if (sidebar?.contains(event.target) || inspector?.contains(event.target)) return;
-      layout.closeOverlays();
+      if (layout.overlay() === "sidebar") layout.closeOverlays();
     }
 
     // ---- Tickets ----
@@ -979,9 +1194,18 @@
     if (offLinked) cleanups.push(offLinked);
     const offLibrary = store?.on?.("show-library", showLibrary);
     if (offLibrary) cleanups.push(offLibrary);
+    const offInspector = store?.on?.("toggle-inspector", ({ tab = "format" } = {}) => showInspector(tab, { toggle: true }));
+    if (offInspector) cleanups.push(offInspector);
     syncHome();
+    if (section) section.dataset.keyboard = "false";
     root.document.addEventListener("keydown", onKeydown);
     cleanups.push(() => root.document.removeEventListener("keydown", onKeydown));
+    root.document.addEventListener("keydown", keyboardFrame, true);
+    root.document.addEventListener("pointerdown", keyboardFrame, true);
+    cleanups.push(() => {
+      root.document.removeEventListener("keydown", keyboardFrame, true);
+      root.document.removeEventListener("pointerdown", keyboardFrame, true);
+    });
     const stage = byId("studioStage");
     stage?.addEventListener("pointerdown", onStagePointer);
     cleanups.push(() => stage?.removeEventListener("pointerdown", onStagePointer));
@@ -1006,6 +1230,7 @@
       locationFor,
       directory,
       layout,
+      transition,
       destroy() {
         for (const cleanup of cleanups.splice(0)) cleanup();
         for (const part of Object.values(mounted)) part?.destroy?.();

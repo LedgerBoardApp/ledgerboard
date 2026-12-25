@@ -71,7 +71,7 @@ function changeOperations(pageId, changes) {
   return [...changes].map(([id, object]) => put(pageId, id, object));
 }
 
-function withFit(document, pageId, edit, force = [], skip = []) {
+function withFit(document, pageId, edit, force = [], skip = [], grow = true) {
   if (!edit.operations.length && !force.length) return edit;
   const page = pageOf(document, pageId);
   const existing = new Map();
@@ -79,7 +79,7 @@ function withFit(document, pageId, edit, force = [], skip = []) {
   for (const [index, operation] of operations.entries()) {
     if (operation.op === 'putObject') existing.set(operation.id, index);
   }
-  for (const operation of containerOperations(page, operations, { force, skip })) {
+  for (const operation of containerOperations(page, operations, { force, skip, grow })) {
     if (existing.has(operation.id)) operations[existing.get(operation.id)] = { ...operation, page: pageId };
     else operations.push({ ...operation, page: pageId });
   }
@@ -158,7 +158,7 @@ function containerCreation(pageId, take, id, object) {
   object.style = { fill: 'none', ...object.style };
   const group = take('g');
   return [put(pageId, group, { kind: 'group', members: [id], extensions: {
-    [containerNamespace]: { frame: id, fit: true, pad: containerDefaults.pad },
+    [containerNamespace]: { frame: id, fit: false, pad: containerDefaults.pad },
   } })];
 }
 
@@ -463,7 +463,7 @@ export function moveEdit(document, pageId, ids, dx, dy, options = {}) {
   let operations = changeOperations(pageId, translate(page, moving, x, y));
   if (membership) operations = autoMembership(document, pageId, page, moving, operations);
   const skip = moving.filter(id => containerOf(page.objects[id]));
-  return withFit(document, pageId, { operations, select }, [], skip);
+  return withFit(document, pageId, { operations, select }, [], skip, membership);
 }
 
 /**
@@ -1105,6 +1105,7 @@ function connectorObject(document, page, { kind = 'arrow', from, to, text, style
   const object = { kind, from: storedEnd(document, page, start, end), to: storedEnd(document, page, end, start) };
   checkEnds(document.version, object);
   const values = newStyle(document, style);
+  if (document.version >= 2 && values?.routing === 'elbow' && values.cornerRadius === undefined) values.cornerRadius = 8;
   if (values) object.style = values;
   requireAcyclic(document, page, object);
   return { object: withText(object, text), bound: [...new Set([start.id, end.id].filter(id => id !== undefined))] };

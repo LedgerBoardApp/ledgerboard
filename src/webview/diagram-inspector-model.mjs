@@ -381,6 +381,7 @@ export function inspectorSummary(page, ids) {
     const [id] = present;
     const object = page.objects[id];
     if (containerOf(object)) return { title: 'Container', detail: containerName(page, id), count: 1 };
+    if (object.shape?.startsWith('services.') && object.text?.trim()) return { title: object.text.trim().split('\n')[0].slice(0, 80), detail: '', count: 1 };
     const label = objectLabel(object, id);
     const fallback = `${kindName(object)} ${id}`;
     const detail = label === fallback ? '' : label.split('\n')[0].slice(0, 80);

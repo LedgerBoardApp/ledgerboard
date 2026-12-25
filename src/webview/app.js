@@ -6,6 +6,7 @@
   if (document.fonts) {
     void document.fonts.load('400 16px Schibsted');
     void document.fonts.load('500 14px "Atkinson Mono"');
+    void document.fonts.ready?.then(() => layoutBoardMembers());
   }
 
   function avatarFill(color, id, demo = false) {
@@ -228,6 +229,7 @@
   const diagramLinkQueues = new Map();
   let diagramReturnTicket = null;
   let diagramReturnPanel = false;
+  let diagramTransitionFile = null;
   let cardPreviewFrame = 0;
   let cardPreviewObserver = null;
   let sampleReturnTicket = sample.ticketId;
@@ -1241,7 +1243,11 @@
       if (sampleActive() && !file) return;
       closeCardActionMenu();
       if (file) openLinkedDiagram(file, id);
-      else if (id) ensureDiagrams().gallery.showForTicket(id);
+      else if (id) {
+        diagramReturnTicket = id;
+        diagramReturnPanel = false;
+        ensureDiagrams().gallery.showForTicket(id);
+      }
     });
     elements.deleteCardActionButton.addEventListener("click", deleteCardFromActionMenu);
     elements.cardActionMenu.addEventListener("keydown", handleCardActionMenuKeydown);
@@ -1601,6 +1607,7 @@
   }
 
   function hideMobileSearch({ restoreFocus = false } = {}) {
+    if (!elements.boardSearchControl.classList.contains("is-mobile-open")) return;
     elements.boardSearchControl.classList.remove("is-mobile-open");
     elements.showSearchButton.setAttribute("aria-expanded", "false");
     elements.showSearchButton.setAttribute("aria-label", "Show search");
@@ -5334,19 +5341,33 @@
     else window.requestAnimationFrame(() => { if (node.isConnected) (demo?.paint || diagramLinks.paint)(art, file, { immediate }); });
   }
 
+  function ticketPicture(fileId, ticketId, panel = diagramReturnPanel) {
+    if (!fileId) return null;
+    const pictures = [...document.querySelectorAll(".diagram-picture-art[data-diagram-file]")];
+    return pictures.find((node) => node.dataset.diagramFile === fileId && node.closest(panel ? ".card-diagram-picture" : `[data-linked-ticket="${ticketId}"]`)) ?? null;
+  }
+
   function openLinkedDiagram(file, ticketId) {
     if (!file?.fileId) return;
     diagramReturnTicket = ticketId;
     diagramReturnPanel = elements.cardDialog.open && state.editingCardId === ticketId;
+    diagramTransitionFile = file.fileId;
+    const source = document.activeElement?.closest?.(".card-diagram-picture, .card-linked-action")?.querySelector(".diagram-picture-art")
+      ?? ticketPicture(file.fileId, ticketId);
     if (sampleActive()) {
       sampleReturnTicket = ticketId || sample.ticketId;
       sampleReturnToGallery = false;
-      openSample("diagram", { diagramId: file.id });
+      const diagrams = ensureDiagrams();
+      diagrams.gallery.transition({ source, target: "#studioCanvasHost", change: () => openSample("diagram", { diagramId: file.id }) });
       return;
     }
     const diagrams = ensureDiagrams();
-    setView("diagrams", { fromLocation: true });
-    void diagrams.editor.openEntry(file).then((result) => {
+    const change = () => {
+      setView("diagrams", { fromLocation: true });
+      return diagrams.editor.openEntry(file);
+    };
+    const outcome = diagrams.gallery.transition({ source, target: "#studioCanvasHost", change });
+    void Promise.resolve(outcome).then((result) => {
       if (!result?.ok && result?.notified !== true) showToast(result?.message || "The diagram could not be opened.", "error");
       else if (result?.ok) {
         diagrams.gallery.onDocumentChange(true);
@@ -5356,15 +5377,29 @@
   }
 
   function backToDiagramTicket() {
-    if (sampleActive()) { backToSampleTicket(); return true; }
+    if (sampleActive()) {
+      const source = document.getElementById("studioCanvasHost");
+      const fileId = diagramTransitionFile ?? diagramEditor?.store.getState().file?.fileId;
+      const target = () => ticketPicture(fileId, sampleReturnTicket, false);
+      const change = () => backToSampleTicket();
+      if (diagramGallery) diagramGallery.transition({ source, target, change });
+      else change();
+      return true;
+    }
     const id = diagramReturnTicket;
     if (!id) return false;
     const panel = diagramReturnPanel;
     diagramReturnTicket = null;
     diagramReturnPanel = false;
-    setView("board");
-    if (panel) openCardDialog(id);
-    else focusCard(id);
+    const fileId = diagramTransitionFile;
+    diagramTransitionFile = null;
+    const change = () => {
+      setView("board");
+      if (panel) openCardDialog(id);
+      else focusCard(id);
+    };
+    if (diagramGallery) diagramGallery.transition({ source: "#studioCanvasHost", target: () => ticketPicture(fileId, id, panel), change });
+    else change();
     return true;
   }
 
@@ -5587,6 +5622,8 @@
     const card = model.findCard(state.board, id)?.card;
     if (!card) return;
     if (!sampleActive() && (!diagramLinks.available() || !diagramLinks.folder())) {
+      diagramReturnTicket = id;
+      diagramReturnPanel = true;
       closeCardDialog({ restore: false });
       ensureDiagrams().gallery.showForTicket(id);
       return;

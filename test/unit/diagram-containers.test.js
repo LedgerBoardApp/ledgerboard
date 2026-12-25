@@ -38,7 +38,7 @@ function changes(edit) {
   return Object.fromEntries(edit.operations.filter(item => item.op === 'putObject').map(item => [item.id, item.object]));
 }
 
-test('a pack container inserts an empty, auto-fitted group and a frame behind it', async () => {
+test('a pack container inserts an empty, fixed group and a frame behind it', async () => {
   const api = await load();
   const document = containerDiagram();
   const page = pageOf(document);
@@ -51,13 +51,13 @@ test('a pack container inserts an empty, auto-fitted group and a frame behind it
   const [id] = edit.select;
   const group = pageOf(after).objects[id];
   assert.equal(group.kind, 'group');
-  assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: true, pad: 24 });
-  assert.deepEqual(pageOf(after).objects[group.members[0]].box, [70, 10, 260, 180]);
+  assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: false, pad: 24 });
+  assert.deepEqual(pageOf(after).objects[group.members[0]].box, [50, 10, 300, 180]);
   assert.equal(pageOf(after).order[0], group.members[0]);
   assert.equal(api.containerName(pageOf(after), id), 'Container');
 });
 
-test('every Azure boundary inserts as an empty, named, auto-fitted container', async () => {
+test('every Azure boundary inserts as an empty, named, fixed container', async () => {
   const api = await load();
   for (const name of ['subscription', 'resource-group', 'virtual-network', 'subnet', 'region', 'availability-zone']) {
     const document = containerDiagram();
@@ -69,7 +69,7 @@ test('every Azure boundary inserts as an empty, named, auto-fitted container', a
     const [id] = edit.select;
     const group = pageOf(after).objects[id];
     assert.equal(group.kind, 'group');
-    assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: true, pad: 24 });
+    assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: false, pad: 24 });
     assert.deepEqual(group.members.length, 1);
     assert.equal(pageOf(after).objects[group.members[0]].shape, ref);
     assert.equal(pageOf(after).objects[group.members[0]].style.fill, 'none');
@@ -77,7 +77,7 @@ test('every Azure boundary inserts as an empty, named, auto-fitted container', a
   }
 });
 
-test('every AWS group inserts as an empty, named, auto-fitted container', async () => {
+test('every AWS group inserts as an empty, named, fixed container', async () => {
   const api = await load();
   for (const name of ['aws-cloud', 'region', 'availability-zone', 'vpc', 'public-subnet', 'private-subnet', 'security-group', 'auto-scaling-group']) {
     const document = containerDiagram();
@@ -89,12 +89,77 @@ test('every AWS group inserts as an empty, named, auto-fitted container', async 
     const [id] = edit.select;
     const group = pageOf(after).objects[id];
     assert.equal(group.kind, 'group');
-    assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: true, pad: 24 });
+    assert.deepEqual(group.extensions[key], { frame: group.members[0], fit: false, pad: 24 });
     assert.equal(group.members.length, 1);
     assert.equal(pageOf(after).objects[group.members[0]].shape, ref);
     assert.equal(pageOf(after).objects[group.members[0]].style.fill, 'none');
     assert.equal(api.containerName(pageOf(after), id), name);
   }
+});
+
+test('a placed boundary keeps its size and grows only over an edge in the same undo step', async () => {
+  const api = await load();
+  const document = containerDiagram();
+  pageOf(document).objects = {};
+  pageOf(document).order = [];
+  const created = api.insertShapeEdit(document, 'p1', {
+    ref: 'cloud-boundaries.azure-virtual-network', at: [200, 200], text: 'Virtual network', random: fixed(),
+  });
+  const [group] = created.select;
+  const first = apply(api, document, created);
+  const frame = pageOf(first).objects[group].members[0];
+  const original = [50, 110, 300, 180];
+  assert.deepEqual(pageOf(first).objects[frame].box, original);
+  assert.equal(pageOf(first).objects[group].extensions[key].fit, false);
+
+  const inside = api.insertShapeEdit(first, 'p1', {
+    ref: 'services.container', box: [124, 148, 112, 104], text: 'Container Apps', random: fixed(),
+  });
+  assert.equal(changes(inside)[frame], undefined);
+  const second = apply(api, first, inside);
+  assert.deepEqual(pageOf(second).objects[frame].box, original);
+  assert.ok(pageOf(second).objects[group].members.includes(inside.select[0]));
+
+  const edge = api.insertShapeEdit(second, 'p1', {
+    ref: 'services.database', box: [274, 148, 112, 104], text: 'PostgreSQL', random: fixed(),
+  });
+  assert.ok(changes(edge)[group].members.includes(edge.select[0]));
+  assert.deepEqual(changes(edge)[frame].box, [50, 110, 360, 180]);
+  const third = apply(api, second, edge);
+  assert.deepEqual(pageOf(third).objects[frame].box, [50, 110, 360, 180]);
+
+  const fit = api.setContainerFitEdit(third, 'p1', group, true);
+  assert.equal(changes(fit)[group].extensions[key].fit, true);
+  assert.deepEqual(changes(fit)[frame].box, [100, 92, 310, 184]);
+  apply(api, third, fit);
+});
+
+test('fixed container growth keeps clear edges and grows outward in frame coordinates', async () => {
+  const api = await load();
+  const page = pageOf(containerDiagram());
+  const group = page.objects.outer;
+  group.extensions[key] = { frame: 'frame', fit: false, pad: 10 };
+  page.objects.a.box = [-10, -20, 20, 20];
+  page.objects.b.box = [410, 310, 20, 20];
+  assert.deepEqual(api.containerGrowthBox(page, 'outer'), [-20, -62, 460, 402]);
+  page.objects.a.box = [10, 10, 20, 20];
+  page.objects.b.box = [300, 200, 20, 20];
+  assert.equal(api.containerGrowthBox(page, 'outer'), null, 'inside members never shrink a placed frame');
+  page.objects.b.box = [410, 310, 20, 20];
+  delete group.extensions[key].pad;
+  assert.deepEqual(api.containerGrowthBox(page, 'outer'), [0, 0, 454, 354], 'the default padding is 24');
+  group.members = ['frame'];
+  assert.equal(api.containerGrowthBox(page, 'outer'), null, 'an empty frame stays put');
+  assert.equal(api.containerGrowthBox(page, 'missing'), null);
+  group.extensions[key].frame = 'missing';
+  assert.equal(api.containerGrowthBox(page, 'outer'), null);
+
+  group.extensions[key].frame = 'frame';
+  group.extensions[key].pad = 10;
+  group.members = ['frame', 'a'];
+  page.objects.frame.rotation = 90;
+  page.objects.a.box = [0, 0, 20, 20];
+  assert.deepEqual(api.containerGrowthBox(page, 'outer'), [-30, -30, 400, 360], 'the rotated bottom grows without moving the opposite edge');
 });
 
 test('located library and direct node insertion joins a container and refits it in one transaction', async () => {

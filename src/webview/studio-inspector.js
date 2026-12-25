@@ -100,11 +100,16 @@
       dataset: { tab: entry.id, control: `tab:${entry.id}` },
     }, entry.label));
     const tablist = el("div", { class: "studio-insp-tabs", role: "tablist", "aria-label": "Inspector" }, tabButtons);
+    const close = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-btn--icon studio-insp-close", "aria-label": "Close Format",
+      title: "Close Format", dataset: { testid: "inspector-close" },
+      onClick: () => ctx.layout?.setInspector?.(false),
+    }, icon("close", { size: 16 }));
     const panels = Object.fromEntries(TABS.map((entry) => [entry.id, el("div", {
       class: `studio-insp-panel studio-insp-panel--${entry.id} studio-scroll`, role: "tabpanel", id: `${id}-${entry.id}`,
       "aria-labelledby": `${id}-tab-${entry.id}`, dataset: { panel: entry.id },
     })]));
-    const wrapper = el("div", { class: "studio-insp" }, tablist, ...Object.values(panels),
+    const wrapper = el("div", { class: "studio-insp" }, el("div", { class: "studio-insp-header" }, tablist, close), ...Object.values(panels),
       el("span", { id: `${id}-draft-hint`, hidden: true }, "Not applied yet. Press Enter to apply it or Escape to cancel."));
     clear(container).append(wrapper);
     container.classList.add("studio-insp-host");
@@ -118,6 +123,7 @@
         button.tabIndex = active ? 0 : -1;
         panels[button.dataset.tab].hidden = !active;
       }
+
       for (const [key, panel] of Object.entries(panels)) if (key !== next) clear(panel);
       render();
       if (focus) tabButtons.find((button) => button.dataset.tab === next)?.focus();
@@ -159,7 +165,8 @@
       const panel = panels[tab];
       const active = document.activeElement;
       const focused = active && container.contains(active) ? active.dataset?.control : undefined;
-      const caret = focused && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      const caret = focused && typeof active.selectionStart === "number"
+        ? { start: active.selectionStart, end: active.selectionEnd, full: active.selectionStart === 0 && active.selectionEnd === active.value.length } : null;
       const scroll = panel.scrollTop;
       const state = store.getState();
       renderFocus = focused;
@@ -178,9 +185,10 @@
         const target = [...container.querySelectorAll("[data-control]")].find((node) => node.dataset.control === focused);
         if (target && !target.disabled) {
           target.focus({ preventScroll: true });
-          if (caret && typeof target.setSelectionRange === "function" && target.value?.length >= caret[1]) {
+          if (caret && typeof target.setSelectionRange === "function") {
             try {
-              target.setSelectionRange(caret[0], caret[1]);
+              if (caret.full) target.setSelectionRange(0, target.value.length);
+              else if (target.value?.length >= caret.end) target.setSelectionRange(caret.start, caret.end);
             } catch {
               // Some input types do not support a selection range.
             }
@@ -499,7 +507,8 @@
       const headingId = `${id}-s${++counter}`;
       const bodyId = `${headingId}-body`;
       const key = title.toLowerCase();
-      const open = !collapsed.has(key);
+      const defaultClosed = key === "arrange";
+      const open = !collapsed.has(key) && (!defaultClosed || collapsed.has(`open:${key}`));
       const body = el("div", { class: "studio-insp-section-body", id: bodyId, hidden: open ? undefined : true }, ...children);
       const node = el("section", { class: `studio-insp-section${open ? "" : " is-collapsed"}`, "aria-labelledby": headingId });
       const toggle = el("button", {
@@ -507,8 +516,13 @@
         title: open ? `Hide ${key}` : `Show ${key}`, dataset: { control: `section:${key}` },
         onClick: () => {
           const next = toggle.getAttribute("aria-expanded") !== "true";
-          if (next) collapsed.delete(key);
-          else collapsed.add(key);
+          if (next) {
+            collapsed.delete(key);
+            if (defaultClosed) collapsed.add(`open:${key}`);
+          } else {
+            collapsed.delete(`open:${key}`);
+            collapsed.add(key);
+          }
           try {
             root.sessionStorage?.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
           } catch {
@@ -1318,7 +1332,7 @@
       name.addEventListener("blur", () => draft.commit());
       const settings = state.settings ?? {};
       const themes = [
-        { value: "auto", name: "Match the editor", text: "Auto" },
+        { value: "auto", name: "Auto: match the editor", text: "Auto" },
         { value: "light", name: "Light background", text: "Light" },
         { value: "dark", name: "Dark background", text: "Dark" },
       ];

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { canvasView, focusCanvas, nextFrames, openCanvas, selection, setView, simpleDiagram, toClient } from './studio-canvas-fixture.mjs';
+import { inspectorTab } from './studio-panels-fixture.mjs';
 
 function diagram() {
   const doc = simpleDiagram();
@@ -29,8 +30,13 @@ async function openFind(page) {
   await expect(find(page)).toBeFocused();
 }
 
+async function viewMenu(page) {
+  await page.getByTestId('topbar-more').click();
+  await page.getByRole('menuitem', { name: 'View options' }).click();
+}
+
 async function showMini(page) {
-  await page.getByTestId('topbar-view').click();
+  await viewMenu(page);
   await page.getByRole('menuitemcheckbox', { name: 'Mini-map' }).click();
   await expect(mini(page)).toBeVisible();
 }
@@ -103,8 +109,8 @@ test('find scopes, case, locked objects and empty results work without intercept
   await expect(count(page)).toHaveText('0 of 0');
   await expect.poll(() => selection(page)).toEqual(['e']);
   await page.keyboard.press('Escape');
-  await page.getByTestId('topbar-view').click();
-  await page.getByRole('menuitem', { name: 'Find…' }).click();
+  await viewMenu(page);
+  await page.getByRole('menu', { name: 'View options' }).getByRole('menuitem', { name: 'Find…' }).click();
   await expect(find(page)).toBeFocused();
   await page.keyboard.press('Escape');
 
@@ -116,8 +122,7 @@ test('find scopes, case, locked objects and empty results work without intercept
   await expect(page.getByTestId('canvas-find-marks')).toHaveAttribute('d', /^M/);
   await page.keyboard.press('Escape');
 
-  const outlineTab = page.locator('#studioInspector [data-tab="outline"]');
-  await outlineTab.click();
+  await inspectorTab(page, 'Outline');
   await page.locator('#studioInspector [role="listbox"]').focus();
   await page.keyboard.press('Control+f');
   await expect(page.getByRole('searchbox', { name: 'Filter objects' })).toBeFocused();

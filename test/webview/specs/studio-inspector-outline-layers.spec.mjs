@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { dragWorld, focusCanvas, gridDiagram } from './studio-canvas-fixture.mjs';
 import {
-  checkoutSource, inspectorTab, openFile, openStudio, reopenFile, savedFile, select, simpleDiagram, studioObject, studioState,
+  checkoutSource, inspectorTab, openFile, openInspector as openStudio, reopenFile, savedFile, select, showShapes, simpleDiagram, studioObject, studioState,
 } from './studio-panels-fixture.mjs';
 
 const inspector = (page) => page.locator('#studioInspector');
@@ -490,7 +490,7 @@ test.describe('Studio inspector: Layers', () => {
     await inspectorTab(page, 'Outline');
     await expect.poll(() => outlineNames(page).then((names) => names.at(-1))).toBe('Arrow send, from Checkout to Mail');
 
-    await page.locator('#studioTabShapes').click();
+    await showShapes(page);
     const before = await studioState(page, (state) => state.page.order);
     await page.locator('#studioLibraryPanel').getByRole('button', { name: /^Cylinder\b/ }).first().press('Enter');
     await expect.poll(() => studioState(page, (state) => state.page.order.length)).toBe(before.length + 1);

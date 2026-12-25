@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { homeBlank } from './studio-chrome-fixture.mjs';
 import {
   announcements, announcer, banner, checkoutSource, chooseFromMenu, clickObject, drawRectangle, editor, exports, legacySource, nudgeDown,
-  openFromTree, openSeeded, openStudio, parse, posted, recordAnnouncements, refreshTree, saveStatus, seed, showOnCanvas, STUDIO_VIEWPORT,
+  openFromTree, openSeeded, openStudio, parse, posted, recordAnnouncements, refreshTree, saveStatus, seed, showFolders, showOnCanvas, STUDIO_VIEWPORT,
   studioState, treeItem, treePaths, treeSource,
 } from './studio-persistence-helpers.mjs';
 
@@ -63,7 +63,7 @@ test.describe('Studio files', () => {
     ]);
 
     // The host picks a free name; the stored title follows the name it chose.
-    await page.getByTestId('topbar-new').click();
+    await chooseFromMenu(page, 'topbar-more', 'New diagram');
     await expect(titleInput(page)).toBeFocused();
     const stem = await titleInput(page).inputValue();
     expect(stem).not.toBe('Untitled diagram');
@@ -73,6 +73,7 @@ test.describe('Studio files', () => {
     expect((await studioState(page)).title).toBe(stem);
     await expect.poll(async () => titleOf(await treeSource(page, second.path))).toBe(stem);
     await expect.poll(() => saveStatus(page)).toBe('saved');
+    await showFolders(page);
     await expect(treeItem(page, stem)).toHaveAttribute('aria-current', 'page');
 
     // Options without a control of their own: a folder, a name, a linked ticket and a template.
@@ -157,6 +158,7 @@ test.describe('Studio files', () => {
     await expect(home(page)).toBeVisible();
     expect((await studioState(page)).open).toBe(false);
     await expect.poll(() => announcements(page)).toContain('Orders was deleted and closed.');
+    await expect(announcer(page)).toHaveText('Orders was deleted and closed.');
     expect(await treePaths(page)).toEqual([]);
   });
 
@@ -220,8 +222,8 @@ test.describe('Studio files', () => {
     expect(await editor(page, 'save')).toBe(false);
     expect(await page.evaluate(() => window.LedgerBoardStudio.editor.transfers.available.proposal)).toBe(false);
 
-    // "Download .ledgerdraw copy" means what it says: the copy is the new format, the original is untouched.
-    await chooseFromMenu(page, 'topbar-share', 'Download .ledgerdraw copy');
+    // The LedgerBoard file is a copy in the new format; the original is untouched.
+    await chooseFromMenu(page, 'topbar-share', 'LedgerBoard file');
     await expect.poll(async () => (await exports(page)).length).toBe(1);
     const [copy] = await exports(page);
     expect(copy).toMatchObject({ name: 'checkout.ledgerdraw', format: 'json' });

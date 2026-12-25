@@ -10,6 +10,21 @@ function topbar(page) {
   return page.locator('#studioTopbar');
 }
 
+async function zoomMenu(page) {
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Zoom levels').click();
+}
+
+async function viewMenu(page) {
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'View options').click();
+}
+
+async function showFolders(page) {
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Folders').click();
+}
+
 function chip(page) {
   return page.locator('#studioSaveChip');
 }
@@ -62,6 +77,7 @@ test.describe('Studio top bar', () => {
     await expect(page.locator('#studioCanvas')).toBeFocused();
     await expect.poll(() => hostPaths(page)).toContain('Checkout journey.ledgerdraw');
     expect(await hostPaths(page)).not.toContain('Checkout flow.ledgerdraw');
+    await showFolders(page);
     await expect(treeItem(page, 'Checkout journey')).toHaveAttribute('aria-current', 'page');
     expect(errors).toEqual([]);
   });
@@ -114,6 +130,7 @@ test.describe('Studio top bar', () => {
     await expect(title).toHaveText('First flow');
     await expect.poll(() => hostPaths(page)).toContain('First flow.ledger.json');
     expect(await hostPaths(page)).not.toContain('Legacy flow.ledger.json');
+    await showFolders(page);
     await expect(treeItem(page, 'First flow')).toHaveAttribute('aria-current', 'page');
     await expect(chip(page)).toHaveAttribute('data-status', 'readonly');
     expect(errors).toEqual([]);
@@ -214,18 +231,19 @@ test.describe('Studio top bar', () => {
     await openDiagrams(page, { seed: libraryEntries() });
     await openFromTree(page, 'Checkout flow');
     const zoom = page.locator('[data-testid="topbar-zoom"]');
-    await zoom.click();
+    const more = page.getByTestId('topbar-more');
+    await zoomMenu(page);
     await menuItem(page, 'Zoom to 100%').click();
     await expect(zoom).toHaveText('100%');
-    await expect(zoom).toBeFocused();
-    await zoom.click();
+    await expect(more).toBeFocused();
+    await zoomMenu(page);
     await expect(menuItem(page, 'Zoom to selection')).toBeDisabled();
     await menuItem(page, 'Zoom in').click();
     await expect.poll(async () => (await storeState(page, 'view')).zoom).toBeGreaterThan(1);
     await expect(zoom).not.toHaveText('100%');
-    await zoom.click();
+    await zoomMenu(page);
     await menuItem(page, 'Zoom out').click();
-    await zoom.click();
+    await zoomMenu(page);
     await menuItem(page, 'Zoom out').click();
     await expect.poll(async () => (await storeState(page, 'view')).zoom).toBeLessThan(1);
   });
@@ -235,7 +253,7 @@ test.describe('Studio top bar', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await openFromTree(page, 'Checkout flow');
-    const zoom = page.locator('[data-testid="topbar-zoom"]');
+    const more = page.getByTestId('topbar-more');
     const rows = {
       'Zoom in': ['+', 'Also Ctrl++'],
       'Zoom out': ['-', 'Also Ctrl+-'],
@@ -243,14 +261,16 @@ test.describe('Studio top bar', () => {
       'Zoom to fit': ['0', 'Also Shift+1'],
       'Zoom to selection': ['2', 'Also Shift+2'],
     };
-    await zoom.click();
+    await zoomMenu(page);
     for (const [label, [shortcut, hint]] of Object.entries(rows)) {
       await expect(menuItem(page, label).locator('.studio-menu-shortcut')).toHaveText(shortcut);
       await expect(menuItem(page, label)).toHaveAttribute('title', hint);
     }
-    await expect(page.locator('.studio-menu-shortcut', { hasText: /Mod|⇧|⌘/ })).toHaveCount(0);
+    await expect(page.locator('.studio-menu').last().locator('.studio-menu-shortcut', { hasText: /Mod|⇧|⌘/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(zoom).toBeFocused();
+    await expect(menuItem(page, 'Zoom levels')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
 
     const viewNow = async () => {
       const { zoom: level, x, y } = await storeState(page, 'view');
@@ -259,9 +279,9 @@ test.describe('Studio top bar', () => {
     const elsewhere = [2.5, -400, 300];
     const moveAway = () => page.evaluate(([level, x, y]) => window.LedgerBoardStudio.store.view.set({ zoom: level, x, y }), elsewhere);
     const fromMenu = async (label) => {
-      await zoom.click();
+      await zoomMenu(page);
       await menuItem(page, label).click();
-      await expect(zoom).toBeFocused();
+      await expect(more).toBeFocused();
       return viewNow();
     };
     const canvas = page.locator('#studioCanvas');
@@ -300,15 +320,17 @@ test.describe('Studio top bar', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await openFromTree(page, 'Checkout flow');
-    const zoom = page.locator('[data-testid="topbar-zoom"]');
-    await zoom.click();
+    const more = page.getByTestId('topbar-more');
+    await zoomMenu(page);
     await expect(menuItem(page, 'Zoom in')).toHaveAttribute('title', 'Also ⌘+');
     await expect(menuItem(page, 'Zoom out')).toHaveAttribute('title', 'Also ⌘-');
     await expect(menuItem(page, 'Zoom to 100%').locator('.studio-menu-shortcut')).toHaveText('1');
     await expect(menuItem(page, 'Zoom to 100%')).toHaveAttribute('title', 'Also ⇧0 or ⌘0');
     await expect(menuItem(page, 'Zoom to fit')).toHaveAttribute('title', 'Also ⇧1');
     await page.keyboard.press('Escape');
-    await expect(zoom).toBeFocused();
+    await expect(menuItem(page, 'Zoom levels')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
 
     const level = async () => (await storeState(page, 'view')).zoom;
     await page.locator('#studioCanvas').focus();
@@ -325,22 +347,21 @@ test.describe('Studio top bar', () => {
   test('switches grid, snapping, guides and the canvas theme from the View menu', async ({ page }) => {
     await openDiagrams(page, { seed: libraryEntries() });
     await openFromTree(page, 'Checkout flow');
-    const view = page.locator('[data-testid="topbar-view"]');
     const initial = await storeState(page, 'settings');
-    await view.click();
+    await viewMenu(page);
     await expect(menuCheckbox(page, 'Show grid')).toHaveAttribute('aria-checked', initial.grid === false ? 'false' : 'true');
     await menuCheckbox(page, 'Show grid').click();
     await expect.poll(async () => (await storeState(page, 'settings')).grid).toBe(initial.grid === false);
-    await view.click();
+    await viewMenu(page);
     await menuCheckbox(page, 'Snap to grid').click();
     await expect.poll(async () => (await storeState(page, 'settings')).snap).toBe(initial.snap === false);
-    await view.click();
+    await viewMenu(page);
     await menuCheckbox(page, 'Smart guides').click();
     await expect.poll(async () => (await storeState(page, 'settings')).guides).toBe(initial.guides === false);
-    await view.click();
+    await viewMenu(page);
     await menuCheckbox(page, 'Dark').click();
     await expect.poll(async () => (await storeState(page, 'settings')).theme).toBe('dark');
-    await view.click();
+    await viewMenu(page);
     await expect(menuCheckbox(page, 'Dark')).toHaveAttribute('aria-checked', 'true');
     await expect(menuCheckbox(page, 'Match editor')).toHaveAttribute('aria-checked', 'false');
     await menuCheckbox(page, 'Match editor').click();
@@ -353,10 +374,9 @@ test.describe('Studio top bar', () => {
     await page.locator('[data-testid="topbar-share"]').click();
     const names = await page.locator('.studio-menu').last().getByRole('menuitem').evaluateAll((items) => items.map((item) => item.querySelector('.studio-menu-label').textContent));
     expect(names).toEqual([
-      'Print — this page', 'Print — all pages', 'SVG — this page', 'SVG — all pages', 'PNG image', 'Mermaid text', 'Download .ledgerdraw copy',
-      'Import Mermaid…', 'Paste a proposal…', 'Propose with VS Code…', 'Tidy with Copilot…',
+      'PNG image', 'SVG', 'Print', 'Mermaid text', 'LedgerBoard file',
     ]);
-    await menuItem(page, 'SVG — this page').click();
+    await menuItem(page, 'SVG').click();
     await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.diagramExports.map((entry) => entry.format)))
       .toContain('svg');
   });
@@ -366,14 +386,17 @@ test.describe('Studio top bar', () => {
     await openFromTree(page, 'Checkout flow');
     const section = page.locator('#diagramsView');
     await expect(section).toHaveAttribute('data-sidebar', 'expanded');
-    await expect(section).toHaveAttribute('data-inspector', 'expanded');
+    await expect(section).toHaveAttribute('data-inspector', 'collapsed');
 
-    await page.locator('#studioSidebarToggle').click();
+    await viewMenu(page);
+    await menuCheckbox(page, 'Show sidebar').click();
     await expect(section).toHaveAttribute('data-sidebar', 'collapsed');
     await expect(page.locator('#studioSidebarToggle')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#studioTreePanel')).toBeHidden();
-    await page.locator('#studioInspectorToggle').click();
-    await expect(section).toHaveAttribute('data-inspector', 'collapsed');
+    await page.getByTestId('topbar-more').click();
+    await menuItem(page, 'Format').click();
+    await expect(section).toHaveAttribute('data-inspector', 'expanded');
+    await page.getByRole('button', { name: 'Close Format', exact: true }).click();
     await expect(page.locator('#studioInspector')).toBeHidden();
 
     // A new page load starts the fake host empty, so the folder is seeded again; the layout comes from storage.
@@ -384,7 +407,7 @@ test.describe('Studio top bar', () => {
     await expect(page.locator('#studioTreePanel')).toBeVisible();
     await openFromTree(page, 'Checkout flow');
     await expect(section).toHaveAttribute('data-inspector', 'collapsed');
-    await page.locator('[data-testid="topbar-view"]').click();
+    await viewMenu(page);
     await menuCheckbox(page, 'Show inspector').click();
     await expect(section).toHaveAttribute('data-inspector', 'expanded');
   });
@@ -392,13 +415,14 @@ test.describe('Studio top bar', () => {
   test('opens the shortcut sheet and returns to Home', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await openFromTree(page, 'Checkout flow');
-    const shortcuts = page.locator('[data-testid="topbar-shortcuts"]');
-    await shortcuts.click();
+    const more = page.getByTestId('topbar-more');
+    await more.click();
+    await menuItem(page, 'Keyboard shortcuts').click();
     const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(sheet).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
-    await expect(shortcuts).toBeFocused();
+    await expect(more).toBeFocused();
 
     await page.locator('[data-testid="topbar-home"]').click();
     await expect(page.locator('#studioHome')).toBeVisible();
@@ -470,7 +494,7 @@ test.describe('Studio top bar', () => {
     const bar = topbar(page);
     const box = await bar.boundingBox();
     expect(box.width).toBeLessThanOrEqual(720);
-    for (const id of ['topbar-sidebar', 'topbar-undo', 'topbar-zoom', 'topbar-share', 'topbar-more']) {
+    for (const id of ['topbar-undo', 'topbar-zoom-out', 'topbar-fit', 'topbar-zoom-in', 'topbar-share', 'topbar-more']) {
       const control = bar.locator(`[data-testid="${id}"]`);
       await expect(control).toBeVisible();
       const rect = await control.boundingBox();

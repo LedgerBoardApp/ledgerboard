@@ -15,6 +15,12 @@ function linkedSeed() {
   ];
 }
 
+async function showFolders(page) {
+  if (await tree(page).isVisible()) return;
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Folders').click();
+}
+
 /** Loads the board with a seeded diagrams folder and stays on the board view. */
 async function openBoardWith(page, seed) {
   const errors = watchErrors(page);
@@ -53,10 +59,9 @@ test.describe('Studio ticket links', () => {
     await expect(menuItem(page, 'AO-999 (ticket not found on this board)')).toBeDisabled();
     await page.keyboard.press('Escape');
 
-    await tree(page).locator('[data-testid="tree-back-to-ticket"]').click();
-    await expect(page.locator('#cardDialog')).toBeVisible();
+    await page.getByTestId('topbar-home').click();
     await expect(page.locator('#boardView')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-card-id="AO-001"]')).toBeFocused();
 
     await showLinkedDiagrams(page, 'AO-001');
     await expect(home(page)).toBeVisible();
@@ -64,7 +69,8 @@ test.describe('Studio ticket links', () => {
     await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('AO-001 diagram');
     await expect.poll(() => hostPaths(page)).toContain('AO-001 diagram.ledgerdraw');
     await expect.poll(async () => parseDiagram(await hostSource(page, 'AO-001 diagram.ledgerdraw')).tickets).toEqual(['AO-001']);
-    await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket]')).toHaveText([/^AO-001: /]);
+    await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket]')).toHaveText([/^AO-001 /]);
+    await showFolders(page);
     await expect.poll(() => treeNames(page)).toEqual(['AO-001 diagram', 'Checkout']);
     await expect(page.locator('#unsavedIndicator')).toBeHidden();
     expect(errors).toEqual([]);
@@ -130,6 +136,7 @@ test.describe('Studio ticket links', () => {
     await expect(page.locator('#diagramsView')).toBeVisible();
     await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Unrelated');
     expect(await openPath(page)).toBe('Unrelated.ledgerdraw');
+    await showFolders(page);
     await expect(treeItem(page, 'Unrelated')).toHaveAttribute('aria-selected', 'true');
     expect(errors).toEqual([]);
   });
@@ -177,13 +184,14 @@ test('opens the direct Pages diagram address in an authorized folder and keeps i
   await context.setOffline(true);
   await page.reload();
   await expect(title).toHaveText('Different from id');
+  await showFolders(page);
   await expect(treeItem(page, 'Different from id')).toHaveAttribute('aria-selected', 'true');
 
   await treeItem(page, 'Second').click();
   await expect(title).toHaveText('Second');
   await expect(page).toHaveURL(/\/diagram\/#d=another$/);
 
-  await page.locator('[data-testid="topbar-share"]').click();
+  await page.locator('[data-testid="topbar-more"]').click();
   await menuItem(page, 'Import Mermaid…').click();
   await expect(page.locator('#diagramTransfer')).toBeVisible();
   await page.goBack();

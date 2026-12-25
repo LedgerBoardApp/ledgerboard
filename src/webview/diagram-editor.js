@@ -116,10 +116,10 @@
           tidy: proposal && !standalone && !sampleMode,
           mermaid,
           mermaidExport: mermaid,
-          png: mermaid && !sampleMode,
-          svg: state.open && !sampleMode,
-          print: state.open && !sampleMode,
-          download: state.open && !sampleMode,
+          png: mermaid,
+          svg: state.open,
+          print: state.open,
+          download: state.open,
           saveAs: state.open && !sampleMode,
           openFile: !sampleMode,
         });
@@ -1485,7 +1485,6 @@
      * the file matches its name; the open diagram is unchanged.
      */
     function downloadCopy() {
-      if (sampleMode) return Promise.resolve(sampleUnavailable());
       if (!doc()) return Promise.resolve(false);
       store.pending.flushAll();
       const open = doc();
@@ -1506,7 +1505,6 @@
     }
 
     function exportSvg({ scope = "current" } = {}) {
-      if (sampleMode) return Promise.resolve(sampleUnavailable());
       const state = store.getState();
       if (!state.document) return Promise.resolve(false);
       ensureMeasurer();
@@ -1571,7 +1569,6 @@
     }
 
     function print({ scope = "current" } = {}) {
-      if (sampleMode) return sampleUnavailable();
       if (!store.getState().open) return false;
       if (!printHost) {
         fail(new Error("The diagram print view is unavailable."));
@@ -1593,7 +1590,7 @@
     }
 
     async function exportCopy(name, source, mimeType, format, receipt = source) {
-      if (standalone) {
+      if (standalone || sampleMode) {
         if (format === "png") downloadUrl(name, `data:image/png;base64,${source}`);
         else download(name, source, mimeType);
         if (format === "json") offerDownloadReceipt(name, receipt);

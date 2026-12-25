@@ -23,10 +23,11 @@ async function showMapping(dialog) {
   if (!(await details.evaluate((element) => element.open))) await details.getByText('Map source IDs to existing nodes').click();
 }
 
-/** Chooses label from the top bar's Share menu and returns the Share button, where focus returns afterwards. */
+/** Chooses an interchange action from its top-bar menu and returns that button, where focus returns. */
 async function fromShare(page, label) {
-  await chooseFromMenu(page, 'topbar-share', label);
-  return page.getByTestId('topbar-share');
+  const button = /^(Import Mermaid|Paste a proposal|Propose with VS Code|Tidy with Copilot)/.test(label) ? 'topbar-more' : 'topbar-share';
+  await chooseFromMenu(page, button, label);
+  return page.getByTestId(button);
 }
 
 function undo(page) {
@@ -52,9 +53,9 @@ test.describe('Studio interchange in VS Code', () => {
 
   test('exports SVG, every page and a canonical copy through the host without linking them', async ({ page }) => {
     await openSeeded(page, PATH, checkoutSource());
-    await fromShare(page, 'SVG — this page');
+    await fromShare(page, 'SVG');
     await expect.poll(async () => (await exports(page)).length).toBe(1);
-    await fromShare(page, 'Download .ledgerdraw copy');
+    await fromShare(page, 'LedgerBoard file');
     await expect.poll(async () => (await exports(page)).length).toBe(2);
 
     const [svg, copy] = await exports(page);
@@ -97,7 +98,7 @@ test.describe('Studio interchange in VS Code', () => {
     const shape = await drawRectangle(page, [0, 0], [480, 80], label);
     expect((await studioState(page)).objects[shape].text).toBe(label);
     await expect(page.locator('#studioScene img')).toHaveCount(0);
-    await fromShare(page, 'SVG — this page');
+    await fromShare(page, 'SVG');
     await expect.poll(async () => (await exports(page)).length).toBe(1);
     const [svg] = await exports(page);
     expect(svg.source).toContain('&lt;img src=x');
@@ -543,12 +544,14 @@ test.describe('Studio interchange in VS Code', () => {
     expect((await studioState(page)).file.readOnly).toBe(true);
     const available = await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available }));
     expect(available).toMatchObject({ proposal: false, pasteProposal: false, model: false, tidy: false, import: false, mermaid: true, png: true, svg: true });
-    await page.getByTestId('topbar-share').click();
+    await page.getByTestId('topbar-more').click();
     const menu = page.locator('.studio-menu').last();
     await expect(menu.getByRole('menuitem', { name: 'Import Mermaid…' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeDisabled();
     await expect(menu.getByRole('menuitem', { name: 'Propose with VS Code…' })).toHaveCount(0);
     await expect(menu.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('topbar-share').click();
     await expect(menu.getByRole('menuitem', { name: 'PNG image' })).toBeEnabled();
     await page.keyboard.press('Escape');
 

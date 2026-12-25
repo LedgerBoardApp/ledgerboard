@@ -46,6 +46,8 @@ test.describe('Studio canvas library drops', () => {
     expect(await selection(page)).toEqual([shape.id]);
     await expect(page.locator('#studioGhost .studio-drop-ghost')).toHaveCount(0);
     await expect(page.locator('#studioCanvasHost')).not.toHaveAttribute('data-dropping', /.*/);
+    await expect(page.locator('#studioTextInput')).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(page.locator('#studioCanvas')).toBeFocused();
 
     await page.keyboard.press('Control+z');
@@ -111,7 +113,9 @@ test.describe('Studio canvas library drops', () => {
   test('at a narrow width a drop over the open drawer scrim or the tool dock still lands on the canvas', async ({ page }) => {
     await page.setViewportSize({ width: 620, height: 800 });
     const errors = await openCanvas(page, { view: HOME_VIEW });
-    await page.getByRole('button', { name: 'Show sidebar' }).click();
+    await page.getByTestId('topbar-more').click();
+    await page.getByRole('menuitem', { name: 'View options' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show sidebar' }).click();
     await expect(page.locator('#studioSidebar')).toBeInViewport();
     const dropAt = (at, data) => page.evaluate(async ({ world, entries }) => {
       const view = window.__studio.canvas.view.get();
@@ -133,7 +137,9 @@ test.describe('Studio canvas library drops', () => {
     let [shape] = await waitForAdded(page, before, 1);
     expect(shape.box).toEqual(await dropBox(page, 'diamond', [360, 300]));
 
-    await page.getByRole('button', { name: 'Hide sidebar' }).click();
+    await page.getByTestId('topbar-more').click();
+    await page.getByRole('menuitem', { name: 'View options' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show sidebar' }).click();
     before = await pageOrder(page);
     const dock = await page.locator('#studioDock').boundingBox();
     const world = await page.evaluate(({ x, y }) => {

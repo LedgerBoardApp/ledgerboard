@@ -15,9 +15,13 @@ async function openGallery(page, from) {
     await page.keyboard.press('Tab');
   } else {
     if (from === 'tree') await page.getByTestId('tree-new-menu').click();
-    if (from === 'topbar') await page.getByTestId('topbar-new-menu').click();
-    await expect(menuItem(page, 'Blank diagram')).toBeVisible();
-    await menuItem(page, 'New from template').click();
+    if (from === 'topbar') {
+      await page.getByTestId('topbar-more').click();
+      await menuItem(page, 'New from template…').click();
+    } else {
+      await expect(menuItem(page, 'Blank diagram')).toBeVisible();
+      await menuItem(page, 'New from template').click();
+    }
   }
   await expect(gallery(page)).toBeVisible();
 }
@@ -113,7 +117,7 @@ test('the top bar and page tabs reach the gallery, and adding a template page is
   await openGallery(page, 'topbar');
   await expect(search(page)).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('topbar-new-menu')).toBeFocused();
+  await expect(page.getByTestId('topbar-more')).toBeFocused();
 
   const add = page.getByRole('button', { name: 'Add template page' });
   await expect(add).toBeVisible();

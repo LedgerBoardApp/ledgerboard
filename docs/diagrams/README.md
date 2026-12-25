@@ -19,7 +19,7 @@ easy to review, diff and merge in Git.
 - **Autosave.** The Studio saves automatically as you work: every change is written to its file
   shortly after you make it, and the save status chip in the top bar shows whether everything is
   saved. There is no save button to forget.
-- **Shape packs.** The Shapes library has eight built-in packs: Basic shapes, Flowchart, Symbols,
+- **Shape packs.** The shape library has eight built-in packs: Basic shapes, Flowchart, Symbols,
   Annotation, Azure groups, AWS groups (legacy boundary frames), Cloud boundaries (Azure, AWS and
   Google Cloud) and Services (original vendor-neutral service icons). **Packs…**
   installs and manages local `.ledgerpack.json` files shared in `diagrams/packs/`; drawings with
@@ -98,23 +98,28 @@ or choose **Save a copy as…**.
 
 The Studio fills the window under the header and has four areas:
 
-- The **top bar** holds the sidebar toggle, **Diagrams** (back to Home), the diagram's name, the save
-  status chip, linked tickets, undo and redo, the zoom menu, **View options**, **New diagram**,
-  **Share**, **More actions**, **Keyboard shortcuts** and the inspector toggle.
-- The **sidebar** has a **Diagrams** tab with the folder tree and a **Shapes** tab with the shape
-  library. Drag its edge to resize it, and double-click the edge to restore the default width.
-- The **canvas** has the tool dock at the top and the page tabs at the bottom left.
-- The **inspector** has **Format**, **Outline** and **Layers** tabs.
+- The **top bar** holds **← Diagrams** (back to Home), or the ticket you came from, the diagram's
+  name, linked tickets and their chain button, a save status when it needs attention, undo and redo,
+  zoom out, fit and zoom in, **Share** and **More**. More also opens **Zoom levels**, **View options**,
+  **Find…**, **Keyboard shortcuts**, **Shapes**, **Folders**, **Format**, **Outline** and **Layers**.
+- The **sidebar** opens on Shapes while drawing. It has **Shapes**, **Azure**, **AWS** and **Google**
+  tabs; the folder tree opens from Home or **More** > **Folders**. Drag the sidebar edge to resize
+  it, and double-click the edge to restore the default width.
+- The **canvas** has a quiet floating tool dock and page tabs at the bottom left. The lilac dotted
+  surround is only for editing; it is never exported or printed.
+- The **inspector** has **Format**, **Outline** and **Layers** tabs. It opens only when you ask
+  for it and stays open until you close it.
 
-In a window 720 pixels wide or less, the sidebar and inspector open over the canvas, and
-<kbd>Esc</kbd> closes them.
+In a window 720 pixels wide or less the sidebar and inspector open over the canvas. On a phone the
+shape palette sits at the bottom; Format covers that palette, not the selected drawing.
 
 ### Manage diagrams and folders
 
 **Home** appears when no diagram is open; choose **Diagrams** in the top bar to close the diagram
 and return to it. Home shows a picture, the name, linked tickets and a chain button for each
 diagram. The **Folders** button opens the closed-by-default folder tree. Diagrams are grouped under
-**Top level** and one heading per folder; each heading has a **New here** button. With at least 12
+**Top level** when there are folders, or **All diagrams** without them, and one heading per folder;
+each heading has a **New here** button. With at least 12
 diagrams, **Recent** shows the four most recently changed diagrams first. Hover a picture or its
 name for the full name and when it was last changed. An older
 `.ledger.json` diagram is marked **Older format** on Home and in the tree. The gallery searches
@@ -182,7 +187,8 @@ The gallery is local: it does not fetch templates or offer user-defined or pack-
 
 ### Draw
 
-Choose a tool in the dock at the top of the canvas, or press its key while the canvas has focus.
+Choose a tool in the floating dock, or press its key while the canvas has focus. The dock stays
+centred over the visible canvas; its shortcut letters appear in tooltips.
 
 | Tool | Key | Use |
 |---|---|---|
@@ -201,17 +207,27 @@ type the shape's text straight away. To keep a tool for several shapes, <kbd>Shi
 press <kbd>Shift</kbd> with its key, press its key twice quickly, or turn on **Keep the tool after
 use** (<kbd>Q</kbd>) at the end of the dock.
 
-New shapes, text and arrows use the default style, which you can change in the
-[Format](#format) inspector.
+New shapes use an ink outline and bold labels; new arrows have an open head and rounded elbow bends.
+Pages with older plain shapes keep that look, and a default style you choose in [Format](#format)
+always wins. An empty canvas says **Drag a shape in, or start from one of these.** and offers four
+small starting pictures: Flowchart, Azure, AWS and Google Cloud.
 
 ### Add shapes from the library
 
-The **Shapes** tab lists every shape by pack and category, with up to eight recently used shapes
-at the top. Type in **Search shapes** to filter them.
+The **Shapes** tab starts with Box, Start or end, Decision, Note and Text, followed by Group.
+Then come Basic shapes, Flowchart, Symbols, Annotation, Services and any added packs, in that order.
+Up to eight recently used shapes appear above them when you reopen the palette or switch back to
+Shapes; the list does not move while you draw. Type in **Search shapes** to search every library.
+The **Azure**, **AWS** and **Google** tabs start with their boundaries, then named services in
+groups. Cloud tabs use original, built-in service icons until official icons are added; each service
+keeps its provider's name on the canvas.
 
 - Click a shape, or press <kbd>Enter</kbd> or <kbd>Space</kbd>, to add it at the centre of the view.
-  If a shape is already centred there, the new one moves 24 units down and to the right.
+  If a shape is already centred there, the new one moves 24 units down and to the right. Clicking
+  or dragging a quick shape or Group opens its label for typing; keyboard insertion stays in the
+  library.
 - Drag a shape onto the canvas to place it under the pointer.
+- A boundary starts at about 300 by 180 so services fit inside; its name is bold at the top left.
 - With one shape selected, <kbd>Alt</kbd>+click a library shape, or press <kbd>Alt</kbd>+<kbd>Enter</kbd>,
   to add it beside the selected shape and connect the two.
 - Right-click a shape, or press <kbd>Shift</kbd>+<kbd>F10</kbd>, for **Insert at centre** and
@@ -252,19 +268,21 @@ uses only group frames and basic shapes and opens without downloaded icons.
 
 ### Connect shapes
 
-- Hover over a shape to show a **+** handle on each side. Click a handle to add a connected shape of
-  the same kind on that side. Drag a handle to another shape to connect the two, or drop it on
+- Select a shape to show a dot on each side. Click a dot to add a connected shape of
+  the same kind and style on that side. Drag a dot to another shape to connect the two, or drop it on
   empty canvas to choose a new connected shape in quick create.
 - With the Arrow or Line tool, drag from one shape to another. Ends snap to the nearest connection
-  point and stay attached when either shape moves. Hold <kbd>Ctrl</kbd> while dragging an end to
-  leave it unattached.
+  point and stay attached when either shape moves. Service connectors meet the icon, not the space
+  reserved for its name. Hold <kbd>Ctrl</kbd> while dragging an end to leave it unattached.
 - Select a connector and drag one of its ends to reconnect it, or choose **Start from** or
   **End at** in its menu.
 - Drag the small handle in the middle of a segment to add a bend, drag a bend to move it, and
   double-click a bend to remove it.
 - Choose a connector style (**Straight**, **Elbow** or **Curved**) in the connector's menu or in
   **Format** > **Connector**. Elbow connectors route around other shapes. If no route can be
-  found, the connector follows its bends at right angles and the Studio says so.
+  found, the connector follows its bends at right angles and the Studio says so. New elbow
+  connectors have rounded bends; existing connectors keep their square corners unless their file
+  already specifies a radius.
 - Set the start and end arrowheads, swap them, and move the label along the connector in
   **Format** > **Connector**.
 - An arrow can connect a shape to itself, and two shapes can be joined by arrows in both directions.
@@ -300,6 +318,7 @@ text at any time, select them and choose **Fit to text** in the canvas menu or *
 
 - Click an object to select it, and <kbd>Shift</kbd>+click to add or remove one. Clicking any
   member of an ordinary group selects the whole group; a container's members select individually.
+- A selection shows a small toolbar with fill colours, a label action, **Format** and delete.
 - Drag across empty canvas to select the objects inside the rectangle. Hold <kbd>Alt</kbd> to select
   everything it touches, and <kbd>Shift</kbd> to add to the selection.
 - Drag a selection to move it. Hold <kbd>Shift</kbd> to keep to one axis, <kbd>Alt</kbd> to move a
@@ -369,7 +388,7 @@ paint order is used.
 
 ### Containers
 
-A container is a group with a visible frame. Choose **Frame** in **Shapes** > **Basic shapes** >
+A container is a group with a visible frame. Choose **Group** under **Boundaries**, or **Frame** in **Shapes** > **Basic shapes** >
 **Containers** to insert an empty container, or select one or more objects and choose **Wrap in
 container** in **Format** > **Arrange** or the canvas menu (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>).
 The new frame is transparent and paints behind its members. Click its empty body to select the
@@ -386,12 +405,14 @@ select the objects and choose **Move into container…**
 **Remove from container** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>). Joining and leaving are
 announced and belong to the same undo step as the move.
 
-Moving a container moves all its descendants; bound connectors stay attached. By default its frame
-fits the union of its members, plus 24 units on every side and a 32-unit header. Nested containers
-fit from the inside out. Hidden and locked members still count, but hidden or locked frames cannot
-be join targets. An empty container keeps its current size. Turn **Fit to contents** off in
-**Arrange** or the canvas menu for a fixed size; resizing a frame by hand also turns it off and
-never scales its members. Turn it back on to fit immediately.
+Moving a container moves all its descendants; bound connectors stay attached. A boundary placed
+from the library starts at a fixed size and never shrinks around its first member. Dropping a member
+over an edge grows it just enough to hold that member, in the same undo step. An explicitly wrapped
+container starts fitted; existing containers keep their saved setting. **Fit to contents** in
+**Arrange** or the canvas menu fits the union of members, plus 24 units on every side and a 32-unit
+header; nested containers fit from the inside out. Hidden and locked members still count, but hidden
+or locked frames cannot be join targets. An empty container keeps its current size. Resizing a frame
+by hand turns fitting off and never scales its members.
 
 The **Outline** shows containers and their nesting. Copying, pasting or duplicating a container
 keeps its frame, members and nested structure with fresh IDs. **Ungroup** leaves the frame as an
@@ -401,8 +422,13 @@ the frame as a rectangle and reports the group as an omission; it does not encod
 
 ### Format
 
-The **Format** tab of the inspector edits the selection. Changes apply to every selected object,
-and a value that differs between them shows as **Mixed**.
+Choose **Format** on a selection's toolbar or in **More** to open the inspector; the same button,
+its close button or **More** > **Hide panel** closes it. It stays open through selection changes
+and deselection, and the choice is remembered. On desktop, opening it narrows the visible canvas
+without moving the drawing under the pointer unless the selected thing would be covered; then it
+pans just enough to keep the selection and its toolbar in view. The **Format** tab edits the
+selection. Changes apply to every selected object, and a value that differs between them shows as
+**Mixed**.
 
 With one object selected, the top of the tab shows its kind, a **Locked** chip when it is locked,
 **Duplicate** and **Delete**, and a field for its text or connector label. Typing there does not
@@ -448,7 +474,7 @@ a double-click shows the object and edits its text, and <kbd>Delete</kbd> remove
 
 ### Find objects
 
-Press <kbd>Ctrl</kbd>+<kbd>F</kbd> on the canvas (or choose **View options** > **Find…**) to search
+Press <kbd>Ctrl</kbd>+<kbd>F</kbd> on the canvas (or choose **More** > **Find…**) to search
 the open diagram. The find bar searches object text and connector labels, object names and
 descriptions, and the names of installed pack shapes such as “Virtual machine”. It ignores case
 unless **Match case** is checked. **All pages** is the default; choose **This page** to limit it
@@ -494,10 +520,10 @@ paste a style.
 
 - Scroll or swipe to pan, and hold <kbd>Shift</kbd> to scroll sideways. Drag with the middle mouse
   button, hold <kbd>Space</kbd> and drag, or use the Hand tool to pan.
-- Hold <kbd>Ctrl</kbd> while scrolling, or press <kbd>+</kbd> and <kbd>-</kbd>, to zoom. The zoom
-  menu in the top bar has **Zoom in**, **Zoom out**, **Zoom to 100%**, **Zoom to fit** and **Zoom to
-  selection**.
-- **View options** turns the grid, snapping to the grid and smart guides on and off, chooses the
+- Hold <kbd>Ctrl</kbd> while scrolling, or press <kbd>+</kbd> and <kbd>-</kbd>, to zoom. The bar
+  has minus, fit and plus; **More** > **Zoom levels** also has **Zoom to 100%** and **Zoom to selection**.
+  On a phone, fit leaves about 20 pixels around the drawing.
+- **More** > **View options** turns the grid, snapping to the grid and smart guides on and off, chooses the
   canvas theme (**Match editor**, **Light** or **Dark**), and shows or hides the sidebar and
   inspector. It also toggles the **Mini-map** (<kbd>M</kbd> on the canvas, or
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).
@@ -525,16 +551,18 @@ to 200 steps for the open diagram. Undo works after an autosave.
 
 ### Export
 
-**Share** in the top bar exports the open diagram:
+**Share** in the top bar gives away the open diagram, including in the interactive preview:
 
-- **SVG — this page** and **SVG — all pages** save a picture of the visible layers. The all-pages
-  picture stacks the named pages in their current order.
 - **PNG image** saves the current page on a white or transparent background at 0.5x, 1x, 2x or 3x.
   A PNG is limited to 4,096 pixels on either side and 8,388,608 pixels in total; choose a smaller
   scale or export SVG for larger pictures.
+- **SVG** saves a picture of the visible layers. When there is more than one page, **SVG — this
+  page** and **SVG — all pages** are separate; the all-pages picture stacks the named pages in order.
+- **Print** prints the current page, or **Print — this page** and **Print — all pages** when there
+  is more than one page.
 - **Mermaid text** saves the current page as a Mermaid flowchart after you review what it leaves
   out. See [Import Mermaid](#import-mermaid).
-- **Download .ledgerdraw copy** saves the whole editable diagram, including hidden layers, as a
+- **LedgerBoard file** downloads the whole editable diagram, including hidden layers, as a
   `.ledgerdraw` file. For an older `.ledger.json` diagram, the copy is upgraded to the new format;
   the original file is not changed.
 
@@ -544,13 +572,13 @@ draft's chip says **Downloaded**, and the Studio stops warning before you leave 
 change it again. If the browser cannot write files, **Save a copy as…**
 downloads the diagram instead.
 
-Choose **Share** > **Print — this page** or use the browser's print command to print the whole current
+Choose **Share** > **Print** or use the browser's print command to print the whole current
 page, not just the visible canvas. **Print — all pages** prints each page separately in diagram order.
 Printing hides the Studio chrome, scales each page to fit the paper and always uses the light theme.
 
 ### Import Mermaid
 
-With a diagram open, choose **Share** > **Import Mermaid…** and paste the contents of a Mermaid
+With a diagram open, choose **More** > **Import Mermaid…** and paste the contents of a Mermaid
 code fence, not the fence or the Markdown note. The flowchart is added to the current page. On
 Home, **Import Mermaid…** turns a flowchart into a new diagram named "Imported flowchart" instead.
 Start with `flowchart LR`, `flowchart TD`, `flowchart RL` or `flowchart BT`. Use one statement per
@@ -590,7 +618,7 @@ and verifies that the exported source can be imported again before offering it.
 ### Review a proposal
 
 A proposal is a reviewed list of changes to one page, such as one prepared with
-`npm run diagram -- propose` (see [Proposal API](#proposal-api)). Choose **Share** > **Paste a
+`npm run diagram -- propose` (see [Proposal API](#proposal-api)). Choose **More** > **Paste a
 proposal…**, paste the JSON, then choose **Preview**. The Studio shows the proposed page and lists
 the before and after records for each addition, replacement or removal. Review on the proposal's
 page; it must not change hidden or locked objects. **Apply** commits all the reviewed operations as
@@ -599,7 +627,7 @@ input clears the preview, and an outdated proposal or changed diagram must be re
 
 ### Propose changes with the VS Code model
 
-In the VS Code panel, choose **Share** > **Propose with VS Code…**, describe an edit, then choose
+In the VS Code panel, choose **More** > **Propose with VS Code…**, describe an edit, then choose
 **Review payload**. Select shapes first to share just those editable shapes and the editable
 connectors between them. With no selection, the payload covers editable shapes and their
 connectors on the current page. It includes their IDs, types, labels and positions or endpoints,
@@ -623,7 +651,7 @@ proposal, including after an autosave.
 
 ### Tidy with Copilot
 
-In the VS Code panel, choose **Share** > **Tidy with Copilot…**. Optionally describe the layout,
+In the VS Code panel, choose **More** > **Tidy with Copilot…**. Optionally describe the layout,
 for example `group by tier` or `databases at the bottom`, then choose **Review payload**.
 Select shapes first to share only those editable shapes and connectors between them; with no
 selection it shares the editable shapes and their connectors on the current page. Selecting a
@@ -841,7 +869,7 @@ appears as <kbd>⇧⌘Z</kbd>.
 While Auto layout is open, <kbd>Tab</kbd> moves through its options and buttons, <kbd>Enter</kbd>
 activates a button, and <kbd>Esc</kbd> cancels without changing the diagram.
 
-In **Share** > **Tidy with Copilot…**, <kbd>Tab</kbd> moves between the instruction, **Review
+In **More** > **Tidy with Copilot…**, <kbd>Tab</kbd> moves between the instruction, **Review
 payload**, **Approve and send**, **Apply** and **Cancel**; <kbd>Enter</kbd> activates a button
 and <kbd>Esc</kbd> cancels without applying anything. The exact payload and review receive focus
 when ready.

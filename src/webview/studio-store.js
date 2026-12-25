@@ -203,9 +203,9 @@
       return undefined;
     }
 
-    function styleFor(kind, style) {
+    function styleFor(kind, style, ref) {
       if (!state.document || state.document.version < 2) return style;
-      return m.studioStyleFor(kind, state.defaults, style);
+      return m.studioStyleFor(kind, state.defaults, style, state.page, ref);
     }
 
     function selectionFor(ids) {
@@ -472,27 +472,29 @@
       return { ...connector, style: styleFor(kind, connector?.style) };
     }
 
-    function insertShape(ref, { at, near, box, connectFrom, connector, text, style } = {}) {
+    function insertShape(ref, { at, near, box, connectFrom, connector, text, style, remember } = {}) {
       const kind = ref === "text" ? "text" : "shape";
       const outcome = textEdit([text, connector?.text], (document, pageId) => m.insertShapeEdit(document, pageId, {
-        ref, at, near, box, connectFrom, text, style: styleFor(kind, style),
+        ref, at, near, box, connectFrom, text, style: styleFor(kind, style, ref),
         connector: connectFrom === undefined ? connector : connectorOptions(connector),
       }), (built) => (built.operations.length ? "Shape added." : undefined));
-      if (outcome.ok && !outcome.unchanged) rememberShape(ref);
+      if (outcome.ok && !outcome.unchanged) rememberShape(remember ?? ref);
       return outcome;
     }
 
     function addNode({ kind = "rect", shape, box, text, style } = {}) {
       return textEdit([text], (document, pageId) => m.addNodeEdit(document, pageId, {
-        kind, shape, box, text, style: styleFor(kind === "text" ? "text" : "shape", style),
+        kind, shape, box, text, style: styleFor(kind, style, shape),
       }), kind === "text" ? "Text added." : "Shape added.");
     }
 
     function quickConnect(fromId, direction, { ref, text } = {}) {
-      return textEdit([text], (document, pageId) => m.quickConnectEdit(document, pageId, fromId, direction, {
-        ref, text, style: ref === undefined ? undefined : styleFor(ref === "text" ? "text" : "shape"),
-        connector: connectorOptions({}),
-      }), "Shape added and connected.");
+      return textEdit([text], (document, pageId) => {
+        const source = document.pages[pageId].objects[fromId];
+        const style = ref === undefined ? m.studioCloneStyle(source?.kind, source?.style, state.defaults)
+          : styleFor(ref === "text" ? "text" : "shape", undefined, ref);
+        return m.quickConnectEdit(document, pageId, fromId, direction, { ref, text, style, connector: connectorOptions({}) });
+      }, "Shape added and connected.");
     }
 
     function connect(from, to, { kind = "arrow", text, style } = {}) {
@@ -925,7 +927,7 @@
       // selection / tool / view
       setSelection, selectAll, clearSelection, selectNext,
       setTool, setToolLocked, returnToSelect,
-      view, setView, setSettings, setDefaults,
+      view, setView, setSettings, setDefaults, rememberShape,
       // editing
       commit, applyStyle, insertShape, addNode, quickConnect, connect, reconnect, setRouting, setText, fitText,
       move, resize, rotate, remove, duplicate, group, ungroup, wrapContainer, moveIntoContainer, removeFromContainer, setContainerFit,

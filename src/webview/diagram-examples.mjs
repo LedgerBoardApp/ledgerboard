@@ -91,6 +91,7 @@ function flow(name, nodes, edges) {
       ...(label ? { text: label } : {}),
       style: { strokeWidth: 2, arrowEnd: 'arrow',
         routing: nodes[from][0] === nodes[to][0] || nodes[from][1] === nodes[to][1] ? 'straight' : 'elbow',
+        ...(nodes[from][0] !== nodes[to][0] && nodes[from][1] !== nodes[to][1] ? { cornerRadius: 8 } : {}),
         ...(label ? { fontSize: 14, fontFamily: 'sans' } : {}) },
     }]),
   ]) };
@@ -225,6 +226,7 @@ function cloud(name, nodes, frames, edges) {
       ...(label ? { text: label } : {}),
       ...(bends.length ? { bends } : {}),
       style: { strokeWidth: options.soft ? 1.6 : 2, arrowEnd: 'arrow', routing: aligned ? 'straight' : 'elbow',
+        ...(!aligned ? { cornerRadius: 8 } : {}),
         ...(options.labelPosition !== undefined ? { labelPosition: options.labelPosition } : {}),
         ...(options.soft ? { dash: 'dashed', stroke: '#85808f' } : {}) },
     };

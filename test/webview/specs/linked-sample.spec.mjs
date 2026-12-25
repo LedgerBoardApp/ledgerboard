@@ -280,10 +280,16 @@ test('middle-dragging the linked flow does not paste native selection into the s
   });
   const before = await state();
   expect(before.order).toHaveLength(8);
+  const view = await page.evaluate(() => window.LedgerBoardStudio.store.getState().view);
   await page.mouse.move(x, y);
+  expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('#studioCanvas')), { x, y })).toBe(true);
   await page.mouse.down({ button: 'middle' });
   await page.mouse.move(x - 50, y - 20, { steps: 4 });
   await page.mouse.up({ button: 'middle' });
+  await expect.poll(() => page.evaluate((before) => {
+    const current = window.LedgerBoardStudio.store.getState().view;
+    return Math.hypot(current.x - before.x, current.y - before.y);
+  }, view)).toBeGreaterThan(20);
   const paste = await canvas.evaluate((canvas) => {
     const data = new DataTransfer();
     data.setData('text/plain', 'Previous selection');

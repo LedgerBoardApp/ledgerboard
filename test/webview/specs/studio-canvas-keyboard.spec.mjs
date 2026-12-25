@@ -239,18 +239,35 @@ test.describe('Studio canvas keyboard', () => {
     await openCanvas(page, { view: HOME_VIEW });
     await focusCanvas(page);
     const seen = [];
+    const messages = { a: 'Rectangle “Alpha” selected.', b: 'Ellipse “Beta” selected.', c: 'Rectangle “Gamma” selected.', ab: 'Arrow “calls” selected.' };
     for (let step = 0; step < 4; step += 1) {
       await page.keyboard.press(']');
       await expect.poll(async () => (await selection(page)).length).toBe(1);
       const [id] = await selection(page);
       expect(seen).not.toContain(id);
       seen.push(id);
-      await expect(page.locator('#studioAnnouncer')).toHaveText(/selected\.$/);
+      await expect(page.locator('#studioAnnouncer')).toHaveText(messages[id]);
     }
     expect([...seen].sort()).toEqual(['a', 'ab', 'b', 'c']);
     expect(seen[0]).toBe('a');
     await page.keyboard.press('[');
     await expect.poll(() => selection(page)).toEqual([seen[2]]);
+  });
+
+  test('only the latest rapid announcement reaches the live region', async ({ page }) => {
+    await openCanvas(page, { view: HOME_VIEW });
+    await page.evaluate(() => {
+      window.studioAnnouncements = [];
+      const node = document.getElementById('studioAnnouncer');
+      const observer = new window.MutationObserver(() => {
+        if (node.textContent) window.studioAnnouncements.push(node.textContent);
+      });
+      observer.observe(node, { childList: true, subtree: true, characterData: true });
+      window.LedgerBoardStudio.ui.announce('First selection.');
+      window.LedgerBoardStudio.ui.announce('Latest selection.');
+    });
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Latest selection.');
+    await expect.poll(() => page.evaluate(() => window.studioAnnouncements)).toEqual(['Latest selection.']);
   });
 
   test('? opens the shortcut sheet, and closing it returns focus to the canvas', async ({ page }) => {
@@ -295,7 +312,8 @@ test.describe('Studio canvas keyboard', () => {
     await sheet.getByRole('button', { name: 'Close' }).click();
     await expect(sheet).toHaveCount(0);
 
-    await page.getByTestId('topbar-shortcuts').click();
+    await page.getByTestId('topbar-more').click();
+    await page.getByRole('menuitem', { name: /^Keyboard shortcuts/ }).click();
     await expect(sheet).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
