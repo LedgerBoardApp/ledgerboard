@@ -2398,7 +2398,7 @@ for (const address of ['/?standalone=1', '/pwa/', '/pwa/about/']) {
     await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
     await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
     await expect(page.locator('#toastRegion')).toHaveText('');
-    await expect(page).toHaveURL(new RegExp(`${address.replace(/[.?]/g, '\\$&')}$`));
+    await expect.poll(() => page.evaluate(() => `${window.location.pathname}${window.location.search}${window.location.hash}`)).toBe(address);
     expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
     await page.reload();
     await expect(page.locator('#startHome')).toBeVisible();
