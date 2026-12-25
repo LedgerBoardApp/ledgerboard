@@ -135,17 +135,19 @@ test('a Format control counts for Space, mouse and touch when a store redraw arr
   for (const method of ['Space', 'mouse', 'touch']) {
     const target = fill(page);
     await page.evaluate(() => window.__studio.applyStyle({ fill: '#e7f5ff' }, ['a']));
+    await frames(page);
     await expect(target).toHaveAttribute('aria-pressed', 'false');
     await remember(target);
     const release = await press(page, target, method);
     await page.evaluate((enabled) => window.__studio.setSettings({ grid: enabled }), method === 'Space');
     await frames(page);
-    expect(await same(target)).toBe(true);
+    expect(await same(target), `The Format control must stay mounted during the ${method} press.`).toBe(true);
     await expect(target).toHaveAttribute('aria-pressed', 'false');
     await release();
     await expect(target).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => window.__studio.getState().page.objects.a.style.fill)).toBe('#ffc9c9');
     expect(await page.evaluate(() => window.__studio.getState().settings.grid)).toBe(method === 'Space');
+    await frames(page);
   }
   expect(errors).toEqual([]);
 });
