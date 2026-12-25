@@ -523,6 +523,29 @@ test('a 401 renews the token and repeats the write without asking for sign-in', 
   expect(await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.url.includes('/oauth2/v2.0/token')).length)).toBe(2);
 });
 
+test('follows opaque browser download redirects without bearer headers', async ({ page }) => {
+  await page.goto('/?standalone=1#board');
+  const result = await page.evaluate(async () => {
+    const requests = [];
+    const graph = window.LedgerBoardOneDrive.createGraphTransport({
+      storage: window.LedgerBoardStorage, auth: { accessToken: async () => 'private-browser-token' }, retryAttempts: 1,
+      fetchImpl: async (url, options) => {
+        requests.push({ url, headers: options.headers, redirect: options.redirect });
+        if (options.redirect === 'manual') return { ok: false, status: 0, type: 'opaqueredirect' };
+        return { ok: true, status: 200, url: 'https://my.microsoftpersonalcontent.com/final', text: async () => 'redirected board' };
+      },
+    });
+    const source = await graph.readFile('BOARD.md', {
+      id: 'board-id', name: 'BOARD.md', eTag: 'board-1',
+      '@microsoft.graph.downloadUrl': 'https://tenant.files.1drv.com/first',
+    });
+    return { source, requests };
+  });
+  expect(result.source).toBe('redirected board');
+  expect(result.requests.map(({ redirect }) => redirect)).toEqual(['manual', 'follow']);
+  expect(result.requests.every(({ headers }) => headers.Authorization === undefined && headers['If-Match'] === undefined)).toBe(true);
+});
+
 test('a file deleted remotely is never recreated and two tabs share the same working copy', async ({ page, context }) => {
   await fake(page);
   await newBoard(page);
