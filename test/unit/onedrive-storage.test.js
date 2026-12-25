@@ -713,7 +713,7 @@ test('background renewal keeps temporary failures retryable and shares an active
   let refreshCalls = 0;
   let finishRefresh;
   const auth = oneDrive.createPublicClientAuth({
-    storage, windowObject: fixture.windowObject,
+    storage, windowObject: fixture.windowObject, now: () => 1_000,
     fetchImpl: async (url, options) => {
       const body = new URLSearchParams(options.body);
       if (body.get('grant_type') === 'authorization_code') {
