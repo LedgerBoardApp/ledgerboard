@@ -5228,7 +5228,7 @@
       .project-place[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
       .project-place:disabled { opacity: .4; }
       .project-place svg { width: 58px; height: 44px; margin-bottom: 12px; color: var(--ink); fill: none; stroke: currentColor; stroke-width: 2.4; }
-      .project-place, .topbar-actions { --landing-cloud: #0f62b8; --landing-cloud-dark: #0f7ad6; --landing-cloud-light: #3bbaf6; }
+      .project-place, .topbar-actions { --landing-cloud: var(--status-blue); --landing-cloud-dark: color-mix(in oklab, var(--status-blue) 80%, var(--avatar-ink)); --landing-cloud-light: color-mix(in oklab, var(--status-blue) 45%, var(--avatar-base)); }
       .project-place strong { font-size: 20.5px; letter-spacing: -.028em; }
       .project-place span { color: var(--ink-2); }
       .project-place small { margin-top: auto; padding-top: 8px; color: var(--ink-3); font-size: 13.5px; overflow-wrap: anywhere; }

@@ -145,9 +145,9 @@ They must:
 The OneDrive project connector is documented in [OneDrive storage](onedrive-storage.md). Its
 default is the narrow app-folder scope, with a separate consent for a folder elsewhere in the
 user's OneDrive. Access and refresh tokens stay in the current tab's memory only.
-Google Drive is not available on public Pages. VS Code offers it only when a reviewed broker
-address is explicitly configured. Google client secrets and refresh tokens remain outside the
-static app.
+The [Google Drive storage](google-drive-storage.md) proof of concept is not offered on public
+Pages. VS Code offers it only when a reviewed broker address is explicitly configured. Google
+client secrets and refresh tokens remain outside the static app.
 A compromised connector must not silently inherit the local app's origin privileges. Credentials
 belong in the connector's own controlled flow and must not be copied into repository files,
 service-worker caches, Markdown files, or analytics exports.

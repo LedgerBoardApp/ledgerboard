@@ -340,6 +340,9 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /Microsoft identity\/Graph\s+origins/);
   assert.match(privacy, /OneDrive storage/);
   assert.match(privacy, /Google Drive storage/);
+  assert.match(privacy, /working copy in this browser's IndexedDB/);
+  assert.match(privacy, /tokens stay in the current tab's memory, never in the working copy/);
+  assert.match(privacy, /Google Drive is not\s+offered on public Pages/);
   const browserSupport = fs.readFileSync(repositoryPath('docs', 'browser-support.md'), 'utf8');
   assert.match(browserSupport, /detects browser capabilities and secure context support/);
   assert.match(browserSupport, /Import\/edit\/export fallback/);
