@@ -65,6 +65,95 @@ async function gallery(page) {
   return errors;
 }
 
+for (const method of ['mouse', 'Space']) {
+  test(`a ${method} click immediately focuses the new column field and still applies the queued board redraw`, async ({ page }) => {
+    await openBoard(page);
+    const column = page.locator('.kanban-column[data-column="next"]');
+    const title = column.getByRole('button', { name: 'Edit Next column name' });
+    await remember(title);
+    const release = await press(page, title, method);
+    await externalTitle(page);
+    await frames(page);
+    expect(await same(title)).toBe(true);
+    await expect(card(page, 'AO-002')).toContainText('Define reporting signal');
+    await page.evaluate(() => {
+      document.getElementById('kanbanBoard').addEventListener('click', (event) => {
+        if (!event.target.closest('.column-title-edit')) return;
+        window.__columnClickNode = document.activeElement;
+        window.__columnClick = {
+          field: document.activeElement?.classList.contains('column-header-edit'),
+          selected: document.activeElement?.value === 'Next'
+            && document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === 4,
+        };
+      }, { once: true });
+    });
+    await release();
+    await expect.poll(() => page.evaluate(() => window.__columnClick)).toEqual({ field: true, selected: true });
+    const input = column.getByRole('textbox', { name: 'Edit Next column name' });
+    await expect(input).toBeFocused();
+    await frames(page);
+    expect(await input.evaluate((node) => node === window.__columnClickNode)).toBe(false);
+    await expect(card(page, 'AO-002')).toContainText('Define reporting signal externally');
+    await expect(input).toBeFocused();
+    await page.keyboard.type('Renamed');
+    await page.keyboard.press('Enter');
+    await expect(column.getByRole('button', { name: 'Edit Renamed column name' })).toBeFocused();
+    await expect(column.locator('h2')).toHaveText('Renamed');
+  });
+
+  test(`a ${method} click immediately clears and redraws the gallery search`, async ({ page }) => {
+    const errors = await gallery(page);
+    const search = page.locator('#studioHomeSearch');
+    await search.fill('Missing');
+    const clear = page.getByRole('button', { name: 'Clear search', exact: true });
+    await expect(clear).toBeVisible();
+    await remember(clear);
+    const release = await press(page, clear, method);
+    await galleryFile(page);
+    await frames(page);
+    expect(await same(clear)).toBe(true);
+    await page.evaluate(() => {
+      document.getElementById('studioHomeContent').addEventListener('click', (event) => {
+        if (!event.target.closest('[data-testid="home-clear-search"]')) return;
+        window.__galleryClick = {
+          focus: document.activeElement?.id === 'studioHomeSearch',
+          alpha: Boolean(document.querySelector('[aria-label="Open Alpha"]')),
+        };
+      }, { once: true });
+    });
+    await release();
+    await expect.poll(() => page.evaluate(() => window.__galleryClick)).toEqual({ focus: true, alpha: true });
+    await expect(search).toBeFocused();
+    await expect(picture(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Beta', exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test(`a ${method} click immediately renders the Format tab it opens`, async ({ page }) => {
+    const errors = await openInspector(page, { doc: simpleDiagram(), selection: ['a'] });
+    const inspector = page.locator('#studioInspector');
+    const outline = inspector.getByRole('tab', { name: 'Outline' });
+    await remember(outline);
+    const release = await press(page, outline, method);
+    await page.evaluate(() => window.__studio.setSettings({ grid: !window.__studio.getState().settings.grid }));
+    await frames(page);
+    expect(await same(outline)).toBe(true);
+    await page.evaluate(() => {
+      document.getElementById('studioInspector').addEventListener('click', (event) => {
+        if (!event.target.closest('[role="tab"]')) return;
+        window.__inspectorClick = {
+          selected: event.target.closest('[role="tab"]').getAttribute('aria-selected'),
+          objects: document.querySelector('#studioInspector [data-panel="outline"]').querySelectorAll('[role="option"]').length,
+        };
+      }, { once: true });
+    });
+    await release();
+    await expect.poll(() => page.evaluate(() => window.__inspectorClick)).toEqual({ selected: 'true', objects: 4 });
+    await expect(inspector.getByRole('listbox', { name: /in reading order/ })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const method of ['mouse', 'touch', 'Space']) {
   test(`opening a board ticket counts when an external redraw arrives during a ${method} press`, async ({ page }) => {
     await openBoard(page);

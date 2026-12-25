@@ -63,9 +63,12 @@ free port, and runs the same `scripts/check-pages-production.js` CLI as release 
 with `--preview`. It checks the reported build revision and removes the temporary artifact.
 `test/webview/specs/press.spec.mjs` in that job holds real mouse, touch and Space presses across
 board and gallery redraws and inspector changes, then verifies the action and latest content appear
-after release. It also verifies lost focus or a finger scrolling away releases a held control
-without waiting for a missing key or pointer release, and that typing in quick add remains
-uninterrupted.
+after release. Mouse and Space clicks also verify that board rename, gallery search clearing, and
+the Format tab redraw immediately and can use the new elements before the queued outside redraw
+runs in the next frame. Lost focus or a finger scrolling away releases a held control without
+waiting for a missing key or pointer release, and typing in quick add remains uninterrupted.
+`test/webview/specs/column-editing.spec.mjs` checks that the editor stays inside its column and
+does not move its cards at 1280, 1024, and 390 pixels.
 
 ## Standalone browser compatibility and accessibility
 

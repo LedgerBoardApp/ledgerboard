@@ -52,6 +52,68 @@ test.describe('direct column header editing', () => {
     await expect(page.locator('.kanban-column[data-column="doing"] .kanban-card')).toHaveCount(1);
   });
 
+  for (const width of [1280, 1024, 390]) {
+    test(`the column editor stays inside its lane without moving cards at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+      await openBoard(page);
+      const column = page.locator('.kanban-column[data-column="next"]');
+      const title = column.getByRole('button', { name: 'Edit Next column name' });
+      if (width === 390) await page.locator('.mobile-column-tab[data-column="next"]').click();
+      await title.scrollIntoViewIfNeeded();
+      const before = await column.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          width: rect.width, left: rect.left, right: rect.right,
+          header: node.querySelector('.column-header').getBoundingClientRect().height,
+          title: node.querySelector('.column-title-edit').getBoundingClientRect().height,
+          cards: node.querySelector('.card-list').getBoundingClientRect().top,
+        };
+      });
+      await title.focus();
+      await page.keyboard.press('Enter');
+      const input = column.getByRole('textbox', { name: 'Edit Next column name' });
+      await expect(input).toBeFocused();
+      const after = await column.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const field = node.querySelector('.column-header-edit').getBoundingClientRect();
+        const actions = node.querySelector('.column-edit-actions').getBoundingClientRect();
+        const editor = node.querySelector('.column-title-editor').getBoundingClientRect();
+        const status = node.querySelector('.column-status').getBoundingClientRect();
+        const header = node.querySelector('.column-header').getBoundingClientRect();
+        const cards = node.querySelector('.card-list').getBoundingClientRect();
+        return {
+          width: rect.width, left: rect.left, right: rect.right,
+          header: header.height, title: field.height, cards: cards.top,
+          field: { left: field.left, right: field.right, width: field.width },
+          actions: { left: actions.left, right: actions.right },
+          editor: { left: editor.left, right: editor.right },
+          status: { right: status.right },
+          edge: rect.right, headerEdge: header.right, cardsEdge: cards.right,
+        };
+      });
+      expect(after.width).toBeCloseTo(before.width, 0);
+      expect(after.left).toBeCloseTo(before.left, 0);
+      expect(after.right).toBeCloseTo(before.right, 0);
+      expect(after.headerEdge).toBeLessThanOrEqual(after.edge);
+      expect(after.cardsEdge).toBeLessThanOrEqual(after.edge);
+      expect(after.field.width).toBeGreaterThan(75);
+      expect(after.field.left).toBeGreaterThan(after.status.right);
+      expect(after.field.right).toBeLessThan(after.actions.left);
+      expect(after.actions.right).toBeLessThanOrEqual(after.edge);
+      expect(after.actions.right).toBeGreaterThan(after.edge - 20);
+      expect(after.editor.right).toBeLessThanOrEqual(after.edge);
+      expect(after.editor.left).toBeGreaterThan(after.status.right);
+      expect(after.header).toBeCloseTo(before.header, 0);
+      expect(after.title).toBeCloseTo(before.title, 0);
+      expect(after.cards).toBeCloseTo(before.cards, 0);
+      await expect(input).toHaveAttribute('title', 'Enter to save · Esc to cancel');
+      await expect(column.locator('.column-edit-shortcut')).toBeHidden();
+      await expect(column.locator('.column-count')).toBeHidden();
+      await expect(column.locator('.column-add-button')).toBeHidden();
+      await expect(column.locator('.column-status')).toBeVisible();
+    });
+  }
+
   test('a redraw preserves the focused column name and its selection', async ({ page }) => {
     await openBoard(page);
     await page.getByRole('button', { name: 'Edit Inbox column name' }).click();

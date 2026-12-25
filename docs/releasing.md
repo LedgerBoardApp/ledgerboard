@@ -146,10 +146,12 @@ The PR `webview-tests` job runs the real `check-pages-production.js` CLI against
 artifact in `test/webview/specs/pages-production.spec.mjs`. It builds in a temporary directory,
 uses a free port, runs with `--preview`, and removes the artifact afterward. The same command is
 used by `Pages` before upload; this check now catches a changed landing-page interaction before
-release day rather than waiting for promotion. The PR `unit-tests` job also covers the build
-identity, rollback variants, and mocked live-revision polling. The actual canonical and alias
-redirects, deployed revision, Pages artifact upload, and `github-pages` deployment remain
-release-only; they require the real canonical origin and GitHub environment.
+release day rather than waiting for promotion. The same job also exercises held presses and
+immediate click redraws in the board, gallery and Format, plus column editor bounds at desktop and
+phone widths. The PR `unit-tests` job also covers the build identity, rollback variants, and mocked
+live-revision polling. The actual canonical and alias redirects, deployed revision, Pages artifact
+upload, and `github-pages` deployment remain release-only; they require the real canonical origin
+and GitHub environment.
 
 ### Web app promotion, retry, and rollback
 

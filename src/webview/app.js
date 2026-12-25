@@ -3898,8 +3898,9 @@
         input.className = "column-header-edit";
         input.value = state.editingColumnValue;
         input.maxLength = model.MAX_COLUMN_NAME_LENGTH;
+        input.title = "Enter to save · Esc to cancel";
         input.setAttribute("aria-label", `Edit ${column.label} column name`);
-        input.setAttribute("aria-describedby", "columnEditValidationMessage");
+        input.setAttribute("aria-describedby", "columnEditShortcut columnEditValidationMessage");
         input.setAttribute("aria-invalid", String(Boolean(state.editingColumnError)));
         input.addEventListener("input", () => updateColumnHeaderEdit(input, column.id));
         input.addEventListener("keydown", (event) => {
@@ -3941,8 +3942,9 @@
         title.append(editor);
         const shortcut = document.createElement("span");
         shortcut.className = "column-edit-shortcut";
+        shortcut.id = "columnEditShortcut";
         shortcut.textContent = "Enter to save · Esc to cancel";
-        shortcut.setAttribute("aria-hidden", "true");
+        shortcut.hidden = true;
         titleBlock.append(title, shortcut);
       } else {
         const editButton = document.createElement("button");

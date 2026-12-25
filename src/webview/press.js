@@ -16,15 +16,30 @@
 
     function held() { return Boolean(pointer || key || finishing); }
 
-    function flush() {
-      if (frame || (pointer || key)) return;
-      // Keep the original node through native click dispatch after pointer/key release.
-      finishing = true;
+    function schedule() {
+      if (frame) return;
       frame = root.requestAnimationFrame(() => {
         frame = 0;
         finishing = false;
         onRelease();
       });
+    }
+
+    function flush() {
+      if (frame || (pointer || key)) return;
+      // Keep the original node through native click dispatch after pointer/key release.
+      finishing = true;
+      schedule();
+    }
+
+    function click(event) {
+      if (!pointer && !key && !finishing) return;
+      if (!control(event.target, pointerSelector) && !control(event.target, controls)) return;
+      // The click's handlers may redraw and immediately use the new nodes; outside changes still wait for the frame.
+      pointer = null;
+      key = null;
+      finishing = false;
+      schedule();
     }
 
     function clearPointer() {
@@ -102,6 +117,7 @@
 
     scope.addEventListener("pointerdown", down, true);
     scope.addEventListener("keydown", keydown, true);
+    scope.addEventListener("click", click, true);
     scope.addEventListener("focusout", focusout, true);
     root.addEventListener("pointermove", move, { capture: true, passive: true });
     root.addEventListener("pointerup", up, true);
@@ -117,6 +133,7 @@
       destroy() {
         scope.removeEventListener("pointerdown", down, true);
         scope.removeEventListener("keydown", keydown, true);
+        scope.removeEventListener("click", click, true);
         scope.removeEventListener("focusout", focusout, true);
         root.removeEventListener("pointermove", move, true);
         root.removeEventListener("pointerup", up, true);
