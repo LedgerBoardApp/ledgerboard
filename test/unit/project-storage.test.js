@@ -51,6 +51,8 @@ function fakeIndexedDB() {
   const calls = [];
   let fail = false;
   let lost = false;
+  let hangingOpen = false;
+  let hangingTransactions = false;
   let lostConnection = null;
   let last = null;
   let opened = 0;
@@ -70,15 +72,17 @@ function fakeIndexedDB() {
           delete(key) { if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
         };
       } };
-      globalThis.queueMicrotask(() => transaction.oncomplete?.());
+      if (!hangingTransactions) globalThis.queueMicrotask(() => transaction.oncomplete?.());
       return transaction;
     },
     };
     last = connection;
     return connection;
   };
-  return { open() { opened++; const request = {}; globalThis.queueMicrotask(() => { request.result = database(); request.onsuccess?.(); }); return request; },
-    fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; }, get opened() { return opened; }, calls };
+  return { open() { opened++; const request = {}; if (!hangingOpen) globalThis.queueMicrotask(() => { request.result = database(); request.onsuccess?.(); }); return request; },
+    fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; },
+    hangOpen(value) { hangingOpen = value; }, hangTransactions(value) { hangingTransactions = value; },
+    get opened() { return opened; }, calls };
 }
 
 test('the working folder keeps board, diagrams and packs and reports file changes without permission APIs', async () => {
@@ -272,6 +276,28 @@ test('reading pending memory after a recovered database keeps the value while pe
   assert.equal(await store.read(record.id, board), 'memory');
   assert.equal(await store.read(record.id, board), 'memory');
   assert.equal(store.persistent, true);
+});
+
+test('an unresponsive browser database falls back to memory without holding up a new project', { timeout: 250 }, async () => {
+  const indexedDB = fakeIndexedDB();
+  indexedDB.hangOpen(true);
+  const store = project.createStore(indexedDB, { timeout: 15 });
+  const record = await store.create({ name: 'Memory' });
+  assert.equal(indexedDB.opened, 2);
+  await store.write(record.id, board, 'safe');
+  assert.equal(store.persistent, false);
+  assert.equal(await store.read(record.id, board), 'safe');
+});
+
+test('an unresponsive transaction reconnects once and keeps the pending file in memory', { timeout: 250 }, async () => {
+  const indexedDB = fakeIndexedDB();
+  const store = project.createStore(indexedDB, { timeout: 15 });
+  const record = await store.create({ name: 'Memory' });
+  indexedDB.hangTransactions(true);
+  await store.write(record.id, board, 'safe');
+  assert.equal(store.persistent, false);
+  assert.ok(indexedDB.opened >= 2);
+  assert.equal(await store.read(record.id, board), 'safe');
 });
 
 test('a lost database reconnects once, and a failed read never looks like a missing file', async () => {

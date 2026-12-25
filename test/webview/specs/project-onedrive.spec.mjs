@@ -11,10 +11,22 @@ async function fake(page, options = {}) {
 }
 
 async function newBoard(page) {
+  await page.addInitScript(() => {
+    window.__projectStartup = [];
+    window.addEventListener('click', (event) => {
+      if (event.target.closest?.('#welcomeNewBoardButton')) window.__projectStartup.push('click:new-board');
+    }, true);
+    window.addEventListener('message', (event) => { if (event.data?.type) window.__projectStartup.push(`received:${event.data.type}`); });
+    window.addEventListener('error', (event) => window.__projectStartup.push(`error:${event.error?.name || 'error'}`));
+    window.addEventListener('unhandledrejection', (event) => window.__projectStartup.push(`rejection:${event.reason?.name || 'rejection'}`));
+  });
   await page.goto('/?standalone=1#board');
   await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardSession && window.LedgerBoardProjectStorage))).toBe(true);
   await page.locator('#welcomeNewBoardButton').click();
-  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await expect.poll(async () => ({
+    text: await page.locator('#saveStatePhrase').textContent(),
+    events: await page.evaluate(() => window.__projectStartup),
+  })).toMatchObject({ text: 'Only in this browser' });
   await expect(page.locator('#quickAddComposer')).toBeVisible();
 }
 

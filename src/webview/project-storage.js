@@ -23,7 +23,7 @@
   const failure = (name, message = "") => new DOMException(message || name, name);
   const clone = (value) => value == null ? value : structuredClone(value);
 
-  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange } = {}) {
+  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000 } = {}) {
     const memory = new Map(STORES.map((name) => [name, new Map()]));
     const listeners = new Set();
     let database = null;
@@ -51,21 +51,34 @@
       try { connection.close(); } catch { /* The browser may already have closed it. */ }
     }
 
-    async function open() {
+    async function open(force = false, retry = false) {
+      if (force && openError && !database) opened = null;
       if (opened) return opened;
       opened = (async () => {
         if (!indexedDB) return null;
+        openError = null;
         try {
           const connection = await new Promise((resolve, reject) => {
             const request = indexedDB.open(DATABASE, 1);
+            let settled = false;
+            const timer = globalThis.setTimeout(() => finish(reject, Object.assign(new Error("This browser did not open the working copy."), { code: "timeout" })), timeout);
+            function finish(callback, value) {
+              if (settled) return;
+              settled = true;
+              globalThis.clearTimeout(timer);
+              callback(value);
+            }
             request.onupgradeneeded = () => {
               for (const name of STORES) if (!request.result.objectStoreNames.contains(name)) {
                 request.result.createObjectStore(name, name === "projects" ? { keyPath: "id" } : undefined);
               }
             };
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-            request.onblocked = () => reject(new Error("Project storage is busy."));
+            request.onsuccess = () => {
+              if (settled) { try { request.result.close(); } catch { /* The browser already closed it. */ } return; }
+              finish(resolve, request.result);
+            };
+            request.onerror = () => finish(reject, request.error || new Error("This browser could not open the working copy."));
+            request.onblocked = () => finish(reject, new Error("Project storage is busy."));
           });
           database = connection;
           connection.onversionchange = () => disconnect(connection);
@@ -77,7 +90,10 @@
         } catch (error) {
           openError = error;
           persistent = false;
-          opened = null;
+          if (!hadDatabase && !retry && error?.code === "timeout") {
+            opened = null;
+            return open(false, true);
+          }
           return null;
         }
       })();
@@ -85,7 +101,7 @@
     }
 
     async function withConnection(work) {
-      await open();
+      await open(hadDatabase && !database);
       if (!database) {
         if (hadDatabase) throw openError || new Error("This browser could not open the working copy.");
         return undefined;
@@ -105,10 +121,20 @@
     function transactionOn(connection, names, mode, work) {
       return new Promise((resolve, reject) => {
         const transaction = connection.transaction(names, mode);
-        const result = work(transaction);
-        transaction.oncomplete = () => resolve(result);
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error ?? new Error("Project storage was interrupted."));
+        let settled = false;
+        const timer = globalThis.setTimeout(() => finish(reject, new Error("This browser did not finish saving the working copy.")), timeout);
+        function finish(callback, value) {
+          if (settled) return;
+          settled = true;
+          globalThis.clearTimeout(timer);
+          callback(value);
+        }
+        try {
+          const result = work(transaction);
+          transaction.oncomplete = () => finish(resolve, result);
+          transaction.onerror = () => finish(reject, transaction.error || new Error("Project storage was interrupted."));
+          transaction.onabort = () => finish(reject, transaction.error || new Error("Project storage was interrupted."));
+        } catch (error) { finish(reject, error); }
       });
     }
 
@@ -219,7 +245,7 @@
     }
 
     async function create({ name = "", kind = "board" } = {}) {
-      await open();
+      await open(true);
       const id = globalThis.crypto?.randomUUID?.() ?? `project-${now()}-${++sequence}`;
       const value = { id, name, kind, place: null, created: now(), changed: now() };
       await put("projects", id, value);
@@ -228,6 +254,7 @@
     }
 
     async function update(id, changes) {
+      await open(true);
       const current = await get("projects", id);
       if (!current) throw failure("NotFoundError", "This project is no longer on this device.");
       const next = { ...current, ...changes, id };
@@ -240,10 +267,10 @@
       return typeof id === "string" ? get("projects", id) : null;
     }
 
-    async function activate(id) { await put("settings", "active", id); }
+    async function activate(id) { await open(true); await put("settings", "active", id); }
 
     async function pending(id, value) {
-      if (value !== undefined) await put("settings", `pending:${id}`, value === null ? undefined : value);
+      if (value !== undefined) { await open(true); await put("settings", `pending:${id}`, value === null ? undefined : value); }
       return get("settings", `pending:${id}`);
     }
 
@@ -273,6 +300,7 @@
       if (path === "diagrams/packs") return;
       const parts = path.split("/");
       if (parts.some((part) => !part || part === "." || part === "..")) throw failure("NotAllowedError", path);
+      await open(true);
       for (let index = 2; index <= parts.length; index++) {
         const name = parts.slice(0, index).join("/");
         const existing = await get("files", [id, name]);
@@ -286,6 +314,7 @@
     }
 
     async function rmdir(id, path) {
+      await open(true);
       if (!await directory(id, path)) throw failure("NotFoundError", path);
       if ((await tree(id)).some((item) => item.path.startsWith(`${path}/`))) throw failure("InvalidModificationError", "The folder is not empty.");
       await put("files", [id, path], undefined);
@@ -311,6 +340,7 @@
     async function write(id, path, source) {
       if (!managed(path)) throw failure("NotAllowedError", "This file is not part of a LedgerBoard project.");
       if (typeof source !== "string") throw new TypeError("Project files must be UTF-8 text.");
+      await open(true);
       if (await directory(id, path)) throw failure("TypeMismatchError", path);
       const current = await read(id, path);
       if (current === source) return;
@@ -345,6 +375,7 @@
     }
 
     async function remove(id, path) {
+      await open(true);
       if (await read(id, path) === null) throw failure("NotFoundError", path);
       const old = await revision(id, path);
       const value = { project: id, path, ...(old?.revision ? { revision: old.revision } : {}), ...(old?.source ? { source: old.source } : {}), deleted: true };
@@ -371,6 +402,7 @@
     }
 
     async function batch(id, entries) {
+      await open(true);
       const values = [];
       const changed = now();
       for (const [path, source] of entries) {
@@ -416,6 +448,7 @@
     }
 
     async function commit(id, path, source, nextRevision) {
+      await open(true);
       const old = await revision(id, path);
       const local = await read(id, path);
       const value = source !== null && old?.deleted
@@ -432,7 +465,7 @@
     }
 
     async function erase(id) {
-      await open();
+      await open(true);
       const paths = (await tree(id)).map((file) => file.path);
       const known = (await revisions(id)).map((file) => file.path);
       const active = await get("settings", "active");
