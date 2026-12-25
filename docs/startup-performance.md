@@ -10,10 +10,15 @@ available before the optional Studio assets load.
 
 The hosted start page paints from its first HTML response. Its sample boards, linked pictures,
 and Markdown are generated from the same data and renderer used by the interactive demos; no
-network requests are needed. Direct board and diagram addresses and the VS Code panel instead
-show a quiet waiting state until their real content is ready. The split-response browser test
-holds the second half of the built Pages HTML to check the first paint, early controls, and
-takeover without relying on a slowed network:
+network requests are needed. The headline's font is in the head; the ticket-number font follows
+the opening text and precedes the first demo so its numbers have their final face at first paint.
+Direct board and diagram addresses and the VS Code panel instead show a quiet waiting state until
+their real content is ready. The header reserves its final widths in font-relative units so a
+fallback font cannot move it. The start page remembers a returning project's name and workspace
+in this browser; its aliases resume the same project, and Continue waits for that project before
+opening it. The split-response browser test holds the second half of the built Pages HTML and
+can separately hold project storage or folder permission to check the first paint, early controls,
+and takeover without relying on a slowed network:
 
 ```sh
 npx playwright test test/webview/specs/first-paint.spec.mjs --project=chromium-dark --repeat-each=3

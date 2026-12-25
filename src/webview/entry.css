@@ -46,6 +46,8 @@ body [data-entry-pending] { position: relative; outline: 2px solid var(--violet)
 body [data-entry-pending]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--violet); pointer-events: none; }
 body:not([data-start-recent="true"]) #startResume { display: none; }
 body[data-start-recent="true"]:not([data-start-painted]) #startContinue span::before { content: "Continue " var(--entry-project); }
+body:not([data-start-project-kind="diagrams"]) #startContinue use[data-entry-kind="diagrams"],
+body[data-start-project-kind="diagrams"] #startContinue use[data-entry-kind="board"] { display: none; }
 @keyframes entry-breathe { 50% { opacity: .3; } }
 @media (max-width: 760px) {
   #entryWaiting { padding-inline: 10px; }

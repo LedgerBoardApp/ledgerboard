@@ -52,7 +52,7 @@
     <div class="landing-intro">
       <div><p>LedgerBoard is a Kanban board and a diagram studio. Use either one on its own, or link the two so a ticket shows its drawing.</p></div>
       <div class="hero-actions">
-        <div class="start-resume" id="startResume"><a class="landing-btn primary" id="startContinue" href="#board"><svg class="start-icon" aria-hidden="true"><use href="#start-board-icon"/></svg><span></span></a></div>
+        <div class="start-resume" id="startResume"><a class="landing-btn primary" id="startContinue" href="#board"><svg class="start-icon" aria-hidden="true"><use href="#start-board-icon" data-entry-kind="board"/><use href="#start-diagram-icon" data-entry-kind="diagrams"/></svg><span></span></a></div>
         <script nonce="bGVkZ2VyYm9hcmQ">window.LedgerBoardEntry?.paint();</script>
         <a class="landing-btn primary" id="landingSample" href="#example" data-landing-sample><span id="startTogetherLink">Try the sample board</span></a>
         <a class="landing-btn secondary" href="https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard" target="_blank" rel="noopener noreferrer">Get it for VS Code</a>
@@ -68,6 +68,8 @@
         <button data-landing-provider="github" type="button" role="menuitem" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#landing-github"/></svg>GitHub</button>
       </div>
     </div>
+    <!-- LEDGERBOARD_MONO -->
+    <script nonce="bGVkZ2VyYm9hcmQ">window.LedgerBoardEntry?.fonts();</script>
     <div class="landing-stage" id="landingStage" data-played="false">
       <div class="landing-stage-board" id="together" tabindex="-1">
         <!-- LEDGERBOARD_LANDING_ART_EARLY -->

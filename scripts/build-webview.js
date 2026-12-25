@@ -198,7 +198,8 @@ function buildWebviewHtml(_options = {}) {
   const thumbnailFiles = THUMBNAIL_MODULES.flatMap(([, files]) => files);
   const diagramModules = DIAGRAM_MODULES.filter((file) => !thumbnailFiles.includes(file));
   const landing = Object.entries(buildLandingDemo()).reduce((html, [name, content]) =>
-    html.replace(`<!-- LEDGERBOARD_LANDING_${name} -->`, () => content), readSource('landing.html'));
+    html.replace(`<!-- LEDGERBOARD_LANDING_${name} -->`, () => content), readSource('landing.html'))
+    .replace('<!-- LEDGERBOARD_MONO -->', () => inlineTheme(true));
   const prior = [];
   const thumbnails = THUMBNAIL_MODULES.map(([name, files]) => {
     const script = inlineScript(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true }), name);
@@ -207,7 +208,6 @@ function buildWebviewHtml(_options = {}) {
   }).join('\n');
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_THEME -->', inlineTheme()],
-    ['    <!-- LEDGERBOARD_MONO -->', inlineTheme(true)],
     ['    <!-- LEDGERBOARD_ICON -->', inlineIcon()],
     ['    <!-- LEDGERBOARD_ENTRY_STYLES -->', inlineStyle(readSource('entry.css'))],
     ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'), true)],

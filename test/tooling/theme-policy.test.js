@@ -95,7 +95,11 @@ test('the theme precedes every stylesheet and embeds both licensed fonts without
     assert.ok(fontStyle.includes(`url("data:font/woff2;base64,${bytes.toString('base64')}")`));
     assert.match(fontStyle, /font-display: block;/);
   }
-  assert.ok(html.indexOf(mono) > html.indexOf('</main>'));
+  assert.ok(html.indexOf(mono) > html.indexOf('id="startWelcome"'));
+  assert.ok(html.indexOf(mono) > html.indexOf('id="landingOpenMenu"'));
+  assert.ok(html.indexOf(mono) < html.indexOf('id="landingStage"'));
+  assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') > html.indexOf(mono));
+  assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') < html.indexOf('id="landingStage"'));
   assert.doesNotMatch(style, /https?:\/\/|__LEDGERBOARD_(?:SCHIBSTED|ATKINSON)_FONT__/);
   assert.match(html, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(html, /Atkinson Hyperlegible Mono/);

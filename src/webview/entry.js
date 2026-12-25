@@ -6,6 +6,7 @@
   const host = body.dataset.ledgerboardHost === "vscode" ? "vscode" : "site";
   const THEME = "ledgerboard.start.theme";
   const PROJECT = "ledgerboard.start.project";
+  const KIND = "ledgerboard.start.project-kind";
   const byId = (id) => doc.getElementById(id);
   const actions = new Map();
   let ready = false;
@@ -13,6 +14,7 @@
   let queued = null;
   let actionReady = false;
   let recent = read(PROJECT);
+  let recentKind = read(KIND) === "diagrams" ? "diagrams" : "board";
   let recentKnown = false;
 
   function read(key) {
@@ -33,8 +35,16 @@
 
   function recentState() {
     body.dataset.startRecent = recent ? "true" : "false";
+    body.dataset.startProjectKind = recentKind;
     if (recent) body.style.setProperty("--entry-project", cssText(recent));
     else body.style.removeProperty("--entry-project");
+  }
+
+  function projectName(project, board, diagram) {
+    const name = [project?.name, board, diagram, project?.diagramTitle].find((value) => typeof value === "string" && value.trim());
+    if (name) return name.trim();
+    if (project?.kind === "diagram" || project?.kind === "diagrams") return recentKind === "diagrams" && recent ? recent : "Untitled diagram";
+    return project?.kind === "board" ? "Untitled board" : "";
   }
 
   function route() {
@@ -83,13 +93,22 @@
     }
   }
 
-  function project(name) {
+  function project(name, kind) {
     if (host !== "site") return;
     recentKnown = true;
     const next = typeof name === "string" && name.trim() ? name.trim() : null;
+    let nextKind = "board";
+    if (next) {
+      if (kind === "diagram" || kind === "diagrams") nextKind = "diagrams";
+      else if (kind !== "board" && recent === next) nextKind = recentKind;
+    }
     if (recent !== next) {
       recent = next;
       remember(PROJECT, next);
+    }
+    if (recentKind !== nextKind || !next) {
+      recentKind = nextKind;
+      remember(KIND, next ? nextKind : null);
     }
     recentState();
     paintRecent();
@@ -105,7 +124,12 @@
       const label = `Continue ${recent}`;
       link.querySelector("span").textContent = label;
       link.setAttribute("aria-label", label);
-      link.querySelector("use").setAttribute("href", "#start-board-icon");
+      link.querySelector("use").setAttribute("href", recentKind === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      const manifest = doc.querySelector('link[rel="manifest"]');
+      if (manifest) {
+        const base = new URL("./", manifest.href);
+        link.href = recentKind === "diagrams" ? new URL("diagram/", base).href : new URL("#board", base).href;
+      } else link.href = recentKind === "diagrams" ? "#diagrams" : "#board";
     }
     body.dataset.startPainted = "true";
     return true;
@@ -205,11 +229,31 @@
     acknowledge(null);
     if (next.kind === "menu") return;
     if (next.kind === "folder-guide") { guide("folder"); return; }
+    perform(next);
+  }
+
+  function perform(next, immediate = false) {
     const handler = actions.get(next.kind);
-    if (handler) Promise.resolve().then(() => handler()).catch((error) => {
+    if (!handler) return false;
+    const failure = (error) => {
       announce(error?.message || "The action could not be opened.");
       if (next.kind === "folder" || next.kind === "file") recover(next.kind, error);
-    });
+    };
+    if (immediate) {
+      try { Promise.resolve(handler()).catch(failure); } catch (error) { failure(error); }
+    } else Promise.resolve().then(() => handler()).catch(failure);
+    return true;
+  }
+
+  function requestContinue() {
+    const next = { kind: "continue", id: "startContinue" };
+    if (!actionReady || !ready) {
+      queued = next;
+      acknowledge(next.id, "Opening your project.");
+      return true;
+    }
+    if (queued) { queued = null; acknowledge(null); }
+    return perform(next, true);
   }
 
   function complete(message) {
@@ -263,7 +307,7 @@
   }
   fonts();
   root.LedgerBoardEntry = Object.freeze({
-    host, route, view, theme: paintTheme, project, recent: () => recent, recentKnown: () => recentKnown,
-    connect, ready: complete, pending, recover, guide, menu, announce, paint: paintRecent, fonts,
+    host, route, view, theme: paintTheme, project, projectName, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
+    connect, ready: complete, pending, recover, guide, menu, announce, paint: paintRecent, fonts, requestContinue,
   });
 })(window);

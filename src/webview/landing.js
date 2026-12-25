@@ -162,22 +162,21 @@
       if (view === "board" && !board) view = diagram ? "diagrams" : null;
       if (!view && board) view = "board";
       if (!view && diagram) view = "diagrams";
-      let title = view === "board" ? board?.title : diagram?.title;
-      if (project && (!title || !board && !diagram)) {
-        title = project.name || "Untitled project";
-        view = project.kind === "board" ? "board" : "diagrams";
-      } else if (project?.kind === "board" && board) title = project.name || board.title;
+      if (project && !view) view = project.kind === "board" ? "board" : "diagrams";
+      let title = entry?.projectName(project, board?.title, diagram?.title) || board?.title || diagram?.title;
       if (!title && directory.hasSavedBoard && (!entry?.recentKnown() || entry.recent())) {
         title = entry?.recent() || directory.folderName;
         if (title) view = "saved";
       }
-      if (!title && entry && !entry.recentKnown() && entry.recent()) { title = entry.recent(); view = "board"; }
-      if (title && (project || directory.hasSavedBoard && board)) entry?.project(title);
+      if (!title && entry?.recent()) { title = entry.recent(); view = entry.recentKind(); }
+      if (title && project) entry?.project(title, project.kind);
+      else if (title && directory.hasSavedBoard && board) entry?.project(title, "board");
       resume.hidden = !title;
       continueView = title ? view : null;
       if (!title) return;
       const use = continueLink.querySelector("use");
-      use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      if (use) use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      body.dataset.startProjectKind = view === "diagrams" ? "diagrams" : "board";
       continueLink.querySelector("span").textContent = `Continue ${title}`;
       continueLink.setAttribute("aria-label", `Continue ${title}`);
       updateLinks();
@@ -682,6 +681,7 @@
     byId("landingOpenApp").addEventListener("click", (event) => navigate(event, "board"));
     for (const link of [byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]")]) link.addEventListener("click", (event) => navigate(event, link.dataset.startView));
     continueLink.addEventListener("click", (event) => {
+      if (plain(event) && entry?.requestContinue()) { event.preventDefault(); return; }
       if (continueView === "saved") { if (plain(event)) { event.preventDefault(); enterBoard(); openSavedFolder(); } }
       else if (continueView) navigate(event, continueView);
     });

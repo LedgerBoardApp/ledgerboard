@@ -247,6 +247,7 @@
   let diagramReturnTicket = null;
   let diagramReturnPanel = false;
   let diagramTransitionFile = null;
+  let projectDiagramTitle = null;
   let cardPreviewFrame = 0;
   let cardPreviewObserver = null;
   let boardMembersLayoutFrame = 0;
@@ -272,6 +273,12 @@
       onStateChange: () => {
         const current = diagramEditor?.store.getState();
         if (current?.file?.sample && current.document && sample.remember(current.document)) void diagramLinks.refresh();
+        if (state.project?.kind === "diagram" && !state.project.name && current?.document?.title && !current.file?.sample
+            && projectDiagramTitle !== current.document.title) {
+          projectDiagramTitle = current.document.title;
+          entry?.project(projectDiagramTitle, "diagrams");
+          vscode.postMessage({ type: "projectDiagram", title: projectDiagramTitle });
+        }
         diagramGallery?.onDocumentChange(state.currentView === "diagrams");
         diagramOneDrive?.update();
         diagramGithub?.update();
@@ -502,8 +509,17 @@
         diagram: async () => { setView("diagrams"); await settleProjectWork(); return ensureDiagrams().gallery.newFromStart(); },
         continue: () => {
           entryContinueRequested = true;
-          setView(state.project?.kind === "diagram" ? "diagrams" : "board");
-          if (initialDirectoryKnown) showInitialEmpty();
+          const openDiagram = diagramEditor?.store.getState().document;
+          const view = state.project?.kind === "diagram"
+            || openDiagram && (!state.board || startScreen?.workspace() === "diagrams")
+            || !state.project && !state.board && !openDiagram && entry?.recentKind() === "diagrams" ? "diagrams" : "board";
+          setView(view);
+          if (initialDirectoryKnown) {
+            if (state.directoryHasSavedBoard && !state.board && !state.project) {
+              entryContinueRequested = false;
+              void openSavedRepository({ entryAction: true });
+            } else showInitialEmpty();
+          }
         },
         folder: () => {
           entryChooserPending = true;
@@ -2172,7 +2188,7 @@
       labelBoardSaveControls(state.currentView === "diagrams");
       elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
       if (state.project) {
-        elements.projectName.textContent = state.project.name || (state.board ? state.config.workspace?.boardTitle : "") || "Untitled project";
+        elements.projectName.textContent = entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title) || "Untitled board";
         elements.boardActionsToggle.setAttribute("aria-label", `${elements.projectName.textContent}, project menu`);
       }
       if (state.board) {
@@ -3108,7 +3124,10 @@
       entry?.recover(message.kind, { name: message.code });
     } else if (message.type === "projectState") {
       if (sampleActive()) { sampleHostMessages.push(message); return; }
-      if (message.project?.id !== state.project?.id) state.projectFailure = null;
+      if (message.project?.id !== state.project?.id) {
+        state.projectFailure = null;
+        projectDiagramTitle = null;
+      }
       state.project = message.project;
       state.projectStatus = message.state;
       if (entryContinueRequested && message.project) {

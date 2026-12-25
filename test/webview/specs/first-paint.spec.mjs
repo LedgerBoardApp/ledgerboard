@@ -8,7 +8,7 @@ import { createGzip, constants } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
-import { saveNow } from './helpers.mjs';
+import { quickAdd, saveNow } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -19,7 +19,7 @@ const media = readFileSync(join(root, 'media', 'index.html'), 'utf8');
 const client = readFileSync(join(root, 'test', 'webview', 'harness', 'client.js'), 'utf8');
 const nonce = 'ledgerboard-webview-harness';
 
-async function split({ host = false, theme = '', hero = false, continuePaint = false, board = false, app = false } = {}) {
+async function split({ host = false, theme = '', hero = false, demo = false, continuePaint = false, board = false, app = false } = {}) {
   let gate = Promise.withResolvers();
   let sent = false;
   const bundle = JSON.stringify(createBundle(model, 'default')).replaceAll('<', '\\u003c');
@@ -41,10 +41,11 @@ async function split({ host = false, theme = '', hero = false, continuePaint = f
     const boundary = app ? html.search(/<script nonce="[^"]+" data-ledgerboard-module="app">/)
       : board ? html.lastIndexOf('<style', html.indexOf('.board-symbols{'))
         : hero ? html.indexOf('<div class="landing-entry"')
-          : continuePaint ? html.indexOf('<script nonce=', html.indexOf('id="startResume"'))
-            : html.indexOf('</dialog>', html.indexOf('id="landingCloudDialog"'));
+          : demo ? html.indexOf('<div class="landing-stage"')
+            : continuePaint ? html.indexOf('<script nonce=', html.indexOf('id="startResume"'))
+              : html.indexOf('</dialog>', html.indexOf('id="landingCloudDialog"'));
     if (boundary < 0) throw new Error('The split fixture could not find the end of the landing page.');
-    const end = hero || continuePaint || board || app ? boundary : boundary + 9;
+    const end = hero || demo || continuePaint || board || app ? boundary : boundary + 9;
     const finish = continuePaint ? html.indexOf('</dialog>', html.indexOf('id="landingCloudDialog"')) + 9 : html.length;
     const first = html.slice(0, end);
     const second = html.slice(end, finish);
@@ -92,7 +93,14 @@ async function folder(page) {
   bundle.configSource = model.serializeConfig(bundle.configSource, config);
   await page.addInitScript((bundle) => {
     Object.defineProperty(navigator, 'serviceWorker', { value: undefined });
-    window.FileSystemDirectoryHandle.prototype.queryPermission = async () => 'granted';
+    window.FileSystemDirectoryHandle.prototype.queryPermission = async function () {
+      if (window.sessionStorage.getItem('ledgerboard-test-hold-folder')) {
+        window.__startupGate.reached = true;
+        await window.__startupGate.promise;
+        window.__startupGate.finished = true;
+      }
+      return 'granted';
+    };
     const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
     window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
       if (this.name === 'Folder name' && window.sessionStorage.getItem('ledgerboard-test-folder-away')) {
@@ -118,11 +126,51 @@ async function folder(page) {
   }, bundle);
 }
 
+async function startupGate(page) {
+  await page.addInitScript(() => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    window.__startupGate = { reached: false, finished: false, ready: false, promise: gate, release };
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'entryReady' && event.data.opening === false) window.__startupGate.ready = true;
+    });
+    let storage;
+    Object.defineProperty(window, 'LedgerBoardProjectStorage', {
+      configurable: true,
+      get() { return storage; },
+      set(value) {
+        if (!value?.createStore) { storage = value; return; }
+        const createStore = value.createStore;
+        storage = { ...value, createStore(...args) {
+          const store = createStore(...args);
+          return { ...store, get persistent() { return store.persistent; }, async active() {
+            const record = await store.active();
+            if (record && window.sessionStorage.getItem('ledgerboard-test-hold-project')) {
+              window.__startupGate.reached = true;
+              await window.__startupGate.promise;
+              window.__startupGate.finished = true;
+            }
+            return record;
+          } };
+        } };
+      },
+    });
+  });
+}
+
 async function connectFolder(page) {
   await page.locator('#landingOpenMenuButton').click();
   await page.locator('#startOpenFolderButton').click();
   await page.locator('#startChooseFolderButton').click();
   await expect(page.locator('#projectName')).toHaveText('Garden plan');
+}
+
+async function viewport(page, width) {
+  await page.setViewportSize({ width, height: 900 });
+  await expect.poll(() => page.evaluate(() => [
+    window.innerWidth, matchMedia('(max-width: 720px)').matches, matchMedia('(max-width: 1290px)').matches,
+  ])).toEqual([width, width <= 720, width <= 1290]);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function heroButtons(page) {
@@ -132,8 +180,21 @@ async function heroButtons(page) {
     ['vscode', document.querySelector('#landingHero a[href*="marketplace"]')],
   ].map(([name, element]) => {
     const rect = element.getBoundingClientRect();
-    return [name, [rect.x, rect.y, rect.width, rect.height]];
+    const precise = (value) => Math.round(value * 1000) / 1000;
+    return [name, [rect.x + window.scrollX, rect.y + window.scrollY, rect.width, rect.height].map(precise)];
   })));
+}
+
+async function continueControl(page) {
+  return page.locator('#startContinue').evaluate((link) => {
+    const label = link.querySelector('span');
+    const rect = label.getBoundingClientRect();
+    return {
+      text: label.textContent, href: link.getAttribute('href'),
+      icon: [...link.querySelectorAll('use')].find((node) => getComputedStyle(node).display !== 'none')?.getAttribute('href'),
+      x: Math.round((rect.x + window.scrollX) * 1000) / 1000,
+    };
+  });
 }
 
 async function demos(page) {
@@ -236,6 +297,25 @@ async function sampleTicket(page, selector) {
       bars: [...card.querySelectorAll('.priority-bars i')].map((bar) => [style(bar).height, style(bar).width, style(bar).backgroundColor, bar.classList.contains('on')]),
       face: style(card.querySelector('.person-avatar')), initials: card.querySelector('.person-avatar').dataset.initials,
       footer: style(card.querySelector('.card-footer'), ['width']),
+    };
+  });
+}
+
+async function ticketTypography(page, selector) {
+  return page.locator(selector).evaluate((card) => {
+    const properties = ['fontFamily', 'fontSize', 'lineHeight', 'fontWeight', 'letterSpacing'];
+    const style = (selector, pseudo) => {
+      const node = card.querySelector(selector);
+      if (!node) throw new Error(`Ticket typography is missing ${selector}.`);
+      const computed = getComputedStyle(node, pseudo);
+      return Object.fromEntries(properties.map((key) => [key, computed[key]]));
+    };
+    return {
+      number: style('.card-id'), title: style('h3'), label: style('.card-entity'),
+      labelText: style('.card-entity > span:last-child'),
+      priority: style('.card-priority'), priorityText: style('.card-priority > span:last-child'),
+      person: style('.card-assignee'), personName: style('.person-short-name'),
+      personInitials: style('.person-avatar'), personInitialsText: style('.person-avatar', '::before'),
     };
   });
 }
@@ -412,6 +492,22 @@ test('a remembered name is in the first hero, before the rest of the landing pag
   }
 });
 
+test('the ticket font is ready after the opening text and before the demo arrives', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix checks the early font paint.');
+  const fixture = await split({ demo: true });
+  try {
+    await held(page, fixture);
+    await expect(page.locator('#startWelcome')).toBeVisible();
+    await expect(page.locator('#landingSample')).toBeVisible();
+    await expect(page.locator('.landing-entry')).toBeVisible();
+    await expect(page.locator('#landingStage')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => [...document.fonts].some((font) => font.family.replaceAll('"', '') === 'Atkinson Mono' && font.status === 'loaded'))).toBe(true);
+    fixture.release();
+    await expect(page.locator('#landingBoard [data-demo-card-id="AO-007"]')).toBeVisible();
+    await expect.poll(async () => (await ticketTypography(page, '#landingBoard [data-demo-card-id="AO-007"]')).number.fontFamily).toContain('Atkinson Mono');
+  } finally { await fixture.close(); }
+});
+
 test('the tickets do not jump when the general styles arrive before the board styles', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'The Chromium matrix covers the intermediate stylesheet paint.');
   for (const width of [390, 1280]) {
@@ -448,14 +544,78 @@ test('the desktop header stays put while the embedded font arrives', async ({ pa
         return [id, [box.x, box.y, box.width, box.height]];
       }));
     });
-    await page.evaluate(() => document.documentElement.style.setProperty('--font', '"Segoe UI",system-ui,sans-serif'));
+    await page.evaluate(() => document.documentElement.style.setProperty('--font', 'monospace'));
     const fallback = await header();
+    expect(fallback.startBrand[2]).toBe(170);
+    expect(fallback.landingOpenApp[2]).toBe(127);
+    expect([fallback['site-diagrams'][2], fallback['site-files'][2], fallback['site-github'][2]]).toEqual([87, 85, 68]);
     await page.evaluate(async () => {
       document.documentElement.style.removeProperty('--font');
       await document.fonts.ready;
     });
     expect(await header()).toEqual(fallback);
   } finally { await fixture.close(); }
+});
+
+test('the site links and header controls can grow when only their text is enlarged', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix checks enlarged header text.');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const fixture = await split();
+  try {
+    await held(page, fixture);
+    const links = page.locator('#site-links a');
+    const geometry = () => links.evaluateAll((links) => links.map((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = node.getBoundingClientRect();
+      const text = range.getBoundingClientRect();
+      return { width: box.width, text: text.width, right: box.right, textRight: text.right };
+    }));
+    const normal = await geometry();
+    expect(normal.map(({ width }) => width)).toEqual([87, 85, 68]);
+    const controls = page.locator('#startBrand, #landingOpenApp');
+    const controlWidths = () => controls.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
+    expect(await controlWidths()).toEqual([170, 127]);
+    await links.evaluateAll((links) => links.forEach((node) => { node.style.fontSize = '24px'; }));
+    await controls.evaluateAll((nodes) => nodes.forEach((node, index) => { node.style.fontSize = index ? '24px' : '30px'; }));
+    const enlarged = await geometry();
+    const widths = await controlWidths();
+    expect(widths[0]).toBe(255);
+    expect(widths[1]).toBeCloseTo(203.2, 1);
+    for (const [index, link] of enlarged.entries()) {
+      expect(link.width, `link ${index}`).toBeGreaterThan(normal[index].width);
+      expect(link.width, `link ${index}`).toBeGreaterThanOrEqual(link.text + 18);
+      expect(link.textRight, `link ${index}`).toBeLessThanOrEqual(link.right - 8);
+      if (index) expect(link.textRight - link.text, `link ${index}`).toBeGreaterThan(enlarged[index - 1].right);
+    }
+    const boxes = await page.locator('#startBrand, #site-links a, #landingOpenApp').evaluateAll((nodes) => nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return [box.left, box.right];
+    }));
+    for (let index = 1; index < boxes.length; index++) expect(boxes[index][0]).toBeGreaterThan(boxes[index - 1][1]);
+  } finally { await fixture.close(); }
+});
+
+test('the phone header fits and stays put with a wider fallback font', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix covers the phone header.');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const fixture = await split();
+    try {
+      await held(page, fixture);
+      const boxes = () => page.locator('#startBrand, #startThemeButton, #landingOpenApp').evaluateAll((nodes) => nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return [box.left, box.right, box.width];
+      }));
+      const normal = await boxes();
+      await page.evaluate(() => document.documentElement.style.setProperty('--font', 'monospace'));
+      expect(await boxes()).toEqual(normal);
+      expect(normal[0][0]).toBeGreaterThanOrEqual(0);
+      expect(normal[0][1]).toBeLessThan(normal[1][0]);
+      expect(normal[1][1]).toBeLessThan(normal[2][0]);
+      expect(normal[2][1]).toBeLessThanOrEqual(width);
+    } finally { await fixture.close(); }
+  }
 });
 
 test('a remembered Continue is visible and sized before its markup script arrives', async ({ page, browserName }) => {
@@ -482,6 +642,25 @@ test('a remembered Continue is visible and sized before its markup script arrive
       expect(await page.locator('#landingSample').evaluate((sample) => getComputedStyle(sample).backgroundColor !== getComputedStyle(document.getElementById('startContinue')).backgroundColor)).toBe(true);
     } finally { await fixture.close(); }
   }
+});
+
+test('a remembered diagram has its own symbol before the Continue markup script arrives', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix covers the early diagram symbol.');
+  await page.addInitScript(() => {
+    localStorage.setItem('ledgerboard.start.project', 'Sketch plan');
+    localStorage.setItem('ledgerboard.start.project-kind', 'diagrams');
+  });
+  const fixture = await split({ continuePaint: true });
+  try {
+    await held(page, fixture);
+    const link = page.locator('#startContinue');
+    await expect(link).toBeVisible();
+    expect(await continueControl(page)).toMatchObject({ icon: '#start-diagram-icon' });
+    expect(await link.locator('span').evaluate((node) => getComputedStyle(node, '::before').content)).toContain('Continue Sketch plan');
+    fixture.release();
+    await expect(link).toHaveText('Continue Sketch plan');
+    expect(await continueControl(page)).toMatchObject({ icon: '#start-diagram-icon' });
+  } finally { await fixture.close(); }
 });
 
 test('ticket details and the demo picture stay dressed through takeover in both sizes and themes', async ({ page, browserName }, testInfo) => {
@@ -582,8 +761,9 @@ test('the start page has no console errors and ticket colours and priorities sur
   }
 });
 
-test('the demo ticket matches AO-007 on the real sample board', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix compares the real sample board in both themes.');
+test('the demo ticket matches AO-007 on the sample and a ticket on a new board of your own', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Chromium matrix compares all ticket surfaces in both themes.');
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.addInitScript(() => {
     const theme = new URL(window.location.href).searchParams.get('theme');
     if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
@@ -594,13 +774,25 @@ test('the demo ticket matches AO-007 on the real sample board', async ({ page, b
     try {
       await held(page, fixture, `?theme=${theme}`);
       const first = await sampleTicket(page, '#landingBoard [data-demo-card-id="AO-007"]');
+      const firstType = await ticketTypography(page, '#landingBoard [data-demo-card-id="AO-007"]');
       fixture.release();
       await expect(page.locator('#landingBoard button.landing-card').first()).toBeVisible();
       const started = await sampleTicket(page, '#landingBoard [data-demo-card-id="AO-007"]');
       expect(started).toEqual(first);
+      expect(await ticketTypography(page, '#landingBoard [data-demo-card-id="AO-007"]')).toEqual(firstType);
+      const responsiveDemo = new Map();
+      for (const width of [390, 768, 1440]) {
+        await viewport(page, width);
+        await expect(page.locator('#landingBoard [data-demo-card-id="AO-007"] h3')).toHaveCSS('font-size', width === 768 ? '15px' : '16px');
+        const demo = await ticketTypography(page, '#landingBoard [data-demo-card-id="AO-007"]');
+        responsiveDemo.set(width, demo);
+        expect(demo.title.fontSize).toBe(width === 768 ? '15px' : '16px');
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
       await page.locator('#landingSample').click();
       await expect(page.locator('#kanbanBoard [data-card-id="AO-007"]')).toBeVisible();
       const real = await sampleTicket(page, '#kanbanBoard [data-card-id="AO-007"]');
+      const realType = await ticketTypography(page, '#kanbanBoard [data-card-id="AO-007"]');
       expect(first.label).toEqual(real.label);
       expect(first.swatch).toEqual(real.swatch);
       expect(first.number).toEqual(real.number);
@@ -610,6 +802,33 @@ test('the demo ticket matches AO-007 on the real sample board', async ({ page, b
       expect(first.face).toEqual(real.face);
       expect(first.initials).toBe(real.initials);
       expect(first.footer).toEqual(real.footer);
+      expect(firstType).toEqual(realType);
+      expect(firstType.number).toEqual({ fontFamily: '"Atkinson Mono", ui-monospace, Consolas, monospace', fontSize: '12px', lineHeight: '16.8px', fontWeight: '400', letterSpacing: 'normal' });
+      expect(firstType.title).toEqual({ fontFamily: 'Schibsted, "Segoe UI", system-ui, sans-serif', fontSize: '15px', lineHeight: '20.25px', fontWeight: '640', letterSpacing: '-0.285px' });
+      expect(parseFloat(first.number[1].width)).toBeGreaterThan(0);
+      expect(first.number[1].width).toBe(real.number[1].width);
+      for (const width of [390, 768, 1440]) {
+        await viewport(page, width);
+        await expect(page.locator('#kanbanBoard [data-card-id="AO-007"] h3')).toHaveCSS('font-size', width === 768 ? '15px' : '16px');
+        expect(await ticketTypography(page, '#kanbanBoard [data-card-id="AO-007"]'), `sample ticket at ${width}px`).toEqual(responsiveDemo.get(width));
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.locator('#sampleStartOwnButton').click();
+      await expect(page.locator('#draftBoardHeading')).toBeVisible();
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#boardSettingsButton').click();
+      await page.locator('#settingsPeopleTab').click();
+      await page.locator('#addPersonButton').click();
+      const person = page.locator('#peopleList > *').last();
+      await person.getByLabel('Person name').fill('Sam Lee');
+      await person.getByLabel('Person ID').fill('sam-lee');
+      await person.getByLabel('Person ID').press('Tab');
+      await page.locator('#settingsCloseButton').click();
+      const ownId = await quickAdd(page, 'Map launch flow', { priority: 'P2', assignee: 'sam-lee' });
+      const own = page.locator(`#kanbanBoard [data-card-id="${ownId}"]`);
+      await expect(own.locator('.person-avatar')).toHaveAttribute('data-initials', 'SL');
+      expect(await ticketTypography(page, `#kanbanBoard [data-card-id="${ownId}"]`)).toEqual(realType);
+      expect(await own.locator('.card-id').evaluate((node) => getComputedStyle(node).width)).toBe(real.number[1].width);
     } finally { await fixture.close(); }
   }
 });
@@ -1088,6 +1307,99 @@ test('a folder project name is in the first row, follows rename and clears when 
   } finally { await fixture.close(); }
 });
 
+for (const kind of ['board', 'folder', 'diagram']) {
+  for (const route of ['', 'about/', '#home', '#files']) {
+    test(`Continue keeps the ${kind} project and opens it before, during and after startup at ${route || 'the start page'}`, async ({ page, browserName }) => {
+      test.skip(kind === 'folder' && browserName !== 'chromium', 'Folder handles are covered in Chromium.');
+      test.setTimeout(60_000);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await startupGate(page);
+      if (kind === 'folder') await folder(page);
+      else await page.addInitScript(() => Object.defineProperty(navigator, 'serviceWorker', { value: undefined }));
+      const fixture = await split();
+      const address = (key) => route.startsWith('#') ? `?${key}=1${route}` : `${route}?${key}=1`;
+      const title = kind === 'folder' ? 'Garden plan' : kind === 'diagram' ? 'Sketch plan' : 'Untitled board';
+      const icon = kind === 'diagram' ? '#start-diagram-icon' : '#start-board-icon';
+      try {
+        await held(page, fixture);
+        fixture.release();
+        if (kind === 'folder') await connectFolder(page);
+        else if (kind === 'diagram') {
+          await page.locator('#startNewDiagramButton').click();
+          await expect(page.locator('#studioCanvas')).toBeVisible();
+          const input = page.getByTestId('topbar-title-input');
+          await expect(input).toBeVisible();
+          await input.fill(title);
+          await input.press('Enter');
+          await expect(page.getByTestId('topbar-title')).toHaveText(title);
+          await expect.poll(() => page.evaluate(() => window.LedgerBoardProjectStorage.createStore().active().then((project) => project?.diagramTitle))).toBe(title);
+        } else {
+          await page.locator('#startNewBoardButton').click();
+          await expect(page.locator('#draftBoardHeading')).toBeVisible();
+        }
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe(title);
+        await expect.poll(() => page.evaluate(() => window.LedgerBoardEntry?.recentKnown())).toBe(true);
+        if (kind !== 'folder') await expect.poll(() => page.evaluate(() => window.LedgerBoardProjectStorage.createStore().active().then((project) => project?.kind))).toBe(kind === 'diagram' ? 'diagram' : 'board');
+
+        let baseline;
+        for (const moment of ['early', 'immediate', 'late']) {
+          await page.evaluate((kind) => {
+            window.sessionStorage.setItem(kind === 'folder' ? 'ledgerboard-test-hold-folder' : 'ledgerboard-test-hold-project', 'true');
+          }, kind);
+          fixture.hold();
+          await held(page, fixture, address(moment));
+          const link = page.locator('#startContinue');
+          await expect(link).toHaveText(`Continue ${title}`);
+          await expect(link).toBeVisible();
+          await page.evaluate(() => Promise.all([
+            document.fonts.load('400 16px Schibsted'), document.fonts.load("400 16px 'Atkinson Mono'"),
+          ]));
+          const buttons = await heroButtons(page);
+          const first = await continueControl(page);
+          expect(first.text).toBe(`Continue ${title}`);
+          expect(first.icon).toBe(icon);
+          if (kind === 'diagram') expect(first.href).toMatch(/diagram\/|#diagrams$/);
+          if (baseline) expect(buttons).toEqual(baseline);
+          else baseline = buttons;
+          if (moment === 'early') {
+            await link.click();
+            await expect(link).toHaveAttribute('aria-busy', 'true');
+          }
+          fixture.release();
+          await expect.poll(() => page.evaluate(() => window.__startupGate.reached)).toBe(true);
+          if (moment !== 'early') {
+            await expect(link).toHaveText(`Continue ${title}`);
+            await expect(link).toBeVisible();
+            expect(await heroButtons(page)).toEqual(baseline);
+            expect(await continueControl(page)).toEqual(first);
+          }
+          if (moment === 'immediate') await link.click();
+          if (moment !== 'late') await expect(page.locator('#welcomeTitle')).toBeHidden();
+          await page.evaluate(() => window.__startupGate.release());
+          await expect.poll(() => page.evaluate(() => window.__startupGate.ready)).toBe(true);
+          if (moment === 'late') {
+            await expect(link).toHaveText(`Continue ${title}`);
+            await expect(link).toBeVisible();
+            expect(await heroButtons(page)).toEqual(baseline);
+            expect(await continueControl(page)).toEqual(first);
+            await link.click();
+          }
+          if (kind === 'diagram') {
+            await expect(page.locator('#diagramsView')).toBeVisible();
+            await expect(page.locator('#studioHome')).toBeVisible();
+          } else {
+            await expect(page.locator('#boardView')).toBeVisible();
+            await expect(page.locator('#kanbanBoard')).toBeVisible();
+            await expect(page.locator('#welcomeTitle')).toBeHidden();
+            if (kind === 'folder') await expect(page.locator('#projectName')).toHaveText(title);
+          }
+          await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe(title);
+        }
+      } finally { await fixture.close(); }
+    });
+  }
+}
+
 for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
   ['', 'about/', '#board'].map((route) => [target, route]))) {
   test(`a temporarily missing ${target === 'BOARD.md' ? 'board file' : 'folder'} keeps Continue and retries at ${route || 'the start page'}`, async ({ page, browserName }) => {
@@ -1119,9 +1431,7 @@ for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
       else await expect(page.locator('#startContinue')).toBeVisible();
       fixture.release();
       if (route === 'about/') {
-        await expect(page.locator('#startContinue')).toBeVisible();
         await expect.poll(() => page.evaluate(() => window.LedgerBoardEntry?.recentKnown())).toBe(true);
-        await page.locator('#startContinue').click();
       }
       await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
       await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');
