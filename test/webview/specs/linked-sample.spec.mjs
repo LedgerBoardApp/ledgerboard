@@ -14,11 +14,16 @@ async function openSample(page) {
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
 }
 
+async function memoryOnly(page) {
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }));
+}
+
 async function realDraft(page) {
+  await memoryOnly(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await quickAdd(page, 'Real draft ticket');
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
 }
 
 async function beforeUnload(page) {
@@ -332,6 +337,7 @@ test('direct sample routes never resume a real folder and analytics opens withou
 });
 
 test('sample and real drafts, filters and unsaved diagrams stay separate, including identical ticket IDs', async ({ page }) => {
+  await memoryOnly(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await quickAdd(page, 'Real AO-001');
@@ -356,7 +362,8 @@ test('sample and real drafts, filters and unsaved diagrams stay separate, includ
   await expect(page.locator('#filterSummary')).toContainText('Search: Real AO-001');
   await page.locator('#startDiagramsLink').click();
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*diagram/);
-  await expect(page.locator('#studioSaveChip')).toContainText('Draft');
+  await expect(page.locator('#studioSaveChip')).toContainText('Saved');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Gone when this tab closes');
   await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket="AO-007"]')).toHaveCount(0);
 });
 
@@ -406,6 +413,7 @@ test('available real linked metadata exposes a sibling accessible action without
 
 test('suspended draft work guards reload at every sample route and restores truthful status and Home', async ({ page }) => {
   await realDraft(page);
+  await expect(page.locator('#lastLoadedLabel')).toContainText('Saved');
   const status = await page.locator('#statusMessage').textContent();
   const saveLabel = await page.locator('#saveStateLabel').textContent();
   const saveDetail = await page.locator('#saveStateDetail').textContent();
@@ -473,6 +481,7 @@ test('PWA save and export refuse to operate on a sample while the real draft nee
 });
 
 test('a pure sample never guards reload, but suspended real diagram and ticket fields do', async ({ page }) => {
+  await memoryOnly(page);
   await openSample(page);
   expect(await beforeUnload(page)).toBe(false);
   await linked(page).click();
@@ -492,15 +501,17 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*work/);
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeVisible();
+  await page.locator('#startFreshBoardButton').click();
   await quickAdd(page, 'Real draft ticket');
-  await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
   await page.locator('[data-card-id="AO-001"] h3').click();
   await page.locator('#cardTitle').fill('Unsubmitted real title');
   await page.evaluate(() => { window.location.hash = 'example'; });
   await expect(board(page)).toBeVisible();
   await expect(page.locator('#cardDialog')).toBeHidden();
   expect(await beforeUnload(page)).toBe(true);
-  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
+  expect(await page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('unexported');
   await returnFromSample(page);
   await expect(page.locator('#cardDialog')).toBeVisible();
   await expect(page.locator('#cardTitle')).toHaveValue('Unsubmitted real title');
@@ -514,6 +525,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
 });
 
 test('a fresh standalone diagram draft is restored from its first linked sample opening', async ({ page }) => {
+  await memoryOnly(page);
   await page.goto('/?standalone');
   await page.locator('#startNewDiagramButton').click();
   await expect(page.locator('#studioCanvas')).toBeVisible();

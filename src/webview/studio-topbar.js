@@ -852,6 +852,7 @@
       const chip = saveChip(state());
       if (chip.status === "draft") {
         openMenu(saveButton, [
+          ...(ctx.openProjectPlace ? [{ label: "Choose where to save", icon: "bar-cloud", onSelect: () => ctx.openProjectPlace() }] : []),
           { label: "Save a copy as…", icon: "bar-saveas", disabled: !available("saveAs", "saveAs"), onSelect: run("saveAs") },
           { label: "Download .ledgerdraw copy", icon: "bar-download", disabled: !available("download", "downloadCopy"), onSelect: run("downloadCopy") },
           ...(ctx.openOneDrive ? [{ label: "Save to OneDrive…", icon: "bar-cloud", onSelect: () => ctx.openOneDrive("save", saveButton) }] : []),

@@ -148,6 +148,9 @@
     storage = null,
     now = () => Date.now(),
     scope = REQUEST_SCOPES,
+    offline = true,
+    onWaiting = () => {},
+    timeout = 180_000,
   } = {}) {
     if (!windowObject || typeof fetchImpl !== "function") {
       throw new TypeError("OneDrive browser authentication requires window and fetch.");
@@ -158,17 +161,53 @@
     let publicConfig = null;
     let accessToken = "";
     let expiresAt = 0;
+    let refreshToken = "";
+    let signedAt = 0;
+    let refreshOperation = null;
+    let interactiveOperation = null;
+    let cancelAttempt = null;
+    let refreshTimer = null;
+    const requestScope = offline ? `${scope} offline_access` : scope;
+
+    function redirectUri() {
+      return `${windowObject.location.origin}/`;
+    }
+
+    function reset() {
+      accessToken = "";
+      expiresAt = 0;
+      refreshToken = "";
+      signedAt = 0;
+      if (refreshTimer !== null) windowObject.clearTimeout?.(refreshTimer);
+      refreshTimer = null;
+    }
 
     async function exchangeCode(publicState, code, codeVerifier) {
       const body = new URLSearchParams({
         client_id: publicState.clientId,
         grant_type: "authorization_code",
         code,
-        redirect_uri: windowObject.location.origin + windowObject.location.pathname,
+        redirect_uri: redirectUri(),
         code_verifier: codeVerifier,
-        scope,
+        scope: requestScope,
       });
       return exchangeToken(publicState, body);
+    }
+
+    async function refresh() {
+      if (!publicConfig || !refreshToken || signedAt + 24 * 60 * 60 * 1000 <= now()) return false;
+      if (refreshOperation) return refreshOperation;
+      refreshOperation = exchangeToken(publicConfig, new URLSearchParams({
+        client_id: publicConfig.clientId,
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        scope: requestScope,
+      })).catch((error) => {
+        if (["reconnect-required", "consent-denied"].includes(error.code)) refreshToken = "";
+        if (error.code === "reconnect-required" || error.code === "consent-denied") return false;
+        throw error;
+      }).finally(() => { refreshOperation = null; });
+      return refreshOperation;
     }
 
     async function exchangeToken(publicState, body) {
@@ -237,85 +276,108 @@
       }
       accessToken = result.access_token;
       expiresAt = now() + ((Number(result.expires_in) || 300) * 1000);
+      if (typeof result.refresh_token === "string" && result.refresh_token) {
+        refreshToken = result.refresh_token;
+        if (!signedAt) signedAt = now();
+      }
+      if (refreshTimer !== null) windowObject.clearTimeout?.(refreshTimer);
+      refreshTimer = null;
+      if (refreshToken && typeof windowObject.setTimeout === "function" && windowObject.document) {
+        const wait = Math.max(1000, expiresAt - now() - 60_000);
+        refreshTimer = windowObject.setTimeout(() => { refreshTimer = null; void refresh().catch(() => {}); }, wait);
+      }
       return true;
     }
 
     async function interactive() {
+      if (interactiveOperation) return interactiveOperation;
       if (!publicConfig) {
         throw redactedError(storage, "Configure OneDrive before connecting.", "configuration-error");
       }
+      const operation = attempt().finally(() => { if (interactiveOperation === operation) interactiveOperation = null; });
+      interactiveOperation = operation;
+      return interactiveOperation;
+    }
+
+    async function attempt() {
       const verifier = base64Url(randomBytes(48));
       const state = base64Url(randomBytes(24));
+      const popup = windowObject.document ? windowObject.open("about:blank", "ledgerboard-onedrive-auth", "popup,width=520,height=680") : null;
+      if (windowObject.document && !popup) {
+        throw redactedError(storage, "The OneDrive sign-in window was blocked. Allow the popup and try again.", "reconnect-required");
+      }
       const challenge = await pkceChallenge(verifier);
-      const redirectUri = windowObject.location.origin + windowObject.location.pathname;
       const authorize = new URL(
         `${publicConfig.authority}/${encodeURIComponent(publicConfig.tenant)}/oauth2/v2.0/authorize`,
       );
       authorize.search = new URLSearchParams({
         client_id: publicConfig.clientId,
         response_type: "code",
-        redirect_uri: redirectUri,
+        redirect_uri: redirectUri(),
         response_mode: "query",
-        scope,
+        scope: requestScope,
         state,
         code_challenge: challenge,
         code_challenge_method: "S256",
         prompt: "select_account",
       }).toString();
 
-      const popup = windowObject.open(
-        authorize.toString(),
-        "ledgerboard-onedrive-auth",
-        "popup,width=520,height=680",
-      );
-      if (!popup) {
-        throw redactedError(
-          storage,
-          "The OneDrive sign-in window was blocked. Allow the popup and try again.",
-          "reconnect-required",
-        );
-      }
+      if (windowObject.document) popup.location.href = authorize.toString();
+      const opened = popup || windowObject.open(authorize.toString(), "ledgerboard-onedrive-auth", "popup,width=520,height=680");
+      if (!opened) throw redactedError(storage, "The OneDrive sign-in window was blocked. Allow the popup and try again.", "reconnect-required");
 
       const response = await new Promise((resolve, reject) => {
         let settled = false;
+        let channel = null;
+        let waiting = false;
         const finish = (callback) => {
           if (settled) return;
           settled = true;
-          windowObject.clearTimeout(timeout);
-          if (interval !== null) windowObject.clearInterval(interval);
+          if (timer !== null) windowObject.clearTimeout?.(timer);
+          if (interval !== null) windowObject.clearInterval?.(interval);
           windowObject.removeEventListener("message", receive);
+          channel?.close?.();
+          cancelAttempt = null;
           callback();
         };
-        const timeout = windowObject.setTimeout(() => {
+        const accept = (data) => {
+          if (data?.type !== OAUTH_MESSAGE_TYPE || data.state !== state || (!data.code && !data.error)) return;
+          finish(() => resolve(data));
+        };
+        const timer = timeout > 0 ? windowObject.setTimeout(() => {
           finish(() => reject(redactedError(
             storage,
             "Microsoft sign-in did not complete. No board files changed.",
             "reconnect-required",
           )));
-        }, 180_000);
+        }, timeout) : null;
         const receive = (event) => {
-          if (event.origin !== windowObject.location.origin
-              || event.data?.type !== OAUTH_MESSAGE_TYPE
-              || event.data?.state !== state) {
-            return;
-          }
-          finish(() => resolve(event.data));
+          if (event.origin !== windowObject.location.origin) return;
+          accept(event.data);
         };
         windowObject.addEventListener("message", receive);
+        if (typeof windowObject.BroadcastChannel === "function") {
+          try {
+            channel = new windowObject.BroadcastChannel(OAUTH_MESSAGE_TYPE);
+            channel.onmessage = (event) => accept(event.data);
+          } catch { channel = null; }
+        }
+        cancelAttempt = () => {
+          opened.close?.();
+          finish(() => reject(redactedError(storage, "Microsoft sign-in was cancelled. Nothing was lost.", "consent-denied")));
+        };
+        const wait = () => {
+          if (waiting) return;
+          waiting = true;
+          onWaiting({ state: "waiting", message: "Waiting for Microsoft" });
+        };
+        onWaiting({ state: "waiting", message: "Waiting for Microsoft" });
         const interval = typeof windowObject.setInterval === "function"
           ? windowObject.setInterval(() => {
-            if (popup.closed) {
-              finish(() => reject(redactedError(
-                storage,
-                "The Microsoft sign-in window was closed. OneDrive remains disconnected.",
-                "consent-denied",
-              )));
-              return;
-            }
+            if (opened.closed) { wait(); return; }
             try {
-              const redirected = new URL(popup.location.href);
-              if (redirected.origin !== windowObject.location.origin
-                  || redirected.pathname !== windowObject.location.pathname) return;
+              const redirected = new URL(opened.location.href);
+              if (redirected.origin !== windowObject.location.origin || redirected.pathname !== "/") return;
               const params = redirected.searchParams;
               if (!params.has("code") && !params.has("error")) return;
               const data = {
@@ -325,8 +387,8 @@
                 error: params.get("error"),
               };
               if (data.state === state) {
-                popup.close?.();
-                finish(() => resolve(data));
+                opened.close?.();
+                accept(data);
               }
             } catch {
               // The authorization origin remains cross-origin until redirect completion.
@@ -355,12 +417,13 @@
         await interactive();
         return true;
       },
-      async accessToken({ interactive: allowInteractive = false } = {}) {
-        if (accessToken && expiresAt - now() > 30_000) return accessToken;
+      async accessToken({ interactive: allowInteractive = false, force = false } = {}) {
+        if (!force && accessToken && expiresAt - now() > 30_000) return accessToken;
         if (allowInteractive) {
           await interactive();
           return accessToken;
         }
+        if (await refresh()) return accessToken;
         throw redactedError(
           storage,
           "The OneDrive sign-in expired. Reconnect before saving.",
@@ -368,9 +431,15 @@
         );
       },
       async disconnect() {
-        accessToken = "";
-        expiresAt = 0;
+        cancelAttempt?.();
+        reset();
         publicConfig = null;
+      },
+      cancel() { cancelAttempt?.(); },
+      retry() {
+        cancelAttempt?.();
+        interactiveOperation = null;
+        return interactive();
       },
       get configured() {
         return Boolean(publicConfig);
@@ -379,26 +448,32 @@
   }
 
   function captureOAuthCallback(windowObject = typeof window !== "undefined" ? window : null) {
-    if (!windowObject || !windowObject.opener) {
-      return false;
-    }
-    let openerOrigin = "";
-    try {
-      openerOrigin = windowObject.opener.location.origin;
-    } catch {
-      return false;
-    }
-    if (windowObject.location.origin !== openerOrigin) return false;
+    if (!windowObject?.location) return false;
     const params = new URLSearchParams(windowObject.location.search);
     const code = params.get("code");
     const state = params.get("state");
     const error = params.get("error");
-    if (!code && !error) return false;
-    windowObject.opener.postMessage(
-      { type: OAUTH_MESSAGE_TYPE, code, state, error },
-      windowObject.location.origin,
-    );
-    windowObject.close();
+    if ((!code && !error) || !state) return false;
+    const data = { type: OAUTH_MESSAGE_TYPE, code, state, error };
+    if (windowObject.opener && typeof windowObject.BroadcastChannel !== "function") {
+      try { if (windowObject.opener.location.origin !== windowObject.location.origin) return false; } catch { /* The opener may be severed. */ }
+    }
+    if (typeof windowObject.BroadcastChannel === "function") {
+      try {
+        const channel = new windowObject.BroadcastChannel(OAUTH_MESSAGE_TYPE);
+        channel.postMessage(data);
+        channel.close();
+      } catch { /* The opener bridge remains available when channels are unavailable. */ }
+    }
+    try {
+      if (windowObject.opener && windowObject.opener.location.origin === windowObject.location.origin) {
+        windowObject.opener.postMessage(data, windowObject.location.origin);
+      }
+    } catch { /* COOP can sever the opener without stopping the same-origin channel. */ }
+    if (windowObject.document?.body) {
+      windowObject.document.body.textContent = "You can return to LedgerBoard.";
+    }
+    if (typeof windowObject.close === "function") windowObject.close();
     return true;
   }
 
@@ -638,7 +713,7 @@
         );
       }
       const host = downloadUrl.hostname.toLowerCase();
-      const microsoftHost = host.endsWith(".1drv.com") || host.endsWith(".sharepoint.com");
+      const microsoftHost = host === "my.microsoftpersonalcontent.com" || host.endsWith(".1drv.com") || host.endsWith(".sharepoint.com");
       if (downloadUrl.protocol !== "https:"
           || !microsoftHost
           || downloadUrl.username

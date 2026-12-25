@@ -284,7 +284,7 @@ async function checkDocument(page, expectedSha, expectedBuild) {
   });
   assert.equal(state.canonical, `${CANONICAL_ORIGIN}/`);
   assert.ok(state.csp.includes("connect-src 'none'")
-    || state.csp.includes('connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app;'));
+    || state.csp.includes('connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://my.microsoftpersonalcontent.com https://www.googleapis.com https://api.ledgerboard.app;'));
   assert.match(state.csp, /manifest-src 'self'/);
   assert.match(state.csp, /worker-src 'self'/);
   assert.deepEqual(state.externalResources, []);

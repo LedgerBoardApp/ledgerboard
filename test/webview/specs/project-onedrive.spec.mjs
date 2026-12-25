@@ -1,0 +1,524 @@
+import { expect, test } from '@playwright/test';
+
+import fixture from '../../fixtures/project-onedrive.js';
+import { boardAction, openCardDialog, openSettings, quickAdd, waitForSaved } from './helpers.mjs';
+import { drawRectangle } from './studio-persistence-helpers.mjs';
+
+const { install } = fixture;
+
+async function fake(page, options = {}) {
+  await page.addInitScript({ content: `(${install.toString()})(window, ${JSON.stringify({ browser: true, ...options })});` });
+}
+
+async function newBoard(page) {
+  await page.goto('/?standalone=1#board');
+  await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardSession && window.LedgerBoardProjectStorage))).toBe(true);
+  await page.locator('#welcomeNewBoardButton').click();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
+}
+
+async function choose(page, name = 'Project') {
+  await page.locator('#draftSaveShortcut').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  const field = page.locator('#projectPlaceName');
+  if (await field.isVisible()) await field.fill(name);
+  await page.locator('#projectPlaceOneDrive').click();
+}
+
+async function saved(page, path) {
+  await expect.poll(() => page.evaluate((path) => window.__projectDrive.files()[path], path)).toBeTruthy();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+}
+
+function appFile(name) { return `Apps/LedgerBoard/${name}/BOARD.md`; }
+
+async function folderPicker(page) {
+  await page.addInitScript(() => {
+    class Folder {
+      constructor(name) { this.kind = 'directory'; this.name = name; this.files = new Map(); this.folders = new Map(); }
+      async getFileHandle(name, options = {}) {
+        if (!this.files.has(name) && options.create) {
+          const folder = this;
+          const handle = { kind: 'file', name, source: '', stamp: 0,
+            async getFile() { return new File([this.source], name, { lastModified: this.stamp }); },
+            async createWritable() {
+              const file = this;
+              return { async write(source) { file.next = String(source); }, async close() { file.source = file.next ?? file.source; file.stamp++; }, async abort() { file.next = undefined; } };
+            },
+            async isSameEntry(other) { return this === other; },
+          };
+          this.files.set(name, handle);
+          folder.files.set(name, handle);
+        }
+        if (!this.files.has(name)) throw new window.DOMException(name, 'NotFoundError');
+        return this.files.get(name);
+      }
+      async getDirectoryHandle(name, options = {}) {
+        if (!this.folders.has(name) && options.create) this.folders.set(name, new Folder(name));
+        if (!this.folders.has(name)) throw new window.DOMException(name, 'NotFoundError');
+        return this.folders.get(name);
+      }
+      async removeEntry(name) { if (!this.files.delete(name) && !this.folders.delete(name)) throw new window.DOMException(name, 'NotFoundError'); }
+      async *entries() { yield* [...this.folders, ...this.files]; }
+      async *values() { for (const [, value] of this.entries()) yield value; }
+      async *keys() { for (const [key] of this.entries()) yield key; }
+      async isSameEntry(other) { return this === other; }
+      async seed(name, source) { const handle = await this.getFileHandle(name, { create: true }); handle.source = source; handle.stamp++; }
+      async source(path) {
+        const parts = path.split('/');
+        let folder = this;
+        for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part);
+        return (await (await folder.getFileHandle(parts.at(-1))).getFile()).text();
+      }
+    }
+    window.__projectFolder = new Folder('Other board');
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => window.__projectFolder });
+  });
+}
+
+async function seedFolder(page) {
+  await page.evaluate(async () => {
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    for (const [name, source] of Object.entries({ 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': bundle.configSource.replace('Untitled board', 'Other board'), 'KANBAN-HISTORY.md': bundle.historySource })) {
+      await window.__projectFolder.seed(name, source);
+    }
+  });
+}
+
+async function activeProject(page) {
+  return page.evaluate(async () => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return (await store.active()).id;
+  });
+}
+
+async function storedBoard(page, id) {
+  return page.evaluate(async (id) => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read(id, 'BOARD.md');
+  }, id);
+}
+
+async function dropBundle(page) {
+  await page.evaluate(() => {
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const transfer = new DataTransfer();
+    for (const [name, source] of Object.entries({ 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': bundle.configSource, 'KANBAN-HISTORY.md': bundle.historySource })) {
+      transfer.items.add(new File([source], name, { type: 'text/markdown' }));
+    }
+    document.getElementById('startHome').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+}
+
+test('a new project, its linked diagram and its pending edits continue after a reload', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await expect(page.locator('#draftSaveShortcut')).toHaveText('Choose where to save');
+  await expect(page.locator('#saveButton')).toBeHidden();
+  await expect(page.locator('#projectSaveButton')).toBeHidden();
+  await expect(page.locator('#statusMessage')).toHaveText('');
+  await expect(page.locator('#saveState')).toHaveAttribute('aria-live', 'off');
+  await expect(page.locator('#projectSaveAnnouncer')).toHaveText('Only in this browser');
+  await page.locator('#boardActionsToggle').click();
+  await expect(page.locator('#reloadButton')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('#draftSaveShortcut').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await expect(page.locator('#projectPlaceName')).toHaveValue('Untitled project');
+  expect(await page.locator('#projectPlaceName').evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([0, 16]);
+  await expect(page.locator('#projectPlaceSummary')).toHaveText('One folder holds the board, its diagrams and their links.');
+  await expect(page.locator('#projectPlaceSummary')).not.toContainText('0 diagrams');
+  await page.locator('#projectPlaceClose').click();
+
+  await quickAdd(page, 'Kept ticket');
+  await waitForSaved(page);
+  await openCardDialog(page, 'AO-001');
+  await expect(page.locator('#cardDiagramDraw')).toBeEnabled();
+  await page.locator('#cardDiagramDraw').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const record = await store.active();
+    return (await store.entries(record.id)).filter((file) => file.path.endsWith('.ledgerdraw')).length;
+  })).toBe(1);
+  await drawRectangle(page, [0, 0], [120, 60], 'Kept picture');
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.__specProjectStore;
+    const record = await store.active();
+    return (await store.entries(record.id)).find((file) => file.path.endsWith('.ledgerdraw'))?.source;
+  })).toContain('Kept picture');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action')).toBeVisible();
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await page.locator('#cardTitle').fill('Kept pending ticket');
+  await page.locator('#cardPanelClose').click();
+  await page.reload();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept pending ticket');
+  await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action')).toBeVisible();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+});
+
+test('OneDrive saves the actual board, diagrams and links together with the returned folder name', async ({ page }) => {
+  await fake(page, { rootName: 'LedgerBoard from Microsoft' });
+  await newBoard(page);
+  await quickAdd(page, 'Cloud ticket');
+  await waitForSaved(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDiagramDraw').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const record = await store.active();
+    return (await store.entries(record.id)).some((file) => file.path.endsWith('.ledgerdraw'));
+  })).toBe(true);
+  await drawRectangle(page, [0, 0], [120, 60], 'Cloud picture');
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.__specProjectStore;
+    const record = await store.active();
+    return (await store.entries(record.id)).find((file) => file.path.endsWith('.ledgerdraw'))?.source;
+  })).toContain('Cloud picture');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await choose(page, 'Together');
+  const root = 'Apps/LedgerBoard from Microsoft/Together';
+  await saved(page, `${root}/BOARD.md`);
+  const files = await page.evaluate(() => window.__projectDrive.files());
+  expect(files[`${root}/BOARD.md`]).toContain('Cloud ticket');
+  expect(files[`${root}/KANBAN-CONFIG.md`]).toBeTruthy();
+  expect(files[`${root}/KANBAN-HISTORY.md`]).toContain('"event":"created"');
+  const diagram = Object.entries(files).find(([path]) => path.startsWith(`${root}/diagrams/`) && path.endsWith('.ledgerdraw'));
+  expect(diagram).toBeTruthy();
+  expect(diagram[1]).toContain('AO-001');
+  expect(diagram[1]).toContain('Cloud picture');
+  expect(files[`${root}/BOARD.md`]).toContain(diagram[0].split('/').at(-1).replace('.ledgerdraw', ''));
+  expect(await page.evaluate(() => window.__projectDrive.state.calls.some((call) => call.url.includes('/createUploadSession')))).toBe(false);
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#projectPlaceOneDrivePath')).toContainText('Apps / LedgerBoard from Microsoft / Together');
+  await expect(page.locator('#projectPlaceOneDrive')).toHaveAttribute('aria-current', 'true');
+});
+
+test('the project name is the board title in OneDrive, settings and a computer folder', async ({ page }) => {
+  await fake(page);
+  await folderPicker(page);
+  await newBoard(page);
+  await choose(page, 'Garden plan');
+  await saved(page, appFile('Garden plan'));
+  await expect(page.locator('#projectName')).toHaveText('Garden plan');
+  await expect(page).toHaveTitle('LedgerBoard · Garden plan');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
+    .toContain('"boardTitle": "Garden plan"');
+  await openSettings(page);
+  await expect(page.locator('#configBoardTitle')).toHaveValue('Garden plan');
+  await page.locator('#settingsCloseButton').click();
+
+  await boardAction(page, '#projectRenameButton');
+  await page.locator('#projectRenameName').fill('Allotment');
+  await page.locator('#projectRenameForm').getByRole('button', { name: 'Rename' }).click();
+  await expect(page.locator('#projectName')).toHaveText('Allotment');
+  await expect(page).toHaveTitle('LedgerBoard · Allotment');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
+    .toContain('"boardTitle": "Allotment"');
+  await openSettings(page);
+  await expect(page.locator('#configBoardTitle')).toHaveValue('Allotment');
+  await page.locator('#configBoardTitle').fill('The garden');
+  await expect(page.locator('#projectName')).toHaveText('The garden');
+  await expect(page).toHaveTitle('LedgerBoard · The garden');
+  await page.locator('#settingsCloseButton').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
+    .toContain('"boardTitle": "The garden"');
+  await page.locator('#saveStateAction').click();
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__projectFolder.source('KANBAN-CONFIG.md')))
+    .toContain('"boardTitle": "The garden"');
+  await expect(page.locator('#projectName')).toHaveText('The garden');
+  await expect(page).toHaveTitle('The garden · My Workspace');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startNewBoardButton').click();
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#projectName')).toHaveText('The garden');
+  await openSettings(page);
+  await expect(page.locator('#configBoardTitle')).toHaveValue('The garden');
+});
+
+test('a taken name is never overwritten and a later conflict keeps both versions', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Our ticket');
+  await waitForSaved(page);
+  await page.evaluate(() => window.__projectDrive.put('Apps/LedgerBoard/Taken/BOARD.md', 'another project'));
+  await choose(page, 'Taken');
+  await saved(page, appFile('Taken 2'));
+  const files = await page.evaluate(() => window.__projectDrive.files());
+  expect(files[appFile('Taken')]).toBe('another project');
+  expect(files[appFile('Taken 2')]).toContain('Our ticket');
+  expect(files['Apps/LedgerBoard/Taken 2/KANBAN-CONFIG.md']).toContain('"boardTitle": "Taken 2"');
+  await expect(page.locator('#projectName')).toHaveText('Taken 2');
+  await expect(page.locator('#toastRegion')).toContainText('That name was taken');
+
+  await page.evaluate(() => window.__projectDrive.put('Apps/LedgerBoard/Taken 2/BOARD.md', 'remote edit'));
+  await quickAdd(page, 'Local after conflict');
+  await expect(page.locator('#saveStateAction')).toHaveText('Changed in OneDrive. Your copy is still here.');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Taken 2/BOARD.md'])).toBe('remote edit');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Local after conflict');
+});
+
+test('a blocked sign-in and a cancelled sign-in keep the project, and retry works', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Still local');
+  await waitForSaved(page);
+  await page.evaluate(() => { window.__projectDrive.state.blocked = true; });
+  await choose(page, 'Retry');
+  await expect(page.locator('#projectPlaceMessage')).toContainText('popup');
+  await expect(page.locator('#projectPlaceRetry')).toBeVisible();
+  await page.evaluate(() => { window.__projectDrive.state.blocked = false; window.__projectDrive.authorize('wait'); });
+  await page.locator('#projectPlaceRetry').click();
+  await expect(page.locator('#projectPlaceMessage')).toHaveText('Waiting for Microsoft');
+  await page.locator('#projectPlaceCancel').click();
+  await expect(page.locator('#projectPlaceMessage')).toContainText('Sign-in cancelled');
+  await page.locator('#projectPlaceClose').click();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still local');
+  await page.evaluate(() => window.__projectDrive.authorize('accept'));
+  await choose(page, 'Retry');
+  await saved(page, appFile('Retry'));
+});
+
+test('a severed opener still accepts matching sign-in and offline work retries without an event', async ({ page }) => {
+  await fake(page, { sever: true });
+  await newBoard(page);
+  await choose(page, 'Offline');
+  await saved(page, appFile('Offline'));
+  await page.evaluate(() => window.__projectDrive.offline(true));
+  await quickAdd(page, 'Offline edit');
+  await expect(page.locator('#saveStateAction')).toHaveText('Will save when the connection is back');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Offline/BOARD.md'])).not.toContain('Offline edit');
+  await page.evaluate(() => window.__projectDrive.offline(false));
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Offline/BOARD.md'])).toContain('Offline edit');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+});
+
+test('a quota, an interrupted upload and a closed tab retain the working copy', async ({ page, context }) => {
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Recover');
+  await saved(page, appFile('Recover'));
+  await page.evaluate(() => window.__projectDrive.fault('full'));
+  await quickAdd(page, 'Quota edit');
+  await expect(page.locator('#saveStateAction')).toHaveText('OneDrive is full. Your copy is safe here.');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Recover/BOARD.md'])).not.toContain('Quota edit');
+  await page.locator('#saveStateAction').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Recover/BOARD.md'])).toContain('Quota edit');
+  await page.evaluate(() => window.__projectDrive.fault('upload-stop'));
+  await quickAdd(page, 'Interrupted edit');
+  await expect(page.locator('#saveStateAction')).toHaveText('Will save when the connection is back');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Recover/BOARD.md'])).not.toContain('Interrupted edit');
+  await page.evaluate(() => window.__projectDrive.offline(true));
+  await page.close();
+  const next = await context.newPage();
+  await fake(next);
+  await next.goto('/?standalone=1#board');
+  await expect(next.locator('[data-card-id="AO-002"]')).toContainText('Interrupted edit');
+  await expect(next.locator('#saveStateAction')).toHaveText('Sign in to OneDrive to save');
+  await expect.poll(() => next.evaluate(async () => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const record = await store.active();
+    return (await store.read(record.id, 'BOARD.md'));
+  })).toContain('Interrupted edit');
+});
+
+test('token refresh is silent and an expired sign-in offers one selection without losing edits', async ({ page }) => {
+  await page.clock.install();
+  await fake(page, { expiresIn: 61 });
+  await newBoard(page);
+  await choose(page, 'Tokens');
+  await saved(page, appFile('Tokens'));
+  await page.clock.fastForward(2_000);
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.state.tokens.length)).toBeGreaterThan(1);
+  expect(await page.evaluate(() => window.__projectDrive.state.calls.some((call) => call.url.includes('/oauth2/v2.0/token')))).toBe(true);
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  await page.evaluate(() => window.__projectDrive.expire());
+  await page.clock.fastForward(62_000);
+  await quickAdd(page, 'Kept after token expiry');
+  await page.clock.fastForward(4_000);
+  await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive to save');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tokens/BOARD.md'])).not.toContain('Kept after token expiry');
+  await page.evaluate(() => window.__projectDrive.authorize('accept'));
+  await page.locator('#saveStateAction').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tokens/BOARD.md'])).toContain('Kept after token expiry');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+});
+
+test('a 401 renews the token and repeats the write without asking for sign-in', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Renew');
+  await saved(page, appFile('Renew'));
+  await page.evaluate(() => window.__projectDrive.fault('unauthorized'));
+  await quickAdd(page, 'Renewed without interruption');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Renew/BOARD.md'])).toContain('Renewed without interruption');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  expect(await page.evaluate(() => window.__projectDrive.state.tokens.length)).toBe(2);
+  expect(await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.url.includes('/oauth2/v2.0/token')).length)).toBe(2);
+});
+
+test('a file deleted remotely is never recreated and two tabs share the same working copy', async ({ page, context }) => {
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Tabs');
+  await saved(page, appFile('Tabs'));
+  const initialWrites = await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.method === 'PUT').length);
+  const initialBoardWrites = await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.method === 'PUT' && call.url.includes('BOARD.md')).length);
+  const second = await context.newPage();
+  await fake(second);
+  await second.goto('/?standalone=1#board');
+  await expect(second.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
+  await quickAdd(page, 'Changed in the first tab');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tabs/BOARD.md'])).toContain('Changed in the first tab');
+  await expect(second.locator('[data-card-id="AO-001"]')).toContainText('Changed in the first tab');
+  await quickAdd(second, 'Changed in the second tab');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tabs/BOARD.md'])).toContain('Changed in the second tab');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Changed in the second tab');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  const writes = await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.method === 'PUT' && call.url.includes('BOARD.md')).length);
+  expect(writes).toBe(initialBoardWrites + 2);
+  const itemWrites = await page.evaluate(() => window.__projectDrive.state.calls.filter((call) => call.method === 'PUT').length);
+  expect(itemWrites).toBe(initialWrites + 4);
+  await page.evaluate(() => window.__projectDrive.remove('Apps/LedgerBoard/Tabs/BOARD.md'));
+  await quickAdd(page, 'Kept after remote deletion');
+  await expect(page.locator('#saveStateAction')).toHaveText('Changed in OneDrive. Your copy is still here.');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tabs/BOARD.md'])).toBeUndefined();
+  await expect(second.locator('[data-card-id="AO-003"]')).toContainText('Kept after remote deletion');
+});
+
+test('the place dialog fits a phone and exposes only the cloud in the saved bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fake(page);
+  await newBoard(page);
+  await expect(page.locator('#draftSaveShortcut')).toHaveText('Choose where to save');
+  const shortcut = await page.locator('#draftSaveShortcut').boundingBox();
+  const diagrams = await page.locator('#startNav [data-start-view="diagrams"]').boundingBox();
+  expect(shortcut.x).toBeGreaterThanOrEqual(diagrams.x + diagrams.width);
+  expect(await page.locator('#draftSaveShortcut').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Save"');
+  await page.locator('#draftSaveShortcut').click();
+  const dialog = page.locator('#projectPlaceDialog');
+  await expect(dialog).toBeVisible();
+  const bounds = await dialog.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.width).toBeLessThanOrEqual(390);
+  await expect(page.locator('#projectPlaceGithub')).toBeVisible();
+  await page.locator('#projectPlaceOneDrive').click();
+  await saved(page, appFile('Untitled project'));
+  await expect(page.locator('#saveStateAction')).toHaveCSS('font-size', '0px');
+  await expect(page.locator('#saveStateIcon svg')).toBeVisible();
+  await expect(page.locator('#saveStateIcon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('#draftSaveShortcut')).toBeHidden();
+});
+
+for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'computer']) {
+  test(`a change immediately before ${route} reaches its working copy`, async ({ page }) => {
+    await fake(page);
+    await folderPicker(page);
+    await newBoard(page);
+    await choose(page, 'Handoff');
+    await saved(page, appFile('Handoff'));
+    const id = await activeProject(page);
+    const title = `Before ${route}`;
+    await quickAdd(page, title);
+    if (route === 'new board') {
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#newBoardButton').click();
+      await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
+      expect(await activeProject(page)).not.toBe(id);
+    } else if (route === 'new diagram') {
+      await page.locator('#startHomeLink').click();
+      await page.locator('#startNewDiagramButton').click();
+      await expect(page.locator('#studioCanvas')).toBeVisible();
+    } else if (route === 'folder') {
+      await seedFolder(page);
+      await page.locator('#boardActionsToggle').click();
+      await page.locator('#connectButton').click();
+      await expect(page.locator('#projectName')).toHaveText('Other board');
+      await expect(page.locator('#saveState')).not.toHaveAttribute('data-place', 'onedrive');
+      await page.locator('#boardActionsToggle').click();
+      await expect(page.locator('#reloadButton')).toBeVisible();
+      await page.locator('#startHomeLink').click();
+      await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Other board');
+    } else if (route === 'sample') {
+      await page.locator('#startHomeLink').click();
+      await page.locator('#landingSample').click();
+      await expect(page.locator('body')).toHaveAttribute('data-sample', 'true');
+      await expect(page.locator('#projectName')).toHaveText('Website launch');
+      await expect(page.locator('#saveState')).not.toHaveAttribute('data-place', 'onedrive');
+    } else if (route === 'drop') {
+      await page.locator('#startHomeLink').click();
+      await dropBundle(page);
+      await expect(page.locator('#projectName')).not.toHaveText('Handoff');
+      await expect(page.locator('#saveState')).not.toHaveAttribute('data-place', 'onedrive');
+    } else {
+      await page.locator('#saveStateAction').click();
+      await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+      await page.locator('#projectPlaceComputer').click();
+      await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+      await expect.poll(() => page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain(title);
+      await expect.poll(() => page.evaluate(async (id) => (await window.__specProjectStore.list(id)).length, id)).toBe(0);
+    }
+    if (route !== 'computer') {
+      await expect.poll(() => storedBoard(page, id)).toContain(title);
+      await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Handoff/BOARD.md'])).toContain(title);
+    }
+  });
+}
+
+test('a computer folder gives way to a new project and does not remain in Continue', async ({ page }) => {
+  await fake(page);
+  await folderPicker(page);
+  await page.goto('/?standalone=1');
+  await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardSession && window.LedgerBoardProjectStorage))).toBe(true);
+  await seedFolder(page);
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#startOpenFolderButton').click();
+  await page.locator('#startChooseFolderButton').click();
+  await expect(page.locator('#projectName')).toHaveText('Other board');
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Other board');
+  await page.locator('#startContinue').click();
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#newBoardButton').click();
+  await expect(page.locator('#projectName')).toHaveText('Untitled board');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled board');
+});
+
+test('This computer opens the chooser directly and an existing board is never changed', async ({ page }) => {
+  await fake(page);
+  await folderPicker(page);
+  await newBoard(page);
+  await quickAdd(page, 'Keep the project');
+  await page.locator('#draftSaveShortcut').click();
+  await seedFolder(page);
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await expect(page.locator('#projectPlaceMessage')).toContainText('A board already exists in that folder');
+  await expect(page.locator('#projectPlaceMessage')).toContainText('BOARD.md already exists');
+  expect(await page.evaluate(() => window.__projectFolder.source('BOARD.md'))).not.toContain('Keep the project');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Keep the project');
+});
+
+test('a browser without a folder chooser offers Download a copy in the place dialog', async ({ page }) => {
+  await fake(page);
+  await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined }));
+  await newBoard(page);
+  await quickAdd(page, 'Download this ticket');
+  await page.locator('#draftSaveShortcut').click();
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Works in Chrome and Edge');
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Download a copy');
+  const download = page.waitForEvent('download');
+  await page.locator('#projectPlaceComputer').click();
+  expect((await download).suggestedFilename()).toBe('ledgerboard-board-bundle.zip');
+});

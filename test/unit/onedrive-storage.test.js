@@ -65,6 +65,7 @@ function isOneDriveDownloadUrl(value) {
       hostname === 'files.1drv.com'
       || hostname.endsWith('.files.1drv.com')
       || hostname.endsWith('.sharepoint.com')
+      || hostname === 'my.microsoftpersonalcontent.com'
     );
   } catch {
     return false;
@@ -516,6 +517,7 @@ test('classifies OneDrive downloads by an allowed host boundary', () => {
     isOneDriveDownloadUrl('https://tenant.files.1drv.com/LedgerBoard/BOARD.md'),
     true,
   );
+  assert.equal(isOneDriveDownloadUrl('https://my.microsoftpersonalcontent.com/BOARD.md'), true);
   assert.equal(
     isOneDriveDownloadUrl('https://evil.example/.files.1drv.com/BOARD.md'),
     false,
@@ -583,13 +585,13 @@ test('rejects unsafe public OneDrive configuration before retaining it', () => {
   assert.equal(fixture.calls.replacements.length, 0);
 });
 
-test('uses authorization code plus PKCE without a client secret and expires access tokens', async () => {
+test('uses authorization code plus PKCE, a root redirect, and in-memory refresh for 24 hours', async () => {
   const listeners = new Map();
   let authorizeUrl = '';
   let now = 1_000;
   const tokenRequests = [];
   const windowObject = {
-    location: { origin: 'https://ledgerboard.example', pathname: '/' },
+    location: { origin: 'https://ledgerboard.example', pathname: '/about/' },
     setTimeout,
     clearTimeout,
     addEventListener: (name, listener) => listeners.set(name, listener),
@@ -615,10 +617,11 @@ test('uses authorization code plus PKCE without a client secret and expires acce
     now: () => now,
     fetchImpl: async (url, options) => {
       tokenRequests.push({ url: String(url), options });
+      const grant = new URLSearchParams(options.body).get('grant_type');
       return jsonResponse({
-        access_token: 'private-access-token',
+        access_token: grant === 'refresh_token' ? 'refreshed-token' : 'private-access-token',
         expires_in: 120,
-        refresh_token: 'must-not-be-retained',
+        refresh_token: 'memory-only-refresh-token',
       });
     },
   });
@@ -635,22 +638,30 @@ test('uses authorization code plus PKCE without a client secret and expires acce
   assert.equal(authorize.searchParams.get('response_type'), 'code');
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
   assert.ok(authorize.searchParams.get('code_challenge'));
-  assert.equal(authorize.searchParams.get('scope'), oneDrive.REQUIRED_SCOPE);
+  assert.equal(authorize.searchParams.get('scope'), `${oneDrive.REQUIRED_SCOPE} offline_access`);
+  assert.equal(authorize.searchParams.get('redirect_uri'), 'https://ledgerboard.example/');
   const tokenBody = new URLSearchParams(tokenRequests[0].options.body);
   assert.equal(tokenBody.get('grant_type'), 'authorization_code');
   assert.ok(tokenBody.get('code_verifier'));
   assert.equal(tokenBody.get('client_secret'), null);
-  assert.equal(tokenBody.get('scope'), oneDrive.REQUIRED_SCOPE);
+  assert.equal(tokenBody.get('scope'), `${oneDrive.REQUIRED_SCOPE} offline_access`);
+  assert.equal(tokenBody.get('redirect_uri'), 'https://ledgerboard.example/');
   assert.equal(await auth.accessToken(), 'private-access-token');
 
   now += 91_000;
+  assert.equal(await auth.accessToken(), 'refreshed-token');
+  assert.equal(new URLSearchParams(tokenRequests[1].options.body).get('grant_type'), 'refresh_token');
+  assert.equal(new URLSearchParams(tokenRequests[1].options.body).get('refresh_token'), 'memory-only-refresh-token');
+  assert.equal(await auth.accessToken({ force: true }), 'refreshed-token');
+  assert.equal(new URLSearchParams(tokenRequests[2].options.body).get('grant_type'), 'refresh_token');
+  now += 24 * 60 * 60 * 1000;
   await assert.rejects(
     auth.accessToken(),
     (error) => error.code === 'reconnect-required',
   );
   await auth.disconnect();
   assert.equal(auth.configured, false);
-  assert.doesNotMatch(JSON.stringify(auth), /private-access-token|refresh_token|555555555555/);
+  assert.doesNotMatch(JSON.stringify(auth), /private-access-token|refreshed-token|refresh_token|555555555555/);
 });
 
 test('normalizes denied Microsoft consent without retaining provider details', async () => {
@@ -1105,6 +1116,7 @@ test('handles blocked, closed, timed-out, and interactive OneDrive sign-in windo
 
   const closed = oneDrive.createPublicClientAuth({
     storage,
+    onWaiting: () => globalThis.queueMicrotask(() => closed.cancel()),
     windowObject: {
       ...baseWindow,
       open: () => ({ closed: true, close() {} }),
@@ -1118,7 +1130,7 @@ test('handles blocked, closed, timed-out, and interactive OneDrive sign-in windo
     fetchImpl: async () => assert.fail('A closed popup must not exchange a token.'),
   });
   await assert.rejects(closed.connect(validConfig), (error) =>
-    error.code === 'consent-denied' && /closed/.test(error.message));
+    error.code === 'consent-denied' && /cancelled/.test(error.message));
 
   const timedOut = oneDrive.createPublicClientAuth({
     storage,
@@ -1332,6 +1344,37 @@ test('validates OAuth callback origin, state data, and same-origin delivery', ()
     origin: opener.location.origin,
   }]);
   assert.deepEqual(closed, [true]);
+});
+
+test('a severed opener still delivers its matching state through BroadcastChannel', async () => {
+  const channels = new Set();
+  class Channel {
+    constructor(name) { this.name = name; channels.add(this); }
+    postMessage(data) { for (const channel of channels) if (channel !== this && channel.name === this.name) channel.onmessage?.({ data }); }
+    close() { channels.delete(this); }
+  }
+  const waiting = [];
+  const origin = 'https://ledgerboard.example';
+  const windowObject = {
+    location: { origin, pathname: '/about/' }, BroadcastChannel: Channel, setTimeout, clearTimeout,
+    addEventListener() {}, removeEventListener() {},
+    open(url) {
+      const state = new URL(url).searchParams.get('state');
+      globalThis.queueMicrotask(() => {
+        const returning = { opener: null, location: { origin, search: `?code=channel-code&state=${state}` }, BroadcastChannel: Channel, close() {} };
+        assert.equal(oneDrive.captureOAuthCallback(returning), true);
+      });
+      return { closed: true };
+    },
+  };
+  const auth = oneDrive.createPublicClientAuth({
+    storage, windowObject, onWaiting: (value) => waiting.push(value),
+    fetchImpl: async () => jsonResponse({ access_token: 'channel-token', expires_in: 300 }),
+  });
+  await auth.connect({ clientId: '11111111-2222-3333-4444-555555555555' });
+  assert.equal(await auth.accessToken(), 'channel-token');
+  assert.equal(waiting.some((value) => value.message === 'Waiting for Microsoft'), true);
+  assert.equal(channels.size, 0);
 });
 
 test('recovers from a cross-origin popup inspection and acquires a token interactively', async () => {

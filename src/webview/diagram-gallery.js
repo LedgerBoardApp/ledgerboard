@@ -526,14 +526,18 @@
         return sample.new?.(options) ?? Promise.resolve({ ok: false, reason: "sample" });
       }
       await ensureStarted();
-      if (standalone && directory?.state.rootAvailable === false) options = { ...options, draft: true };
+      if (standalone && directory?.state.rootAvailable === false && !options.draft) {
+        const reply = await editor.request("projectEnsure", { kind: "diagram" });
+        if (reply?.ok) await directory.refresh();
+        else options = { ...options, draft: true };
+      }
       if (directory?.newDiagram) return directory.newDiagram(options);
       return editor?.createNew?.(options);
     }
 
     async function newFromStart() {
       await ensureStarted();
-      return newDiagram({ draft: !directory?.state.rootAvailable });
+      return newDiagram({ draft: false });
     }
 
     function thumbnail(path) {

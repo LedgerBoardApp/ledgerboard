@@ -63,16 +63,14 @@ function inlineScript(source, moduleName, spaces = 6) {
 
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
-  if (['app.js', 'board-model.js', 'diagram-links.js', 'sample.js', 'landing.js'].includes(fileName)) {
-    // Keep startup and the lazy landing controller compact without renaming APIs or changing literals.
-    source = transformSync(source, {
-      charset: 'utf8',
-      legalComments: 'none',
-      minifyWhitespace: true,
-      minifyIdentifiers: false,
-      minifySyntax: false,
-    }).code;
-  }
+  // Keep cold scripts compact without renaming APIs or changing literals.
+  source = transformSync(source, {
+    charset: 'utf8',
+    legalComments: 'none',
+    minifyWhitespace: true,
+    minifyIdentifiers: false,
+    minifySyntax: false,
+  }).code;
   return inlineScript(source, moduleName, 0);
 }
 
@@ -204,20 +202,22 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_LANDING -->', indent(readSource('landing.html'), 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
-    ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineScript(readSource('build-info.js'))],
-    ['    <!-- LEDGERBOARD_STORAGE -->', inlineScript(readSource('storage-contract.js'))],
+    ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
+    ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineCritical('board-model.js')],
     ['    <!-- LEDGERBOARD_TICKET_PANEL -->', inlineCritical('ticket-panel.js')],
     ['    <!-- LEDGERBOARD_SAMPLE -->', inlineCritical('sample.js', 'sample')],
     ['    <!-- LEDGERBOARD_SAMPLE_DATA -->', inlineSampleData()],
     ['    <!-- LEDGERBOARD_DIAGRAM_LINKS -->', inlineCritical('diagram-links.js', 'diagram-links')],
-    ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineScript(readSource('onedrive-storage.js'), 'onedrive-storage')],
-    ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineScript(readSource('google-drive-storage.js'), 'google-drive-storage')],
+    ['    <!-- LEDGERBOARD_ONEDRIVE -->', inlineCritical('onedrive-storage.js', 'onedrive-storage')],
+    ['    <!-- LEDGERBOARD_PROJECT_STORAGE -->', inlineCritical('project-storage.js', 'project-storage')],
+    ['    <!-- LEDGERBOARD_PROJECT_ONEDRIVE -->', inlineCritical('project-onedrive.js', 'project-onedrive')],
+    ['    <!-- LEDGERBOARD_GOOGLE_DRIVE -->', inlineCritical('google-drive-storage.js', 'google-drive-storage')],
     ['    <!-- LEDGERBOARD_DIAGRAM_TREE_RULES -->', inlineScript(readSource('diagram-tree-rules.js'), 'diagram-tree-rules')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineScript(readSource('diagram-loader.js'))],
+    ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineCritical('diagram-loader.js')],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineCritical('standalone.js')],
-    ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
-    ['    <!-- LEDGERBOARD_PRESS -->', inlineScript(readSource('press.js'))],
+    ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineCritical('context-menu-position.js')],
+    ['    <!-- LEDGERBOARD_PRESS -->', inlineCritical('press.js')],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_AUTH -->', inlineScript(readSource('diagram-github-auth.js'), 'diagram-github-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_THUMBNAILS -->', thumbnails],

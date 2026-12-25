@@ -30,7 +30,7 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   }
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1] ?? '';
   const cloud = !csp.includes("connect-src 'none'");
-  if (cloud && !csp.includes("connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://www.googleapis.com https://api.ledgerboard.app;")) {
+  if (cloud && !csp.includes("connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://my.microsoftpersonalcontent.com https://www.googleapis.com https://api.ledgerboard.app;")) {
     findings.push('Pages CSP must allow only the reviewed diagram cloud origins or keep connect-src none.');
   }
   if (!csp.includes('form-action') || !csp.includes('object-src')) {
@@ -55,12 +55,14 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
   if (/data-ledgerboard-module=["']google-drive-storage["']/.test(html)) {
     findings.push('Pages artifact contains the board Google Drive connector.');
   }
+  if (/id=["']diagramDriveVersions["']|data-ledgerboard-module=["']diagram-drive-(?:auth|panel)["']/.test(html)) {
+    findings.push('Pages artifact contains Google Drive diagram controls.');
+  }
   if (cloud) {
     if (!/data-board-cloud=["']false["']/.test(html)) {
       findings.push('Pages must disable the board cloud connector while retaining diagram opt-in.');
     }
-    if (!/data-ledgerboard-module=["']diagram-drive-panel["']/.test(html)
-      || !/data-ledgerboard-module=["']diagram-onedrive-panel["']/.test(html)) {
+    if (!/data-ledgerboard-module=["']diagram-onedrive-panel["']/.test(html)) {
       findings.push('Pages artifact is missing the opt-in diagram cloud controls.');
     }
     if (/id="diagramGithubVersions"/.test(html) && !/data-ledgerboard-module=["']diagram-github-panel["']/.test(html)) {
@@ -193,6 +195,8 @@ function buildPagesHtml(sourceRef, buildInfo) {
       /\s*<script nonce="[^"]+" data-ledgerboard-module="google-drive-storage">[\s\S]*?<\/script>/,
       '',
     )
+    .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-drive-(?:auth|panel)">[\s\S]*?<\/script>/g, '')
+    .replace(/\s*<details class="diagram-panel" id="diagramDriveVersions" hidden>[\s\S]*?<\/details>/, '')
     .replace(
       /value="https:\/\/api\.ledgerboard\.app\/google-drive"/,
       'value=""',

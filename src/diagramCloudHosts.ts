@@ -39,14 +39,23 @@ interface GithubVersionModule {
   createDiagramGithubHost(broker: unknown): DiagramGithubHost;
 }
 
+export function explicitGoogleDriveBroker(configuration: Pick<vscode.WorkspaceConfiguration, 'inspect'>): string | undefined {
+  const inspected = configuration.inspect<string>('googleDriveBrokerUrl');
+  const value = inspected?.workspaceFolderValue ?? inspected?.workspaceValue ?? inspected?.globalValue;
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 export function createVsCodeDiagramDriveHost(): DiagramDriveHost {
   const auth = require('./webview/diagram-drive-auth.js') as GoogleAuthModule;
   const versions = require('./webview/diagram-drive-versions.mjs') as GoogleVersionModule;
-  const brokerUrl = vscode.workspace.getConfiguration('ledgerBoard').get<string>('googleDriveBrokerUrl');
+  const brokerUrl = explicitGoogleDriveBroker(vscode.workspace.getConfiguration('ledgerBoard'));
+  if (!brokerUrl) {
+    return versions.createDiagramDriveHost(null);
+  }
   const broker = auth.createDiagramDriveBroker({
     origin: 'vscode',
     brokerUrl,
-    allowCustom: Boolean(brokerUrl),
+    allowCustom: true,
     open: () => ({
       async navigate(url) {
         if (!await vscode.env.openExternal(vscode.Uri.parse(url))) {

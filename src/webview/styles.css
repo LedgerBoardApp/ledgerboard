@@ -1472,9 +1472,6 @@ main {
 .draft-dialog .secondary-button { color: var(--draft-ink); background: var(--draft-card); border-color: var(--draft-line); }
 .draft-dialog .secondary-button:hover { background: var(--draft-soft); }
 .draft-dialog .close-dialog-button { color: var(--draft-ink); }
-.draft-file-detail { margin: 0 0 18px; padding: 18px; border: 1px solid var(--draft-edge); border-radius: 13px; background: var(--draft-soft); font-size: 15px; line-height: 1.8; }
-.draft-file-detail code { font-size: 13px; }
-.draft-dialog .draft-save-message { color: var(--draft-danger); font-weight: 600; }
 
 .browser-note {
   margin: 13px 0 0;
