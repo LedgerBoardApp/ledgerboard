@@ -66,7 +66,7 @@ function oauthWindow({ document = false, onOpen = () => {} } = {}) {
       get href() { return href; },
       set href(value) {
         href = value;
-        if (value.startsWith('https://login.microsoftonline.com/')) {
+        if (URL.canParse(value) && new URL(value).hostname === 'login.microsoftonline.com') {
           const state = new URL(value).searchParams.get('state');
           globalThis.queueMicrotask(() => onOpen(state, popup, attempts));
         }

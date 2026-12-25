@@ -214,8 +214,9 @@ function install(windowObject, options = {}) {
         get() { return href; },
         set(value) {
           href = value;
+          if (!URL.canParse(value)) return;
           const auth = new URL(value);
-          if (!auth.hostname.endsWith('microsoftonline.com')) return;
+          if (auth.hostname !== 'login.microsoftonline.com') return;
           const stateValue = auth.searchParams.get('state');
           if (state.authorize === 'wait') return;
           windowObject.queueMicrotask(() => {
@@ -229,7 +230,7 @@ function install(windowObject, options = {}) {
           });
         },
       });
-      if (url && String(url).includes('microsoftonline.com')) popup.location.href = url;
+      if (URL.canParse(url) && new URL(url).hostname === 'login.microsoftonline.com') popup.location.href = url;
       return popup;
     };
   }

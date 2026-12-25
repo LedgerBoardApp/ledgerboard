@@ -117,12 +117,42 @@ test('personal OneDrive contents follow redirects without tokens and quota and l
   const record = { id: 'project', remote: folder.place };
   await provider.write(record, 'BOARD.md', 'board');
   assert.equal((await provider.read(record, 'BOARD.md')).source, 'board');
-  assert.equal(drive.state.calls.some((call) => call.url.includes('my.microsoftpersonalcontent.com')), true);
-  assert.equal(drive.state.calls.filter((call) => call.url.includes('sharepoint.com')).every((call) => !call.headers.authorization), true);
+  assert.ok(drive.state.calls.some((call) => new URL(call.url).hostname === 'my.microsoftpersonalcontent.com'));
+  const sharepoint = drive.state.calls.filter((call) => new URL(call.url).hostname === 'fake-my.sharepoint.com');
+  assert.ok(sharepoint.length);
+  assert.ok(sharepoint.every((call) => !call.headers.authorization));
   drive.fault('full');
   await assert.rejects(provider.write(record, 'KANBAN-CONFIG.md', 'config'), { code: 'full' });
   drive.fault('locked');
   await assert.rejects(provider.write(record, 'KANBAN-CONFIG.md', 'config'), { code: 'locked' });
+});
+
+test('the sign-in fixture ignores empty, relative and deceptive Microsoft addresses', async () => {
+  const messages = [];
+  const window = {
+    location: { origin: 'https://ledgerboard.example' },
+    queueMicrotask: globalThis.queueMicrotask,
+    dispatchEvent: (event) => messages.push(event.data),
+  };
+  install(window, { browser: true });
+  const rejected = [
+    '',
+    '/relative?next=login.microsoftonline.com',
+    'https://attacker.example/?next=login.microsoftonline.com',
+    'https://login.microsoftonline.com.attacker.example/authorize?state=wrong',
+    'https://evil-login.microsoftonline.com/authorize?state=wrong',
+  ];
+  for (const value of rejected) {
+    let popup;
+    assert.doesNotThrow(() => { popup = window.open(value); });
+    assert.doesNotThrow(() => { popup.location.href = value; });
+  }
+  await Promise.resolve();
+  assert.deepEqual(messages, []);
+
+  window.open('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=exact');
+  await Promise.resolve();
+  assert.deepEqual(messages, [{ type: 'ledgerboard-onedrive-oauth', state: 'exact', code: 'fixture-code' }]);
 });
 
 test('the wider folder browser starts at the drive and uses only chosen paths', async () => {
