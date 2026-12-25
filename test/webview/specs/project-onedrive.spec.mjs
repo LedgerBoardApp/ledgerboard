@@ -348,9 +348,8 @@ test('browser persistence is requested only after saving and never holds up a sa
   expect(await page.evaluate(() => window.__projectPersistenceCalls)).toBe(1);
 });
 
-test('the project name is the board title in OneDrive, settings and a computer folder', async ({ page }) => {
+test('the project name is the board title in OneDrive and settings', async ({ page }) => {
   await fake(page);
-  await folderPicker(page);
   await newBoard(page);
   await choose(page, 'Garden plan');
   await saved(page, appFile('Garden plan'));
@@ -378,6 +377,19 @@ test('the project name is the board title in OneDrive, settings and a computer f
   await expect(page.locator('#projectName')).toHaveText('The garden');
   await expect(page).toHaveTitle('LedgerBoard · The garden');
   await page.locator('#settingsCloseButton').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
+    .toContain('"boardTitle": "The garden"');
+});
+
+test('the renamed project travels to a computer folder and survives reopening', async ({ page }) => {
+  await fake(page);
+  await folderPicker(page);
+  await newBoard(page);
+  await choose(page, 'Garden plan');
+  await saved(page, appFile('Garden plan'));
+  await boardAction(page, '#projectRenameButton');
+  await page.locator('#projectRenameName').fill('The garden');
+  await page.locator('#projectRenameForm').getByRole('button', { name: 'Rename' }).click();
   await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
     .toContain('"boardTitle": "The garden"');
   await page.locator('#saveStateAction').click();
