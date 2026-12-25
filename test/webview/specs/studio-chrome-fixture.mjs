@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { readDiagram, writeDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { simpleDiagram } from './studio-panels-fixture.mjs';
+import { emptyDiagram, simpleDiagram } from './studio-panels-fixture.mjs';
 
 /** Shared steps for the Studio tree, top bar, Home and ticket specs. */
 
@@ -109,6 +109,15 @@ export async function homeOpen(page, name) {
 export async function homeBlank(page) {
   await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
   await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Empty page', exact: true }).click();
+}
+
+export async function homeUnsaved(page, name = 'Untitled diagram') {
+  await page.evaluate(() => { window.showOpenFilePicker = undefined; window.showSaveFilePicker = undefined; });
+  const chooser = page.waitForEvent('filechooser');
+  await homeOpen(page, 'Open a file…');
+  await (await chooser).setFiles({ name: `${name}.ledgerdraw`, mimeType: 'application/octet-stream',
+    buffer: Buffer.from(writeDiagram({ ...emptyDiagram(), title: name })) });
+  await expect(page.getByTestId('topbar-title')).toHaveText(name);
 }
 
 export function menuCheckbox(page, name) {

@@ -1,20 +1,21 @@
 import { expect, test } from '@playwright/test';
 
-import { homeBlank, homeOpen, menuItem } from './studio-chrome-fixture.mjs';
+import { homeBlank, homeOpen, homeUnsaved, menuItem } from './studio-chrome-fixture.mjs';
 
 /** Starts an editable diagram: a draft in the web app without a folder, a file in VS Code. */
-async function startDiagram(page, { standalone }) {
+async function startDiagram(page, { standalone, draft = false }) {
   await page.locator(standalone ? '#startDiagramsLink' : '.view-tab[data-view="diagrams"]').click();
-  await homeBlank(page);
+  if (standalone && draft) await homeUnsaved(page);
+  else await homeBlank(page);
   await expect(page.locator('#studioHome')).toBeHidden();
-  // A new file in the folder asks for its name straight away; a draft does not.
-  if (!standalone) await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
+  if (!standalone || !draft) await expect(page.locator('[data-testid="topbar-title-input"]')).toBeFocused();
 }
 
 async function rename(page, name) {
   const title = page.locator('[data-testid="topbar-title"]');
   const input = page.locator('[data-testid="topbar-title-input"]');
   if (!await input.isVisible()) await title.click();
+  await expect(input).toBeFocused();
   await input.fill(name);
   await input.press('Enter');
   await expect(title).toHaveText(name);
@@ -67,7 +68,7 @@ for (const host of ['web app', 'VS Code']) {
     const standalone = host === 'web app';
     await page.goto(`/?driveVersions${standalone ? '&standalone#diagrams' : ''}`);
     expect(await page.evaluate(() => window.ledgerboardDriveHarness.events)).toEqual([]);
-    await startDiagram(page, { standalone });
+    await startDiagram(page, { standalone, draft: standalone });
     const title = page.locator('[data-testid="topbar-title"]');
     await rename(page, 'First draft');
 
@@ -139,7 +140,7 @@ test('public Pages exposes diagram opt-in without contacting providers during lo
   await page.goto('/pwa/diagram/');
   await startDiagram(page, { standalone: true });
   const versions = await openVersions(page);
-  await expect(versions.locator('#diagramDriveVersions')).toBeVisible();
+  await expect(versions.locator('#diagramDriveVersions')).toBeHidden();
   await expect(versions.locator('#diagramOneDriveVersions')).toBeVisible();
   await closeVersions(page);
   await rename(page, 'Local only');

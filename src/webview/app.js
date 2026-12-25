@@ -122,6 +122,7 @@
     draftFolderSaving: false,
     project: null,
     projectStatus: null,
+    projectFailure: null,
     storage: null,
     providerFailure: null,
     oneDriveFocusTarget: null,
@@ -249,6 +250,7 @@
   let startScreen;
   let diagramEditor;
   let diagramGallery;
+  let diagramContextKey = null;
   let diagramOneDrive;
   let diagramGithub;
   let boardCloudFocus;
@@ -990,6 +992,8 @@
         if (projectStatus() === "auth") { openProjectPlace(); chooseProjectOneDrive(projectCustom); }
         else if (["conflict", "offline", "error", "full", "retry"].includes(projectStatus())) void projectRequest("projectFlush");
         else openProjectPlace();
+      } else if (state.project && projectStatus() === "error") {
+        persistChanges({ manual: true, retry: true });
       } else if (state.mergeConflicts.length) {
         state.mergePanelHidden = false;
         renderMergeConflicts();
@@ -1738,6 +1742,14 @@
     return typeof state.projectStatus === "string" ? state.projectStatus : state.projectStatus?.state ?? "local";
   }
 
+  function refreshDiagramContext(force = false) {
+    const key = state.project ? `project:${state.project.id}:${state.project.place || "local"}:${state.project.name || ""}`
+      : `${state.storageMode}:${state.rootName || ""}`;
+    if (!force && key === diagramContextKey) return;
+    diagramContextKey = key;
+    diagramGallery?.refreshContext();
+  }
+
   function projectRequest(type, data = {}) {
     return ensureDiagrams().editor.request(type, data);
   }
@@ -1948,6 +1960,7 @@
     const local = !state.project.place;
     const boardPending = state.dirtyBoard || state.dirtyConfig || state.saveInFlight || ticketPanel.pending();
     if (status === "saved" && boardPending) status = "saving";
+    if (state.projectFailure) status = "error";
     const labels = { local: state.project.persistent === false ? "Gone when this tab closes" : "Only in this browser",
       saving: "Saving", saved: "Saved to OneDrive", auth: boardPending || state.projectStatus?.pending ? "Sign in to OneDrive to save" : "Sign in to OneDrive",
       offline: "Will save when the connection is back", conflict: "Changed in OneDrive. Your copy is still here.",
@@ -1966,12 +1979,12 @@
       }
     } else if (elements.saveStateIcon.childElementCount || elements.saveStateIcon.textContent) elements.saveStateIcon.replaceChildren();
     elements.saveStateLabel.textContent = phrase;
-    elements.saveStateDetail.textContent = state.projectStatus?.message || (local && state.project.persistent === false ? "It will be gone when this tab closes." : phrase);
+    elements.saveStateDetail.textContent = state.projectFailure || state.projectStatus?.message || (local && state.project.persistent === false ? "It will be gone when this tab closes." : phrase);
     elements.saveStateDetail.setAttribute("aria-hidden", "true");
     elements.saveStateDetail.parentElement.hidden = true;
     elements.saveStateScope.hidden = true;
-    elements.saveStatePhrase.hidden = !local || status === "auth" || status === "conflict";
-    elements.saveStateAction.hidden = local && status !== "auth" && status !== "conflict";
+    elements.saveStatePhrase.hidden = !local || ["auth", "conflict", "error"].includes(status);
+    elements.saveStateAction.hidden = local && !["auth", "conflict", "error"].includes(status);
     elements.saveStatePhrase.textContent = elements.saveStatePhrase.hidden ? "" : phrase;
     elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : phrase;
     elements.saveStateAction.setAttribute("aria-label", status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase);
@@ -2099,8 +2112,8 @@
     elements.appShell.dataset.draft = String(draft);
     elements.draftBoardHeading.hidden = !draft && !projectDraft;
     elements.connectedBoardHeading.hidden = draft;
-    elements.draftBoardTitle.hidden = !draft;
-    elements.boardTitle.hidden = draft;
+    elements.draftBoardTitle.hidden = !draft && !projectDraft;
+    elements.boardTitle.hidden = draft || projectDraft;
     elements.draftBoardStatus.hidden = !draft;
     elements.draftBoardStatus.textContent = projectDraft ? state.project.persistent === false ? "Gone when this tab closes" : "Only in this browser" : "Draft in this tab";
     elements.draftMetaDivider.hidden = !draft;
@@ -2976,7 +2989,7 @@
     if (message.type === "load") {
       try {
         loadRepository(message.bundle);
-        diagramGallery?.refreshContext();
+        refreshDiagramContext();
       } catch (error) {
         showError(error);
       }
@@ -3001,6 +3014,7 @@
       updateDirectoryState(message);
     } else if (message.type === "projectState") {
       if (sampleActive()) { sampleHostMessages.push(message); return; }
+      if (message.project?.id !== state.project?.id) state.projectFailure = null;
       state.project = message.project;
       state.projectStatus = message.state;
       if (message.configSource && message.project) applyProjectName({ ...message.project, configSource: message.configSource });
@@ -3010,7 +3024,7 @@
       updateProjectBar();
       if (!state.project) applyConfig();
       startScreen?.updateContinue();
-      if (state.project) diagramGallery?.refreshContext();
+      if (state.project) refreshDiagramContext();
     } else if (message.type === "projectAuthState") {
       if (!elements.projectPlaceDialog.open) return;
       projectPlaceMessage(message.message || "Waiting for Microsoft");
@@ -3034,7 +3048,7 @@
       handleGoogleDriveError(message);
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
-      diagramGallery?.refreshContext();
+      refreshDiagramContext(true);
     } else if (message.type === "exportBundle") {
       downloadBundle(message);
     } else if (message.type === "diagramResult" && diagramLinks.handle(message)) {
@@ -6062,6 +6076,7 @@
         return;
       }
       diagramReturnTicket = id;
+      diagramReturnPanel = true;
       setView("diagrams", { fromLocation: true });
       diagramGallery?.onDocumentChange(true);
       diagramGallery?.updateView("diagrams");
@@ -8682,6 +8697,8 @@
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
     state.providerFailure = null;
+    state.projectFailure = null;
+    if (state.project && !state.project.place && projectStatus() === "error") state.projectStatus = "local";
     state.saveTicketIssue = null;
     state.saveOutcomeUnknown = false;
     state.storageRecovery = null;
@@ -8910,6 +8927,7 @@
       failure.message = "The files kept changing while saving. Your edits are retained; compare the latest bundle or retry when it settles.";
     }
     state.saveTicketIssue = issue;
+    if (state.project) state.projectFailure = issue ? ticketIssueMessage(issue) : message || "Could not save to this browser.";
     state.providerFailure = failure?.code ? failure : null;
     state.storageRecovery = failure?.recovery || previousRecovery
       || (["stale-conflict", "missing-bundle-file", "missing-provider-item", "revision-mismatch", "provider-conflict"]
@@ -9215,8 +9233,8 @@
   }
 
   function memoryDiagram(project, suspended = false) {
-    return Boolean(project?.persistent === false && project.kind === "diagram" && (suspended
-      ? diagramEditor?.suspendedDiagram() : diagramEditor?.store.getState().file?.fileId));
+    return Boolean(project?.persistent === false && project.kind === "diagram" && !diagramEditor?.hasConfirmedDownload?.(suspended)
+      && (suspended ? diagramEditor?.suspendedDiagram() : diagramEditor?.store.getState().file?.fileId));
   }
 
   function hasOpenEdit() {

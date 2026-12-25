@@ -29,6 +29,8 @@
     let database = null;
     let opened = null;
     let persistent = Boolean(indexedDB);
+    let hadDatabase = false;
+    let openError = null;
     let broadcast = null;
     let sequence = 0;
 
@@ -43,12 +45,18 @@
         && (projectId === undefined || (table === "projects" ? value.id === projectId : value.project === projectId))).map(clone);
     }
 
+    function disconnect(connection = database) {
+      if (!connection) return;
+      if (database === connection) { database = null; opened = null; persistent = false; }
+      try { connection.close(); } catch { /* The browser may already have closed it. */ }
+    }
+
     async function open() {
       if (opened) return opened;
       opened = (async () => {
         if (!indexedDB) return null;
         try {
-          database = await new Promise((resolve, reject) => {
+          const connection = await new Promise((resolve, reject) => {
             const request = indexedDB.open(DATABASE, 1);
             request.onupgradeneeded = () => {
               for (const name of STORES) if (!request.result.objectStoreNames.contains(name)) {
@@ -59,10 +67,15 @@
             request.onerror = () => reject(request.error);
             request.onblocked = () => reject(new Error("Project storage is busy."));
           });
-          database.onversionchange = () => { database.close(); database = null; opened = null; persistent = false; };
+          database = connection;
+          connection.onversionchange = () => disconnect(connection);
+          connection.onclose = () => disconnect(connection);
+          hadDatabase = true;
+          openError = null;
           persistent = true;
-          return database;
-        } catch {
+          return connection;
+        } catch (error) {
+          openError = error;
           persistent = false;
           opened = null;
           return null;
@@ -71,14 +84,36 @@
       return opened;
     }
 
-    function transaction(names, mode, work) {
+    async function withConnection(work) {
+      await open();
+      if (!database) {
+        if (hadDatabase) throw openError || new Error("This browser could not open the working copy.");
+        return undefined;
+      }
+      const connection = database;
+      try { return await work(connection); } catch (error) {
+        disconnect(connection);
+        await open();
+        if (!database) throw openError || error;
+        try { return await work(database); } catch (retry) {
+          disconnect(database);
+          throw retry;
+        }
+      }
+    }
+
+    function transactionOn(connection, names, mode, work) {
       return new Promise((resolve, reject) => {
-        const transaction = database.transaction(names, mode);
+        const transaction = connection.transaction(names, mode);
         const result = work(transaction);
         transaction.oncomplete = () => resolve(result);
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error ?? new Error("Project storage was interrupted."));
       });
+    }
+
+    function transaction(names, mode, work) {
+      return withConnection((connection) => transactionOn(connection, names, mode, work));
     }
 
     async function flushMemory() {
@@ -99,33 +134,40 @@
     }
 
     async function get(table, id) {
-      await open();
-      if (memory.get(table).has(key(id))) return readMemory(table, id);
-      if (!database) return readMemory(table, id);
+      if (memory.get(table).has(key(id))) {
+        const value = readMemory(table, id);
+        await open();
+        if (database) await flushMemory();
+        return value;
+      }
       try {
-        return await new Promise((resolve, reject) => {
-          const request = database.transaction(table, "readonly").objectStore(table).get(id);
+        const result = await withConnection((connection) => new Promise((resolve, reject) => {
+          const request = connection.transaction(table, "readonly").objectStore(table).get(id);
           request.onsuccess = () => resolve(clone(request.result ?? null));
           request.onerror = () => reject(request.error);
-        });
-      } catch {
+        }));
+        return result === undefined ? readMemory(table, id) : result;
+      } catch (error) {
         persistent = false;
+        if (hadDatabase) {
+          if (table === "files" && Array.isArray(id)) notify(id[0], id[1], "storage-error");
+          throw error;
+        }
         return readMemory(table, id);
       }
     }
 
     async function all(table, projectId) {
-      await open();
-      if (!database) return allMemory(table, projectId);
       try {
-        const values = await new Promise((resolve, reject) => {
-          const target = database.transaction(table, "readonly").objectStore(table);
+        const values = await withConnection((connection) => new Promise((resolve, reject) => {
+          const target = connection.transaction(table, "readonly").objectStore(table);
           const range = projectId !== undefined && keyRange && (table === "files" || table === "revisions")
             ? keyRange.bound([projectId], [projectId, []]) : null;
           const request = range ? target.getAll(range) : target.getAll();
           request.onsuccess = () => resolve(clone(request.result));
           request.onerror = () => reject(request.error);
-        });
+        }));
+        if (values === undefined) return allMemory(table, projectId);
         if (projectId !== undefined && (table === "files" || table === "revisions")) values.splice(0, values.length, ...values.filter((value) => value.project === projectId));
         if (!memory.get(table).size) return values;
         const id = (value) => table === "projects" ? value.id : table === "files" || table === "revisions" ? [value.project, value.path] : null;
@@ -136,8 +178,9 @@
           else merged.set(key, value);
         }
         return [...merged.values()].filter((value) => value !== undefined);
-      } catch {
+      } catch (error) {
         persistent = false;
+        if (hadDatabase) throw error;
         return allMemory(table, projectId);
       }
     }
@@ -151,6 +194,7 @@
             if (value === undefined) store.delete(id);
             else store.put(clone(value), table === "projects" ? undefined : id);
           });
+          if (!database) { remember(table, id, value); return; }
           persistent = true;
           forget(table, id);
           await flushMemory();
@@ -160,16 +204,16 @@
       remember(table, id, value);
     }
 
-    function notify(id, path) {
-      for (const listener of listeners) listener(id, path);
-      if (broadcast) broadcast.postMessage({ id, path });
+    function notify(id, path, kind) {
+      for (const listener of listeners) listener(id, path, false, kind);
+      if (broadcast && kind !== "storage-error") broadcast.postMessage({ id, path, kind });
     }
 
     if (typeof channel === "function") {
       try {
         broadcast = new channel("ledgerboard-projects");
         broadcast.onmessage = (event) => {
-          if (event.data?.id) for (const listener of listeners) listener(event.data.id, event.data.path, true);
+          if (event.data?.id) for (const listener of listeners) listener(event.data.id, event.data.path, true, event.data.kind);
         };
       } catch { broadcast = null; }
     }
@@ -209,7 +253,43 @@
     }
 
     async function entries(id) {
+      return (await tree(id)).filter((file) => !file.directory);
+    }
+
+    async function tree(id) {
       return all("files", id);
+    }
+
+    async function folders(id) {
+      return (await tree(id)).filter((file) => file.directory);
+    }
+
+    async function directory(id, path) {
+      return (await get("files", [id, path]))?.directory === true;
+    }
+
+    async function mkdir(id, path) {
+      if (!path.startsWith("diagrams/")) throw failure("NotAllowedError", path);
+      if (path === "diagrams/packs") return;
+      const parts = path.split("/");
+      if (parts.some((part) => !part || part === "." || part === "..")) throw failure("NotAllowedError", path);
+      for (let index = 2; index <= parts.length; index++) {
+        const name = parts.slice(0, index).join("/");
+        const existing = await get("files", [id, name]);
+        if (existing && !existing.directory) throw failure("TypeMismatchError", name);
+        if (existing) continue;
+        await put("files", [id, name], { project: id, path: name, directory: true });
+        const record = await get("projects", id);
+        if (record) await put("projects", id, { ...record, changed: now() });
+        notify(id, name, "directory");
+      }
+    }
+
+    async function rmdir(id, path) {
+      if (!await directory(id, path)) throw failure("NotFoundError", path);
+      if ((await tree(id)).some((item) => item.path.startsWith(`${path}/`))) throw failure("InvalidModificationError", "The folder is not empty.");
+      await put("files", [id, path], undefined);
+      notify(id, path, "directory");
     }
 
     async function read(id, path) {
@@ -231,6 +311,7 @@
     async function write(id, path, source) {
       if (!managed(path)) throw failure("NotAllowedError", "This file is not part of a LedgerBoard project.");
       if (typeof source !== "string") throw new TypeError("Project files must be UTF-8 text.");
+      if (await directory(id, path)) throw failure("TypeMismatchError", path);
       const current = await read(id, path);
       if (current === source) return;
       const previous = await get("files", [id, path]);
@@ -346,12 +427,13 @@
     }
 
     async function copy(from, to) {
+      for (const item of await folders(from)) await mkdir(to, item.path);
       for (const file of await entries(from)) await write(to, file.path, file.source);
     }
 
     async function erase(id) {
       await open();
-      const paths = (await entries(id)).map((file) => file.path);
+      const paths = (await tree(id)).map((file) => file.path);
       const known = (await revisions(id)).map((file) => file.path);
       const active = await get("settings", "active");
       if (database) {
@@ -385,10 +467,10 @@
     }
 
     return Object.freeze({
-      open, create, update, active, activate, pending, list, entries, read, stat, revision, revisions, write, remove, batch, commit, copy, erase,
+      open, create, update, active, activate, pending, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, remove, batch, commit, copy, erase,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       get persistent() { return persistent; },
-      close() { broadcast?.close(); database?.close(); database = null; opened = null; },
+      close() { broadcast?.close(); disconnect(); },
     });
   }
 
@@ -432,12 +514,13 @@
     }
     async function children() {
       const result = new Map();
-      for (const entry of await store.entries(id)) {
+      for (const entry of await store.tree(id)) {
         if (prefix ? !entry.path.startsWith(`${prefix}/`) : false) continue;
         const rest = prefix ? entry.path.slice(prefix.length + 1) : entry.path;
         const [name, ...remaining] = rest.split("/");
         const path = join(prefix, name);
         if (remaining.length) result.set(name, child(path, "directory"));
+        else if (entry.directory) result.set(name, child(path, "directory"));
         else if (managed(path)) result.set(name, child(path, "file"));
       }
       return [...result.values()].sort((left, right) => left.name.localeCompare(right.name));
@@ -447,6 +530,7 @@
       async getFileHandle(name, options = {}) {
         if (!name || /[/\\]/.test(name)) throw failure("TypeMismatchError", name);
         const path = join(prefix, name);
+        if (await store.directory(id, path)) throw failure("TypeMismatchError", path);
         if (await store.read(id, path) === null) {
           if (!options.create) throw failure("NotFoundError", path);
           if (!managed(path)) throw failure("NotAllowedError", path);
@@ -459,7 +543,8 @@
         const path = join(prefix, name);
         if (prefix === "" && name !== "diagrams") throw failure("NotAllowedError", name);
         if (prefix === "" && name === "diagrams") return child(path, "directory");
-        if (options.create) return child(path, "directory");
+        if (await store.read(id, path) !== null) throw failure("TypeMismatchError", path);
+        if (options.create) { await store.mkdir(id, path); return child(path, "directory"); }
         if ((await children()).some((item) => item.name === name && item.kind === "directory")) return child(path, "directory");
         throw failure("NotFoundError", path);
       },
@@ -467,9 +552,9 @@
         if (!name || /[/\\]/.test(name)) throw failure("TypeMismatchError", name);
         const path = join(prefix, name);
         if (await store.read(id, path) !== null) { await store.remove(id, path); handles.delete(path); return; }
-        const entries = (await store.entries(id)).filter((item) => item.path.startsWith(`${path}/`));
-        if (!entries.length) throw failure("NotFoundError", path);
-        throw failure("InvalidModificationError", "The folder is not empty.");
+        if (await store.directory(id, path)) { await store.rmdir(id, path); handles.delete(path); return; }
+        if ((await store.tree(id)).some((item) => item.path.startsWith(`${path}/`))) throw failure("InvalidModificationError", "The folder is not empty.");
+        throw failure("NotFoundError", path);
       },
       async *entries() { for (const item of await children()) yield [item.name, item]; },
       async *values() { for (const item of await children()) yield item; },
@@ -509,8 +594,8 @@
       }
     }
 
-    store.subscribe((id, path, remote) => {
-      if (!states.get(id)?.place) return;
+    store.subscribe((id, path, remote, kind) => {
+      if (kind === "directory" || kind === "storage-error" || !states.get(id)?.place) return;
       if (pending.has(id)) dirty.add(id);
       schedule(id);
     });
@@ -619,7 +704,10 @@
       void operation.finally(() => {
         if (pending.get(id) === operation) pending.delete(id);
         if (dirty.delete(id) && states.get(id)?.place && !timers.has(id)) void flush(id);
-      }).catch(() => {});
+      }).catch(() => {
+        state(id, { state: "error", message: "This browser could not read the working copy. Your changes are still here." });
+        if (states.get(id)?.place && !timers.has(id)) schedule(id);
+      });
       return operation;
     }
 

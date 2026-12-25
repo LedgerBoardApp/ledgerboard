@@ -36,7 +36,7 @@ function appFile(name) { return `Apps/LedgerBoard/${name}/BOARD.md`; }
 async function folderPicker(page) {
   await page.addInitScript(() => {
     class Folder {
-      constructor(name) { this.kind = 'directory'; this.name = name; this.files = new Map(); this.folders = new Map(); }
+      constructor(name, path = '') { this.kind = 'directory'; this.name = name; this.path = path; this.files = new Map(); this.folders = new Map(); }
       async getFileHandle(name, options = {}) {
         if (!this.files.has(name) && options.create) {
           const folder = this;
@@ -44,7 +44,11 @@ async function folderPicker(page) {
             async getFile() { return new File([this.source], name, { lastModified: this.stamp }); },
             async createWritable() {
               const file = this;
-              return { async write(source) { file.next = String(source); }, async close() { file.source = file.next ?? file.source; file.stamp++; }, async abort() { file.next = undefined; } };
+              return { async write(source) { file.next = String(source); }, async close() {
+                const path = folder.path ? `${folder.path}/${name}` : name;
+                if (window.__projectFolderFailure === path) { window.__projectFolderFailure = null; throw new Error('Interrupted copy'); }
+                file.source = file.next ?? file.source; file.stamp++;
+              }, async abort() { file.next = undefined; } };
             },
             async isSameEntry(other) { return this === other; },
           };
@@ -55,7 +59,7 @@ async function folderPicker(page) {
         return this.files.get(name);
       }
       async getDirectoryHandle(name, options = {}) {
-        if (!this.folders.has(name) && options.create) this.folders.set(name, new Folder(name));
+        if (!this.folders.has(name) && options.create) this.folders.set(name, new Folder(name, this.path ? `${this.path}/${name}` : name));
         if (!this.folders.has(name)) throw new window.DOMException(name, 'NotFoundError');
         return this.folders.get(name);
       }
@@ -160,6 +164,106 @@ test('a new project, its linked diagram and its pending edits continue after a r
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
+test('a lost database connection reconnects and retains the next two tickets after reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = window.IDBFactory.prototype.open;
+    window.__projectDatabases = new Set();
+    window.IDBFactory.prototype.open = function (...args) {
+      const request = open.apply(this, args);
+      request.addEventListener('success', () => window.__projectDatabases.add(request.result));
+      return request;
+    };
+  });
+  await newBoard(page);
+  await page.evaluate(() => {
+    const transaction = window.IDBDatabase.prototype.transaction;
+    const lost = new Set(window.__projectDatabases);
+    window.IDBDatabase.prototype.transaction = function (...args) {
+      if (lost.has(this)) throw new window.DOMException('Connection to Indexed Database server lost', 'InvalidStateError');
+      return transaction.apply(this, args);
+    };
+  });
+  await quickAdd(page, 'After the connection was lost');
+  await quickAdd(page, 'Still here after reconnect');
+  await waitForSaved(page);
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+  await page.reload();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('After the connection was lost');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Still here after reconnect');
+});
+
+test('a failed browser save is visible for a project with no place', async ({ page }) => {
+  await newBoard(page);
+  await page.evaluate(() => {
+    window.IDBDatabase.prototype.transaction = () => { throw new window.DOMException('Connection to Indexed Database server lost', 'InvalidStateError'); };
+  });
+  await quickAdd(page, 'The device cannot keep this');
+  await expect(page.locator('#saveStateAction')).toHaveText('Could not save. Your copy is still here.');
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('The device cannot keep this');
+});
+
+test('a memory-only diagram can be downloaded and confirmed before an update', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined });
+    window.showSaveFilePicker = undefined;
+  });
+  await page.goto('/?standalone');
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await drawRectangle(page, [0, 0], [120, 60], 'Keep this diagram');
+  await expect.poll(() => page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('topbar-more').click();
+  await page.getByRole('menuitem', { name: 'Save a copy as…' }).click();
+  await download;
+  await expect.poll(() => page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('diagram');
+  await page.locator('#studioBanners [data-banner="download"]').getByRole('button', { name: 'I kept the file' }).click();
+  await expect.poll(() => page.evaluate(() => window.LedgerBoardSession.updateSafety().status)).toBe('clean');
+});
+
+test('empty diagram folders stay in the working copy and move with the project', async ({ page }) => {
+  await folderPicker(page);
+  await newBoard(page);
+  await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
+  await page.locator('#studioHome').getByRole('button', { name: 'Folders', exact: true }).click();
+  await page.getByTestId('tree-new-folder').click();
+  const name = page.getByTestId('tree-rename-input');
+  await name.fill('Empty');
+  await name.press('Enter');
+  await expect(page.getByRole('treeitem', { name: 'Empty, folder' })).toBeVisible();
+  await page.reload();
+  await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
+  const folders = page.locator('#studioHome').getByRole('button', { name: 'Folders', exact: true });
+  if (await folders.isVisible()) await folders.click();
+  await expect(page.getByRole('treeitem', { name: 'Empty, folder' })).toBeVisible();
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await page.locator('#draftSaveShortcut').click();
+  await page.locator('#projectPlaceComputer').click();
+  await expect.poll(() => page.evaluate(async () => {
+    try { return (await (await window.__projectFolder.getDirectoryHandle('diagrams')).getDirectoryHandle('Empty')).kind; }
+    catch (error) { if (error.name === 'NotFoundError') return null; throw error; }
+  })).toBe('directory');
+});
+
+test('an interrupted move can be retried in the same folder without overwriting a different board', async ({ page }) => {
+  await folderPicker(page);
+  await newBoard(page);
+  await quickAdd(page, 'Move this ticket');
+  await page.evaluate(() => { window.__projectFolderFailure = 'KANBAN-CONFIG.md'; });
+  await page.locator('#draftSaveShortcut').click();
+  await page.locator('#projectPlaceName').fill('Move retry');
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  expect(await page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain('Move this ticket');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Move this ticket');
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__projectFolder.source('KANBAN-CONFIG.md'))).toContain('Move retry');
+  expect(await page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain('Move this ticket');
+});
+
 test('OneDrive saves the actual board, diagrams and links together with the returned folder name', async ({ page }) => {
   await fake(page, { rootName: 'LedgerBoard from Microsoft' });
   await newBoard(page);
@@ -198,6 +302,25 @@ test('OneDrive saves the actual board, diagrams and links together with the retu
   await expect(page.locator('#projectPlaceOneDrive')).toHaveAttribute('aria-current', 'true');
 });
 
+test('browser persistence is requested only after saving and never holds up a save', async ({ page }) => {
+  await fake(page);
+  await page.addInitScript(() => {
+    window.__projectPersistenceCalls = 0;
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: {
+      persist() { window.__projectPersistenceCalls++; return new Promise(() => {}); },
+    } });
+  });
+  await newBoard(page);
+  expect(await page.evaluate(() => window.__projectPersistenceCalls)).toBe(0);
+  await choose(page, 'Durable');
+  await saved(page, appFile('Durable'));
+  await expect.poll(() => page.evaluate(() => window.__projectPersistenceCalls)).toBe(1);
+  await quickAdd(page, 'Still saved');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Durable/BOARD.md'])).toContain('Still saved');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  expect(await page.evaluate(() => window.__projectPersistenceCalls)).toBe(1);
+});
+
 test('the project name is the board title in OneDrive, settings and a computer folder', async ({ page }) => {
   await fake(page);
   await folderPicker(page);
@@ -219,6 +342,9 @@ test('the project name is the board title in OneDrive, settings and a computer f
   await expect(page).toHaveTitle('LedgerBoard · Allotment');
   await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/KANBAN-CONFIG.md']))
     .toContain('"boardTitle": "Allotment"');
+  await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
+  await expect(page.locator('.studio-tree__root')).toContainText('Allotment');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
   await openSettings(page);
   await expect(page.locator('#configBoardTitle')).toHaveValue('Allotment');
   await page.locator('#configBoardTitle').fill('The garden');
@@ -416,6 +542,13 @@ test('the place dialog fits a phone and exposes only the cloud in the saved bar'
   await expect(page.locator('#saveStateIcon svg')).toBeVisible();
   await expect(page.locator('#saveStateIcon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(page.locator('#draftSaveShortcut')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
+  await expect(page.locator('#saveStateAction')).toHaveCSS('font-size', '0px');
+  expect(await page.locator('#saveStateAction').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Sign in"');
+  const signIn = await page.locator('#saveStateAction').boundingBox();
+  const theme = await page.locator('#startThemeButton').boundingBox();
+  expect(signIn.x + signIn.width).toBeLessThanOrEqual(theme.x);
 });
 
 for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'computer']) {

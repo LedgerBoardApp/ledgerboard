@@ -149,7 +149,7 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewDiagramButton').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram 2');
 });
 
 test('the folder guide queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
@@ -250,7 +250,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#boardView')).toBeVisible();
       await page.goForward();
       await expect(page.locator('#studioHome')).toBeVisible();
-      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
+      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(0);
       expect(await diagramTreeRequests(page)).toBe(afterBoard);
     });
   });
@@ -369,10 +369,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await expect(start(page)).toBeVisible();
   await expect(start(page).getByRole('heading', { name: 'Put the diagram on the ticket.' })).toBeFocused();
   await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
-  await start(page).getByRole('button', { name: 'New board' }).click();
-  const fresh = page.getByRole('dialog', { name: 'Start a fresh board?' });
-  await expect(fresh).toBeVisible();
-  await fresh.getByRole('button', { name: 'Continue my draft' }).click();
+  await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
   await page.locator('#startHomeLink').click();
   await start(page).getByRole('link', { name: /Continue/ }).click();
@@ -387,7 +384,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await expect(page.locator('#diagramsView')).toBeVisible();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioHome')).toBeHidden();
-  await expect(page.locator('#studioSaveChip')).toContainText('Draft');
+  await expect(page.locator('#studioSaveChip')).toContainText('Saved');
   await expect(page.locator('#boardTopbar')).toBeVisible();
   await expect(page.locator('.statusbar')).toHaveCSS('width', '1px');
   await expect(page.locator('.statusbar')).toHaveCSS('height', '1px');
@@ -396,7 +393,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await drawRectangle(page, [0, 0], [120, 60], 'Kept diagram');
   await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
   await page.locator('#startHomeLink').click();
-  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled diagram');
+  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioScene')).toContainText('Kept diagram');

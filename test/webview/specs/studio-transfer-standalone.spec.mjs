@@ -6,7 +6,7 @@ import {
   banner, checkoutSource, chooseFromMenu, drawRectangle, editor, nudgeDown, openStudio, parse, saveStatus, showOnCanvas,
   STUDIO_VIEWPORT, studioState, typeText,
 } from './studio-persistence-helpers.mjs';
-import { homeBlank, homeOpen } from './studio-chrome-fixture.mjs';
+import { homeBlank, homeOpen, homeUnsaved } from './studio-chrome-fixture.mjs';
 
 const NAME = 'Checkout.ledgerdraw';
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -67,10 +67,20 @@ async function openFromPicker(page, source) {
   await showOnCanvas(page);
 }
 
-/** Starts a drawing that is not saved anywhere yet from the empty starting point. */
+/** Opens an unsaved file through the browser's file input fallback. */
 async function tryDraft(page) {
-  await homeBlank(page);
+  await homeUnsaved(page);
   await expect(page.getByTestId('topbar-save')).toHaveText('Draft — not saved yet');
+  await showOnCanvas(page);
+}
+
+async function startProjectDiagram(page) {
+  await homeBlank(page);
+  await expect(page.getByTestId('topbar-save')).toHaveText('Saved');
+  await expect.poll(() => page.evaluate(() => {
+    const state = window.LedgerBoardStudio.store.getState();
+    return { open: state.open, readOnly: state.file?.readOnly };
+  })).toEqual({ open: true, readOnly: false });
   await showOnCanvas(page);
 }
 
@@ -219,7 +229,7 @@ test.describe('Studio in the web app', () => {
 
   test('keeps proposals offline: paste is offered, VS Code models are not', async ({ page }) => {
     await openStudio(page, { standalone: true });
-    await tryDraft(page);
+    await startProjectDiagram(page);
     expect(await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available })))
       .toMatchObject({ model: false, tidy: false, proposal: true, pasteProposal: true });
     await page.getByTestId('topbar-more').click();

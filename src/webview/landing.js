@@ -196,7 +196,7 @@
       if (project && (!title || !board && !diagram)) {
         title = project.name || "Untitled project";
         view = project.kind === "board" ? "board" : "diagrams";
-      } else if (project?.name && board) title = project.name;
+      } else if (project?.kind === "board" && board) title = project.name || board.title;
       if (!title && directory.hasSavedBoard && directory.folderName) { title = directory.folderName; view = "saved"; }
       resume.hidden = !title;
       continueView = title ? view : null;

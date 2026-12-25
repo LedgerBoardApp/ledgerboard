@@ -117,7 +117,8 @@
     }
     if (id !== "blank" && !options.document) return null;
     const result = await (newDiagram ?? directory?.newDiagram)?.(options);
-    if (result?.ok) store?.emit?.("focus-canvas");
+    // A folder-backed creation asks for its name; a slow tree refresh must not move focus to the canvas.
+    if (result?.ok && !result.file?.path) store?.emit?.("focus-canvas");
     if (result?.ok && result.file?.id && !result.file.path) announce?.(`Created ${name}.`);
     return result ?? null;
   }

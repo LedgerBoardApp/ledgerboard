@@ -757,6 +757,8 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
   .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStateAction { max-width: 25vw; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] .save-state-copy #saveStateAction { width: 0; min-width: 0; font-size: 0; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] { gap: 0; padding-inline: 7px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="auth"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="auth"] #saveStateAction::after { content: "Sign in"; font-size: 12px; }
   .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut { min-width: 42px; font-size: 0; }
   .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut::after { content: "Save"; font-size: 12px; }
 }

@@ -15,6 +15,7 @@ async function dragLibrary(page, ref, name, at) {
   await page.locator('#studioLibrarySearch').fill(name);
   const item = page.locator(`.studio-lib-item[data-ref="${ref}"]:visible`).first();
   await expect(item).toBeVisible();
+  await expect(page.locator('#studioAnnouncer')).toContainText(/\d+ shapes? found/);
   const target = await toClient(page, ...at);
   await item.hover();
   await page.mouse.down();

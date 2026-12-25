@@ -56,6 +56,7 @@
   let projectPlaceAttempt = 0;
   let projectResume = false;
   let projectPersistent = null;
+  let projectPersistenceAsked = false;
   const projectConnections = new Map();
   const FOLDER_POLL_INTERVAL_MS = 1000;
 
@@ -618,11 +619,7 @@
     const attempt = connectionAttempt;
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
     if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
-    if (projectRecord) {
-      await getProjectStore().activate(null);
-      projectRecord = null; projectFolder = null; projectState = null; diagramDirectory = null;
-      dispatch({ type: "projectState", project: null, state: "local" });
-    }
+    await clearActiveProject();
     importedBundle = null;
     draftBundle = null;
     await rememberLoadedDirectory();
@@ -691,11 +688,16 @@
   function getProjectStore() {
     if (!projectStore && window.LedgerBoardProjectStorage) {
       projectStore = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
-      projectStore.subscribe((id, path, remote) => {
+      projectStore.subscribe((id, path, remote, kind) => {
         if (projectRecord?.id !== id) return;
-        if (path && !remote && projectPersistent !== projectStore.persistent) {
+        if (path && !remote && (kind === "storage-error" || projectPersistent !== projectStore.persistent)) {
           projectPersistent = projectStore.persistent;
-          reportProject();
+          if (kind === "storage-error") {
+            reportProject({ state: "error", message: "This browser could not keep this change. Your copy is still here." });
+          } else {
+            if (projectPersistent && projectState?.state === "error") projectState = { state: projectRecord.place ? "saving" : "local" };
+            reportProject();
+          }
         }
         if (remote && Object.values(FILES).includes(path)) {
           void readBundle().then((loaded) => {
@@ -725,6 +727,15 @@
       ...(configSource !== null ? { configSource } : {}) });
   }
 
+  function requestProjectPersistence() {
+    const storage = window.navigator.storage;
+    if (projectPersistenceAsked || typeof storage?.persist !== "function") return;
+    projectPersistenceAsked = true;
+    void Promise.resolve().then(() => storage.persist()).catch(() => {
+      console.warn("LedgerBoard could not request persistent browser storage.");
+    });
+  }
+
   function projectName(name) {
     return window.LedgerBoardProjectStorage.projectName(name);
   }
@@ -732,6 +743,10 @@
   function projectBoardName(source, current = "") {
     const title = window.LedgerBoardModel.parseConfig(source).workspace?.boardTitle || "";
     return title === "Untitled board" && !current ? current : title;
+  }
+
+  function setProjectFolder(record) {
+    projectFolder = window.LedgerBoardProjectStorage.folder(getProjectStore(), record.id, record.name || "Untitled project");
   }
 
   async function setProjectBoardName(name) {
@@ -762,6 +777,7 @@
             else projectState = value;
             reportProject(projectState);
           }
+          if (value.state === "saved" && value.place === "onedrive") requestProjectPersistence();
         },
       });
     }
@@ -795,7 +811,7 @@
     const previous = projectRecord;
     const current = projectSyncHost().state(record.id);
     projectRecord = record;
-    projectFolder = window.LedgerBoardProjectStorage.folder(getProjectStore(), record.id, record.name || "Untitled project");
+    setProjectFolder(record);
     projectResume = resume;
     projectPersistent = getProjectStore().persistent;
     if (record.place === "onedrive") {
@@ -891,6 +907,7 @@
     const configSource = await setProjectBoardName(next);
     const record = await getProjectStore().update(projectRecord.id, { name: next });
     projectRecord = record;
+    setProjectFolder(record);
     reportProject(projectState, configSource);
     return { ...publicProject(), ...(configSource !== null ? { configSource } : {}) };
   }
@@ -936,6 +953,45 @@
       links: diagrams.reduce((total, file) => total + (window.LedgerBoardDiagramLinks.metadata(file.source).tickets?.length ?? 0), 0) };
   }
 
+  async function clearActiveProject() {
+    if (!projectRecord) return;
+    await getProjectStore().activate(null);
+    projectRecord = null;
+    projectFolder = null;
+    projectState = null;
+    diagramDirectory = null;
+    dispatch({ type: "projectState", project: null, state: "local" });
+    dispatch({ type: "diagramTreeChanged" });
+  }
+
+  async function projectFolderFile(directory, path, create = false) {
+    const parts = path.split("/");
+    let parent = directory;
+    for (const segment of parts.slice(0, -1)) {
+      try { parent = await parent.getDirectoryHandle(segment, { create }); }
+      catch (error) { if (error.name === "NotFoundError") return null; throw error; }
+    }
+    try { return await parent.getFileHandle(parts.at(-1), { create }); }
+    catch (error) { if (error.name === "NotFoundError") return null; throw error; }
+  }
+
+  async function projectFolderDirectory(directory, path) {
+    let parent = directory;
+    for (const segment of path.split("/")) parent = await parent.getDirectoryHandle(segment, { create: true });
+    return parent;
+  }
+
+  function projectFolderConflict(path) {
+    return Object.assign(new Error(Object.values(FILES).includes(path)
+      ? `A board already exists in that folder; ${path} already exists and nothing was changed.`
+      : `${path} already exists; nothing was changed.`), { code: "exists" });
+  }
+
+  function projectFolderFailure(error) {
+    if (error?.code === "exists") return error;
+    return new Error("The project could not be saved in that folder. Some files are already there, and your project is still here.");
+  }
+
   async function projectComputer(message) {
     if (!projectRecord) await ensureProject("diagram");
     if (!canChooseDirectories()) throw new Error("This browser cannot open local folders. Use Chrome or Edge.");
@@ -943,43 +999,63 @@
     try {
       target = await window.showDirectoryPicker({ mode: "readwrite" });
     } catch (error) {
-      if (error?.name === "AbortError" || error?.name === "NotAllowedError") throw new Error(draftPickerError(error));
+      if (error?.name === "AbortError") throw new Error("The project was not saved. Choose a folder again when ready; no existing files were overwritten.");
+      if (error?.name === "NotAllowedError") throw new Error("Folder access was not granted. Your project is still here.");
       throw error;
     }
     let files = await getProjectStore().entries(projectRecord.id);
     const known = new Set(files.map((file) => file.path));
-    for (const path of new Set([...Object.values(FILES), ...known])) {
-      const parts = path.split("/");
-      let parent = target;
-      for (const segment of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(segment, { create: true });
-      const name = parts.at(-1);
-      let existing;
-      try { existing = await parent.getFileHandle(name); } catch (error) { if (error.name !== "NotFoundError") throw error; }
-      if (existing) throw new Error(Object.values(FILES).includes(path)
-        ? `A board already exists in that folder; ${path} already exists and nothing was changed.`
-        : `${path} already exists; nothing was changed.`);
-    }
     const name = projectRecord.kind === "board" && message.name ? projectName(message.name) : projectRecord.name || message.name?.trim() || "";
-    const configSource = name ? (await projectRename(name)).configSource : null;
-    if (configSource) {
-      files = files.map((file) => file.path === FILES.config ? { ...file, source: configSource } : file);
-    }
-    for (const file of files.filter((item) => !Object.values(FILES).includes(item.path))) {
-      const parts = file.path.split("/");
-      let parent = target;
-      for (const segment of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(segment, { create: true });
-      await writeText(await parent.getFileHandle(parts.at(-1), { create: true }), file.source, { writableOptions: { mode: "exclusive" } });
-    }
+    let configSource = null;
+    const expected = new Map(files.map((file) => [file.path, file.source]));
     if (known.has(FILES.board)) {
-      const sources = new Map(files.map((file) => [file.path, file.source]));
-      draftBundle = { rootName: projectRecord.name || "Untitled board", needsExport: true,
-        boardSource: sources.get(FILES.board), configSource: sources.get(FILES.config), historySource: sources.get(FILES.history) };
-      try {
-        const bundle = message.bundle ? { ...message.bundle, ...(configSource ? { configSource } : {}) } : draftBundle;
-        await saveDraftToFolder(bundle, target);
-      } finally {
-        draftBundle = null;
+      for (const path of Object.values(FILES)) {
+        if (message.bundle && typeof storage.bundleSource(message.bundle, path) === "string") expected.set(path, storage.bundleSource(message.bundle, path));
       }
+    }
+    if (known.has(FILES.board) && name) {
+      const source = expected.get(FILES.config);
+      if (typeof source === "string") {
+        const config = window.LedgerBoardModel.parseConfig(source);
+        if (config.workspace.boardTitle !== name) {
+          config.workspace.boardTitle = name;
+          configSource = window.LedgerBoardModel.serializeConfig(source, config);
+          expected.set(FILES.config, configSource);
+        }
+      }
+    }
+    for (const path of new Set([...Object.values(FILES), ...known])) {
+      const existing = await projectFolderFile(target, path);
+      if (existing && (!expected.has(path) || (await (await existing.getFile()).text()) !== expected.get(path))) throw projectFolderConflict(path);
+    }
+    if (name) await projectRename(name);
+    if (configSource) files = files.map((file) => file.path === FILES.config ? { ...file, source: configSource } : file);
+    try {
+      const folders = await getProjectStore().folders(projectRecord.id);
+      for (const folder of folders.sort((left, right) => left.path.split("/").length - right.path.split("/").length)) {
+        await projectFolderDirectory(target, folder.path);
+      }
+      for (const file of files.filter((item) => !Object.values(FILES).includes(item.path))) {
+        const existing = await projectFolderFile(target, file.path);
+        if (existing) {
+          if ((await (await existing.getFile()).text()) !== file.source) throw projectFolderConflict(file.path);
+          continue;
+        }
+        await writeText(await projectFolderFile(target, file.path, true), file.source, { writableOptions: { mode: "exclusive" } });
+      }
+      if (known.has(FILES.board)) {
+        const sources = new Map(files.map((file) => [file.path, file.source]));
+        draftBundle = { rootName: projectRecord.name || "Untitled board", needsExport: true,
+          boardSource: sources.get(FILES.board), configSource: sources.get(FILES.config), historySource: sources.get(FILES.history) };
+        try {
+          const bundle = message.bundle ? { ...message.bundle, ...(configSource ? { configSource } : {}) } : draftBundle;
+          await saveDraftToFolder(bundle, target, { project: true });
+        } finally {
+          draftBundle = null;
+        }
+      }
+    } catch (error) {
+      throw projectFolderFailure(error);
     }
     const id = projectRecord.id;
     if (name) await getProjectStore().update(id, { name, place: "computer" });
@@ -1029,7 +1105,8 @@
     await reportDirectoryState();
   }
 
-  function draftFolderFailure(error, created, written) {
+  function draftFolderFailure(error, created, written, project = false) {
+    if (project) return projectFolderFailure(error);
     const remaining = created.size
       ? ` Files already created were left in the folder.${written.size ? ` Completed writes: ${[...written].join(", ")}.` : ""} Choose another folder or export a ZIP; your draft is still in this tab.`
       : " Your draft is still in this tab.";
@@ -1073,6 +1150,16 @@
     return stamp;
   }
 
+  async function assertProjectFile(directory, name, handle, attempt, expected) {
+    assertDraftSaveCurrent(attempt);
+    const latest = await directory.getFileHandle(name);
+    if (latest !== handle && (typeof handle.isSameEntry !== "function" || !await handle.isSameEntry(latest))) {
+      throw projectFolderConflict(name);
+    }
+    if ((await (await latest.getFile()).text()) !== expected) throw projectFolderConflict(name);
+    assertDraftSaveCurrent(attempt);
+  }
+
   function assertDraftFolderReadback(bundle, expected) {
     for (const name of Object.values(FILES)) {
       if (storage.bundleSource(bundle, name) !== storage.bundleSource(expected, name)) {
@@ -1081,7 +1168,7 @@
     }
   }
 
-  async function saveDraftToFolder(bundle, selectedDirectory = null) {
+  async function saveDraftToFolder(bundle, selectedDirectory = null, { project = false } = {}) {
     if (!draftBundle) throw new Error("No draft is open in this tab.");
     if (!canChooseDirectories()) throw new Error("This browser cannot open local folders. Export the draft ZIP instead.");
     const attempt = connectionAttempt;
@@ -1093,7 +1180,7 @@
       configSource: draftBundle.configSource,
       historySource: draftBundle.historySource,
     };
-    const next = model.planBundleSave({
+    const next = project ? { ...bundle } : model.planBundleSave({
       base: current,
       current,
       nextBoardSource: bundle.boardSource,
@@ -1104,23 +1191,28 @@
       at: new Date().toISOString(),
     }).bundle;
     const names = Object.values(FILES);
-    const existing = await Promise.all(names.map(async (name) => {
+    const existing = new Map();
+    for (const name of names) {
       try {
-        await directory.getFileHandle(name);
-        return name;
+        const handle = await directory.getFileHandle(name);
+        existing.set(name, handle);
       } catch (error) {
-        if (error?.name === "NotFoundError") return null;
-        throw error;
+        if (error?.name !== "NotFoundError") throw error;
       }
-    }));
+    }
     if (attempt !== connectionAttempt || !draftBundle) return;
-    const conflict = existing.find(Boolean);
-    if (conflict) throw new Error(`${conflict} already exists. Choose a different folder; nothing was overwritten.`);
+    for (const [name, handle] of existing) {
+      if (!project || (await (await handle.getFile()).text()) !== storage.bundleSource(next, name)) {
+        if (project) throw projectFolderConflict(name);
+        throw new Error(`${name} already exists. Choose a different folder; nothing was overwritten.`);
+      }
+    }
     const handles = new Map();
     const created = new Map();
     const written = new Set();
     try {
       for (const name of names) {
+        if (existing.has(name)) { handles.set(name, existing.get(name)); continue; }
         const handle = await directory.getFileHandle(name, { create: true });
         const stamp = await assertDraftFileEmpty(directory, name, handle, attempt);
         handles.set(name, handle);
@@ -1130,6 +1222,10 @@
         assertDraftSaveCurrent(attempt);
         const handle = handles.get(name);
         const stamp = created.get(name);
+        if (existing.has(name)) {
+          await assertProjectFile(directory, name, handle, attempt, storage.bundleSource(next, name));
+          continue;
+        }
         await assertDraftFileEmpty(directory, name, handle, attempt, stamp);
         await writeText(handle, storage.bundleSource(next, name), {
           writableOptions: { mode: "exclusive" },
@@ -1146,7 +1242,18 @@
       );
     } catch (error) {
       if (attempt !== connectionAttempt || !draftBundle) return;
-      throw draftFolderFailure(error, created, written);
+      if (project) for (const [name, stamp] of created) {
+        if (written.has(name)) continue;
+        try {
+          const handle = handles.get(name);
+          const latest = await directory.getFileHandle(name);
+          const file = await latest.getFile();
+          if (latest === handle || typeof handle.isSameEntry === "function" && await handle.isSameEntry(latest)) {
+            if (file.size === 0 && (await file.text()) === "" && (stamp === undefined || stamp === file.lastModified)) await directory.removeEntry(name);
+          }
+        } catch { /* Keep anything that cannot be confirmed empty. */ }
+      }
+      throw draftFolderFailure(error, created, written, project);
     }
     if (attempt !== connectionAttempt || !draftBundle) return;
     try {
@@ -1157,7 +1264,7 @@
         directoryHandle = null;
         stopFolderWatch();
       }
-      throw draftFolderFailure(error, created, written);
+      throw draftFolderFailure(error, created, written, project);
     }
     if (attempt !== connectionAttempt || !draftBundle) return;
     draftBundle = null;
@@ -1205,11 +1312,7 @@
     const folderName = selectedFiles.get(FILES.board).webkitRelativePath?.split("/")[0];
     directoryHandle = null;
     draftBundle = null;
-    if (projectRecord) {
-      await getProjectStore().activate(null);
-      projectRecord = null; projectFolder = null; projectState = null; diagramDirectory = null;
-      dispatch({ type: "projectState", project: null, state: "local" });
-    }
+    await clearActiveProject();
     importedBundle = {
       rootName: folderName || "Imported board bundle",
       boardSource,
@@ -1586,6 +1689,7 @@
         const name = projectBoardName(projectWrites.get(FILES.config), projectRecord.name);
         if (name !== projectRecord.name) {
           projectRecord = await getProjectStore().update(projectRecord.id, { name });
+          setProjectFolder(projectRecord);
           reportProject();
         }
       }
@@ -2494,7 +2598,6 @@
         return { ok: true, file: { fileId: message.fileId, name: handle.name, source: await readDiagramHandle(handle) } };
       }
       case "diagramCreate":
-        if (!message.boardOnly && !message.draft && !directoryHandle && !providerAdapter && !diagramDirectory && !projectRecord) await ensureProject("diagram");
         return { ok: true, file: await (message.path === undefined ? createGalleryDiagram(message) : createTreeDiagram(message)) };
       case "diagramNewFolder":
         return { ok: true, ...await newDiagramFolder(message) };
@@ -2650,6 +2753,7 @@
         const bundle = message.bundle;
         window.LedgerBoardModel.validateBundleSources(bundle?.boardSource, bundle?.configSource, bundle?.historySource);
         if (providerAdapter) await disconnectProviderAdapter();
+        await clearActiveProject();
         directoryHandle = null;
         draftBundle = null;
         importedBundle = { ...bundle, rootName: `${message.provider || "Cloud"} board`, needsExport: false };

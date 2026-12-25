@@ -50,9 +50,16 @@ function fakeIndexedDB() {
   const data = new Map(['projects', 'files', 'revisions', 'settings'].map((name) => [name, new Map()]));
   const calls = [];
   let fail = false;
+  let lost = false;
+  let lostConnection = null;
+  let last = null;
+  let opened = 0;
   const storageKey = (value) => typeof value === 'string' ? value : JSON.stringify(value);
-  const database = {
+  const database = () => {
+    const connection = {
+    close() {},
     transaction(_names) {
+      if (lost || lostConnection === connection) throw new globalThis.DOMException('Connection to Indexed Database server lost', 'InvalidStateError');
       const transaction = { objectStore(name) {
         const values = data.get(name);
         const request = (operation) => { const value = {}; globalThis.queueMicrotask(() => { try { value.result = operation(); value.onsuccess?.(); } catch (error) { value.error = error; value.onerror?.(); } }); return value; };
@@ -66,9 +73,12 @@ function fakeIndexedDB() {
       globalThis.queueMicrotask(() => transaction.oncomplete?.());
       return transaction;
     },
+    };
+    last = connection;
+    return connection;
   };
-  return { open() { const request = {}; globalThis.queueMicrotask(() => { request.result = database; request.onsuccess?.(); }); return request; },
-    fail(value) { fail = value; }, calls };
+  return { open() { opened++; const request = {}; globalThis.queueMicrotask(() => { request.result = database(); request.onsuccess?.(); }); return request; },
+    fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; }, get opened() { return opened; }, calls };
 }
 
 test('the working folder keeps board, diagrams and packs and reports file changes without permission APIs', async () => {
@@ -249,6 +259,53 @@ test('IndexedDB failures fall back once and the next successful write persists p
   assert.equal(store.persistent, true);
   assert.equal(await store.read(record.id, board), 'memory');
   assert.equal(await store.read(record.id, 'KANBAN-CONFIG.md'), 'disk');
+});
+
+test('reading pending memory after a recovered database keeps the value while persisting it', async () => {
+  const indexedDB = fakeIndexedDB();
+  const store = project.createStore(indexedDB);
+  const record = await store.create({ name: 'Recovered' });
+  indexedDB.fail(true);
+  await store.write(record.id, board, 'memory');
+  assert.equal(store.persistent, false);
+  indexedDB.fail(false);
+  assert.equal(await store.read(record.id, board), 'memory');
+  assert.equal(await store.read(record.id, board), 'memory');
+  assert.equal(store.persistent, true);
+});
+
+test('a lost database reconnects once, and a failed read never looks like a missing file', async () => {
+  const indexedDB = fakeIndexedDB();
+  const store = project.createStore(indexedDB);
+  const record = await store.create({ name: 'Recovered' });
+  await store.write(record.id, board, 'first');
+  assert.equal(indexedDB.opened, 1);
+  indexedDB.loseCurrent();
+  assert.equal(await store.read(record.id, board), 'first');
+  assert.equal(indexedDB.opened, 2);
+  indexedDB.lose(true);
+  await assert.rejects(store.read(record.id, board), /Connection to Indexed Database server lost/);
+  indexedDB.lose(false);
+  await store.write(record.id, board, 'second');
+  assert.equal(await store.read(record.id, board), 'second');
+});
+
+test('empty diagram folders are listed and copied, but do not become cloud files', async () => {
+  const { store, record, folder } = await setup();
+  const diagrams = await folder.getDirectoryHandle('diagrams', { create: true });
+  const empty = await diagrams.getDirectoryHandle('Empty', { create: true });
+  await empty.getDirectoryHandle('Nested', { create: true });
+  assert.deepEqual((await Array.fromAsync(diagrams.values())).map((item) => [item.name, item.kind]), [['Empty', 'directory']]);
+  assert.deepEqual((await Array.fromAsync(empty.values())).map((item) => [item.name, item.kind]), [['Nested', 'directory']]);
+  assert.deepEqual(await store.entries(record.id), []);
+  const target = await store.create({ name: 'Copy' });
+  await store.copy(record.id, target.id);
+  const copy = project.folder(store, target.id, 'Copy');
+  assert.equal((await (await (await copy.getDirectoryHandle('diagrams')).getDirectoryHandle('Empty')).getDirectoryHandle('Nested')).kind, 'directory');
+  await empty.removeEntry('Nested');
+  assert.deepEqual(await Array.fromAsync(empty.values()), []);
+  await diagrams.removeEntry('Empty');
+  assert.deepEqual(await Array.fromAsync(diagrams.values()), []);
 });
 
 test('reserved project names are rejected with a friendly error', () => {

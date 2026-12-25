@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  diagramSource, dialog, homeBlank, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
+  diagramSource, dialog, homeBlank, homeUnsaved, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
   watchErrors,
 } from './studio-chrome-fixture.mjs';
 import { banner, drawRectangle, legacySource } from './studio-persistence-helpers.mjs';
@@ -190,7 +190,7 @@ test.describe('Studio top bar', () => {
     const errors = watchErrors(page);
     await page.goto('/?standalone#diagrams');
     await page.locator('#startDiagramsLink').click();
-    await homeBlank(page);
+    await homeUnsaved(page);
     await expect(chip(page)).toHaveText('Draft — not saved yet');
     await drawRectangle(page, [0, 0], [160, 90]);
 
