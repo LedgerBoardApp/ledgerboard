@@ -560,6 +560,19 @@
       });
     }
 
+    async function showAll() {
+      if (sample?.active()) {
+        sample.gallery?.();
+        return true;
+      }
+      const path = store?.getState?.().file?.path;
+      if (store?.getState?.().open && await closeWithTransition() === false) return false;
+      directory?.clearFilter?.();
+      mounted.home?.clearFilters?.();
+      if (path) mounted.home?.focus?.(path);
+      return true;
+    }
+
     // ---- Shapes on Home ----
     // With no diagram open a shape cannot be placed anywhere, so picking one starts a new diagram with
     // it instead of doing nothing. The note says so before anyone tries.
@@ -957,6 +970,10 @@
       }
     }
 
+    function refreshChrome() {
+      mounted.topbar?.render?.();
+    }
+
     // ---- Host-driven reveal (VS Code "Show in Diagrams", file links) ----
 
     async function reveal(file) {
@@ -1221,7 +1238,9 @@
       start,
       ensureStarted,
       showForTicket,
+      showAll,
       refreshContext,
+      refreshChrome,
       updateView,
       onDocumentChange,
       onSampleChange,

@@ -245,6 +245,7 @@
   let diagramTransitionFile = null;
   let cardPreviewFrame = 0;
   let cardPreviewObserver = null;
+  let boardMembersLayoutFrame = 0;
   let sampleReturnTicket = sample.ticketId;
   let sampleReturnToGallery = false;
   let startScreen;
@@ -301,6 +302,7 @@
       backLabel: () => diagramReturnTicket ? `Back to ticket ${diagramReturnTicket}` : null,
       sample: {
         active: sampleActive, back: backToSampleTicket,
+        gallery: () => openSample("diagrams"),
         ticket: () => sampleReturnTicket,
         backLabel: () => sampleReturnToGallery ? "Back to diagrams" : `Back to ticket ${sampleReturnTicket}`,
         files: () => diagramLinks.list().map((file) => ({ ...file, type: "file", path: file.name })),
@@ -354,7 +356,7 @@
 
   function collectElements() {
     const ids = [
-      "appShell", "workspaceName", "boardTitle", "boardWorkspace", "connectedBoardHeading",
+      "appShell", "workspaceName", "boardTitle", "boardWorkspace", "boardAnnouncer", "connectedBoardHeading",
       "globalViewTabs", "globalBoardActions", "boardToolGroup", "projectName", "boardMarkSlot", "workspaceNavSlot", "workspaceThemeSlot",
       "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
@@ -845,6 +847,7 @@
   }
 
   function bindEvents() {
+    observeBoardToolbar();
     elements.boardCloudButton.hidden = !standalone || sampleActive();
     elements.boardCloudButton.addEventListener("click", openBoardCloud);
     elements.boardCloudClose.addEventListener("click", closeBoardCloud);
@@ -1290,7 +1293,7 @@
 
     document.querySelectorAll(".view-tab").forEach((button) => {
       button.addEventListener("click", () => {
-        setView(button.dataset.view);
+        setView(button.dataset.view, { tab: true });
       });
     });
     elements.boardSettingsButton.addEventListener("click", () => openSettings("general", elements.boardSettingsButton));
@@ -2304,6 +2307,32 @@
       const button = [...elements.boardMembers.children].find((item) => item.dataset.personFilter === focused && !item.hidden);
       (button || (overflow.hidden ? null : overflow))?.focus({ preventScroll: true });
     } else if (overflowFocused && !overflow.hidden) overflow.focus({ preventScroll: true });
+  }
+
+  function scheduleBoardMemberLayout() {
+    if (boardMembersLayoutFrame) return;
+    boardMembersLayoutFrame = window.requestAnimationFrame(() => {
+      boardMembersLayoutFrame = 0;
+      layoutBoardMembers();
+    });
+  }
+
+  function observeBoardToolbar() {
+    const group = elements.boardToolGroup;
+    if (window.MutationObserver) {
+      const observer = new window.MutationObserver((records) => {
+        if (records.some((record) => !elements.boardMembers.contains(record.target))) scheduleBoardMemberLayout();
+      });
+      observer.observe(group, { attributes: true, childList: true, subtree: true, attributeFilter: ["hidden", "class", "style"] });
+    }
+    if (window.ResizeObserver) {
+      const observer = new window.ResizeObserver(scheduleBoardMemberLayout);
+      observer.observe(group);
+      for (const child of group.children) {
+        if (child !== elements.boardMembers && child.id !== "filtersPopover" && !child.classList.contains("toolbar-gap")) observer.observe(child);
+      }
+    }
+    if (document.fonts?.addEventListener) document.fonts.addEventListener("loadingdone", scheduleBoardMemberLayout);
   }
 
   function layoutBoardMembers() {
@@ -4664,7 +4693,7 @@
       renderBoard();
       populateAreaFilter();
       title.focus({ preventScroll: true });
-      showToast(`${id} added.`, "success");
+      elements.boardAnnouncer.textContent = `${id} added.`;
     } catch (error) {
       if (error.message === "Ticket title is required.") {
         title.setCustomValidity(error.message);
@@ -5845,6 +5874,7 @@
     diagramReturnPanel = false;
     const fileId = diagramTransitionFile;
     diagramTransitionFile = null;
+    diagramGallery?.refreshChrome();
     const change = () => {
       setView("board");
       if (panel) openCardDialog(id);
@@ -6098,13 +6128,17 @@
       diagramGallery?.onDocumentChange(true);
       diagramGallery?.updateView("diagrams");
       void diagramLinks.refresh();
-      showToast(`Created ${card.title} and linked it to ${id}.`, "success");
+      window.LedgerBoardStudio.ui.announce(`Created ${card.title} and linked it to ${id}.`);
     });
   }
 
   function renderDiagramTray() {
     const available = diagramLinks.available() && diagramLinks.folder();
-    elements.boardLinkDiagramsButton.hidden = !state.board || !available;
+    const hidden = !state.board || !available;
+    if (elements.boardLinkDiagramsButton.hidden !== hidden) {
+      elements.boardLinkDiagramsButton.hidden = hidden;
+      layoutBoardMembers();
+    }
     if (!available && diagramTrayOpen) toggleDiagramTray(false);
     if (!diagramTrayOpen) return;
     const list = diagramLinks.list();
@@ -7183,7 +7217,18 @@
     }
   }
 
-  function setView(view, { fromLocation = false, anchor } = {}) {
+  function setView(view, { fromLocation = false, anchor, tab = false } = {}) {
+    if (tab && view === "diagrams" && state.currentView === "diagrams" && !elements.diagramsView.hidden && diagramEditor?.store.getState().open) {
+      const gallery = ensureDiagrams().gallery;
+      void gallery.showAll().then((closed) => {
+        if (!closed) return;
+        diagramReturnTicket = null;
+        diagramReturnPanel = false;
+        diagramTransitionFile = null;
+        gallery.refreshChrome();
+      });
+      return;
+    }
     if (sampleActive() && view === "home") {
       leaveSample({ fromLocation, home: true });
       return;
@@ -7199,6 +7244,12 @@
     }
     const previous = state.currentView;
     if (previous !== view && elements.cardDialog.open && !closeCardDialog({ restore: false })) return;
+    const boardTabTicket = tab && view === "board" && previous === "diagrams" ? diagramReturnTicket : null;
+    if (tab && view === "board" && previous === "diagrams") {
+      diagramReturnTicket = null;
+      diagramReturnPanel = false;
+      diagramTransitionFile = null;
+    }
     if (view === "settings" && previous !== "settings") {
       if (["board", "analytics"].includes(previous)) state.settingsContext = previous;
       else state.settingsContext = "board";
@@ -7252,6 +7303,7 @@
       const diagrams = ensureDiagrams();
       void diagrams.gallery.ensureStarted();
       diagrams.editor.show();
+      diagrams.gallery.refreshChrome();
     }
     if (context === "board" && state.board) {
       revealMobileColumn({ instant: true });
@@ -7260,7 +7312,7 @@
       if (previous === "diagrams" && !sampleActive()) {
         const file = diagramEditor?.store.getState().file;
         void diagramLinks.refresh(file?.fileId ? { fileId: file.fileId } : {});
-        const ticket = diagramReturnTicket;
+        const ticket = boardTabTicket || diagramReturnTicket;
         const panel = diagramReturnPanel;
         diagramReturnTicket = null;
         diagramReturnPanel = false;

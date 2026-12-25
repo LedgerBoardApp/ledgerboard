@@ -754,10 +754,10 @@
       const ticketId = current.filter?.ticketId ?? "";
       toolbar.hidden = false;
       searchBox.hidden = !rooted || !total;
-      filters.hidden = !rooted || !total;
-      const available = new Set([...metadata.values()].flatMap(item => item.kinds ?? []));
+      const available = new Set((current.entries ?? []).flatMap(file => metadata.get(file.fileId)?.kinds ?? []));
+      filters.hidden = !rooted || !total || available.size < 2;
       const choices = FILTERS.filter(([id]) => id === "all" || available.has(id));
-      if (kind !== "all" && !available.has(kind)) kind = "all";
+      if (kind !== "all" && (available.size < 2 || !available.has(kind))) kind = "all";
       if (filters.dataset.choices !== choices.map(([id]) => id).join("|")) {
         filters.dataset.choices = choices.map(([id]) => id).join("|");
         filters.replaceChildren(...choices.map(([id, label]) => el("button", {
@@ -964,6 +964,7 @@
 
     const api = {
       render: () => render({ force: true }),
+      clearFilters: () => clearSearch(false),
       focus(path) {
         if (path && focusCard(path)) { lastFocus = path; return; }
         if (lastFocus && focusCard(lastFocus)) return;

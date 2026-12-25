@@ -109,7 +109,7 @@
     function navigate(event, view) {
       if (!plain(event)) return;
       event.preventDefault();
-      setView(view, view === "home" ? { anchor: "home" } : {});
+      setView(view, view === "home" ? { anchor: "home" } : { tab: view === "board" || view === "diagrams" });
     }
 
     function updateLinks() {

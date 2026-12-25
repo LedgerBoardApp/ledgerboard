@@ -114,9 +114,10 @@
     const starters = [["launch-flow", "Flowchart"], ["hosting-on-azure", "Azure"], ["hosting-on-aws", "AWS"], ["hosting-on-gcp", "Google Cloud"]]
       .map(([id, name]) => dom.el("button", { type: "button", class: "studio-empty-start", "aria-label": name, dataset: { start: id }, onClick: () => startFrom(id) },
         dom.el("span", { class: "studio-empty-start-art", "aria-hidden": "true" }), dom.el("span", {}, name)));
+    const emptyStarts = dom.el("div", { class: "studio-empty-starts", role: "group", "aria-label": "Starting points" }, starters);
     const emptyHint = dom.el("div", { id: "studioEmptyHint", class: "studio-empty-hint", hidden: true },
       dom.el("p", { class: "studio-empty-hint-title" }, "Drag a shape in, or start from one of these."),
-      dom.el("div", { class: "studio-empty-starts", role: "group", "aria-label": "Starting points" }, starters));
+      emptyStarts);
     host.append(emptyHint);
     const textCounter = dom.el("div", { id: "studioTextCounter", class: "studio-text-counter", hidden: true });
     host.append(textCounter);
@@ -609,11 +610,39 @@
     function hasContent(page) {
       return Boolean(page) && m.visibleDiagramPage(page).order.length > 0;
     }
+    function fitEmptyHint() {
+      if (emptyHint.hidden || !starters.length) return;
+      const hostBox = host.getBoundingClientRect();
+      if (!hostBox.width || !hostBox.height) return;
+      emptyStarts.hidden = false;
+      const dockBox = dock?.getBoundingClientRect();
+      const pagesBox = doc.getElementById("studioPages")?.getBoundingClientRect();
+      const top = dockBox?.height ? dockBox.bottom - hostBox.top + 8 : 8;
+      const bottom = pagesBox?.height ? pagesBox.top - hostBox.top - 8 : hostBox.height - 8;
+      const available = bottom - top;
+      const title = emptyHint.querySelector(".studio-empty-hint-title").getBoundingClientRect().height;
+      const grid = root.getComputedStyle(emptyStarts);
+      const columns = grid.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+      const rowHeight = Math.max(...starters.slice(0, columns).map((button) => button.getBoundingClientRect().height));
+      const rowGap = Number.parseFloat(grid.rowGap) || 0;
+      const hintGap = Number.parseFloat(root.getComputedStyle(emptyHint).rowGap) || 0;
+      if (!rowHeight) return;
+      const rows = Math.max(0, Math.min(Math.ceil(starters.length / columns),
+        Math.floor((available - title - hintGap + rowGap) / (rowHeight + rowGap))));
+      const visible = rows * columns;
+      for (const [index, button] of starters.entries()) {
+        button.hidden = index >= columns && index >= visible;
+      }
+      emptyStarts.hidden = visible === 0;
+      emptyHint.style.visibility = available < title ? "hidden" : "";
+      const active = starters.indexOf(doc.activeElement);
+      if (active >= 0 && active >= visible) (visible ? starters[0] : svg).focus({ preventScroll: true });
+    }
     function updateEmptyHint() {
       const show = Boolean(state.document) && !hasContent(state.preview ?? state.page) && !drawing() && !ghostRef;
       if (show) paintStarters();
-      if (emptyHint.hidden === !show) return;
-      emptyHint.hidden = !show;
+      if (emptyHint.hidden !== !show) emptyHint.hidden = !show;
+      if (show) fitEmptyHint();
     }
 
     // ---- Viewport -------------------------------------------------------------
@@ -4946,6 +4975,7 @@
       const before = size;
       measureHost();
       layoutDock();
+      fitEmptyHint();
       if (panelWidthChange) {
         panelWidthChange = false;
         releaseOpeningFit();
@@ -5168,10 +5198,14 @@
     if (typeof root.ResizeObserver === "function") {
       const observer = new root.ResizeObserver(onResize);
       observer.observe(host);
+      if (dock) observer.observe(dock);
+      const pages = doc.getElementById("studioPages");
+      if (pages) observer.observe(pages);
       cleanups.push(() => observer.disconnect());
     } else {
       listen(root, "resize", onResize);
     }
+    if (doc.fonts?.ready) void doc.fonts.ready.then(fitEmptyHint);
     if (typeof root.MutationObserver === "function" && doc.body) {
       const observer = new root.MutationObserver(applyTheme);
       observer.observe(doc.body, { attributes: true, attributeFilter: ["class"] });

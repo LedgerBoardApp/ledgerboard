@@ -466,8 +466,10 @@ for (const theme of ['light', 'dark']) {
 test('toasts use the approved shape and readable fixed colours', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await quickAdd(page, 'Toast style');
-  const toast = page.locator('.toast').last();
+  const id = await quickAdd(page, 'Toast style');
+  await page.locator(`[data-card-id="${id}"]`).click({ button: 'right' });
+  await page.locator('#duplicateCardActionButton').click();
+  const toast = page.locator('.toast').filter({ hasText: 'duplicated.' });
   await expect(toast).toBeVisible();
   await expect(toast).toHaveCSS('border-radius', '12px');
   await expect(toast).toHaveCSS('font-size', '15px');

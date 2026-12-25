@@ -111,12 +111,15 @@ The Studio fills the window under the header and has four areas:
   for it and stays open until you close it.
 
 In a window 720 pixels wide or less the sidebar and inspector open over the canvas. On a phone the
-shape palette sits at the bottom; Format covers that palette, not the selected drawing.
+shape palette sits at the bottom; swipe across shapes in every tab, and **Packs…** sits beside
+search without taking another row. Format covers that palette, not the selected drawing.
 
 ### Manage diagrams and folders
 
 **Home** appears when no diagram is open; choose **Diagrams** in the top bar to close the diagram
-and return to it. Home shows a picture, the name, linked tickets and a chain button for each
+and return to it. Choosing the app's **Diagrams** tab while a drawing is open saves it and shows
+Home; from **Board**, it returns to the last drawing, whose back action says **All diagrams**.
+Home shows a picture, the name, linked tickets and a chain button for each
 diagram. The **Folders** button opens the closed-by-default folder tree. Diagrams are grouped under
 **Top level** when there are folders, or **All diagrams** without them, and one heading per folder;
 each heading has a **New here** button. With at least 12
@@ -124,7 +127,7 @@ diagrams, **Recent** shows the four most recently changed diagrams first. Hover 
 name for the full name and when it was last changed. An older
 `.ledger.json` diagram is marked **Older format** on Home and in the tree. The gallery searches
 names, folders and linked tickets; filters for Flowcharts, Azure, AWS and Google Cloud appear only
-when their shapes are present. The quiet **Open** menu offers **Open a file…**, **Import Mermaid…**
+when at least two kinds are present. The quiet **Open** menu offers **Open a file…**, **Import Mermaid…**
 (see [Import Mermaid](#import-mermaid)), and OneDrive or GitHub when available. With no diagrams,
 Home shows **Draw your first diagram**, **Start with an empty page, or change one of these.** and
 the starting points as pictures. While Home is showing, click a shape in the **Shapes** tab, or
@@ -210,14 +213,16 @@ use** (<kbd>Q</kbd>) at the end of the dock.
 New shapes use an ink outline and bold labels; new arrows have an open head and rounded elbow bends.
 Pages with older plain shapes keep that look, and a default style you choose in [Format](#format)
 always wins. An empty canvas says **Drag a shape in, or start from one of these.** and offers four
-small starting pictures: Flowchart, Azure, AWS and Google Cloud.
+small starting pictures: Flowchart, Azure, AWS and Google Cloud. Short phones show only the
+suggestions that fit between the tools and the page tabs.
 
 ### Add shapes from the library
 
 The **Shapes** tab starts with Box, Start or end, Decision, Note and Text, followed by Group.
 Then come Basic shapes, Flowchart, Symbols, Annotation, Services and any added packs, in that order.
 Up to eight recently used shapes appear above them when you reopen the palette or switch back to
-Shapes; the list does not move while you draw. Type in **Search shapes** to search every library.
+Shapes; the list does not move while you draw. The phone palette omits section headings and
+recently used shapes. Type in **Search shapes** to search every library.
 The **Azure**, **AWS** and **Google** tabs start with their boundaries, then named services in
 groups. Cloud tabs use original, built-in service icons until official icons are added; each service
 keeps its provider's name on the canvas.
@@ -706,7 +711,8 @@ If the model is unavailable, blocked or replies invalidly, nothing changes.
 The board shows a live first-page picture for each linked ticket without opening Diagrams first.
 Choose it to open the drawing; **Back to ticket** returns to the same ticket. Done tickets show
 only a small diagram icon. In a ticket panel choose **Choose a diagram** to search and link one,
-or **Draw a new one** to create a named drawing already linked to that ticket. **Remove the link**
+or **Draw a new one** to create a named drawing already linked to that ticket; its creation is
+announced without covering the shapes. **Remove the link**
 does not delete the diagram; **Undo** reverses a link or unlink. **Show the picture on the card**
 is on by default and writes an optional `Diagram picture: off` detail only when turned off.
 
