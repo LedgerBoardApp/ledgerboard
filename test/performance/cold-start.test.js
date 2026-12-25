@@ -48,6 +48,19 @@ test('cold board startup compiles only critical scripts and keeps the complete S
   }
 });
 
+test('landing artwork shares static definitions without delaying cold board parsing', () => {
+  const html = buildWebviewHtml();
+  const landing = html.slice(html.indexOf('id="startHome"'), html.indexOf('</main>'));
+  const definitions = [...landing.matchAll(/<symbol id="(landing-art-[^"]+)"/g)].map((match) => match[1]);
+  const references = [...landing.matchAll(/<use href="#(landing-art-[^"]+)"/g)].map((match) => match[1]);
+  const svg = [...landing.matchAll(/<svg[^>]*>([\s\S]*?)<\/svg>/g)].reduce((total, match) => total + match[0].length, 0);
+  assert.ok(definitions.length > 0);
+  assert.equal(new Set(definitions).size, definitions.length);
+  assert.ok(references.length > definitions.length);
+  assert.ok(references.every((id) => definitions.includes(id)));
+  assert.ok(svg < 230_000, `Static landing artwork is ${svg} bytes; budget is 230000 bytes.`);
+});
+
 test('finding 50 links in 200 diagrams reads only the headers within 150ms', () => {
   const links = require('../../src/webview/diagram-links.js');
   const files = Array.from({ length: 200 }, (_, index) => {

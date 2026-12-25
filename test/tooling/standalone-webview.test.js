@@ -64,8 +64,19 @@ test('the standalone build includes the landing shell before the host app', () =
   const controller = html.indexOf('data-ledgerboard-module="landing"');
   const app = html.indexOf('function hasUnsavedLocalWork');
   assert.ok(styles > 0 && shell > styles && controller > shell && app > controller);
-  assert.match(html, /id="startHeader" hidden/);
-  assert.match(html, /id="startHome" aria-labelledby="startWelcome" hidden/);
+  assert.doesNotMatch(html, /id="startHeader"[^>]* hidden/);
+  assert.doesNotMatch(html, /id="startHome"[^>]* hidden/);
+  assert.match(html, /<body[^>]*data-ledgerboard-host="site"/);
+  assert.match(html, /id="entryWaiting"[^>]*aria-label="Loading LedgerBoard"/);
+  assert.match(html, /id="welcomePanel"[^>]*hidden/);
+  const entry = html.indexOf('function defineLedgerBoardEntry');
+  const icon = html.indexOf('<link rel="icon"');
+  const general = html.slice(html.indexOf('</main>')).search(/\.app-shell\s*\{/);
+  const board = html.search(/--board-pad:\s*clamp\(/);
+  const ticket = html.search(/\.ticket-panel\s*\{/);
+  const studio = html.indexOf('/* Studio layout.');
+  const end = html.indexOf('</main>');
+  assert.ok(entry > 0 && entry < shell && end > shell && icon > 0 && icon < html.indexOf('</head>') && general > 0 && board > end && ticket > end && studio > end);
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
   assert.match(html, /id="startOpenFileButton" type="button"/);
@@ -73,14 +84,19 @@ test('the standalone build includes the landing shell before the host app', () =
   assert.match(html, /id="startTogetherLink"/);
   assert.match(html, /id="landingHero"/);
   assert.match(html, /<template id="ledgerboardLandingScript">[\s\S]*?data-ledgerboard-module="landing"[\s\S]*?<\/template>/);
-  assert.match(html, /if\s*\(standalone\)\s*\{\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\);/);
+  assert.match(html, /(?:if\s*\(standalone\)|standalone&&)\s*[\({]?\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\)/);
   assert.doesNotMatch(html, /id="marketing"|id="start-flow-art"/);
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });
 
+test('the built start page has no inline style attributes', () => {
+  const html = buildWebviewHtml();
+  assert.equal([...html.matchAll(/\sstyle="/gi)].length, 0);
+});
+
 test('the generated board bundles its scoped styles and real workspace controls', () => {
   const html = buildWebviewHtml();
-  const boardStyles = html.indexOf('--board-pad: clamp(');
+  const boardStyles = html.search(/--board-pad:\s*clamp\(/);
   const studioStyles = html.indexOf('/* Studio layout.');
   assert.ok(boardStyles > 0 && studioStyles > boardStyles);
   for (const id of ['boardWorkspace', 'boardActionsMenu', 'filtersPopover', 'boardMembers', 'boardGuideButton']) {
@@ -107,9 +123,10 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
+    let expected = compact ? transformSync(source, {
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: name === 'app',
     }).code.trimEnd() : source;
+    if (name === 'app') expected = expected.replace(/^\(function\s*\(/, '(function startKanbanApp(');
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
@@ -123,7 +140,7 @@ test('the generated webview does not inject HTML indentation into classic script
 test('the cold board compacts its app script without changing names or user-facing strings', () => {
   const source = fs.readFileSync(repositoryPath('src', 'webview', 'app.js'), 'utf8');
   const html = buildWebviewHtml();
-  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+  const script = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="app")?>([\s\S]*?)<\/script>/g)]
     .map((match) => match[1]).find((value) => value.includes('function startKanbanApp'));
   assert.ok(script);
   assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.9);

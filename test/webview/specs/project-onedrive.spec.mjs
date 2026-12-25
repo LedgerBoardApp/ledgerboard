@@ -612,6 +612,8 @@ test('the place dialog fits a phone and exposes only the cloud in the saved bar'
   await page.reload();
   await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
   await expect(page.locator('#saveStateAction')).toHaveCSS('font-size', '0px');
+  await expect(page.locator('#saveStateAction')).toBeVisible();
+  await expect(page.locator('#startThemeButton')).toBeVisible();
   expect(await page.locator('#saveStateAction').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Sign in"');
   const signIn = await page.locator('#saveStateAction').boundingBox();
   const theme = await page.locator('#startThemeButton').boundingBox();

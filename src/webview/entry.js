@@ -1,0 +1,269 @@
+(function defineLedgerBoardEntry(root) {
+  "use strict";
+
+  const doc = root.document;
+  const body = doc.body;
+  const host = body.dataset.ledgerboardHost === "vscode" ? "vscode" : "site";
+  const THEME = "ledgerboard.start.theme";
+  const PROJECT = "ledgerboard.start.project";
+  const byId = (id) => doc.getElementById(id);
+  const actions = new Map();
+  let ready = false;
+  let announced = false;
+  let queued = null;
+  let actionReady = false;
+  let recent = read(PROJECT);
+  let recentKnown = false;
+
+  function read(key) {
+    try { return root.localStorage?.getItem(key); } catch { return null; }
+  }
+
+  function remember(key, value) {
+    try {
+      if (value === null) root.localStorage?.removeItem(key);
+      else root.localStorage?.setItem(key, value);
+    } catch { /* The choice still applies in this tab. */ }
+  }
+
+  function cssText(value) {
+    return `"${value.replace(/["\\\u0000-\u001f]/g, (character) => character === '"' || character === '\\'
+      ? `\\${character}` : `\\${character.charCodeAt(0).toString(16)} `)}"`;
+  }
+
+  function recentState() {
+    body.dataset.startRecent = recent ? "true" : "false";
+    if (recent) body.style.setProperty("--entry-project", cssText(recent));
+    else body.style.removeProperty("--entry-project");
+  }
+
+  function route() {
+    const hash = root.location.hash;
+    const path = root.location.pathname;
+    const value = hash.replace(/^#\/?/, "");
+    if (host === "vscode") return { view: "board", sample: null };
+    if (/(?:^|\/)draw(?:\/(?:index\.html)?|$)/.test(path)) return { view: "board", sample: null };
+    if (/\/diagram(?:\/(?:index\.html)?|$)/.test(path) || /^d=/.test(value) || /^(?:diagrams|diagram)$/.test(value)) return { view: "diagrams", sample: null };
+    if (value === "example/analytics" || value === "sample/analytics") return { view: "board", sample: "analytics" };
+    if (value === "example/diagrams" || value === "sample/diagrams") return { view: "diagrams", sample: "diagrams" };
+    if (value === "flow" || value === "sample/diagram" || /^sample\/diagram\/[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value)) {
+      return { view: "diagrams", sample: "diagram" };
+    }
+    if (value === "example" || value === "sample") return { view: "board", sample: "board" };
+    if (/^board(?:$|\/)/.test(value)) return { view: "board", sample: null };
+    if (value === "settings" || value === "analytics") return { view: value, sample: null };
+    if (["about", "home", "tour", "files", "faq", "together"].includes(value)) return { view: "home", sample: null, anchor: value };
+    if (/\/about(?:\/(?:index\.html)?|$)/.test(path)) return { view: "home", sample: null, anchor: "" };
+    return { view: "home", sample: null };
+  }
+
+  function view(next) {
+    if (next) body.dataset.startView = next;
+    return body.dataset.startView;
+  }
+
+  function paintTheme(dark, persist = false) {
+    const rootElement = doc.documentElement;
+    rootElement.classList.toggle("dark", dark);
+    rootElement.dataset.theme = dark ? "dark" : "light";
+    body.classList.toggle("vscode-dark", dark);
+    body.classList.toggle("vscode-light", !dark);
+    for (const meta of doc.querySelectorAll('meta[name="theme-color"]')) meta.content = dark ? "#121118" : "#fff";
+    syncThemeButton();
+    if (persist) remember(THEME, dark ? "dark" : "light");
+  }
+
+  function syncThemeButton() {
+    const button = byId("startThemeButton");
+    if (button) {
+      const dark = doc.documentElement.classList.contains("dark");
+      button.setAttribute("aria-pressed", String(dark));
+      button.setAttribute("aria-label", dark ? "Light mode" : "Dark mode");
+      button.title = dark ? "Light mode" : "Dark mode";
+    }
+  }
+
+  function project(name) {
+    if (host !== "site") return;
+    recentKnown = true;
+    const next = typeof name === "string" && name.trim() ? name.trim() : null;
+    if (recent !== next) {
+      recent = next;
+      remember(PROJECT, next);
+    }
+    recentState();
+    paintRecent();
+  }
+
+  function paintRecent() {
+    syncThemeButton();
+    const link = byId("startContinue");
+    const wrap = byId("startResume");
+    if (!link || !wrap) return false;
+    wrap.hidden = !recent;
+    if (recent) {
+      const label = `Continue ${recent}`;
+      link.querySelector("span").textContent = label;
+      link.setAttribute("aria-label", label);
+      link.querySelector("use").setAttribute("href", "#start-board-icon");
+    }
+    body.dataset.startPainted = "true";
+    return true;
+  }
+
+  function fonts() {
+    if (!doc.fonts?.load) return;
+    void doc.fonts.load("400 16px Schibsted").catch(() => {});
+    void doc.fonts.load("400 16px 'Atkinson Mono'").catch(() => {});
+  }
+
+  function announce(text) {
+    const status = byId("entryActionStatus");
+    if (status) status.textContent = text;
+  }
+
+  function acknowledge(id, text) {
+    doc.querySelectorAll("[data-entry-pending]").forEach((node) => {
+      delete node.dataset.entryPending;
+      node.removeAttribute("aria-busy");
+    });
+    if (!id) { announce(""); return; }
+    const node = byId(id);
+    if (node) { node.dataset.entryPending = "true"; node.setAttribute("aria-busy", "true"); }
+    if (text) announce(text);
+  }
+
+  function menu(open) {
+    const button = byId("landingOpenMenuButton");
+    const list = byId("landingOpenMenu");
+    if (!button || !list) return;
+    list.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (open) list.querySelector("button")?.focus();
+  }
+
+  function guide(kind) {
+    const dialog = byId("startGuideDialog");
+    const pane = byId(kind === "file" ? "startFilePane" : kind === "folder" ? "startFolderPane" : "startGuidePane");
+    if (!dialog || !pane) return;
+    for (const item of dialog.querySelectorAll(":scope > section")) item.hidden = item !== pane;
+    dialog.setAttribute("aria-labelledby", pane.querySelector("h2").id);
+    if (!dialog.open) dialog.showModal();
+    byId("startGuideClose")?.focus();
+  }
+
+  function capture(event) {
+    if (ready || host !== "site" || !(event.target instanceof Element) || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startOpenFolderButton, #startOpenFileButton, #startChooseFolderButton, #startChooseFileButton, #startGuideClose");
+    if (!node) return;
+    if (node.id === "startThemeButton") {
+      event.preventDefault(); event.stopPropagation();
+      if (queued) { queued = null; acknowledge(null); menu(false); byId("startGuideDialog")?.close(); }
+      paintTheme(!doc.documentElement.classList.contains("dark"), true);
+      return;
+    }
+    if (node.id === "startGuideClose") {
+      if (queued) { queued = null; acknowledge(null); }
+      byId("startGuideDialog")?.close();
+      return;
+    }
+    let kind;
+    if (node.id === "landingSample") kind = "sample";
+    else if (node.id === "startNewBoardButton") kind = "board";
+    else if (node.id === "startNewDiagramButton") kind = "diagram";
+    else if (node.id === "startContinue") kind = "continue";
+    else if (node.id === "landingOpenMenuButton") kind = "menu";
+    else if (node.id === "startOpenFolderButton") kind = "folder-guide";
+    else if (node.id === "startOpenFileButton" || node.id === "startChooseFileButton") kind = "file";
+    else if (node.id === "startChooseFolderButton") kind = "folder";
+    if (!kind) return;
+    event.preventDefault(); event.stopPropagation();
+    queued = { kind, id: node.id };
+    if (kind === "menu") {
+      if (byId("landingOpenMenu")?.hidden === false) { menu(false); queued = null; acknowledge(null); }
+      else { menu(true); acknowledge(node.id, "Open your own. Choose a folder or a file."); }
+    } else if (kind === "folder-guide") {
+      menu(false); guide("folder"); acknowledge(node.id, "Choose a board folder.");
+    } else {
+      if (kind === "folder" || kind === "file") menu(false);
+      if (kind === "folder" && byId("startGuideDialog")?.open) acknowledge(node.id, "Opening a board folder.");
+      else acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
+        : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project." : "Opening a diagram file.");
+    }
+  }
+
+  function connect(handlers) {
+    for (const [name, handler] of Object.entries(handlers)) actions.set(name, handler);
+    actionReady = true;
+  }
+
+  function replay() {
+    if (!actionReady || !queued) return;
+    const next = queued;
+    queued = null;
+    acknowledge(null);
+    if (next.kind === "menu") return;
+    if (next.kind === "folder-guide") { guide("folder"); return; }
+    const handler = actions.get(next.kind);
+    if (handler) Promise.resolve().then(() => handler()).catch((error) => {
+      announce(error?.message || "The action could not be opened.");
+      if (next.kind === "folder" || next.kind === "file") recover(next.kind, error);
+    });
+  }
+
+  function complete(message) {
+    if (message && !announced) { announce(message); announced = true; }
+    if (ready) return;
+    ready = true;
+    body.dataset.entryReady = "true";
+    replay();
+  }
+
+  function recover(kind, error) {
+    if (kind !== "file" && kind !== "folder") return;
+    if (error && !["NotAllowedError", "SecurityError", "permission"].includes(error.name || error.code)) return;
+    acknowledge(null);
+    guide(kind);
+    announce(kind === "file" ? "The browser needs a fresh press to open a file." : "The browser needs a fresh press to open a folder.");
+    const saved = byId("startSavedBoardButton");
+    const button = byId(kind === "file" ? "startChooseFileButton" : "startChooseFolderButton");
+    if (kind === "folder" && error?.name === "permission" && saved && !saved.hidden) { saved.focus(); return; }
+    if (button) button.focus();
+  }
+
+  function pending() { return queued?.kind ?? null; }
+
+  if (host === "site") {
+    body.dataset.startHost = "true";
+    recentState();
+    paintTheme(read(THEME) === "dark");
+    view(route().view);
+    root.addEventListener("hashchange", () => {
+      if (!ready && !queued) view(route().view);
+    });
+  } else {
+    body.dataset.startView = "board";
+  }
+  if (host === "site") {
+    doc.addEventListener("click", capture, true);
+  }
+  const waiting = byId("entryWaiting");
+  if (waiting && (host === "vscode" || route().view !== "home")) {
+    root.setTimeout(() => { if (!ready) waiting.dataset.delayed = "true"; }, 500);
+    root.setTimeout(() => {
+      if (ready) return;
+      const label = byId("entryWaitingLabel");
+      if (!label) return;
+      const target = route();
+      label.textContent = target.sample === "board" || target.sample === "analytics" || target.sample === "diagram" || target.sample === "diagrams"
+        ? "Opening the sample…" : recent && target.view === "board" ? `Opening ${recent}…` : target.view === "diagrams" ? "Opening your diagrams…" : "Opening…";
+      waiting.dataset.message = "true";
+    }, 1500);
+  }
+  fonts();
+  root.LedgerBoardEntry = Object.freeze({
+    host, route, view, theme: paintTheme, project, recent: () => recent, recentKnown: () => recentKnown,
+    connect, ready: complete, pending, recover, guide, menu, announce, paint: paintRecent, fonts,
+  });
+})(window);

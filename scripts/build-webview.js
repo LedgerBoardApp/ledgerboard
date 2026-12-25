@@ -3,11 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { transformSync } = require('esbuild');
+const { buildLandingDemo } = require('./build-landing-demo.js');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
 const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
+const SYNTAX_COMPACT = new Set(['app.js', 'entry.js', 'ticket-panel.js', 'storage-contract.js']);
+const IDENTIFIER_COMPACT = new Set(['entry.js']);
 
 function readSource(fileName) {
   return fs.readFileSync(path.join(SOURCE_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
@@ -18,21 +21,26 @@ function indent(source, spaces) {
   return source.trimEnd().split('\n').map((line) => (line ? `${prefix}${line}` : '')).join('\n');
 }
 
-function inlineStyle(source) {
+function inlineStyle(source, compact = false) {
+  if (compact) {
+    const header = source.match(/^\/\*[\s\S]*?\*\//)?.[0];
+    const css = transformSync(source, { loader: 'css', minifyWhitespace: true, minifySyntax: false, legalComments: 'none' }).code;
+    source = header ? `${header}\n${css}` : css;
+  }
   return `    <style nonce="${INLINE_NONCE}">\n${indent(source, 6)}\n    </style>`;
 }
 
-function inlineTheme() {
-  const fonts = [
-    ['__LEDGERBOARD_SCHIBSTED_FONT__', 'SchibstedGrotesk-latin.woff2'],
-    ['__LEDGERBOARD_ATKINSON_FONT__', 'AtkinsonHyperlegibleMono-latin.woff2'],
-  ];
+function inlineTheme(mono = false) {
+  const marker = mono ? '__LEDGERBOARD_ATKINSON_FONT__' : '__LEDGERBOARD_SCHIBSTED_FONT__';
+  const font = mono ? 'AtkinsonHyperlegibleMono-latin.woff2' : 'SchibstedGrotesk-latin.woff2';
   let source = readSource('theme.css');
-  for (const [marker, file] of fonts) {
-    if (!source.includes(marker)) throw new Error(`Missing theme font marker: ${marker}`);
-    const bytes = fs.readFileSync(path.join(REPOSITORY_ROOT, 'fonts', file));
-    source = source.replace(marker, bytes.toString('base64'));
-  }
+  const faces = [...source.matchAll(/@font-face\s*\{[^}]*\}/g)].map((match) => match[0]);
+  const face = faces.find((value) => value.includes(marker));
+  if (!face) throw new Error(`Missing theme font marker: ${marker}`);
+  if (mono) source = face;
+  else source = source.replace(faces.find((value) => value.includes('__LEDGERBOARD_ATKINSON_FONT__')), '');
+  const bytes = fs.readFileSync(path.join(REPOSITORY_ROOT, 'fonts', font));
+  source = source.replace(marker, bytes.toString('base64'));
   return inlineStyle(source);
 }
 
@@ -64,13 +72,16 @@ function inlineScript(source, moduleName, spaces = 6) {
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
   // Keep cold scripts compact without renaming APIs or changing literals.
+  const wrapper = source.match(/^\s*(?:\/\/[^\n]*\n\s*)*\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
   source = transformSync(source, {
     charset: 'utf8',
     legalComments: 'none',
     minifyWhitespace: true,
-    minifyIdentifiers: false,
-    minifySyntax: false,
+    minifyIdentifiers: IDENTIFIER_COMPACT.has(fileName),
+    minifySyntax: SYNTAX_COMPACT.has(fileName),
   }).code;
+  // esbuild drops a named IIFE when it is not recursive; keep the named startup/debugging boundary.
+  if (wrapper && SYNTAX_COMPACT.has(fileName)) source = source.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/, `(function ${wrapper}(`);
   return inlineScript(source, moduleName, 0);
 }
 
@@ -180,12 +191,14 @@ function bundleModules(fileNames, globalName, prior = [], { thumbnail = false } 
 }
 
 function inlineScripts(fileNames) {
-  return fileNames.map((fileName) => inlineScript(readSource(fileName), fileName.replace(/\.js$/, ''))).join('\n');
+  return fileNames.map((fileName) => inlineCritical(fileName, fileName.replace(/\.js$/, ''))).join('\n');
 }
 
 function buildWebviewHtml(_options = {}) {
   const thumbnailFiles = THUMBNAIL_MODULES.flatMap(([, files]) => files);
   const diagramModules = DIAGRAM_MODULES.filter((file) => !thumbnailFiles.includes(file));
+  const landing = Object.entries(buildLandingDemo()).reduce((html, [name, content]) =>
+    html.replace(`<!-- LEDGERBOARD_LANDING_${name} -->`, () => content), readSource('landing.html'));
   const prior = [];
   const thumbnails = THUMBNAIL_MODULES.map(([name, files]) => {
     const script = inlineScript(bundleModules(files, 'LedgerBoardDiagram', prior, { thumbnail: true }), name);
@@ -194,14 +207,17 @@ function buildWebviewHtml(_options = {}) {
   }).join('\n');
   const replacements = new Map([
     ['    <!-- LEDGERBOARD_THEME -->', inlineTheme()],
+    ['    <!-- LEDGERBOARD_MONO -->', inlineTheme(true)],
     ['    <!-- LEDGERBOARD_ICON -->', inlineIcon()],
-    ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'))],
-    ['    <!-- LEDGERBOARD_LANDING_STYLES -->', inlineStyle(readSource('landing.css'))],
-    ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'))],
-    ['    <!-- LEDGERBOARD_TICKET_PANEL_STYLES -->', inlineStyle(readSource('ticket-panel.css'))],
+    ['    <!-- LEDGERBOARD_ENTRY_STYLES -->', inlineStyle(readSource('entry.css'))],
+    ['    <!-- LEDGERBOARD_STYLES -->', inlineStyle(readSource('styles.css'), true)],
+    ['    <!-- LEDGERBOARD_LANDING_STYLES -->', inlineStyle(readSource('landing.css'), true)],
+    ['    <!-- LEDGERBOARD_BOARD_STYLES -->', inlineStyle(readSource('board.css'), true)],
+    ['    <!-- LEDGERBOARD_TICKET_PANEL_STYLES -->', inlineStyle(readSource('ticket-panel.css'), true)],
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
-    ['    <!-- LEDGERBOARD_LANDING -->', indent(readSource('landing.html'), 4)],
+    ['    <!-- LEDGERBOARD_LANDING -->', indent(landing, 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
+    ['    <!-- LEDGERBOARD_ENTRY -->', inlineCritical('entry.js')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],
     ['    <!-- LEDGERBOARD_MODEL -->', inlineCritical('board-model.js')],
@@ -224,18 +240,19 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_MODULES -->', inlineScript(bundleModules(diagramModules, 'LedgerBoardDiagram', thumbnailFiles), 'diagram-modules')],
     ['    <!-- LEDGERBOARD_STUDIO_BASE -->', inlineScripts(STUDIO_BASE_SCRIPTS)],
     ['    <!-- LEDGERBOARD_STUDIO_CANVAS -->', inlineScripts(STUDIO_CANVAS_SCRIPTS)],
-    ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineScript(readSource('diagram-editor.js'), 'diagram-editor')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_EDITOR -->', inlineCritical('diagram-editor.js', 'diagram-editor')],
     ['    <!-- LEDGERBOARD_STUDIO_CHROME -->', inlineScripts(STUDIO_CHROME_SCRIPTS)],
-    ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineScript(readSource('diagram-gallery.js'), 'diagram-gallery')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_GALLERY -->', inlineCritical('diagram-gallery.js', 'diagram-gallery')],
     ['          <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->', readSource('diagram-drive-panel.html').trimEnd()],
     ['          <!-- LEDGERBOARD_DIAGRAM_GITHUB_PANEL -->', readSource('diagram-github-panel.html').trimEnd()],
-    ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->', inlineScript(readSource('diagram-drive-panel.js'), 'diagram-drive-panel')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_UI -->', inlineScript(readSource('diagram-github-panel.js'), 'diagram-github-panel')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineScript(readSource('diagram-onedrive-versions.js'), 'diagram-onedrive-versions')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineScript(readSource('diagram-onedrive-transport.js'), 'diagram-onedrive-transport')],
-    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineScript(readSource('diagram-onedrive-panel.js'), 'diagram-onedrive-panel')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->', inlineCritical('diagram-drive-panel.js', 'diagram-drive-panel')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_UI -->', inlineCritical('diagram-github-panel.js', 'diagram-github-panel')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_VERSIONS -->', inlineCritical('diagram-onedrive-versions.js', 'diagram-onedrive-versions')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->', inlineCritical('diagram-onedrive-transport.js', 'diagram-onedrive-transport')],
+    ['    <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->', inlineCritical('diagram-onedrive-panel.js', 'diagram-onedrive-panel')],
+    ['    <!-- LEDGERBOARD_LANDING_DEMO -->', inlineCritical('landing-demo.js', 'landing-demo')],
     ['    <!-- LEDGERBOARD_LANDING_SCRIPT -->', inlineCritical('landing.js', 'landing')],
-    ['    <!-- LEDGERBOARD_APP -->', inlineCritical('app.js')],
+    ['    <!-- LEDGERBOARD_APP -->', inlineCritical('app.js', 'app')],
   ]);
   let html = readSource('index.html');
   for (const [marker, content] of replacements) {

@@ -39,7 +39,9 @@ function assertTouchIcon(html, icon) {
   const href = html.match(/<link rel="apple-touch-icon"[^>]+href="([^"]+)"/)?.[1];
   assert.match(href ?? '', /^data:image\/png;base64,/);
   assert.ok(href === `data:image/png;base64,${icon.toString('base64')}`, 'The inline icon must contain every byte of the real 192px PNG.');
-  assert.ok(html.indexOf('rel="apple-touch-icon"') < html.indexOf('http-equiv="Content-Security-Policy"'));
+  assert.ok(html.indexOf('rel="apple-touch-icon"') < html.indexOf('</head>'));
+  assert.ok(html.indexOf('rel="icon"') < html.indexOf('</head>'));
+  assert.ok(html.indexOf('</head>') < html.indexOf('id="startHome"'));
   assert.match(html, /img-src data:; manifest-src 'self'; worker-src 'self';/);
 }
 
@@ -193,6 +195,7 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.notEqual(html, baseHtml);
   assert.match(html, /rel="manifest" href="\.\/manifest\.webmanifest"/);
   assert.match(html, /serviceWorker\.register/);
+  assert.ok(html.indexOf('function configureInstallablePagesApp') < html.indexOf('data-ledgerboard-module="app"'));
   assert.match(html, /connect-src https:\/\/graph\.microsoft\.com/);
   assert.match(html, /data-board-cloud="false"/);
   assert.match(html, /data-ledgerboard-module=["']onedrive-storage["']/);
@@ -217,6 +220,8 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(diagramHtml, /id="diagramOneDriveVersions"/);
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
+  assert.match(diagramHtml, /<noscript><p class="entry-waiting-fallback">The editor needs JavaScript\. <a href="\.\.\/" data-entry-home>See what LedgerBoard does<\/a>\.<\/p><\/noscript>/);
+  assert.match(html, /href="\.\/" data-entry-home/);
   assertTouchIcon(diagramHtml, icon);
   assert.match(diagramHtml, new RegExp(HEAD));
   const aboutHtml = fs.readFileSync(path.join(outputDirectory, 'about', 'index.html'), 'utf8');

@@ -1811,14 +1811,14 @@ suite('Extension Test Suite', function () {
 		);
 		assert.match(
 			html,
-			/oneDriveAvailable\s*=\s*standalone\s*&&\s*Boolean\(window\.LedgerBoardOneDrive\)/,
+			/oneDriveAvailable\s*=\s*standalone\s*&&\s*(?:Boolean\(window\.LedgerBoardOneDrive\)|!!window\.LedgerBoardOneDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/,
 			'The shared UI must keep the connector opt-in and capability-driven.',
 		);
 		assert.match(html, /data-ledgerboard-module="onedrive-storage"/);
 		assert.match(html, /data-ledgerboard-module="google-drive-storage"/);
 		assert.match(
 			html,
-			/googleDriveAvailable\s*=\s*standalone\s*&&\s*Boolean\(window\.LedgerBoardGoogleDrive\)/,
+			/googleDriveAvailable\s*=\s*standalone\s*&&\s*(?:Boolean\(window\.LedgerBoardGoogleDrive\)|!!window\.LedgerBoardGoogleDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/,
 			'The Google connector must also remain standalone-only.',
 		);
 	});

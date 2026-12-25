@@ -1,5 +1,5 @@
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(null);
+  if (typeof module === "object" && module.exports) module.exports = Object.assign(factory(null), { forDiagram: (diagram) => factory({ LedgerBoardDiagram: diagram }) });
   else root.LedgerBoardDiagramLinks = factory(root);
 })(typeof window !== "undefined" ? window : globalThis, function (root) {
   "use strict";
@@ -703,14 +703,17 @@
       intersections.delete(node);
       const state = { key: signature };
       observed.set(node, state);
-      node.dataset.thumb = "loading";
-      node.replaceChildren();
+      if (!landing || !node.querySelector("svg")) {
+        node.dataset.thumb = "loading";
+        node.replaceChildren();
+      }
       const apply = () => {
         if (observed.get(node) !== state || !node.isConnected) return;
         void describe(current, dark).then((description) => {
           if (observed.get(node) !== state || !node.isConnected) return;
           node.dataset.thumb = description.kind;
-          node.replaceChildren(svg(description, label));
+          const staticArt = landing && node.querySelector("svg[data-landing-art]") && !Number(current.modified ?? 0);
+          if (!staticArt || description.kind !== "drawing") node.replaceChildren(svg(description, label));
         });
       };
       if (thumbnails.has(signature)) { apply(); return; }

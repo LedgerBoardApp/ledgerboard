@@ -1,0 +1,55 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { min-width: 320px; min-height: 100%; overflow-x: clip; background: var(--paper); }
+body { min-width: 320px; min-height: 100vh; margin: 0; overflow-x: clip; color: var(--ink); background-color: var(--paper); }
+button, input, select, textarea { font: inherit; }
+button, select, input[type="color"], input[type="checkbox"], input[type="radio"] { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .kanban-card:focus-visible { outline: 3px solid color-mix(in oklab, var(--focus) 23%, transparent); outline-offset: 2px; border-color: var(--focus); }
+button:disabled { cursor: not-allowed; opacity: .45; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+h1, h2, h3, p { overflow-wrap: anywhere; }
+h1, h2, h3 { font-family: var(--font); letter-spacing: 0; }
+main { min-width: 0; min-height: 0; }
+
+body[data-start-view]:not([data-start-view="home"]) #startHeader,
+body[data-start-view]:not([data-start-view="home"]) #startHome,
+body[data-ledgerboard-host="site"]:not([data-start-view]) #appShell,
+body[data-ledgerboard-host="vscode"] #startHeader,
+body[data-ledgerboard-host="vscode"] #startHome,
+body[data-ledgerboard-host="vscode"] #startGuideDialog,
+body[data-ledgerboard-host="vscode"] #landingCloudDialog { display: none !important; }
+body[data-start-view]:not([data-start-view="home"]):not([data-entry-ready]) #appShell,
+body[data-ledgerboard-host="vscode"]:not([data-entry-ready]) #appShell { display: none !important; }
+body[data-start-host="true"]:not([data-entry-ready]) #ledgerboardPreviewNotice { visibility: hidden; }
+#entryWaiting { display: none; align-items: center; position: fixed; inset: 0 0 auto; z-index: 40; height: 56px; padding: 0 14px; color: var(--ink-3); background: var(--entry-bar, var(--card)); border-bottom: 1px solid var(--entry-line, var(--line)); }
+body[data-start-view]:not([data-start-view="home"]):not([data-entry-ready]) #entryWaiting,
+body[data-ledgerboard-host="vscode"]:not([data-entry-ready]) #entryWaiting { display: flex; }
+#entryWaiting > svg { display: block; width: 34px; height: 34px; flex: 0 0 34px; }
+.entry-waiting-dot { width: 6px; height: 6px; margin-left: 14px; border-radius: 50%; background: currentColor; opacity: 0; }
+#entryWaiting[data-delayed="true"] .entry-waiting-dot { opacity: .65; animation: entry-breathe 1.6s ease-in-out infinite; }
+.entry-waiting-label { position: fixed; top: calc(50vh - 12px); left: 20px; right: 20px; margin: 0; color: var(--ink-3); font: 14px/24px var(--font); text-align: center; visibility: hidden; }
+#entryWaiting[data-message="true"] .entry-waiting-label { visibility: visible; }
+.entry-waiting-fallback { display: none; position: fixed; top: calc(50vh - 12px); left: 20px; right: 20px; margin: 0; color: var(--ink-3); font: 14px/24px var(--font); text-align: center; }
+body[data-start-view="diagrams"]:not([data-entry-ready]) .entry-waiting-fallback { display: block; }
+.entry-waiting-fallback a { color: var(--violet); text-decoration: underline; text-underline-offset: 3px; }
+.priority-bars i:nth-child(1) { height: 4px; }
+.priority-bars i:nth-child(2) { height: 7px; }
+.priority-bars i:nth-child(3) { height: 10px; }
+.priority-bars i:nth-child(4) { height: 13px; }
+body[data-ledgerboard-host="vscode"] { --entry-paper: var(--vscode-editor-background, var(--paper)); --entry-bar: var(--vscode-editorWidget-background, var(--vscode-editor-background, var(--card))); --entry-line: var(--vscode-panel-border, var(--vscode-editorWidget-border, var(--line))); background-color: var(--entry-paper); }
+body[data-ledgerboard-host="vscode"] .app-shell > .topbar,
+body[data-ledgerboard-host="vscode"] .app-shell[data-board-loaded="true"]:not([data-view="diagrams"]) > .topbar { background: var(--entry-bar); border-color: var(--entry-line); }
+body[data-ledgerboard-host="vscode"] #entryWaiting { color: var(--vscode-editor-foreground, var(--ink-3)); }
+body[data-ledgerboard-host="vscode"] .entry-waiting-label { color: var(--vscode-descriptionForeground, var(--vscode-editor-foreground, var(--ink-3))); }
+body[data-ledgerboard-host="vscode"] #entryWaiting[data-delayed="true"] .entry-waiting-dot { background: var(--vscode-editor-foreground, var(--ink-3)); }
+body [data-entry-pending] { position: relative; outline: 2px solid var(--violet); outline-offset: 2px; }
+body [data-entry-pending]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--violet); pointer-events: none; }
+body:not([data-start-recent="true"]) #startResume { display: none; }
+body[data-start-recent="true"]:not([data-start-painted]) #startContinue span::before { content: "Continue " var(--entry-project); }
+@keyframes entry-breathe { 50% { opacity: .3; } }
+@media (max-width: 760px) {
+  #entryWaiting { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #entryWaiting[data-delayed="true"] .entry-waiting-dot { animation: none; }
+}

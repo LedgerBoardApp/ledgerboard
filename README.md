@@ -110,6 +110,13 @@ The theme button switches between light and dark mode; the choice stays in this 
 hosted app keeps `/about/` as an alias for the landing page and opens Diagram Studio at
 `/diagram/`; the standalone HTML uses `#about` and `#diagrams`.
 
+The hosted start page and its sample pictures are visible before the editor starts, and stay
+readable without JavaScript. An early action is remembered while the app opens; a browser that
+needs a fresh press for a file or folder picker offers one. The editor and VS Code show a quiet
+waiting state on direct entry, and only announce a completed load to screen readers. The hosted
+diagram address explains how to return Home when JavaScript is off. A returning project name is
+kept only in that browser, follows a rename, and clears when the project is gone.
+
 The site and VS Code share a theme and bundled, open-licensed fonts; no font network requests
 are made. The font licences are available in the landing-page footer.
 

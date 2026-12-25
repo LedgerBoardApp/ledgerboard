@@ -8,6 +8,17 @@ publish stale data or release a queued ticket.
 The standalone app keeps the same one-file offline contract; Home and workspace navigation remain
 available before the optional Studio assets load.
 
+The hosted start page paints from its first HTML response. Its sample boards, linked pictures,
+and Markdown are generated from the same data and renderer used by the interactive demos; no
+network requests are needed. Direct board and diagram addresses and the VS Code panel instead
+show a quiet waiting state until their real content is ready. The split-response browser test
+holds the second half of the built Pages HTML to check the first paint, early controls, and
+takeover without relying on a slowed network:
+
+```sh
+npx playwright test test/webview/specs/first-paint.spec.mjs --project=chromium-dark --repeat-each=3
+```
+
 ## Baseline and bottleneck
 
 The generated webview is a single 2.68 MB HTML file. Before this change, it eagerly compiled

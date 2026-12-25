@@ -73,8 +73,8 @@ test('the first picture uses real cards and links and moves by pointer and keybo
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   await expect(hero(page)).toBeVisible();
-  await expect(board(page).locator('.kanban-column')).toHaveCount(3);
-  await expect(board(page).locator('.kanban-card')).toHaveCount(7);
+  await expect(board(page).locator('.landing-column')).toHaveCount(3);
+  await expect(board(page).locator('.landing-card')).toHaveCount(7);
   await expect(board(page).locator('[data-demo-card-id="AO-006"] .card-description')).toHaveText('Show a confirmation after each successful submission.');
   await expect(board(page).locator('.kanban-card-shell:has([data-demo-card-id="AO-007"]) .card-linked-preview')).toHaveCount(1);
   await expect(board(page).locator('.kanban-card-shell:has([data-demo-card-id="AO-004"]) .diagram-picture-art')).toHaveAttribute('data-thumb', 'drawing');
@@ -98,7 +98,7 @@ test('the first picture uses real cards and links and moves by pointer and keybo
     const space = shell.querySelector('.card-linked-space');
     const action = shell.querySelector('.card-linked-preview');
     const description = shell.querySelector('.card-description');
-    const card = shell.querySelector('.kanban-card');
+    const card = shell.querySelector('.landing-card');
     const stage = document.querySelector('#landingStage');
     return { gap: art.getBoundingClientRect().top - space.getBoundingClientRect().top,
       clear: description.getBoundingClientRect().top - action.getBoundingClientRect().bottom,
@@ -106,7 +106,7 @@ test('the first picture uses real cards and links and moves by pointer and keybo
   })).toMatchObject({ gap: 0, clear: expect.any(Number), bottom: expect.any(Number) });
   const geometry = await board(page).locator('.kanban-card-shell:has([data-demo-card-id="AO-006"])').evaluate((shell) => ({
     clear: shell.querySelector('.card-description').getBoundingClientRect().top - shell.querySelector('.card-linked-preview').getBoundingClientRect().bottom,
-    bottom: document.querySelector('#landingStage').getBoundingClientRect().bottom - shell.querySelector('.kanban-card').getBoundingClientRect().bottom,
+    bottom: document.querySelector('#landingStage').getBoundingClientRect().bottom - shell.querySelector('.landing-card').getBoundingClientRect().bottom,
   }));
   expect(geometry.clear).toBeGreaterThanOrEqual(0);
   expect(geometry.bottom).toBeGreaterThanOrEqual(8);
@@ -179,7 +179,7 @@ test('tickets drop at the board insertion line in both examples and update the r
     await expect(indicator.locator('.drop-indicator-label')).toHaveText('Drop ticket here');
     await page.mouse.up();
     await expect(page.locator('#landingAnnouncement')).toContainText(`${id} moved to`);
-    await expect(scope.locator(`[data-column="${column}"] .kanban-card`).first()).toHaveAttribute('data-demo-card-id', id);
+    await expect(scope.locator(`[data-column="${column}"] .landing-card`).first()).toHaveAttribute('data-demo-card-id', id);
     await expect(indicator).toHaveCount(0);
   }
   const text = await page.locator('#landingFileText').textContent();
@@ -373,7 +373,7 @@ test('the tablet keeps three readable columns and the tray below them', async ({
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page);
   const geometry = await page.evaluate(() => {
-    const columns = [...document.querySelectorAll('#landingBoard .kanban-column')].map((node) => node.getBoundingClientRect());
+    const columns = [...document.querySelectorAll('#landingBoard .landing-column')].map((node) => node.getBoundingClientRect());
     const tray = document.querySelector('.landing-stage-diagrams').getBoundingClientRect();
     return { widths: columns.map((column) => column.width), bottom: Math.max(...columns.map((column) => column.bottom)), tray: tray.top };
   });
@@ -405,8 +405,11 @@ test('small pictures keep their connector and outline floors in every surface', 
     const art = page.locator(host);
     await expect(art).toHaveAttribute('data-thumb', 'drawing');
     const stroke = await art.evaluate((node, { edge, shape }) => {
-      const connector = node.querySelector(`[data-object-id="${edge}"] polyline, [data-object-id="${edge}"] path`);
-      const outline = node.querySelector(`[data-object-id="${shape}"] rect, [data-object-id="${shape}"] path`);
+      const hidden = document.documentElement.classList.contains('dark') ? 'landing-art-light' : 'landing-art-dark';
+      const use = [...node.querySelectorAll('use[href^="#landing-art-"]')].find((item) => !item.classList.contains(hidden));
+      const source = use ? document.querySelector(use.getAttribute('href')) : node;
+      const connector = source.querySelector(`[data-object-id="${edge}"] polyline, [data-object-id="${edge}"] path`);
+      const outline = source.querySelector(`[data-object-id="${shape}"] rect, [data-object-id="${shape}"] path`);
       return [connector, outline].map((item) => ({
         width: parseFloat(getComputedStyle(item).strokeWidth), vector: getComputedStyle(item).vectorEffect,
       }));
@@ -444,7 +447,7 @@ test('the hero and plain-text cards retain the board surfaces in both themes', a
     await open(page);
     await selectTheme(page, color);
     await expect(page.locator('#landingCanvas svg')).toHaveCount(1);
-    const surfaces = await page.evaluate(() => [...document.querySelectorAll('#landingBoard .kanban-card, #landingFilesBoard .kanban-card')].map((card) => {
+    const surfaces = await page.evaluate(() => [...document.querySelectorAll('#landingBoard .landing-card, #landingFilesBoard .landing-card')].map((card) => {
       const style = getComputedStyle(card);
       return { fill: style.backgroundColor, padding: parseFloat(style.paddingLeft), radius: parseFloat(style.borderRadius), gap: parseFloat(getComputedStyle(card.closest('.card-list')).gap) };
     }));
@@ -452,7 +455,7 @@ test('the hero and plain-text cards retain the board surfaces in both themes', a
     expect(new Set(surfaces.map(({ fill }) => fill)).size).toBe(1);
     const card = board(page).locator('.kanban-card-shell:has([data-demo-card-id="AO-007"])');
     const picture = await card.locator('.card-demo-picture').boundingBox();
-    const button = await card.locator('.kanban-card').boundingBox();
+    const button = await card.locator('.landing-card').boundingBox();
     expect(picture.width).toBeGreaterThan(button.width - 34);
   }
 });
