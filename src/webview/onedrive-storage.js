@@ -606,7 +606,7 @@
             method,
             headers: actualHeaders,
             body,
-            ...(direct ? { redirect: "error" } : {}),
+            ...(direct ? { redirect: "manual" } : {}),
           });
         } catch {
           const error = storageError(
@@ -622,7 +622,7 @@
           }
           throw error;
         }
-        if (response.ok) return response;
+        if (response.ok || direct && [301, 302, 303, 307, 308].includes(response.status)) return response;
         const error = normalizeProviderStatus(response, { upload });
         if ((response.status === 429 || response.status >= 500) && attempt < retries) {
           await sleep(retryAfter(response, attempt));
@@ -689,6 +689,22 @@
       });
     }
 
+    function downloadUrl(raw) {
+      let parsed;
+      try { parsed = new URL(raw); } catch { /* The URL is checked below. */ }
+      const host = parsed?.hostname.toLowerCase();
+      const microsoftHost = host === "my.microsoftpersonalcontent.com" || host?.endsWith(".1drv.com") || host?.endsWith(".sharepoint.com");
+      if (!parsed || parsed.protocol !== "https:" || !microsoftHost || parsed.username || parsed.password
+          || (parsed.port && parsed.port !== "443")) {
+        throw storageError(
+          "Microsoft Graph returned an unsafe download URL.",
+          "provider-error",
+          { notCommitted: true },
+        );
+      }
+      return parsed;
+    }
+
     async function readFile(fileName, item) {
       const currentItem = item ?? (await listMetadata()).get(fileName);
       if (!currentItem || typeof currentItem.eTag !== "string" || !currentItem.eTag) {
@@ -702,31 +718,19 @@
           { notCommitted: true },
         );
       }
-      let downloadUrl;
-      try {
-        downloadUrl = new URL(rawDownloadUrl);
-      } catch {
-        throw storageError(
-          "Microsoft Graph returned an unsafe download URL.",
-          "provider-error",
-          { notCommitted: true },
-        );
+      let target = downloadUrl(rawDownloadUrl);
+      for (let redirects = 0; ; redirects++) {
+        const response = await graphRequest(target.href, { direct: true });
+        if (response.ok) return response.text();
+        const location = responseHeader(response, "Location");
+        if (!location || redirects === 5) {
+          throw storageError("Microsoft Graph returned an unsafe download URL.", "provider-error", { notCommitted: true });
+        }
+        try { target = downloadUrl(new URL(location, target).href); } catch (error) {
+          if (error instanceof storage.BundleStorageError) throw error;
+          throw storageError("Microsoft Graph returned an unsafe download URL.", "provider-error", { notCommitted: true });
+        }
       }
-      const host = downloadUrl.hostname.toLowerCase();
-      const microsoftHost = host === "my.microsoftpersonalcontent.com" || host.endsWith(".1drv.com") || host.endsWith(".sharepoint.com");
-      if (downloadUrl.protocol !== "https:"
-          || !microsoftHost
-          || downloadUrl.username
-          || downloadUrl.password
-          || (downloadUrl.port && downloadUrl.port !== "443")) {
-        throw storageError(
-          "Microsoft Graph returned an unsafe download URL.",
-          "provider-error",
-          { notCommitted: true },
-        );
-      }
-      const response = await graphRequest(downloadUrl.toString(), { direct: true });
-      return response.text();
     }
 
     async function readBundleOnce() {

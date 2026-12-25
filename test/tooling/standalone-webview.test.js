@@ -249,7 +249,9 @@ test('OneDrive stays opt-in, least privilege, and credential-free in board state
   assert.match(connector, /Files\.ReadWrite\.AppFolder/);
   assert.match(connector, /code_challenge_method:\s*"S256"/);
   assert.match(connector, /@microsoft\.graph\.downloadUrl/);
-  assert.match(connector, /redirect: "error"/);
+  assert.match(connector, /redirect: "manual"/);
+  assert.match(connector, /downloadUrl\(new URL\(location, target\)\.href\)/);
+  assert.match(connector, /microsoftHost/);
   assert.doesNotMatch(connector, /graphRequest\(\s*`\/me\/drive\/items\/.*\/content`/);
   assert.doesNotMatch(connector, /client_secret|refresh_token[^)]*boardSource|accessToken[^}]*boardSource/s);
   assert.match(connector, /"If-Match": expectedEtag/);

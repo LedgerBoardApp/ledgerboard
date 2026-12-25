@@ -445,10 +445,15 @@ test('a severed opener still accepts matching sign-in and offline work retries w
   await newBoard(page);
   await choose(page, 'Offline');
   await saved(page, appFile('Offline'));
+  await page.setViewportSize({ width: 360, height: 844 });
   await page.evaluate(() => window.__projectDrive.offline(true));
   await quickAdd(page, 'Offline edit');
   await expect(page.locator('#saveStateAction')).toHaveText('Will save when the connection is back');
+  await expect(page.locator('#saveStateAction')).toHaveAccessibleName('Will save when the connection is back');
+  expect(await page.locator('#saveStateAction').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Offline"');
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Offline/BOARD.md'])).not.toContain('Offline edit');
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#toastRegion')).toContainText('Will save when the connection is back');
   await page.evaluate(() => window.__projectDrive.offline(false));
   await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Offline/BOARD.md'])).toContain('Offline edit');
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
@@ -576,6 +581,52 @@ test('the place dialog fits a phone and exposes only the cloud in the saved bar'
   const signIn = await page.locator('#saveStateAction').boundingBox();
   const theme = await page.locator('#startThemeButton').boundingBox();
   expect(signIn.x + signIn.width).toBeLessThanOrEqual(theme.x);
+});
+
+test('phone project states keep short labels clear of the cloud and theme button', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Phone');
+  await saved(page, appFile('Phone'));
+  const id = await activeProject(page);
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const statuses = [
+      ['saved', 'Saved to OneDrive', ''],
+      ['saving', 'Saving', 'Saving'],
+      ['auth', 'Sign in to OneDrive', 'Sign in'],
+      ['offline', 'Will save when the connection is back', 'Offline'],
+      ['full', 'OneDrive is full. Your copy is safe here.', 'Full'],
+      ['conflict', 'Changed in OneDrive. Your copy is still here.', 'Changed'],
+      ['retry', 'OneDrive is busy. Your changes will save shortly.', 'Not saved'],
+      ['error', 'Could not save. Your copy is still here.', 'Not saved'],
+    ];
+    for (const [state, phrase, short] of statuses) {
+      await page.evaluate(({ id, state }) => {
+        window.dispatchEvent(new MessageEvent('message', { data: {
+          type: 'projectState', project: { id, name: 'Phone', kind: 'board', place: 'onedrive', persistent: true }, state: { state },
+        } }));
+      }, { id, state });
+      const action = page.locator('#saveStateAction');
+      const icon = page.locator('#saveStateIcon');
+      await expect(action).toHaveAccessibleName(state === 'saved' ? 'Saved to OneDrive. Change where this project lives' : phrase);
+      expect(await action.evaluate((button) => getComputedStyle(button, '::after').content)).toBe(short ? `"${short}"` : '""');
+      if (state === 'saved') {
+        await expect(icon.locator('svg')).toBeVisible();
+        expect((await action.boundingBox()).width).toBe(0);
+      } else {
+        await expect(icon).toBeHidden();
+        expect(await action.evaluate((button) => getComputedStyle(button, '::after').position)).toBe('static');
+        const button = await action.boundingBox();
+        const theme = await page.locator('#startThemeButton').boundingBox();
+        expect(button.x + button.width).toBeLessThanOrEqual(theme.x);
+      }
+    }
+  }
+  await page.reload();
+  await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#projectPlaceMessage')).toContainText('Sign in to OneDrive');
 });
 
 for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'computer']) {

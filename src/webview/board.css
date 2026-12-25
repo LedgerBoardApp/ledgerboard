@@ -755,10 +755,12 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
   .app-shell[data-project="true"] .topbar-actions .save-state { display: flex; }
   .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStatePhrase,
   .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStateAction { max-width: 25vw; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] .save-state-copy #saveStateAction { width: 0; min-width: 0; font-size: 0; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] { gap: 0; padding-inline: 7px; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="auth"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="auth"] #saveStateAction::after { content: "Sign in"; font-size: 12px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] { gap: 0; padding-inline: 7px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"]:not([data-project-state="saved"]) .save-state-icon { display: none; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction { width: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
   .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut { min-width: 42px; font-size: 0; }
   .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut::after { content: "Save"; font-size: 12px; }
 }

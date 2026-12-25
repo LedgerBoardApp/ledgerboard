@@ -743,9 +743,7 @@ for (const race of ['content', 'writer', 'identity', 'stamp']) {
     await chooseDraftFolder(page);
     await page.locator('#projectPlaceComputer').click();
     await expect.poll(() => page.evaluate(() => window.__draftRaceInjected)).toBe(true);
-    await expect(page.locator('#projectPlaceMessage')).toContainText('BOARD.md');
-    await expect(page.locator('#projectPlaceMessage')).toContainText(/changed|replaced/);
-    await expect(page.locator('#projectPlaceMessage')).toContainText('not overwritten');
+    await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
     await expect(page.locator('#projectPlaceDialog')).toBeVisible();
     await expect(page.locator('#draftBoardHeading')).toBeVisible();
     expect(await page.evaluate(() => [...window.__draftWritten])).toEqual([]);
@@ -778,7 +776,7 @@ test('does not adopt a changed bundle on the second folder read', async ({ page 
   await chooseDraftFolder(page);
   await page.locator('#projectPlaceComputer').click();
   await expect.poll(() => page.evaluate(() => window.__draftSecondReadSource)).toBeTruthy();
-  await expect(page.locator('#projectPlaceMessage')).toContainText('BOARD.md did not match after readback');
+  await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
   await expect(page.locator('#projectPlaceDialog')).toBeVisible();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
@@ -816,11 +814,11 @@ for (const failure of ['AbortError', 'NotAllowedError', 'partial', 'readback', '
       failure === 'AbortError' ? 'not saved' : failure === 'NotAllowedError' ? 'not granted' : 'could not be saved',
     );
     if (failure === 'partial') {
-      await expect(page.locator('#projectPlaceMessage')).toContainText('Files already created were left in the folder.');
-      await expect(page.locator('#projectPlaceMessage')).toContainText('Completed writes: BOARD.md.');
+      await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+      expect(await page.evaluate(() => [...window.__draftWritten])).toEqual(['BOARD.md']);
     } else if (failure === 'readback' || failure === 'postreadback') {
-      await expect(page.locator('#projectPlaceMessage')).toContainText('Files already created were left in the folder.');
-      await expect(page.locator('#projectPlaceMessage')).toContainText('Completed writes: BOARD.md, KANBAN-CONFIG.md, KANBAN-HISTORY.md.');
+      await expect(page.locator('#projectPlaceMessage')).toHaveText('The project could not be saved in that folder. Some files are already there, and your project is still here.');
+      expect(await page.evaluate(() => [...window.__draftWritten])).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
     }
     await expect(page.locator('#projectPlaceDialog')).toBeVisible();
     await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');

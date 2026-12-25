@@ -52,6 +52,50 @@ function graphItem(name, eTag) {
   };
 }
 
+function oauthWindow({ document = false, onOpen = () => {} } = {}) {
+  const origin = 'https://ledgerboard.example';
+  const listeners = new Map();
+  const timers = new Map();
+  let timer = 0;
+  let attempts = 0;
+  let href = '';
+  const popup = {
+    closed: false,
+    close() { this.closed = true; },
+    location: {
+      get href() { return href; },
+      set href(value) {
+        href = value;
+        if (value.startsWith('https://login.microsoftonline.com/')) {
+          const state = new URL(value).searchParams.get('state');
+          globalThis.queueMicrotask(() => onOpen(state, popup, attempts));
+        }
+      },
+    },
+  };
+  const windowObject = {
+    location: { origin, pathname: '/about/' },
+    ...(document ? { document: {} } : {}),
+    setTimeout(callback, delay) {
+      const id = ++timer;
+      timers.set(id, { callback: () => { timers.delete(id); callback(); }, delay });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    addEventListener: (name, listener) => listeners.set(name, listener),
+    removeEventListener: (name, listener) => { if (listeners.get(name) === listener) listeners.delete(name); },
+    open(url) {
+      attempts++;
+      if (url !== 'about:blank') popup.location.href = String(url);
+      return popup;
+    },
+  };
+  const answer = (state, data = {}) => listeners.get('message')?.({
+    origin, data: { type: 'ledgerboard-onedrive-oauth', state, ...data },
+  });
+  return { windowObject, popup, listeners, timers, answer };
+}
+
 function graphDownloadName(value) {
   const encodedName = new URL(String(value)).pathname.split('/').at(-1);
   return oneDrive.FILE_NAMES.find((name) => encodeURIComponent(name) === encodedName);
@@ -664,6 +708,103 @@ test('uses authorization code plus PKCE, a root redirect, and in-memory refresh 
   assert.doesNotMatch(JSON.stringify(auth), /private-access-token|refreshed-token|refresh_token|555555555555/);
 });
 
+test('background renewal keeps temporary failures retryable and shares an active refresh', async () => {
+  const fixture = oauthWindow({ document: true, onOpen: (state) => fixture.answer(state, { code: 'initial-code' }) });
+  let refreshCalls = 0;
+  let finishRefresh;
+  const auth = oneDrive.createPublicClientAuth({
+    storage, windowObject: fixture.windowObject,
+    fetchImpl: async (url, options) => {
+      const body = new URLSearchParams(options.body);
+      if (body.get('grant_type') === 'authorization_code') {
+        return jsonResponse({ access_token: 'initial-token', refresh_token: 'refresh-token', expires_in: 120 });
+      }
+      refreshCalls++;
+      if (refreshCalls === 1) return jsonResponse({}, { status: 503 });
+      if (refreshCalls === 2) {
+        return new Promise((resolve) => { finishRefresh = resolve; });
+      }
+      return jsonResponse({ error: 'invalid_grant' }, { status: 400 });
+    },
+  });
+  await auth.connect({ clientId: '11111111-2222-3333-4444-555555555555' });
+  const scheduled = [...fixture.timers.values()].find((timer) => timer.delay === 60_000);
+  assert.ok(scheduled);
+  scheduled.callback();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(refreshCalls, 1);
+
+  const first = auth.accessToken({ force: true });
+  const second = auth.accessToken({ force: true });
+  assert.equal(refreshCalls, 2);
+  finishRefresh(jsonResponse({ access_token: 'renewed-token', expires_in: 120 }));
+  assert.deepEqual(await Promise.all([first, second]), ['renewed-token', 'renewed-token']);
+  assert.equal(refreshCalls, 2);
+  await assert.rejects(auth.accessToken({ force: true }), (error) => error.code === 'reconnect-required');
+  await assert.rejects(auth.accessToken({ force: true }), (error) => error.code === 'reconnect-required');
+  assert.equal(refreshCalls, 3);
+  assert.equal(fixture.timers.size, 1);
+  await auth.disconnect();
+  assert.equal(fixture.timers.size, 0);
+});
+
+test('a browser-blocked sign-in can retry and concurrent connects share one popup', async () => {
+  const fixture = oauthWindow({ document: true, onOpen: (state) => fixture.answer(state, { code: 'retry-code' }) });
+  const open = fixture.windowObject.open;
+  fixture.windowObject.open = () => null;
+  let exchanges = 0;
+  const auth = oneDrive.createPublicClientAuth({
+    storage, windowObject: fixture.windowObject,
+    fetchImpl: async () => {
+      exchanges++;
+      return jsonResponse({ access_token: 'retry-token', expires_in: 120 });
+    },
+  });
+  const config = { clientId: '11111111-2222-3333-4444-555555555555' };
+  await assert.rejects(auth.connect(config), (error) => error.code === 'reconnect-required' && /blocked/.test(error.message));
+  assert.equal(exchanges, 0);
+  assert.equal(fixture.listeners.size, 0);
+
+  let attempts = 0;
+  fixture.windowObject.open = (...args) => { attempts++; return open(...args); };
+  assert.deepEqual(await Promise.all([auth.connect(config), auth.connect(config)]), [true, true]);
+  assert.equal(attempts, 1);
+  assert.equal(exchanges, 1);
+  assert.equal(await auth.accessToken(), 'retry-token');
+  assert.equal(fixture.listeners.size, 0);
+});
+
+test('retry cancels only the old attempt and accepts a later answer from a severed popup', async () => {
+  let ready;
+  const waiting = new Promise((resolve) => { ready = resolve; });
+  const notices = [];
+  const fixture = oauthWindow({ onOpen: (state, popup, attempt) => {
+    popup.closed = true;
+    if (attempt === 2) fixture.answer(state, { code: 'retry-code' });
+  } });
+  let interval;
+  fixture.windowObject.setInterval = (callback) => { interval = callback; return 1; };
+  fixture.windowObject.clearInterval = () => {};
+  const auth = oneDrive.createPublicClientAuth({
+    storage, windowObject: fixture.windowObject,
+    onWaiting: (value) => { notices.push(value); ready(); },
+    fetchImpl: async (url, options) => {
+      assert.equal(new URLSearchParams(options.body).get('code'), 'retry-code');
+      return jsonResponse({ access_token: 'retry-token', expires_in: 300 });
+    },
+  });
+  const initial = auth.connect({ clientId: '11111111-2222-3333-4444-555555555555' });
+  const rejected = assert.rejects(initial, (error) => error.code === 'consent-denied');
+  await waiting;
+  interval();
+  interval();
+  assert.equal(notices.length, 2);
+  await auth.retry();
+  await rejected;
+  assert.equal(await auth.accessToken(), 'retry-token');
+  assert.equal(notices.length, 3);
+});
+
 test('normalizes denied Microsoft consent without retaining provider details', async () => {
   const listeners = new Map();
   const windowObject = {
@@ -849,7 +990,52 @@ test('reads browser bundle files from preauthenticated Graph download URLs', asy
   assert.ok(downloads.every(({ options }) =>
     options.headers?.Authorization === undefined
       && options.headers?.['If-Match'] === undefined
-      && options.redirect === 'error'));
+      && options.redirect === 'manual'));
+});
+
+test('follows only safe OneDrive download redirects without forwarding a token', async () => {
+  const requests = [];
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'private-test-token' },
+    storage,
+    retryAttempts: 2,
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), options });
+      if (requests.length === 1) return jsonResponse({}, { status: 429, headers: { 'Retry-After': '0' } });
+      if (requests.length === 2) return jsonResponse({}, { status: 302, headers: { Location: '/second' } });
+      if (requests.length === 3) return textResponse('board text');
+      assert.fail('A redirect outside OneDrive must not be fetched.');
+    },
+  });
+  const item = {
+    id: 'board-id', name: 'BOARD.md', eTag: 'board-1',
+    '@microsoft.graph.downloadUrl': 'https://my.microsoftpersonalcontent.com/first',
+  };
+  assert.equal(await graph.readFile('BOARD.md', item), 'board text');
+  assert.deepEqual(requests.map(({ url }) => url), [
+    'https://my.microsoftpersonalcontent.com/first',
+    'https://my.microsoftpersonalcontent.com/first',
+    'https://my.microsoftpersonalcontent.com/second',
+  ]);
+  assert.ok(requests.every(({ options }) => options.redirect === 'manual' && options.headers.Authorization === undefined));
+
+  for (const location of ['https://attacker.example/BOARD.md', 'https://user@tenant.sharepoint.com/BOARD.md', 'https://:password@tenant.sharepoint.com/BOARD.md', 'https://tenant.files.1drv.com:8443/BOARD.md', 'http://tenant.sharepoint.com/BOARD.md', 'https://[invalid', '']) {
+    const unsafe = oneDrive.createGraphTransport({
+      auth: { accessToken: async () => 'private-test-token' }, storage, retryAttempts: 1,
+      fetchImpl: async () => jsonResponse({}, { status: 302, headers: { Location: location } }),
+    });
+    await assert.rejects(unsafe.readFile('BOARD.md', item), (error) => error.code === 'provider-error' && /unsafe download URL/.test(error.message));
+  }
+  let redirects = 0;
+  const looping = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'private-test-token' }, storage, retryAttempts: 1,
+    fetchImpl: async () => {
+      redirects++;
+      return jsonResponse({}, { status: 307, headers: { Location: '/again' } });
+    },
+  });
+  await assert.rejects(looping.readFile('BOARD.md', item), (error) => error.code === 'provider-error' && /unsafe download URL/.test(error.message));
+  assert.equal(redirects, 6);
 });
 
 test('rejects download URLs outside Microsoft OneDrive and SharePoint hosts', async () => {
@@ -870,6 +1056,17 @@ test('rejects download URLs outside Microsoft OneDrive and SharePoint hosts', as
     (error) => error.code === 'provider-error'
       && /unsafe download URL/.test(error.message),
   );
+  for (const raw of [undefined, '', 42]) {
+    await assert.rejects(graph.readFile('BOARD.md', {
+      id: 'board-id', name: 'BOARD.md', eTag: 'board-1', '@microsoft.graph.downloadUrl': raw,
+    }), (error) => error.code === 'provider-error' && /did not return a downloadable BOARD.md URL/.test(error.message));
+  }
+  await assert.rejects(graph.readFile('BOARD.md', {
+    id: 'board-id', name: 'BOARD.md', eTag: 'board-1', '@microsoft.graph.downloadUrl': 'not a URL',
+  }), (error) => error.code === 'provider-error' && /unsafe download URL/.test(error.message));
+  await assert.rejects(graph.readFile('BOARD.md', {
+    id: 'board-id', name: 'BOARD.md', '@microsoft.graph.downloadUrl': 'https://tenant.sharepoint.com/BOARD.md',
+  }), (error) => error.code === 'missing-bundle-file' && error.fileName === 'BOARD.md');
 });
 
 test('identifies every missing canonical app-folder file explicitly', async () => {
@@ -1344,6 +1541,30 @@ test('validates OAuth callback origin, state data, and same-origin delivery', ()
     origin: opener.location.origin,
   }]);
   assert.deepEqual(closed, [true]);
+});
+
+test('a broken callback channel leaves same-origin delivery available and still closes the return page', () => {
+  const messages = [];
+  const body = { textContent: '' };
+  let closed = false;
+  const origin = 'https://ledgerboard.example';
+  class BrokenChannel { constructor() { throw new Error('Channels are unavailable'); } }
+  assert.equal(oneDrive.captureOAuthCallback({
+    opener: { location: { origin }, postMessage: (data, target) => messages.push({ data, target }) },
+    location: { origin, search: '?code=code&state=state' },
+    document: { body }, BroadcastChannel: BrokenChannel, close: () => { closed = true; },
+  }), true);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].target, origin);
+  assert.equal(messages[0].data.state, 'state');
+  assert.equal(body.textContent, 'You can return to LedgerBoard.');
+  assert.equal(closed, true);
+
+  assert.equal(oneDrive.captureOAuthCallback({
+    opener: { get location() { throw new Error('COOP severed the opener'); } },
+    location: { origin, search: '?code=code&state=state' },
+    BroadcastChannel: BrokenChannel,
+  }), true);
 });
 
 test('a severed opener still delivers its matching state through BroadcastChannel', async () => {

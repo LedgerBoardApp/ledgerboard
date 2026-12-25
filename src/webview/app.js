@@ -989,9 +989,17 @@
     });
     elements.saveStateAction.addEventListener("click", () => {
       if (state.project?.place === "onedrive") {
-        if (projectStatus() === "auth") { openProjectPlace(); chooseProjectOneDrive(projectCustom); }
-        else if (["conflict", "offline", "error", "full", "retry"].includes(projectStatus())) void projectRequest("projectFlush");
-        else openProjectPlace();
+        const status = projectStatus();
+        const phrase = elements.saveStateAction.getAttribute("aria-label");
+        const phone = window.matchMedia("(max-width: 760px)").matches;
+        if (status === "auth") { openProjectPlace(); chooseProjectOneDrive(projectCustom); }
+        else if (["conflict", "offline", "error", "full", "retry"].includes(status)) {
+          if (phone) showToast(phrase, ["conflict", "error", "full"].includes(status) ? "error" : "warning");
+          void projectRequest("projectFlush");
+        } else {
+          openProjectPlace();
+          if (phone && status !== "saved") projectPlaceMessage(phrase);
+        }
       } else if (state.project && projectStatus() === "error") {
         persistChanges({ manual: true, retry: true });
       } else if (state.mergeConflicts.length) {
@@ -1874,9 +1882,15 @@
     projectCancelled = false;
     projectCustom = custom;
     projectPlaceBusy(true);
-    projectPlaceMessage("Waiting for Microsoft");
+    projectPlaceMessage(projectAuthMessage("Waiting for Microsoft"));
     elements.projectPlaceWait.hidden = false;
     void projectRequest("projectConnect", { name: projectPlaceName(), custom, parent: projectFolderPath }).then(projectPlaceResult);
+  }
+
+  function projectAuthMessage(message) {
+    const phrase = elements.saveStateAction.getAttribute("aria-label");
+    return window.matchMedia("(max-width: 760px)").matches && projectStatus() === "auth" && phrase
+      ? `${phrase}. ${message}` : message;
   }
 
   function chooseProjectComputer() {
@@ -1967,6 +1981,7 @@
       full: "OneDrive is full. Your copy is safe here.", retry: "OneDrive is busy. Your changes will save shortly.",
       error: "Could not save. Your copy is still here." };
     const phrase = labels[status] || (local ? "Only in this browser" : "Saved to OneDrive");
+    const short = { saving: "Saving", auth: "Sign in", offline: "Offline", full: "Full", conflict: "Changed", retry: "Not saved", error: "Not saved" }[status] || "";
     elements.saveState.dataset.state = status === "saved" || local && !boardPending ? "saved" : status === "saving" ? "saving" : ["conflict", "error", "full"].includes(status) ? "error" : "pending";
     elements.saveState.dataset.projectState = status;
     elements.saveState.dataset.place = state.project.place || "local";
@@ -1988,6 +2003,7 @@
     elements.saveStatePhrase.textContent = elements.saveStatePhrase.hidden ? "" : phrase;
     elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : phrase;
     elements.saveStateAction.setAttribute("aria-label", status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase);
+    elements.saveStateAction.dataset.short = short;
     if (elements.projectSaveAnnouncer.textContent !== phrase) elements.projectSaveAnnouncer.textContent = phrase;
     elements.saveState.title = elements.saveStateDetail.textContent;
     elements.saveState.hidden = false;
@@ -2987,9 +3003,10 @@
       return;
     }
     if (message.type === "load") {
+      const external = Boolean(state.externalReloadPending);
       try {
         loadRepository(message.bundle);
-        refreshDiagramContext();
+        refreshDiagramContext(external);
       } catch (error) {
         showError(error);
       }
@@ -3027,7 +3044,7 @@
       if (state.project) refreshDiagramContext();
     } else if (message.type === "projectAuthState") {
       if (!elements.projectPlaceDialog.open) return;
-      projectPlaceMessage(message.message || "Waiting for Microsoft");
+      projectPlaceMessage(projectAuthMessage(message.message || "Waiting for Microsoft"));
       elements.projectPlaceWait.hidden = false;
     } else if (message.type === "draftFolderSaved") {
       state.draftFolderSaving = false;
