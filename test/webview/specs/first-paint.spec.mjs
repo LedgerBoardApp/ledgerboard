@@ -663,44 +663,42 @@ test('a remembered diagram has its own symbol before the Continue markup script 
   } finally { await fixture.close(); }
 });
 
-test('ticket details and the demo picture stay dressed through takeover in both sizes and themes', async ({ page, browserName }, testInfo) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix covers both sizes and themes.');
-  await page.addInitScript(() => {
-    const theme = new URL(window.location.href).searchParams.get('theme');
-    if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1280, 'light'], [1280, 'dark']]) {
+  test(`ticket details and the demo picture stay dressed through takeover at ${width}px in ${theme}`, async ({ page, browserName }, testInfo) => {
+    test.skip(browserName !== 'chromium', 'The Chromium matrix covers both sizes and themes.');
+    await page.addInitScript(() => {
+      const theme = new URL(window.location.href).searchParams.get('theme');
+      if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
+    });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    const fixture = await split();
+    try {
+      await held(page, fixture, `?theme=${theme}`);
+      await expect(page.locator('#landingBoard .landing-card').first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const firstDetails = await ticketDetails(page);
+      const first = await demoPicture(page);
+      fixture.release();
+      await expect(page.locator('#landingBoard button.landing-card').first()).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.LedgerBoardDiagram?.listPacks?.().some((pack) => pack.id === 'basic'))).toBe(true);
+      await expect(page.locator('#landingBoard [data-diagram-file="launch-flow"] svg')).toHaveAttribute('data-landing-art', 'launch-flow');
+      const secondDetails = await ticketDetails(page);
+      expect(secondDetails).toEqual(firstDetails);
+      const second = await demoPicture(page);
+      if (Buffer.compare(first, second) !== 0) {
+        writeFileSync(testInfo.outputPath(`static-${width}-${theme}.png`), first);
+        writeFileSync(testInfo.outputPath(`started-${width}-${theme}.png`), second);
+      }
+      expect(Buffer.compare(first, second)).toBe(0);
+    } finally { await fixture.close(); }
   });
-  for (const width of [390, 1280]) {
-    for (const theme of ['light', 'dark']) {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-      const fixture = await split();
-      try {
-        await held(page, fixture, `?theme=${theme}`);
-        await expect(page.locator('#landingBoard .landing-card').first()).toBeVisible();
-        await page.evaluate(() => document.fonts.ready);
-        const firstDetails = await ticketDetails(page);
-        const first = await demoPicture(page);
-        fixture.release();
-        await expect(page.locator('#landingBoard button.landing-card').first()).toBeVisible();
-        await expect.poll(() => page.evaluate(() => window.LedgerBoardDiagram?.listPacks?.().some((pack) => pack.id === 'basic'))).toBe(true);
-        await expect(page.locator('#landingBoard [data-diagram-file="launch-flow"] svg')).toHaveAttribute('data-landing-art', 'launch-flow');
-        const secondDetails = await ticketDetails(page);
-        expect(secondDetails).toEqual(firstDetails);
-        const second = await demoPicture(page);
-        if (Buffer.compare(first, second) !== 0) {
-          writeFileSync(testInfo.outputPath(`static-${width}-${theme}.png`), first);
-          writeFileSync(testInfo.outputPath(`started-${width}-${theme}.png`), second);
-        }
-        expect(Buffer.compare(first, second)).toBe(0);
-      } finally { await fixture.close(); }
-    }
-  }
-});
+}
 
-test('linked demo drawings never cover a ticket at 320, 390, 768 or 1280, even after linking by hand', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix covers all four linked-ticket widths.');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const width of [320, 390, 768, 1280]) {
+for (const width of [320, 390, 768, 1280]) {
+  test(`linked demo drawings never cover a ticket at ${width}px, even after linking by hand`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The Chromium matrix covers all four linked-ticket widths.');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
     const fixture = await split();
     try {
@@ -722,53 +720,50 @@ test('linked demo drawings never cover a ticket at 320, 390, 768 or 1280, even a
       expect(after.map(({ id }) => id).sort()).toEqual(['AO-004', 'AO-006', 'AO-007']);
       expectLinkedTickets(after);
     } finally { await fixture.close(); }
-  }
-});
-
-test('the start page has no console errors and ticket colours and priorities survive both halves', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix covers both themes.');
-  const errors = [];
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript(() => {
-    const theme = new URL(window.location.href).searchParams.get('theme');
-    if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
   });
-  for (const width of [390, 1280]) {
+}
+
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1280, 'light'], [1280, 'dark']]) {
+  test(`the start page has no console errors and ticket colours and priorities survive both halves at ${width}px in ${theme}`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The Chromium matrix covers both themes.');
+    const errors = [];
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      const theme = new URL(window.location.href).searchParams.get('theme');
+      if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
+    });
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    for (const theme of ['light', 'dark']) {
-      errors.length = 0;
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-      const fixture = await split();
-      try {
-        await held(page, fixture, `?theme=${theme}`);
-        const first = await ticketColours(page);
-        fixture.release();
-        await expect(page.locator('#landingBoard button.landing-card').first()).toBeVisible();
-        const second = await ticketColours(page);
-        expect(second).toEqual(first);
-        expect(first.inline).toBe(0);
-        expect(first.label).not.toBe('rgba(0, 0, 0, 0)');
-        expect(first.swatch).not.toBe('rgba(0, 0, 0, 0)');
-        expect(first.face).not.toBe('rgba(0, 0, 0, 0)');
-        expect(first.icon[3]).toBe(255);
-        expect(first.p1).toEqual([['4px', true], ['7px', true], ['10px', true], ['13px', true]]);
-        expect(first.p2).toEqual([['4px', true], ['7px', true], ['10px', true], ['13px', false]]);
-        expect(first.p3).toEqual([['4px', true], ['7px', true], ['10px', false], ['13px', false]]);
-        expect(errors).toEqual([]);
-      } finally { await fixture.close(); }
-    }
-  }
-});
-
-test('the demo ticket matches AO-007 on the sample and a ticket on a new board of your own', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix compares all ticket surfaces in both themes.');
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.addInitScript(() => {
-    const theme = new URL(window.location.href).searchParams.get('theme');
-    if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    const fixture = await split();
+    try {
+      await held(page, fixture, `?theme=${theme}`);
+      const first = await ticketColours(page);
+      fixture.release();
+      await expect(page.locator('#landingBoard button.landing-card').first()).toBeVisible();
+      const second = await ticketColours(page);
+      expect(second).toEqual(first);
+      expect(first.inline).toBe(0);
+      expect(first.label).not.toBe('rgba(0, 0, 0, 0)');
+      expect(first.swatch).not.toBe('rgba(0, 0, 0, 0)');
+      expect(first.face).not.toBe('rgba(0, 0, 0, 0)');
+      expect(first.icon[3]).toBe(255);
+      expect(first.p1).toEqual([['4px', true], ['7px', true], ['10px', true], ['13px', true]]);
+      expect(first.p2).toEqual([['4px', true], ['7px', true], ['10px', true], ['13px', false]]);
+      expect(first.p3).toEqual([['4px', true], ['7px', true], ['10px', false], ['13px', false]]);
+      expect(errors).toEqual([]);
+    } finally { await fixture.close(); }
   });
-  for (const theme of ['light', 'dark']) {
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`the demo ticket matches AO-007 on the sample and a ticket on a new board of your own in ${theme}`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The Chromium matrix compares all ticket surfaces in both themes.');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.addInitScript(() => {
+      const theme = new URL(window.location.href).searchParams.get('theme');
+      if (theme) localStorage.setItem('ledgerboard.start.theme', theme);
+    });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     const fixture = await split();
     try {
@@ -830,8 +825,8 @@ test('the demo ticket matches AO-007 on the sample and a ticket on a new board o
       expect(await ticketTypography(page, `#kanbanBoard [data-card-id="${ownId}"]`)).toEqual(realType);
       expect(await own.locator('.card-id').evaluate((node) => getComputedStyle(node).width)).toBe(real.number[1].width);
     } finally { await fixture.close(); }
-  }
-});
+  });
+}
 
 test('the preview notice reserves mobile tab space before the app starts without appearing while waiting', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'The Chromium matrix covers the mobile preview layout.');
