@@ -22,11 +22,26 @@ async function newBoard(page) {
   });
   await page.goto('/?standalone=1#board');
   await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardSession && window.LedgerBoardProjectStorage))).toBe(true);
+  await page.evaluate(() => {
+    const host = window.acquireVsCodeApi();
+    const post = host.postMessage;
+    host.postMessage = (message) => {
+      if (message?.type) window.__projectStartup.push(`sent:${message.type}`);
+      return post(message);
+    };
+  });
   await page.locator('#welcomeNewBoardButton').click();
-  await expect.poll(async () => ({
-    text: await page.locator('#saveStatePhrase').textContent(),
-    events: await page.evaluate(() => window.__projectStartup),
-  })).toMatchObject({ text: 'Only in this browser' });
+  await expect.poll(async () => {
+    const text = await page.locator('#saveStatePhrase').textContent();
+    if (text === 'Only in this browser') return text;
+    const state = await page.evaluate(() => ({
+      events: window.__projectStartup,
+      view: document.getElementById('appShell').dataset.view,
+      welcome: document.getElementById('welcomePanel').hidden,
+      notice: document.getElementById('statusMessage').textContent,
+    }));
+    return `${text || '<empty>'} ${JSON.stringify(state)}`;
+  }).toBe('Only in this browser');
   await expect(page.locator('#quickAddComposer')).toBeVisible();
 }
 
