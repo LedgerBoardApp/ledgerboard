@@ -1,55 +1,29 @@
 (function defineLanding(root) {
   "use strict";
 
-  const THEME_KEY = "ledgerboard.start.theme";
   const SVG = "http://www.w3.org/2000/svg";
-  const cloudNames = { azure: "Hosting on Azure", aws: "Hosting on AWS", gcp: "Hosting on Google Cloud", flow: "Sign-up flow" };
-  const starters = [
-    ["site-map", "Site map"], ["company-network", "Hub and spoke network"], ["aks-baseline", "AKS baseline"],
-    ["three-tier", "Three-tier web app"], ["newsletter-on-aws", "Event-driven app"], ["signup-reporting", "Data pipeline"],
-  ];
-  const figures = ["launch-flow", "hosting-on-azure", "signup-reporting", "signup-flow", "newsletter-on-aws", "company-network"];
-  const tray = ["signup-flow", "site-map", "newsletter-on-aws"];
   const places = {
     computer: { path: ["Documents", "Website launch"], note: "Keep the board and its diagrams together in a folder on your computer." },
     onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep separate copies of the board and each diagram in OneDrive. They do not sync as one folder." },
     github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep separate copies of the board and each diagram in GitHub. They do not sync as one folder." },
   };
 
-  function readTheme() {
-    try { return root.localStorage?.getItem(THEME_KEY); } catch { return null; }
-  }
-  function rememberTheme(dark) {
-    try { root.localStorage?.setItem(THEME_KEY, dark ? "dark" : "light"); } catch { /* The in-tab choice still works. */ }
-  }
   function element(tag, className, text) {
     const node = root.document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  function icon(symbol, className = "start-icon") {
-    const svg = root.document.createElementNS(SVG, "svg");
-    svg.setAttribute("class", className);
-    svg.setAttribute("aria-hidden", "true");
-    const use = root.document.createElementNS(SVG, "use");
-    use.setAttribute("href", `#${symbol}`);
-    svg.append(use);
-    return svg;
-  }
   function plain(event) {
     return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
   }
   function copy(value) { return structuredClone(value); }
 
-  function cloudDocument(D, cloud) {
-    return copy(root.LedgerBoardSample.diagram(D, cloud === "flow" ? "signup-flow" : `hosting-on-${cloud}`));
-  }
-
-  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, card, measurePictures, dropFeedback, clearDrop }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
     const doc = root.document;
     const byId = (id) => doc.getElementById(id);
     const body = doc.body;
+    const entry = root.LedgerBoardEntry;
     const header = byId("startHeader");
     const home = byId("startHome");
     const nav = byId("startNav");
@@ -64,6 +38,7 @@
     const cloudTitle = byId("landingCloudTitle");
     const model = root.LedgerBoardModel;
     const sampleApi = root.LedgerBoardSample;
+    const demo = root.LedgerBoardLandingDemo;
     const links = root.LedgerBoardDiagramLinks.create({ post() {}, getSample: () => sampleApi, landing: true });
     links.start("landing", { sample: true });
     let lastWorkspace = null;
@@ -90,20 +65,14 @@
     let changedCard = "";
     const cloudDocuments = new Map();
     const boards = new Map();
-    const linksByTicket = new Map([["AO-007", ["launch-flow"]], ["AO-004", ["hosting-on-azure"]]]);
-    const fileSample = sampleApi.create();
-    const heroSample = sampleApi.create();
+    const linksByTicket = demo.initialLinks();
 
     function setTheme(dark, persist = false) {
-      doc.documentElement.classList.toggle("dark", dark);
-      doc.documentElement.dataset.theme = dark ? "dark" : "light";
-      body.classList.toggle("vscode-dark", dark);
-      body.classList.toggle("vscode-light", !dark);
-      for (const meta of doc.querySelectorAll('meta[name="theme-color"]')) meta.content = dark ? "#121118" : "#fff";
-      themeButton.setAttribute("aria-pressed", String(dark));
-      themeButton.setAttribute("aria-label", dark ? "Light mode" : "Dark mode");
-      themeButton.title = dark ? "Light mode" : "Dark mode";
-      if (persist) rememberTheme(dark);
+      entry.theme(dark, persist);
+      if (initialized) for (const node of home.querySelectorAll("[data-diagram-file]")) {
+        node.querySelector("svg[data-landing-art]")?.removeAttribute("data-landing-art");
+        paintPicture(node, file(node.dataset.diagramFile), { dark });
+      }
     }
 
     function navigate(event, view) {
@@ -133,7 +102,8 @@
 
     function show(view, { fromLocation = false, anchor } = {}) {
       const active = doc.activeElement;
-      body.dataset.startView = view;
+      if (entry) entry.view(view);
+      else body.dataset.startView = view;
       home.hidden = view !== "home";
       nav.hidden = view === "home";
       byId("site-links").hidden = view !== "home";
@@ -192,17 +162,21 @@
       if (view === "board" && !board) view = diagram ? "diagrams" : null;
       if (!view && board) view = "board";
       if (!view && diagram) view = "diagrams";
-      let title = view === "board" ? board?.title : diagram?.title;
-      if (project && (!title || !board && !diagram)) {
-        title = project.name || "Untitled project";
-        view = project.kind === "board" ? "board" : "diagrams";
-      } else if (project?.kind === "board" && board) title = project.name || board.title;
-      if (!title && directory.hasSavedBoard && directory.folderName) { title = directory.folderName; view = "saved"; }
+      if (project && !view) view = project.kind === "board" ? "board" : "diagrams";
+      let title = entry?.projectName(project, board?.title, diagram?.title) || board?.title || diagram?.title;
+      if (!title && directory.hasSavedBoard && (!entry?.recentKnown() || entry.recent())) {
+        title = entry?.recent() || directory.folderName;
+        if (title) view = "saved";
+      }
+      if (!title && entry?.recent()) { title = entry.recent(); view = entry.recentKind(); }
+      if (title && project) entry?.project(title, project.kind);
+      else if (title && directory.hasSavedBoard && board) entry?.project(title, "board");
       resume.hidden = !title;
       continueView = title ? view : null;
       if (!title) return;
       const use = continueLink.querySelector("use");
-      use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      if (use) use.setAttribute("href", view === "diagrams" ? "#start-diagram-icon" : "#start-board-icon");
+      body.dataset.startProjectKind = view === "diagrams" ? "diagrams" : "board";
       continueLink.querySelector("span").textContent = `Continue ${title}`;
       continueLink.setAttribute("aria-label", `Continue ${title}`);
       updateLinks();
@@ -265,34 +239,18 @@
       openCloud(provider, kind, cloudOpener);
     }
 
-    function makeBoard(key, columns) {
-      const fixture = key === "hero" ? heroSample : fileSample;
-      const data = copy(fixture.board);
-      if (key === "hero") {
-        const moved = model.findCard(data, "AO-011").card;
-        const next = data.columns.find((column) => column.id === "next");
-        data.columns.find((column) => column.id === "inbox").cards = data.columns.find((column) => column.id === "inbox").cards.filter((item) => item.id !== "AO-011");
-        moved.columnId = "next";
-        next.cards.push(moved);
-      }
-      for (const column of data.columns) {
-        if (!columns.some(([id]) => id === column.id)) column.cards = [];
-        else if (key === "files") {
-          column.cards = column.cards.filter((item) => ["AO-007", "AO-006", "AO-003"].includes(item.id));
-        }
-        else if (key === "hero" && column.id === "next") column.cards = column.cards.filter((item) => ["AO-009", "AO-010", "AO-011"].includes(item.id));
-        if (key === "files") for (const item of column.cards) item.detailValues.description = "";
-      }
-      const board = model.reconfigureColumns(data, columns.map(([id, name]) => ({ id, name })));
-      boards.set(key, { board, columns });
-      return board;
-    }
+    function makeBoard(key) { const state = demo.board(model, sampleApi, key); boards.set(key, state); return state.board; }
 
-    function file(id) {
-      const entry = links.find(id);
-      if (entry) return entry;
-      const title = starters.find(([key]) => key === id)?.[1] || cloudNames[id.replace("hosting-on-", "")] || id;
-      return { id, fileId: id, title, tickets: [] };
+    function file(id) { return demo.file(sampleApi, id); }
+
+    function replace(host, records) {
+      const art = new Map([...host.querySelectorAll("[data-diagram-file]")].filter((node) => node.querySelector("svg"))
+        .map((node) => [node.dataset.diagramFile, node.querySelector("svg")]));
+      host.replaceChildren(...records.map((value) => demo.mount(doc, value)));
+      for (const node of host.querySelectorAll("[data-diagram-file]")) {
+        const previous = art.get(node.dataset.diagramFile);
+        if (previous) { node.append(previous); node.dataset.thumb = "drawing"; }
+      }
     }
 
     function paintPicture(node, value, options) {
@@ -307,50 +265,32 @@
 
     function announce(message) { byId("landingAnnouncement").textContent = message; }
 
-    function demoOptions(key) {
-      return {
-        config: key === "hero" ? heroSample.config : fileSample.config,
-        links: key === "hero" ? linked : () => [],
-        paint: (node, value, options) => {
-          if (key === "files") return;
-          paintPicture(node, value, options);
-        },
-        open: (value) => sample("diagram", value.id),
-        select: (id) => selectCard(key, id),
-        move: (id, direction) => moveCard(key, id, direction),
-        drag: (id, event) => startDrag(key, id, event),
-      };
-    }
-
     function renderBoard(key) {
       const state = boards.get(key);
       const host = byId(key === "hero" ? "landingBoard" : "landingFilesBoard");
-      const active = doc.activeElement?.closest(".kanban-card")?.dataset.demoCardId;
-      host.replaceChildren();
-      for (const [id, name] of state.columns) {
-        const column = state.board.columns.find((item) => item.id === id);
-        const section = element("section", "kanban-column");
-        section.dataset.column = id;
-        section.setAttribute("aria-label", key === "files" && id === "doing" ? "Doing, text example" : name);
-        section.style.setProperty("--column-color", id === "doing" ? "var(--accent)" : id === "done" ? "var(--success)" : id === "blocked" ? "var(--status-review)" : "var(--status-slate)");
-        const heading = element("div", "column-header");
-        heading.append(icon(`board-${id === "blocked" ? "blocked" : id === "doing" ? "doing" : id === "done" ? "done" : "next"}`, "column-status"));
-        const title = element("div", "column-title-block");
-        title.append(element("h2", "", name));
-        heading.append(title, element("span", "column-count", String(column.cards.length)));
-        section.append(heading);
-        const list = element("div", "card-list");
-        for (const item of column.cards) {
-          const rendered = card(item, demoOptions(key));
-          const button = rendered.querySelector(".kanban-card") || rendered;
-          button.classList.toggle("is-selected", selectedCard === item.id && key === "hero");
-          button.setAttribute("aria-describedby", "landingKeyboardHint");
-          if (selectedDiagram && key === "hero") button.dataset.awaiting = "true";
-          list.append(rendered);
-        }
-        section.append(list);
-        host.append(section);
+      const active = doc.activeElement?.closest(".landing-card")?.dataset.demoCardId;
+      replace(host, demo.boardRecords(key, state, sampleApi, key === "hero" ? linksByTicket : new Map()));
+      for (const button of host.querySelectorAll(".landing-card")) {
+        const id = button.dataset.demoCardId;
+        button.classList.toggle("is-selected", selectedCard === id && key === "hero");
+        if (selectedDiagram && key === "hero") button.dataset.awaiting = "true";
+        button.addEventListener("click", () => selectCard(key, id));
+        button.addEventListener("keydown", (event) => {
+          if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+            event.preventDefault(); moveCard(key, id, event.key === "ArrowRight" ? 1 : -1);
+          }
+        });
+        button.addEventListener("dragstart", (event) => startDrag(key, id, event));
+        button.addEventListener("dragend", () => button.classList.remove("is-dragging"));
       }
+      for (const action of host.querySelectorAll(".card-linked-action")) {
+        const id = action.closest(".kanban-card-shell").querySelector(".landing-card").dataset.demoCardId;
+        action.addEventListener("click", (event) => {
+          if (!plain(event)) return;
+          event.preventDefault(); sample("diagram", linked(id)[0].id);
+        });
+      }
+      for (const art of host.querySelectorAll(".card-demo-picture")) paintPicture(art, file(art.dataset.diagramFile));
       if (key === "hero") {
         measurePictures(host);
         root.requestAnimationFrame(() => { if (host.isConnected) measurePictures(host); });
@@ -384,7 +324,7 @@
       selectedCard = null;
       selectedDiagram = null;
       for (const button of byId("landingTray").querySelectorAll("button")) button.setAttribute("aria-pressed", "false");
-      for (const button of byId("landingBoard").querySelectorAll(".kanban-card")) {
+      for (const button of byId("landingBoard").querySelectorAll(".landing-card")) {
         button.removeAttribute("data-awaiting");
         button.classList.remove("is-selected");
       }
@@ -430,8 +370,8 @@
       const host = byId(key === "hero" ? "landingBoard" : "landingFilesBoard");
       function over(event) {
         if (!dragging) return;
-        const column = event.target.closest(".kanban-column");
-        const button = event.target.closest(".kanban-card");
+        const column = event.target.closest(".landing-column");
+        const button = event.target.closest(".landing-card");
         if (key === "hero" && dragging.kind === "diagram" && button) {
           event.preventDefault();
           button.classList.add("is-selected");
@@ -445,15 +385,15 @@
       host.addEventListener("dragover", over);
       host.addEventListener("dragleave", (event) => {
         const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
-        const button = event.target.closest(".kanban-card");
+        const button = event.target.closest(".landing-card");
         if (button && !button.contains(related) && button.dataset.demoCardId !== selectedCard) button.classList.remove("is-selected");
         const list = event.target.closest(".card-list");
         if (list && !list.contains(related)) clearDrop(host);
       });
       host.addEventListener("drop", (event) => {
         if (!dragging) return;
-        const button = event.target.closest(".kanban-card");
-        const column = event.target.closest(".kanban-column");
+        const button = event.target.closest(".landing-card");
+        const column = event.target.closest(".landing-column");
         if (key === "hero" && dragging.kind === "diagram" && button) {
           event.preventDefault();
           linkDiagram(button.dataset.demoCardId, dragging.id);
@@ -473,37 +413,16 @@
       });
     }
 
-    function picture(value, decorative = false) {
-      const art = element("span", "landing-picture");
-      if (decorative) art.setAttribute("aria-hidden", "true");
-      if (value) {
-        art.dataset.diagramFile = value.fileId;
-        root.requestAnimationFrame(() => { if (art.isConnected) paintPicture(art, value); });
-      }
-      return art;
-    }
-
     function paintTray() {
       const host = byId("landingTray");
-      host.replaceChildren();
-      for (const id of tray) {
+      replace(host, demo.trayRecords(sampleApi));
+      for (const button of host.querySelectorAll("button")) {
+        const id = button.dataset.landingDiagram;
         const value = file(id);
-        const tile = element("div", "landing-picture-control");
-        const button = element("button", "landing-tile");
-        button.type = "button";
-        button.draggable = true;
-        button.dataset.landingDiagram = id;
-        button.setAttribute("aria-label", `Link ${value.title}`);
-        button.setAttribute("aria-pressed", "false");
-        button.setAttribute("aria-describedby", "landingKeyboardHint");
-        const caption = element("span", "landing-tray-link");
-        caption.dataset.landingTrayLink = id;
-        button.append(element("span", "landing-picture-space"), element("strong", "", value.title), caption);
-        tile.append(picture(value, true), button);
         button.addEventListener("click", () => {
           selectedDiagram = selectedDiagram === id ? null : id;
           for (const other of host.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button && Boolean(selectedDiagram)));
-          for (const target of byId("landingBoard").querySelectorAll(".kanban-card")) {
+          for (const target of byId("landingBoard").querySelectorAll(".landing-card")) {
             if (selectedDiagram) target.dataset.awaiting = "true";
             else target.removeAttribute("data-awaiting");
           }
@@ -518,8 +437,8 @@
           }
         });
         button.addEventListener("dragend", () => { dragging = null; });
-        host.append(tile);
       }
+      for (const art of host.querySelectorAll("[data-diagram-file]")) paintPicture(art, file(art.dataset.diagramFile));
       updateTray();
     }
 
@@ -533,20 +452,8 @@
 
     function paintFigures() {
       const host = byId("landingFigures");
-      host.replaceChildren();
-      for (const id of figures) {
-        const value = file(id);
-        const figure = element("figure", "landing-figure");
-        const caption = element("figcaption");
-        caption.append(element("b", "", value.title));
-        if (value.tickets.length) {
-          const linked = element("span");
-          linked.append(icon("landing-chain", "start-icon landing-chain"), doc.createTextNode(value.tickets.length === 1 ? value.tickets[0] : `${value.tickets.length} tickets`));
-          caption.append(linked);
-        }
-        figure.append(picture(value), caption);
-        host.append(figure);
-      }
+      replace(host, demo.figureRecords(sampleApi));
+      for (const art of host.querySelectorAll("[data-diagram-file]")) paintPicture(art, file(art.dataset.diagramFile));
     }
 
     function startDiagram(id, title) {
@@ -558,31 +465,28 @@
 
     function paintTemplates() {
       const host = byId("landingTemplates");
-      host.replaceChildren();
-      for (const [id, title] of starters) {
-        const tile = element("div", "landing-picture-control");
-        const button = element("button", "landing-template");
-        button.type = "button";
-        button.dataset.landingTemplate = id;
-        button.setAttribute("aria-label", `New ${title} diagram`);
-        button.append(element("span", "landing-picture-space"));
-        button.append(element("strong", "", title));
-        tile.append(picture(file(id), true), button);
+      replace(host, demo.templateRecords(sampleApi));
+      for (const button of host.querySelectorAll("button")) {
+        const id = button.dataset.landingTemplate;
+        const title = button.querySelector("strong").textContent;
         button.addEventListener("click", () => startDiagram(id, title));
-        host.append(tile);
       }
+      for (const art of host.querySelectorAll("[data-diagram-file]")) paintPicture(art, file(art.dataset.diagramFile));
     }
 
     function renderFile() {
       const host = byId("landingFileText");
+      if (fileTab === "board") {
+        host.replaceChildren(...demo.fileRecords(model, boards.get("files").board).map((value) => demo.mount(doc, value)));
+        if (changedCard) for (const line of host.children) if (line.textContent.includes(changedCard)) line.classList.add("is-new");
+        return;
+      }
       host.replaceChildren();
-      const written = fileTab === "board" ? model.serializeBoard(boards.get("files").board) : root.LedgerBoardDiagram?.writeDiagram?.(sampleApi.diagram(root.LedgerBoardDiagram, "launch-flow"));
-      const source = fileTab === "board" ? written.slice(written.indexOf("## Doing")) : written;
+      const source = root.LedgerBoardDiagram?.writeDiagram?.(sampleApi.diagram(root.LedgerBoardDiagram, "launch-flow"));
       if (!source) return;
       for (const line of source.split("\n")) {
         const span = element("span", "", line || " ");
         if (line.startsWith("#")) span.classList.add("is-h");
-        if (fileTab === "board" && changedCard && line.includes(changedCard)) span.classList.add("is-new");
         host.append(span);
       }
     }
@@ -609,7 +513,7 @@
       if (generation !== cloudGeneration) return;
       let document = cloudDocuments.get(key);
       if (!document) {
-        document = cloudDocument(D, key);
+        document = copy(sampleApi.diagram(D, key === "flow" ? "signup-flow" : `hosting-on-${key}`));
         cloudDocuments.set(key, document);
       }
       await root.LedgerBoardDiagramAssets.registerThumbnailPacks(document);
@@ -622,19 +526,13 @@
       const D = root.LedgerBoardDiagram;
       if (!cloudModel || !D?.renderPage) return;
       const host = byId("landingCanvas");
-      const page = cloudModel.pages[cloudModel.pageOrder[0]];
-      const bounds = D.pageBounds(page);
-      if (!bounds) return;
-      const padding = 24;
-      const viewBox = [bounds[0] - padding, bounds[1] - padding, bounds[2] - bounds[0] + padding * 2, bounds[3] - bounds[1] + padding * 2].join(" ");
-      const theme = { ...(links.prefersDark() ? D.darkTheme : D.lightTheme), background: "transparent", fill: "transparent",
-        stroke: "var(--wire)", text: "var(--ink)" };
-      const records = D.renderPage(page, { theme, interactive: true, selection: selectedShape ? [selectedShape] : [], version: 2 });
-      const decorated = root.LedgerBoardDiagramLinks.decorateIcons(records, page, { dark: links.prefersDark() });
-      const svg = root.LedgerBoardDiagramLinks.svg({ kind: "drawing", viewBox, records: decorated }, cloudNames[cloud], { hidden: true });
+      const drawing = demo.cloud(D, sampleApi, root.LedgerBoardDiagramLinks, cloud, cloudModel, selectedShape ? [selectedShape] : []);
+      if (!drawing) return;
+      const { page, viewBox, records } = drawing;
+      const svg = root.LedgerBoardDiagramLinks.svg({ kind: "drawing", viewBox, records }, demo.cloudNames[cloud], { hidden: true });
       svg.removeAttribute("aria-hidden");
       svg.setAttribute("role", "group");
-      svg.setAttribute("aria-label", cloudNames[cloud]);
+      svg.setAttribute("aria-label", demo.cloudNames[cloud]);
       for (const text of svg.querySelectorAll("text")) {
         for (const span of [...text.querySelectorAll("tspan")].slice(1)) span.before(doc.createTextNode(" "));
       }
@@ -738,8 +636,8 @@
 
     async function initialize() {
       initialized = true;
-      makeBoard("hero", [["next", "Next"], ["doing", "Doing"], ["blocked", "Review / Blocked"]]);
-      makeBoard("files", [["doing", "Doing"], ["done", "Done"]]);
+      makeBoard("hero");
+      makeBoard("files");
       renderBoard("hero");
       renderBoard("files");
       paintTray();
@@ -776,14 +674,14 @@
       root.requestAnimationFrame(() => root.requestAnimationFrame(() => root.setTimeout(deferred, 0)));
     }
 
-    body.dataset.startHost = "true";
     header.hidden = false;
-    setTheme(readTheme() === "dark");
+    setTheme(doc.documentElement.classList.contains("dark"));
     themeButton.addEventListener("click", () => { setTheme(!doc.documentElement.classList.contains("dark"), true); renderCloud(); });
     byId("startBrand").addEventListener("click", (event) => navigate(event, "home"));
     byId("landingOpenApp").addEventListener("click", (event) => navigate(event, "board"));
     for (const link of [byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]")]) link.addEventListener("click", (event) => navigate(event, link.dataset.startView));
     continueLink.addEventListener("click", (event) => {
+      if (plain(event) && entry?.requestContinue()) { event.preventDefault(); return; }
       if (continueView === "saved") { if (plain(event)) { event.preventDefault(); enterBoard(); openSavedFolder(); } }
       else if (continueView) navigate(event, continueView);
     });
@@ -813,6 +711,7 @@
     });
     byId("startNewDiagramButton").addEventListener("click", () => { setView("diagrams"); void newDiagram(); });
     byId("startOpenFileButton").addEventListener("click", () => { closeOpenMenu(); setView("diagrams"); void openDiagram(); });
+    byId("startChooseFileButton").addEventListener("click", () => { closeGuide(); setView("diagrams"); void openDiagram(); });
     byId("startGuideButton").addEventListener("click", (event) => openGuide("guide", event.currentTarget));
     byId("landingGuideButton").addEventListener("click", (event) => openGuide("guide", event.currentTarget));
     byId("startGuideSampleButton").addEventListener("click", () => { closeGuide(); sample(); });

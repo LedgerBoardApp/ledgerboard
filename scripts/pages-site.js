@@ -215,15 +215,18 @@ function buildPagesHtml(sourceRef, buildInfo) {
   const icon = readPagesAsset('icon-192.png', sourceRef).toString('base64');
   const tags = [
     '    <link rel="manifest" href="./manifest.webmanifest">',
-    `    <link rel="apple-touch-icon" sizes="192x192" href="data:image/png;base64,${icon}">`,
     '    <meta name="mobile-web-app-capable" content="yes">',
     '    <meta name="apple-mobile-web-app-capable" content="yes">',
   ].join('\n');
+  const touchIcon = `    <link rel="apple-touch-icon" sizes="192x192" href="data:image/png;base64,${icon}">`;
   let html = buildInfoContract.stampBuildInfoDocument(baseHtml, build)
     .replace("img-src data:;", "img-src data:; manifest-src 'self'; worker-src 'self';")
     .replace('    <meta http-equiv="Content-Security-Policy"', `${tags}\n    <meta http-equiv="Content-Security-Policy"`)
-    .replace('  </head>', `${inlineStyle(pwaCss)}\n  </head>`)
-    .replace('  </body>', `    ${inlineScript(pwaScript)}\n  </body>`);
+    .replace('  </head>', `${touchIcon}\n${inlineStyle(pwaCss)}\n  </head>`);
+  const appStart = html.search(/    <script nonce="[^"]+" data-ledgerboard-module="app">/);
+  const pwa = `    ${inlineScript(pwaScript)}\n`;
+  html = appStart >= 0 ? `${html.slice(0, appStart)}${pwa}${html.slice(appStart)}`
+    : html.replace('  </body>', `${pwa}  </body>`);
   if (build.channel === 'preview') {
     html = html.replace('    <meta http-equiv="Content-Security-Policy"', `    ${PREVIEW_ROBOTS_META}\n    <meta http-equiv="Content-Security-Policy"`);
   }
@@ -254,7 +257,9 @@ function createPagesArtifact({ sourceRef, buildInfo } = {}) {
     const diagramCanonical = `${CANONICAL_URL}diagram/`;
     const diagramHtml = html
       .replace(`rel="canonical" href="${CANONICAL_URL}"`, `rel="canonical" href="${diagramCanonical}"`)
-      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"');
+      .replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
+      .replace('href="./" data-entry-home', 'href="../" data-entry-home')
+      .replace(/(<body[^>]*data-ledgerboard-host="site")/, '$1 data-start-view="diagrams"');
     const findings = validatePagesHtml(diagramHtml, diagramCanonical);
     if (findings.length) throw new Error(`Diagram Pages document validation failed:\n- ${findings.join('\n- ')}`);
     files.push({ name: 'diagram/index.html', content: Buffer.from(diagramHtml, 'utf8') });

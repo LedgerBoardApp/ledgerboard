@@ -14,6 +14,12 @@
   <symbol id="start-external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
   <symbol id="start-chart" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7" stroke-width="3.4"/></symbol>
   <symbol id="start-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" stroke="none" d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z"/></symbol>
+  <symbol id="board-next" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></symbol>
+  <symbol id="board-doing" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 5.8a6.2 6.2 0 0 1 0 12.4Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="board-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 5.8a6.2 6.2 0 1 1-6.2 6.2H12Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="board-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m8 12 2.6 2.6L16 9.4" stroke="var(--on)"/></symbol>
+  <symbol id="board-arrow" viewBox="0 0 24 24"><path d="M3.8 12h16.4M14 5.8l6.2 6.2-6.2 6.2"/></symbol>
+  <symbol id="board-diagram" viewBox="0 0 24 24"><rect x="7.7" y="2.6" width="8.6" height="5.5" rx="1.5"/><rect x="2" y="15.7" width="7" height="5.6" rx="1.5"/><rect x="15" y="15.7" width="7" height="5.6" rx="1.5"/><path d="M12 8.1v3.6m-6.5 4v-2.5A1.5 1.5 0 0 1 7 11.7h10a1.5 1.5 0 0 1 1.5 1.5v2.5"/></symbol>
   <symbol id="landing-chain" viewBox="0 0 30 24"><path d="M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3" stroke="var(--violet)"/><path d="M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3" stroke="var(--coral)"/></symbol>
   <symbol id="landing-computer" viewBox="0 0 48 36"><rect x="8.2" y="3" width="31.6" height="22.6" rx="3.4"/><path d="M2.5 32h43" stroke-width="3.8"/></symbol>
   <symbol id="landing-onedrive" viewBox="0 0 48 36"><path d="M12 30a10 10 0 1 1 6-18 13 13 0 0 1 24 6 8 8 0 0 1-4 15H12Z" fill="var(--landing-cloud)" stroke="none"/><path d="M7 30h22l-9-10a11 11 0 0 0-13 10Z" fill="var(--landing-cloud-dark)" stroke="none"/><path d="M22 30h16a8 8 0 0 0 4-14l-20 14Z" fill="var(--landing-cloud-light)" stroke="none"/></symbol>
@@ -22,7 +28,7 @@
   <symbol id="landing-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></symbol>
 </defs></svg>
 
-<header class="start-top" id="startHeader" hidden>
+<header class="start-top" id="startHeader">
   <a class="start-brand" id="startBrand" href="#home" aria-label="LedgerBoard home"><svg aria-hidden="true" viewBox="0 0 38 38"><use href="#start-brand"/></svg><span>LedgerBoard</span></a>
   <nav class="start-nav" id="startNav" aria-label="Workspace" hidden>
     <a id="startHomeLink" href="#home" data-start-view="home" aria-label="LedgerBoard home"><svg class="start-icon" aria-hidden="true"><use href="#start-brand"/></svg><span>Home</span></a>
@@ -39,13 +45,15 @@
   </div>
 </header>
 
-<main class="landing" id="startHome" aria-labelledby="startWelcome" hidden>
+<main class="landing" id="startHome" aria-labelledby="startWelcome">
   <section class="landing-hero wrap" id="landingHero" aria-labelledby="startWelcome">
     <h1 id="startWelcome" tabindex="-1">Put the diagram on the ticket.</h1>
+    <noscript><p class="landing-nojs" id="board">The sample and editor need JavaScript. You can still read this page and follow its links.<span id="example"></span><span id="diagrams"></span></p></noscript>
     <div class="landing-intro">
       <div><p>LedgerBoard is a Kanban board and a diagram studio. Use either one on its own, or link the two so a ticket shows its drawing.</p></div>
       <div class="hero-actions">
-        <div class="start-resume" id="startResume" hidden><a class="landing-btn primary" id="startContinue" href="#board"><svg class="start-icon" aria-hidden="true"><use/></svg><span></span></a></div>
+        <div class="start-resume" id="startResume"><a class="landing-btn primary" id="startContinue" href="#board"><svg class="start-icon" aria-hidden="true"><use href="#start-board-icon" data-entry-kind="board"/><use href="#start-diagram-icon" data-entry-kind="diagrams"/></svg><span></span></a></div>
+        <script nonce="bGVkZ2VyYm9hcmQ">window.LedgerBoardEntry?.paint();</script>
         <a class="landing-btn primary" id="landingSample" href="#example" data-landing-sample><span id="startTogetherLink">Try the sample board</span></a>
         <a class="landing-btn secondary" href="https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard" target="_blank" rel="noopener noreferrer">Get it for VS Code</a>
         <p class="landing-fine">Free and open source. No account.</p>
@@ -60,9 +68,17 @@
         <button data-landing-provider="github" type="button" role="menuitem" aria-haspopup="dialog"><svg class="start-icon" aria-hidden="true"><use href="#landing-github"/></svg>GitHub</button>
       </div>
     </div>
+    <!-- LEDGERBOARD_MONO -->
+    <script nonce="bGVkZ2VyYm9hcmQ">window.LedgerBoardEntry?.fonts();</script>
     <div class="landing-stage" id="landingStage" data-played="false">
-      <div class="landing-stage-board" id="together" tabindex="-1"><div class="landing-columns" id="landingBoard" aria-label="Try moving a ticket"></div></div>
-      <aside class="landing-stage-diagrams" aria-labelledby="landingTrayTitle"><h2 id="landingTrayTitle">Diagrams</h2><p id="landingTrayHint"><span class="landing-pointer">Drag one onto a ticket.</span><span class="landing-touch">Tap one, then a ticket.</span></p><div class="landing-tray" id="landingTray"></div><p class="visually-hidden" id="landingKeyboardHint">Or select a picture, then a ticket. Use Alt + Left or Right to move a ticket.</p></aside>
+      <div class="landing-stage-board" id="together" tabindex="-1">
+        <!-- LEDGERBOARD_LANDING_ART_EARLY -->
+        <div class="landing-columns" id="landingBoard" aria-label="Try moving a ticket">
+        <!-- LEDGERBOARD_LANDING_BOARD -->
+      </div></div>
+      <aside class="landing-stage-diagrams" aria-labelledby="landingTrayTitle"><h2 id="landingTrayTitle">Diagrams</h2><p id="landingTrayHint"><span class="landing-pointer">Drag one onto a ticket.</span><span class="landing-touch">Tap one, then a ticket.</span></p><div class="landing-tray" id="landingTray">
+        <!-- LEDGERBOARD_LANDING_TRAY -->
+      </div><p class="visually-hidden" id="landingKeyboardHint">Or select a picture, then a ticket. Use Alt + Left or Right to move a ticket.</p></aside>
     </div>
     <p class="visually-hidden" id="landingAnnouncement" role="status" aria-live="polite"></p>
   </section>
@@ -70,8 +86,12 @@
   <section class="landing-band lilac" id="tour" tabindex="-1" aria-labelledby="landingDiagramsTitle">
     <div class="wrap">
       <div class="landing-section-head"><h2 id="landingDiagramsTitle">Azure, AWS and Google Cloud diagrams that stay tidy.</h2><p>Move a shape. The lines follow. Start with a service, a boundary, or a simple flowchart.</p></div>
-      <div class="landing-demo"><div class="landing-demo-top"><div class="landing-segments" aria-label="Cloud diagram" role="group"><button type="button" data-landing-cloud="azure" aria-pressed="true">Azure</button><button type="button" data-landing-cloud="aws" aria-pressed="false">AWS</button><button type="button" data-landing-cloud="gcp" aria-pressed="false">Google Cloud</button><button type="button" data-landing-cloud="flow" aria-pressed="false">Flowchart</button></div><span>Try moving a shape</span></div><div class="landing-canvas" id="landingCanvas" data-cloud="azure" aria-label="Interactive diagram"></div></div>
-      <h3>Start from a finished one</h3><div class="landing-templates" id="landingTemplates"></div>
+      <div class="landing-demo"><div class="landing-demo-top"><div class="landing-segments" aria-label="Cloud diagram" role="group"><button type="button" data-landing-cloud="azure" aria-pressed="true">Azure</button><button type="button" data-landing-cloud="aws" aria-pressed="false">AWS</button><button type="button" data-landing-cloud="gcp" aria-pressed="false">Google Cloud</button><button type="button" data-landing-cloud="flow" aria-pressed="false">Flowchart</button></div><span>Try moving a shape</span></div><div class="landing-canvas" id="landingCanvas" data-cloud="azure" aria-label="Interactive diagram"><!-- LEDGERBOARD_LANDING_CLOUD --></div></div>
+      <h3>Start from a finished one</h3>
+        <!-- LEDGERBOARD_LANDING_ART_LATE -->
+      <div class="landing-templates" id="landingTemplates">
+        <!-- LEDGERBOARD_LANDING_TEMPLATES -->
+      </div>
     </div>
   </section>
 
@@ -80,7 +100,9 @@
       <div class="landing-section-head"><h2 id="landingFolderTitle">One folder.<br>Keep it where you like.</h2><p>Your board and diagrams are ordinary files. Keep copies in a place that works for you.</p></div>
       <div class="landing-home" id="landingFolder">
         <div class="landing-home-top"><div class="landing-segments" role="group" aria-label="Where to keep copies"><button type="button" data-landing-place="computer" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#landing-computer"/></svg>This computer</button><button type="button" data-landing-place="onedrive" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#landing-onedrive"/></svg>OneDrive</button><button type="button" data-landing-place="github" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#landing-github"/></svg>GitHub</button></div><span class="landing-path" id="landingPath">Documents <i>/</i> <b>Website launch</b></span></div>
-        <div class="landing-home-grid"><div class="landing-home-board"><h3><svg class="start-icon coral" aria-hidden="true"><use href="#start-board-icon"/></svg>The board</h3><ul><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>BOARD.md</b><span>Your tickets</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-CONFIG.md</b><span>Columns, people and labels</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-HISTORY.md</b><span>What changed, and when</span></span></li></ul></div><div class="landing-home-diagrams"><h3><svg class="start-icon purple" aria-hidden="true"><use href="#start-diagram-icon"/></svg>The diagrams, still linked to their tickets</h3><div class="landing-figures" id="landingFigures"></div></div></div>
+        <div class="landing-home-grid"><div class="landing-home-board"><h3><svg class="start-icon coral" aria-hidden="true"><use href="#start-board-icon"/></svg>The board</h3><ul><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>BOARD.md</b><span>Your tickets</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-CONFIG.md</b><span>Columns, people and labels</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-HISTORY.md</b><span>What changed, and when</span></span></li></ul></div><div class="landing-home-diagrams"><h3><svg class="start-icon purple" aria-hidden="true"><use href="#start-diagram-icon"/></svg>The diagrams, still linked to their tickets</h3><div class="landing-figures" id="landingFigures">
+          <!-- LEDGERBOARD_LANDING_FIGURES -->
+        </div></div></div>
       </div>
       <p class="landing-place-note" id="landingPlaceNote">Keep the board and its diagrams together in a folder on your computer.</p>
     </div>
@@ -89,7 +111,7 @@
   <section class="landing-band peach" id="landingFiles" tabindex="-1" aria-labelledby="landingFilesTitle">
     <div class="wrap">
       <div class="landing-section-head"><h2 id="landingFilesTitle">And it is all plain text.</h2><p>Your tickets are one text file. Each diagram is another. Keep them in Git, back them up, or read them without LedgerBoard. Move a ticket and watch the file change.</p></div>
-      <div class="landing-twin"><div class="landing-columns" id="landingFilesBoard" aria-label="Try moving a ticket to see its Markdown"></div><div class="landing-file"><div class="landing-file-tabs" role="group" aria-label="File format"><button type="button" data-landing-file="board" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>BOARD.md</button><button type="button" data-landing-file="draw" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>diagrams/launch-flow.ledgerdraw</button></div><pre id="landingFileText" tabindex="0" aria-label="Current file contents"></pre></div></div>
+      <div class="landing-twin"><div class="landing-columns" id="landingFilesBoard" aria-label="Try moving a ticket to see its Markdown"><!-- LEDGERBOARD_LANDING_FILES_BOARD --></div><div class="landing-file"><div class="landing-file-tabs" role="group" aria-label="File format"><button type="button" data-landing-file="board" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>BOARD.md</button><button type="button" data-landing-file="draw" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>diagrams/launch-flow.ledgerdraw</button></div><pre id="landingFileText" tabindex="0" aria-label="Current file contents"><!-- LEDGERBOARD_LANDING_FILE --></pre></div></div>
     </div>
   </section>
 
@@ -104,6 +126,7 @@
   <button class="start-icon-btn start-close" id="startGuideClose" type="button" aria-label="Close"><svg class="start-icon" aria-hidden="true"><use href="#start-close"/></svg></button>
   <section id="startGuidePane" hidden><h2 id="startGuideTitle">Quick guide</h2><h3 class="coral">Plan with a board</h3><p>Start a board or open a dedicated Markdown folder. Press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to search. <kbd>Enter</kbd> adds it and keeps quick add open; <kbd>Shift</kbd>+<kbd>Enter</kbd> makes a new line and <kbd>Escape</kbd> closes it. Drag a ticket, edit its status, or use <kbd>Alt</kbd>+<kbd>Left</kbd> or <kbd>Alt</kbd>+<kbd>Right</kbd> to move it between columns. The project menu holds board settings and <strong>Analytics</strong> opens reports.</p><h3 class="purple">Draw without a board</h3><p>Go straight to a blank canvas or open a diagram. Choose where to save when you are ready.</p><h3>Folder permission</h3><p>When opening a board folder, browser permission covers the folder and its subfolders, not just the three Markdown files. Choose a dedicated folder; files stay on your device.</p><button class="start-btn primary" id="startGuideSampleButton" type="button">Explore sample board</button><button class="start-btn" id="startBuildButton" type="button">About this build</button></section>
   <section id="startFolderPane" hidden><h2 id="startFolderTitle">Open a board folder</h2><p>Choose a dedicated folder containing <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code>, and <code>KANBAN-HISTORY.md</code> at its root.</p><p>Your browser may ask to view and edit the folder and its subfolders, not just those three files. LedgerBoard uses this access to save locally; it does not upload board content.</p><p id="startFolderUnavailable" hidden>This browser cannot open local folders directly. Use a current Chrome or Edge, or import the three Markdown files to edit and export a complete bundle.</p><div id="startFolderGuideSlot"></div><button class="start-btn primary" id="startChooseFolderButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-folder"/></svg>Choose board folder</button><button class="start-btn" id="startSavedBoardButton" type="button" hidden>Open previous board</button><button class="start-btn" id="startImportFilesButton" type="button" hidden>Import board files</button><button class="start-btn" id="startImportFolderButton" type="button" hidden>Import board folder</button></section>
+  <section id="startFilePane" hidden><h2 id="startFileTitle">Open a diagram file</h2><p>The browser needs a fresh press to open a file. Choose a diagram to continue.</p><button class="start-btn primary" id="startChooseFileButton" type="button"><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg>Choose diagram file</button></section>
 </dialog>
 
 <dialog class="start-dialog" id="landingCloudDialog" aria-labelledby="landingCloudTitle"><button class="start-icon-btn start-close" id="landingCloudClose" type="button" aria-label="Close"><svg class="start-icon" aria-hidden="true"><use href="#start-close"/></svg></button><h2 id="landingCloudTitle">Open from OneDrive</h2><p>Choose what you want to open. The board and its diagrams are copied separately.</p><button class="start-btn primary" id="landingCloudBoard" type="button">Open board</button><button class="start-btn" id="landingCloudDiagram" type="button">Open diagram</button></dialog>

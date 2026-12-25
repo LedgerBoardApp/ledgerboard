@@ -1,13 +1,38 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const fs = require('node:fs');
+const net = require('node:net');
 const test = require('node:test');
 const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
 const { repositoryPath } = require('../helpers/repository.js');
 const { buildWebviewHtml } = require('../../scripts/build-webview.js');
+
+test('the hosted harness closes an incomplete request without waiting for the browser', { timeout: 5000 }, async () => {
+  const { startHarness } = await import('../webview/harness/server.mjs');
+  const hosted = await startHarness(0, { pagesRoot: true });
+  const socket = net.connect(new URL(hosted.url).port, '127.0.0.1');
+  try {
+    await once(socket, 'connect');
+    const response = once(socket, 'data');
+    socket.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nGET / HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+    const [chunk] = await response;
+    assert.match(chunk.toString(), /^HTTP\/1\.1 200/);
+    let timer;
+    const closed = await Promise.race([
+      hosted.close().then(() => true),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1000); }),
+    ]);
+    clearTimeout(timer);
+    assert.equal(closed, true);
+  } finally {
+    socket.destroy();
+    await hosted.close();
+  }
+});
 
 test('media contains one self-contained offline HTML application', () => {
   const mediaRoot = repositoryPath('media');
@@ -64,8 +89,19 @@ test('the standalone build includes the landing shell before the host app', () =
   const controller = html.indexOf('data-ledgerboard-module="landing"');
   const app = html.indexOf('function hasUnsavedLocalWork');
   assert.ok(styles > 0 && shell > styles && controller > shell && app > controller);
-  assert.match(html, /id="startHeader" hidden/);
-  assert.match(html, /id="startHome" aria-labelledby="startWelcome" hidden/);
+  assert.doesNotMatch(html, /id="startHeader"[^>]* hidden/);
+  assert.doesNotMatch(html, /id="startHome"[^>]* hidden/);
+  assert.match(html, /<body[^>]*data-ledgerboard-host="site"/);
+  assert.match(html, /id="entryWaiting"[^>]*aria-label="Loading LedgerBoard"/);
+  assert.match(html, /id="welcomePanel"[^>]*hidden/);
+  const entry = html.indexOf('function defineLedgerBoardEntry');
+  const icon = html.indexOf('<link rel="icon"');
+  const general = html.slice(html.indexOf('</main>')).search(/\.app-shell\s*\{/);
+  const board = html.search(/--board-pad:\s*clamp\(/);
+  const ticket = html.search(/\.ticket-panel\s*\{/);
+  const studio = html.indexOf('/* Studio layout.');
+  const end = html.indexOf('</main>');
+  assert.ok(entry > 0 && entry < shell && end > shell && icon > 0 && icon < html.indexOf('</head>') && general > 0 && board > end && ticket > end && studio > end);
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
   assert.match(html, /id="startOpenFileButton" type="button"/);
@@ -73,14 +109,19 @@ test('the standalone build includes the landing shell before the host app', () =
   assert.match(html, /id="startTogetherLink"/);
   assert.match(html, /id="landingHero"/);
   assert.match(html, /<template id="ledgerboardLandingScript">[\s\S]*?data-ledgerboard-module="landing"[\s\S]*?<\/template>/);
-  assert.match(html, /if\s*\(standalone\)\s*\{\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\);/);
+  assert.match(html, /(?:if\s*\(standalone\)|standalone&&)\s*[\({]?\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\)/);
   assert.doesNotMatch(html, /id="marketing"|id="start-flow-art"/);
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });
 
+test('the built start page has no inline style attributes', () => {
+  const html = buildWebviewHtml();
+  assert.equal([...html.matchAll(/\sstyle="/gi)].length, 0);
+});
+
 test('the generated board bundles its scoped styles and real workspace controls', () => {
   const html = buildWebviewHtml();
-  const boardStyles = html.indexOf('--board-pad: clamp(');
+  const boardStyles = html.search(/--board-pad:\s*clamp\(/);
   const studioStyles = html.indexOf('/* Studio layout.');
   assert.ok(boardStyles > 0 && studioStyles > boardStyles);
   for (const id of ['boardWorkspace', 'boardActionsMenu', 'filtersPopover', 'boardMembers', 'boardGuideButton']) {
@@ -107,9 +148,11 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false,
+    const syntax = name === 'app' || name === 'standalone';
+    let expected = compact ? transformSync(source, {
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: syntax,
     }).code.trimEnd() : source;
+    if (syntax) expected = expected.replace(/^\(function\s*\(/, `(function ${name === 'app' ? 'startKanbanApp' : 'initializeStandaloneHost'}(`);
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
@@ -117,13 +160,34 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script?.source.startsWith('(function startKanbanApp()'), name);
       assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
     }
+    if (name === 'standalone') {
+      assert.ok(script?.source.startsWith('(function initializeStandaloneHost()'), name);
+      assert.ok(script.source.includes('function resumeProject'), name);
+    }
   }
+});
+
+test('the compact standalone host returns before touching storage or cloud services inside VS Code', () => {
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((source) => source.includes('function initializeStandaloneHost'));
+  assert.ok(script, 'The standalone host must be present in the generated webview.');
+  const touched = [];
+  const window = {
+    acquireVsCodeApi: () => ({}),
+    get LedgerBoardStorage() { touched.push('storage'); throw new Error('Standalone storage must not be selected.'); },
+    get LedgerBoardOneDrive() { touched.push('onedrive'); throw new Error('Standalone OneDrive must not be initialized.'); },
+    get LedgerBoardGoogleDrive() { touched.push('google-drive'); throw new Error('Standalone Google Drive must not be initialized.'); },
+  };
+  vm.runInNewContext(script, { window });
+  assert.deepEqual(touched, []);
 });
 
 test('the cold board compacts its app script without changing names or user-facing strings', () => {
   const source = fs.readFileSync(repositoryPath('src', 'webview', 'app.js'), 'utf8');
   const html = buildWebviewHtml();
-  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+  const script = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="app")?>([\s\S]*?)<\/script>/g)]
     .map((match) => match[1]).find((value) => value.includes('function startKanbanApp'));
   assert.ok(script);
   assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.9);

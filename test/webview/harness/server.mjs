@@ -139,6 +139,7 @@ function renderHtml(scenario, { installedExtension = false, driveVersions = fals
 
   const html = template
     .replaceAll(INLINE_NONCE, NONCE)
+    .replace(/(<body[^>]*data-ledgerboard-host=")site(")/, '$1vscode$2')
     .replace('<!-- LEDGERBOARD_HOST -->', `${bundleTag}\n    ${clientTag}`);
   // Mirrors src/buildInfo.ts for a Marketplace or VSIX installation.
   return installedExtension
@@ -239,6 +240,9 @@ export async function startHarness(port = 0, { pagesRoot = false } = {}) {
   const boundPort = typeof address === 'object' && address ? address.port : port;
   return {
     url: `http://127.0.0.1:${boundPort}/`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }),
   };
 }

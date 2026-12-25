@@ -238,6 +238,7 @@
     }
     directoryHandle = null;
     rememberedHandle = null;
+    if (!projectRecord || projectRecord.place === "computer") window.LedgerBoardEntry?.project(null);
   }
 
   async function directoryPermission(handle) {
@@ -256,6 +257,13 @@
       try {
         const saved = await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
+        if (rememberedHandle) {
+          window.LedgerBoardEntry?.project(window.LedgerBoardEntry.recent() || rememberedHandle.name, "board");
+        } else {
+          const active = projectRecord || await getProjectStore()?.active();
+          if (active && active.place !== "computer") window.LedgerBoardEntry?.project(window.LedgerBoardEntry?.projectName(active), active.kind);
+          else window.LedgerBoardEntry?.project(null);
+        }
       } catch {
         canPersist = false;
         directoryPersistenceAvailable = false;
@@ -302,7 +310,7 @@
       const [boardSource, configSource, historySource] = await Promise.all(handles.map(readText));
       return {
         handles: { boardHandle: handles[0], configHandle: handles[1], historyHandle: handles[2] },
-        bundle: { rootName: projectRecord.name || window.LedgerBoardModel.parseConfig(configSource).workspace.boardTitle || "Untitled project", boardSource, configSource, historySource,
+        bundle: { rootName: projectRecord.name || window.LedgerBoardModel.parseConfig(configSource).workspace.boardTitle || "Untitled board", boardSource, configSource, historySource,
           storageMode: currentStorageMode(), needsExport: !projectStore.persistent, project: publicProject(), projectResume: Boolean(projectResume) },
       };
     }
@@ -514,11 +522,11 @@
     }
   }
 
-  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnTour = false } = {}) {
+  async function load(directory = directoryHandle, resumeAttempt = null, replacing = false, { expectedBundle, deferOnSample = false } = {}) {
     const loaded = await readBundle(directory);
     if (!loaded) return false;
     if (resumeAttempt !== null && resumeAttempt !== connectionAttempt) return false;
-    if (deferOnTour && productTourEntry()) return false;
+    if (deferOnSample && sampleEntry()) return false;
     if (expectedBundle) assertDraftFolderReadback(loaded.bundle, expectedBundle);
     let validation;
     try {
@@ -591,6 +599,7 @@
       stagedRecovery = null;
     }
     if (loaded.bundle.storageMode === "direct" && directory) {
+      window.LedgerBoardEntry?.project(validation.config.workspace?.boardTitle || loaded.bundle.rootName || directory.name, "board");
       startFolderWatch(directory, loaded.bundle);
     } else {
       stopFolderWatch();
@@ -619,7 +628,7 @@
     const attempt = connectionAttempt;
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
     if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
-    await clearActiveProject();
+    await clearActiveProject({ keepRecent: true });
     importedBundle = null;
     draftBundle = null;
     await rememberLoadedDirectory();
@@ -660,7 +669,7 @@
       permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
     }
     if (permission !== "granted") {
-      throw new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again.");
+      throw Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
     }
     if (!await load(rememberedHandle, attempt, true)) return;
     importedBundle = null;
@@ -671,18 +680,19 @@
   async function resumeRememberedBoard() {
     const attempt = connectionAttempt;
     const permission = await reportDirectoryState({ refresh: true });
-    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || productTourEntry()) return;
+    if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || sampleEntry()) return;
+    dispatch({ type: "entryReady", opening: true });
     try {
-      await load(rememberedHandle, attempt, false, { deferOnTour: true });
+      await load(rememberedHandle, attempt, false, { deferOnSample: true });
     } catch (error) {
-      if (attempt === connectionAttempt && !productTourEntry()) throw error;
+      if (attempt === connectionAttempt && !sampleEntry()) throw error;
     }
     await reportDirectoryState();
   }
 
-  function productTourEntry() {
+  function sampleEntry() {
     const navigation = window.LedgerBoardDiagramAssets?.navigation?.(true);
-    return Boolean(navigation && (navigation.aboutAnchor() !== null || navigation.sampleRoute()));
+    return Boolean(navigation?.sampleRoute());
   }
 
   function getProjectStore() {
@@ -718,7 +728,7 @@
   function publicProject(record = projectRecord) {
     if (!record) return null;
     return { id: record.id, name: record.name, kind: record.kind, place: record.place, path: record.locationPath ?? [],
-      persistent: Boolean(projectStore?.persistent) };
+      persistent: Boolean(projectStore?.persistent), ...(record.diagramTitle ? { diagramTitle: record.diagramTitle } : {}) };
   }
 
   function reportProject(state = projectState, configSource = null) {
@@ -811,6 +821,7 @@
     const previous = projectRecord;
     const current = projectSyncHost().state(record.id);
     projectRecord = record;
+    window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(record), record.kind);
     setProjectFolder(record);
     projectResume = resume;
     projectPersistent = getProjectStore().persistent;
@@ -861,7 +872,11 @@
     const store = getProjectStore();
     if (!store) return false;
     const record = await store.active();
-    if (!record || record.place === "computer") return false;
+    if (!record) return false;
+    if (record.place === "computer") {
+      if (record.name) window.LedgerBoardEntry?.project(record.name, "board");
+      return false;
+    }
     const pending = await store.pending(record.id);
     if (pending && record.kind === "board") {
       const current = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
@@ -901,12 +916,22 @@
     return true;
   }
 
+  async function projectDiagram(title) {
+    if (!projectRecord || projectRecord.kind !== "diagram" || projectRecord.name || typeof title !== "string") return;
+    const next = title.trim();
+    if (!next || projectRecord.diagramTitle === next) return;
+    projectRecord = await getProjectStore().update(projectRecord.id, { diagramTitle: next });
+    window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), "diagrams");
+    reportProject();
+  }
+
   async function projectRename(name) {
     if (!projectRecord) throw new Error("No project is open in this browser.");
     const next = projectName(name);
     const configSource = await setProjectBoardName(next);
     const record = await getProjectStore().update(projectRecord.id, { name: next });
     projectRecord = record;
+    window.LedgerBoardEntry?.project(next, record.kind);
     setProjectFolder(record);
     reportProject(projectState, configSource);
     return { ...publicProject(), ...(configSource !== null ? { configSource } : {}) };
@@ -953,9 +978,10 @@
       links: diagrams.reduce((total, file) => total + (window.LedgerBoardDiagramLinks.metadata(file.source).tickets?.length ?? 0), 0) };
   }
 
-  async function clearActiveProject() {
+  async function clearActiveProject({ keepRecent = false } = {}) {
     if (!projectRecord) return;
     await getProjectStore().activate(null);
+    if (!keepRecent) window.LedgerBoardEntry?.project(null);
     projectRecord = null;
     projectFolder = null;
     projectState = null;
@@ -1062,6 +1088,7 @@
     if (name) await getProjectStore().update(id, { name, place: "computer" });
     await getProjectStore().activate(null);
     await getProjectStore().erase(id);
+    window.LedgerBoardEntry?.project(name || target.name, "board");
     projectRecord = null;
     projectFolder = null;
     projectState = null;
@@ -2611,6 +2638,7 @@
       case "diagramOpen": {
         if (typeof window.showOpenFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
         const [handle] = await window.showOpenFilePicker({ multiple: false, types: DIAGRAM_TYPES });
+        if (!handle) return { ok: false, cancelled: true };
         return { ok: true, file: { fileId: registerDiagramHandle(handle), name: handle.name, source: await readDiagramHandle(handle) } };
       }
       case "diagramSave": {
@@ -2715,6 +2743,10 @@
       }
       return;
     }
+    if (message.type === "projectDiagram") {
+      await projectDiagram(message.title);
+      return;
+    }
     if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush"].includes(message.type)) {
       try {
         let result = {};
@@ -2786,8 +2818,6 @@
         if (navigation?.sampleRoute()) {
           setSampleMode(true);
           await reportDirectoryState({ refresh: false });
-        } else if (navigation?.aboutAnchor() != null) {
-          await reportDirectoryState({ refresh: true });
         } else if (!await resumeProject()) await resumeRememberedBoard();
         return;
       }
@@ -3140,7 +3170,14 @@
             type: "folderRecovery",
             files: error.folderFiles,
             folderName: error.folderName,
+            ...(message.type === "ready" ? { startup: true } : {}),
           });
+          await reportDirectoryState();
+          return;
+        }
+        if (["selectBoard", "openSavedBoard"].includes(message.type) && message.entryAction
+            && (["NotAllowedError", "SecurityError"].includes(error?.name) || error?.code === "permission")) {
+          dispatch({ type: "entryRecovery", kind: "folder", code: error.code || error.name });
           await reportDirectoryState();
           return;
         }
@@ -3189,8 +3226,11 @@
                 : "loadError",
           ...failure,
           ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
+          ...(message.type === "ready" ? { startup: true } : {}),
         });
         if (openingDirectory) await reportDirectoryState({ message: errorMessage(error) });
+      }).finally(() => {
+        if (message.type === "ready") dispatch({ type: "entryReady", opening: false });
       });
     },
   };

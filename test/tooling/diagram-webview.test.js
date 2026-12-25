@@ -76,7 +76,7 @@ test('the shipped webview loads the diagram modules before the editor and the ap
   const html = buildWebviewHtml();
   assert.equal(policyOf(html), VS_CODE_POLICY);
   const modules = html.indexOf('data-ledgerboard-module="diagram-modules"');
-  const editor = html.indexOf('root.LedgerBoardDiagramEditor = ');
+  const editor = html.search(/root\.LedgerBoardDiagramEditor\s*=/);
   const app = html.indexOf('function hasUnsavedLocalWork');
   assert.ok(modules > 0 && editor > modules && app > editor);
   assert.match(html, /id="diagramsView"[^>]*hidden/);

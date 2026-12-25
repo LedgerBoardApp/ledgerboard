@@ -190,8 +190,10 @@ test('packages GitHub diagram storage without shipping its broker credentials', 
 test('ships the diagram editor inside the one webview file and contributes Open Diagrams', () => {
   const html = readEntry('extension/media/index.html');
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-modules">/);
-  assert.match(html, /root\.LedgerBoardDiagramEditor = /);
-  assert.match(html, /root\.LedgerBoardDiagramGallery = /);
+  assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-editor">/);
+  assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-gallery">/);
+  assert.match(html, /root\.LedgerBoardDiagramEditor\s*=\s*Object\.freeze\(\{\s*create\s*\}\)/);
+  assert.match(html, /root\.LedgerBoardDiagramGallery\s*=\s*Object\.freeze\(\{\s*create\s*\}\)/);
   assert.match(html, /id="diagramsView"/);
   assert.match(html, /script-src 'nonce-[^']+';">/);
   assert.match(html, /<script nonce="[^"]+" data-ledgerboard-module="diagram-tree-rules">/);

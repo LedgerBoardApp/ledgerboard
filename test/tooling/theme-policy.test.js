@@ -81,6 +81,8 @@ test('the theme precedes every stylesheet and embeds both licensed fonts without
     ['Atkinson Mono', 'AtkinsonHyperlegibleMono-latin.woff2', '42653f0e1ae1a3d41f742afb1b8d9da20939217fe60fe7d9230a3d19276fae49', '5ce8b1698d1ded7dff2178c1a3ad159470085a58ea239e8b2cb88f4fb4a6f646'],
   ];
   const style = [...html.matchAll(/<style nonce="[^"]+">([\s\S]*?)<\/style>/g)][0][1];
+  const styles = [...html.matchAll(/<style nonce="[^"]+">([\s\S]*?)<\/style>/g)].map((match) => match[1]);
+  const mono = styles.find((value) => value.includes('font-family: "Atkinson Mono"'));
   assert.match(style, /--bg: #fff;/);
   assert.ok(style.indexOf('--bg: #fff;') < style.indexOf('--paper: var(--bg)'));
   assert.ok(html.indexOf('<style nonce=') < html.indexOf('/* Source styles'));
@@ -89,10 +91,15 @@ test('the theme precedes every stylesheet and embeds both licensed fonts without
     const bytes = fs.readFileSync(repositoryPath('fonts', file));
     assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), hash);
     assert.ok(fs.readFileSync(repositoryPath('fonts', 'README.md'), 'utf8').includes(original));
-    assert.ok(style.includes(`url("data:font/woff2;base64,${bytes.toString('base64')}")`));
-    assert.ok(style.includes(`font-family: "${family}"`));
-    assert.match(style, /font-display: block;/);
+    const fontStyle = styles.find((value) => value.includes(`font-family: "${family}"`));
+    assert.ok(fontStyle.includes(`url("data:font/woff2;base64,${bytes.toString('base64')}")`));
+    assert.match(fontStyle, /font-display: block;/);
   }
+  assert.ok(html.indexOf(mono) > html.indexOf('id="startWelcome"'));
+  assert.ok(html.indexOf(mono) > html.indexOf('id="landingOpenMenu"'));
+  assert.ok(html.indexOf(mono) < html.indexOf('id="landingStage"'));
+  assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') > html.indexOf(mono));
+  assert.ok(html.indexOf('window.LedgerBoardEntry?.fonts();') < html.indexOf('id="landingStage"'));
   assert.doesNotMatch(style, /https?:\/\/|__LEDGERBOARD_(?:SCHIBSTED|ATKINSON)_FONT__/);
   assert.match(html, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(html, /Atkinson Hyperlegible Mono/);

@@ -13,10 +13,13 @@ test('gallery metadata keeps all ticket links and routes only to a unique approv
   assert.deepEqual(metadata, { id: 'checkout', title: 'Checkout', tickets: ['AO-001', 'AO-999'] });
   const entries = [{ name: 'one.ledger.json', metadata }, { name: 'invalid.ledger.json' }];
   const id = gallery.diagramRouteId('#d=checkout');
+  assert.equal(id, 'checkout');
+  assert.equal(gallery.diagramRouteId('#diagrams/checkout'), null);
+  assert.equal(gallery.diagramRouteId('#diagram/checkout'), null);
   assert.equal(gallery.resolveDiagramRoute(entries, id, false), entries[0]);
   assert.equal(gallery.resolveDiagramRoute([...entries, { metadata }], id, false), null);
   assert.equal(gallery.resolveDiagramRoute(entries, id, true), null);
-  for (const hash of ['', '#d=../checkout', '#d=checkout.ledger.json', '#d=%2fcheckout', '#d=checkout&extra=1']) {
+  for (const hash of ['', '#d=../checkout', '#d=checkout.ledger.json', '#d=%2fcheckout', '#d=checkout&extra=1', '#diagrams/../checkout', '#diagram/checkout!']) {
     assert.equal(gallery.diagramRouteId(hash), null);
   }
   assert.equal(gallery.diagramMetadata('x'.repeat(document.limits.bytes + 1)), null);

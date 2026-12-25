@@ -40,7 +40,9 @@ test('the first ticket action uses board data changed while the initial host loa
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => Boolean(window.ledgerboardHarness?.lastPosted('ready')))).toBe(true);
   await expect(page.locator('#addCardButton')).toBeDisabled();
-  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#entryWaiting')).toBeVisible();
+  await expect(page.locator('#welcomePanel')).toBeHidden();
+  await expect(page.locator('#startHome')).toBeHidden();
   await page.evaluate(() => window.ledgerboardHarness.openNewCard());
   await expect(page.locator('#quickAddComposer')).toBeHidden();
 
@@ -52,6 +54,7 @@ test('the first ticket action uses board data changed while the initial host loa
     harness.releaseInitialLoad();
   });
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Current disk ticket');
+  await expect(page.locator('#entryWaiting')).toBeHidden();
   await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'inbox');
   await page.locator('#quickAddComposer').getByRole('button', { name: 'Cancel' }).click();
   await page.locator('[data-card-id="AO-001"]').click();
@@ -71,17 +74,17 @@ test('the standalone shell loads optional Studio assets once when Diagrams opens
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagramEditor)).toBe('undefined');
   await expect(page.locator('#startBoardLink')).toHaveAttribute('href', /\?standalone#board$/);
   await expect(page.locator('#startDiagramsLink')).toHaveAttribute('href', /\?standalone#diagrams$/);
-  const initialStyles = await page.locator('head style').count();
+  await expect(page.locator('style[data-ledgerboard-studio-style]')).toHaveCount(0);
 
   await page.goto('/?standalone#diagrams');
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.locator('#studioCanvasHost')).toHaveClass(/studio-canvas-ready/);
   expect(await page.evaluate(() => typeof window.LedgerBoardDiagram.readDiagram)).toBe('function');
-  expect(await page.locator('head style').count()).toBe(initialStyles + 3);
+  await expect(page.locator('style[data-ledgerboard-studio-style]')).toHaveCount(3);
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
   await page.goto('/?standalone#diagrams');
-  expect(await page.locator('head style').count()).toBe(initialStyles + 3);
+  await expect(page.locator('style[data-ledgerboard-studio-style]')).toHaveCount(3);
   expect(await page.evaluate(() => window.LedgerBoardDiagramAssets.load() === window.LedgerBoardDiagram)).toBe(true);
   expect(errors).toEqual([]);
 });

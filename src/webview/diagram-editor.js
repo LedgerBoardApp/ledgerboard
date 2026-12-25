@@ -1318,7 +1318,7 @@
       return { ok: true, file: { path: hostFile.path, fileId: hostFile.fileId, name: hostFile.name } };
     }
 
-    async function openFromDevice() {
+    async function openFromDevice(options = {}) {
       if (sampleMode) return sampleUnavailable();
       if (busy || store.hasOpenGesture()) return false;
       if (!(await leaveCurrent())) return false;
@@ -1335,6 +1335,10 @@
       if (result.code === "unsupported") {
         chooseLocalFile();
         return true;
+      }
+      if (result.code === "permission" && options.onPermission) {
+        options.onPermission(result);
+        return false;
       }
       fail(new Error(result.message || "The diagram could not be opened."));
       return false;

@@ -88,13 +88,13 @@ export default defineConfig({
     {
       name: 'firefox-smoke',
       default: false,
-      testMatch: ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs'],
+      testMatch: ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs'],
       use: { ...devices['Desktop Firefox'], browserName: 'firefox', viewport: { width: 1280, height: 720 }, colorScheme: 'light' },
     },
     {
       name: 'webkit-smoke',
       default: false,
-      testMatch: ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs'],
+      testMatch: ['**/smoke.spec.mjs', '**/project-onedrive.spec.mjs', '**/first-paint.spec.mjs'],
       use: { ...devices['Desktop Safari'], browserName: 'webkit', viewport: { width: 1280, height: 720 }, colorScheme: 'light' },
     },
   ],

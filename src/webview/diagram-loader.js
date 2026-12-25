@@ -102,6 +102,8 @@
 
     function initialView() {
       if (!standalone) return "board";
+      const early = root.LedgerBoardEntry?.route();
+      if (early) return early.view === "board" && early.sample === "analytics" ? "board" : early.view;
       if (sampleRoute()) return ["diagram", "diagrams"].includes(sampleRoute()) ? "diagrams" : "board";
       if (isDiagramPath() || entryHashes.has(root.location.hash)) return "diagrams";
       if (aboutAnchor() !== null) return "home";
@@ -167,7 +169,9 @@
   function loadLanding() {
     if (root.LedgerBoardStart) return root.LedgerBoardStart;
     const source = document.getElementById("ledgerboardLandingScript")?.content.querySelector('script[data-ledgerboard-module="landing"]');
-    if (!source || !nonce) throw new Error("The LedgerBoard landing page could not be loaded. Reload LedgerBoard and try again.");
+    const demo = document.getElementById("ledgerboardLandingScript")?.content.querySelector('script[data-ledgerboard-module="landing-demo"]');
+    if (!source || !demo || !nonce) throw new Error("The LedgerBoard landing page could not be loaded. Reload LedgerBoard and try again.");
+    activate(demo);
     activate(source);
     return root.LedgerBoardStart;
   }
@@ -250,6 +254,7 @@
     for (const source of styles.content.querySelectorAll("style")) {
       const style = source.cloneNode(true);
       style.nonce = nonce;
+      style.dataset.ledgerboardStudioStyle = "true";
       styles.before(style);
     }
     for (const source of sources) {

@@ -776,7 +776,10 @@ export class BoardPanel implements vscode.Disposable {
     startupProfile.mark('html-read-start');
     const html = await readUtf8(vscode.Uri.joinPath(mediaRoot, 'index.html'));
     startupProfile.mark('html-read');
-    return startupProfile.stamp(stampExtensionBuildInfo(html.replaceAll('bGVkZ2VyYm9hcmQ', nonce), this.context));
+    return startupProfile.stamp(stampExtensionBuildInfo(
+      html.replaceAll('bGVkZ2VyYm9hcmQ', nonce).replace(/(<body[^>]*data-ledgerboard-host=")site(")/, '$1vscode$2'),
+      this.context,
+    ));
   }
 }
 
