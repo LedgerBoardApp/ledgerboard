@@ -1806,7 +1806,7 @@ suite('Extension Test Suite', function () {
 
 		assert.match(
 			html,
-			/if \(typeof window\.acquireVsCodeApi === "function"\) return;/,
+			/if\s*\(\s*typeof\s+window\.acquireVsCodeApi\s*===\s*"function"\s*\)\s*return\s*;\s*const\s+storage\s*=\s*window\.LedgerBoardStorage;/,
 			'The standalone OneDrive host must stop before selecting an adapter inside VS Code.',
 		);
 		assert.match(
