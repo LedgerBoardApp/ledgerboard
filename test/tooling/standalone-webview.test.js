@@ -142,6 +142,23 @@ test('the generated webview does not inject HTML indentation into classic script
   }
 });
 
+test('the compact standalone host returns before touching storage or cloud services inside VS Code', () => {
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((source) => source.includes('function initializeStandaloneHost'));
+  assert.ok(script, 'The standalone host must be present in the generated webview.');
+  const touched = [];
+  const window = {
+    acquireVsCodeApi: () => ({}),
+    get LedgerBoardStorage() { touched.push('storage'); throw new Error('Standalone storage must not be selected.'); },
+    get LedgerBoardOneDrive() { touched.push('onedrive'); throw new Error('Standalone OneDrive must not be initialized.'); },
+    get LedgerBoardGoogleDrive() { touched.push('google-drive'); throw new Error('Standalone Google Drive must not be initialized.'); },
+  };
+  vm.runInNewContext(script, { window });
+  assert.deepEqual(touched, []);
+});
+
 test('the cold board compacts its app script without changing names or user-facing strings', () => {
   const source = fs.readFileSync(repositoryPath('src', 'webview', 'app.js'), 'utf8');
   const html = buildWebviewHtml();

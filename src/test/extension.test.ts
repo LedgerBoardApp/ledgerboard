@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as vm from 'node:vm';
 import { discoverBoardRepositories } from '../boardDiscovery';
 import { BoardPanel } from '../boardPanel';
 import { BoardRepository, OwnWriteTracker, type BoardBundle, type SaveRequest } from '../boardRepository';
@@ -1804,11 +1805,17 @@ suite('Extension Test Suite', function () {
 			vscode.Uri.joinPath(extension.extensionUri, 'media', 'index.html'),
 		));
 
-		assert.match(
-			html,
-			/if\s*\(\s*typeof\s+window\.acquireVsCodeApi\s*===\s*"function"\s*\)\s*return\s*;\s*const\s+storage\s*=\s*window\.LedgerBoardStorage;/,
-			'The standalone OneDrive host must stop before selecting an adapter inside VS Code.',
-		);
+		const standalone = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+			.map((match) => match[1])
+			.find((source) => source.includes('function initializeStandaloneHost'));
+		assert.ok(standalone, 'The standalone host must be present in the offline webview.');
+		const window = {
+			acquireVsCodeApi: () => ({}),
+			get LedgerBoardStorage(): unknown { return assert.fail('The standalone host must not select storage inside VS Code.'); },
+			get LedgerBoardOneDrive(): unknown { return assert.fail('The standalone host must not initialize OneDrive inside VS Code.'); },
+			get LedgerBoardGoogleDrive(): unknown { return assert.fail('The standalone host must not initialize Google Drive inside VS Code.'); },
+		};
+		vm.runInNewContext(standalone, { window });
 		assert.match(
 			html,
 			/oneDriveAvailable\s*=\s*standalone\s*&&\s*(?:Boolean\(window\.LedgerBoardOneDrive\)|!!window\.LedgerBoardOneDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/,
