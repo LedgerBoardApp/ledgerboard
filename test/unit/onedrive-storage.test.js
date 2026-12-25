@@ -1019,7 +1019,11 @@ test('follows only safe OneDrive download redirects without forwarding a token',
   ]);
   assert.ok(requests.every(({ options }) => options.redirect === 'manual' && options.headers.Authorization === undefined));
 
-  for (const location of ['https://attacker.example/BOARD.md', 'https://user@tenant.sharepoint.com/BOARD.md', 'https://:password@tenant.sharepoint.com/BOARD.md', 'https://tenant.files.1drv.com:8443/BOARD.md', 'http://tenant.sharepoint.com/BOARD.md', 'https://[invalid', '']) {
+  const username = new URL('https://tenant.sharepoint.com/BOARD.md');
+  username.username = 'user';
+  const password = new URL('https://tenant.sharepoint.com/BOARD.md');
+  password.password = 'password';
+  for (const location of ['https://attacker.example/BOARD.md', username.href, password.href, 'https://tenant.files.1drv.com:8443/BOARD.md', 'http://tenant.sharepoint.com/BOARD.md', 'https://[invalid', '']) {
     const unsafe = oneDrive.createGraphTransport({
       auth: { accessToken: async () => 'private-test-token' }, storage, retryAttempts: 1,
       fetchImpl: async () => jsonResponse({}, { status: 302, headers: { Location: location } }),
