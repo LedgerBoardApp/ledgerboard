@@ -123,16 +123,21 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
+    const syntax = name === 'app' || name === 'standalone';
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: name === 'app',
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: syntax,
     }).code.trimEnd() : source;
-    if (name === 'app') expected = expected.replace(/^\(function\s*\(/, '(function startKanbanApp(');
+    if (syntax) expected = expected.replace(/^\(function\s*\(/, `(function ${name === 'app' ? 'startKanbanApp' : 'initializeStandaloneHost'}(`);
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
     if (name === 'app') {
       assert.ok(script?.source.startsWith('(function startKanbanApp()'), name);
       assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
+    }
+    if (name === 'standalone') {
+      assert.ok(script?.source.startsWith('(function initializeStandaloneHost()'), name);
+      assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
 });

@@ -168,7 +168,7 @@ async function connectFolder(page) {
 async function viewport(page, width) {
   await page.setViewportSize({ width, height: 900 });
   await expect.poll(() => page.evaluate(() => [
-    window.innerWidth, matchMedia('(max-width: 720px)').matches, matchMedia('(max-width: 1290px)').matches,
+    window.innerWidth, window.matchMedia('(max-width: 720px)').matches, window.matchMedia('(max-width: 1290px)').matches,
   ])).toEqual([width, width <= 720, width <= 1290]);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }

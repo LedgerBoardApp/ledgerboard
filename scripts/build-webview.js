@@ -9,7 +9,7 @@ const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
 const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
-const SYNTAX_COMPACT = new Set(['app.js', 'entry.js', 'ticket-panel.js', 'storage-contract.js']);
+const SYNTAX_COMPACT = new Set(['app.js', 'entry.js', 'standalone.js', 'ticket-panel.js', 'storage-contract.js']);
 const IDENTIFIER_COMPACT = new Set(['entry.js']);
 
 function readSource(fileName) {
