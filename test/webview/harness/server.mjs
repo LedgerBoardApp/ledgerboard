@@ -240,6 +240,9 @@ export async function startHarness(port = 0, { pagesRoot = false } = {}) {
   const boundPort = typeof address === 'object' && address ? address.port : port;
   return {
     url: `http://127.0.0.1:${boundPort}/`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }),
   };
 }

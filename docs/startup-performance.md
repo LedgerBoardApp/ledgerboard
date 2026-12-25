@@ -15,10 +15,12 @@ the opening text and precedes the first demo so its numbers have their final fac
 Direct board and diagram addresses and the VS Code panel instead show a quiet waiting state until
 their real content is ready. The header reserves its final widths in font-relative units so a
 fallback font cannot move it. The start page remembers a returning project's name and workspace
-in this browser; its aliases resume the same project, and Continue waits for that project before
-opening it. The split-response browser test holds the second half of the built Pages HTML and
-can separately hold project storage or folder permission to check the first paint, early controls,
-and takeover without relying on a slowed network:
+in this browser; its aliases resume the same project in the background without moving the page or
+focus. If a file, folder, or permission is unavailable, the start page keeps its Continue control;
+pressing it shows the recovery action. Direct board addresses show that recovery immediately.
+Continue waits for the project before opening it. The split-response browser test holds the second
+half of the built Pages HTML and can separately hold project storage or folder permission to check
+the first paint, early controls, and takeover without relying on a slowed network:
 
 ```sh
 npx playwright test test/webview/specs/first-paint.spec.mjs --project=chromium-dark --repeat-each=3

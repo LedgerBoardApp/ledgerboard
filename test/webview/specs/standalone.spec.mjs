@@ -86,6 +86,10 @@ async function installStandaloneOpfs(page, initial, name = 'remembered-board') {
     window.__standalonePermissionRequests = 0;
     window.__standaloneWriteCalls = 0;
     window.__standaloneFileReads = [];
+    window.__standaloneStartupReady = false;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'entryReady' && event.data.opening === false) window.__standaloneStartupReady = true;
+    });
     const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
     window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
       if (this.name === initial.name && !options?.create) window.__standaloneFileReads.push(name);
@@ -2266,99 +2270,278 @@ test('direct samples leave a remembered OPFS folder untouched and offer it after
   await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
 });
 
-for (const [entry, address] of [['standalone', '/?standalone=1#about'], ['hosted', '/pwa/about/']]) {
-  test(`direct ${entry} tour entry and reload defer a valid remembered folder until explicitly opened`, async ({ page }) => {
+for (const [entry, address] of [
+  ['standalone', '/?standalone=1#about'],
+  ['standalone root', '/?standalone=1'],
+  ['hosted', '/pwa/about/'],
+  ['hosted files', '/pwa/#files'],
+]) {
+  test(`direct ${entry} start-page alias and reload resume a valid remembered folder in place`, async ({ page }) => {
     await installStandaloneOpfs(page, createBundle(model));
     await page.goto('/?standalone#board');
     await page.locator('#welcomeConnectButton').click();
     await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    await page.addInitScript(() => {
+      const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+      window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+        if (this.name === 'remembered-board' && name === 'BOARD.md'
+            && window.sessionStorage.getItem('test-folder-resume-gate') === 'yes') {
+          window.__folderResumeStarted = true;
+          return new Promise((resolve, reject) => {
+            window.__folderResumeRelease = () => {
+              window.sessionStorage.removeItem('test-folder-resume-gate');
+              return getFileHandle.call(this, name, options).then(resolve, reject);
+            };
+          });
+        }
+        return getFileHandle.call(this, name, options);
+      };
+    });
+    const hold = async () => {
+      await page.evaluate(() => window.sessionStorage.setItem('test-folder-resume-gate', 'yes'));
+    };
+    const position = async () => {
+      await expect.poll(() => page.evaluate(() => window.__folderResumeStarted)).toBe(true);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.evaluate(() => {
+        document.getElementById('files').scrollIntoView({ block: 'start' });
+        document.getElementById('startNewBoardButton').focus({ preventScroll: true });
+      });
+      return page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }));
+    };
+    await hold();
     await page.goto(address);
     await expect(page.locator('#startHome')).toBeVisible();
-    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
+    const before = await position();
+    await page.evaluate(() => window.__folderResumeRelease());
+    await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+    await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+    await expect.poll(() => page.evaluate(() => [...new Set(window.__standaloneFileReads)].sort()))
+      .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+    expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(before);
+    await hold();
     await page.reload();
     await expect(page.locator('#startHome')).toBeVisible();
-    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-    await page.locator('#startBrand').click();
-    await expect(page.locator('#startHome')).toBeVisible();
-    await openOwn(page, 'startOpenFolderButton');
-    await expect(page.locator('#startSavedBoardButton')).toBeVisible();
-    await expect(page.locator('#startSavedBoardButton')).toHaveText('Open previous board');
-    await page.locator('#startSavedBoardButton').click();
+    const reloaded = await position();
+    await page.evaluate(() => window.__folderResumeRelease());
+    await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
     await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+    await expect.poll(() => page.evaluate(() => [...new Set(window.__standaloneFileReads)].sort()))
+      .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+    expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(reloaded);
+    const reads = await page.evaluate(() => window.__standaloneFileReads.length);
+    await page.locator('#startContinue').click();
+    await expect(page.locator('#boardView')).toBeVisible();
+    await expect(page.locator('#connectButton')).toHaveText('remembered-board');
+    expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBe(reads);
     expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
-    expect(await page.evaluate(() => [...new Set(window.__standaloneFileReads)])).toEqual([
-      'BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md',
-    ]);
   });
 }
 
-test('an invalid remembered folder stays untouched on tour reload and sample selection until explicitly opened', async ({ page }) => {
-  await installStandaloneOpfs(page, createBundle(model));
+test('an empty remembered folder loads behind the start page without taking focus', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model, 'empty'));
   await page.goto('/?standalone#board');
   await page.locator('#welcomeConnectButton').click();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
-  await page.evaluate(async () => { await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md'); });
-  await page.goto('/pwa/about/');
-  await expect(page.locator('#startHome')).toBeVisible();
-  await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
-  await expect(page).toHaveURL(/\/pwa\/about\/$/);
-  await page.reload();
-  await expect(page.locator('#startHome')).toBeVisible();
-  await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-  await page.locator('#landingSample').click();
-  await expect(page.locator('#sampleMeta')).toBeVisible();
-  expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
-  await returnFromSample(page);
-  await expect(page.locator('#startHome')).toBeVisible();
-  await page.locator('#startBrand').click();
-  await openOwn(page, 'startOpenFolderButton');
-  await page.locator('#startSavedBoardButton').click();
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
-  await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-  await expect(page).toHaveURL(/\/pwa\/#board$/);
-});
-
-test('an in-flight normal resume cannot redirect an opened tour when the remembered folder is invalid', async ({ page }) => {
-  await installStandaloneOpfs(page, createBundle(model));
-  await page.goto('/?standalone#board');
-  await page.locator('#welcomeConnectButton').click();
-  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
-  await page.evaluate(async () => {
-    await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
-    localStorage.setItem('test-tour-resume-gate', 'yes');
-  });
   await page.addInitScript(() => {
     const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
     window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
-      if (this.name === 'remembered-board' && name === 'KANBAN-HISTORY.md'
-          && localStorage.getItem('test-tour-resume-gate') === 'yes') {
-        window.__tourResumeStarted = true;
+      if (this.name === 'remembered-board' && name === 'BOARD.md'
+          && window.sessionStorage.getItem('test-empty-resume-gate') === 'yes') {
+        window.__emptyResumeStarted = true;
         return new Promise((resolve, reject) => {
-          window.__tourResumeRelease = () => getFileHandle.call(this, name, options).then(resolve, reject);
+          window.__emptyResumeRelease = () => {
+            window.sessionStorage.removeItem('test-empty-resume-gate');
+            return getFileHandle.call(this, name, options).then(resolve, reject);
+          };
         });
       }
       return getFileHandle.call(this, name, options);
     };
   });
+  await page.evaluate(() => window.sessionStorage.setItem('test-empty-resume-gate', 'yes'));
   await page.goto('/?standalone=1');
-  await expect.poll(() => page.evaluate(() => window.__tourResumeStarted)).toBe(true);
-  await page.evaluate(() => { window.location.hash = 'about'; });
   await expect(page.locator('#startHome')).toBeVisible();
-  await page.evaluate(() => window.__tourResumeRelease());
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(page.locator('#startHome')).toBeVisible();
-  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
-  await expect(page).toHaveURL(/\?standalone=1#about$/);
+  await expect.poll(() => page.evaluate(() => window.__emptyResumeStarted)).toBe(true);
+  await page.evaluate(() => {
+    document.getElementById('files').scrollIntoView({ block: 'start' });
+    document.getElementById('startNewBoardButton').focus({ preventScroll: true });
+  });
+  const before = await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }));
+  await page.evaluate(() => window.__emptyResumeRelease());
+  await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+  await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+  await expect(page.locator('#quickAddComposer')).toBeHidden();
+  await expect(page.locator('#entryActionStatus')).toHaveText('');
+  expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(before);
+  await page.locator('#startContinue').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await expect(page.locator('#entryActionStatus')).toHaveText('Board ready.');
+  await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+  await expect(page.locator('#draftHint')).toBeVisible();
 });
+
+for (const address of ['/?standalone=1', '/pwa/', '/pwa/about/']) {
+  test(`an invalid remembered folder stays quiet on ${address} and is retryable through the sample`, async ({ page }) => {
+    const bundle = createBundle(model);
+    await installStandaloneOpfs(page, bundle);
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    await page.evaluate(async () => { await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md'); });
+    await page.goto(address);
+    await expect(page.locator('#startHome')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.LedgerBoardEntry?.recentKnown())).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__standaloneFileReads.includes('KANBAN-HISTORY.md'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+    await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('#toastRegion')).toHaveText('');
+    await expect(page).toHaveURL(new RegExp(`${address.replace(/[.?]/g, '\\$&')}$`));
+    expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
+    await page.reload();
+    await expect(page.locator('#startHome')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__standaloneFileReads.includes('KANBAN-HISTORY.md'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+    await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('#toastRegion')).toHaveText('');
+    await page.locator('#landingSample').click();
+    await expect(page.locator('#sampleMeta')).toBeVisible();
+    await page.evaluate(() => { window.__standaloneFileReads = []; });
+    await returnFromSample(page);
+    await expect(page.locator('#startHome')).toBeVisible();
+    await page.locator('#startContinue').click();
+    await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
+    await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
+    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+    await expect(page).toHaveURL(/#board$/);
+    await page.evaluate(async (source) => {
+      const root = await navigator.storage.getDirectory();
+      const directory = await root.getDirectoryHandle('remembered-board');
+      const handle = await directory.getFileHandle('KANBAN-HISTORY.md', { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(source);
+      await writable.close();
+    }, bundle.historySource);
+    await page.locator('#openSavedBoardButton').click();
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  });
+}
+
+for (const failure of ['invalid', 'unreadable', 'permission']) {
+  test(`a remembered folder stays quiet on the start page after ${failure} failure until Continue is pressed`, async ({ page }) => {
+    await installStandaloneOpfs(page, createBundle(model));
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    if (failure === 'invalid') {
+      await page.evaluate(async () => {
+        const handle = await window.__standaloneOpfsDirectory.getFileHandle('BOARD.md');
+        const writable = await handle.createWritable();
+        await writable.write('# Broken board\n');
+        await writable.close();
+      });
+    } else if (failure === 'unreadable') {
+      await page.evaluate(() => window.sessionStorage.setItem('test-unreadable-board', 'yes'));
+      await page.addInitScript(() => {
+        const getFile = window.FileSystemFileHandle.prototype.getFile;
+        window.FileSystemFileHandle.prototype.getFile = function (...args) {
+          if (this.name === 'BOARD.md' && window.sessionStorage.getItem('test-unreadable-board') === 'yes') {
+            return Promise.reject(new window.DOMException('Cannot read BOARD.md', 'NotReadableError'));
+          }
+          return getFile.apply(this, args);
+        };
+      });
+    } else {
+      await page.evaluate(() => localStorage.setItem('test-directory-permission', 'denied'));
+    }
+    await page.goto('/?standalone=1');
+    await expect(page.locator('#startHome')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+    await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('#toastRegion')).toHaveText('');
+    if (failure === 'permission') {
+      expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(0);
+      await page.evaluate(() => { window.__standalonePermissionResult = 'denied'; });
+    }
+    await page.locator('#startContinue').click();
+    if (failure === 'permission') {
+      await expect(page.locator('#startGuideDialog')).toBeVisible();
+      await expect(page.locator('#startSavedBoardButton')).toBeFocused();
+      expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
+    } else {
+      await expect(page.locator('#boardView')).toBeVisible();
+      await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
+      await expect(page.locator('#welcomeTitle')).toHaveText('This board could not be loaded.');
+      if (failure === 'unreadable') await expect(page.locator('#welcomeCopy')).toContainText('Cannot read BOARD.md');
+      else await expect(page.locator('#welcomeCopy')).not.toHaveText('');
+      await expect(page.locator('#toastRegion')).not.toHaveText('');
+    }
+  });
+}
+
+for (const hash of ['', 'about', 'files', 'example']) {
+  test(`an in-flight folder resume handles a missing file after navigating to ${hash ? `#${hash}` : 'the start page'}`, async ({ page }) => {
+    await installStandaloneOpfs(page, createBundle(model));
+    await page.goto('/?standalone#board');
+    await page.locator('#welcomeConnectButton').click();
+    await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+    await page.evaluate(async () => {
+      await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
+      localStorage.setItem('test-tour-resume-gate', 'yes');
+    });
+    await page.addInitScript(() => {
+      const getFileHandle = window.FileSystemDirectoryHandle.prototype.getFileHandle;
+      window.FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+        if (this.name === 'remembered-board' && name === 'KANBAN-HISTORY.md'
+            && localStorage.getItem('test-tour-resume-gate') === 'yes') {
+          window.__tourResumeStarted = true;
+          return new Promise((resolve, reject) => {
+            window.__tourResumeRelease = () => {
+              localStorage.removeItem('test-tour-resume-gate');
+              return getFileHandle.call(this, name, options).then(resolve, reject);
+            };
+          });
+        }
+        return getFileHandle.call(this, name, options);
+      };
+    });
+    await page.goto('/?standalone=1');
+    await expect.poll(() => page.evaluate(() => window.__tourResumeStarted)).toBe(true);
+    if (hash) await page.evaluate((hash) => { window.location.hash = hash; }, hash);
+    if (hash !== 'example') await expect(page.locator('#startHome')).toBeVisible();
+    else await expect(page.locator('#sampleMeta')).toBeVisible();
+    const before = await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }));
+    await page.evaluate(() => window.__tourResumeRelease());
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+    if (hash !== 'example') {
+      await expect(page.locator('#startHome')).toBeVisible();
+      await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+      await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+      await expect(page.locator('#toastRegion')).toHaveText('');
+      expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(before);
+      await page.locator('#startContinue').click();
+      await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
+      await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
+      await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+      await expect(page.locator('#startHome')).toBeHidden();
+      await expect(page).toHaveURL(/\?standalone=1#board$/);
+    } else {
+      await expect(page.locator('#sampleMeta')).toBeVisible();
+      await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+      await expect(page).toHaveURL(/\?standalone=1#example$/);
+      await returnFromSample(page);
+      await expect(page.locator('#startHome')).toBeVisible();
+      await openOwn(page, 'startOpenFolderButton');
+      await expect(page.locator('#startSavedBoardButton')).toBeVisible();
+    }
+  });
+}
 
 test('remembers a repairable folder after normalization succeeds', async ({ page }) => {
   const bundle = createBundle(model);

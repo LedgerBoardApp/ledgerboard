@@ -1199,7 +1199,8 @@ test('the editor waiting state uses its own theme and never shows the site or a 
       await expect(page.locator('#welcomePanel')).toBeHidden();
       await expect(page.locator('[data-card-id="AO-001"]')).toBeVisible();
       await noToast(page);
-      await expect(page.locator('#statusMessage')).toContainText('Markdown');
+      await expect(page.locator('#statusMessage')).toContainText('Board ready.');
+      await expect(page.locator('#entryActionStatus')).toHaveText('');
     } finally { await fixture.close(); }
   }
 });
@@ -1401,9 +1402,10 @@ for (const kind of ['board', 'folder', 'diagram']) {
 }
 
 for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
-  ['', 'about/', '#board'].map((route) => [target, route]))) {
+  ['', 'about/', '#home', '#files', '#board'].map((route) => [target, route]))) {
   test(`a temporarily missing ${target === 'BOARD.md' ? 'board file' : 'folder'} keeps Continue and retries at ${route || 'the start page'}`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'The Chromium matrix covers remembered folder handles.');
+    await startupGate(page);
     await folder(page);
     const fixture = await split();
     try {
@@ -1424,14 +1426,19 @@ for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
         }
       }, target);
       fixture.hold();
-      const address = (key) => route === '#board' ? `?${key}=1#board` : `${route}?${key}=1`;
+      const address = (key) => route.startsWith('#') ? `?${key}=1${route}` : `${route}?${key}=1`;
       await held(page, fixture, address('gone'));
       await expect(page.locator('#startContinue')).toHaveText('Continue Garden plan');
       if (route === '#board') await expect(page.locator('#entryWaiting')).toBeVisible();
       else await expect(page.locator('#startContinue')).toBeVisible();
       fixture.release();
-      if (route === 'about/') {
-        await expect.poll(() => page.evaluate(() => window.LedgerBoardEntry?.recentKnown())).toBe(true);
+      await expect.poll(() => page.evaluate(() => window.__startupGate.ready)).toBe(true);
+      if (route !== '#board') {
+        await expect(page.locator('#startHome')).toBeVisible();
+        await expect(page.locator('#startContinue')).toHaveText('Continue Garden plan');
+        await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+        await expect(page.locator('#toastRegion')).toHaveText('');
+        await page.locator('#startContinue').click();
       }
       await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
       await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');

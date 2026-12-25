@@ -2819,7 +2819,6 @@
           setSampleMode(true);
           await reportDirectoryState({ refresh: false });
         } else if (!await resumeProject()) await resumeRememberedBoard();
-        dispatch({ type: "entryReady", opening: false });
         return;
       }
       case "sampleMode":
@@ -3171,6 +3170,7 @@
             type: "folderRecovery",
             files: error.folderFiles,
             folderName: error.folderName,
+            ...(message.type === "ready" ? { startup: true } : {}),
           });
           await reportDirectoryState();
           return;
@@ -3226,8 +3226,11 @@
                 : "loadError",
           ...failure,
           ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
+          ...(message.type === "ready" ? { startup: true } : {}),
         });
         if (openingDirectory) await reportDirectoryState({ message: errorMessage(error) });
+      }).finally(() => {
+        if (message.type === "ready") dispatch({ type: "entryReady", opening: false });
       });
     },
   };

@@ -1,13 +1,38 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const fs = require('node:fs');
+const net = require('node:net');
 const test = require('node:test');
 const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
 const { repositoryPath } = require('../helpers/repository.js');
 const { buildWebviewHtml } = require('../../scripts/build-webview.js');
+
+test('the hosted harness closes an incomplete request without waiting for the browser', { timeout: 5000 }, async () => {
+  const { startHarness } = await import('../webview/harness/server.mjs');
+  const hosted = await startHarness(0, { pagesRoot: true });
+  const socket = net.connect(new URL(hosted.url).port, '127.0.0.1');
+  try {
+    await once(socket, 'connect');
+    const response = once(socket, 'data');
+    socket.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nGET / HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+    const [chunk] = await response;
+    assert.match(chunk.toString(), /^HTTP\/1\.1 200/);
+    let timer;
+    const closed = await Promise.race([
+      hosted.close().then(() => true),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1000); }),
+    ]);
+    clearTimeout(timer);
+    assert.equal(closed, true);
+  } finally {
+    socket.destroy();
+    await hosted.close();
+  }
+});
 
 test('media contains one self-contained offline HTML application', () => {
   const mediaRoot = repositoryPath('media');

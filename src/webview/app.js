@@ -3034,7 +3034,7 @@
           ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
           : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`;
       setStatus(
-        (initialLoad && !state.project ? "Markdown files loaded. " : "") + status
+        (initialLoad && !standalone ? "Board ready. " : "") + status
           + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
         compatibilityWarnings.length > 0 || state.storageRecovery ? "warning" : "online",
       );
@@ -3049,16 +3049,17 @@
       if (!payload.projectResume) setView("board");
       if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume) openQuickAdd(firstColumnId(), elements.addCardButton);
       else if (!payload.projectResume) elements.draftBoardTitle.focus();
-    } else if (!externalRefresh && !payload.projectResume && board.columns.every((column) => column.cards.length === 0) && !sampleActive()) {
-      openQuickAdd(firstColumnId(), elements.addCardButton);
+    } else if (!externalRefresh && !payload.projectResume && board.columns.every((column) => column.cards.length === 0)
+        && !sampleActive()) {
+      openQuickAdd(firstColumnId(), elements.addCardButton, { focus: state.currentView !== "home" });
     }
     startScreen?.updateContinue();
     if (state.pendingNewCard) {
       state.pendingNewCard = false;
       openQuickAdd(firstColumnId(), elements.addCardButton);
     }
-    if (!standalone || state.currentView !== "home") entry?.ready(initialLoad && state.project ? "Board ready." : undefined);
-    else if (initialLoad && state.project) entry?.ready("Board ready.");
+    if (standalone && state.currentView === "board") entry?.ready(initialLoad ? "Board ready." : undefined);
+    else entry?.ready();
   }
 
   function createBoldText(value) {
@@ -3077,6 +3078,7 @@
       }
       return;
     }
+    if (message.startup && state.currentView === "home" && ["folderRecovery", "loadError"].includes(message.type)) return;
     if (message.type === "load") {
       const external = Boolean(state.externalReloadPending);
       try {
@@ -7402,6 +7404,8 @@
       revealMobileColumn({ instant: true });
       layoutBoardMembers();
       restoreSuspendedCard();
+      if (previous === "home") entry?.ready("Board ready.");
+      if (previous === "home" && state.quickAddNode?.isConnected) state.quickAddNode.querySelector("textarea")?.focus({ preventScroll: true });
       if (previous === "diagrams" && !sampleActive()) {
         const file = diagramEditor?.store.getState().file;
         void diagramLinks.refresh(file?.fileId ? { fileId: file.fileId } : {});
