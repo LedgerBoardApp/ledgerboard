@@ -1019,8 +1019,9 @@
         const config = window.LedgerBoardModel.parseConfig(source);
         if (config.workspace.boardTitle !== name) {
           config.workspace.boardTitle = name;
-          configSource = window.LedgerBoardModel.serializeConfig(source, config);
-          expected.set(FILES.config, configSource);
+          const renamed = window.LedgerBoardModel.serializeConfig(source, config);
+          expected.set(FILES.config, renamed);
+          configSource = renamed;
         }
       }
     }
