@@ -343,6 +343,17 @@ test('mapping patterns assign friendly metadata and split deterministically by c
   assert.deepEqual(fs.readdirSync(defaultOutput).filter(name => name.endsWith('.ledgerpack.json')), ['svg-test-1.ledgerpack.json', 'svg-test-2.ledgerpack.json']);
 });
 
+test('generated packs refuse invalid data instead of writing a broken pack', async () => {
+  const { makePacks } = await import('../../scripts/diagram-svg-pack.mjs');
+  const shape = {
+    id: 'broken', category: 'icons', size: [64, 64],
+    geometry: [{ icon: { viewBox: [0, 0, 10, 10], d: 'M0 0L10 10' } }],
+  };
+  assert.throws(() => makePacks([shape], new Map([['icons', 'Icons']]), {
+    id: 'svg-test', name: 'SVG test', license: 'MIT', origin: 'Synthetic artwork', split: 'count',
+  }), /Invalid generated shape pack "svg-test": shapes\[0\]\.name: must be text/);
+});
+
 test('an exact filename outranks a longer folder wildcard and ties retain mapping order', t => {
   const root = workspace(t);
   const input = path.join(root, 'input');

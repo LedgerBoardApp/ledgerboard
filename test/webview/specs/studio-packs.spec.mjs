@@ -21,8 +21,11 @@ async function shapes(page) {
   if (await home.isVisible()) {
     const folders = home.getByRole('button', { name: 'Folders', exact: true });
     if (await folders.isVisible() && await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
+    await page.locator('[data-testid="sidebar-tab-shapes"]').click();
+  } else if (!await palette(page).isVisible()) {
+    await page.getByTestId('topbar-more').click();
+    await page.locator('.studio-menu').last().getByRole('menuitem', { name: 'Shapes', exact: true }).click();
   }
-  await page.locator('[data-testid="sidebar-tab-shapes"]').click();
 }
 
 async function openManager(page) {

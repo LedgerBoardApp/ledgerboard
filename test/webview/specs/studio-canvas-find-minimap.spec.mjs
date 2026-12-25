@@ -29,8 +29,13 @@ async function openFind(page) {
   await expect(find(page)).toBeFocused();
 }
 
+async function viewMenu(page) {
+  await page.getByTestId('topbar-more').click();
+  await page.getByRole('menuitem', { name: 'View options' }).click();
+}
+
 async function showMini(page) {
-  await page.getByTestId('topbar-view').click();
+  await viewMenu(page);
   await page.getByRole('menuitemcheckbox', { name: 'Mini-map' }).click();
   await expect(mini(page)).toBeVisible();
 }
@@ -103,8 +108,8 @@ test('find scopes, case, locked objects and empty results work without intercept
   await expect(count(page)).toHaveText('0 of 0');
   await expect.poll(() => selection(page)).toEqual(['e']);
   await page.keyboard.press('Escape');
-  await page.getByTestId('topbar-view').click();
-  await page.getByRole('menuitem', { name: 'Find…' }).click();
+  await viewMenu(page);
+  await page.getByRole('menu', { name: 'View options' }).getByRole('menuitem', { name: 'Find…' }).click();
   await expect(find(page)).toBeFocused();
   await page.keyboard.press('Escape');
 

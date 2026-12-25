@@ -3,7 +3,7 @@
 // editor's frame, pen smoothing, quick-create ranking, library drops and cheap preview pages. Positions
 // are page units unless a name says screen.
 
-import { boundsBox, distanceToPolyline, hitNode, isConnector, isNode, nearestPort, nodeBounds, objectRotation, pointsBounds, rotatePoint, roundUnits, snapToGrid } from './diagram-geometry.mjs';
+import { boundsBox, distanceToPolyline, hitNode, isConnector, isNode, nearestPort, nodeBounds, nodePorts, objectRotation, pointsBounds, rotatePoint, roundUnits, snapToGrid } from './diagram-geometry.mjs';
 import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { boundsOf, connectorGeometry } from './diagram-routing.mjs';
 import { connectorLabelBox } from './diagram-render.mjs';
@@ -106,11 +106,14 @@ export function canvasCardinal([dx, dy]) {
  * its outward unit normal (rotation applied) and the page direction a new shape goes in.
  */
 export function canvasSides(object) {
+  const ports = object.kind === 'shape' && object.shape?.startsWith('services.') ? nodePorts(object) : [];
   const [x, y, width, height] = object.box;
   const rotation = objectRotation(object);
   const center = [x + width / 2, y + height / 2];
   return [['north', [0.5, 0], [0, -1]], ['east', [1, 0.5], [1, 0]], ['south', [0.5, 1], [0, 1]], ['west', [0, 0.5], [-1, 0]]]
     .map(([side, [fx, fy], normal]) => {
+      const port = ports.find(item => item.id === side);
+      if (port) return { side, direction: canvasCardinal([port.dx, port.dy]), point: [port.x, port.y], normal: [port.dx, port.dy] };
       const point = rotatePoint([x + fx * width, y + fy * height], center, rotation);
       const [nx, ny] = rotatePoint(normal, [0, 0], rotation);
       return { side, direction: canvasCardinal([nx, ny]), point, normal: [nx, ny] };

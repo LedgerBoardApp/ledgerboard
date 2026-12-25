@@ -217,6 +217,26 @@ export function containerFitBox(page, id) {
   return normalizeBox([x, y, width, height]);
 }
 
+/** Grows a fixed frame only when a member crosses its edge; an empty or manually sized frame stays put. */
+export function containerGrowthBox(page, id) {
+  const data = containerOf(page.objects[id]);
+  const frame = page.objects[data?.frame];
+  if (!isNode(frame)) return null;
+  const bounds = containerBounds(page, page.objects[id].members, { exclude: new Set([data.frame]) });
+  if (!bounds) return null;
+  const [left, top, right, bottom] = bounds;
+  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]].map(point => worldToLocal(frame, point));
+  const [ml, mt, mr, mb] = pointsBounds(corners);
+  const [, , width, height] = frame.box;
+  if (ml >= 0 && mt >= 0 && mr <= width && mb <= height) return null;
+  const pad = data.pad ?? containerDefaults.pad;
+  const next = [ml < 0 ? ml - pad : 0, mt < 0 ? mt - pad - containerDefaults.header : 0,
+    mr > width ? mr + pad : width, mb > height ? mb + pad : height];
+  const [x, y, endX, endY] = next;
+  const center = localToWorld(frame, [(x + endX) / 2, (y + endY) / 2]);
+  return normalizeBox([center[0] - (endX - x) / 2, center[1] - (endY - y) / 2, endX - x, endY - y]);
+}
+
 /** The innermost unlocked visible body containing strictly more than half of `id`'s area. */
 export function containerMembershipTarget(page, id) {
   if (!id || !page.objects[id]) return null;
@@ -255,8 +275,10 @@ export function containerMembershipTarget(page, id) {
   return target;
 }
 
-export function containerOperations(page, operations, { force = [], skip = [] } = {}) {
+export function containerOperations(page, operations, { force = [], skip = [], grow = true } = {}) {
   const changed = new Set(force);
+  const placed = new Set();
+  const frames = new Set();
   if (!operations.length && !changed.size) return [];
   if (!indexOf(page).groups.size && !operations.some(operation => operation.op === 'putObject' && containerOf(operation.object))) return [];
   let objects;
@@ -267,6 +289,11 @@ export function containerOperations(page, operations, { force = [], skip = [] } 
     if (operation.op === 'putObject') {
       objects ??= { ...page.objects };
       objects[operation.id] = operation.object;
+      if (isNode(operation.object) || operation.object.kind === 'group') {
+        if (!has(page.objects, operation.id) || !sameBox(page.objects[operation.id]?.box, operation.object.box)) placed.add(operation.id);
+        if (isNode(operation.object) && indexOf(page).frames.has(operation.id)
+          && !sameBox(page.objects[operation.id]?.box, operation.object.box)) frames.add(operation.id);
+      }
     } else if (has(page.objects, operation.id) || has(objects ?? {}, operation.id)) {
       objects ??= { ...page.objects };
       delete objects[operation.id];
@@ -275,27 +302,37 @@ export function containerOperations(page, operations, { force = [], skip = [] } 
     if (page.objects[operation.id]?.kind === 'group' && operation.object?.kind === 'group') {
       const before = new Set(page.objects[operation.id].members);
       const after = new Set(operation.object.members);
-      for (const member of [...before, ...after]) if (before.has(member) !== after.has(member)) changed.add(member);
+      for (const member of [...before, ...after]) {
+        if (before.has(member) !== after.has(member)) changed.add(member);
+        if (!before.has(member) && after.has(member)) placed.add(member);
+      }
     }
   }
   let effective = objects || order !== page.order ? { ...page, objects: objects ?? page.objects, order } : page;
   const index = indexOf(effective);
   if (!index.groups.size) return [];
   const affected = new Set();
-  const ancestors = (source, id) => {
+  const growing = new Set();
+  const ancestors = (source, id, target) => {
     const parents = parentGroups(source);
     const seen = new Set();
     let current = id;
     while (current !== undefined && !seen.has(current)) {
       seen.add(current);
       const owner = containerId(source, current);
-      if (owner && index.groups.has(owner)) affected.add(owner);
+      if (owner && index.groups.has(owner)) target.add(owner);
       current = parents.get(current);
     }
   };
   for (const id of changed) {
-    ancestors(page, id);
-    if (effective !== page) ancestors(effective, id);
+    ancestors(page, id, affected);
+    if (effective !== page) ancestors(effective, id, affected);
+  }
+  if (grow) {
+    for (const id of placed) {
+      ancestors(page, id, growing);
+      if (effective !== page) ancestors(effective, id, growing);
+    }
   }
   const depth = id => {
     let level = 0;
@@ -311,14 +348,20 @@ export function containerOperations(page, operations, { force = [], skip = [] } 
   const skipped = new Set(skip);
   for (const id of [...affected].sort((a, b) => depth(b) - depth(a))) {
     const object = effective.objects[id];
-    if (skipped.has(id) || !containerFits(object)) continue;
+    if (skipped.has(id)) continue;
     const frame = containerFrame(effective, id);
     if (lockedObject(effective, frame)) continue;
-    const box = containerFitBox(effective, id);
+    const fits = containerFits(object);
+    if (!fits && (!growing.has(id) || frames.has(frame))) continue;
+    const box = fits ? containerFitBox(effective, id) : containerGrowthBox(effective, id);
     if (!box || box.every((value, at) => value === effective.objects[frame].box[at])) continue;
     const next = { ...effective.objects[frame], box };
     fitted.set(frame, next);
     effective = { ...effective, objects: { ...effective.objects, [frame]: next } };
   }
   return [...fitted].map(([id, object]) => ({ op: 'putObject', id, object }));
+}
+
+function sameBox(first, second) {
+  return Array.isArray(first) && Array.isArray(second) && first.every((value, index) => value === second[index]);
 }

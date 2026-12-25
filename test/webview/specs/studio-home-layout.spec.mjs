@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
-import { diagramSource, homeOpen, watchErrors } from './studio-chrome-fixture.mjs';
+import { diagramSource, homeOpen, menuCheckbox, menuItem, watchErrors } from './studio-chrome-fixture.mjs';
 
 /** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
 async function openWebHome(page, viewport, names = ['Checkout']) {
@@ -69,14 +69,15 @@ test.describe('Studio shell at short heights', () => {
       expect(layout.stage).toBeGreaterThanOrEqual(200);
       expect(layout.status).toBeLessThanOrEqual(1);
       expect(await coveredControls(page)).toEqual([]);
-      for (const id of ['topbar-sidebar', 'topbar-title', 'topbar-inspector']) {
+      for (const id of ['topbar-title', 'topbar-share', 'topbar-more']) {
         await expect(page.locator(`#studioTopbar [data-testid="${id}"]`)).toBeVisible();
       }
 
-      // A real click on the sidebar toggle reaches Studio, not the header above it.
-      const toggle = page.locator('#studioTopbar [data-testid="topbar-sidebar"]');
+      // A real click on the sidebar control reaches Studio, not the header above it.
       const before = await page.locator('#diagramsView').getAttribute('data-sidebar');
-      await toggle.click();
+      await page.getByTestId('topbar-more').click();
+      await menuItem(page, 'View options').click();
+      await menuCheckbox(page, 'Show sidebar').click();
       await expect(page.locator('#diagramsView')).not.toHaveAttribute('data-sidebar', before);
       expect(errors).toEqual([]);
     });

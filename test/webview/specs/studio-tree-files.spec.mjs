@@ -4,11 +4,22 @@ import {
   authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder,
 } from '../../fixtures/diagram-folder-fixture.mjs';
 import {
-  diagramSource, dialog, homeBlank, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree, openPath,
+  diagramSource, dialog, homeBlank, hostPaths, hostSource, libraryEntries, menuCheckbox, menuItem, openDiagrams, openFromTree as openTree, openPath,
   parseDiagram, tree, treeItem, treeNames,
 } from './studio-chrome-fixture.mjs';
 
 const ALL_ROWS = ['Architecture, folder', 'Data model', 'Services', 'Onboarding, folder', 'Signup', 'Checkout flow', 'Old sketch'];
+
+async function showFolders(page) {
+  if (await tree(page).isVisible()) return;
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Folders').click();
+}
+
+async function openFromTree(page, name) {
+  await openTree(page, name);
+  await showFolders(page);
+}
 
 /** Drags a tree row with the pointer and drops it over `target`, which may only appear once the drag starts. */
 async function dragRow(page, source, target) {
@@ -55,6 +66,7 @@ test.describe('Studio diagram tree', () => {
     await title.press('Enter');
     await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Payments');
     await expect.poll(() => hostPaths(page)).toContain('Payments.ledgerdraw');
+    await showFolders(page);
     await expect(treeItem(page, 'Payments')).toHaveAttribute('aria-current', 'page');
     expect(await hostPaths(page)).not.toContain('Untitled diagram.ledgerdraw');
 
@@ -150,6 +162,7 @@ test.describe('Studio diagram tree', () => {
     await expect(treeItem(page, 'Services copy')).toHaveCount(0);
     expect(await hostPaths(page)).not.toContain('Architecture/Services copy.ledgerdraw');
     await expect(tree(page).locator('[role="treeitem"]:focus')).toHaveCount(1);
+    await expect(page.locator('#studioAnnouncer')).toHaveText('Services copy moved to the trash.');
 
     await openFromTree(page, 'Signup');
     await treeItem(page, 'Onboarding, folder').click({ button: 'right' });
@@ -373,6 +386,7 @@ test.describe('Studio diagram tree states', () => {
     await homeBlank(page);
     await expect(page.locator('#studioSaveChip')).toHaveAttribute('data-status', 'draft');
     // With Home out of the way the tree offers the folder, quietly.
+    await showFolders(page);
     const choose = tree(page).locator('[data-testid="tree-choose-folder"]');
     await expect(choose).toBeVisible();
     await expect(choose).not.toHaveClass(/studio-btn--primary/);

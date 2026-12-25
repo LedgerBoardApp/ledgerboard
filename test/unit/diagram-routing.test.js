@@ -156,6 +156,30 @@ test('styled elbows route around shapes, drop collinear joints and label the mid
   }), 'the detour is orthogonal');
 });
 
+test('an explicit corner radius rounds elbows without changing square or straight geometry', async () => {
+  const api = await load();
+  const square = api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e');
+  const rounded = api.connectorGeometry(lowered({ style: { routing: 'elbow', cornerRadius: 8 } }), 'e');
+  assert.equal(square.path, 'M140 30 L252 30 L252 230 L260 230');
+  assert.match(rounded.path, /Q252 30 252 38/);
+  assert.match(rounded.path, /Q252 230 260 230/);
+  assert.deepEqual(rounded.points, square.points);
+  const straight = api.connectorGeometry(lowered({ style: { routing: 'straight', cornerRadius: 8 } }), 'e');
+  assert.equal(straight.path, 'M140 30 L260 230');
+});
+
+test('rounded paths cap short segments and preserve empty, straight and duplicate points', async () => {
+  const api = await load();
+  assert.equal(api.roundedConnectorPath([], 8), '');
+  assert.equal(api.roundedConnectorPath([[0, 0]], 8), 'M0 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0]], 8), 'M0 0 L10 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [20, 0]], 8), 'M0 0 L10 0 L20 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [10, 0]], 8), 'M0 0 L10 0');
+  assert.equal(api.roundedConnectorPath([[0, 0], [0, 0], [10, 10]], 8), 'M0 0 L10 10');
+  assert.equal(api.roundedConnectorPath([[0, 0], [4, 0], [4, 4]], 8), 'M0 0 Q4 0 4 4');
+  assert.equal(api.roundedConnectorPath([[0, 0], [10, 0], [10, 10], [20, 10]], 20), 'M0 0 L5 0 Q10 0 10 5 Q10 10 15 10 L20 10');
+});
+
 test('legacy obstacle-routed connectors keep their version 1 paths and labels', async () => {
   const api = await load();
   const page = lowered({ extensions: legacy });

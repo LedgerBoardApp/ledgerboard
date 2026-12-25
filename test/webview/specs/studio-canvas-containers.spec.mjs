@@ -146,7 +146,7 @@ test.describe('Studio canvas containers', () => {
   test('SVG, PNG, print and Mermaid export a drawing with a container', async ({ page }) => {
     await openHost(page);
     await openSeeded(page, 'Containers.ledgerdraw', writeDiagram(containerDiagram()));
-    await chooseFromMenu(page, 'topbar-share', 'SVG — this page');
+    await chooseFromMenu(page, 'topbar-share', 'SVG');
     await expect.poll(async () => (await exports(page)).length).toBe(1);
     const svg = (await exports(page))[0];
     expect(svg.source.indexOf('data-object-id="frame"')).toBeLessThan(svg.source.indexOf('data-object-id="a"'));

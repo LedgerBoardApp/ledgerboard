@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { watchErrors } from './studio-chrome-fixture.mjs';
+import { showPanel } from './studio-panels-fixture.mjs';
 
 const output = process.env.LEDGERBOARD_GALLERY_SHOTS;
 
@@ -87,8 +88,8 @@ test('every starting point opens at full size and stays editable in both themes'
     await expect(home).toBeHidden();
     await expect(page.getByTestId('topbar-title')).toHaveText(choice.name);
     await expect(page.locator('#studioScene [data-object-id]')).not.toHaveCount(0);
-    for (const [panel, toggle] of [['#studioSidebar', '#studioSidebarToggle'], ['#studioInspector', '#studioInspectorToggle']]) {
-      if (await page.locator(panel).isVisible()) await page.locator(toggle).click();
+    for (const [name, panel] of [['sidebar', '#studioSidebar'], ['inspector', '#studioInspector']]) {
+      await showPanel(page, name, false);
       await expect(page.locator(panel)).toBeHidden();
     }
     await page.evaluate(() => window.LedgerBoardStudio.store.canvas.view.fit());

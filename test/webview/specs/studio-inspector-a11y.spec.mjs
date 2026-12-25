@@ -123,6 +123,11 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('the visible Auto theme label is included in its accessible name', async ({ page }) => {
+  await openStudio(page, { doc: simpleDiagram() });
+  await expect(page.locator('#studioInspector').getByRole('button', { name: 'Auto: match the editor', exact: true })).toHaveText('Auto');
+});
+
 test('keeps swatch colours and marks the pressed state in forced colours', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   const errors = await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });

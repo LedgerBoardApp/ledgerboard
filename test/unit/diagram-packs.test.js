@@ -214,6 +214,18 @@ test('a pack can opt into a title line without changing other shapes', async (t)
   assert.equal(register(t, api, withShape({})).shapes[0].labelTitle, undefined);
 });
 
+test('labelTitle is validated for each boolean and rejects non-boolean values', async (t) => {
+  const api = await load();
+  for (const value of [true, false]) {
+    const pack = register(t, api, withShape({ labelTitle: value }));
+    assert.equal(pack.shapes[0].labelTitle, value);
+    api.unregisterPack(pack.id);
+  }
+  for (const value of [null, 1, 'true']) {
+    assert.match(errorsOf(api, withShape({ labelTitle: value })), /labelTitle: must be a boolean/);
+  }
+});
+
 test('Azure boundaries validate as original, searchable, dashed containers with distinct header geometry', async () => {
   const api = await load();
   const pack = api.builtInShapePacks.find(entry => entry.id === 'azure-groups');
@@ -444,6 +456,8 @@ test('the validator rejects malformed shapes, parameters, paths, icons, ports an
     [withShape({ style: { fill: 'red' } }), 'shapes[0].style.fill: must be a #RRGGBB colour'],
     [withShape({ style: { textColor: 'none' } }), 'shapes[0].style.textColor: must be a #RRGGBB colour'],
     [withShape({ style: { dash: 'long' } }), 'shapes[0].style.dash: must be solid, dashed or dotted'],
+    [withShape({ style: { textAlign: 'diagonal' } }), 'shapes[0].style.textAlign: must be left, center or right'],
+    [withShape({ style: { verticalAlign: 'outside' } }), 'shapes[0].style.verticalAlign: must be top, middle or bottom'],
     [withShape({ style: { font: '#000000' } }), 'shapes[0].style: has unknown field "font"'],
     [withShape({ params: [] }), 'shapes[0].params: must be an object with at most 8 parameters'],
     [withShape({ params: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`p${index}`, { default: 0, min: 0, max: 1 }])) }), 'at most 8 parameters'],

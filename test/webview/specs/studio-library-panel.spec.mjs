@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   HOME_VIEW, canUndo, dropBox, gridDiagram, openCanvas, pageOrder, selection, shapeRefOf, toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
-import { emptyDiagram, openStudio, select, simpleDiagram, studioState } from './studio-panels-fixture.mjs';
+import { emptyDiagram, openStudio, select, showShapes, simpleDiagram, studioState } from './studio-panels-fixture.mjs';
 import { hostPaths, openDiagrams } from './studio-chrome-fixture.mjs';
 
 const TEST_PACK = {
@@ -126,11 +126,17 @@ test.describe('Studio shape library', () => {
     expect(Math.abs(x + w / 2 - cx)).toBeLessThanOrEqual(10);
     expect(Math.abs(y + h / 2 - cy)).toBeLessThanOrEqual(10);
     await expect(rendered(page, id)).toBeVisible();
+    await expect(recent).toBeHidden();
+    await library(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await library(page).getByRole('tab', { name: 'Shapes', exact: true }).click();
     await expect(recent).toBeVisible();
     await expect(item(page, 'Diamond', recent)).toBeVisible();
 
     await item(page, 'Cylinder').click();
     await expect.poll(() => objectCount(page)).toBe(2);
+    await expect(recent.locator('.studio-lib-item').first()).toHaveAccessibleName(/^Diamond/);
+    await library(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await library(page).getByRole('tab', { name: 'Shapes', exact: true }).click();
     await expect(recent.locator('.studio-lib-item').first()).toHaveAccessibleName(/^Cylinder/);
     const cylinder = await studioState(page, (current) => current.page.objects[current.selection[0]].box);
     expect(cylinder.slice(0, 2)).not.toEqual(diamond.box.slice(0, 2));
@@ -192,7 +198,7 @@ test.describe('Studio shape library', () => {
     await search(page).press('ArrowDown');
     const first = library(page).locator('.studio-lib-item').first();
     await expect(first).toBeFocused();
-    await expect(first).toHaveAccessibleName(/^Rectangle/);
+    await expect(first).toHaveAccessibleName('Box');
     await page.keyboard.press('ArrowRight');
     await expect(library(page).locator('.studio-lib-item').nth(1)).toBeFocused();
     const columns = await library(page).locator('.studio-lib-grid').first()
@@ -237,6 +243,8 @@ test.describe('Studio shape library', () => {
     expect(await studioState(page, (state) => state.recentShapes[0])).toBe('basic.hexagon');
 
     const recent = library(page).locator('[data-section="recent"]');
+    await library(page).getByRole('tab', { name: 'Azure', exact: true }).click();
+    await library(page).getByRole('tab', { name: 'Shapes', exact: true }).click();
     await dragToWorld(page, item(page, 'Hexagon', recent), [80, 320]);
     const [, again] = await waitForAdded(page, before, 2);
     expect(again.box).toEqual(await dropBox(page, 'basic.hexagon', [80, 320]));
@@ -334,7 +342,7 @@ test.describe('Studio shape library', () => {
     const drawer = (page) => page.locator('#studioSidebar');
 
     async function openDrawer(page) {
-      await page.locator('#studioSidebarToggle').click();
+      await showShapes(page);
       await expect(drawer(page)).toBeVisible();
       await item(page, 'Hexagon').scrollIntoViewIfNeeded();
     }

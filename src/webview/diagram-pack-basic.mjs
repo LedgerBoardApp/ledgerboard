@@ -232,7 +232,7 @@ function basicShapes() {
       [body(polygon([0, 0], [`w-${chevron}`, 0], ['w', 'h/2'], [`w-${chevron}`, 'h'], [0, 'h']))],
       ['pentagon arrow', 'home plate', 'stage', 'milestone'],
       { textBox: textBox('min(8,w/4)', 'min(4,h/4)', `w-${chevron}-min(8,w/4)`, 'h-2*min(4,h/4)') }),
-    shape('frame', 'Frame', 'containers', [260, 180], [body(roundedBox(corner)), detail([['M', 0, header], ['H', 'w']])],
+    shape('frame', 'Frame', 'containers', [300, 180], [body(roundedBox(corner)), detail([['M', 0, header], ['H', 'w']])],
       ['container', 'group', 'panel', 'window', 'section', 'swimlane'], {
         container: true,
         params: { r: { default: 6, min: 0, max: 500 } },
@@ -510,7 +510,7 @@ function cloudBoundaryShapes() {
     const paths = [{ d: outline, fill: 'fill', stroke: 'none', opacity: surface }];
     if (tint) paths.push({ d: outline, fill: tint, stroke: 'none', opacity });
     paths.push({ d: outline, fill: 'none' });
-    return shape(id, name, provider, [360, 240], paths, [provider, 'boundary', 'container', ...name.toLowerCase().split(' ')], {
+    return shape(id, name, provider, [300, 180], paths, [provider, 'boundary', 'container', ...name.toLowerCase().split(' ')], {
       container: true, style: { stroke, dash, textAlign: 'left', verticalAlign: 'top' },
       textBox: textBox(inset, top, `w-2*${inset}`, `h-2*${top}`),
     });

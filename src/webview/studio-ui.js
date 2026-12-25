@@ -15,13 +15,18 @@
   let menuCounter = 0;
   let activeMenu = null;
   let activePopover = null;
+  let announcementTimer = null;
 
   function announce(message) {
     const node = document.getElementById("studioAnnouncer");
     if (!node || !message) return;
+    if (announcementTimer !== null) root.clearTimeout(announcementTimer);
     node.textContent = "";
     // A changed string is announced even when the text repeats.
-    root.setTimeout(() => { node.textContent = message; }, 20);
+    announcementTimer = root.setTimeout(() => {
+      announcementTimer = null;
+      node.textContent = message;
+    }, 20);
   }
 
   function place(node, { point, anchor, align = "start", gap = 6 }) {

@@ -136,6 +136,8 @@ test('styleEdit applies each key only where it means something and round-trips',
   commit(api, document, grouped);
   assert.deepEqual(api.styleEdit(document, 'main', ['a'], { fill: '#e7f5ff' }).operations, []);
   assert.deepEqual(api.styleEdit(document, 'main', ['e1'], { fill: '#ffffff' }).operations, []);
+  assert.deepEqual(api.styleEdit(document, 'main', ['e1'], { cornerRadius: 12 }).operations, [], 'copied node corners never reach a connector');
+  assert.deepEqual(api.styleEdit(document, 'main', ['a'], { cornerRadius: 12 }).operations[0].object.style.cornerRadius, 12);
 });
 
 test('styleEdit removes keys with null and translates the legacy arrowhead', async () => {
@@ -729,6 +731,20 @@ test('connectEdit joins shapes, ports, anchors and points without closing an arr
   assert.deepEqual(objectsOf(api.connectEdit(checkout, 'p1', { from: [1e9, 0], to: 'b' })).e1.from, [api.limits.coordinate, 0]);
 });
 
+test('new elbow connectors get a default radius while explicit square and existing connectors stay square', async () => {
+  const api = await load();
+  const document = editable();
+  const edge = (style) => {
+    const edit = api.connectEdit(document, 'main', { from: 'a', to: 'b', style, random: sequence() });
+    return objectsOf(edit)[edit.select[0]].style;
+  };
+  assert.deepEqual(edge({ routing: 'elbow' }), { routing: 'elbow', cornerRadius: 8 });
+  assert.deepEqual(edge({ routing: 'elbow', cornerRadius: 0 }), { routing: 'elbow', cornerRadius: 0 });
+  assert.deepEqual(edge({ routing: 'elbow', cornerRadius: 12 }), { routing: 'elbow', cornerRadius: 12 });
+  assert.deepEqual(edge({ routing: 'straight' }), { routing: 'straight' });
+  assert.equal(objectsOf(api.connectorRouteEdit(document, 'main', 'e2', 'elbow')).e2.style.cornerRadius, undefined);
+});
+
 test('version 2 connectEdit and reconnectEdit allow arrow cycles and self-loops', async () => {
   const api = await load();
   const document = editable();
@@ -860,6 +876,8 @@ test('quickConnectEdit adds a matching shape beside its source and slides past o
     e1: { kind: 'line', from: ['a', 'east'], to: ['n1', 'west'] },
   });
   commit(api, checkout, east);
+  const text = api.quickConnectEdit(checkout, 'p1', 'a', 'south', { ref: 'text', text: 'Next' });
+  assert.deepEqual(objectsOf(text)[text.select[0]], { kind: 'text', box: [0, 120, 140, 60], text: 'Next' });
 
   const crowded = checkoutDiagram();
   crowded.pages.p1.objects.bg = { kind: 'rect', box: [-1000, -1000, 3000, 3000] };
@@ -877,6 +895,8 @@ test('quickConnectEdit adds a matching shape beside its source and slides past o
   assert.deepEqual(objects[id], { kind: 'rect', box: [220, -160, 140, 60], style: document.pages.main.objects.a.style });
   assert.deepEqual(Object.values(objects).find(object => object.kind === 'arrow'), { kind: 'arrow', from: ['a', 'auto'], to: [id, 'auto'] });
   commit(api, document, copied);
+  const explicit = api.quickConnectEdit(document, 'main', 'a', 'east', { style: { fill: '#123456' }, random: sequence() });
+  assert.deepEqual(objectsOf(explicit)[id].style, { fill: '#123456' });
   assert.equal(objectsOf(api.quickConnectEdit(document, 'main', 'b', 'south', { random: sequence() }))[id].shape, 'flowchart.decision');
   assert.throws(() => api.quickConnectEdit(checkout, 'p1', 'a', 'up'), /Unknown direction up/);
   assert.throws(() => api.quickConnectEdit(checkout, 'p1', 'e', 'east'), /e is not a shape/);

@@ -67,6 +67,7 @@ export async function openStudio(page, {
   await page.goto('/');
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
+  await page.evaluate(() => { document.getElementById('diagramsView').dataset.fixtureInspector = 'true'; });
   await page.evaluate(({ source, pageId: page, selection: ids, readOnly: locked, panel: tab, theme: scheme }) => {
     document.body.classList.toggle('vscode-dark', scheme === 'dark');
     const studio = window.LedgerBoardStudio;
@@ -158,13 +159,46 @@ export async function select(page, ids) {
 /** Opens one of the inspector tabs: Format, Outline or Layers. */
 export async function inspectorTab(page, name) {
   const tab = page.locator('#studioInspector [role="tab"]', { hasText: name });
+  if (!await page.locator('#studioInspector').isVisible()) await showPanel(page, name);
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
-/** Waits for the inspector to mount: visible beside the canvas, or closed in its drawer at a narrow width. */
+/** Opens Shapes through the real shell's More menu, including when the sidebar was hidden. */
+export async function showShapes(page) {
+  if (await page.locator('#studioLibraryPanel').isVisible()) {
+    await page.locator('#studioLibrarySearch').focus();
+    return;
+  }
+  await page.getByTestId('topbar-more').click();
+  await page.locator('.studio-menu').last().getByRole('menuitem').filter({
+    has: page.locator('.studio-menu-label', { hasText: /^Shapes$/ }),
+  }).click();
+}
+
+/** Opens or closes a panel through More; the old direct bar toggles are no longer visible. */
+export async function showPanel(page, name, open = true) {
+  const selector = name === 'sidebar' ? '#studioSidebar' : '#studioInspector';
+  if (await page.locator(selector).isVisible() === open) return;
+  await page.getByTestId('topbar-more').click();
+  if (name === 'sidebar') {
+    await page.locator('.studio-menu').last().getByRole('menuitem').filter({
+      has: page.locator('.studio-menu-label', { hasText: /^View options$/ }),
+    }).click();
+    await page.locator('.studio-menu').last().getByRole('menuitemcheckbox').filter({
+      has: page.locator('.studio-menu-label', { hasText: /^Show sidebar$/ }),
+    }).click();
+  } else {
+    const label = !open ? 'Hide panel' : name === 'inspector' ? 'Format' : name;
+    await page.locator('.studio-menu').last().getByRole('menuitem').filter({
+      has: page.locator('.studio-menu-label', { hasText: new RegExp(`^${label}$`) }),
+    }).click();
+  }
+}
+
+/** Waits for the inspector to mount; the fixture opens it wide, but the real shell starts closed. */
 async function inspectorMounted(page) {
   const tabs = page.locator('#studioInspector .studio-insp-tabs');
-  if (await page.locator('.studio[data-narrow="true"]').count()) await expect(tabs).toBeAttached();
-  else await expect(tabs).toBeVisible();
+  await expect(tabs).toBeAttached();
+  if (await page.locator('#diagramsView[data-fixture-inspector="true"]').count() && !await page.locator('.studio[data-narrow="true"]').count()) await expect(tabs).toBeVisible();
 }

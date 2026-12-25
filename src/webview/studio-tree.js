@@ -597,11 +597,11 @@
           toast(message, "error");
           return { ok: false, message };
         }
-        if (affectsOpen) editor?.noteDeleted?.(current);
+        const closed = affectsOpen && editor?.noteDeleted?.(current);
         remapAll(node.path, null);
         await refresh();
         const label = node.type === "file" ? stemOf(node.name) : node.name;
-        studio.ui?.announce?.(reply.trashed || !standalone ? `${label} moved to the trash.` : `${label} deleted.`);
+        if (!closed) studio.ui?.announce?.(reply.trashed || !standalone ? `${label} moved to the trash.` : `${label} deleted.`);
         return { ok: true, trashed: Boolean(reply.trashed) };
       });
     }
@@ -654,12 +654,13 @@
       });
     }
 
-    function open(path) {
+    function open(path, { wait = false } = {}) {
       const node = find(path);
       if (!node || node.type !== "file" || !editor?.openEntry) return false;
       state.selectedPath = node.path;
       emit("selection");
-      void editor.openEntry(node.file);
+      const outcome = editor.openEntry(node.file);
+      if (wait) return outcome;
       return true;
     }
 

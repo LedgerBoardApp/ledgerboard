@@ -4,6 +4,7 @@ import {
   HOME_VIEW, VIEWPORT, canvasView, clickWorld, currentTool, dragWorld, emptyDiagram, focusCanvas, gridDiagram, openCanvas, pageOrder, selection,
   setView, studioObject, toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
+import { openStudio } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: VIEWPORT });
 
@@ -152,6 +153,40 @@ function chromeColours(page) {
 }
 
 test.describe('Studio canvas performance', () => {
+  test('an exact 1,000 objects stay responsive while panning, zooming and dragging', async ({ page }) => {
+    const doc = gridDiagram(833);
+    expect(doc.pages.p1.order).toHaveLength(1000);
+    const errors = await openStudio(page, { doc });
+    await setView(page, { x: -60, y: -120, zoom: 1 });
+    await startProbe(page);
+    const clear = () => page.evaluate(() => { window.__canvasProbe.samples = []; window.__canvasProbe.rebuilt = 0; });
+    const point = await toClient(page, 400, 300);
+    await page.mouse.move(point.x, point.y);
+    for (let step = 0; step < 10; step += 1) await page.mouse.wheel(40, 60);
+    await expect.poll(async () => (await readProbe(page)).count).toBeGreaterThanOrEqual(10);
+    const pan = await readProbe(page);
+    await clear();
+    await page.keyboard.down('Control');
+    for (let step = 0; step < 6; step += 1) await page.mouse.wheel(0, 80);
+    await page.keyboard.up('Control');
+    await expect.poll(async () => (await readProbe(page)).count).toBeGreaterThanOrEqual(6);
+    const zoom = await readProbe(page);
+    await clear();
+    await setView(page, { x: -60, y: -120, zoom: 1 });
+    await dragWorld(page, [60, 30], [380, 250], { steps: 24 });
+    await expect.poll(async () => (await studioObject(page, 'n0')).box).toEqual([320, 220, 120, 60]);
+    const drag = await readProbe(page);
+    console.info(`STUDIO_1000 ${JSON.stringify({ pan, zoom, drag })}`);
+    for (const probe of [pan, zoom, drag]) {
+      expect(probe.median).toBeLessThan(120);
+      expect(probe.worst).toBeLessThan(400);
+    }
+    expect(pan.rebuilt).toBe(0);
+    expect(zoom.rebuilt).toBe(0);
+    expect(drag.rebuilt).toBeLessThan(150);
+    expect(errors).toEqual([]);
+  });
+
   test('dragging a shape on a 1,500-object page stays responsive and only repaints what moved', async ({ page }) => {
     const errors = await openCanvas(page, { doc: gridDiagram(1500), view: { x: -60, y: -120, zoom: 1 } });
     await startProbe(page);
@@ -559,7 +594,7 @@ test.describe('Studio canvas themes', () => {
     await openCanvas(page, { doc: emptyDiagram(), theme: 'dark' });
     const hint = page.locator('.studio-empty-hint');
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText('/');
+    await expect(hint).toContainText('Drag a shape in, or start from one of these.');
     const colours = await page.evaluate(() => {
       const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       const rgb = (value) => {

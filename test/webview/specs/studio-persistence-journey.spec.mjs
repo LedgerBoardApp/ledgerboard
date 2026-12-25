@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import {
   checkoutSource, clickObject, drawRectangle, editor, nudgeDown, objectPoint, openFromTree, openSeeded, openStudio, parse, posted,
-  refreshTree, saveStatus, seed, selection, showDiagrams, showOnCanvas, studioState, treeItem, treePaths, treeSource, typeText,
+  refreshTree, saveStatus, seed, selection, showDiagrams, showFolders, showInspector, showOnCanvas, studioState, treeItem, treePaths, treeSource, typeText,
 } from './studio-persistence-helpers.mjs';
 
 /**
@@ -161,6 +161,7 @@ test('a full editing session autosaves every committed edit and survives switchi
 
   // Change its fill in the inspector.
   await clickObject(page, shape);
+  await showInspector(page);
   await page.locator('.studio-insp-tab[data-tab="format"]').click();
   from = await mark(page);
   await page.locator('[data-control="fill:light-blue"]').click();
@@ -181,6 +182,7 @@ test('a full editing session autosaves every committed edit and survives switchi
 
   // Nudge, then switch at once: the pending edit is written before Beta opens.
   await nudgeDown(page, shape, 10);
+  await showFolders(page);
   await treeItem(page, 'Beta').click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Beta');
   const journeyBox = [movedBox[0], movedBox[1] + 10, movedBox[2], movedBox[3]];

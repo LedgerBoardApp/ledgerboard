@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction, setHarnessTheme } from './helpers.mjs';
-import { homeBlank } from './studio-chrome-fixture.mjs';
+import { homeBlank, menuItem } from './studio-chrome-fixture.mjs';
 
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
 const dark = { page: 'oklch(0.182 0.014 290)', ink: 'oklch(0.955 0.007 290)', coral: 'oklch(0.735 0.155 40)', violet: 'oklch(0.77 0.125 292)' };
@@ -220,16 +220,17 @@ test('standalone label chips keep chosen colours readable in both themes', async
   }
 });
 
-test('the diagrams primary action uses violet without changing the canvas paper', async ({ page }) => {
+test('the diagrams primary action uses violet and the editor has its own lilac paper', async ({ page }) => {
   await page.goto('/?standalone#diagrams');
   await expect(page.locator('#studioHomeTitle')).toBeVisible();
   const primary = page.locator('#studioHome [data-testid="home-new"]');
   await expect(primary).toHaveCSS('background-color', light.violet);
   await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
   await homeBlank(page);
-  await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'rgb(247, 248, 246)');
+  await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'oklch(0.956 0.023 293)');
+  await expect(page.locator('#studioCanvas')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.locator('#startThemeButton').click();
-  await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'rgb(21, 25, 29)');
+  await expect(page.locator('#studioCanvasHost')).toHaveCSS('background-color', 'oklch(0.232 0.028 290)');
 });
 
 test('mobile studio panels are readable and interactive at 390px', async ({ page }) => {
@@ -237,7 +238,8 @@ test('mobile studio panels are readable and interactive at 390px', async ({ page
   await page.goto('/?standalone#diagrams');
   await homeBlank(page);
   await expect(page.locator('#studioCanvasHost')).toBeVisible();
-  await page.locator('#studioInspectorToggle').click();
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Format').click();
   const inspector = page.locator('#studioInspector');
   await expect.poll(async () => (await inspector.boundingBox()).width).toBeGreaterThanOrEqual(280);
   await expect.poll(async () => (await inspector.boundingBox()).x).toBeGreaterThanOrEqual(0);
@@ -249,12 +251,11 @@ test('mobile studio panels are readable and interactive at 390px', async ({ page
   await expect(inspector.getByRole('tab', { name: 'Outline' })).toHaveAttribute('aria-selected', 'true');
   await inspector.getByRole('tab', { name: 'Layers' }).click();
   await expect(inspector.getByRole('tab', { name: 'Layers' })).toHaveAttribute('aria-selected', 'true');
-  await page.locator('#studioInspectorToggle').click();
-  await page.locator('#studioSidebarToggle').click();
+  await page.getByRole('button', { name: 'Close Format', exact: true }).click();
   const sidebar = page.locator('#studioSidebar');
   await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThanOrEqual(280);
   await expect.poll(async () => (await sidebar.boundingBox()).x).toBeGreaterThanOrEqual(0);
-  await sidebar.getByRole('tab', { name: 'Shapes' }).click();
+  await expect(sidebar.getByRole('searchbox', { name: 'Search shapes' })).toBeVisible();
   await expect(sidebar.getByRole('tab', { name: 'Shapes' })).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -388,8 +389,9 @@ test('keyboard hints and code use the embedded mono font', async ({ page }) => {
   await expect(page.locator('#sampleBoardSource')).toHaveCSS('font-family', /Atkinson Mono/);
   await page.goto('/?standalone#diagrams');
   await homeBlank(page);
-  await expect(page.locator('#studioInspector')).toBeVisible();
-  await page.getByTestId('topbar-shortcuts').click();
+  await expect(page.locator('#studioInspector')).toBeHidden();
+  await page.getByTestId('topbar-more').click();
+  await menuItem(page, 'Keyboard shortcuts').click();
   await expect(page.locator('.studio-shortcuts kbd').first()).toHaveCSS('font-family', /Atkinson Mono/);
 });
 

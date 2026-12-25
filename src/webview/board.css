@@ -263,10 +263,10 @@ body[data-sample="true"] #exportBundleButton, body[data-sample="true"] #disconne
 body[data-sample="true"] #connectionState, body[data-sample="true"] #settingsSaveButton { display: none !important; }
 body[data-sample="true"] .app-shell[data-view="diagrams"] { grid-template-rows: minmax(0, 1fr) auto; }
 body[data-sample="true"] .app-shell[data-view="diagrams"] > .statusbar { display: flex; min-height: 34px; padding: 5px var(--board-pad); color: var(--board-muted); background: var(--board-paper); border: 0; }
-body[data-sample="true"] .studio .studio-topbar__sample-return { color: var(--board-violet); font: inherit; font-size: 12px; font-weight: 650; white-space: nowrap; }
+body[data-sample="true"] .studio .studio-topbar__sample-return { color: var(--ink); font: inherit; font-size: 12px; font-weight: 650; white-space: nowrap; }
 body[data-sample="true"] .studio .studio-topbar__sample-return[hidden] { display: none; }
-body[data-sample="true"] .studio .studio-topbar__home { display: inline-flex; }
-body[data-sample="true"] .studio .studio-topbar__share, body[data-sample="true"] .studio .studio-topbar .studio-new-split,
+body[data-sample="true"] .studio .studio-topbar__home[hidden] { display: none; }
+body[data-sample="true"] .studio .studio-topbar .studio-new-split,
 body[data-sample="true"] .studio .studio-tree .studio-new-split { display: none; }
 body[data-sample="true"] #studioTreePanel { display: block; }
 body[data-sample="true"] #studioSampleTreeNote:not([hidden]) { display: block; }

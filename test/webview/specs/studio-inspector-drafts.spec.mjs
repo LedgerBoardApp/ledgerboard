@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { pageLayers } from '../../../src/webview/diagram-layers.mjs';
 import { announcements, checkoutSource, recordAnnouncements } from './studio-persistence-helpers.mjs';
-import { inspectorTab, openFile, savedFile, select, studioObject } from './studio-panels-fixture.mjs';
+import { inspectorTab, openFile as openWritable, savedFile, select, showPanel, studioObject } from './studio-panels-fixture.mjs';
 
 /**
  * Typed values the inspector has not applied yet are drafts: they are marked in the panel, registered
@@ -19,6 +19,12 @@ const named = (page, name) => page.getByRole('textbox', { name, exact: true });
 const hasPending = (page) => page.evaluate(() => window.__studio.pending.hasPending());
 const undo = (page) => page.evaluate(() => window.__studio.undo());
 const saveChip = (page) => page.getByTestId('topbar-save');
+
+async function openFile(page, path, source) {
+  const result = await openWritable(page, path, source);
+  await showPanel(page, 'inspector');
+  return result;
+}
 
 test.describe('Studio inspector: drafts', () => {
   test('the Text field marks a draft, Escape reverts it, Shift+Enter adds a line and Enter applies it as one step', async ({ page }) => {

@@ -17,6 +17,63 @@ function shapeEntry(shape, packName) {
   });
 }
 
+const cloudGroups = Object.freeze({
+  azure: [
+    ['Web and API', [['front-door', 'Front Door', 'internet'], ['app-gateway', 'App Gateway', 'load-balancer'], ['static-web-apps', 'Static Web Apps', 'web-page'], ['api-management', 'API Management', 'gateway']]],
+    ['Compute', [['app-service', 'App Service', 'web-page'], ['container-apps', 'Container Apps', 'container'], ['aks', 'AKS', 'cluster'], ['functions', 'Functions', 'function'], ['virtual-machine', 'Virtual machine', 'server']]],
+    ['Data', [['postgresql', 'PostgreSQL', 'database'], ['sql-database', 'SQL Database', 'database'], ['cosmos-db', 'Cosmos DB', 'database'], ['managed-redis', 'Managed Redis', 'cache'], ['blob-storage', 'Blob Storage', 'storage']]],
+    ['Messaging and AI', [['service-bus', 'Service Bus', 'events'], ['foundry', 'Foundry', 'ai'], ['ai-search', 'AI Search', 'database']]],
+    ['Security and network', [['key-vault', 'Key Vault', 'secret'], ['entra-external-id', 'Entra External ID', 'shield'], ['managed-identity', 'Managed identity', 'shield'], ['firewall', 'Firewall', 'shield'], ['private-endpoint', 'Private endpoint', 'gateway'], ['monitor', 'Monitor', 'monitor']]],
+  ],
+  aws: [
+    ['Web and API', [['cloudfront', 'CloudFront', 'internet'], ['route-53', 'Route 53', 'internet'], ['load-balancing', 'Load Balancing', 'load-balancer'], ['api-gateway', 'API Gateway', 'gateway']]],
+    ['Compute', [['lambda', 'Lambda', 'function'], ['fargate', 'Fargate', 'container'], ['eks', 'EKS', 'cluster'], ['ec2', 'EC2', 'server']]],
+    ['Data', [['aurora', 'Aurora', 'database'], ['rds', 'RDS', 'database'], ['dynamodb', 'DynamoDB', 'database'], ['elasticache', 'ElastiCache', 'cache'], ['s3', 'S3', 'storage']]],
+    ['Messaging', [['sqs', 'SQS', 'queue'], ['sns', 'SNS', 'email'], ['eventbridge', 'EventBridge', 'events'], ['step-functions', 'Step Functions', 'function']]],
+    ['Security and logs', [['cognito', 'Cognito', 'shield'], ['secrets-manager', 'Secrets Manager', 'secret'], ['cloudwatch', 'CloudWatch', 'monitor']]],
+  ],
+  google: [
+    ['Compute', [['cloud-run', 'Cloud Run', 'container'], ['gke', 'GKE', 'cluster'], ['compute-engine', 'Compute Engine', 'server'], ['run-functions', 'Run functions', 'function']]],
+    ['Data', [['cloud-sql', 'Cloud SQL', 'database'], ['alloydb', 'AlloyDB', 'database'], ['cloud-storage', 'Cloud Storage', 'storage'], ['bigquery', 'BigQuery', 'database'], ['memorystore', 'Memorystore', 'cache']]],
+    ['Messaging and AI', [['pub-sub', 'Pub/Sub', 'events'], ['vertex-ai', 'Vertex AI', 'ai'], ['looker', 'Looker', 'monitor']]],
+    ['Network and security', [['load-balancing', 'Load Balancing', 'load-balancer'], ['apigee', 'Apigee', 'gateway'], ['secret-manager', 'Secret Manager', 'secret'], ['monitoring', 'Monitoring', 'monitor']]],
+  ],
+});
+
+const cloudBoundaries = Object.freeze({
+  azure: ['azure-resource-group', 'azure-virtual-network', 'azure-subnet'],
+  aws: ['aws-cloud', 'aws-vpc', 'aws-private-subnet', 'aws-public-subnet'],
+  google: ['google-project', 'google-region', 'google-subnet'],
+});
+
+const cloudNames = Object.freeze({ azure: 'Azure', aws: 'AWS', google: 'Google Cloud' });
+const cloudServices = new Map(Object.entries(cloudGroups).flatMap(([provider, groups]) =>
+  groups.flatMap(([group, services]) => services.map(([id, name, icon]) => {
+    const key = `${provider}.${id}`;
+    return [key, { key, provider, group, name, ref: `services.${icon}`, text: name }];
+  }))));
+
+/** An explicit cloud service alias; its saved ref remains a local, original service icon. */
+export function cloudLibraryEntry(key) {
+  const alias = cloudServices.get(key);
+  if (!alias) return null;
+  const shape = resolveShape(alias.ref);
+  return shape ? Object.freeze({ ...shapeEntry(shape, 'Services'), ...alias, id: alias.key, packName: cloudNames[alias.provider] }) : null;
+}
+
+/** Cloud tabs begin with boundaries, followed by service groups in provider order. */
+export function cloudLibrarySections(provider, packs = listPacks()) {
+  if (!Object.hasOwn(cloudGroups, provider)) return [];
+  const names = packNames(packs);
+  const boundaries = names.has('cloud-boundaries') ? cloudBoundaries[provider].map((id) => entryFor(`cloud-boundaries.${id}`, names))
+    .filter(Boolean).map(entry => Object.freeze({ ...entry, boundary: true, text: entry.name }))
+    : [];
+  const services = cloudGroups[provider].map(([name, list]) => ({
+    name, shapes: names.has('services') ? list.map(([id]) => cloudLibraryEntry(`${provider}.${id}`)).filter(Boolean) : [],
+  })).filter(group => group.shapes.length);
+  return [...(boundaries.length ? [{ name: 'Boundaries', shapes: boundaries }] : []), ...services];
+}
+
 /**
  * A signature that changes whenever the registered packs change, so the panel knows when to rebuild:
  * pack ids, versions and shape counts in registration order.
@@ -61,15 +118,21 @@ function packNames(packs) {
 }
 
 function entryFor(ref, names) {
+  const cloud = cloudLibraryEntry(ref);
+  if (cloud) return names.has(cloud.pack) ? cloud : null;
   const shape = resolveShape(ref);
   return shape ? shapeEntry(shape, names.get(shape.pack) ?? shape.pack) : null;
 }
 
 /** Shapes matching `query` (best first, at most `limit`) as library entries; empty for a blank query. */
 export function libraryResults(query, { limit = 200, packs = listPacks() } = {}) {
-  if (!String(query ?? '').trim()) return [];
+  const value = String(query ?? '').trim().toLowerCase();
+  if (!value) return [];
   const names = packNames(packs);
-  return searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean);
+  const regular = searchShapes(query, { limit, packs }).map(ref => entryFor(ref, names)).filter(Boolean);
+  const aliases = names.has('services') ? [...cloudServices.keys()]
+    .map(cloudLibraryEntry).filter(Boolean).filter(entry => `${entry.name} ${cloudNames[entry.provider]} ${entry.group}`.toLowerCase().includes(value)) : [];
+  return [...regular, ...aliases.filter(entry => !regular.some(item => item.key === entry.key))].slice(0, limit);
 }
 
 /** Recently used refs that still resolve, as library entries, without duplicates, at most `limit`. */
@@ -77,10 +140,12 @@ export function libraryRecents(refs, { limit = 12, packs = listPacks() } = {}) {
   const names = packNames(packs);
   const seen = new Set();
   const entries = [];
-  for (const ref of Array.isArray(refs) ? refs : []) {
+  const list = Array.isArray(refs) ? refs : [];
+  const aliases = new Set(list.map(cloudLibraryEntry).filter(Boolean).map(entry => entry.ref));
+  for (const ref of list) {
     const entry = typeof ref === 'string' ? entryFor(ref, names) : null;
-    if (!entry || !names.has(entry.pack) || seen.has(entry.ref)) continue;
-    seen.add(entry.ref);
+    if (!entry || !names.has(entry.pack) || (!entry.key && aliases.has(entry.ref)) || seen.has(entry.key ?? entry.ref)) continue;
+    seen.add(entry.key ?? entry.ref);
     entries.push(entry);
     if (entries.length >= limit) break;
   }
@@ -91,7 +156,7 @@ export function libraryRecents(refs, { limit = 12, packs = listPacks() } = {}) {
  * A one-object page that draws `ref` as a preview inside a `cell`×`cell` square with `padding`: the
  * shape keeps its natural aspect ratio. Returns `{page, viewBox}`, or null for an unknown ref.
  */
-export function libraryPreview(ref, { cell = 40, padding = 3, strokeWidth = 1.5 } = {}) {
+export function libraryPreview(ref, { cell = 40, padding = 3, strokeWidth = 1.5, fill } = {}) {
   const shape = resolveShape(ref);
   if (!shape) return null;
   const [width, height] = shape.size;
@@ -101,9 +166,10 @@ export function libraryPreview(ref, { cell = 40, padding = 3, strokeWidth = 1.5 
   const h = Math.max(4, Math.round(height * scale * 100) / 100);
   const box = [Math.round((cell - w) * 50) / 100, Math.round((cell - h) * 50) / 100, w, h];
   const classic = Object.hasOwn(classicShapeRefs, shape.ref);
+  const style = { strokeWidth, ...(fill ? { fill } : {}) };
   const object = classic
-    ? { kind: shape.ref, box, style: { strokeWidth } }
-    : { kind: 'shape', shape: shape.ref, box, style: { strokeWidth } };
+    ? { kind: shape.ref, box, style }
+    : { kind: 'shape', shape: shape.ref, box, style };
   return { page: { name: 'Preview', order: ['preview'], objects: { preview: object } }, viewBox: `0 0 ${cell} ${cell}` };
 }
 
@@ -135,5 +201,5 @@ export function libraryRovingIndex(index, key, { count, columns = 1, page = 3 } 
 
 /** A short accessible description of a library entry, such as `Cylinder, Flowchart pack`. */
 export function libraryEntryLabel(entry) {
-  return `${entry.name}, ${entry.packName} pack`;
+  return entry.key || entry.boundary || entry.quick ? entry.name : `${entry.name}, ${entry.packName} pack`;
 }

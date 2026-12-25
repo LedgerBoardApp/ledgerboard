@@ -15,6 +15,8 @@
 
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
   const MIME = "application/x-ledgerboard-shape";
+  const MIME_NAME = "application/x-ledgerboard-shape-name";
+  const MIME_KEY = "application/x-ledgerboard-shape-key";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const mounts = new WeakMap();
   const model = () => root.LedgerBoardDiagram;
@@ -109,14 +111,12 @@
     const dock = ctx.dock ?? doc.getElementById("studioDock");
     const floating = ctx.floating ?? host.querySelector("#studioFloating");
     const editorBox = ctx.textEditor ?? host.querySelector("#studioTextEditor");
-    const hintSearch = dom.el("button", { type: "button", class: "studio-empty-hint-search", "data-testid": "canvas-empty-search" },
-      dom.icon("canvas-search", { size: 16 }), dom.el("span", {}, "Search shapes"));
+    const starters = [["launch-flow", "Flowchart"], ["hosting-on-azure", "Azure"], ["hosting-on-aws", "AWS"], ["hosting-on-gcp", "Google Cloud"]]
+      .map(([id, name]) => dom.el("button", { type: "button", class: "studio-empty-start", "aria-label": name, dataset: { start: id }, onClick: () => startFrom(id) },
+        dom.el("span", { class: "studio-empty-start-art", "aria-hidden": "true" }), dom.el("span", {}, name)));
     const emptyHint = dom.el("div", { id: "studioEmptyHint", class: "studio-empty-hint", hidden: true },
-      dom.el("div", { class: "studio-empty-hint-art", "aria-hidden": "true" }, dom.icon("tool-shapes", { size: 28 })),
-      dom.el("p", { class: "studio-empty-hint-title" }, "Start drawing"),
-      dom.el("p", { class: "studio-empty-hint-text" }, "Drag a shape from the library onto the canvas."),
-      hintSearch,
-      dom.el("p", { class: "studio-empty-hint-text studio-empty-hint-key" }, "or press ", dom.el("kbd", {}, "/"), " on the canvas"));
+      dom.el("p", { class: "studio-empty-hint-title" }, "Drag a shape in, or start from one of these."),
+      dom.el("div", { class: "studio-empty-starts", role: "group", "aria-label": "Starting points" }, starters));
     host.append(emptyHint);
     const textCounter = dom.el("div", { id: "studioTextCounter", class: "studio-text-counter", hidden: true });
     host.append(textCounter);
@@ -126,6 +126,31 @@
     svg.classList.add("studio-canvas");
     const added = [ghost, emptyHint, textCounter, tidyStatus];
     const cleanups = [];
+
+    function startFrom(id) {
+      const example = m.exampleObjects?.(id);
+      const current = store.getState();
+      if (!example || !current.page || current.page.order.length) return;
+      const operations = Object.entries(example.objects).map(([key, object]) => ({ op: "putObject", page: current.pageId, id: key, object }));
+      operations.push({ op: "setOrder", page: current.pageId, order: example.order ?? Object.keys(example.objects) });
+      if (store.commit({ operations, select: [] }, "Starting point added.")?.ok) {
+        focusCanvas();
+        store.view.fit?.();
+      }
+    }
+
+    let starterTheme = null;
+    function paintStarters() {
+      const links = root.LedgerBoardDiagramLinks;
+      if (starterTheme === theme || !links?.describeThumbnail || !links.svg || !m.exampleDiagram || !m.encodeDiagram) return;
+      starterTheme = theme;
+      for (const button of starters) {
+        const drawing = m.exampleDiagram(button.dataset.start);
+        if (!drawing) continue;
+        const picture = links.describeThumbnail(m.encodeDiagram(drawing), theme === "dark");
+        button.querySelector(".studio-empty-start-art")?.replaceChildren(links.svg(picture, "", { hidden: true }));
+      }
+    }
     function listen(target, type, handler, options) {
       if (!target) return;
       target.addEventListener(type, handler, options);
@@ -234,7 +259,7 @@
     function renderTheme() {
       if (forced && m.forcedTheme) return m.forcedTheme;
       const base = theme === "dark" ? m.darkTheme : m.lightTheme;
-      if (!boundaryThemes.has(base)) boundaryThemes.set(base, { ...base, boundaryFill: "var(--card)" });
+      if (!boundaryThemes.has(base)) boundaryThemes.set(base, { ...base, boundaryFill: "var(--card)", labelBackground: "var(--studio-canvas-paper)" });
       return boundaryThemes.get(base);
     }
     function applyTheme() {
@@ -586,6 +611,7 @@
     }
     function updateEmptyHint() {
       const show = Boolean(state.document) && !hasContent(state.preview ?? state.page) && !drawing() && !ghostRef;
+      if (show) paintStarters();
       if (emptyHint.hidden === !show) return;
       emptyHint.hidden = !show;
     }
@@ -728,6 +754,7 @@
     let pendingFit = false;
     // The view fitted on opening; while it is untouched, layout changes (panels appearing) fit again.
     let settledFit = null;
+    let panelWidthChange = false;
     // The reader has zoomed, panned or started working, so the opening fit stops following the layout.
     function releaseOpeningFit() {
       pendingFit = false;
@@ -774,7 +801,7 @@
 
     function fitBounds(bounds, options) {
       measureHost();
-      return m.canvasFitView(bounds, size.width, size.height, options);
+      return m.canvasFitView(bounds, size.width, size.height, { padding: size.width <= 560 ? 20 : 64, maxZoom: 1.35, ...options });
     }
     // Page bounds widened to every drawn connector label, which can wrap or sit off its path.
     function pageBounds() {
@@ -1168,6 +1195,61 @@
 
     let hover = null;
     const live = { marquee: null, guides: [], target: null, badge: null, chrome: true, trail: null, affordances: true, selection: null, quick: null };
+    const toolbarColours = [
+      ["white", "White", "#ffffff"], ["butter", "Butter", "#ffe298"], ["mint", "Mint", "#b6efd9"],
+      ["sky", "Sky", "#cfe2ff"], ["peach", "Peach", "#ffd3c1"], ["lilac", "Lilac", "#ddd5ff"],
+    ];
+    const toolbar = dom.el("div", { id: "studioSelectionToolbar", class: "studio-selection-toolbar", role: "toolbar", "aria-label": "Selection actions", hidden: true });
+    const toolbarSwatches = dom.el("div", { class: "studio-selection-colours", role: "group", "aria-label": "Quick fill" });
+    const toolbarRename = dom.el("button", { type: "button", class: "studio-selection-action", "aria-label": "Rename", title: "Rename" }, dom.icon("tool-pen", { size: 16 }));
+    const toolbarFormat = dom.el("button", { type: "button", class: "studio-selection-action", "aria-label": "Format", title: "Format" }, dom.icon("fmt-sliders", { size: 16 }));
+    const toolbarDelete = dom.el("button", { type: "button", class: "studio-selection-action", "aria-label": "Delete", title: "Delete" }, dom.icon("canvas-delete", { size: 16 }));
+    toolbar.append(toolbarSwatches, toolbarRename, toolbarFormat, toolbarDelete);
+    (floating ?? host).append(toolbar);
+    added.push(toolbar);
+    toolbar.addEventListener("pointerdown", (event) => event.stopPropagation());
+    toolbarRename.addEventListener("click", () => {
+      const id = state.selection?.[0];
+      if (id) beginTextEdit(id);
+    });
+    toolbarFormat.addEventListener("click", () => store.emit?.("toggle-inspector", { tab: "format" }));
+    toolbarDelete.addEventListener("click", () => { if (state.selection?.length) store.remove(); focusCanvas(); });
+    for (const [key, name, hex] of toolbarColours) {
+      const button = dom.el("button", { type: "button", class: "studio-selection-colour", "aria-label": `Colour: ${name}`, title: name, dataset: { colour: key },
+        onClick: () => {
+          if (state.selection?.length) store.applyStyle({ fill: hex }, state.selection, { remember: false });
+          focusCanvas();
+        },
+      });
+      button.style.setProperty("--swatch", hex);
+      toolbarSwatches.append(button);
+    }
+
+    function selectionToolbar(page) {
+      const ids = state.selection ?? [];
+      const object = ids.length === 1 ? page?.objects[ids[0]] : null;
+      const frame = object ? selectionFrame(page, ids) : null;
+      if (!frame || gesture || editing || !live.chrome) { toolbar.hidden = true; return; }
+      const node = m.isNode(object);
+      const service = Boolean(object.shape?.startsWith("services."));
+      toolbar.hidden = false;
+      toolbarSwatches.hidden = !node || service || object.kind === "text";
+      toolbarRename.disabled = !canEdit() || m.lockedObject(page, ids[0]);
+      toolbarDelete.disabled = !canEdit() || m.lockedObject(page, ids[0]);
+      for (const [key, , hex] of toolbarColours) {
+        const button = toolbarSwatches.querySelector(`[data-colour="${key}"]`);
+        button.setAttribute("aria-pressed", String((object.style?.fill ?? "#ffffff").toLowerCase() === hex));
+      }
+      const box = m.canvasSelectionHandles(m.canvasScreenFrame(view, frame.box, frame.rotation), { resize: false, rotate: false });
+      const width = toolbar.offsetWidth || 150;
+      const height = toolbar.offsetHeight || 32;
+      const x = (Math.min(...box.corners.map(point => point[0])) + Math.max(...box.corners.map(point => point[0]))) / 2;
+      const y = Math.min(...box.corners.map(point => point[1]));
+      const bottom = Math.max(...box.corners.map(point => point[1]));
+      toolbar.style.left = `${Math.max(width / 2 + 8, Math.min(size.width - width / 2 - 8, x))}px`;
+      const above = y - (service ? 74 : 84);
+      toolbar.style.top = `${above >= height + 8 ? above : Math.min(size.height - 8, bottom + height + 12)}px`;
+    }
 
     function canEdit() {
       return Boolean(state.document) && !state.file?.readOnly;
@@ -1362,10 +1444,9 @@
       const selected = (state.selection ?? []).length === 1 && state.selection[0] === id;
       const out = [];
       for (const side of m.canvasSides(object)) {
-        if (selected && side.side === "north") continue;
         const [sx, sy] = toScreen(side.point);
         const x = sx + side.normal[0] * CONNECT_GAP;
-        const y = sy + side.normal[1] * CONNECT_GAP;
+        const y = sy + side.normal[1] * (selected && side.side === "north" ? CONNECT_GAP + 30 : CONNECT_GAP);
         out.push(handleGroup({
           class: "studio-handle studio-connect", "data-handle": "connect", "data-side": side.side, "data-direction": side.direction,
           "data-node": id, "data-testid": `studio-connect-${side.side}`, cursor: "crosshair", transform: `translate(${round(x)} ${round(y)})`,
@@ -1413,7 +1494,7 @@
       overlay.replaceChildren();
       guideLayer.replaceChildren();
       const page = state.preview ?? state.page;
-      if (!page || !state.document) return;
+      if (!page || !state.document) { toolbar.hidden = true; return; }
       const out = [];
       const selected = selectionSet();
       if (hover && live.chrome && !selected.has(hover) && page.objects[hover] && !live.target) {
@@ -1437,6 +1518,7 @@
       if (live.badge) out.push(badgeNode(live.badge));
       if (live.quick) out.push(...quickMarker(page, live.quick));
       overlay.append(...out.filter(Boolean));
+      selectionToolbar(page);
       if (live.guides?.length) guideLayer.append(...guideNodes(live.guides));
     }
 
@@ -1507,7 +1589,7 @@
       try {
         const box = m.canvasDropBox(ghostRef, ghostPoint, { grid: snapGrid() });
         const kind = ghostRef === "text" ? "text" : "shape";
-        const built = m.insertShapeEdit(state.document, state.pageId, { ref: ghostRef, box, text: ghostRef === "text" ? "Text" : undefined, style: defaultStyle(kind) });
+        const built = m.insertShapeEdit(state.document, state.pageId, { ref: ghostRef, box, text: ghostRef === "text" ? "Text" : undefined, style: defaultStyle(kind, ghostRef) });
         const page = m.canvasApplyOps(state.page, state.pageId, built.operations);
         const selected = built.select?.[0];
         const id = m.containerFrame(page, selected) ?? selected;
@@ -1568,9 +1650,9 @@
       }
       return sg;
     }
-    function defaultStyle(kind) {
+    function defaultStyle(kind, ref) {
       if ((state.document?.version ?? 2) < 2) return undefined;
-      return m.studioStyleFor(kind, state.defaults ?? {}, undefined);
+      return m.studioStyleFor(kind, state.defaults ?? {}, undefined, state.page, ref);
     }
     function guidesOn() {
       return state.settings?.guides !== false;
@@ -2072,7 +2154,7 @@
           const box = m.canvasDrawBox(start, snapPoint(point, dragMods), { square: dragMods.shift, fromCenter: dragMods.alt, minSize: 8 });
           let built;
           try {
-            built = m.insertShapeEdit(state.document, state.pageId, { ref, box, style: defaultStyle(kind) });
+            built = m.insertShapeEdit(state.document, state.pageId, { ref, box, style: defaultStyle(kind, ref) });
           } catch {
             return;
           }
@@ -2248,6 +2330,10 @@
       const kind = tool === "line" ? "line" : "arrow";
       // A connector dragged from a side handle leaves from that side; one drawn from the body is automatic.
       const pinned = fromId && side && hasPort(state.page?.objects[fromId], side) ? [fromId, side] : null;
+      const dotStyle = () => {
+        const defaults = defaultStyle(kind);
+        return pinned && !defaults?.routing ? { ...defaults, routing: "elbow" } : defaults;
+      };
       return {
         kind: "connect", cursor: "crosshair",
         begin(g) {
@@ -2266,7 +2352,7 @@
           return true;
         },
         drag(g, world, mods) {
-          const style = defaultStyle(kind);
+          const style = dotStyle();
           const free = snapPoint(world, mods);
           let from = g.data.from;
           let target = mods.mod ? null : connectorTargetAt(world);
@@ -2293,7 +2379,7 @@
           g.sg.cancel();
           const { target, to, fromEnd } = g.data;
           if (target) {
-            store.connect(fromEnd, to, { kind });
+            store.connect(fromEnd, to, { kind, style: dotStyle() });
           } else if (fromId) {
             const client = [local[0] + clientRect().left, local[1] + clientRect().top];
             openQuickCreate({ clientX: client[0], clientY: client[1], connectFrom: fromId, port: pinned?.[1], at: world });
@@ -2337,22 +2423,29 @@
     }
 
     function quickConnectFrom(fromId, direction, port) {
-      if (!port) return store.quickConnect(fromId, direction);
+      const source = state.page?.objects[fromId];
+      const service = source?.shape?.startsWith("services.");
+      const text = service ? source.text || m.resolveShape(source.shape)?.name : undefined;
+      if (!port) return store.quickConnect(fromId, direction, { text });
+      const defaults = defaultStyle("arrow");
       return commitPinned(() => m.quickConnectEdit(state.document, state.pageId, fromId, direction, {
-        connector: { style: defaultStyle("arrow") },
+        text, style: m.studioCloneStyle(source?.kind, source?.style, state.defaults),
+        connector: { style: defaults?.routing ? defaults : { ...defaults, routing: "elbow" } },
       }), fromId, port, "Shape added and connected.");
     }
 
     function insertConnected(ref, placement, source, port) {
       if (!port) return store.insertShape(ref, { ...placement, connectFrom: source });
       const end = [source, port];
+      const defaults = defaultStyle("arrow");
+      const connector = { style: defaults?.routing ? defaults : { ...defaults, routing: "elbow" } };
       // The store command also records the shape as recently used, so prefer it once the edit builder accepts a pinned end.
-      if (tryEdit(() => m.insertShapeEdit(state.document, state.pageId, { ref, ...placement, connectFrom: end }))) {
-        return store.insertShape(ref, { ...placement, connectFrom: end });
+      if (tryEdit(() => m.insertShapeEdit(state.document, state.pageId, { ref, ...placement, connectFrom: end, connector }))) {
+        return store.insertShape(ref, { ...placement, connectFrom: end, connector });
       }
       return commitPinned(() => m.insertShapeEdit(state.document, state.pageId, {
         ref, ...placement, connectFrom: source,
-        style: defaultStyle(ref === "text" ? "text" : "shape"), connector: { style: defaultStyle("arrow") },
+        style: defaultStyle(ref === "text" ? "text" : "shape", ref), connector,
       }), source, port, "Shape added.");
     }
 
@@ -3366,6 +3459,8 @@
       const point = dropPoint(event) ?? viewCentre();
       const ref = event.dataTransfer?.getData(MIME) || ghostRef;
       const text = kind === "text" ? event.dataTransfer?.getData("text/plain") ?? "" : "";
+      const name = event.dataTransfer?.getData(MIME_NAME);
+      const key = event.dataTransfer?.getData(MIME_KEY);
       clearDrop();
       setDragGhost(null);
       const reason = layerBlock();
@@ -3373,7 +3468,7 @@
         blocked(reason);
         return;
       }
-      if (kind === "shape" && ref) placeRef(ref, point);
+      if (kind === "shape" && ref) placeRef(ref, point, { text: name || undefined, remember: key || undefined });
       else if (text.trim()) {
         store.paste(text, { at: point });
         focusCanvas();
@@ -3389,6 +3484,9 @@
       const box = m.canvasDropBox(ref, point, { grid: snapGrid() });
       const outcome = store.insertShape(ref, { box, ...(ref === "text" ? { text: "Text" } : {}), ...extra }) ?? { ok: false };
       focusCanvas();
+      if (outcome.ok && outcome.select?.[0] && ["rect", "flowchart.terminator", "diamond", "annotation.note", "text", "basic.frame"].includes(m.resolveShape(ref)?.ref ?? ref)) {
+        beginTextEdit(outcome.select[0]);
+      }
       return outcome;
     }
 
@@ -4396,6 +4494,7 @@
     let dockMoreTool = undefined;
     let dockHidden = new Set();
     let dockWidth = -1;
+    let dockPhone = false;
     let dockPop = null;
     let dockFocus = null;
 
@@ -4626,17 +4725,26 @@
     function layoutDock(force = false) {
       if (!dock || !dockMore) return;
       const width = size.width;
-      if (!force && width === dockWidth) return;
+      const phone = host.closest("#diagramsView")?.dataset.phone === "true";
+      if (!force && width === dockWidth && phone === dockPhone) return;
       dockWidth = width;
+      dockPhone = phone;
       const { hidden, more } = m.canvasDockLayout(width - DOCK_MARGIN * 2);
       const next = new Set(hidden);
+      if (phone) {
+        for (const id of ["rect", "rounded", "ellipse", "diamond", "shape", "text", "lock"]) next.add(id);
+        const core = ["select", "hand", "arrow", "line", "pen", "eraser"];
+        for (const [index, id] of core.entries()) {
+          if (m.canvasDockWidth(core.slice(0, index + 1), { more: true }) <= width - DOCK_MARGIN * 2) next.delete(id);
+        }
+      }
       const same = next.size === dockHidden.size && [...next].every((id) => dockHidden.has(id));
       if (same && !force) return;
       dockHidden = next;
       const buttonId = (button) => (button === dockShapes ? "shape" : button === dockLock ? "lock" : button.dataset.tool);
       const children = [...dock.children];
       for (const child of children) {
-        if (child === dockMore) child.hidden = !more;
+        if (child === dockMore) child.hidden = !more && !phone;
         else if (child.classList.contains("studio-dock-button")) child.hidden = dockHidden.has(buttonId(child));
       }
       // A divider shows only between two groups that both still have a button.
@@ -4810,10 +4918,37 @@
       if (payload?.fitView !== false) fitWhenSized();
     }
 
+    function revealPanelSelection() {
+      const ids = state.selection ?? [];
+      const frame = ids.length && selectionFrame(state.page, ids);
+      if (!frame || !size.width || !size.height) return;
+      const screen = m.canvasScreenFrame(view, frame.box, frame.rotation);
+      const corners = m.canvasSelectionHandles(screen, { resize: false, rotate: false }).corners;
+      const left = Math.min(...corners.map(point => point[0]));
+      const top = Math.min(...corners.map(point => point[1]));
+      const right = Math.max(...corners.map(point => point[0]));
+      const bottom = Math.max(...corners.map(point => point[1]));
+      const margin = Math.min(24, size.width / 4, size.height / 4);
+      const shift = (start, end, extent) => end - start > extent - 2 * margin ? (start + end - extent) / 2
+        : start < margin ? start - margin : end > extent - margin ? end - extent + margin : 0;
+      const dx = shift(left, right, size.width);
+      const dy = shift(top, bottom, size.height);
+      if (dx || dy) setView({ x: view.x + dx / view.zoom, y: view.y + dy / view.zoom, zoom: view.zoom });
+    }
+
     function onResize() {
       const before = size;
       measureHost();
       layoutDock();
+      if (panelWidthChange) {
+        panelWidthChange = false;
+        releaseOpeningFit();
+        revealPanelSelection();
+        schedule("view");
+        schedule("overlay");
+        schedule("minimap");
+        return;
+      }
       if (pendingFit && state.document) {
         fitWhenSized();
         return;
@@ -4841,6 +4976,11 @@
         return { width, height };
       },
       focus: () => focusCanvas(),
+      snapshot: () => {
+        if (dirty.view) { dirty.view = false; applyView(); }
+        if (dirty.scene) { dirty.scene = false; renderScene(); }
+        return scene.cloneNode(true);
+      },
       beginTextEdit: (id) => beginTextEdit(id),
       editText: (id) => beginTextEdit(id),
       suspendText,
@@ -5005,12 +5145,20 @@
     listen(dropZone, "dragover", onDragOver);
     listen(dropZone, "dragleave", onDragLeave);
     listen(dropZone, "drop", onDrop);
-    listen(hintSearch, "click", () => store.emit("show-library"));
     listen(doc, "keydown", onDocumentKey);
     listen(doc, "paste", onPasteEvent);
     listen(doc, "copy", onClipboardWrite);
     listen(doc, "cut", onClipboardWrite);
     listen(root, "blur", onWindowBlur);
+    if (store?.on) cleanups.push(store.on("inspector-layout", (payload) => {
+      if (host.closest("#diagramsView")?.dataset.narrow !== "true") {
+        panelWidthChange = payload?.open === true;
+        if (panelWidthChange) {
+          measureHost();
+          revealPanelSelection();
+        }
+      }
+    }));
     if (typeof root.ResizeObserver === "function") {
       const observer = new root.ResizeObserver(onResize);
       observer.observe(host);
@@ -5048,5 +5196,5 @@
     return api;
   }
 
-  studio.canvas = Object.freeze({ mount, MIME });
+  studio.canvas = Object.freeze({ mount, MIME, MIME_NAME, MIME_KEY });
 })(window);

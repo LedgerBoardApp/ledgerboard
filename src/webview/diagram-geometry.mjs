@@ -238,6 +238,11 @@ export function nodeEndpoint(object, port, toward) {
     return sideResult(localToWorld(object, local), nearestSide(object, local));
   }
   if (port === 'auto') {
+    if (toward && object.kind === 'shape' && object.shape?.startsWith('services.')) {
+      const side = facingSide(object, toward);
+      const service = localPorts(object).find(candidate => candidate.id === side);
+      if (service) return result(localToWorld(object, [service.x, service.y]), [service.dx, service.dy]);
+    }
     const point = perimeterPoint(object, toward ?? center);
     return sideResult(point, nearestSide(object, worldToLocal(object, point)));
   }

@@ -150,7 +150,7 @@ test.describe('Studio in the web app', () => {
 
     await drawRectangle(page, [0, 100], [320, 180], 'Kept despite revoked access');
     expect(Object.values((await studioState(page)).objects).map(({ text }) => text)).toContain('Kept despite revoked access');
-    const download = await downloadFrom(page, () => chooseFromMenu(page, 'topbar-share', 'Download .ledgerdraw copy'));
+    const download = await downloadFrom(page, () => chooseFromMenu(page, 'topbar-share', 'LedgerBoard file'));
     expect(download.suggestedFilename()).toBe(NAME);
     expect(textsOf(await readFile(await download.path(), 'utf8'))).toContain('Kept despite revoked access');
     const receipt = banner(page, 'download');
@@ -197,7 +197,7 @@ test.describe('Studio in the web app', () => {
     await expect(page.getByTestId('topbar-save')).toHaveText('Draft — not saved yet');
     expect(await page.evaluate(() => window.LedgerBoardStudio.editor.hasUnsavedWork())).toBe(true);
 
-    const svg = await downloadFrom(page, () => chooseFromMenu(page, 'topbar-share', 'SVG — this page'));
+    const svg = await downloadFrom(page, () => chooseFromMenu(page, 'topbar-share', 'SVG'));
     expect(svg.suggestedFilename()).toBe('Checkout.svg');
     expect(await readFile(await svg.path(), 'utf8')).toContain('>Mail</tspan>');
   });
@@ -222,7 +222,7 @@ test.describe('Studio in the web app', () => {
     await tryDraft(page);
     expect(await page.evaluate(() => ({ ...window.LedgerBoardStudio.editor.transfers.available })))
       .toMatchObject({ model: false, tidy: false, proposal: true, pasteProposal: true });
-    await page.getByTestId('topbar-share').click();
+    await page.getByTestId('topbar-more').click();
     await expect(page.getByRole('menuitem', { name: 'Paste a proposal…' })).toBeEnabled();
     await expect(page.getByRole('menuitem', { name: /Propose with VS Code/ })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Tidy with Copilot…' })).toHaveCount(0);

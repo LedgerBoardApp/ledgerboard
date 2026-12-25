@@ -1060,7 +1060,7 @@ function groupsOf(shapes, options) {
   return groups.map((shapes, index) => ({ shapes, suffix: groups.length > 1 ? String(index + 1) : '', category: false }));
 }
 
-function makePacks(shapes, categories, options) {
+export function makePacks(shapes, categories, options) {
   const groups = groupsOf(shapes, options);
   return groups.map(group => {
     const id = packId(options.id, group.category ? [group.id, group.suffix].filter(Boolean).join('-') : group.suffix);

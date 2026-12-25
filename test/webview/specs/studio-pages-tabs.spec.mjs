@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { focusCanvas, textInput } from './studio-canvas-fixture.mjs';
 import {
-  checkoutSource, emptyDiagram, inspectorTab, openFile, openStudio, reopenFile, savedFile, simpleDiagram, studioState,
+  checkoutSource, emptyDiagram, inspectorTab, openFile, openStudio, reopenFile, savedFile, showShapes, simpleDiagram, studioState,
 } from './studio-panels-fixture.mjs';
 import { exports } from './studio-persistence-helpers.mjs';
 
@@ -218,7 +218,7 @@ test.describe('Studio page tabs', () => {
     await page.keyboard.press('F2');
     await pages(page).getByRole('textbox', { name: 'Rename page Page 2' }).fill('Service map');
     await page.keyboard.press('Enter');
-    await page.locator('#studioTabShapes').click();
+    await showShapes(page);
     await page.locator('#studioLibraryPanel').getByRole('button', { name: /^Rectangle\b/ }).first().press('Enter');
     await expect.poll(() => studioState(page, (state) => state.selection.length)).toBe(1);
     await focusCanvas(page);

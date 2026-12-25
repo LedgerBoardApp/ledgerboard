@@ -64,6 +64,46 @@ test('remembered styles keep known keys, drop cleared ones and apply only where 
   assert.equal(studioStyleFor('rect', undefined, undefined), undefined);
 });
 
+test('new shapes and arrows use modern styles without changing plain pages or chosen defaults', async () => {
+  const { studioStyleFor } = await modules;
+  const modern = { objects: {} };
+  const plain = { objects: { old: { kind: 'rect', box: [0, 0, 120, 60], style: { stroke: '#111', fill: '#fff' } } } };
+  assert.deepEqual(studioStyleFor('rect', {}, undefined, modern), {
+    fill: '#ffffff', stroke: '#2c2941', strokeWidth: 2, textColor: '#272437', fontSize: 16, fontWeight: 'bold', cornerRadius: 8,
+  });
+  assert.deepEqual(studioStyleFor('arrow', {}, undefined, modern), { strokeWidth: 2, arrowEnd: 'arrow', routing: 'elbow', cornerRadius: 8 });
+  assert.equal(studioStyleFor('rect', {}, undefined, plain), undefined);
+  assert.equal(studioStyleFor('arrow', {}, undefined, plain), undefined);
+  assert.equal(studioStyleFor('rect', { strokeWidth: 4, fontWeight: 'normal' }, undefined, modern).strokeWidth, 4);
+  assert.equal(studioStyleFor('rect', { strokeWidth: 4, fontWeight: 'normal' }, undefined, modern).fontWeight, 'normal');
+  assert.equal(studioStyleFor('rect', {}, { fill: '#123456' }, modern).fill, '#123456');
+  assert.equal(studioStyleFor('shape', {}, undefined, modern, 'services.container').fontSize, 12);
+  assert.deepEqual(studioStyleFor('shape', {}, undefined, modern, 'cloud-boundaries.azure-virtual-network'), {
+    strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold',
+  });
+  assert.deepEqual(studioStyleFor('shape', {}, undefined, modern, 'basic.frame'), { fontWeight: 'bold' });
+  assert.equal(studioStyleFor('shape', {}, undefined, modern, 'diamond').fill, '#ddd5ff');
+  assert.equal(studioStyleFor('shape', {}, undefined, modern, 'annotation.note').fill, '#ffe298');
+  assert.deepEqual(studioStyleFor('line', {}, undefined, modern), { strokeWidth: 2 });
+  assert.equal(studioStyleFor('ink', {}, undefined, modern), undefined);
+  assert.equal(studioStyleFor('text', {}, undefined, modern), undefined);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { service: { kind: 'shape', shape: 'services.container' } } }).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { label: { kind: 'text' } } }).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { frame: { kind: 'shape', shape: 'basic.frame' } } }).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { line: { kind: 'arrow' } } }).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { missing: { kind: 'shape', shape: 'missing.pack' } } }), undefined);
+  assert.equal(studioStyleFor('rect', {}, undefined, { objects: { missing: { kind: 'shape', style: { strokeWidth: 2, fontSize: 16, fontWeight: 'bold' } } } }).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, {}).strokeWidth, 2, 'an empty page record has the same modern baseline');
+});
+
+test('dot copies preserve the source style unless the person explicitly chose a default', async () => {
+  const { studioCloneStyle } = await modules;
+  const source = { fill: '#123456', strokeWidth: 3, fontWeight: 'normal', cornerRadius: 12 };
+  assert.deepEqual(studioCloneStyle('rect', source, {}), source);
+  assert.deepEqual(studioCloneStyle('rect', source, { strokeWidth: 4, fill: null }), { ...source, strokeWidth: 4 });
+  assert.deepEqual(studioCloneStyle('rect', undefined, { fill: '#ffffff' }), { fill: '#ffffff' });
+});
+
 test('recent shapes stay unique, newest first and within the limit, and stored lists are sanitised', async () => {
   const { studioPushRecent, studioReadRecent, studioRecentLimit } = await modules;
   let list = Object.freeze([]);

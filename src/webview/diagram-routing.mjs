@@ -737,6 +737,32 @@ function format([x, y]) {
   return `${roundUnits(x)} ${roundUnits(y)}`;
 }
 
+/** SVG path for an elbow: only explicit positive radii round its bends; old paths remain polyline data. */
+export function roundedConnectorPath(points, radius) {
+  if (!points.length) return '';
+  const path = `M${format(points[0])}`;
+  if (!(radius > 0) || points.length < 3) return `${path}${points.slice(1).map(point => ` L${format(point)}`).join('')}`;
+  let data = path;
+  let last = points[0];
+  for (let index = 1; index < points.length - 1; index++) {
+    const [a, b, c] = points.slice(index - 1, index + 2);
+    const before = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const after = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (!before || !after || Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < epsilon) {
+      if (!samePoint(last, b)) data += ` L${format(b)}`;
+      last = b;
+      continue;
+    }
+    const amount = Math.min(radius, index === 1 ? before : before / 2, index === points.length - 2 ? after : after / 2);
+    const start = [b[0] - (b[0] - a[0]) * amount / before, b[1] - (b[1] - a[1]) * amount / before];
+    const end = [b[0] + (c[0] - b[0]) * amount / after, b[1] + (c[1] - b[1]) * amount / after];
+    if (!samePoint(last, start)) data += ` L${format(start)}`;
+    data += ` Q${format(b)} ${format(end)}`;
+    last = end;
+  }
+  return samePoint(last, points.at(-1)) ? data : `${data} L${format(points.at(-1))}`;
+}
+
 function angleBetween(from, to) {
   return Math.atan2(to[1] - from[1], to[0] - from[0]);
 }
@@ -805,7 +831,7 @@ function buildGeometry(scope, id, object) {
     ({ points, fallback } = elbowRoutes(scope).get(id));
     routed = true;
   }
-  path ??= `M${format(points[0])}${points.slice(1).map(point => ` L${format(point)}`).join('')}`;
+  path ??= roundedConnectorPath(points, routing === 'elbow' ? object.style?.cornerRadius : 0);
   const start = points[0];
   const end = points.at(-1);
   const label = labelAnchor(points, object, routing);

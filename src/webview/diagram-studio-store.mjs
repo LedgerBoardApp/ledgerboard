@@ -1,7 +1,8 @@
 import { compact, has, idPattern, limits, limitsV2, requireDiagram } from './diagram-document.mjs';
 import { applyTransaction, pageMetadata } from './diagram-transaction.mjs';
 import { baseLayer, layerEdit, objectLayer, pageLayers, visibleDiagramPage, withObjectLayer } from './diagram-layers.mjs';
-import { objectKinds, readingOrder } from './diagram-geometry.mjs';
+import { isNode, objectKinds, readingOrder } from './diagram-geometry.mjs';
+import { resolveShape, shapeRef } from './diagram-packs.mjs';
 import { commitEdit, createHistory, redoEdit, setTitleEdit, undoEdit } from './diagram-edits.mjs';
 import { diagramStem, isValidFolderName } from './diagram-gallery-model.mjs';
 import { readDiagram, upgradeDocument } from './diagram-codec.mjs';
@@ -73,11 +74,11 @@ export function studioRememberStyle(defaults, patch) {
 }
 
 /**
- * The style for a new object of `kind`: the defaults that apply to that kind, overridden by `style`.
- * Connector keys stay off shapes, fill and corners off connectors, box styling off text objects and
- * text styling off pen strokes. Returns undefined when nothing applies.
+ * The style for a new object of `kind`: the page's drawing style, then chosen defaults, overridden by
+ * `style`. With no page, only explicit styles apply. Connector keys stay off shapes, fill and corners
+ * off connectors, box styling off text objects and text styling off pen strokes.
  */
-export function studioStyleFor(kind, defaults, style) {
+export function studioStyleFor(kind, defaults, style, page, ref) {
   const connector = kind === 'arrow' || kind === 'line';
   const applies = key => {
     if (connector) return !nodeOnly.has(key);
@@ -85,7 +86,7 @@ export function studioStyleFor(kind, defaults, style) {
     if (kind === 'text') return !connectorOnly.has(key) && !shapeOnly.has(key);
     return !connectorOnly.has(key);
   };
-  const merged = {};
+  const merged = { ...studioNewStyle(kind, page, ref) };
   for (const [key, value] of Object.entries(defaults ?? {})) {
     if (applies(key) && value !== null && value !== undefined) merged[key] = value;
   }
@@ -94,6 +95,37 @@ export function studioStyleFor(kind, defaults, style) {
     else merged[key] = value;
   }
   return Object.keys(merged).length ? merged : undefined;
+}
+
+const modernShape = Object.freeze({ fill: '#ffffff', stroke: '#2c2941', strokeWidth: 2, textColor: '#272437', fontSize: 16, fontWeight: 'bold', cornerRadius: 8 });
+const modernArrow = Object.freeze({ strokeWidth: 2, arrowEnd: 'arrow', routing: 'elbow', cornerRadius: 8 });
+
+function studioNewStyle(kind, page, ref) {
+  if (!page) return {};
+  const definition = ref ? resolveShape(ref) : undefined;
+  if (ref?.startsWith('services.')) return { fontSize: 12 };
+  if (definition?.container) {
+    return definition.pack === 'cloud-boundaries'
+      ? { strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } : { fontWeight: 'bold' };
+  }
+  if (kind === 'ink' || kind === 'text') return {};
+  const plain = Object.values(page.objects ?? {}).some(object => {
+    const reference = shapeRef(object);
+    if (!isNode(object) || object.kind === 'text' || reference?.startsWith('services.') || resolveShape(reference)?.container) return false;
+    const style = object.style ?? {};
+    return !(style.strokeWidth >= 2 && style.fontSize >= 16 && style.fontWeight === 'bold');
+  });
+  if (plain) return {};
+  if (kind === 'arrow') return modernArrow;
+  if (kind === 'line') return { strokeWidth: 2 };
+  const shape = definition?.ref ?? kind;
+  const fill = shape === 'diamond' ? '#ddd5ff' : shape === 'annotation.note' ? '#ffe298' : undefined;
+  return { ...modernShape, ...(fill ? { fill } : {}) };
+}
+
+/** A dot-created copy keeps its source style; only explicitly chosen defaults override it. */
+export function studioCloneStyle(kind, source, defaults) {
+  return studioStyleFor(kind, source, studioStyleFor(kind, defaults));
 }
 
 /** Puts `ref` first in the recent list, without duplicates, keeping at most `limit` entries. */

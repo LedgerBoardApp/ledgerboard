@@ -14,9 +14,10 @@
   "use strict";
 
   const studio = root.LedgerBoardStudio ?? (root.LedgerBoardStudio = {});
-  const { el, icon, registerIcons } = studio.dom ?? {};
+  const { el, icon, svgEl, registerIcons } = studio.dom ?? {};
 
   registerIcons?.({
+    "bar-back": { paths: ["M15.5 10H4.5", "M8.5 6L4.5 10L8.5 14"] },
     "bar-sidebar": { paths: ["M3.5 4.5H16.5A1 1 0 0 1 17.5 5.5V14.5A1 1 0 0 1 16.5 15.5H3.5A1 1 0 0 1 2.5 14.5V5.5A1 1 0 0 1 3.5 4.5Z", "M7.5 4.5V15.5", "M4.5 7.5H5.5", "M4.5 10H5.5"] },
     "bar-inspector": { paths: ["M3.5 4.5H16.5A1 1 0 0 1 17.5 5.5V14.5A1 1 0 0 1 16.5 15.5H3.5A1 1 0 0 1 2.5 14.5V5.5A1 1 0 0 1 3.5 4.5Z", "M12.5 4.5V15.5", "M14.5 7.5H15.5", "M14.5 10H15.5"] },
     "bar-home": { paths: ["M3.5 4H8.5V9H3.5Z", "M11.5 4H16.5V9H11.5Z", "M3.5 11H8.5V16H3.5Z", "M11.5 11H16.5V16H11.5Z"] },
@@ -37,9 +38,9 @@
     "bar-sparkle": { paths: ["M10 3L11.6 8.4L17 10L11.6 11.6L10 17L8.4 11.6L3 10L8.4 8.4Z"] },
     "bar-saveas": { paths: ["M4 3.5H13.5L16.5 6.5V16.5H4Z", "M7 3.5V7.5H12.5V3.5", "M7 16.5V11.5H13V16.5"] },
     "bar-close": { paths: ["M5 5L15 15", "M15 5L5 15"] },
-    "bar-zoom-in": { paths: ["M8.8 3.5A5.3 5.3 0 1 1 8.8 14.1A5.3 5.3 0 1 1 8.8 3.5Z", "M12.6 12.6L16.5 16.5", "M8.8 6.5V11.1", "M6.5 8.8H11.1"] },
-    "bar-zoom-out": { paths: ["M8.8 3.5A5.3 5.3 0 1 1 8.8 14.1A5.3 5.3 0 1 1 8.8 3.5Z", "M12.6 12.6L16.5 16.5", "M6.5 8.8H11.1"] },
-    "bar-fit": { paths: ["M3.5 7.5V3.5H7.5", "M12.5 3.5H16.5V7.5", "M16.5 12.5V16.5H12.5", "M7.5 16.5H3.5V12.5", "M7 7H13V13H7Z"] },
+    "bar-zoom-in": { paths: ["M10 4.5V15.5", "M4.5 10H15.5"] },
+    "bar-zoom-out": { paths: ["M4.5 10H15.5"] },
+    "bar-fit": { paths: ["M3.5 7.5V3.5H7.5", "M12.5 3.5H16.5V7.5", "M16.5 12.5V16.5H12.5", "M7.5 16.5H3.5V12.5"] },
     "bar-fit-selection": { paths: ["M3.5 7.5V3.5H7.5", "M12.5 3.5H16.5V7.5", "M16.5 12.5V16.5H12.5", "M7.5 16.5H3.5V12.5", "M7.5 8.5L12.5 10L10 11L9 13.5Z"] },
     "bar-actual": { paths: ["M5 6.5L6.5 5.5V14.5", "M9.6 9H9.7", "M9.6 12H9.7", "M12.5 6.5L14 5.5V14.5"] },
     "bar-grid": { paths: ["M3.5 3.5H16.5V16.5H3.5Z", "M7.8 3.5V16.5", "M12.2 3.5V16.5", "M3.5 7.8H16.5", "M3.5 12.2H16.5"] },
@@ -152,11 +153,11 @@
       class: "studio-btn studio-btn--ghost studio-topbar__home",
       title: "All diagrams",
       "data-testid": "topbar-home",
-    }, icon("bar-home", { size: 16 }), el("span", { class: "studio-topbar__home-label", text: "Diagrams" }));
+    }, icon("bar-back", { size: 18 }), el("span", { class: "studio-topbar__home-label", text: "Diagrams" }));
     const sampleReturn = el("button", {
       type: "button", class: "studio-btn studio-btn--ghost studio-topbar__sample-return",
       "aria-label": "Back to ticket AO-007", hidden: true,
-    }, icon("chevron-left", { size: 14 }), el("span", { text: "Back to ticket" }));
+    }, icon("bar-back", { size: 18 }), el("span", { text: "Back to ticket" }));
     const crumbs = el("span", { class: "studio-topbar__crumbs", "data-testid": "topbar-crumbs" });
     const titleButton = el("button", {
       type: "button",
@@ -177,7 +178,7 @@
     });
     const titleSizer = el("span", { class: "studio-topbar__title-sizer", "aria-hidden": "true" });
     const titleErrorNode = el("span", { class: "studio-topbar__title-error", id: "studioTitleError", role: "alert", hidden: true });
-    const titleWrap = el("div", { class: "studio-topbar__title-wrap" }, titleButton, titleInput, titleSizer, titleErrorNode);
+    const titleWrap = el("h1", { class: "studio-topbar__title-wrap" }, titleButton, titleInput, titleSizer, titleErrorNode);
     const saveButton = el("button", {
       type: "button",
       id: "studioSaveChip",
@@ -186,7 +187,10 @@
     }, el("span", { class: "studio-topbar__save-dot", "aria-hidden": "true" }), el("span", { class: "studio-topbar__save-label" }));
     const homeTitle = el("span", { class: "studio-topbar__home-title", text: "Home", "data-testid": "topbar-home-title" });
     const ticketChips = el("div", { class: "studio-topbar__tickets", "data-testid": "topbar-tickets" });
-    const ticketLink = iconButton("shell-link", "Link to tickets", { testid: "topbar-link-tickets" });
+    const ticketLink = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-topbar__link",
+      "aria-label": "Link to a ticket", title: "Link to a ticket", "data-testid": "topbar-link-tickets",
+    }, icon("shell-link", { size: 18 }), el("span", { class: "studio-topbar__link-label", text: "Link to a ticket" }));
     ticketLink.setAttribute("aria-haspopup", "dialog");
     ticketLink.setAttribute("aria-expanded", "false");
     const undoButton = iconButton("bar-undo", "Undo", { testid: "topbar-undo", shortcut: `${modKey()}Z` });
@@ -200,6 +204,9 @@
       title: "Zoom",
       "data-testid": "topbar-zoom",
     }, el("span", { class: "studio-topbar__zoom-value", text: "100%" }), icon("chevron-down", { size: 12 }));
+    const zoomOut = iconButton("bar-zoom-out", "Zoom out", { testid: "topbar-zoom-out", className: "studio-topbar__zoom-step" });
+    const zoomFit = iconButton("bar-fit", "Fit to view", { testid: "topbar-fit", className: "studio-topbar__zoom-step" });
+    const zoomIn = iconButton("bar-zoom-in", "Zoom in", { testid: "topbar-zoom-in", className: "studio-topbar__zoom-step" });
     const viewButton = iconButton("bar-view", "View options", { testid: "topbar-view" });
     viewButton.setAttribute("aria-haspopup", "menu");
     viewButton.setAttribute("aria-expanded", "false");
@@ -208,10 +215,13 @@
       class: "studio-btn studio-topbar__share",
       "aria-haspopup": "menu",
       "aria-expanded": "false",
-      title: "Export, import and share",
+      title: "Share",
       "data-testid": "topbar-share",
-    }, icon("bar-share", { size: 16 }), el("span", { class: "studio-topbar__share-label", text: "Share" }));
-    const moreButton = iconButton("more", "More actions", { testid: "topbar-more" });
+    }, el("span", { class: "studio-topbar__share-label", text: "Share" }));
+    const moreButton = el("button", {
+      type: "button", class: "studio-btn studio-btn--ghost studio-topbar__more",
+      "aria-label": "More", title: "More actions", "data-testid": "topbar-more",
+    }, el("span", { text: "More" }), icon("chevron-down", { size: 12 }));
     moreButton.setAttribute("aria-haspopup", "menu");
     moreButton.setAttribute("aria-expanded", "false");
     const shortcutsButton = iconButton("bar-keyboard", "Keyboard shortcuts", { testid: "topbar-shortcuts", shortcut: "?" });
@@ -224,9 +234,10 @@
     const newGroup = el("div", { class: "studio-new-split studio-new-split--topbar" }, newButton, newMenu);
 
     const start = el("div", { class: "studio-topbar__start" }, sidebarToggle, homeButton, sampleReturn,
-      el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), homeTitle, crumbs, titleWrap, saveButton);
+      el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), homeTitle, crumbs, titleWrap, ticketChips, ticketLink, saveButton);
     const history = el("div", { class: "studio-topbar__group", role: "group", "aria-label": "History" }, undoButton, redoButton);
-    const end = el("div", { class: "studio-topbar__end" }, ticketChips, ticketLink, history, zoomButton, viewButton,
+    const zoomGroup = el("div", { class: "studio-topbar__group studio-topbar__zoom-group", role: "group", "aria-label": "Zoom controls" }, zoomOut, zoomFit, zoomButton, zoomIn);
+    const end = el("div", { class: "studio-topbar__end" }, history, zoomGroup, viewButton,
       el("span", { class: "studio-topbar__divider", "aria-hidden": "true" }), newGroup, shareButton, moreButton, shortcutsButton, inspectorToggle);
     container.replaceChildren(start, end);
     container.classList.add("studio-topbar--ready");
@@ -395,19 +406,29 @@
 
     function ticketLabel(id) {
       const ticket = tickets.find?.(id);
-      return ticket ? { found: true, label: ticket.title ? `${id}: ${ticket.title}` : id } : { found: false, label: `${id} (ticket not found on this board)` };
+      return ticket ? { found: true, label: ticket.title ? `${id} ${ticket.title}` : id, ticket } : { found: false, label: `${id} (ticket not found on this board)` };
     }
 
     function renderTickets(current) {
       const ids = Array.isArray(current.document?.tickets) ? current.document.tickets
         : Array.isArray(current.file?.tickets) ? current.file.tickets : [];
-      const signature = `${current.file?.sample ? "sample:" : ""}${ids.map((id) => `${id}:${ticketLabel(id).label}`).join("|")}`;
+      const signature = `${current.file?.sample ? "sample:" : ""}${ids.map((id) => {
+        const info = ticketLabel(id);
+        return `${id}:${info.label}:${info.ticket?.column ?? info.ticket?.columnId ?? ""}`;
+      }).join("|")}`;
       if (ticketChips.dataset.signature === signature && ticketChips.dataset.open === String(Boolean(current.open))) return;
       ticketChips.dataset.signature = signature;
       ticketChips.dataset.open = String(Boolean(current.open));
       const shown = ids.slice(0, 2);
       const chips = shown.map((id) => {
         const info = ticketLabel(id);
+        const status = info.ticket ? tickets.status?.(info.ticket.column ?? info.ticket.columnId) : null;
+        const glyph = el("span", { class: "studio-topbar__ticket-status", "aria-hidden": "true" });
+        if (status) {
+          glyph.style.color = status.color;
+          glyph.append(svgEl("svg", { viewBox: "0 0 24 24", width: 14, height: 14, "aria-hidden": "true" },
+            svgEl("use", { href: `#${status.icon}` })));
+        } else glyph.append(icon("tree-ticket", { size: 13 }));
         return el("button", {
           type: "button",
           class: "studio-chip studio-topbar__ticket",
@@ -417,7 +438,11 @@
           "aria-label": info.found ? `Open ticket ${info.label}` : info.label,
           disabled: !info.found || !tickets.open,
           onClick: () => tickets.open?.(id),
-        }, icon("tree-ticket", { size: 13 }), el("span", { class: "studio-topbar__ticket-label", text: info.found ? info.label : `${id} (not on this board)` }));
+        }, glyph, el("span", { class: "studio-topbar__ticket-label" },
+          el("span", { class: "studio-topbar__ticket-id", text: id }),
+          info.ticket?.title ? " " : null,
+          info.ticket?.title ? el("span", { class: "studio-topbar__ticket-title", text: info.ticket.title }) : null,
+          !info.found ? el("span", { text: " (not on this board)" }) : null));
       });
       if (ids.length > shown.length) {
         const rest = ids.slice(shown.length);
@@ -437,6 +462,9 @@
       }
       ticketChips.replaceChildren(...chips);
       ticketChips.hidden = !current.open || !chips.length;
+      ticketLink.querySelector("span").hidden = Boolean(chips.length);
+      ticketLink.setAttribute("aria-label", chips.length ? "Link to tickets" : "Link to a ticket");
+      ticketLink.title = chips.length ? "Link to tickets" : "Link to a ticket";
     }
 
     function renderCrumbs(current) {
@@ -451,7 +479,7 @@
         }, part),
         el("span", { class: "studio-topbar__crumb-sep", "aria-hidden": "true" }, icon("chevron-right", { size: 12 })),
       ]));
-      crumbs.hidden = !current.open || !parts.length;
+      crumbs.hidden = true;
     }
 
     function render() {
@@ -460,24 +488,29 @@
       container.dataset.mode = open ? "diagram" : "home";
       sampleReturn.hidden = !current.file?.sample;
       const backLabel = ctx.sample?.backLabel?.() || `Back to ticket ${ctx.sample?.ticket?.() || "AO-007"}`;
-      sampleReturn.querySelector("span").textContent = backLabel.startsWith("Back to diagrams") ? "Back to diagrams" : "Back to ticket";
+      sampleReturn.querySelector("span").textContent = backLabel.startsWith("Back to diagrams") ? "Diagrams" : backLabel.replace(/^Back to ticket\s+/i, "") || "Ticket";
       sampleReturn.setAttribute("aria-label", backLabel);
-      ticketLink.hidden = !open || !tickets.all?.().length;
-      homeButton.hidden = !open;
+      ticketLink.hidden = !open;
+      homeButton.hidden = !open || Boolean(current.file?.sample);
       const ticketBack = !current.file?.sample && ctx.backLabel?.();
-      homeButton.querySelector("span").textContent = ticketBack ? "Back to ticket" : "Diagrams";
+      homeButton.querySelector("span").textContent = ticketBack ? ticketBack.replace(/^Back to ticket\s+/i, "") || "Ticket" : "Diagrams";
       homeButton.title = ticketBack || "All diagrams";
       homeButton.setAttribute("aria-label", ticketBack || "All diagrams");
       homeTitle.hidden = open;
       titleWrap.hidden = !open;
       saveButton.hidden = !open;
       history.hidden = !open;
-      zoomButton.hidden = !open;
+      zoomGroup.hidden = !open;
       shareButton.hidden = !open;
       moreButton.hidden = !open && !homeItems().length;
       inspectorToggle.hidden = !open;
       newButton.hidden = !open;
       newGroup.hidden = !open;
+      sidebarToggle.hidden = !open;
+      viewButton.hidden = !open;
+      shortcutsButton.hidden = !open;
+      zoomButton.hidden = !open;
+      titleWrap.setAttribute("aria-label", currentStem(current));
       if (!editing) {
         const stem = currentStem(current);
         titleButton.textContent = stem;
@@ -487,6 +520,7 @@
       }
       renderCrumbs(current);
       const chip = saveChip(current);
+      saveButton.hidden = !open || chip.status === "saved" || chip.status === "sample";
       saveButton.dataset.status = chip.status;
       saveButton.querySelector(".studio-topbar__save-label").textContent = chip.label;
       saveButton.title = chip.tip;
@@ -557,6 +591,18 @@
       return items;
     }
 
+    function panelItems() {
+      const items = [
+        { label: "Shapes", icon: "tool-shapes", onSelect: () => ctx.showLibrary?.() },
+        { label: "Folders", icon: "tree-folder", onSelect: () => ctx.focusTree?.() },
+        { label: "Format", icon: "fmt-sliders", shortcut: `${modKey()}⇧\\`, onSelect: () => ctx.showInspector?.("format") },
+        { label: "Outline", icon: "bar-view", onSelect: () => ctx.showInspector?.("outline") },
+        { label: "Layers", icon: "fmt-layers", onSelect: () => ctx.showInspector?.("layers") },
+      ];
+      if (layout?.inspectorOpen?.()) items.push({ label: "Hide panel", icon: "bar-close", onSelect: () => layout.setInspector(false) });
+      return items;
+    }
+
     function run(method, ...args) {
       return () => {
         Promise.resolve(editor[method]?.(...args)).catch((error) => toast(error?.message || "That action failed.", "error"));
@@ -564,17 +610,21 @@
     }
 
     function shareItems() {
+      const many = (state().document?.pageOrder.length ?? 0) > 1;
       const items = [
-        { heading: "Export" },
-        { label: "Print — this page", icon: "bar-print", shortcut: combo("mod+p"), disabled: !available("print", "print"), onSelect: run("print", { scope: "current" }) },
-        { label: "Print — all pages", icon: "bar-print", disabled: !available("print", "print") || (state().document?.pageOrder.length ?? 0) < 2, onSelect: run("print", { scope: "all" }) },
-        { label: "SVG — this page", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "current" }) },
-        { label: "SVG — all pages", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "all" }) },
-        { label: "PNG image", icon: "bar-image", disabled: !available("png", "exportPng"), onSelect: run("exportPng") },
+        { label: many ? "PNG image — this page" : "PNG image", icon: "bar-image", disabled: !available("png", "exportPng"), onSelect: run("exportPng") },
+        { label: many ? "SVG — this page" : "SVG", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "current" }) },
+        ...(many ? [{ label: "SVG — all pages", icon: "bar-svg", disabled: !available("svg", "exportSvg"), onSelect: run("exportSvg", { scope: "all" }) }] : []),
+        { label: many ? "Print — this page" : "Print", icon: "bar-print", shortcut: combo("mod+p"), disabled: !available("print", "print"), onSelect: run("print", { scope: "current" }) },
+        ...(many ? [{ label: "Print — all pages", icon: "bar-print", disabled: !available("print", "print"), onSelect: run("print", { scope: "all" }) }] : []),
         { label: "Mermaid text", icon: "bar-code", disabled: !available("mermaidExport", "exportMermaid"), onSelect: run("exportMermaid") },
-        { label: "Download .ledgerdraw copy", icon: "bar-download", disabled: !available("download", "downloadCopy"), onSelect: run("downloadCopy") },
-        { separator: true },
-        { heading: "Import and propose" },
+        { label: "LedgerBoard file", icon: "bar-download", hint: "Download a .ledgerdraw copy", disabled: !available("download", "downloadCopy"), onSelect: run("downloadCopy") },
+      ];
+      return items;
+    }
+
+    function proposalItems() {
+      const items = [
         { label: "Import Mermaid…", icon: "bar-import", disabled: !available("mermaidImport", "importMermaid"), onSelect: run("importMermaid") },
         { label: "Paste a proposal…", icon: "bar-proposal", disabled: !available("pasteProposal", "pasteProposal"), onSelect: run("pasteProposal") },
       ];
@@ -678,6 +728,13 @@
       return items;
     }
 
+    function sampleBack() {
+      if (ctx.sample?.backLabel?.().startsWith("Back to diagrams")) {
+        if (ctx.closeWithTransition) return ctx.closeWithTransition();
+      } else if (ctx.backToTicket?.()) return;
+      return ctx.sample?.back?.();
+    }
+
     function homeItems() {
       const items = fileItems();
       if (versionPanels().panels.length) {
@@ -690,16 +747,32 @@
       const current = state();
       if (!current.open) return homeItems();
       const file = current.file ?? {};
+      const common = [
+        { label: "Zoom levels", icon: "bar-zoom-in", items: zoomItems() },
+        { label: "View options", icon: "bar-view", items: viewItems() },
+        { label: "Find…", icon: "canvas-search", shortcut: combo("mod+f"), onSelect: () => store?.emit?.("find") },
+        { label: "Keyboard shortcuts", icon: "bar-keyboard", shortcut: "?", onSelect: () => store?.emit?.("show-shortcuts") },
+        ...proposalItems(),
+        { separator: true },
+        ...panelItems(),
+        { separator: true },
+        { label: "New diagram", icon: "plus", onSelect: () => newButton.click() },
+        { label: "New from template…", icon: "bar-proposal", onSelect: () => void studio.templates?.newFromTemplate({
+          store, directory, newDiagram: ctx.newDiagram, folder: studio.templates.currentFolder(directory, store, { open: true }), announce,
+        }) },
+      ];
       if (file.sample) return [
+        ...common,
         { label: "Rename", icon: "tree-rename", shortcut: "F2", onSelect: () => beginRename() },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), onSelect: () => store?.emit?.("auto-layout") },
         { label: "Tidy up", icon: "canvas-tidy", shortcut: combo("mod+alt+t"), onSelect: () => store?.tidy?.() },
         { label: "Clean up connectors", icon: "canvas-clean", shortcut: combo("mod+alt+e"), onSelect: () => store?.cleanConnectors?.() },
         { separator: true },
-        { label: "Back to ticket", icon: "tree-ticket", onSelect: () => ctx.sample?.back?.() },
+        { label: ctx.sample?.backLabel?.().startsWith("Back to diagrams") ? "Back to diagrams" : "Back to ticket", icon: "tree-ticket", onSelect: sampleBack },
       ];
       const inFolder = Boolean(file.path && directory);
       const items = [
+        ...common,
         { label: "Rename", icon: "tree-rename", shortcut: "F2", disabled: !canRename(current), onSelect: () => beginRename() },
         { label: "Auto layout…", icon: "canvas-layout", shortcut: combo("mod+alt+l"), disabled: Boolean(file.readOnly),
           onSelect: () => store?.emit?.("auto-layout") },
@@ -735,7 +808,7 @@
         items.push({ label: "Version history…", icon: "bar-history", onSelect: () => openVersionHistory() });
       }
       items.push({ separator: true });
-      items.push({ label: "Close diagram", icon: "bar-close", onSelect: run("closeDiagram") });
+      items.push({ label: "Close diagram", icon: "bar-close", onSelect: () => void (ctx.closeWithTransition?.() ?? editor.closeDiagram?.()) });
       if (inFolder) {
         items.push({ label: ctx.standalone ? "Delete…" : "Move to trash…", icon: "tree-trash", danger: true, onSelect: () => void deleteOpen() });
       }
@@ -749,9 +822,9 @@
     sidebarToggle.addEventListener("click", () => layout?.toggleSidebar?.());
     inspectorToggle.addEventListener("click", () => layout?.toggleInspector?.());
     homeButton.addEventListener("click", () => {
-      if (!ctx.backToTicket?.()) void editor.closeDiagram?.();
+      if (!ctx.backToTicket?.()) void (ctx.closeWithTransition?.() ?? editor.closeDiagram?.());
     });
-    sampleReturn.addEventListener("click", () => ctx.sample?.back?.());
+    sampleReturn.addEventListener("click", sampleBack);
     ticketLink.addEventListener("click", () => {
       const current = state();
       const file = { ...current.file, title: current.document?.title, tickets: current.document?.tickets ?? [] };
@@ -759,6 +832,9 @@
     });
     undoButton.addEventListener("click", () => store?.undo?.());
     redoButton.addEventListener("click", () => store?.redo?.());
+    zoomOut.addEventListener("click", () => store?.view?.zoomOut?.());
+    zoomFit.addEventListener("click", () => store?.view?.fit?.());
+    zoomIn.addEventListener("click", () => store?.view?.zoomIn?.());
     zoomButton.addEventListener("click", () => ui?.menu?.(zoomItems(), { anchor: zoomButton, align: "start", label: "Zoom", returnFocus: zoomButton }));
     viewButton.addEventListener("click", () => openMenu(viewButton, viewItems(), "View options"));
     shareButton.addEventListener("click", () => openMenu(shareButton, shareItems(), "Export and share"));

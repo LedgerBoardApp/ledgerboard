@@ -289,6 +289,9 @@ test('additional arc, reference and paint branches preserve safe outcomes', asyn
     assert.equal(result.status, 'approximated');
     assert.match(result.shape.geometry[0].icon.d, /C/);
   }
+  const winding = await convert(svgPath('M0 0 A8 8 0 0 0 0 8', 'transform="scale(2 1)"'));
+  assert.equal(winding.status, 'approximated');
+  assert.match(winding.shape.geometry[0].icon.d, /C/);
   for (const attr of ['mask="url(#m)"', 'clip-path="url(#m)"', 'style="mask:url(#m)"']) {
     const result = await convert(svgPath('M0 0h2v2H0z', attr));
     assert.equal(result.status, 'skipped');

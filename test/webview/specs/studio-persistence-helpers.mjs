@@ -39,11 +39,19 @@ export async function showDiagrams(page) {
   await expect(page.locator('#diagramsView')).toBeVisible();
 }
 
-async function showFolders(page) {
+export async function showFolders(page) {
   const home = page.locator('#studioHome');
-  if (!await home.isVisible()) return;
+  if (!await home.isVisible()) {
+    if (!await page.locator('#studioTreePanel').isVisible()) await chooseFromMenu(page, 'topbar-more', 'Folders');
+    return;
+  }
   const folders = home.getByRole('button', { name: 'Folders', exact: true });
   if (await folders.isVisible() && await folders.getAttribute('aria-expanded') !== 'true') await folders.click();
+}
+
+/** Opens Format explicitly when a persistence spec edits a selected object in the inspector. */
+export async function showInspector(page) {
+  if (!await page.locator('#studioInspector').isVisible()) await chooseFromMenu(page, 'topbar-more', 'Format');
 }
 
 /** Seeds files into the fake host's diagrams folder and returns `[{path, fileId}]`. */
@@ -127,6 +135,7 @@ export async function openFromTree(page, path) {
   }
   await treeItem(page, stemOf(parts.at(-1))).click();
   await expect.poll(async () => (await studioState(page)).file?.path).toBe(path);
+  await showFolders(page);
 }
 
 /** Seeds `path` with `source` and opens it from the Diagrams tree. */
@@ -212,6 +221,7 @@ export async function typeText(page, id, text, { commit = true } = {}) {
 
 /** Draws a rectangle from world `from` to `to` with the Rectangle tool, types `text` into it, keeps it with Enter and returns its id. */
 export async function drawRectangle(page, from, to, text = '') {
+  await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardStudio?.store.getState().page))).toBe(true);
   const before = await page.evaluate(() => [...window.LedgerBoardStudio.store.getState().page.order]);
   await page.locator('#studioTool-rect').click();
   await dragWorld(page, from, to);

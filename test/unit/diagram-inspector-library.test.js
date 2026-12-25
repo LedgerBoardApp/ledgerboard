@@ -6,6 +6,7 @@ const load = () => Promise.all([
   import('../../src/webview/diagram-pack-basic.mjs').then(() => import('../../src/webview/diagram-inspector-library.mjs')),
   import('../../src/webview/diagram-packs.mjs'),
   import('../../src/webview/diagram-render.mjs'),
+  import('../../src/webview/diagram-pack-basic.mjs'),
 ]);
 
 const testPack = {
@@ -103,6 +104,38 @@ test('previews keep the shape aspect ratio inside the cell and render with the p
   assert.equal(record.children[0].attrs.stroke, libraryPreviewTheme.stroke);
   const thin = libraryPreview('flowchart.document', { cell: 10, padding: 4.9 });
   assert.ok(thin.page.objects.preview.box[2] >= 4 && thin.page.objects.preview.box[3] >= 4);
+  assert.equal(libraryPreview('rect', { fill: '#ddd5ff' }).page.objects.preview.style.fill, '#ddd5ff');
+});
+
+test('cloud sections keep boundaries and provider services in order and recents retain named aliases', async () => {
+  const [{ cloudLibraryEntry, cloudLibrarySections, libraryResults, libraryRecents, libraryEntryLabel }, { listPacks, registerPack, unregisterPack }, , { builtInShapePacks }] = await load();
+  const packs = listPacks();
+  assert.equal(cloudLibraryEntry('azure.missing'), null);
+  assert.deepEqual(cloudLibrarySections('missing'), []);
+  assert.deepEqual(cloudLibrarySections('azure').map(group => group.name),
+    ['Boundaries', 'Web and API', 'Compute', 'Data', 'Messaging and AI', 'Security and network']);
+  assert.deepEqual(cloudLibrarySections('aws', packs)[0].shapes.map(shape => shape.name),
+    ['AWS Cloud', 'VPC', 'Private subnet', 'Public subnet']);
+  assert.deepEqual(cloudLibrarySections('google', packs)[0].shapes.map(shape => shape.name), ['Project', 'Region', 'Subnet']);
+  assert.deepEqual(cloudLibrarySections('azure', [{ id: 'cloud-boundaries', name: 'Boundaries' }]).map(group => group.name), ['Boundaries']);
+  assert.deepEqual(cloudLibrarySections('azure', []), []);
+  assert.equal(cloudLibraryEntry('azure.front-door').ref, 'services.internet');
+  assert.equal(libraryEntryLabel(cloudLibraryEntry('azure.front-door')), 'Front Door');
+  assert.equal(libraryEntryLabel(cloudLibrarySections('azure')[0].shapes[0]), 'Resource group');
+  assert.equal(libraryEntryLabel({ name: 'Box', quick: true }), 'Box');
+  assert.deepEqual(libraryResults('Front Door').map(entry => entry.key), ['azure.front-door']);
+  assert.deepEqual(libraryRecents(['services.internet', 'azure.front-door', 'azure.front-door', 'aws.cloudfront']).map(entry => entry.key),
+    ['azure.front-door', 'aws.cloudfront']);
+  assert.deepEqual(libraryRecents(['azure.front-door'], { packs: [] }), []);
+  const services = builtInShapePacks.find(pack => pack.id === 'services');
+  unregisterPack('services');
+  try {
+    assert.equal(cloudLibraryEntry('azure.front-door'), null);
+    assert.deepEqual(libraryResults('Front Door', { packs: [services] }), []);
+    assert.deepEqual(cloudLibrarySections('azure', [services]), []);
+  } finally {
+    registerPack(services);
+  }
 });
 
 test('roving focus moves through the grid and stops at its edges', async () => {

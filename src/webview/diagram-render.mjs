@@ -3,7 +3,7 @@ import { lockedObject, visibleDiagramPage } from './diagram-layers.mjs';
 import { flattenPathData, resolveShape, shapeGeometry, shapeParams, shapeRef } from './diagram-packs.mjs';
 import { symbolOf } from './diagram-catalog.mjs';
 import { isConnector, isNode, nodeBounds, objectRotation, pointsBounds, roundUnits } from './diagram-geometry.mjs';
-import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds } from './diagram-routing.mjs';
+import { connectorBundle, connectorGeometry, nearestPathPosition, pageBounds, roundedConnectorPath } from './diagram-routing.mjs';
 import { containerPaintOrder } from './diagram-containers.mjs';
 
 // Pure scene rendering. Objects become plain element records `{tag, attrs, text?, children?}` that
@@ -754,7 +754,7 @@ function middleOf(points) {
 
 function hitLine(points, geometry) {
   const attrs = { fill: 'none', stroke: 'transparent', 'stroke-width': '14', class: 'diagram-hit' };
-  return geometry?.routing === 'curve'
+  return geometry?.routing === 'curve' || (geometry?.routing === 'elbow' && geometry.path?.includes('Q'))
     ? { tag: 'path', attrs: { d: geometry.path, ...attrs } }
     : { tag: 'polyline', attrs: { points: pointList(points), ...attrs } };
 }
@@ -1313,12 +1313,12 @@ function connectorLabel(placement, object, ctx) {
   // Lines align within the label block, which is centred on the placement point.
   const shift = (factor(alignFactors, style.textAlign, 0.5) - 0.5) * layout.width;
   const lines = layout.lines.map(line => ({ ...line, x: x + shift }));
-  const { background, fill } = ctx.theme;
+  const { background, fill, labelBackground } = ctx.theme;
   return [
     ...(leader ? [leader] : []),
     { tag: 'rect', attrs: {
       x: String(halo.x), y: String(halo.y), width: String(halo.width), height: String(halo.height),
-      rx: '3', fill: background && background !== 'none' ? background : fill, stroke: 'none', 'data-label-halo': 'true',
+      rx: '3', fill: labelBackground ?? (background && background !== 'none' ? background : fill), stroke: 'none', 'data-label-halo': 'true',
     } },
     textElement({ ...layout, lines }, [0, y - layout.height / 2], style, shapeText, style.textColor ?? ctx.theme.text, ctx),
   ];
@@ -1327,7 +1327,7 @@ function connectorLabel(placement, object, ctx) {
 function legacyConnector(object, geometry, points, ctx, attrs) {
   const { theme } = ctx;
   const children = [];
-  if (ctx.interactive) children.push(hitLine(points));
+  if (ctx.interactive) children.push(hitLine(points, geometry));
   const stroke = styleAttributes(object, theme, 'open', true);
   if (geometry.fallback) {
     attrs['data-route-fallback'] = 'true';
@@ -1336,7 +1336,8 @@ function legacyConnector(object, geometry, points, ctx, attrs) {
     const [mx, my] = middleOf(points);
     children.push(legacyLabel('!', mx, my + 12, object, theme));
   }
-  children.push({ tag: 'polyline', attrs: { points: pointList(points), ...stroke } });
+  if (object.style?.cornerRadius > 0 && geometry.routing === 'elbow') children.push({ tag: 'path', attrs: { d: geometry.path, ...stroke } });
+  else children.push({ tag: 'polyline', attrs: { points: pointList(points), ...stroke } });
   if ((object.style?.arrowhead ?? (object.kind === 'arrow' ? 'end' : 'none')) === 'end') {
     children.push(arrowHead('triangle', geometry.end, 10 + (object.style?.strokeWidth ?? 1) * 2, object.style?.stroke ?? theme.stroke).element);
   }
@@ -1381,6 +1382,9 @@ function connectorChildren(page, id, object, ctx, attrs) {
     children.push({ tag: 'path', attrs: { d: [0, 1].map(pass => roughPath(trimmed, seed + pass * 104729, level)).join(' '), ...stroke } });
   } else if (geometry.routing === 'curve') {
     children.push({ tag: 'path', attrs: { d: trimCurve(geometry.path, start.setback, end.setback), ...stroke } });
+  } else if (geometry.routing === 'elbow' && object.style?.cornerRadius > 0) {
+    const trimmed = trimPolyline(points, start.setback, end.setback);
+    children.push({ tag: 'path', attrs: { d: roundedConnectorPath(trimmed, object.style.cornerRadius), ...stroke } });
   } else {
     children.push({ tag: 'polyline', attrs: { points: pointList(trimPolyline(points, start.setback, end.setback)), ...stroke } });
   }

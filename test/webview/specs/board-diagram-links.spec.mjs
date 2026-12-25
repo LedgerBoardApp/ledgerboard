@@ -252,7 +252,7 @@ test('the gallery and open diagram use ticket checkboxes and a failed write keep
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual([]);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open Launch', exact: true }).click();
-  await page.getByRole('button', { name: 'Link to tickets', exact: true }).click();
+  await page.getByRole('button', { name: 'Link to a ticket', exact: true }).click();
   await page.evaluate(() => window.ledgerboardHarness.queueDiagramFailure('diagramSave', { message: 'The disk is full.' }));
   await page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' }).click();
   await expect(page.locator('#toastRegion')).toContainText('The disk is full.');
@@ -287,7 +287,7 @@ test('a link preserves unsaved drawing edits and an outside conflict never overw
   await page.getByRole('button', { name: 'Open Launch', exact: true }).click();
   await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
   await drawRectangle(page, [0, 0], [100, 60], 'Unsaved link edit');
-  await page.getByRole('button', { name: 'Link to tickets', exact: true }).click();
+  await page.getByRole('button', { name: 'Link to a ticket', exact: true }).click();
   await page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' }).check();
   await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual(['AO-001']);

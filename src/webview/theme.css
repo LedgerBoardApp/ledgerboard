@@ -184,12 +184,12 @@
   --studio-sel: var(--violet);
   --studio-sel-ink: var(--violet-ink);
   --studio-sel-soft: color-mix(in srgb, var(--studio-sel) 13%, var(--surface));
-  --studio-guide: oklch(.58 .2 350);
+  --studio-guide: var(--coral);
   --studio-knob-fill: #fff;
   --studio-tip-bg: var(--ink);
   --studio-tip-ink: var(--bg);
-  --studio-canvas-paper: #f7f8f6;
-  --studio-canvas-dot: rgb(23 32 42 / 17%);
+  --studio-canvas-paper: oklch(.956 .023 293);
+  --studio-canvas-dot: oklch(.835 .055 293);
   --studio-chrome-ink: #17202a;
   --studio-chrome-surface: #fff;
   --studio-chrome-line: #d8ddd8;
@@ -198,8 +198,8 @@
   --studio-minimap-object: #637887;
   --studio-minimap-line: #536a7b;
   --studio-minimap-view: var(--studio-sel);
-  --studio-dark-canvas-paper: #15191d;
-  --studio-dark-canvas-dot: rgb(226 234 240 / 15%);
+  --studio-dark-canvas-paper: oklch(.232 .028 290);
+  --studio-dark-canvas-dot: oklch(.375 .05 290);
   --studio-dark-knob-fill: #f8fafc;
   --studio-dark-chrome-ink: #edf2f5;
   --studio-dark-chrome-surface: #252f36;
@@ -274,7 +274,7 @@
   --status-blue: oklch(.76 .12 255);
   --status-review: oklch(.78 .12 72);
   --status-done: oklch(.77 .12 160);
-  --studio-guide: oklch(.76 .16 350);
+  --studio-guide: var(--coral);
   --sample-teal: oklch(.76 .1 180);
   --sample-fill-teal: #193e3f;
   --sample-fill-amber: #4b3423;
@@ -324,7 +324,7 @@
   --status-blue: oklch(.49 .14 255);
   --status-review: oklch(.55 .13 72);
   --status-done: oklch(.55 .13 160);
-  --studio-guide: oklch(.58 .2 350);
+  --studio-guide: var(--coral);
 }
 
 :root:has(body.vscode-high-contrast) {
