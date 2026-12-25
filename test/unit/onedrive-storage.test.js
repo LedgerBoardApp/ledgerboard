@@ -1042,6 +1042,28 @@ test('follows only safe OneDrive download redirects without forwarding a token',
   assert.equal(redirects, 6);
 });
 
+test('browser-opaque download redirects are followed without credentials and checked at their final host', async () => {
+  const requests = [];
+  let final = 'https://my.microsoftpersonalcontent.com/final';
+  const graph = oneDrive.createGraphTransport({
+    auth: { accessToken: async () => 'private-test-token' }, storage, retryAttempts: 1,
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      if (options.redirect === 'manual') return { ok: false, status: 0, type: 'opaqueredirect' };
+      return { ...textResponse('redirected board'), url: final };
+    },
+  });
+  const item = {
+    id: 'board-id', name: 'BOARD.md', eTag: 'board-1',
+    '@microsoft.graph.downloadUrl': 'https://tenant.files.1drv.com/first',
+  };
+  assert.equal(await graph.readFile('BOARD.md', item), 'redirected board');
+  assert.deepEqual(requests.map(({ options }) => options.redirect), ['manual', 'follow']);
+  assert.ok(requests.every(({ options }) => options.headers.Authorization === undefined));
+  final = 'https://attacker.example/final';
+  await assert.rejects(graph.readFile('BOARD.md', item), (error) => error.code === 'provider-error' && /unsafe download URL/.test(error.message));
+});
+
 test('rejects download URLs outside Microsoft OneDrive and SharePoint hosts', async () => {
   const graph = oneDrive.createGraphTransport({
     auth: { accessToken: async () => 'private-test-token' },

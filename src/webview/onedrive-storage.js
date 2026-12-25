@@ -587,6 +587,7 @@
         body,
         upload = false,
         direct = false,
+        redirect = "manual",
         unknownCommit = false,
         retries = upload ? 0 : retryAttempts - 1,
       } = {},
@@ -606,7 +607,7 @@
             method,
             headers: actualHeaders,
             body,
-            ...(direct ? { redirect: "manual" } : {}),
+            ...(direct ? { redirect } : {}),
           });
         } catch {
           const error = storageError(
@@ -622,7 +623,7 @@
           }
           throw error;
         }
-        if (response.ok || direct && [301, 302, 303, 307, 308].includes(response.status)) return response;
+        if (response.ok || direct && (response.type === "opaqueredirect" || [301, 302, 303, 307, 308].includes(response.status))) return response;
         const error = normalizeProviderStatus(response, { upload });
         if ((response.status === 429 || response.status >= 500) && attempt < retries) {
           await sleep(retryAfter(response, attempt));
@@ -720,7 +721,12 @@
       }
       let target = downloadUrl(rawDownloadUrl);
       for (let redirects = 0; ; redirects++) {
-        const response = await graphRequest(target.href, { direct: true });
+        let response = await graphRequest(target.href, { direct: true });
+        if (response.type === "opaqueredirect") {
+          // Fetch hides redirect headers in manual mode; let the browser follow and check the final host.
+          response = await graphRequest(target.href, { direct: true, redirect: "follow" });
+        }
+        if (response.url) downloadUrl(response.url);
         if (response.ok) return response.text();
         const location = responseHeader(response, "Location");
         if (!location || redirects === 5) {
