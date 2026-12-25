@@ -61,13 +61,12 @@ function watchErrors(page) {
  * Returns the list of page errors and console errors seen so far (it keeps filling as the test runs).
  */
 export async function openStudio(page, {
-  doc = drawingDiagram(), pageId, selection, readOnly = false, panel = 'library', theme = 'light',
+  doc = drawingDiagram(), pageId, selection, readOnly = false, panel = 'library', theme = 'light', inspector = false,
 } = {}) {
   const errors = watchErrors(page);
   await page.goto('/');
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await expect(page.locator('#diagramsView')).toBeVisible();
-  await page.evaluate(() => { document.getElementById('diagramsView').dataset.fixtureInspector = 'true'; });
   await page.evaluate(({ source, pageId: page, selection: ids, readOnly: locked, panel: tab, theme: scheme }) => {
     document.body.classList.toggle('vscode-dark', scheme === 'dark');
     const studio = window.LedgerBoardStudio;
@@ -100,7 +99,19 @@ export async function openStudio(page, {
     window.__studio = store;
   }, { source: doc, pageId, selection, readOnly, panel, theme });
   await inspectorMounted(page);
+  if (inspector) await showPanel(page, 'inspector');
   return errors;
+}
+
+/** Opens Format through the real More button for specs that test the inspector itself. */
+export async function openInspector(page, options) {
+  return openStudio(page, { ...options, inspector: true });
+}
+
+/** Reveals Arrange through its real folding button. */
+export async function showArrange(page) {
+  const button = page.locator('#studioInspector').getByRole('button', { name: 'Arrange', exact: true });
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
 }
 
 /**
@@ -196,9 +207,8 @@ export async function showPanel(page, name, open = true) {
   }
 }
 
-/** Waits for the inspector to mount; the fixture opens it wide, but the real shell starts closed. */
+/** Waits for the inspector to mount without changing the real shell's visibility. */
 async function inspectorMounted(page) {
   const tabs = page.locator('#studioInspector .studio-insp-tabs');
   await expect(tabs).toBeAttached();
-  if (await page.locator('#diagramsView[data-fixture-inspector="true"]').count() && !await page.locator('.studio[data-narrow="true"]').count()) await expect(tabs).toBeVisible();
 }

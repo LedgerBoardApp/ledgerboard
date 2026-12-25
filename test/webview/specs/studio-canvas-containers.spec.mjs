@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { HOME_VIEW, VIEWPORT, clickWorld, dragHandle, dragWorld, focusCanvas, openCanvas, selection, studioObject, toClient } from './studio-canvas-fixture.mjs';
-import { containerDiagram, inspectorTab } from './studio-panels-fixture.mjs';
+import { containerDiagram, inspectorTab, showArrange } from './studio-panels-fixture.mjs';
 import { chooseFromMenu, exports, openSeeded, openStudio as openHost } from './studio-persistence-helpers.mjs';
 
 test.use({ viewport: VIEWPORT });
@@ -100,6 +100,7 @@ test.describe('Studio canvas containers', () => {
   test('fixed and auto-fit are keyboard-accessible and manual frame resize never scales members', async ({ page }) => {
     await openCanvas(page, { doc: containerDiagram(), view: HOME_VIEW, selection: ['outer'] });
     await inspectorTab(page, 'Format');
+    await showArrange(page);
     const toggle = page.locator('[data-control="arrange:fit-container"]');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await toggle.focus();

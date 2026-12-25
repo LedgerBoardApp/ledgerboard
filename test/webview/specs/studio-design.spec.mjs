@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { exampleDiagram } from '../../../src/webview/diagram-examples.mjs';
 import { diagramSource, homeBlank, menuItem, openDiagrams } from './studio-chrome-fixture.mjs';
-import { emptyDiagram, openStudio, simpleDiagram, studioObject } from './studio-panels-fixture.mjs';
+import { emptyDiagram, openStudio, showArrange, showPanel, simpleDiagram, studioObject } from './studio-panels-fixture.mjs';
 import { HOME_VIEW, openCanvas, toClient } from './studio-canvas-fixture.mjs';
 
 const field = (page, name) => page.locator('#studioInspector').getByRole('textbox', { name, exact: true });
@@ -20,8 +20,37 @@ test('the drawing opens with Shapes, a quiet bar and four empty starting points'
   await expect(page.locator('#studioEmptyHint').getByRole('button', { name: 'Search shapes' })).toHaveCount(0);
   await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Share', exact: true })).toBeVisible();
   await expect(page.locator('#studioTopbar').getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Diagram actions', exact: true })).toHaveCount(1);
+  await expect(page.locator('#studioTopbar')).not.toHaveAttribute('role', 'toolbar');
   await expect(page.getByRole('heading', { level: 1, name: 'Fixture', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('a slow gallery file does not hold the picture transition or block the gallery', async ({ page }) => {
+  await openDiagrams(page, { sidebar: false, seed: [{ path: 'Slow.ledgerdraw', source: diagramSource('slow', 'Slow') }] });
+  await page.evaluate(() => {
+    window.__ledgerboardTransitionCommitted = false;
+    window.ledgerboardHarness.holdDiagramReads();
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value(callback) {
+      const started = performance.now();
+      let finish;
+      const finished = new Promise((resolve) => { finish = resolve; });
+      Promise.resolve(callback()).then(() => {
+        window.__ledgerboardTransitionElapsed = performance.now() - started;
+        window.__ledgerboardTransitionCommitted = true;
+        finish();
+      });
+      return { finished };
+    } });
+  });
+  await page.locator('#studioHome').getByRole('button', { name: 'Open Slow', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__ledgerboardTransitionCommitted), { timeout: 500 }).toBe(true);
+  expect(await page.evaluate(() => window.__ledgerboardTransitionElapsed)).toBeLessThan(250);
+  await page.locator('#studioHome').getByRole('button', { name: 'New diagram', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'New diagram', exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: 'New diagram', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(() => window.ledgerboardHarness.releaseDiagramReads());
+  await expect(page.getByTestId('topbar-title')).toHaveText('Slow');
 });
 
 test('a starting point draws its picture and leaves the format panel closed', async ({ page }) => {
@@ -59,6 +88,27 @@ test('cloud tabs show boundaries before named services and global search finds p
     const state = await page.evaluate(() => window.__studio.getState());
     return state.document.pages[state.pageId].objects[state.selection[0]]?.text;
   }).toBe('Cloud SQL');
+});
+
+test('cloud tabs end with a More boundaries group and keep their heading levels valid', async ({ page }) => {
+  await openStudio(page, { doc: emptyDiagram() });
+  const palette = page.locator('#studioLibraryPanel');
+  const extra = {
+    Azure: ['Subscription', 'Region', 'Availability zone'],
+    AWS: ['Region', 'Availability Zone', 'Security group', 'Auto Scaling group'],
+    Google: ['VPC network'],
+  };
+  for (const [provider, names] of Object.entries(extra)) {
+    await palette.getByRole('tab', { name: provider, exact: true }).click();
+    const last = palette.locator('.studio-lib-cloud-group').last();
+    await expect(last.getByRole('heading', { level: 2 })).toHaveText('More boundaries');
+    for (const name of names) await expect(last.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await palette.getByRole('tab', { name: 'Shapes', exact: true }).click();
+  await expect(palette.getByRole('heading', { level: 2, name: 'Shapes', exact: true })).toBeVisible();
+  await expect(palette.getByRole('heading', { level: 2, name: 'Basic shapes', exact: true })).toBeVisible();
+  await expect(palette.getByRole('heading', { level: 3, name: 'Shapes', exact: true })).toBeVisible();
+  await expect(palette.getByRole('heading', { level: 1 })).toHaveCount(0);
 });
 
 test('Format opens explicitly, stays open through selection changes and preserves the canvas position', async ({ page }) => {
@@ -168,8 +218,10 @@ test('the phone has a bottom shape palette, a compact dock and Format over the p
 
 test('a selected numeric field is ready for replacement before a redraw', async ({ page }) => {
   await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
+  await showPanel(page, 'inspector');
   const width = field(page, 'Width');
   await width.click();
+  await width.press('Control+a');
   const selected = await width.evaluate((input) => [input.selectionStart, input.selectionEnd, input.value]);
   expect(selected).toEqual([0, 3, '120']);
   await page.evaluate(() => {
@@ -181,6 +233,34 @@ test('a selected numeric field is ready for replacement before a redraw', async 
   await page.keyboard.type('6');
   await width.press('Enter');
   await expect.poll(async () => (await studioObject(page, 'a')).box[2]).toBe(6);
+});
+
+test('a fully selected field selects the whole changed value after a redraw', async ({ page }) => {
+  await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
+  await showPanel(page, 'inspector');
+  const radius = field(page, 'Corner radius');
+  await radius.focus();
+  await radius.press('Control+a');
+  await expect.poll(() => radius.evaluate((input) => [input.selectionStart, input.selectionEnd, input.value])).toEqual([0, 1, '0']);
+  await page.evaluate(() => window.__studio.applyStyle({ cornerRadius: 12 }, ['a'], { remember: false }));
+  await expect.poll(() => radius.evaluate((input) => [input.selectionStart, input.selectionEnd, input.value])).toEqual([0, 2, '12']);
+  await page.keyboard.type('6');
+  await radius.press('Enter');
+  await expect.poll(async () => (await studioObject(page, 'a')).style.cornerRadius).toBe(6);
+});
+
+test('several selected shapes share colours, Format and delete without Rename', async ({ page }) => {
+  await openStudio(page, { doc: simpleDiagram(), selection: ['a', 'b'] });
+  const toolbar = page.locator('#studioSelectionToolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Rename', exact: true })).toBeHidden();
+  await toolbar.getByRole('button', { name: 'Colour: Mint', exact: true }).click();
+  await expect.poll(async () => [(await studioObject(page, 'a')).style.fill, (await studioObject(page, 'b')).style.fill])
+    .toEqual(['#b6efd9', '#b6efd9']);
+  await toolbar.getByRole('button', { name: 'Format', exact: true }).click();
+  await expect(page.locator('#studioInspector')).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect.poll(async () => [await studioObject(page, 'a'), await studioObject(page, 'b')]).toEqual([null, null]);
 });
 
 test('the canvas frame appears only when focus arrived with Tab, not Escape or a tool key', async ({ page }) => {
@@ -507,6 +587,7 @@ test('a placed boundary keeps its size for the first service and grows at an edg
   if (!await page.locator('#studioInspector').isVisible()) {
     await page.locator('#studioSelectionToolbar').getByRole('button', { name: 'Format', exact: true }).click();
   }
+  await showArrange(page);
   await page.locator('#studioInspector').getByRole('button', { name: 'Fit to contents', exact: true }).click();
   await expect.poll(frame).toEqual([96, 104, 160, 184]);
 });

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { dragWorld, focusCanvas, gridDiagram } from './studio-canvas-fixture.mjs';
 import {
-  checkoutSource, inspectorTab, openFile, openStudio, reopenFile, savedFile, select, showShapes, simpleDiagram, studioObject, studioState,
+  checkoutSource, inspectorTab, openFile, openInspector as openStudio, reopenFile, savedFile, select, showShapes, simpleDiagram, studioObject, studioState,
 } from './studio-panels-fixture.mjs';
 
 const inspector = (page) => page.locator('#studioInspector');

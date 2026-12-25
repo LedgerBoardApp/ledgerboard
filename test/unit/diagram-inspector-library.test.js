@@ -113,7 +113,7 @@ test('cloud sections keep boundaries and provider services in order and recents 
   assert.equal(cloudLibraryEntry('azure.missing'), null);
   assert.deepEqual(cloudLibrarySections('missing'), []);
   assert.deepEqual(cloudLibrarySections('azure').map(group => group.name),
-    ['Boundaries', 'Web and API', 'Compute', 'Data', 'Messaging and AI', 'Security and network']);
+    ['Boundaries', 'Web and API', 'Compute', 'Data', 'Messaging and AI', 'Security and network', 'More boundaries']);
   assert.deepEqual(cloudLibrarySections('aws', packs)[0].shapes.map(shape => shape.name),
     ['AWS Cloud', 'VPC', 'Private subnet', 'Public subnet']);
   assert.deepEqual(cloudLibrarySections('google', packs)[0].shapes.map(shape => shape.name), ['Project', 'Region', 'Subnet']);
@@ -136,6 +136,26 @@ test('cloud sections keep boundaries and provider services in order and recents 
   } finally {
     registerPack(services);
   }
+});
+
+test('cloud tabs finish with only their additional named boundaries', async () => {
+  const [{ cloudLibrarySections }, { listPacks }] = await load();
+  const packs = listPacks();
+  const extra = (provider) => cloudLibrarySections(provider, packs).at(-1);
+  assert.deepEqual(extra('azure'), {
+    name: 'More boundaries', shapes: extra('azure').shapes,
+  });
+  assert.deepEqual(extra('azure').shapes.map(shape => [shape.ref, shape.name]), [
+    ['azure-groups.subscription', 'Subscription'], ['azure-groups.region', 'Region'], ['azure-groups.availability-zone', 'Availability zone'],
+  ]);
+  assert.deepEqual(extra('aws').shapes.map(shape => [shape.ref, shape.name]), [
+    ['aws-groups.region', 'Region'], ['aws-groups.availability-zone', 'Availability Zone'],
+    ['aws-groups.security-group', 'Security group'], ['aws-groups.auto-scaling-group', 'Auto Scaling group'],
+  ]);
+  assert.deepEqual(extra('google').shapes.map(shape => [shape.ref, shape.name]), [['cloud-boundaries.google-vpc', 'VPC network']]);
+  assert.equal(cloudLibrarySections('azure', packs.filter(pack => pack.id !== 'azure-groups')).at(-1).name, 'Security and network');
+  assert.equal(cloudLibrarySections('aws', packs.filter(pack => pack.id !== 'aws-groups')).at(-1).name, 'Security and logs');
+  assert.equal(cloudLibrarySections('google', packs.filter(pack => pack.id !== 'cloud-boundaries')).at(-1).name, 'Network and security');
 });
 
 test('roving focus moves through the grid and stops at its edges', async () => {

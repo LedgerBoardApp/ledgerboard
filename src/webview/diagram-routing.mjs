@@ -17,6 +17,7 @@ const bucketSize = 256;
 const bucketLimit = 64;
 const curveSteps = 16;
 const fallbackStub = 20;
+const roundedStub = 24;
 const defaultFontSize = 14;
 const epsilon = 1e-9;
 // A self-loop reaches out half the node's smaller side, within these bounds.
@@ -73,7 +74,7 @@ function bounded(value) {
   return Math.min(limits.coordinate, Math.max(-limits.coordinate, Math.round(value * 100) / 100));
 }
 
-function lead(point, end, toward, box, side) {
+function lead(point, end, toward, box, side, distance) {
   if (!box) return point;
   let port = side ?? end[1];
   if (port === 'center') {
@@ -82,10 +83,28 @@ function lead(point, end, toward, box, side) {
     port = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'east' : 'west') : (dy >= 0 ? 'south' : 'north');
   }
   const [left, top, right, bottom] = box;
+  if (distance !== undefined && sideVectors[port]) {
+    const [dx, dy] = sideVectors[port];
+    const edge = port === 'north' ? top : port === 'south' ? bottom : port === 'east' ? right : left;
+    const length = Math.max(distance, Math.abs(edge - point[dx ? 0 : 1]));
+    return [bounded(point[0] + dx * length), bounded(point[1] + dy * length)];
+  }
   if (port === 'north') return [point[0], top];
   if (port === 'south') return [point[0], bottom];
   if (port === 'east') return [right, point[1]];
   return [left, point[1]];
+}
+
+function roundedDistances(points, sides) {
+  const from = sideVectors[sides[0]];
+  const to = sideVectors[sides[1]];
+  let distance = roundedStub;
+  if (from && to && (from[0] === -to[0] && from[1] === -to[1])) {
+    const axis = from[0] ? 0 : 1;
+    const gap = (points.at(-1)[axis] - points[0][axis]) * from[axis];
+    if (gap > 0) distance = Math.min(distance, gap / 2);
+  }
+  return [distance, distance];
 }
 
 function samePoint(a, b) {
@@ -230,28 +249,43 @@ export function createObstacleRouter(page) {
     const boxes = nearby(a, b, own, frames);
     return boxes && clear(a, b, boxes);
   }
-  function leg(a, b, frames) {
+  function leg(a, b, frames, sides, rounded) {
     const boxes = nearby(a, b, undefined, frames);
     if (!boxes) return null;
     if ((a[0] === b[0] || a[1] === b[1]) && clear(a, b, boxes)) return [a, b];
     if (samePoint(a, b)) return null;
-    for (const elbow of [[b[0], a[1]], [a[0], b[1]]]) {
+    const elbows = [[b[0], a[1]], [a[0], b[1]]];
+    if (rounded && sides[0] && sides[1]) {
+      const [from, to] = sides;
+      const horizontal = from === 'east' || from === 'west';
+      if (horizontal === (to === 'east' || to === 'west')) {
+        const axis = horizontal ? 0 : 1;
+        const middle = bounded((a[axis] + b[axis]) / 2);
+        if (middle !== a[axis] && middle !== b[axis]) {
+          const first = horizontal ? [middle, a[1]] : [a[0], middle];
+          const second = horizontal ? [middle, b[1]] : [b[0], middle];
+          if (clear(a, first, boxes) && clear(first, second, boxes) && clear(second, b, boxes)) return compact([a, first, second, b]);
+        }
+      }
+    }
+    for (const elbow of elbows) {
       if (clear(a, elbow, boxes) && clear(elbow, b, boxes)) return compact([a, elbow, b]);
     }
     return remaining > 0 && boxes.length <= gridObstacleLimit ? gridPath(a, b, boxes, clear) : null;
   }
-  return (object, points, sides = []) => {
+  return (object, points, sides = [], rounded = false) => {
     if (remaining <= 0) return null;
     const first = points[0];
     const last = points.at(-1);
     const frames = ancestors(object);
-    const from = lead(first, object.from, points[1], obstacles.get(object.from[0]), sides[0]);
-    const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]), sides[1]);
+    const distances = rounded ? roundedDistances(points, sides) : [];
+    const from = lead(first, object.from, points[1], obstacles.get(object.from[0]), sides[0], distances[0]);
+    const to = lead(last, object.to, points.at(-2), obstacles.get(object.to[0]), sides[1], distances[1]);
     if (!stubClear(first, from, object.from[0], frames) || !stubClear(to, last, object.to[0], frames)) return null;
     const anchors = [from, ...points.slice(1, -1), to];
     const result = samePoint(first, from) ? [first] : [first, from];
     for (let index = 1; index < anchors.length; index++) {
-      const path = leg(anchors[index - 1], anchors[index], frames);
+      const path = leg(anchors[index - 1], anchors[index], frames, sides, rounded && anchors.length === 2);
       if (!path) return null;
       result.push(...path.slice(1));
     }
@@ -650,9 +684,10 @@ function offsetPoint(point, side, distance) {
 }
 
 /** An orthogonal path through the pins that ignores obstacles, used when obstacle routing gives up. */
-function orthogonalPath(pins, sides) {
-  const anchors = [pins[0], offsetPoint(pins[0], sides[0], fallbackStub), ...pins.slice(1, -1),
-    offsetPoint(pins.at(-1), sides[1], fallbackStub), pins.at(-1)];
+function orthogonalPath(pins, sides, rounded = false) {
+  const distances = rounded ? roundedDistances(pins, sides) : [fallbackStub, fallbackStub];
+  const anchors = [pins[0], offsetPoint(pins[0], sides[0], distances[0]), ...pins.slice(1, -1),
+    offsetPoint(pins.at(-1), sides[1], distances[1]), pins.at(-1)];
   const result = [anchors[0]];
   let horizontal = sides[0] !== 'north' && sides[0] !== 'south';
   for (const next of anchors.slice(1)) {
@@ -681,11 +716,16 @@ function elbowRoutes(scope) {
       route ??= createObstacleRouter(scope);
       const { ends, pins } = layout;
       const sides = ends.map(sideOf);
-      const points = route(object, pins, sides);
       const styled = object.style?.routing === 'elbow';
+      const rounded = (object.style?.cornerRadius ?? 0) > 0;
+      if (rounded && pins.length === 2 && (typeof object.from[0] !== 'string' || typeof object.to[0] !== 'string')) {
+        routes.set(id, { points: pins, fallback: false });
+        continue;
+      }
+      const points = route(object, pins, sides, rounded);
       // Legacy obstacle-routed connectors keep their v1 paths and fallback (straight lines through the
       // pins); styled elbows drop collinear joints and fall back to an orthogonal path.
-      const fallback = styled ? orthogonalPath(pins, sides) : pins;
+      const fallback = styled ? orthogonalPath(pins, sides, rounded) : pins;
       routes.set(id, { points: points ? (styled ? compact(points) : points) : fallback, fallback: !points });
     }
     elbowCache.set(scope, routes);

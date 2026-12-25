@@ -96,6 +96,22 @@ test('new shapes and arrows use modern styles without changing plain pages or ch
   assert.equal(studioStyleFor('rect', {}, undefined, {}).strokeWidth, 2, 'an empty page record has the same modern baseline');
 });
 
+test('a page is plain only when most ordinary shapes lack their own outline width', async () => {
+  const { studioStyleFor } = await modules;
+  const plain = { kind: 'rect', style: {} };
+  const explicit = { kind: 'rect', style: { strokeWidth: 2, fontSize: 16, fontWeight: 'bold' } };
+  const small = { kind: 'rect', style: { strokeWidth: 2, fontSize: 12 } };
+  const wide = { kind: 'rect', style: { strokeWidth: 4 } };
+  const page = (...objects) => ({ objects: Object.fromEntries(objects.map((object, index) => [index, object])) });
+  assert.equal(studioStyleFor('rect', {}, undefined, page(explicit, small)).strokeWidth, 2);
+  assert.equal(studioStyleFor('arrow', {}, undefined, page(explicit, small)).arrowEnd, 'arrow');
+  assert.equal(studioStyleFor('rect', {}, undefined, page(plain, explicit, small)).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, page(plain, wide, small)).strokeWidth, 2);
+  assert.equal(studioStyleFor('rect', {}, undefined, page(plain, plain, small)), undefined);
+  assert.equal(studioStyleFor('arrow', {}, undefined, page(plain, plain, small)), undefined);
+  assert.equal(studioStyleFor('rect', {}, undefined, page(plain, explicit)).strokeWidth, 2);
+});
+
 test('dot copies preserve the source style unless the person explicitly chose a default', async () => {
   const { studioCloneStyle } = await modules;
   const source = { fill: '#123456', strokeWidth: 3, fontWeight: 'normal', cornerRadius: 12 };

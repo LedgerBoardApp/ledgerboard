@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { openStudio, select, simpleDiagram, studioObject, studioState } from './studio-panels-fixture.mjs';
+import { openInspector as openStudio, select, showArrange, simpleDiagram, studioObject, studioState } from './studio-panels-fixture.mjs';
 
 const inspector = (page) => page.locator('#studioInspector');
 const group = (page, name) => inspector(page).getByRole('group', { name, exact: true });
@@ -211,6 +211,7 @@ test.describe('Studio inspector: Format', () => {
 
   test('arranges, aligns, distributes, groups and locks the selection', async ({ page }) => {
     await openStudio(page, { doc: simpleDiagram(), selection: ['a'] });
+    await showArrange(page);
     await expect(group(page, 'Align')).toHaveCount(0);
     await button(page, 'Send to back (Ctrl+Shift+[)').click();
     await expect.poll(() => studioState(page, (state) => state.document.pages[state.pageId].order[0])).toBe('a');

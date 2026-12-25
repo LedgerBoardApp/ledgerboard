@@ -165,7 +165,8 @@
       const panel = panels[tab];
       const active = document.activeElement;
       const focused = active && container.contains(active) ? active.dataset?.control : undefined;
-      const caret = focused && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      const caret = focused && typeof active.selectionStart === "number"
+        ? { start: active.selectionStart, end: active.selectionEnd, full: active.selectionStart === 0 && active.selectionEnd === active.value.length } : null;
       const scroll = panel.scrollTop;
       const state = store.getState();
       renderFocus = focused;
@@ -183,12 +184,11 @@
       if (focused) {
         const target = [...container.querySelectorAll("[data-control]")].find((node) => node.dataset.control === focused);
         if (target && !target.disabled) {
-          target.dataset.selectOnFocus = "false";
           target.focus({ preventScroll: true });
-          delete target.dataset.selectOnFocus;
-          if (caret && typeof target.setSelectionRange === "function" && target.value?.length >= caret[1]) {
+          if (caret && typeof target.setSelectionRange === "function") {
             try {
-              target.setSelectionRange(caret[0], caret[1]);
+              if (caret.full) target.setSelectionRange(0, target.value.length);
+              else if (target.value?.length >= caret.end) target.setSelectionRange(caret.start, caret.end);
             } catch {
               // Some input types do not support a selection range.
             }
@@ -507,8 +507,7 @@
       const headingId = `${id}-s${++counter}`;
       const bodyId = `${headingId}-body`;
       const key = title.toLowerCase();
-      const fixture = root.document.getElementById("diagramsView")?.dataset.fixtureInspector === "true";
-      const defaultClosed = key === "arrange" && !fixture;
+      const defaultClosed = key === "arrange";
       const open = !collapsed.has(key) && (!defaultClosed || collapsed.has(`open:${key}`));
       const body = el("div", { class: "studio-insp-section-body", id: bodyId, hidden: open ? undefined : true }, ...children);
       const node = el("section", { class: `studio-insp-section${open ? "" : " is-collapsed"}`, "aria-labelledby": headingId });
@@ -605,7 +604,6 @@
       });
       const host = el("label", { class: `studio-insp-number${disabled ? " is-disabled" : ""}` });
       let scrubbing = null;
-      let pointerFocus = false;
       const parse = () => m.inspectorParseNumber(input.value, { min, max, decimals });
       const draft = trackDraft(input, {
         control, label, applied: shown, host,
@@ -634,21 +632,6 @@
         flushPending();
       };
       input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
-      input.addEventListener("pointerdown", (event) => {
-        pointerFocus = document.activeElement !== input;
-        if (pointerFocus) {
-          event.preventDefault();
-          input.focus({ preventScroll: true });
-          input.select();
-        }
-      });
-      input.addEventListener("pointerup", () => {
-        if (pointerFocus) input.select();
-        pointerFocus = false;
-      });
-      input.addEventListener("focus", () => {
-        if (input.dataset.selectOnFocus !== "false") input.select();
-      });
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();

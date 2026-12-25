@@ -522,6 +522,40 @@ test('the phone tray stays above notices and the columns reach it', async ({ pag
   await undo.click();
 });
 
+test('the first phone press opens Link diagrams with a wide fallback font, then font readiness remeasures people', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const style = document.createElement('style');
+    style.textContent = '#boardLinkDiagramsButton { font-family: monospace !important; font-size: 18px !important; }';
+    document.addEventListener('DOMContentLoaded', () => document.head.append(style), { once: true });
+    const measure = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      const rect = measure.call(this);
+      if (this.id === 'boardToolGroup') {
+        if (window.__ledgerboardWatchReads) window.__ledgerboardMemberReads++;
+        if (!window.__ledgerboardFontsReady) return new window.DOMRect(rect.x, rect.y, rect.width - 60, rect.height);
+      }
+      return rect;
+    };
+    const ready = new Promise((resolve) => { window.__ledgerboardReleaseFonts = resolve; });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: {
+      load: () => Promise.resolve([]), ready,
+    } });
+  });
+  await page.goto('/pwa/#example');
+  await expect(page.locator('#boardTitle')).toHaveText('Website launch');
+  const toggle = page.getByRole('button', { name: 'Link diagrams', exact: true });
+  await expect(toggle).toBeVisible();
+  const before = await page.locator('#boardMembers .board-person-overflow').textContent();
+  await page.evaluate(() => { window.__ledgerboardWatchReads = true; window.__ledgerboardMemberReads = 0; });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#boardDiagramTray')).toBeVisible();
+  expect(await page.evaluate(() => window.__ledgerboardMemberReads)).toBe(0);
+  await page.evaluate(() => { window.__ledgerboardFontsReady = true; window.__ledgerboardReleaseFonts(); });
+  await expect.poll(() => page.locator('#boardMembers .board-person-overflow').textContent()).not.toBe(before);
+});
+
 test('the browser and Studio Back return to the same real ticket and focus its card', async ({ page }) => {
   const errors = watchErrors(page);
   await installDiagramFolder(page);

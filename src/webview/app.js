@@ -6,6 +6,7 @@
   if (document.fonts) {
     void document.fonts.load('400 16px Schibsted');
     void document.fonts.load('500 14px "Atkinson Mono"');
+    void document.fonts.ready?.then(() => layoutBoardMembers());
   }
 
   function avatarFill(color, id, demo = false) {
@@ -1606,6 +1607,7 @@
   }
 
   function hideMobileSearch({ restoreFocus = false } = {}) {
+    if (!elements.boardSearchControl.classList.contains("is-mobile-open")) return;
     elements.boardSearchControl.classList.remove("is-mobile-open");
     elements.showSearchButton.setAttribute("aria-expanded", "false");
     elements.showSearchButton.setAttribute("aria-label", "Show search");

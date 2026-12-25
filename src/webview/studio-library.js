@@ -231,9 +231,9 @@
       const group = frame ? [{ ref: frame.ref, name: "Group", id: "group", pack: frame.pack, packName: "Shapes", quick: true,
         boundary: true, text: "Group", key: "quick:group", remember: frame.ref }] : [];
       return [
-        el("section", { class: "studio-lib-section studio-lib-quick" }, el("h3", { class: "studio-lib-quick-heading" }, "Shapes"), grid(quick, "Shapes")),
+        el("section", { class: "studio-lib-section studio-lib-quick" }, el("h2", { class: "studio-lib-quick-heading" }, "Shapes"), grid(quick, "Shapes")),
         ...(group.length ? [el("section", { class: "studio-lib-section studio-lib-quick" },
-          el("h3", { class: "studio-lib-quick-heading" }, "Boundaries"), grid(group, "Boundaries"))] : []),
+          el("h2", { class: "studio-lib-quick-heading" }, "Boundaries"), grid(group, "Boundaries"))] : []),
       ];
     }
 
@@ -257,7 +257,7 @@
         writeExpanded(expanded);
         if (next) onOpen?.();
       });
-      return el(level === "pack" ? "h3" : "h4", { class: "studio-lib-heading" }, button);
+      return el(level === "pack" ? "h2" : "h3", { class: "studio-lib-heading" }, button);
     }
 
     function packThumb(section) {
@@ -401,7 +401,7 @@
         list = [];
       }
       const title = list.length ? `${list.length === 200 ? "200+" : list.length} ${list.length === 1 ? "shape" : "shapes"}` : "No matches";
-      clear(resultsSection).append(el("h3", { class: "studio-section-title studio-lib-results-title" }, title));
+      clear(resultsSection).append(el("h2", { class: "studio-section-title studio-lib-results-title" }, title));
       if (list.length) resultsSection.append(grid(list, `Search results for ${query}`));
       else {
         resultsSection.append(el("div", { class: "studio-lib-empty" }, icon("lib-empty", { size: 28 }),

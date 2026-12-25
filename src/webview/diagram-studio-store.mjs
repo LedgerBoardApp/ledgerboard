@@ -109,13 +109,15 @@ function studioNewStyle(kind, page, ref) {
       ? { strokeWidth: 1.5, fontSize: 13, fontWeight: 'bold' } : { fontWeight: 'bold' };
   }
   if (kind === 'ink' || kind === 'text') return {};
-  const plain = Object.values(page.objects ?? {}).some(object => {
+  let ordinary = 0;
+  let plain = 0;
+  for (const object of Object.values(page.objects ?? {})) {
     const reference = shapeRef(object);
-    if (!isNode(object) || object.kind === 'text' || reference?.startsWith('services.') || resolveShape(reference)?.container) return false;
-    const style = object.style ?? {};
-    return !(style.strokeWidth >= 2 && style.fontSize >= 16 && style.fontWeight === 'bold');
-  });
-  if (plain) return {};
+    if (!isNode(object) || object.kind === 'text' || reference?.startsWith('services.') || resolveShape(reference)?.container) continue;
+    ordinary++;
+    if (typeof object.style?.strokeWidth !== 'number') plain++;
+  }
+  if (plain > ordinary / 2) return {};
   if (kind === 'arrow') return modernArrow;
   if (kind === 'line') return { strokeWidth: 2 };
   const shape = definition?.ref ?? kind;

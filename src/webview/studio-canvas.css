@@ -475,7 +475,8 @@ path.studio-hover-outline {
 }
 
 .studio-selection-toolbar[hidden],
-.studio-selection-colours[hidden] {
+.studio-selection-colours[hidden],
+.studio-selection-action[hidden] {
   display: none;
 }
 

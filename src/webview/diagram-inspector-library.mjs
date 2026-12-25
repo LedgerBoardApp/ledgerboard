@@ -46,6 +46,12 @@ const cloudBoundaries = Object.freeze({
   google: ['google-project', 'google-region', 'google-subnet'],
 });
 
+const moreBoundaries = Object.freeze({
+  azure: ['azure-groups.subscription', 'azure-groups.region', 'azure-groups.availability-zone'],
+  aws: ['aws-groups.region', 'aws-groups.availability-zone', 'aws-groups.security-group', 'aws-groups.auto-scaling-group'],
+  google: ['cloud-boundaries.google-vpc'],
+});
+
 const cloudNames = Object.freeze({ azure: 'Azure', aws: 'AWS', google: 'Google Cloud' });
 const cloudServices = new Map(Object.entries(cloudGroups).flatMap(([provider, groups]) =>
   groups.flatMap(([group, services]) => services.map(([id, name, icon]) => {
@@ -71,7 +77,10 @@ export function cloudLibrarySections(provider, packs = listPacks()) {
   const services = cloudGroups[provider].map(([name, list]) => ({
     name, shapes: names.has('services') ? list.map(([id]) => cloudLibraryEntry(`${provider}.${id}`)).filter(Boolean) : [],
   })).filter(group => group.shapes.length);
-  return [...(boundaries.length ? [{ name: 'Boundaries', shapes: boundaries }] : []), ...services];
+  const more = moreBoundaries[provider].filter(ref => names.has(ref.split('.')[0]))
+    .map(ref => entryFor(ref, names)).filter(Boolean).map(entry => Object.freeze({ ...entry, boundary: true, text: entry.name }));
+  return [...(boundaries.length ? [{ name: 'Boundaries', shapes: boundaries }] : []), ...services,
+    ...(more.length ? [{ name: 'More boundaries', shapes: more }] : [])];
 }
 
 /**

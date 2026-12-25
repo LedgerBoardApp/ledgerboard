@@ -161,11 +161,30 @@ test('an explicit corner radius rounds elbows without changing square or straigh
   const square = api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e');
   const rounded = api.connectorGeometry(lowered({ style: { routing: 'elbow', cornerRadius: 8 } }), 'e');
   assert.equal(square.path, 'M140 30 L252 30 L252 230 L260 230');
-  assert.match(rounded.path, /Q252 30 252 38/);
-  assert.match(rounded.path, /Q252 230 260 230/);
-  assert.deepEqual(rounded.points, square.points);
+  assert.match(rounded.path, /Q200 30 200 38/);
+  assert.match(rounded.path, /Q200 230 208 230/);
+  assert.deepEqual(xy(rounded), [[140, 30], [200, 30], [200, 230], [260, 230]]);
   const straight = api.connectorGeometry(lowered({ style: { routing: 'straight', cornerRadius: 8 } }), 'e');
   assert.equal(straight.path, 'M140 30 L260 230');
+});
+
+test('rounded elbows reserve 24 at bound ends, keep a free end straight and leave square routes alone', async () => {
+  const api = await load();
+  const page = lowered({ style: { routing: 'elbow', cornerRadius: 8 } });
+  const near = { ...page, objects: { ...page.objects, b: { ...page.objects.b, box: [188, 200, 140, 60] } } };
+  const geometry = api.connectorGeometry(near, 'e');
+  const points = xy(geometry);
+  assert.equal(points[1][0] - points[0][0], 24);
+  assert.equal(points.at(-1)[0] - points.at(-2)[0], 24);
+  const tight = { ...page, objects: { ...page.objects, b: { ...page.objects.b, box: [160, 200, 140, 60] } } };
+  const tightPoints = xy(api.connectorGeometry(tight, 'e'));
+  assert.equal(tightPoints[1][0] - tightPoints[0][0], 10);
+  assert.equal(tightPoints.at(-1)[0] - tightPoints.at(-2)[0], 10);
+  const loose = { ...page, objects: { ...page.objects, e: { ...page.objects.e, to: [320, 190] } } };
+  assert.deepEqual(xy(api.connectorGeometry(loose, 'e')), [[140, 30], [320, 190]]);
+  assert.equal(api.connectorGeometry(loose, 'e').path, 'M140 30 L320 190');
+  assert.deepEqual(xy(api.connectorGeometry(lowered({ style: { routing: 'elbow' } }), 'e')),
+    [[140, 30], [252, 30], [252, 230], [260, 230]]);
 });
 
 test('rounded paths cap short segments and preserve empty, straight and duplicate points', async () => {

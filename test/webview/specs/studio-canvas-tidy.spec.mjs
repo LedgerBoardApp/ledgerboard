@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { HOME_VIEW, VIEWPORT, canUndo, diagramOf, focusCanvas, openCanvas, selection, studioObject } from './studio-canvas-fixture.mjs';
-import { inspectorTab } from './studio-panels-fixture.mjs';
+import { inspectorTab, showArrange } from './studio-panels-fixture.mjs';
 import { chooseFromMenu, openSeeded, openStudio } from './studio-persistence-helpers.mjs';
 
 test.use({ viewport: VIEWPORT });
@@ -80,6 +80,7 @@ test('Arrange exposes both commands and the default-off facing checkbox; More ac
   } });
   await openCanvas(page, { doc: document, view: HOME_VIEW, selection: ['e'] });
   await inspectorTab(page, 'Format');
+  await showArrange(page);
   const tidy = page.getByRole('button', { name: 'Tidy up', exact: true });
   const clean = page.getByRole('button', { name: 'Clean up connectors', exact: true });
   const facing = page.getByRole('checkbox', { name: 'Use facing ports' });

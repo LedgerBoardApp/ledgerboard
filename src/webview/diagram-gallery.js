@@ -105,13 +105,21 @@
       svg.setAttribute("class", "studio-canvas");
       svg.setAttribute("aria-hidden", "true");
       const scene = root.LedgerBoardStudio?.store?.canvas?.snapshot?.() ?? node.querySelector("#studioScene")?.cloneNode(true);
-      if (scene) {
-        for (const child of [scene, ...scene.querySelectorAll("*")]) {
+      let visualScene = scene;
+      if (!scene?.childElementCount && from?.querySelector?.("svg")) {
+        const source = from.querySelector("svg");
+        const group = doc.createElementNS("http://www.w3.org/2000/svg", "g");
+        for (const child of source.children) group.append(child.cloneNode(true));
+        if (source.getAttribute("viewBox")) svg.setAttribute("viewBox", source.getAttribute("viewBox"));
+        visualScene = group;
+      }
+      if (visualScene) {
+        for (const child of [visualScene, ...visualScene.querySelectorAll("*")]) {
           for (const attr of [...child.attributes]) {
             if (attr.name === "id" || attr.name === "tabindex" || attr.name === "data-object-id" || attr.name.startsWith("aria-")) child.removeAttribute(attr.name);
           }
         }
-        svg.append(scene);
+        svg.append(visualScene);
       }
       picture.replaceChildren(svg);
       picture.dataset.theme = node.dataset.theme ?? "light";
@@ -129,46 +137,73 @@
     fromPicture.style.setProperty("view-transition-name", name);
     let to = null;
     let called = false;
+    let settled = false;
+    let nativeDone = false;
+    let expired = false;
     let finish;
+    let commit;
     let active = null;
+    let deadline = 0;
+    let release = null;
     const interact = (event) => {
       if (event.target === doc.body || !doc.getElementById("diagramsView")?.contains(event.target)) return;
       active?.skipTransition?.();
     };
     const outcome = new Promise((resolve, reject) => { finish = { resolve, reject }; });
-    try {
-      const run = doc.startViewTransition(() => {
-        try {
-          called = true;
-          const result = change();
-          clear(fromPicture);
-          to = visual(resolve(target, result && typeof result.then === "function" ? undefined : result));
-          to?.style?.setProperty("view-transition-name", name);
-          if (result && typeof result.then === "function") {
-            return Promise.resolve(result).then((value) => {
-              clear(fromPicture);
+    const callbackWait = new Promise((resolve) => { commit = resolve; });
+    const settle = (done, value) => {
+      if (settled) return;
+      settled = true;
+      root.clearTimeout(deadline);
+      done(value);
+      commit();
+      if (nativeDone) root.setTimeout(() => release?.(), 0);
+    };
+    const invoke = () => {
+      if (called) return outcome;
+      called = true;
+      try {
+        const result = change();
+        clear(fromPicture);
+        to = visual(resolve(target, result && typeof result.then === "function" ? undefined : result));
+        to?.style?.setProperty("view-transition-name", name);
+        if (result && typeof result.then === "function") {
+          Promise.resolve(result).then((value) => {
+            clear(fromPicture);
+            if (!released) {
               const next = visual(resolve(target, value));
               if (next !== to) clear(to);
               to = next;
               to?.style?.setProperty("view-transition-name", name);
-              finish.resolve(value);
-              return value;
-            }, (error) => {
-              clear(fromPicture);
-              finish.reject(error);
-            });
-          }
-          finish.resolve(result);
-          return result;
-        } catch (error) {
-          clear(fromPicture);
-          finish.reject(error);
-        }
-      });
+            }
+            settle(finish.resolve, value);
+          }, (error) => {
+            clear(fromPicture);
+            settle(finish.reject, error);
+          });
+        } else settle(finish.resolve, result);
+      } catch (error) {
+        clear(fromPicture);
+        settle(finish.reject, error);
+      }
+      return outcome;
+    };
+    deadline = root.setTimeout(() => {
+      if (settled) return;
+      expired = true;
+      invoke();
+      active?.skipTransition?.();
+      commit();
+      release?.();
+    }, 200);
+    try {
+      // The native update must not wait for file I/O: only the operation's caller awaits it.
+      const run = doc.startViewTransition(() => { invoke(); return callbackWait; });
       active = run;
       doc.addEventListener("pointerdown", interact, true);
       doc.addEventListener("keydown", interact, true);
       const clearAll = () => {
+        if (!settled && !expired) { nativeDone = true; return; }
         released = true;
         clear(fromPicture);
         clear(to);
@@ -176,11 +211,13 @@
         doc.removeEventListener("pointerdown", interact, true);
         doc.removeEventListener("keydown", interact, true);
       };
+      release = clearAll;
       run.updateCallbackDone?.catch?.(clearAll);
       run.ready?.catch?.(clearAll);
-      run.finished.then(clearAll, clearAll);
+      run.finished?.then(clearAll, clearAll);
     } catch (error) {
       released = true;
+      root.clearTimeout(deadline);
       clear(fromPicture);
       picture?.remove();
       doc.removeEventListener("pointerdown", interact, true);
@@ -213,12 +250,10 @@
     let overlay = null;
     let homeSidebar = false;
     let phoneSidebar = saved.sidebar !== false;
-    let fixtureInspector = (root.innerWidth || 1280) >= 1100;
 
     const isOpen = () => Boolean(store?.getState?.().open);
-    const fixture = () => section?.dataset.fixtureInspector === "true";
     const sidebarOpen = () => (!isOpen() ? homeSidebar : narrow ? phone ? phoneSidebar : overlay === "sidebar" : prefs.sidebar);
-    const inspectorOpen = () => (fixture() ? fixtureInspector : prefs.inspector);
+    const inspectorOpen = () => prefs.inspector;
     const persist = () => writeLayout({ ...prefs, tab: tabPreference, inspectorVersion: INSPECTOR_LAYOUT_VERSION });
     const tab = () => prefs.tab ?? (isOpen() ? "shapes" : "diagrams");
 
@@ -285,11 +320,10 @@
     function setInspector(open, { quiet = false } = {}) {
       if (open === inspectorOpen()) return;
       const restore = open ? null : rescueFocus("studioInspector", "studioInspectorToggle");
-      if (fixture()) fixtureInspector = open;
-      else prefs.inspector = open;
+      prefs.inspector = open;
       if (narrow && !phone && open) overlay = "inspector";
       else if (narrow && !phone && overlay === "inspector") overlay = null;
-      if (!fixture()) persist();
+      persist();
       notify();
       store?.emit?.("inspector-layout", { open });
       restore?.();

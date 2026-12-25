@@ -1228,17 +1228,23 @@
     function selectionToolbar(page) {
       const ids = state.selection ?? [];
       const object = ids.length === 1 ? page?.objects[ids[0]] : null;
-      const frame = object ? selectionFrame(page, ids) : null;
+      const frame = ids.length ? selectionFrame(page, ids) : null;
       if (!frame || gesture || editing || !live.chrome) { toolbar.hidden = true; return; }
-      const node = m.isNode(object);
-      const service = Boolean(object.shape?.startsWith("services."));
+      const objects = ids.map((id) => page.objects[id]).filter(Boolean);
+      const service = Boolean(object?.shape?.startsWith("services."));
+      const editable = canEdit() && !ids.some((id) => m.lockedObject(page, id));
       toolbar.hidden = false;
-      toolbarSwatches.hidden = !node || service || object.kind === "text";
-      toolbarRename.disabled = !canEdit() || m.lockedObject(page, ids[0]);
-      toolbarDelete.disabled = !canEdit() || m.lockedObject(page, ids[0]);
+      toolbarSwatches.hidden = Boolean(object && (!m.isNode(object) || service || object.kind === "text"));
+      toolbarRename.hidden = ids.length !== 1;
+      toolbarRename.disabled = !editable;
+      toolbarDelete.disabled = !editable;
+      const fillable = objects.some((item) => m.isNode(item) && item.kind !== "text" && !item.shape?.startsWith("services."));
       for (const [key, , hex] of toolbarColours) {
         const button = toolbarSwatches.querySelector(`[data-colour="${key}"]`);
-        button.setAttribute("aria-pressed", String((object.style?.fill ?? "#ffffff").toLowerCase() === hex));
+        const fills = objects.filter((item) => m.isNode(item) && item.kind !== "text" && !item.shape?.startsWith("services."))
+          .map((item) => (item.style?.fill ?? "#ffffff").toLowerCase());
+        button.setAttribute("aria-pressed", String(Boolean(fills.length) && fills.every((fill) => fill === hex)));
+        button.disabled = !editable || !fillable;
       }
       const box = m.canvasSelectionHandles(m.canvasScreenFrame(view, frame.box, frame.rotation), { resize: false, rotate: false });
       const width = toolbar.offsetWidth || 150;

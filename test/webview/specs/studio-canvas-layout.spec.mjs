@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { HOME_VIEW, VIEWPORT, canUndo, focusCanvas, openCanvas, selection, setView, simpleDiagram, studioObject } from './studio-canvas-fixture.mjs';
-import { containerDiagram, inspectorTab, largeDrawing, openStudio as openPanelStudio } from './studio-panels-fixture.mjs';
+import { containerDiagram, inspectorTab, largeDrawing, openStudio as openPanelStudio, showArrange } from './studio-panels-fixture.mjs';
 import { chooseFromMenu, openSeeded, openStudio, treeSource } from './studio-persistence-helpers.mjs';
 
 test.use({ viewport: VIEWPORT });
@@ -20,6 +20,7 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   const document = simpleDiagram();
   const errors = await openCanvas(page, { doc: document, view: HOME_VIEW, selection: ['a', 'b'] });
   await inspectorTab(page, 'Format');
+  await showArrange(page);
   const button = page.locator('[data-control="arrange:layout"]');
   await expect(button).toBeVisible();
   await button.focus();
