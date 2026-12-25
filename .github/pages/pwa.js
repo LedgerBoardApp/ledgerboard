@@ -114,8 +114,11 @@
   }
 
   let deferredInstallPrompt = null;
-  let controlled = Boolean(navigator.serviceWorker.controller);
+  const initialController = navigator.serviceWorker.controller;
+  let controlled = Boolean(initialController);
   let activating = false;
+  const candidates = new WeakMap();
+  let candidateOrder = 0;
   // The update this tab can apply. `source` is "waiting" while a replacement
   // worker waits, or "active" once another tab has activated it.
   const update = {
@@ -129,7 +132,7 @@
     failed: false,
     status: '',
     tone: 'info',
-    sequence: 0,
+    order: 0,
   };
 
   window.addEventListener('beforeinstallprompt', (event) => {
@@ -190,6 +193,11 @@
       && left.channel === right.channel
       && left.version === right.version
       && left.revision === right.revision;
+  }
+
+  function runningBuild(build) {
+    return sameBuild(build, currentBuild)
+      || Boolean(build?.version && build.channel === currentBuild?.channel && build.version === currentBuild.version);
   }
 
   function describe(build) {
@@ -274,24 +282,38 @@
   }
 
   function offerUpdate(worker, source, { status = '' } = {}) {
-    const sameWorker = update.worker === worker;
-    update.available = true;
-    update.worker = worker;
-    update.source = source;
-    update.failed = false;
-    update.status = status;
-    update.tone = 'info';
-    if (!sameWorker) {
-      update.build = null;
-      update.sequence += 1;
-      const sequence = update.sequence;
-      describeWorker(worker).then((build) => {
-        if (update.sequence !== sequence) return;
+    if (!worker) return;
+    if (update.available && update.worker === worker) {
+      update.source = source;
+      if (status) update.status = status;
+      render();
+      return;
+    }
+    let candidate = candidates.get(worker);
+    if (!candidate) {
+      candidate = { order: ++candidateOrder, source, status, promise: describeWorker(worker) };
+      candidates.set(worker, candidate);
+      candidate.promise.then((build) => {
+        if (runningBuild(build) || (update.available && candidate.order < update.order)) return;
+        if (update.available && update.worker === worker && update.failed) return;
+        if (update.worker !== worker) {
+          update.deferred = false;
+          update.cancelled = false;
+        }
+        update.available = true;
+        update.worker = worker;
+        update.source = candidate.source;
         update.build = build;
+        update.order = candidate.order;
+        update.failed = false;
+        update.status = candidate.status;
+        update.tone = 'info';
         render();
       });
+    } else {
+      candidate.source = source;
+      candidate.status = status;
     }
-    render();
   }
 
   async function applyUpdate() {
@@ -445,11 +467,17 @@
       const retryWorker = registration?.waiting ?? navigator.serviceWorker.controller;
       if (retryWorker) {
         offerUpdate(retryWorker, registration?.waiting ? 'waiting' : 'active');
-        update.build = expected;
-        failUpdate(
-          `The update to ${describe(expected)} did not finish loading, so this tab is running `
-            + `${describe(currentBuild)}. Select Retry update to try again.`,
-        );
+        if (!runningBuild(expected)) {
+          update.available = true;
+          update.worker = retryWorker;
+          update.source = registration?.waiting ? 'waiting' : 'active';
+          update.build = expected;
+          update.order = ++candidateOrder;
+          failUpdate(
+            `The update to ${describe(expected)} did not finish loading, so this tab is running `
+              + `${describe(currentBuild)}. Select Retry update to try again.`,
+          );
+        }
       }
       return;
     }
@@ -466,23 +494,14 @@
     updatedNotice.hidden = false;
   }
 
-  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
     const wasControlled = controlled;
     const controller = navigator.serviceWorker.controller;
     controlled = Boolean(controller);
     // This tab's own activation is handled by applyUpdate. The first install
     // taking control is not an update, and no tab is ever reloaded here.
     if (activating || !wasControlled || !controller) return;
-    if (update.worker === controller) {
-      update.source = 'active';
-      render();
-      return;
-    }
-    const build = await describeWorker(controller);
-    if (build && sameBuild(build, currentBuild)) return;
     offerUpdate(controller, 'active');
-    update.build = build;
-    render();
   });
 
   // Asks an active, waiting, or installing worker which build it serves. Resolves
@@ -519,7 +538,11 @@
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       worker?.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+        const controller = navigator.serviceWorker.controller;
+        if (worker.state === 'installed' && (registration.waiting === worker
+          || (initialController && initialController !== worker)
+          || (registration.active && registration.active !== worker)
+          || (controller && controller !== worker))) {
           offerUpdate(worker, 'waiting');
         }
       });

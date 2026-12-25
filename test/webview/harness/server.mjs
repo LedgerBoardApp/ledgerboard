@@ -49,6 +49,7 @@ const SWAP_PREFIX = '/pwa-swap/';
 const SWAP_BUILDS = new Map([
   ['release-9.8.6', () => buildInfo.createReleaseBuildInfo({ version: '9.8.6', revision: headRevision })],
   ['release-9.8.7', () => buildInfo.createReleaseBuildInfo({ version: '9.8.7', revision: headRevision })],
+  ['release-9.8.7-rebuilt', () => buildInfo.createReleaseBuildInfo({ version: '9.8.7', revision: headRevision })],
   ['release-9.9.0', () => buildInfo.createReleaseBuildInfo({ version: '9.9.0', revision: headRevision })],
   ['preview', () => buildInfo.createPreviewBuildInfo({ revision: headRevision })],
   ['legacy', () => buildInfo.createReleaseBuildInfo({ version: '9.9.1', revision: headRevision })],

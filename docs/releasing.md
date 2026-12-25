@@ -131,7 +131,9 @@ The artifact and deployed checks both run `check-pages-production`:
   `/about/` opens the landing page with `/` as its canonical address, while rollback builds that
   supplied a separate About page keep their original `/about/` canonical address;
 - the visible fallback import action opens the file chooser, imports a complete synthetic bundle,
-  edits a ticket, completes the reviewed save, and exports the ZIP; and
+  edits a ticket, completes the reviewed save, and exports the ZIP. The current landing page opens
+  **Open your own** first and selects **Folder on this computer**; older rollback builds keep
+  their directly visible folder button or visible import action; and
 - every browser context is isolated and closes without screenshots, traces, video, or a real
   board.
 
@@ -139,6 +141,17 @@ Before that, `check-pages-live` waits until the canonical URL serves the promote
 CDN still serving the previous build is not mistaken for success. The deployment summary records
 the version and revision the smoke check actually observed from the document and the worker, not
 the values the workflow intended to deploy.
+
+The PR `webview-tests` job runs the real `check-pages-production.js` CLI against a real built
+artifact in `test/webview/specs/pages-production.spec.mjs`. It builds in a temporary directory,
+uses a free port, runs with `--preview`, and removes the artifact afterward. The same command is
+used by `Pages` before upload; this check now catches a changed landing-page interaction before
+release day rather than waiting for promotion. The same job also exercises held presses and
+immediate click redraws in the board, gallery and Format, plus column editor bounds at desktop and
+phone widths. The PR `unit-tests` job also covers the build identity, rollback variants, and mocked
+live-revision polling. The actual canonical and alias redirects, deployed revision, Pages artifact
+upload, and `github-pages` deployment remain release-only; they require the real canonical origin
+and GitHub environment.
 
 ### Web app promotion, retry, and rollback
 
@@ -418,6 +431,18 @@ Publication therefore does not repeat those suites. It runs `npm run test:packag
 the VSIX through `vscode:prepublish` (privacy scan, type check, lint, production bundle), asserts the
 contents of the package, and installs it into a clean extensions directory. That covers the artifact
 itself, which is the one thing CI on a source tree cannot fully verify.
+
+The release workflows are covered in pull requests to the following extent:
+
+| Workflow | What pull requests cover | What remains release-only |
+| --- | --- | --- |
+| `pages.yml` | `unit-tests` checks promotion policy, identity, rollback, and mocked live revision polling; `webview-tests` runs the real artifact smoke CLI in a temporary directory. | The canonical origin and alias redirects, deployed revision propagation, upload, and `github-pages` environment. |
+| `publish.yml` | The `packaging` job runs `npm run test:packaging`; tooling tests assert the artifact path, credential boundary, and publication wiring. | The protected Marketplace credential and its live version query, Marketplace publication, and attaching or marking the GitHub Release assets. |
+| `release.yml` | Tooling tests cover merge identification, required-check policy, tag and package verification, release mutation wiring, channel fanout, and failure reporting. The required checks themselves run on pull requests. | The real GitHub merge identity and recorded `main` checks, Release Please mutation and tag, protected release token, and actual channel publication. |
+
+The release-only operations are not simulated by a pull request: they require GitHub state,
+protected credentials, or a live public origin. The local and mocked checks verify their decisions
+and failure paths without publishing anything.
 
 ## When something fails
 

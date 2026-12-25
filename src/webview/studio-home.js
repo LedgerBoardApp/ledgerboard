@@ -106,6 +106,7 @@
     let observer = null;
     let announceTimer = 0;
     let destroyed = false;
+    let renderPending = null;
 
     function treeFor(entries, fallback = { children: [] }) {
       const tree = D.buildDiagramTree?.(entries) ?? fallback;
@@ -185,6 +186,13 @@
     const toolbar = el("div", { class: "studio-home__toolbar" }, filters, quietActions, searchBox, newButton);
     const ticketStrip = el("div", { class: "studio-home__ticket", "data-testid": "home-ticket", hidden: true });
     const content = el("div", { class: "studio-home__content", id: "studioHomeContent", "aria-live": "off" });
+    const press = root.LedgerBoardPress.guard(content, () => {
+      if (renderPending === null) return;
+      const force = renderPending;
+      renderPending = null;
+      render({ force });
+    });
+    cleanups.push(() => press.destroy());
     const inner = el("div", { class: "studio-home__inner" }, toolbar, hero, ticketStrip, content);
     container.replaceChildren(inner);
     container.classList.add("studio-home--ready");
@@ -726,6 +734,10 @@
 
     function render({ force = false } = {}) {
       if (destroyed) return;
+      if (press.held()) {
+        renderPending = Boolean(renderPending) || force;
+        return;
+      }
       const current = state();
       loadMetadata(current);
       const next = signature(current);

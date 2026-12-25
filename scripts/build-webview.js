@@ -217,6 +217,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_DIAGRAM_LOADER -->', inlineScript(readSource('diagram-loader.js'))],
     ['    <!-- LEDGERBOARD_STANDALONE -->', inlineCritical('standalone.js')],
     ['    <!-- LEDGERBOARD_MENU_POSITION -->', inlineScript(readSource('context-menu-position.js'))],
+    ['    <!-- LEDGERBOARD_PRESS -->', inlineScript(readSource('press.js'))],
     ['    <!-- LEDGERBOARD_DIAGRAM_DRIVE_AUTH -->', inlineScript(readSource('diagram-drive-auth.js'), 'diagram-drive-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_GITHUB_AUTH -->', inlineScript(readSource('diagram-github-auth.js'), 'diagram-github-auth')],
     ['    <!-- LEDGERBOARD_DIAGRAM_THUMBNAILS -->', thumbnails],
