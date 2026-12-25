@@ -4,7 +4,7 @@ import {
   HOME_VIEW, VIEWPORT, canvasView, clickWorld, currentTool, dragWorld, emptyDiagram, focusCanvas, gridDiagram, openCanvas, pageOrder, selection,
   setView, studioObject, toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
-import { openStudio } from './studio-panels-fixture.mjs';
+import { openStudio, showPanel } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: VIEWPORT });
 
@@ -356,6 +356,7 @@ test.describe('Studio canvas performance', () => {
 
   test('a pinch zoom into a few shapes of a large page keeps their text sharp', async ({ page }) => {
     await openCanvas(page, { doc: gridDiagram(1666), view: { x: 1200, y: 1200, zoom: 0.5 } });
+    await showPanel(page, 'inspector');
     const point = await toClient(page, 1660, 1530);
     // A trackpad pinch: small Ctrl+wheel deltas, one per frame. The scaled picture of a few readable
     // shapes softens as it grows, so it is laid out again before it has grown much.

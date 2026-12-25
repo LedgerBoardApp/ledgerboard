@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { canvasView, focusCanvas, nextFrames, openCanvas, selection, setView, simpleDiagram, toClient } from './studio-canvas-fixture.mjs';
+import { inspectorTab } from './studio-panels-fixture.mjs';
 
 function diagram() {
   const doc = simpleDiagram();
@@ -121,8 +122,7 @@ test('find scopes, case, locked objects and empty results work without intercept
   await expect(page.getByTestId('canvas-find-marks')).toHaveAttribute('d', /^M/);
   await page.keyboard.press('Escape');
 
-  const outlineTab = page.locator('#studioInspector [data-tab="outline"]');
-  await outlineTab.click();
+  await inspectorTab(page, 'Outline');
   await page.locator('#studioInspector [role="listbox"]').focus();
   await page.keyboard.press('Control+f');
   await expect(page.getByRole('searchbox', { name: 'Filter objects' })).toBeFocused();

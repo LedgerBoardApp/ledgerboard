@@ -4,6 +4,7 @@ import {
   HOME_VIEW, VIEWPORT, canUndo, clickWorld, currentTool, diagramOf, focusCanvas, gridDiagram, openCanvas, pageOrder, selection, studioObject, textInput,
   toClient, waitForAdded,
 } from './studio-canvas-fixture.mjs';
+import { inspectorTab } from './studio-panels-fixture.mjs';
 
 test.use({ viewport: VIEWPORT });
 
@@ -145,8 +146,8 @@ test.describe('Studio canvas text editing', () => {
 
     // The Outline reaches every object, including one far outside the view: Home, then F2.
     await farAway('n0');
+    await inspectorTab(page, 'Outline');
     const outlineTab = page.locator('#studioInspector [role="tab"]', { hasText: 'Outline' });
-    await outlineTab.click();
     await expect(outlineTab).toHaveAttribute('aria-selected', 'true');
     const outline = page.locator('#studioInspector').getByRole('listbox', { name: /in reading order/ });
     await outline.focus();

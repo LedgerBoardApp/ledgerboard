@@ -49,8 +49,11 @@ test.describe('Studio canvas viewport', () => {
     await expect.poll(centred).toBe(true);
     const narrow = (await hostBox(page)).width;
 
-    await showPanel(page, 'inspector', false);
+    await showPanel(page, 'sidebar', false);
     await expect.poll(async () => (await hostBox(page)).width).toBeGreaterThan(narrow);
+    await expect.poll(centred).toBe(true);
+    await showPanel(page, 'sidebar');
+    await expect.poll(async () => (await hostBox(page)).width).toBe(narrow);
     await expect.poll(centred).toBe(true);
 
     const point = await toClient(page, 60, 30);
@@ -59,7 +62,7 @@ test.describe('Studio canvas viewport', () => {
     await expect.poll(centred).toBe(false);
     const moved = await canvasView(page);
     await showPanel(page, 'inspector');
-    await expect.poll(async () => (await hostBox(page)).width).toBe(narrow);
+    await expect.poll(async () => (await hostBox(page)).width).toBeLessThan(narrow);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(await canvasView(page)).toEqual(moved);
   });
@@ -68,6 +71,7 @@ test.describe('Studio canvas viewport', () => {
     test(`the opening fit gives way to a zoom key or a view set right after opening (${motion} motion)`, async ({ page }) => {
       const errors = await openCanvas(page, { reducedMotion: motion === 'reduce' });
       if (motion !== 'reduce') await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await showPanel(page, 'inspector');
       const host = page.locator('#studioCanvasHost');
       let opened = 0;
       // Opens `doc` as a new file in one task, so the next key arrives while the opening fit is fresh.
