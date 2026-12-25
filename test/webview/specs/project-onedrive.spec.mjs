@@ -666,6 +666,80 @@ test('phone project states keep short labels clear of the cloud and theme button
   await expect(page.locator('#projectPlaceMessage')).toContainText('Sign in to OneDrive');
 });
 
+test('an incoming diagram conflict shows both pictures and keeps both versions when chosen', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Two versions');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDiagramDraw').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await drawRectangle(page, [0, 0], [120, 60], 'My version');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await choose(page, 'Diagram conflict');
+  await saved(page, appFile('Diagram conflict'));
+  const path = await page.evaluate(() => Object.keys(window.__projectDrive.files()).find((path) => path.endsWith('.ledgerdraw')));
+  await expect.poll(() => page.evaluate((path) => window.__projectDrive.files()[path], path)).toContain('My version');
+  await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await page.evaluate(() => window.__projectDrive.offline(true));
+  await page.evaluate(() => {
+    const store = window.LedgerBoardStudio.store;
+    store.setText(store.getState().page.order[0], 'My version / My change');
+  });
+  await expect.poll(() => page.evaluate(async (path) => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, path.slice(path.indexOf('/diagrams/') + 1));
+  }, path)).toContain('My change');
+  await page.evaluate((path) => {
+    const drive = window.__projectDrive;
+    const source = drive.files()[path];
+    const document = window.LedgerBoardDiagram.readDiagram(source).document;
+    document.title = 'The other version';
+    drive.put(path, window.LedgerBoardDiagram.writeDiagram(document));
+    drive.offline(false);
+  }, path);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectFlush' }));
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  await expect(page.locator('#projectConflictMine')).toBeVisible();
+  await expect(page.locator('#projectConflictOther')).toBeVisible();
+  await expect(page.locator('#projectConflictBoth')).toBeVisible();
+  await expect(page.locator('#projectConflictMinePicture svg')).toHaveCount(1);
+  await expect(page.locator('#projectConflictOtherPicture svg')).toHaveCount(1);
+  await page.locator('#projectConflictBoth').click();
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await expect.poll(() => page.evaluate((path) => Object.keys(window.__projectDrive.files()).filter((item) => item.endsWith('.ledgerdraw') && item.startsWith(path.slice(0, path.lastIndexOf('/') + 1))).length, path)).toBe(2);
+  const copies = await page.evaluate(() => Object.entries(window.__projectDrive.files()).filter(([path]) => path.endsWith('.ledgerdraw')));
+  expect(copies.some(([, source]) => source.includes('My change'))).toBe(true);
+  expect(copies.some(([, source]) => source.includes('The other version'))).toBe(true);
+});
+
+test('an incoming board change keeps an open ticket and applies after it closes', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Here');
+  await choose(page, 'Incoming board');
+  await saved(page, appFile('Incoming board'));
+  await openCardDialog(page, 'AO-001');
+  await page.evaluate(() => {
+    const drive = window.__projectDrive;
+    const path = 'Apps/LedgerBoard/Incoming board/BOARD.md';
+    const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+    const card = window.LedgerBoardModel.createCard(board, { title: 'There', area: 'general' });
+    card.id = 'AO-002';
+    board.columns[0].cards.push(card);
+    drive.put(path, window.LedgerBoardModel.serializeBoard(board));
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  });
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, 'BOARD.md');
+  })).toContain('There');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#cardTitle')).toHaveValue('Here');
+  await page.locator('#cardDialog [data-close-dialog]').click();
+  await expect(page.locator('[data-card-id="AO-002"]')).toBeVisible();
+});
+
 for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'computer']) {
   test(`a change immediately before ${route} reaches its working copy`, async ({ page }) => {
     await fake(page);

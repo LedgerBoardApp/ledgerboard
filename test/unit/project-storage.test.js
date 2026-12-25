@@ -2,9 +2,19 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { after } = require('node:test');
 const project = require('../../src/webview/project-storage.js');
+const model = require('../../src/webview/board-model.js');
 
 const board = 'BOARD.md';
+const syncs = new Set();
+after(() => { for (const sync of syncs) sync.close(); });
+
+function trackedSync(options) {
+  const sync = project.createSync(options);
+  syncs.add(sync);
+  return sync;
+}
 
 function fakeProvider() {
   const files = new Map();
@@ -30,6 +40,8 @@ function fakeProvider() {
       files.delete(path);
     },
     async meta() { return null; },
+    async tree() { return [...files].map(([path, value]) => ({ path, revision: value.revision })); },
+    async read(folder, path) { return files.get(path) ?? null; },
   };
 }
 
@@ -391,4 +403,190 @@ test('signed-out scheduling stays at sign-in and distinguishes pending from save
   signed = true;
   await sync.flush(record.id);
   assert.equal(provider.files.get(board).source, 'pending');
+});
+
+function bundle(sources) {
+  return Object.fromEntries(Object.values({ board: 'BOARD.md', config: 'KANBAN-CONFIG.md', history: 'KANBAN-HISTORY.md' })
+    .map((path, index) => [path, sources[index]]));
+}
+
+async function boardSetup() {
+  const { store, record } = await setup();
+  const provider = fakeProvider();
+  const base = model.createDraftBundle();
+  await store.update(record.id, { place: 'onedrive' });
+  for (const [path, source] of Object.entries(bundle([base.boardSource, base.configSource, base.historySource]))) {
+    await store.write(record.id, path, source);
+  }
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles });
+  sync.place(record.id, 'onedrive');
+  await sync.flush(record.id);
+  return { store, record, provider, base, sync };
+}
+
+function ticket(source, title, id) {
+  const board = model.parseBoard(source);
+  const card = model.createCard(board, { title, area: 'general' });
+  if (id) card.id = id;
+  board.columns[0].cards.push(card);
+  return model.serializeBoard(board);
+}
+
+test('incoming changes update unchanged files and revisions without reading unchanged paths', async () => {
+  const { store, record, provider } = await boardSetup();
+  const notices = [];
+  const other = trackedSync({ store, provider, delay: 60_000, onRemote: (value) => notices.push(value) });
+  other.place(record.id, 'onedrive');
+  await store.write(record.id, 'diagrams/existing.ledgerdraw', 'old');
+  await other.flush(record.id);
+  const initial = await store.revision(record.id, 'diagrams/existing.ledgerdraw');
+  provider.files.set('diagrams/existing.ledgerdraw', { source: 'outside', revision: 'outside' });
+  provider.files.set('diagrams/new.ledgerdraw', { source: 'new diagram', revision: 'first' });
+  const original = provider.read;
+  const reads = [];
+  provider.read = async (folder, path) => { reads.push(path); return original(folder, path); };
+  await other.check(record.id);
+  assert.deepEqual(reads.sort(), ['diagrams/existing.ledgerdraw', 'diagrams/new.ledgerdraw'].sort());
+  assert.equal(await store.read(record.id, 'diagrams/new.ledgerdraw'), 'new diagram');
+  assert.equal((await store.revision(record.id, 'diagrams/existing.ledgerdraw')).revision, 'outside');
+  assert.notEqual(initial.revision, 'outside');
+  assert.ok(notices.some((value) => value.path === 'diagrams/new.ledgerdraw'));
+  await other.check(record.id);
+  assert.equal(reads.length, 2);
+  assert.equal(other.state(record.id).state, 'saved');
+});
+
+test('concurrent board changes use the last cloud bundle as the common ancestor', async () => {
+  const { store, record, provider, base } = await boardSetup();
+  const bases = [];
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: (value) => { bases.push(value.base); return model.mergeBoardBundles(value); } });
+  sync.place(record.id, 'onedrive');
+  const local = ticket(await store.read(record.id, board), 'Here');
+  const remote = ticket(provider.files.get(board).source, 'There', 'AO-002');
+  await store.write(record.id, board, local);
+  provider.files.set(board, { source: remote, revision: 'outside' });
+  await sync.check(record.id);
+  const merged = model.parseBoard(await store.read(record.id, board));
+  assert.deepEqual(merged.columns[0].cards.map((card) => card.title).sort(), ['Here', 'There']);
+  assert.equal(bases[0].boardSource, base.boardSource);
+  assert.equal((await store.revision(record.id, board)).source, await store.read(record.id, board));
+  assert.equal(provider.files.get(board).source, await store.read(record.id, board));
+});
+
+test('a diagram changed in both places survives reload and resolves without losing either version', async () => {
+  const { store, record } = await setup();
+  const path = 'diagrams/one.ledgerdraw';
+  const provider = fakeProvider();
+  await store.update(record.id, { place: 'onedrive' });
+  await store.write(record.id, path, 'base');
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  await sync.flush(record.id);
+  await store.write(record.id, path, 'mine');
+  provider.files.set(path, { source: 'other', revision: 'outside' });
+  await sync.check(record.id);
+  assert.equal(await store.read(record.id, path), 'mine');
+  assert.equal(provider.files.get(path).source, 'other');
+  assert.deepEqual((await store.conflicts(record.id))[path], { kind: 'diagram', local: 'mine', remote: 'other', base: 'base', revision: 'outside' });
+  const reloaded = trackedSync({ store, provider, delay: 60_000 });
+  reloaded.place(record.id, 'onedrive');
+  assert.equal((await reloaded.check(record.id)).conflicts.length, 1);
+  await reloaded.resolve(record.id, path, 'keep-both');
+  assert.equal(await store.read(record.id, path), 'mine');
+  assert.equal(await store.read(record.id, 'diagrams/one (other).ledgerdraw'), 'other');
+  assert.deepEqual(await store.conflicts(record.id), {});
+  assert.equal(provider.files.get(path).source, 'mine');
+  assert.equal(provider.files.get('diagrams/one (other).ledgerdraw').source, 'other');
+});
+
+test('remote deletion is undoable, but a changed local file and a deleted board stay here', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  const path = 'diagrams/old.ledgerdraw';
+  await store.write(record.id, path, 'old');
+  await sync.flush(record.id);
+  const messages = [];
+  const next = trackedSync({ store, provider, delay: 60_000, onRemote: (value) => messages.push(value) });
+  next.place(record.id, 'onedrive');
+  provider.files.delete(path);
+  await next.check(record.id);
+  assert.equal(await store.read(record.id, path), null);
+  assert.ok(messages.some((value) => value.path === path && value.kind === 'deleted'));
+  await next.restore(record.id, [path]);
+  assert.equal(await store.read(record.id, path), 'old');
+  await next.flush(record.id);
+  assert.equal(provider.files.get(path).source, 'old');
+  await store.write(record.id, path, 'changed here');
+  provider.files.delete(path);
+  await next.check(record.id, { force: true });
+  assert.equal(await store.read(record.id, path), 'changed here');
+  assert.equal(provider.files.get(path).source, 'changed here');
+  provider.files.delete(board);
+  await next.check(record.id, { force: true });
+  assert.notEqual(await store.read(record.id, board), null);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'board-deleted');
+  assert.equal(provider.files.has(board), false);
+});
+
+test('a gone project or all its files never empties the working copy', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  provider.files.clear();
+  const state = await sync.check(record.id);
+  assert.equal(state.state, 'gone');
+  assert.notEqual(await store.read(record.id, board), null);
+  assert.equal(provider.calls.length, 3);
+});
+
+test('same ticket ids changed in both places stay conflicts and can keep both', async () => {
+  const { store, record, provider } = await boardSetup();
+  const base = await store.read(record.id, board);
+  const local = ticket(base, 'Same id here', 'AO-001');
+  const remote = ticket(base, 'Same id there', 'AO-001');
+  await store.write(record.id, board, local);
+  provider.files.set(board, { source: remote, revision: 'outside' });
+  const incoming = [];
+  const other = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles, onRemote: (value) => incoming.push(value) });
+  other.place(record.id, 'onedrive');
+  await other.check(record.id);
+  assert.equal(await store.read(record.id, board), local);
+  assert.equal(provider.files.get(board).source, remote);
+  const conflict = (await store.conflicts(record.id))[board];
+  assert.equal(conflict.kind, 'board');
+  assert.equal(conflict.base.boardSource, base);
+  assert.equal(conflict.remote.boardSource, remote);
+  assert.ok(incoming.some((value) => value.kind === 'board-conflict'));
+  assert.equal(other.state(record.id).state, 'conflict');
+});
+
+test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  const local = await store.read(record.id, board);
+  provider.files.delete(board);
+  await sync.check(record.id);
+  await sync.resolve(record.id, board, 'keep');
+  assert.equal(await store.read(record.id, board), local);
+  assert.equal(provider.files.has(board), false);
+  assert.equal((await store.conflicts(record.id))[board].held, true);
+  await sync.check(record.id, { force: true });
+  await sync.flush(record.id);
+  assert.equal(provider.files.has(board), false);
+  await sync.resolve(record.id, board, 'save');
+  assert.equal(provider.files.get(board).source, local);
+  assert.deepEqual(await store.conflicts(record.id), {});
+});
+
+test('a remote file that disappears while it is read is not treated as empty', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  const path = 'diagrams/one.ledgerdraw';
+  await store.write(record.id, path, 'old');
+  await sync.flush(record.id);
+  provider.files.set(path, { source: 'new', revision: 'outside' });
+  const read = provider.read;
+  provider.read = async (folder, name) => {
+    if (name === path) { provider.files.delete(path); return null; }
+    return read(folder, name);
+  };
+  await sync.check(record.id);
+  assert.equal(await store.read(record.id, path), null);
+  assert.equal((await store.revision(record.id, path)).deleted, true);
+  assert.equal((await store.revision(record.id, path)).source, 'old');
 });

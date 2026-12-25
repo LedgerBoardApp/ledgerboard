@@ -50,9 +50,10 @@ test('the project folder uses the returned app path and allocates the next free 
   drive.mkdir('Apps/LedgerBoard/My project 2');
   const folder = await provider.projectFolder('My project');
   assert.deepEqual(folder, {
-    place: { root: 'app', path: ['My project 3'] }, name: 'My project 3',
+    place: { root: 'app', path: ['My project 3'], id: folder.place.id }, name: 'My project 3',
     path: ['Apps', 'LedgerBoard', 'My project 3'], renamed: true,
   });
+  assert.ok(folder.place.id);
   const root = await provider.root('app');
   assert.equal(root.name, 'LedgerBoard');
   assert.equal(drive.state.calls.some((call) => call.url.includes('/special/approot')), true);
@@ -71,7 +72,23 @@ test('file names and revision guards work across folders without retaining Graph
   assert.equal(drive.files()['Apps/LedgerBoard/Project/diagrams/packs/shape.ledgerpack.json'], 'outside');
   drive.remove('Apps/LedgerBoard/Project/diagrams/packs/shape.ledgerpack.json');
   await assert.rejects(provider.write(record, 'diagrams/packs/shape.ledgerpack.json', 'local', revision), { code: 'deleted' });
-  assert.deepEqual(Object.keys(record.remote), ['root', 'path']);
+  assert.deepEqual(Object.keys(record.remote), ['root', 'path', 'id']);
+});
+
+test('renaming the project folder keeps its stable ID across provider instances', async () => {
+  const { drive, provider } = setup();
+  const folder = await provider.projectFolder('Project');
+  const record = { id: 'project', remote: folder.place };
+  await provider.write(record, 'BOARD.md', 'board');
+  drive.rename('Apps/LedgerBoard/Project', 'Renamed');
+  const next = createProvider({ auth: { accessToken: async () => 'token' }, fetchImpl: drive.fetch });
+  const tree = await next.tree(record);
+  assert.equal(tree.folder.name, 'Renamed');
+  assert.equal(tree.folder.id, record.remote.id);
+  assert.equal((await next.read(record, 'BOARD.md')).source, 'board');
+  await next.write(record, 'BOARD.md', 'new', '2');
+  assert.equal(drive.files()['Apps/LedgerBoard/Renamed/BOARD.md'], 'new');
+  assert.equal(drive.files()['Apps/LedgerBoard/Project/BOARD.md'], undefined);
 });
 
 test('interrupted uploads and 429 responses retain the local source and can retry', async () => {
@@ -160,7 +177,8 @@ test('the wider folder browser starts at the drive and uses only chosen paths', 
   drive.mkdir('Documents/Plans');
   assert.deepEqual(await provider.directory(), [{ name: 'Apps', path: ['Apps'] }, { name: 'Documents', path: ['Documents'] }]);
   const folder = await provider.projectFolder('Project', ['Documents'], true);
-  assert.deepEqual(folder.place, { root: 'drive', path: ['Documents', 'Project'] });
+  assert.deepEqual(folder.place, { root: 'drive', path: ['Documents', 'Project'], id: folder.place.id });
+  assert.ok(folder.place.id);
   assert.equal(folder.path.join('/'), 'Documents/Project');
 });
 
@@ -215,4 +233,23 @@ test('forty diagrams save under ten seconds with fewer than seventy requests and
   assert.equal(drive.state.calls.length, 6);
   assert.deepEqual(drive.state.calls.map((call) => call.method), ['GET', 'PUT', 'GET', 'PUT', 'GET', 'PUT']);
   assert.ok(drive.state.calls.filter((call) => call.method === 'GET').every((call) => decodeURIComponent(call.url).includes(':/')));
+});
+
+test('an incoming tree lists each project folder once and reads only changed contents', async () => {
+  const { drive, provider } = setup();
+  const folder = await provider.projectFolder('Tree');
+  const record = { id: 'tree', remote: folder.place };
+  await provider.write(record, 'diagrams/area/first.ledgerdraw', 'first');
+  await provider.write(record, 'diagrams/area/second.ledgerdraw', 'second');
+  await provider.write(record, 'diagrams/packs/shape.ledgerpack.json', 'pack');
+  await provider.write(record, 'BOARD.md', 'board');
+  drive.state.calls.length = 0;
+  const files = await provider.tree(record);
+  assert.deepEqual(files.filter((item) => !item.directory).map((item) => item.path).sort(),
+    ['BOARD.md', 'diagrams/area/first.ledgerdraw', 'diagrams/area/second.ledgerdraw', 'diagrams/packs/shape.ledgerpack.json'].sort());
+  assert.ok(files.some((item) => item.path === 'diagrams/area' && item.directory));
+  assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && call.url.includes('/children')).length, 4);
+  assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && !call.url.includes('/children')).length, 1);
+  assert.ok(files.every((item) => item.directory || item.revision));
+  assert.equal((await provider.read(record, 'diagrams/area/first.ledgerdraw', files.find((item) => item.path === 'diagrams/area/first.ledgerdraw'))).source, 'first');
 });

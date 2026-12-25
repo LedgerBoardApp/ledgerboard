@@ -700,6 +700,13 @@
       projectStore = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
       projectStore.subscribe((id, path, remote, kind) => {
         if (projectRecord?.id !== id) return;
+        if (kind === "conflicts") {
+          if (remote) void projectStore.conflicts(id).then((values) => {
+            for (const [name, value] of Object.entries(values)) dispatch({ type: "projectRemote", id,
+              kind: value.kind === "diagram" ? "diagram-conflict" : value.kind === "board-deleted" ? "board-deleted" : "board-conflict", path: name, conflict: value });
+          });
+          return;
+        }
         if (path && !remote && (kind === "storage-error" || projectPersistent !== projectStore.persistent)) {
           projectPersistent = projectStore.persistent;
           if (kind === "storage-error") {
@@ -709,13 +716,18 @@
             reportProject();
           }
         }
-        if (remote && Object.values(FILES).includes(path)) {
-          void readBundle().then((loaded) => {
-            if (loaded) dispatch({ type: "externalChange", status: "valid", fileNames: [path], bundle: loaded.bundle });
+        if (remote && kind === "remote" && Object.values(FILES).includes(path)) {
+          void readBundle().then(async (loaded) => {
+            if (!loaded) return;
+            const revisions = await projectStore.revisions(id);
+            const base = Object.fromEntries(Object.values(FILES).map((name, index) => [
+              ["boardSource", "configSource", "historySource"][index], revisions.find((item) => item.path === name)?.source ?? loaded.bundle[["boardSource", "configSource", "historySource"][index]],
+            ]));
+            dispatch({ type: "externalChange", status: "valid", fileNames: [path], bundle: loaded.bundle, base });
           });
           return;
         }
-        if (!path.startsWith("diagrams/")) return;
+        if (!path?.startsWith("diagrams/")) return;
         const file = [...diagramTreePaths].find(([, value]) => `diagrams/${value}` === path);
         if (file) dispatch({ type: "diagramChanged", fileId: file[0] });
         dispatch({ type: "diagramTreeChanged" });
@@ -779,8 +791,21 @@
         store, provider: {
           write: (record, ...args) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.write(record, ...args),
           remove: (record, ...args) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.remove(record, ...args),
+          tree: (record) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.tree(record),
+          read: (record, ...args) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.read(record, ...args),
         },
         authorized: (record) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed,
+        merge: (value) => window.LedgerBoardModel.mergeBoardBundles(value),
+        cloneDiagram(source, id, local) {
+          window.LedgerBoardDiagramAssets.load();
+          const model = window.LedgerBoardDiagram;
+          const result = model.readDiagram(source);
+          if (result.kind !== "editable") return source;
+          const document = result.document;
+          const mine = model.readDiagram(local);
+          const tickets = new Set(mine.kind === "editable" ? mine.document.tickets ?? [] : []);
+          return model.writeDiagram({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets ?? []).filter((ticket) => !tickets.has(ticket)) });
+        },
         onState: (value) => {
           if (projectRecord?.id === value.id) {
             if (value.state === "saved") projectState = { state: "saved" };
@@ -788,6 +813,29 @@
             reportProject(projectState);
           }
           if (value.state === "saved" && value.place === "onedrive") requestProjectPersistence();
+        },
+        onRemote: (value) => {
+          if (projectRecord?.id !== value.id) return;
+          if (value.kind === "renamed") {
+            void getProjectStore().list(value.id).then((items) => {
+              if (items[0] && projectRecord?.id === value.id) { projectRecord = items[0]; reportProject(); }
+            });
+          }
+          if (value.kind === "board") {
+            void readBundle().then(async (loaded) => {
+              if (!loaded || projectRecord?.id !== value.id) return;
+              const name = projectBoardName(loaded.bundle.configSource, projectRecord.name);
+              if (name && name !== projectRecord.name) {
+                projectRecord = await getProjectStore().update(projectRecord.id, { name });
+                window.LedgerBoardEntry?.project(name, projectRecord.kind);
+                reportProject();
+              }
+              dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: loaded.bundle, base: value.base });
+            });
+          } else if (value.kind === "board-conflict") {
+            dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: value.bundle, base: value.base, projectConflict: true, conflicts: value.conflicts });
+          }
+          dispatch({ type: "projectRemote", ...value });
         },
       });
     }
@@ -910,6 +958,9 @@
         }
         void projectSyncHost().flush(record.id);
       }
+      const conflicts = await store.conflicts(record.id);
+      for (const [path, value] of Object.entries(conflicts)) dispatch({ type: "projectRemote", id: record.id, kind: value.kind === "diagram" ? "diagram-conflict" : "board-conflict", path, conflict: value });
+      if (projectConnection(projectScope).signed) void projectSyncHost().check(record.id);
     }
     await reportDirectoryState();
     dispatch({ type: "diagramTreeChanged" });
@@ -951,6 +1002,7 @@
         projectConnection(projectScope).signed = true;
       }
       if (attempt === projectPlaceAttempt) { projectSyncHost().place(projectRecord.id, "onedrive"); projectSyncHost().schedule(projectRecord.id); }
+      if (attempt === projectPlaceAttempt) void projectSyncHost().check(projectRecord.id, { force: true });
       return { ...publicProject(), ...(configSource !== null ? { configSource } : {}) };
     }
     if (!window.LedgerBoardProjectOneDrive || !oneDrive) throw new Error("OneDrive is unavailable in this build.");
@@ -2747,7 +2799,7 @@
       await projectDiagram(message.title);
       return;
     }
-    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush"].includes(message.type)) {
+    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectConflicts", "projectResolve", "projectRestore"].includes(message.type)) {
       try {
         let result = {};
         if (message.type === "projectEnsure") result = { project: publicProject(await ensureProject(message.kind || "diagram")) };
@@ -2771,9 +2823,18 @@
           } else result = { project: await projectConnect(message) };
         }
         if (message.type === "projectFlush" && projectRecord) {
-          projectSyncHost().clearConflict(projectRecord.id);
-          void projectSyncHost().flush(projectRecord.id);
+          const values = await getProjectStore().conflicts(projectRecord.id);
+          if (Object.keys(values).length) result = { conflicts: values };
+          else {
+            projectSyncHost().clearConflict(projectRecord.id);
+            await projectSyncHost().check(projectRecord.id, { force: true });
+            void projectSyncHost().flush(projectRecord.id);
+          }
         }
+        if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id);
+        if (message.type === "projectConflicts" && projectRecord) result = { conflicts: await getProjectStore().conflicts(projectRecord.id) };
+        if (message.type === "projectResolve" && projectRecord) await projectSyncHost().resolve(projectRecord.id, message.path, message.choice, { bundle: message.bundle });
+        if (message.type === "projectRestore" && projectRecord) await projectSyncHost().restore(projectRecord.id, message.paths);
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: true, ...result });
       } catch (error) {
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, code: error?.code || "error", message: errorMessage(error) });

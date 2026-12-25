@@ -73,6 +73,40 @@ function install(windowObject, options = {}) {
     state.items.delete(record.id);
     state.files.delete(path);
   }
+  function find(path) {
+    let record = state.items.get('drive-root');
+    for (const part of path.split('/').filter(Boolean)) {
+      record = child(record?.id, part);
+      if (!record) return null;
+    }
+    return record;
+  }
+  function rename(path, name) {
+    const record = find(path);
+    if (!record) throw new Error(`Missing folder: ${path}`);
+    if (child(record.parent, name)) throw new Error(`Already exists: ${name}`);
+    state.children.get(record.parent)?.delete(record.name);
+    state.children.get(record.parent)?.set(name, record.id);
+    record.name = name;
+    const parent = path.split('/').slice(0, -1).join('/');
+    const next = parent ? `${parent}/${name}` : name;
+    for (const [old, id] of [...state.files]) if (old === path || old.startsWith(`${path}/`)) {
+      state.files.delete(old);
+      state.files.set(`${next}${old.slice(path.length)}`, id);
+    }
+  }
+  function removeFolder(path) {
+    const record = find(path);
+    if (!record) return;
+    function erase(item) {
+      for (const id of state.children.get(item.id)?.values() ?? []) if (state.items.has(id)) erase(state.items.get(id));
+      state.children.delete(item.id);
+      state.items.delete(item.id);
+      for (const [name, id] of state.files) if (id === item.id) state.files.delete(name);
+    }
+    state.children.get(record.parent)?.delete(record.name);
+    erase(record);
+  }
   function response(status, body, headers = {}) {
     return new globalThis.Response(body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body),
       { status, headers: { 'Content-Type': typeof body === 'string' ? 'text/plain' : 'application/json', ...headers } });
@@ -234,7 +268,7 @@ function install(windowObject, options = {}) {
       return popup;
     };
   }
-  const drive = { fetch: fetchImpl, state, put, remove, mkdir,
+  const drive = { fetch: fetchImpl, state, put, remove, mkdir, rename, removeFolder,
     files: () => Object.fromEntries([...state.files].map(([path, id]) => [path, state.items.get(id)?.source])),
     offline: (value) => { state.offline = value; },
     fault: (value) => { state.fault = value; },

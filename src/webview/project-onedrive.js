@@ -20,7 +20,7 @@
     if (!auth || typeof fetchImpl !== "function") throw new TypeError("OneDrive project storage requires authentication and fetch.");
     const folders = new Map();
     const nested = new Map();
-    const key = (place) => `${place.root}:${place.path.join("/")}`;
+    const key = (place) => place.id ? `id:${place.id}` : `${place.root}:${place.path.join("/")}`;
 
     function parts(path) {
       const value = typeof path === "string" ? path.split("/") : [];
@@ -105,6 +105,14 @@
     async function folder(place) {
       const id = key(place);
       return remember(folders, id, async () => {
+        if (place.id) {
+          const response = await send(`${graph}/items/${encodeURIComponent(place.id)}?$select=${FIELDS}`);
+          if (response.status === 404) throw failure("deleted", "This project folder is no longer in OneDrive.");
+          if (!response.ok) throw failure("provider", "This OneDrive folder could not be opened.");
+          const found = item(await response.json());
+          if (!found.folder) throw failure("deleted", "This project folder is no longer in OneDrive.");
+          return found;
+        }
         if (!place.path.length) return root(place.root);
         const parent = await folder({ ...place, path: place.path.slice(0, -1) });
         const next = await metaAt(parent, place.path.at(-1));
@@ -121,6 +129,7 @@
         if (seen.has(url) || items.length > 2000) throw failure("provider", "This OneDrive folder is too large to list.");
         seen.add(url);
         const response = await send(url);
+        if (response.status === 404) throw failure("deleted", "This project folder is no longer in OneDrive.");
         if (!response.ok) throw failure("provider", "The OneDrive folder could not be listed.");
         const data = await response.json();
         if (!Array.isArray(data.value)) throw failure("provider", "OneDrive returned an invalid folder listing.");
@@ -130,6 +139,31 @@
         url = next ?? null;
       }
       return items;
+    }
+
+    async function tree(record) {
+      if (record.remote?.id) folders.delete(key(record.remote));
+      const root = await folder(record.remote);
+      const entries = [];
+      async function walk(parent, prefix) {
+        let children;
+        try { children = await list(parent); }
+        catch (error) { if (error?.code === "deleted" && prefix) return; throw error; }
+        for (const child of children) {
+          const path = prefix ? `${prefix}/${child.name}` : child.name;
+          if (child.folder) {
+            if (path !== "diagrams" && !prefix) continue;
+            if (path.startsWith("diagrams/")) entries.push({ path, directory: true });
+            await walk(child, path);
+          } else if (path === "BOARD.md" || path === "KANBAN-CONFIG.md" || path === "KANBAN-HISTORY.md"
+            || /^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) {
+            entries.push({ path, revision: revision(child.eTag), modified: child.lastModifiedDateTime, item: child });
+          }
+        }
+      }
+      await walk(root, "");
+      Object.defineProperty(entries, "folder", { value: { id: root.id, name: root.name } });
+      return entries;
     }
 
     async function createFolder(parent, name) {
@@ -155,8 +189,9 @@
         if (created) break;
       }
       if (!created) throw failure("exists", "No free project name was found in this OneDrive folder.");
-      const next = { ...place, path: [...place.path, chosen] };
+      const next = { ...place, path: [...place.path, chosen], id: created.id };
       folders.set(key(next), Promise.resolve(created));
+      folders.set(`${place.root}:${next.path.join("/")}`, Promise.resolve(created));
       const rootItem = await folder({ root: place.root, path: [] });
       const base = place.root === "app" ? pathOf(rootItem) : [];
       return { place: next, name: chosen, path: [...base, ...next.path], renamed: chosen !== name };
@@ -281,7 +316,7 @@
       return null;
     }
 
-    return Object.freeze({ projectFolder, directory, list, meta, read, write, remove, root, revision });
+    return Object.freeze({ projectFolder, directory, list, tree, meta, read, write, remove, root, revision });
   }
 
   return Object.freeze({ createProvider, revision: (value) => {

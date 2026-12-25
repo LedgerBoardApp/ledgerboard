@@ -1024,6 +1024,25 @@
       <form id="projectRenameForm"><label>Project name<input id="projectRenameName" maxlength="120" autocomplete="off" spellcheck="false"></label><div class="dialog-footer"><button class="secondary-button" id="projectRenameCancel" type="button">Cancel</button><button class="primary-button" type="submit">Rename</button></div></form>
     </dialog>
 
+    <dialog class="confirmation-dialog project-conflict-dialog" id="projectConflictDialog" aria-labelledby="projectConflictTitle" aria-describedby="projectConflictCopy">
+      <div class="dialog-header"><h2 id="projectConflictTitle">This diagram changed in both places.</h2><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close">×</button></div>
+      <div class="dialog-body">
+        <p id="projectConflictCopy">Both versions are safe. Which one would you like to use?</p>
+        <div class="project-conflict-pictures" id="projectConflictPictures">
+          <figure><div id="projectConflictMinePicture"></div><figcaption>Mine</figcaption></figure>
+          <figure><div id="projectConflictOtherPicture"></div><figcaption>The other one</figcaption></figure>
+        </div>
+        <p class="project-place-message" id="projectConflictMessage" role="status" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button class="secondary-button" id="projectConflictMine" type="button">Mine</button>
+        <button class="secondary-button" id="projectConflictOther" type="button">The other one</button>
+        <button class="primary-button" id="projectConflictBoth" type="button">Keep both</button>
+        <button class="secondary-button" id="projectConflictKeep" type="button" hidden>Keep it here</button>
+        <button class="primary-button" id="projectConflictSave" type="button" hidden>Save it again</button>
+      </div>
+    </dialog>
+
     <dialog class="confirmation-dialog" id="boardCloudDialog" aria-labelledby="boardCloudTitle">
       <div class="dialog-header"><h2 id="boardCloudTitle">Board cloud storage</h2><button id="boardCloudClose" type="button" aria-label="Close">×</button></div>
       <p>Save or open the three board Markdown files in your own cloud folder. Local board files are never changed by a cloud copy.</p>
