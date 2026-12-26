@@ -152,8 +152,10 @@ test('the generated webview does not inject HTML indentation into classic script
     let expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model', minifySyntax: syntax,
     }).code.trimEnd() : source;
-    if (syntax) expected = expected.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
-      `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+    if (syntax) {
+      expected = expected.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
+        `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+    }
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
