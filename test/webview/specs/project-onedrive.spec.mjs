@@ -1046,12 +1046,12 @@ test('deleted files wait on Home, survive a reload and stay until Undo or Close'
     return Object.keys(await store.deletions((await store.active()).id)).length;
   })).toBe(1);
   await expect(page.locator('#toastRegion')).not.toContainText('deleted in OneDrive');
-  await page.evaluate(() => sessionStorage.setItem('project-test-drive', JSON.stringify(window.__projectDrive.files())));
+  await page.evaluate(() => window.sessionStorage.setItem('project-test-drive', JSON.stringify(window.__projectDrive.files())));
   await page.reload();
   await expect(page.locator('#toastRegion')).not.toContainText('deleted in OneDrive');
   await page.evaluate(() => {
     window.__projectDrive.mkdir('Apps/LedgerBoard/Deletion');
-    for (const [path, source] of Object.entries(JSON.parse(sessionStorage.getItem('project-test-drive')))) window.__projectDrive.put(path, source);
+    for (const [path, source] of Object.entries(JSON.parse(window.sessionStorage.getItem('project-test-drive')))) window.__projectDrive.put(path, source);
   });
   await page.clock.install();
   await page.locator('#startContinue').click();

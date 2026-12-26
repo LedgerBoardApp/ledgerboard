@@ -90,9 +90,11 @@ function install(windowObject, options = {}) {
     record.name = name;
     const parent = path.split('/').slice(0, -1).join('/');
     const next = parent ? `${parent}/${name}` : name;
-    for (const [old, id] of [...state.files]) if (old === path || old.startsWith(`${path}/`)) {
-      state.files.delete(old);
-      state.files.set(`${next}${old.slice(path.length)}`, id);
+    for (const [old, id] of [...state.files]) {
+      if (old === path || old.startsWith(`${path}/`)) {
+        state.files.delete(old);
+        state.files.set(`${next}${old.slice(path.length)}`, id);
+      }
     }
   }
   function removeFolder(path) {

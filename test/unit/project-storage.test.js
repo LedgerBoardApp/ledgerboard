@@ -732,7 +732,7 @@ test('saving ours waits for an in-flight incoming check before clearing a board 
   const checking = sync.check(record.id, { force: true });
   await entered;
   const resolving = sync.resolve(record.id, board, 'save');
-  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => globalThis.setImmediate(resolve));
   assert.equal((await store.conflicts(record.id))[board]?.kind, 'board-invalid');
   release();
   await Promise.all([checking, resolving]);
@@ -807,7 +807,7 @@ test('a link sent in an earlier attempt follows a local renumbering but a receiv
 });
 
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {
-  const { store, record, provider, sync } = await boardSetup();
+  const { record, provider, sync } = await boardSetup();
   const local = await store.read(record.id, board);
   provider.files.delete(board);
   await sync.check(record.id);
