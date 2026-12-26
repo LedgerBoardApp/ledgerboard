@@ -100,14 +100,14 @@ function install(windowObject, options = {}) {
   function removeFolder(path) {
     const record = find(path);
     if (!record) return;
-    function erase(item) {
-      for (const id of state.children.get(item.id)?.values() ?? []) if (state.items.has(id)) erase(state.items.get(id));
-      state.children.delete(item.id);
-      state.items.delete(item.id);
-      for (const [name, id] of state.files) if (id === item.id) state.files.delete(name);
-    }
     state.children.get(record.parent)?.delete(record.name);
     erase(record);
+  }
+  function erase(item) {
+    for (const id of state.children.get(item.id)?.values() ?? []) if (state.items.has(id)) erase(state.items.get(id));
+    state.children.delete(item.id);
+    state.items.delete(item.id);
+    for (const [name, id] of state.files) if (id === item.id) state.files.delete(name);
   }
   function response(status, body, headers = {}) {
     return new globalThis.Response(body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body),
@@ -232,7 +232,8 @@ function install(windowObject, options = {}) {
     if (method === 'DELETE') {
       if (!record) return response(404, {});
       const invalid = guard(record, options); if (invalid) return invalid;
-      state.children.get(record.parent)?.delete(record.name); state.items.delete(record.id); state.files.delete(recordPath(record));
+      state.children.get(record.parent)?.delete(record.name);
+      erase(record);
       return response(204);
     }
     return record ? response(200, output(record)) : response(404, {});

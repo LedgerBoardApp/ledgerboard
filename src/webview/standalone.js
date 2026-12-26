@@ -58,6 +58,7 @@
   let projectPersistent = null;
   let projectPersistenceAsked = false;
   const projectConnections = new Map();
+  const projectOpenings = new Map();
   const FOLDER_POLL_INTERVAL_MS = 1000;
 
   function memoryBundle() {
@@ -1035,12 +1036,12 @@
         if (handle.kind === "directory") {
           if (path.startsWith("diagrams/")) folders.push(path);
           await visit(handle, path);
-        } else if (/^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) entries.push([path, await readText(handle)]);
+        } else if (/^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) entries.push([path, handle]);
       }
     }
     try { await visit(await directory.getDirectoryHandle("diagrams"), "diagrams"); }
     catch (error) { if (error?.name !== "NotFoundError") throw error; }
-    return { entries, folders };
+    return { entries: await window.LedgerBoardProjectStorage.mapFiles(entries, async ([path, handle]) => [path, await readText(handle)]), folders };
   }
 
   async function projectFromComputer() {
@@ -1075,10 +1076,7 @@
     const next = new Map();
     const diagrams = files.filter((file) => file.path.startsWith("diagrams/")).sort((left, right) => Number(right.path.startsWith("diagrams/packs/")) - Number(left.path.startsWith("diagrams/packs/")));
     const copy = async (file) => { next.set(file.path, { source: file.source, revision: await provider.write(target, file.path, file.source) }); };
-    for (let index = 0; index < diagrams.length; index += 4) {
-      const batch = diagrams.slice(index, index + 4);
-      await Promise.all(batch.map(copy));
-    }
+    await window.LedgerBoardProjectStorage.mapFiles(diagrams, copy);
     for (const name of [FILES.config, FILES.board, FILES.history]) {
       const file = files.find((entry) => entry.path === name);
       if (file) await copy(file);
@@ -1244,27 +1242,37 @@
     }
   }
 
-  async function projectRemoteFiles(item) {
+  function projectOpenAborted(signal) {
+    if (signal?.aborted) throw new DOMException("The project was not opened.", "AbortError");
+  }
+
+  async function projectRemoteFiles(item, context = {}) {
     const remote = item.remote || { root: "app", path: [] };
     const provider = projectRemoteProvider(remote);
     const record = projectRemoteRecord(remote);
     const files = new Map();
     if (item.legacy) {
-      const root = await provider.root("app");
-      const items = await provider.list(root);
+      const root = await provider.root("app", context.signal);
+      const items = await provider.list(root, context.signal);
+      projectOpenAborted(context.signal);
       const legacy = window.LedgerBoardProjectStorage.legacyFiles(items);
+      const board = item.legacy === "board" ? Object.values(FILES).flatMap((name) => {
+        const found = items.find((entry) => entry.name === name);
+        return found ? [{ name, item: found }] : [];
+      }) : [];
+      const versions = window.LedgerBoardProjectStorage.legacyVersions(items);
+      const reads = await window.LedgerBoardProjectStorage.mapFiles([...board, ...versions], async (entry) => provider.read(record, entry.name, {
+        item: entry.item || entry, revision: provider.revision((entry.item || entry).eTag),
+      }, context.signal), { signal: context.signal, progress: context.progress });
       if (item.legacy === "board") {
-        for (const name of Object.values(FILES)) {
-          const found = items.find((entry) => entry.name === name);
-          if (!found) continue;
-          const value = await provider.read(record, name, { item: found, revision: provider.revision(found.eTag) });
-          if (value) files.set(name, { ...value, path: name });
+        for (const [index, entry] of board.entries()) {
+          const value = reads[index];
+          if (value) files.set(entry.name, { ...value, path: entry.name });
         }
       }
-      const versions = window.LedgerBoardProjectStorage.legacyVersions(items);
       const names = new Set(files.keys());
-      for (const version of versions) {
-        const value = await provider.read(record, version.name, { item: version, revision: provider.revision(version.eTag) });
+      for (const [index, version] of versions.entries()) {
+        const value = reads[board.length + index];
         if (!value) continue;
         const metadata = window.LedgerBoardDiagramLinks.metadata(value.source);
         if (item.legacy === "board" && files.has(FILES.board)) {
@@ -1277,14 +1285,15 @@
       }
       return files;
     }
-    const tree = await provider.tree(record);
-    for (const entry of tree) {
-      if (entry.directory) { files.set(entry.path, { path: entry.path, directory: true }); continue; }
-      if (entry.path === FILES.board || entry.path === FILES.config || entry.path === FILES.history
-        || entry.path.startsWith("diagrams/") && /\.(ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(entry.path)) {
-        const value = await provider.read(record, entry.path, entry);
-        if (value) files.set(entry.path, { ...value, path: entry.path, modified: entry.modified });
-      } else files.set(entry.path, { ...entry, path: entry.path });
+    const tree = await provider.tree(record, item.entry, context.signal);
+    projectOpenAborted(context.signal);
+    for (const entry of tree) if (entry.directory) files.set(entry.path, { path: entry.path, directory: true });
+    const eligible = tree.filter((entry) => !entry.directory && window.LedgerBoardProjectStorage.managed(entry.path));
+    const reads = await window.LedgerBoardProjectStorage.mapFiles(eligible, (entry) => provider.read(record, entry.path, entry, context.signal),
+      { signal: context.signal, progress: context.progress });
+    for (const [index, entry] of eligible.entries()) {
+      const value = reads[index];
+      if (value) files.set(entry.path, { ...value, path: entry.path, modified: entry.modified });
     }
     return files;
   }
@@ -1345,14 +1354,15 @@
       previews: metadata.slice(0, 1).map(({ file, value }) => ({ source: file.source, title: value?.title || file.path.split("/").at(-1) })) };
   }
 
-  async function projectLegacyMarker(legacy) {
+  async function projectLegacyMarker(legacy, signal) {
     const provider = projectRemoteProvider({ root: "app" });
-    const root = await provider.root("app");
-    for (const item of (await provider.list(root)).filter((entry) => entry.folder)) {
+    const root = await provider.root("app", signal);
+    for (const item of (await provider.list(root, signal)).filter((entry) => entry.folder)) {
+      projectOpenAborted(signal);
       const record = projectRemoteRecord({ root: "app", path: [item.name], id: item.id });
-      const found = await provider.meta(record, ".ledgerboard-project.json");
+      const found = await provider.meta(record, ".ledgerboard-project.json", signal);
       if (!found) continue;
-      const value = await provider.read(record, ".ledgerboard-project.json", found);
+      const value = await provider.read(record, ".ledgerboard-project.json", found, signal);
       if (!value) continue;
       let marker;
       try { marker = JSON.parse(value.source); } catch { continue; }
@@ -1361,7 +1371,51 @@
     return null;
   }
 
-  async function projectOpen(item) {
+  async function startProjectOpen(item, opening) {
+    const controller = new AbortController();
+    const store = getProjectStore();
+    const context = { signal: controller.signal, created: new Set(), remoteFolder: null, pendingWrites: null,
+      progress: (done, total) => { if (opening && !controller.signal.aborted) dispatch({ type: "projectOpenProgress", opening, done, total }); } };
+    if (opening) projectOpenings.set(opening, controller);
+    try { return await projectOpen(item, context); }
+    catch (error) {
+      if (!controller.signal.aborted) throw error;
+      try {
+        if (context.pendingWrites) await Promise.allSettled([context.pendingWrites]);
+        if (context.remoteFolder) {
+          const { record, known } = context.remoteFolder;
+          const provider = projectRemoteProvider(record.remote);
+          if (provider.removeFolder && !await provider.removeFolder(record, known)) dispatch({
+            type: "notice", tone: "warning", message: "The cancelled copy was kept because it contains other files.",
+          });
+        }
+      } catch (cleanup) {
+        dispatch({ type: "notice", tone: "warning", message: `The cancelled OneDrive copy could not be removed: ${errorMessage(cleanup)}` });
+      } finally {
+        for (const id of context.created) await store.erase(id);
+      }
+      return { ok: false, cancelled: true };
+    } finally { if (opening && projectOpenings.get(opening) === controller) projectOpenings.delete(opening); }
+  }
+
+  async function projectLegacyCopies(record, files, context) {
+    const provider = projectRemoteProvider(record.remote);
+    const pending = window.LedgerBoardProjectStorage.mapFiles([...files].filter((file) => !file.directory), async (file) => {
+      if (context.signal.aborted) return null;
+      const known = { source: file.source };
+      context.remoteFolder?.known.set(file.path, known);
+      const revision = await provider.write(record, file.path, file.source);
+      known.revision = revision;
+      return { path: file.path, source: file.source, revision };
+    });
+    context.pendingWrites = pending;
+    const values = await pending;
+    projectOpenAborted(context.signal);
+    return values.filter(Boolean);
+  }
+
+  async function projectOpen(item, context = {}) {
+    projectOpenAborted(context.signal);
     const store = getProjectStore();
     if (item.place === "computer" || item.key === "computer") {
       await openRememberedBoard();
@@ -1370,6 +1424,7 @@
     if (item.local) {
       const record = (await store.list(item.id))[0];
       if (!record) throw new Error("This project is no longer on this device.");
+      projectOpenAborted(context.signal);
       const same = projectRecord?.id === record.id;
       if (!same) {
         await clearActiveProject({ keepRecent: true });
@@ -1387,29 +1442,31 @@
       return { project: publicProject() };
     }
     let record = item.legacy ? (await store.list()).find((current) => !current.released && current.legacy === item.legacy) : (await store.list()).find((current) => !current.released && window.LedgerBoardProjectStorage.sameRemote(current.remote, item.remote));
-    if (record && !record.incomplete) return projectOpen({ local: true, id: record.id });
+    if (record && !record.incomplete) return projectOpen({ local: true, id: record.id }, context);
     const remote = item.remote || { root: "app", path: [] };
     const provider = projectRemoteProvider(remote);
     if (item.legacy) {
-      const existing = record?.remote ? { remote: record.remote } : await projectLegacyMarker(item.legacy);
+      const existing = record?.remote ? { remote: record.remote } : await projectLegacyMarker(item.legacy, context.signal);
       if (existing) {
-        record ||= await store.create({ name: item.name, kind: item.legacy === "board" ? "board" : "diagram", active: false });
+        if (!record) { record = await store.create({ name: item.name, kind: item.legacy === "board" ? "board" : "diagram", active: false, incomplete: true }); context.created?.add(record.id); }
+        projectOpenAborted(context.signal);
         record = await store.update(record.id, { place: "onedrive", remote: existing.remote, legacy: item.legacy, locationPath: ["Apps", "LedgerBoard", existing.remote.path.at(-1)] });
-        const saved = await projectRemoteFiles({ remote: existing.remote });
+        const saved = await projectRemoteFiles({ remote: existing.remote }, context);
+        projectOpenAborted(context.signal);
         for (const file of saved.values()) if (file.directory) await store.mkdir(record.id, file.path);
         await store.accept(record.id, [...saved.values()].filter((file) => !file.directory).map((file) => ({ path: file.path, source: file.source, revision: file.revision })));
         if (record.incomplete) {
-          const originals = await projectRemoteFiles(item);
-          for (const [path, file] of originals) if (!file.directory && !saved.has(path)) {
-            const revision = await provider.write(record, path, file.source);
-            await store.accept(record.id, [{ path, source: file.source, revision }]);
-          }
+          const originals = await projectRemoteFiles(item, context);
+          const missing = [...originals.values()].filter((file) => !file.directory && !saved.has(file.path));
+          const copies = await projectLegacyCopies(record, missing, context);
+          await store.accept(record.id, copies);
           record = await store.update(record.id, { incomplete: false });
         }
-        return projectOpen({ local: true, id: record.id });
+        return projectOpen({ local: true, id: record.id }, context);
       }
     }
-    const files = await projectRemoteFiles(item);
+    const files = await projectRemoteFiles(item, context);
+    projectOpenAborted(context.signal);
     const board = files.has(FILES.board);
     const diagrams = [...files.keys()].some((path) => path.startsWith("diagrams/") && /\.(ledgerdraw|ledger\.json)$/i.test(path));
     if (!board && !diagrams) throw new Error("This folder has no board or diagrams.");
@@ -1417,27 +1474,31 @@
     if (board && files.has(FILES.config)) name = window.LedgerBoardModel.parseConfig(files.get(FILES.config).source).workspace?.boardTitle || name;
     const kind = board ? "board" : "diagram";
     if (item.legacy) {
-      record ||= await store.create({ name, kind, active: false });
+      if (!record) { record = await store.create({ name, kind, active: false, incomplete: true }); context.created?.add(record.id); }
       record = await store.update(record.id, { legacy: item.legacy, incomplete: true });
       const folder = await provider.projectFolder(name);
+      context.remoteFolder = { record: { remote: folder.place }, known: new Map() };
+      projectOpenAborted(context.signal);
       record = await store.update(record.id, { place: "onedrive", remote: folder.place, locationPath: folder.path });
-      await provider.write(record, ".ledgerboard-project.json", JSON.stringify({ legacy: item.legacy }));
-      const copies = new Map();
-      for (const [path, file] of files) {
-        if (file.directory) continue;
-        const revision = await provider.write(record, path, file.source);
-        copies.set(path, { path, source: file.source, revision });
-      }
-      await store.accept(record.id, [...copies.values()]);
+      const marker = { source: JSON.stringify({ legacy: item.legacy }) };
+      context.remoteFolder?.known.set(".ledgerboard-project.json", marker);
+      marker.revision = await provider.write(record, ".ledgerboard-project.json", marker.source);
+      projectOpenAborted(context.signal);
+      const copies = await projectLegacyCopies(record, files.values(), context);
+      await store.accept(record.id, copies);
       record = await store.update(record.id, { incomplete: false });
     } else {
-      record = await store.create({ name, kind, active: false });
+      record = await store.create({ name, kind, active: false, incomplete: true });
+      context.created?.add(record.id);
+      projectOpenAborted(context.signal);
       record = await store.update(record.id, { place: "onedrive", remote, locationPath: item.path || [] });
       for (const file of files.values()) if (file.directory) await store.mkdir(record.id, file.path);
       await store.accept(record.id, [...files.values()].filter((file) => !file.directory).map((file) => ({ path: file.path, source: file.source, revision: file.revision })));
+      record = await store.update(record.id, { incomplete: false });
     }
+    projectOpenAborted(context.signal);
     if (item.changed) await store.update(record.id, { changed: Date.parse(item.changed) || record.changed });
-    return projectOpen({ local: true, id: record.id });
+    return projectOpen({ local: true, id: record.id }, context);
   }
 
   async function clearActiveProject({ keepRecent = false, release = false } = {}) {
@@ -3249,7 +3310,7 @@
       await projectDiagram(message.title);
       return;
     }
-    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectCurrent", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectRemove", "projectDisconnect"].includes(message.type)) {
+    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectCurrent", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectOpenCancel", "projectRemove", "projectDisconnect"].includes(message.type)) {
       try {
         let result = {};
         if (message.type === "projectEnsure") result = { project: publicProject(await ensureProject(message.kind || "diagram")) };
@@ -3269,7 +3330,8 @@
         if (message.type === "projectSummary") result = await projectSummary();
         if (message.type === "projectList") result = await projectList(message);
         if (message.type === "projectDetails") result = await projectDetails(message.item);
-        if (message.type === "projectOpen") result = await projectOpen(message.item);
+        if (message.type === "projectOpen") result = await startProjectOpen(message.item, message.opening);
+        if (message.type === "projectOpenCancel") { projectOpenings.get(message.opening)?.abort(); result = { ok: true }; }
         if (message.type === "projectRemove") result = await projectRemove(message);
         if (message.type === "projectDisconnect") result = await projectDisconnect();
         if (message.type === "projectCancel") { projectPlaceAttempt++; projectAuth?.cancel(); result = { ok: true }; }

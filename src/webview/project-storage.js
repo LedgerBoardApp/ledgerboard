@@ -24,6 +24,44 @@
   const failure = (name, message = "") => new DOMException(message || name, name);
   const clone = (value) => value == null ? value : structuredClone(value);
 
+  async function mapFiles(items, work, { limit = 6, signal, progress } = {}) {
+    if (!Number.isInteger(limit) || limit < 1) throw new TypeError("File work needs a positive limit.");
+    const values = [...items];
+    const result = new Array(values.length);
+    let next = 0;
+    let done = 0;
+    let failed = false;
+    let rejectAbort;
+    const aborted = () => {
+      if (signal?.aborted) throw signal.reason?.name === "AbortError" ? signal.reason : failure("AbortError", "The operation was cancelled.");
+    };
+    const listener = () => {
+      try { aborted(); } catch (error) { rejectAbort?.(error); }
+    };
+    const cancellation = signal ? new Promise((resolve, reject) => { rejectAbort = reject; }) : null;
+    if (signal) signal.addEventListener("abort", listener, { once: true });
+    try {
+      aborted();
+      progress?.(0, values.length);
+      async function worker() {
+        while (!failed && next < values.length) {
+          if (signal?.aborted) return;
+          const index = next++;
+          try {
+            result[index] = await work(values[index], index);
+            done++;
+            if (!signal?.aborted) progress?.(done, values.length);
+          } catch (error) { failed = true; throw error; }
+        }
+      }
+      const running = Promise.all(Array.from({ length: Math.min(limit, values.length) }, worker));
+      if (cancellation) await Promise.race([running, cancellation]);
+      else await running;
+      aborted();
+      return result;
+    } finally { if (signal) signal.removeEventListener("abort", listener); }
+  }
+
   function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000 } = {}) {
     const memory = new Map(STORES.map((name) => [name, new Map()]));
     const listeners = new Set();
@@ -911,11 +949,11 @@
     }
     const latest = (left, right) => (Date.parse(right.modified || right.lastModifiedDateTime || "") || 0) - (Date.parse(left.modified || left.lastModifiedDateTime || "") || 0)
       || left.name.localeCompare(right.name);
-    return [...groups.values()].flatMap((group) => {
+    return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right)).flatMap(([, group]) => {
       const parents = new Set(group.map((item) => item.parent).filter((value) => value !== "0"));
       const leaves = group.filter((item) => !parents.has(item.token));
-      return (leaves.length ? leaves : group).sort(latest).slice(0, 1);
-    }).sort((left, right) => left.name.localeCompare(right.name));
+      return (leaves.length ? leaves : group).sort(latest);
+    });
   }
 
   function diagramPath(title, extension, existing) {
@@ -926,15 +964,16 @@
     return next;
   }
 
-  function relativeDate(value, now = Date.now()) {
+  function relativeDate(value, now = Date.now(), offset) {
     const date = typeof value === "number" ? value : Date.parse(value);
     if (!Number.isFinite(date)) return "";
-    const day = (value) => Math.floor(value / 86_400_000);
+    const local = (value) => value - (Number.isFinite(offset) ? offset : new Date(value).getTimezoneOffset()) * 60_000;
+    const day = (value) => Math.floor(local(value) / 86_400_000);
     const difference = day(now) - day(date);
     if (difference <= 0) return "Changed today";
     if (difference === 1) return "Changed yesterday";
     if (difference < 7) return `Changed ${difference} days ago`;
-    return `Changed ${new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(date)}`;
+    return `Changed ${new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(local(date))}`;
   }
 
   function diagramTickets(source) {
@@ -1312,6 +1351,7 @@
           return state(id, { place: record.place, state: "gone", conflicts: [...(conflict.get(id) ?? [])], message: "This project is no longer in OneDrive. Your copy is still here." });
         }
         const changed = new Map();
+        const candidates = [];
         for (const [path, item] of outside) {
           if (!item.revision) continue;
           const old = revisions.get(path);
@@ -1319,13 +1359,17 @@
           if (known[path]?.kind === "diagram" && known[path].revision === item.revision) continue;
           if (known[path]?.kind === "board" && known[path].revisions?.[path] === item.revision) continue;
           if (known[path]?.kind === "board-invalid" && known[path].revision === item.revision) continue;
-          let read;
-          try { read = await provider.read(record, path, item); }
-          catch (error) {
-            const kind = ["auth", "reconnect-required", "consent-denied"].includes(error?.code) ? "auth" : error?.code === "offline" ? "offline" : "error";
-            return state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions),
-              message: kind === "offline" ? "Your changes will save when the connection is back." : kind === "auth" ? "Sign in to OneDrive to continue." : "OneDrive could not be checked. Your copy is still here." });
-          }
+          candidates.push([path, item]);
+        }
+        let reads;
+        try { reads = await mapFiles(candidates, async ([path, item]) => provider.read(record, path, item)); }
+        catch (error) {
+          const kind = ["auth", "reconnect-required", "consent-denied"].includes(error?.code) ? "auth" : error?.code === "offline" ? "offline" : "error";
+          return state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions),
+            message: kind === "offline" ? "Your changes will save when the connection is back." : kind === "auth" ? "Sign in to OneDrive to continue." : "OneDrive could not be checked. Your copy is still here." });
+        }
+        for (const [index, [path, item]] of candidates.entries()) {
+          const read = reads[index];
           if (!read) {
             outside.delete(path);
             if (revisions.get(path)?.revision && !revisions.get(path)?.deleted) removed.push(revisions.get(path));
@@ -1596,5 +1640,5 @@
     });
   }
 
-  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, relativeDate });
+  return Object.freeze({ BOARD, managed, folder, createStore, createSync, revisionOf, projectName, copyPath, sortFolders, sameRemote, legacyFiles, legacyVersions, diagramPath, diagramTitle, relativeDate, mapFiles });
 });

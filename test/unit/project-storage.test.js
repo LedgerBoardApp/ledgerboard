@@ -863,6 +863,34 @@ test('incoming changes update unchanged files and revisions without reading unch
   assert.equal(other.state(record.id).state, 'saved');
 });
 
+test('a project check reads up to six changed files at once', async () => {
+  const { store, record } = await setup();
+  const provider = fakeProvider();
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  await store.update(record.id, { place: 'onedrive' });
+  for (let index = 0; index < 12; index++) provider.files.set(`diagrams/${index}.ledgerdraw`, { source: `drawing ${index}`, revision: '1' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let active = 0;
+  let maximum = 0;
+  const started = [];
+  provider.read = async (folder, path) => {
+    started.push(path);
+    active++;
+    maximum = Math.max(maximum, active);
+    await gate;
+    active--;
+    return provider.files.get(path);
+  };
+  const checking = sync.check(record.id, { force: true });
+  await new Promise((resolve) => globalThis.setImmediate(resolve));
+  try { assert.equal(started.length, 6); }
+  finally { release(); await checking; }
+  assert.equal(maximum, 6);
+  assert.equal(started.length, 12);
+  assert.equal(await store.read(record.id, 'diagrams/11.ledgerdraw'), 'drawing 11');
+});
+
 test('concurrent board changes use the last cloud bundle as the common ancestor', async () => {
   const { store, record, provider, base } = await boardSetup();
   const bases = [];
@@ -1424,7 +1452,7 @@ test('diagram conflict titles come from compact and legacy headers without parsi
   assert.equal(project.diagramTitle('not a drawing', 'fallback'), 'fallback');
 });
 
-test('legacy versions choose the newest leaf per diagram and leave their originals alone', () => {
+test('legacy versions keep every leaf per diagram, newest first, and leave their originals alone', () => {
   const hash = (value) => value.repeat(64);
   const token = (value) => value.repeat(32);
   const item = (group, revision, parent, date, extension = 'ledgerdraw') => ({
@@ -1438,8 +1466,36 @@ test('legacy versions choose the newest leaf per diagram and leave their origina
   const board = ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'].map((name) => ({ name }));
   assert.deepEqual(project.legacyFiles([...board, first, child, sibling, second]).versions.map((value) => value.name), [first, child, sibling, second].map((value) => value.name));
   assert.equal(project.legacyFiles(board).board, true);
-  assert.deepEqual(project.legacyVersions([first, child, sibling, second]).map((value) => value.name), [sibling.name, second.name].sort());
+  assert.deepEqual(project.legacyVersions([first, child, sibling, second]).map((value) => value.name), [sibling.name, child.name, second.name]);
   assert.equal(project.legacyVersions([first, child]).at(0).name, child.name);
+});
+
+test('bounded file work preserves order and stops scheduling when cancelled', async () => {
+  const controller = new globalThis.AbortController();
+  const started = [];
+  const progress = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const running = project.mapFiles([0, 1, 2, 3, 4], async (value) => {
+    started.push(value);
+    if (value < 2) await gate;
+    return value * 2;
+  }, { limit: 2, signal: controller.signal, progress: (done, total) => progress.push([done, total]) });
+  assert.deepEqual(started, [0, 1]);
+  controller.abort();
+  await assert.rejects(running, { name: 'AbortError' });
+  release();
+  await new Promise((resolve) => globalThis.setImmediate(resolve));
+  assert.deepEqual(started, [0, 1]);
+  assert.deepEqual(progress, [[0, 5]]);
+  const finished = [];
+  const ordered = await project.mapFiles([0, 1, 2], async (value) => {
+    if (value === 0) await new Promise((resolve) => globalThis.setImmediate(resolve));
+    finished.push(value);
+    return value * 2;
+  }, { limit: 2 });
+  assert.deepEqual(finished, [1, 2, 0]);
+  assert.deepEqual(ordered, [0, 2, 4]);
 });
 
 test('folder sorting, remote identity and changed dates are stable and human', () => {
@@ -1447,7 +1503,12 @@ test('folder sorting, remote identity and changed dates are stable and human', (
   assert.equal(project.sameRemote({ root: 'drive', path: ['A'], id: '1' }, { root: 'drive', path: ['Renamed'], id: '1' }), true);
   assert.equal(project.sameRemote({ root: 'drive', path: ['A'], id: '1' }, { root: 'drive', path: ['A'], id: '2' }), false);
   const now = Date.parse('2026-12-25T12:00:00Z');
-  assert.equal(project.relativeDate('2026-12-24T23:00:00Z', now), 'Changed yesterday');
-  assert.equal(project.relativeDate('2026-12-25T01:00:00Z', now), 'Changed today');
+  assert.equal(project.relativeDate('2026-12-24T23:00:00Z', now, 0), 'Changed yesterday');
+  assert.equal(project.relativeDate('2026-12-25T01:00:00Z', now, 0), 'Changed today');
+  assert.equal(project.relativeDate('2026-12-25T11:00:00Z', now, -780), 'Changed today');
+  assert.equal(project.relativeDate('2026-12-24T11:00:00Z', now, -780), 'Changed yesterday');
+  assert.equal(project.relativeDate('2026-12-10T11:00:00Z', now, -780), 'Changed Dec 11');
+  assert.equal(project.relativeDate('2026-12-25T00:30:00Z', Date.parse('2026-12-25T09:00:00Z'), 480), 'Changed yesterday');
+  assert.equal(project.relativeDate('2026-12-10T00:30:00Z', Date.parse('2026-12-25T01:00:00Z'), 480), 'Changed Dec 9');
   assert.equal(project.diagramPath('A/B', '.ledgerdraw', new Set(['diagrams/A-B.ledgerdraw'])), 'diagrams/A-B 2.ledgerdraw');
 });

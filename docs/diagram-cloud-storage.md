@@ -86,9 +86,9 @@ registration. The default account mode supports personal and organizational acco
 
 New web project files use ordinary names inside `diagrams/`. The older separate version names
 contain a hash of the diagram ID, an independent version ID, an optional parent ID and a
-SHA-256 digest. The project list selects the newest leaf per diagram and copies it into the
-project without replacing old files. Local folder selection remains separate and is not a
-OneDrive picker.
+SHA-256 digest. The project list keeps every latest leaf per diagram, including versions saved
+separately from the same original, and copies each under its own name without replacing old
+files. Local folder selection remains separate and is not a OneDrive picker.
 
 ## Google Drive
 

@@ -30,10 +30,15 @@
     function pending(name) { return Boolean(isOpen() && (name ? field(name).value !== draft[name] : textFields.some((key) => pending(key)))); }
     function values() { return Object.fromEntries(Object.entries(fields).map(([key]) => [key, field(key).value])); }
     function setDraft(name, value) { draft[name] = value; applied[name] = textFields.includes(name) ? model.normalizeText(value, name) : value; }
+    function sameTyping(name, value) {
+      if (!textFields.includes(name) || document.activeElement !== field(name)) return false;
+      const lineEnds = (text) => String(text ?? "").split("\n").map((line) => line.trimEnd()).join("\n");
+      return lineEnds(field(name).value) === lineEnds(value);
+    }
 
     function setField(name, value) {
       const input = field(name);
-      if (input.value === value) return;
+      if (input.value === value || sameTyping(name, value)) return;
       const active = document.activeElement === input;
       const start = textFields.includes(name) && active ? input.selectionStart : null;
       const end = textFields.includes(name) && active ? input.selectionEnd : null;
@@ -147,8 +152,9 @@
       for (const [name, value] of Object.entries(next)) {
         if (pending(name)) continue;
         if (applied[name] !== value || !Object.hasOwn(applied, name)) {
+          const keep = sameTyping(name, value);
           setField(name, value);
-          setDraft(name, value);
+          setDraft(name, keep ? field(name).value : value);
         }
       }
       namePanel(applied.title);
@@ -171,8 +177,9 @@
         if (tidyField && textFields.includes(name)) {
           const value = model.normalizeText(raw, name);
           if (value !== raw && !inputError(name, raw)) {
+            const keep = sameTyping(name, value);
             setField(name, value);
-            setDraft(name, value);
+            setDraft(name, keep ? raw : value);
           }
         }
         return true;
@@ -202,8 +209,9 @@
           const changed = apply(id, name, value);
           if (changed === false) return false;
         }
+        const keep = tidyField && sameTyping(name, value);
         if (tidyField && textFields.includes(name) && value !== raw) setField(name, value);
-        setDraft(name, tidyField && textFields.includes(name) ? value : raw);
+        setDraft(name, tidyField && textFields.includes(name) && !keep ? value : raw);
         applied[name] = value;
         if (name === "title") namePanel(value);
         if (name === "column") reveal(id, value);

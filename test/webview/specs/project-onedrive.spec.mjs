@@ -259,7 +259,9 @@ test('open a project shows the device first, then OneDrive and old saves without
   await page.locator('#landingOpenMenuButton').click();
   await expect(page.getByRole('heading', { name: 'Open a project' })).toBeVisible();
   await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
-  await expect(page.locator('#projectOpenLocal')).toHaveText('No projects here yet.');
+  await expect(page.locator('#projectOpenList')).toBeHidden();
+  await expect(page.locator('#projectOpenSignIn')).toBeHidden();
+  await expect(page.locator('#projectPlaceMessage')).toBeHidden();
   await page.locator('#projectPlaceOneDrive').click();
   const old = page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' });
   await expect(old).toBeVisible();
@@ -276,6 +278,66 @@ test('open a project shows the device first, then OneDrive and old saves without
   await page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' }).click();
   await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/BOARD.md') && path !== 'Apps/LedgerBoard/BOARD.md').length)).toBe(1);
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md'])).toBe(before);
+});
+
+test('opening a large project reads six files at once, reports progress and cancels without leaving a copy', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate((drawing) => {
+    const drive = window.__projectDrive;
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const root = 'Apps/LedgerBoard/Garden plan';
+    drive.put(`${root}/BOARD.md`, bundle.boardSource);
+    drive.put(`${root}/KANBAN-CONFIG.md`, bundle.configSource.replace('Untitled board', 'Garden plan'));
+    drive.put(`${root}/KANBAN-HISTORY.md`, bundle.historySource);
+    for (let index = 1; index <= 12; index++) {
+      drive.put(`${root}/diagrams/Drawing ${index}.ledger.json`,
+        JSON.stringify({ ...drawing, version: 1, id: `drawing${index}`, title: `Drawing ${index}` }));
+    }
+    const ids = new Set([...drive.state.files].filter(([path]) => path.startsWith(`${root}/`)).map(([, id]) => id));
+    const fetch = window.fetch;
+    let release;
+    window.__projectOpenReads = { started: [], active: 0, maximum: 0, done: 0, hold: false };
+    window.__releaseProjectOpen = () => { const previous = release; release = undefined; window.__projectOpenGate = null; previous?.(); };
+    window.fetch = async (url, options) => {
+      const address = new URL(url);
+      if (window.__projectOpenReads.hold && address.hostname === 'fake-my.sharepoint.com' && ids.has(address.pathname.split('/')[2])) {
+        const reads = window.__projectOpenReads;
+        reads.started.push(address.pathname.split('/')[2]);
+        reads.active++;
+        reads.maximum = Math.max(reads.maximum, reads.active);
+        if (!window.__projectOpenGate) window.__projectOpenGate = new Promise((done) => { release = done; });
+        const gate = window.__projectOpenGate;
+        try { await gate; return await fetch(url, options); }
+        finally { reads.active--; reads.done++; }
+      }
+      return fetch(url, options);
+    };
+  }, simpleDiagram());
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  const row = page.locator('#projectOpenRemote').getByRole('button', { name: 'Garden plan' });
+  await expect(row).toBeVisible();
+  await expect(row.locator('.project-open-details')).toContainText('12 diagrams');
+  await page.evaluate(() => { window.__projectOpenReads.hold = true; });
+  await row.click();
+  await expect(page.locator('#projectOpenProgress')).toHaveText('Opening Garden plan');
+  await expect(row.locator('.project-open-details')).toHaveText('Opening… 0 of 15');
+  await expect.poll(() => page.evaluate(() => window.__projectOpenReads.started.length), { timeout: 2000 }).toBe(6);
+  await page.evaluate(() => window.__releaseProjectOpen());
+  await expect(row.locator('.project-open-details')).toHaveText('Opening… 6 of 15');
+  await expect.poll(() => page.evaluate(() => window.__projectOpenReads.started.length)).toBe(12);
+  await page.locator('#projectPlaceClose').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect.poll(() => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).some((item) => item.name === 'Garden plan'))).toBe(false);
+  await expect(page.locator('#startContinue')).toBeHidden();
+  await page.evaluate(() => { window.__projectOpenReads.hold = false; window.__releaseProjectOpen(); });
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.locator('#projectOpenRemote').getByRole('button', { name: 'Garden plan' })).toBeVisible();
+  await page.locator('#projectOpenRemote').getByRole('button', { name: 'Garden plan' }).click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect(page.locator('#projectName')).toHaveText('Garden plan');
+  expect(await page.evaluate(() => window.__projectOpenReads.maximum)).toBe(6);
 });
 
 test('Open uses its own copy, and the cloud and project menu use their real symbols', async ({ page }, testInfo) => {
@@ -297,6 +359,8 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await expect(page.locator('#landing-onedrive clipPath rect')).toHaveAttribute('height', '13.300');
   await expect(page.locator('#landing-onedrive > g > path').first()).toHaveAttribute('fill', '#0f62b8');
   await expect(page.locator('#landing-onedrive > g > path').last()).toHaveAttribute('fill', '#3bbaf6');
+  await projectVisual(page, testInfo, 'open-newcomer');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 1280, height: 720 });
   for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
@@ -385,7 +449,7 @@ test('project rows have one left picture, counts and an arrow, and signing in li
     drive.state.calls.length = 0;
   }, simpleDiagram());
   await page.locator('#landingOpenMenuButton').click();
-  await expect(page.locator('#projectOpenSignIn')).toBeVisible();
+  await expect(page.locator('#projectOpenSignIn')).toBeHidden();
   await page.locator('#projectPlaceOneDrive').click();
   const row = page.locator('#projectOpenRemote').getByRole('button', { name: 'Rows' });
   const board = page.locator('#projectOpenRemote').getByRole('button', { name: 'Board only' });
@@ -467,7 +531,7 @@ test('newly visible project rows take the next detail reads and rows left behind
     };
   });
   await page.locator('#landingOpenMenuButton').click();
-  await expect(page.locator('#projectOpenSignIn')).toBeVisible();
+  await expect(page.locator('#projectOpenSignIn')).toBeHidden();
   await page.locator('#projectPlaceOneDrive').click();
   await expect.poll(() => page.evaluate(() => window.__projectDetailsStarted.length)).toBe(3);
   await page.locator('#projectPlaceDialog').evaluate((dialog) => { dialog.scrollTop = dialog.scrollHeight; });
@@ -543,8 +607,11 @@ test('old diagram versions open once under their own titles and keep the origina
     const group = 'a'.repeat(64);
     const parent = '1'.repeat(32);
     const child = '2'.repeat(32);
-    window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${parent}-0-${'3'.repeat(64)}.ledger.json`, source);
-    window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${child}-${parent}-${'4'.repeat(64)}.ledger.json`, source.replace('Earlier drawing', 'Latest drawing'));
+    const sibling = '3'.repeat(32);
+    const first = window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${parent}-0-${'3'.repeat(64)}.ledger.json`, source);
+    const second = window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${child}-${parent}-${'4'.repeat(64)}.ledger.json`, source.replace('Earlier drawing', 'Latest drawing').replace('"id":"old"', '"id":"child"'));
+    const third = window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${sibling}-${parent}-${'5'.repeat(64)}.ledger.json`, source.replace('Earlier drawing', 'Latest drawing').replace('"id":"old"', '"id":"sibling"'));
+    first.modified = '2026-12-20T12:00:00Z'; second.modified = '2026-12-21T12:00:00Z'; third.modified = '2026-12-22T12:00:00Z';
   });
   await page.locator('#landingOpenMenuButton').click();
   await page.locator('#projectPlaceOneDrive').click();
@@ -553,9 +620,78 @@ test('old diagram versions open once under their own titles and keep the origina
   await old.click();
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.getByTestId('home-card-open').getByText('Latest drawing', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('home-card-open').getByText('Latest drawing 2', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/Latest drawing.ledger.json')).length)).toBe(1);
-  expect(await page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.startsWith('Apps/LedgerBoard/lb-diagram-v1-')).length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/Latest drawing 2.ledger.json')).length)).toBe(1);
+  expect(await page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.startsWith('Apps/LedgerBoard/lb-diagram-v1-')).length)).toBe(3);
 });
+
+test('cancelling an old diagram copy removes only the new folder and keeps the originals', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate((drawing) => {
+    const drive = window.__projectDrive;
+    const path = `Apps/LedgerBoard/lb-diagram-v1-${'a'.repeat(64)}-${'1'.repeat(32)}-0-${'2'.repeat(64)}.ledger.json`;
+    drive.put(path, JSON.stringify({ ...drawing, version: 1, id: 'old', title: 'Legacy cancel' }));
+    const fetch = window.fetch;
+    let release;
+    const gate = new Promise((done) => { release = done; });
+    window.__releaseLegacyOpen = () => release();
+    window.fetch = async (url, options = {}) => {
+      if (options.method === 'PUT' && String(options.body).includes('Legacy cancel')) {
+        window.__legacyWriteStarted = true;
+        await gate;
+      }
+      return fetch(url, options);
+    };
+  }, simpleDiagram());
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  await page.locator('#projectOpenRemote').getByRole('button', { name: 'Diagrams saved earlier' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__legacyWriteStarted))).toBe(true);
+  await page.locator('#projectPlaceClose').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect(page.locator('#startContinue')).toBeHidden();
+  await page.evaluate(() => window.__releaseLegacyOpen());
+  await expect.poll(() => page.evaluate(() => [...window.__projectDrive.state.items.values()].some((item) => item.name === 'Diagrams saved earlier'))).toBe(false);
+  await expect.poll(() => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).list()).some((item) => item.legacy === 'diagrams'))).toBe(false);
+  expect(await page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.startsWith('Apps/LedgerBoard/lb-diagram-v1-')).length)).toBe(1);
+});
+
+for (const [field, remote] of [['title', 'description'], ['description', 'title']]) {
+  test(`a focused ticket ${field} keeps its trailing space when another computer changes ${remote}`, async ({ page }) => {
+    await fake(page);
+    await newBoard(page);
+    await quickAdd(page, 'Here');
+    await choose(page, 'Focused field');
+    await saved(page, appFile('Focused field'));
+    await page.clock.install({ time: new Date('2026-12-25T12:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-25T12:00:01Z'));
+    await openCardDialog(page, 'AO-001');
+    const input = page.locator(field === 'title' ? '#cardTitle' : '#cardDescription');
+    await input.fill('Half a sentence, and ');
+    await expect(input).toHaveValue('Half a sentence, and ');
+    await page.evaluate((remote) => {
+      const drive = window.__projectDrive;
+      const path = 'Apps/LedgerBoard/Focused field/BOARD.md';
+      const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+      const card = board.columns[0].cards[0];
+      if (remote === 'title') card.title = 'A title from another computer';
+      else card.detailValues.description = 'Details from another computer';
+      drive.put(path, window.LedgerBoardModel.serializeBoard(board));
+      window.__focusedProjectChange = false;
+      window.addEventListener('message', (event) => { if (event.data?.type === 'externalChange') window.__focusedProjectChange = true; });
+      window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+    }, remote);
+    await expect.poll(() => page.evaluate(() => Boolean(window.__focusedProjectChange))).toBe(true);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Half a sentence, and ');
+    await page.clock.fastForward(1600);
+    await expect(page.locator(remote === 'title' ? '#cardTitle' : '#cardDescription')).toHaveValue(remote === 'title' ? 'A title from another computer' : 'Details from another computer');
+    await input.pressSequentially('the rest');
+    await expect(input).toHaveValue('Half a sentence, and the rest');
+  });
+}
 
 test('opening a project on this device works offline and never asks to sign in again', async ({ page }) => {
   await fake(page);

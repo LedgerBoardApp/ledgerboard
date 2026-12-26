@@ -18,18 +18,21 @@ the project outside that limit. An installed app does not show Safari's warning.
 lists projects on this device first, then projects in OneDrive after sign-in. A folder with
 `BOARD.md` is a board project; a folder with diagrams but no board is a diagram project. The
 folder list reads names and never creates anything while browsing. Opening a project already on
-this device reuses that copy; opening it on another computer downloads a working copy.
+this device reuses that copy; opening it on another computer downloads a working copy. It reads
+up to six files at once and shows progress. Closing the dialog cancels opening without leaving
+a partial project.
 
 Moving copies the complete project and switches only when the copy has arrived. The old copy
 stays where it was. **Remove from this device** removes only the local working copy; it does not
-delete OneDrive files. It asks first when something has not been saved to a place. **Disconnect**
-signs out without deleting the project.
+delete OneDrive files. It asks first when something has not been saved to a place.
+**Sign out of OneDrive** leaves the project in place.
 
 Older releases saved a board as three files directly in `Apps/LedgerBoard` and saved separate
 diagram versions there. The project list still shows the old board by its title and groups the
-latest versions of the old diagrams as **Diagrams saved earlier**. Opening either makes a
-project folder and copies the files; it never changes the originals. Opening it again reuses
-that folder, including from another computer.
+latest versions of the old diagrams as **Diagrams saved earlier**. If two computers saved
+different versions from the same original, both are kept. Opening either makes a project
+folder and copies the files; it never changes the originals. Opening it again reuses that
+folder, including from another computer.
 
 OneDrive Files On-Demand can also synchronize an ordinary folder on a computer. Opening that
 folder directly uses the browser-folder or VS Code adapter; OneDrive controls downloads and
@@ -76,9 +79,9 @@ localStorage, the service worker, Markdown, or downloads. The working copy keeps
 folder ID and file revisions so a renamed folder can still be found and concurrent changes
 can be detected. It does not store an account name or a per-file provider ID.
 
-To remove OneDrive access, choose **Disconnect** and, if desired, revoke the registration in
-Microsoft account permissions. Removing a project from this device does not delete its OneDrive
-folder. To delete that folder, use OneDrive itself.
+To remove OneDrive access, choose **Sign out of OneDrive** and, if desired, revoke the
+registration in Microsoft account permissions. Removing a project from this device does not
+delete its OneDrive folder. To delete that folder, use OneDrive itself.
 
 ## Registration and references
 

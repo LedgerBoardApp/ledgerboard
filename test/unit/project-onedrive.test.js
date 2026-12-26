@@ -113,6 +113,29 @@ test('a listed folder needs no second folder read for details but a sync still r
   assert.equal(drive.state.calls.filter((call) => new URL(call.url).pathname === `/v1.0/me/drive/items/${entry.id}`).length, 1);
 });
 
+test('cancelling a new copy removes only its own files and preserves outside changes', async () => {
+  const { drive, provider } = setup();
+  const folder = await provider.projectFolder('Cancelled');
+  const record = { remote: folder.place };
+  const marker = '.ledgerboard-project.json';
+  const path = 'diagrams/Drawing.ledger.json';
+  const known = new Map([[marker, { source: 'marker' }], [path, { source: 'drawing' }]]);
+  known.get(marker).revision = await provider.write(record, marker, 'marker');
+  known.get(path).revision = await provider.write(record, path, 'drawing');
+  drive.put('Apps/LedgerBoard/Cancelled/diagrams/Drawing.ledger.json', 'outside');
+  assert.equal(await provider.removeFolder(record, known), false);
+  assert.equal(drive.files()['Apps/LedgerBoard/Cancelled/diagrams/Drawing.ledger.json'], 'outside');
+  drive.put('Apps/LedgerBoard/Cancelled/diagrams/Drawing.ledger.json', 'drawing');
+  const next = await provider.meta(record, path);
+  known.get(path).revision = next.revision;
+  drive.put('Apps/LedgerBoard/Cancelled/other.txt', 'outside');
+  assert.equal(await provider.removeFolder(record, known), false);
+  drive.remove('Apps/LedgerBoard/Cancelled/other.txt');
+  assert.equal(await provider.removeFolder(record, known), true);
+  assert.equal(drive.state.items.has(folder.place.id), false);
+  assert.deepEqual(drive.files(), {});
+});
+
 test('interrupted uploads and 429 responses retain the local source and can retry', async () => {
   const { drive, provider } = setup();
   const folder = await provider.projectFolder('Project');
