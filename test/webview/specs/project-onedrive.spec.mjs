@@ -731,22 +731,96 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
   await quickAdd(page, 'Another ticket');
+  await page.keyboard.press('Escape');
   await expect.poll(() => drive.files()[path]).toContain('Another ticket');
   expect(drive.files()[path]).toContain('Theirs there');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
 
+  await page.evaluate(() => {
+    window.__waitingBoardChanges = 0;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'projectRemote' && event.data.kind === 'board-conflict') window.__waitingBoardChanges += 1;
+    });
+  });
   drive.put(path, modelSource(drive.files()[path], (board) => {
     board.columns[0].cards.find((card) => card.id === 'AO-001').detailValues.description = 'A later external detail';
   }));
   await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
-  await expect.poll(() => drive.files()[path]).toContain('A later external detail');
+  await expect.poll(() => page.evaluate(() => window.__waitingBoardChanges)).toBeGreaterThan(0);
+  await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('A later external detail');
+  await expect(dialog).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  drive.put(path, modelSource(drive.files()[path], (board) => {
+    board.columns[0].cards.find((card) => card.id === 'AO-001').title = 'Their newest title';
+  }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await expect.poll(() => page.evaluate(() => window.__waitingBoardChanges)).toBeGreaterThan(1);
+  await expect(dialog).toBeHidden();
   await page.locator('#saveStateAction').click();
+  await expect(dialog).toContainText('Their newest title');
   await page.locator('#projectConflictMine').click();
   await expect.poll(() => drive.files()[path]).toContain('Mine here');
   expect(drive.files()[path]).toContain('A later external detail');
   expect(drive.files()[path]).toContain('Another ticket');
+});
+
+test('later holds every OneDrive question when another ticket changes there', async ({ page }) => {
+  const drive = install({});
+  await sharedFake(page, drive);
+  await newBoard(page);
+  await quickAdd(page, 'First ticket');
+  await quickAdd(page, 'Second ticket');
+  await choose(page, 'Held questions');
+  const path = appFile('Held questions');
+  await expect.poll(() => drive.files()[path]).toContain('Second ticket');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  drive.offline(true);
+  for (const [id, title] of [['AO-001', 'First mine'], ['AO-002', 'Second mine']]) {
+    await openCardDialog(page, id);
+    await page.locator('#cardTitle').fill(title);
+    await page.locator('#cardPanelClose').click();
+  }
+  await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('Second mine');
+  drive.put(path, modelSource(drive.files()[path], (board) => {
+    board.columns[0].cards[0].title = 'First theirs';
+    board.columns[0].cards[1].title = 'Second theirs';
+  }));
+  drive.offline(false);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('1 of 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await quickAdd(page, 'Third ticket');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => drive.files()[path]).toContain('Third ticket');
+  await page.evaluate(() => {
+    window.__heldBoardChanges = 0;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'projectRemote' && event.data.kind === 'board-conflict') window.__heldBoardChanges += 1;
+    });
+  });
+  drive.put(path, modelSource(drive.files()[path], (board) => {
+    board.columns[0].cards.find((card) => card.id === 'AO-003').title = 'Third changed there';
+  }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await expect.poll(() => page.evaluate(() => window.__heldBoardChanges)).toBeGreaterThan(0);
+  await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('Third changed there');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await page.locator('#saveStateAction').click();
+  await expect(dialog).toContainText('1 of 2');
+  await expect(dialog).toContainText('First theirs');
+  await page.locator('#projectConflictMine').click();
+  await expect(dialog).toContainText('2 of 2');
+  await expect(dialog).toContainText('Second theirs');
+  await page.locator('#projectConflictMine').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => drive.files()[path]).toContain('Second mine');
+  expect(drive.files()[path]).toContain('First mine');
+  expect(drive.files()[path]).toContain('Third changed there');
 });
 
 function modelSource(source, edit) {

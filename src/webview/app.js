@@ -2081,6 +2081,12 @@
       || model.fieldQuestion(value) || ["bundle-invalid", "reference"].includes(value.kind)).filter(([, value]) => force || !value.held);
   }
 
+  function rememberProjectConflict(path, value) {
+    if (!path || !value) return;
+    const held = projectConflicts.get(path)?.held;
+    projectConflicts.set(path, { ...value, ...(held ? { held } : {}) });
+  }
+
   function projectDecisionCount(path, force) {
     if (!elements.projectConflictDialog.open) projectDecisionSession.clear();
     if (force) projectDecisionForce = true;
@@ -2309,7 +2315,8 @@
 
   function showProjectConflict(path, value, { force = false } = {}) {
     if (!path || !value) return;
-    projectConflicts.set(path, value);
+    rememberProjectConflict(path, value);
+    value = projectConflicts.get(path);
     if (state.currentView === "home" || sampleActive() || value.held && !force || !force && projectBusy()) return;
     projectConflictPath = path;
     if (model.fieldQuestion(value)) { showFieldDecision(path, value, force); return; }
@@ -2351,9 +2358,7 @@
   function showPendingProjectBoardConflict(force = false) {
     if (!projectBoardConflict) return;
     const value = projectBoardConflict;
-    for (const conflict of value.conflicts || []) if (model.fieldQuestion(conflict)) {
-      if (!projectConflicts.get(conflict.id)?.held) projectConflicts.set(conflict.id, conflict);
-    }
+    for (const conflict of value.conflicts || []) if (model.fieldQuestion(conflict)) rememberProjectConflict(conflict.id, conflict);
     if (state.currentView === "home" || sampleActive() || !force && projectBusy()) return;
     openPendingProjectConflict(force);
   }
@@ -4262,7 +4267,7 @@
         if (message.state.state === "conflict" && ![...projectConflicts.values()].some(model.fieldQuestion) && known.size) {
           void projectRequest("projectConflicts").then((reply) => {
             if (!reply.ok) return;
-            for (const [id, value] of Object.entries(reply.conflicts || {})) if (model.fieldQuestion(value)) projectConflicts.set(id, value);
+            for (const [id, value] of Object.entries(reply.conflicts || {})) if (model.fieldQuestion(value)) rememberProjectConflict(id, value);
             openPendingProjectConflict();
           });
         }
@@ -4296,7 +4301,7 @@
       if (message.id !== state.project?.id) return;
       if (["diagram-conflict", "board-deleted", "board-invalid"].includes(message.kind)) showProjectConflict(message.path, message.conflict);
       if (message.kind === "field-conflict" && model.fieldQuestion(message.conflict)) {
-        projectConflicts.set(message.path, message.conflict);
+        rememberProjectConflict(message.path, message.conflict);
         if (!elements.projectConflictDialog.open) openPendingProjectConflict();
       }
       if (message.kind === "ticket-renamed") {
@@ -4309,7 +4314,7 @@
           const pending = state.projectBoardConflictPath === path && state.mergeConflicts.length > 0;
           state.projectBoardConflictPath = path;
           projectBoardConflict = { path, remote: message.conflict?.remote || message.bundle, base: message.conflict?.base || message.base, conflicts: message.conflict?.conflicts || message.conflicts };
-          for (const conflict of message.conflicts || []) if (model.fieldQuestion(conflict)) projectConflicts.set(conflict.id, conflict);
+          for (const conflict of message.conflicts || []) if (model.fieldQuestion(conflict)) rememberProjectConflict(conflict.id, conflict);
           if (!pending || !elements.projectConflictDialog.open) showPendingProjectBoardConflict();
         }
       }
