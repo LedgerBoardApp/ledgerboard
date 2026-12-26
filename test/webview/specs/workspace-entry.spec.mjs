@@ -374,7 +374,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await page.locator('#startHomeLink').click();
   await expect(start(page)).toBeVisible();
   await expect(start(page).getByRole('heading', { name: 'Put the diagram on the ticket.' })).toBeFocused();
-  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
+  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled project');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
   await page.locator('#startHomeLink').click();
@@ -399,7 +399,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await drawRectangle(page, [0, 0], [120, 60], 'Kept diagram');
   await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
   await page.locator('#startHomeLink').click();
-  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
+  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled project');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioScene')).toContainText('Kept diagram');

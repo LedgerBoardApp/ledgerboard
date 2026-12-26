@@ -23,6 +23,7 @@
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
   const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
+  const TAB_PROJECT_KEY = "ledgerboard-tab-project";
   const FOLDER_QUESTIONS_PREFIX = "folder-questions:";
   const folderQuestionIds = new WeakMap();
   let folderQuestionSequence = 0;
@@ -37,6 +38,9 @@
   let providerAdapter = null;
   let providerConnected = false;
   let rememberedHandle = null;
+  let rememberedKind = "board";
+  let computerFolderKind = "";
+  let pendingComputerFolder = null;
   let directoryPersistenceAvailable = canRememberDirectories();
   let pendingSaveRecovery = null;
   let viewState = null;
@@ -58,6 +62,12 @@
   let projectWaiting = null;
   let projectPlaceAttempt = 0;
   let projectResume = false;
+  let projectResumeWork = null;
+  const pendingRecoveries = new Map();
+  let tabToken = null;
+  let pendingOwner = null;
+  let pendingOwnerRelease = null;
+  let pendingOwnerReady = Promise.resolve();
   let projectPersistent = null;
   let projectPersistenceAsked = false;
   let projectGithubProvider = null;
@@ -69,6 +79,91 @@
   const projectConnections = new Map();
   const projectOpenings = new Map();
   const FOLDER_POLL_INTERVAL_MS = 1000;
+
+  function randomId() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    if (window.crypto?.getRandomValues) return [...window.crypto.getRandomValues(new Uint32Array(4))].map((value) => value.toString(16)).join("-");
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function tabProject(value) {
+    try {
+      if (!tabToken) {
+        tabToken = typeof window.name === "string" && window.name.startsWith("ledgerboard-tab-")
+          ? window.name.slice("ledgerboard-tab-".length) : randomId();
+        window.name = `ledgerboard-tab-${tabToken}`;
+      }
+      if (value !== undefined) {
+        window.sessionStorage.setItem(TAB_PROJECT_KEY, JSON.stringify({ token: tabToken, value }));
+        return value;
+      }
+      const saved = JSON.parse(window.sessionStorage.getItem(TAB_PROJECT_KEY) || "null");
+      return saved?.token === tabToken ? saved.value : null;
+    } catch { return value ?? null; }
+  }
+
+  function tabFolderKey() {
+    tabProject();
+    return tabToken ? `ledgerboard-tab-folder:${tabToken}` : null;
+  }
+
+  function holdPendingOwner() {
+    const locks = window.navigator?.locks;
+    if (!locks?.request) return;
+    const owner = `ledgerboard-pending-${randomId()}`;
+    pendingOwnerReady = new Promise((resolve) => {
+      void locks.request(owner, () => new Promise((release) => {
+        pendingOwner = owner;
+        pendingOwnerRelease = release;
+        resolve();
+      })).catch((error) => {
+        console.warn("LedgerBoard could not hold a pending-save lock.", error);
+        resolve();
+      });
+    });
+  }
+
+  async function applyPending(record, pending) {
+    const store = getProjectStore();
+    const current = await store.pending(record.id);
+    if (!current) return;
+    if (pending.owner !== current.owner) { void recoverPending(record, { wait: true }); return; }
+    if (pending.boardSource !== current.boardSource || pending.configSource !== current.configSource) return;
+    const bundle = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
+    const base = { boardSource: bundle[FILES.board], configSource: bundle[FILES.config], historySource: bundle[FILES.history] };
+    await projectSyncHost().save(record.id, { base: current.base || base, nextBoardSource: current.boardSource,
+      nextConfigSource: current.configSource, saveBoard: true, saveConfig: true, merge: true,
+      version: current.version, renames: current.renames });
+    await store.pending(record.id, null, { boardSource: current.boardSource, configSource: current.configSource });
+  }
+
+  async function recoverPending(record, { wait = false } = {}) {
+    const store = getProjectStore();
+    if (!store || record?.kind !== "board") return;
+    const pending = await store.pending(record.id);
+    if (!pending) return;
+    const locks = window.navigator?.locks;
+    if (!pending.owner || !locks?.request) { await applyPending(record, pending); return; }
+    if (pending.owner === pendingOwner) return;
+    const available = () => locks.request(pending.owner, { ifAvailable: true }, async (lock) => {
+      if (!lock) return false;
+      await applyPending(record, pending);
+      return true;
+    });
+    if (await available()) return;
+    if (wait) {
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+      if (await available()) return;
+    } else return;
+    if (pendingRecoveries.has(pending.owner)) return;
+    const marker = {};
+    pendingRecoveries.set(pending.owner, marker);
+    const recovery = locks.request(pending.owner, () => applyPending(record, pending));
+    void recovery.catch((error) => console.warn("LedgerBoard could not recover a pending save.", error))
+      .finally(() => { if (pendingRecoveries.get(pending.owner) === marker) pendingRecoveries.delete(pending.owner); });
+  }
+
+  holdPendingOwner();
 
   function memoryBundle() {
     return projectRecord ? null : draftBundle || importedBundle;
@@ -206,28 +301,45 @@
   async function readRememberedDirectory(key = DIRECTORY_KEY) {
     const database = await openDirectoryDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = database.transaction(DIRECTORY_STORE, "readonly");
-      const request = transaction.objectStore(DIRECTORY_STORE).get(key);
+      const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+      const store = transaction.objectStore(DIRECTORY_STORE);
+      pruneTabFolders(store, key);
+      const request = store.get(key);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
-        database.close();
-        resolve(request.result ?? null);
+        const value = request.result ?? null;
+        if (key.startsWith("ledgerboard-tab-folder:") && value) store.put({ ...value, used: Date.now() }, key);
+        transaction.oncomplete = () => { database.close(); resolve(value); };
       };
     });
   }
 
-  async function rememberDirectory(handle, key = DIRECTORY_KEY) {
+  function pruneTabFolders(store, current = "") {
+    const oldest = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const key = cursor.key;
+      if (typeof key === "string" && key.startsWith("ledgerboard-tab-folder:") && key !== current
+          && (!cursor.value?.used || cursor.value.used < oldest)) cursor.delete();
+      cursor.continue();
+    };
+  }
+
+  async function rememberDirectory(handle, key = DIRECTORY_KEY, kind = "board") {
     const database = await openDirectoryDatabase();
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
       const STORE = transaction.objectStore(DIRECTORY_STORE);
-      STORE.put({ handle }, key);
+      pruneTabFolders(STORE, key);
+      STORE.put({ handle, kind, ...(key.startsWith("ledgerboard-tab-folder:") ? { used: Date.now() } : {}) }, key);
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
       transaction.oncomplete = () => resolve();
     });
     database.close();
-    if (key === DIRECTORY_KEY) rememberedHandle = handle;
+    if (key === DIRECTORY_KEY) { rememberedHandle = handle; rememberedKind = kind; }
   }
 
   function folderQuestionsKey(directory) {
@@ -309,6 +421,8 @@
         const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
         const STORE = transaction.objectStore(DIRECTORY_STORE);
         STORE.delete(DIRECTORY_KEY);
+        const key = tabFolderKey();
+        if (key) STORE.delete(key);
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error);
         transaction.oncomplete = () => resolve();
@@ -317,6 +431,10 @@
     }
     directoryHandle = null;
     rememberedHandle = null;
+    rememberedKind = "board";
+    diagramDirectory = null;
+    computerFolderKind = "";
+    tabProject({ id: null });
     if (!projectRecord || projectRecord.place === "computer") window.LedgerBoardEntry?.project(null);
   }
 
@@ -334,14 +452,18 @@
     let canPersist = directoryPersistenceAvailable;
     if (refresh && canPersist) {
       try {
-        const saved = await readRememberedDirectory();
+        const tab = tabProject();
+        const saved = tab?.computer ? await readRememberedDirectory(tab.computer) : tab ? null : await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
-        if (rememberedHandle) {
-          window.LedgerBoardEntry?.project(window.LedgerBoardEntry.recent() || rememberedHandle.name, "board");
+        rememberedKind = saved?.kind || "board";
+        if (projectRecord) {
+          window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), projectRecord.kind, false);
+        } else if (rememberedHandle) {
+          window.LedgerBoardEntry?.project(window.LedgerBoardEntry.recent() || rememberedHandle.name, rememberedKind);
         } else {
-          const active = projectRecord || await getProjectStore()?.active();
+          const active = !tab ? await getProjectStore()?.active() : null;
           if (active && active.place !== "computer") window.LedgerBoardEntry?.project(window.LedgerBoardEntry?.projectName(active), active.kind);
-          else window.LedgerBoardEntry?.project(null);
+          else if (!tab) window.LedgerBoardEntry?.project(null);
         }
       } catch {
         canPersist = false;
@@ -350,7 +472,7 @@
         message ||= "This browser could not read a remembered folder handle.";
       }
     }
-    const directory = rememberedHandle || directoryHandle;
+    const directory = directoryHandle || diagramDirectory || (!projectRecord ? rememberedHandle : null);
     const permission = directory
       ? await directoryPermission(directory)
       : "unavailable";
@@ -361,6 +483,8 @@
       storageMode: currentStorageMode(),
       hasSavedBoard: Boolean(directory),
       folderName: directory?.name || "",
+      folderKind: computerFolderKind || rememberedKind,
+      folderOpen: Boolean(directoryHandle || diagramDirectory),
       permission,
       message,
       storage: storageDescriptor(),
@@ -391,7 +515,7 @@
       const record = (await getProjectStore().list(projectRecord.id))[0] || projectRecord;
       return {
         handles: { boardHandle: handles[0], configHandle: handles[1], historyHandle: handles[2] },
-        bundle: { rootName: projectRecord.name || window.LedgerBoardModel.parseConfig(configSource).workspace.boardTitle || "Untitled board", boardSource, configSource, historySource,
+        bundle: { rootName: projectRecord.name || projectBoardName(configSource) || "Untitled project", boardSource, configSource, historySource,
           storageMode: currentStorageMode(), needsExport: !projectStore.persistent, project: publicProject(record), projectResume: Boolean(projectResume) },
       };
     }
@@ -680,7 +804,7 @@
       stagedRecovery = null;
     }
     if (loaded.bundle.storageMode === "direct" && directory) {
-      window.LedgerBoardEntry?.project(validation.config.workspace?.boardTitle || loaded.bundle.rootName || directory.name, "board");
+      window.LedgerBoardEntry?.project(projectBoardName(loaded.bundle.configSource, loaded.bundle.rootName || directory.name) || directory.name, "board");
       startFolderWatch(directory, loaded.bundle);
     } else {
       stopFolderWatch();
@@ -710,8 +834,100 @@
     }
     const attempt = connectionAttempt;
     const selected = await window.showDirectoryPicker({ mode: "readwrite" });
-    if (attempt !== connectionAttempt || !await load(selected, attempt, true)) return;
-    await clearActiveProject({ keepRecent: true });
+    if (attempt !== connectionAttempt) return;
+    const board = await projectFolderFile(selected, FILES.board);
+    if (board) {
+      const changed = !await sameDirectory(selected, directoryHandle || diagramDirectory) || Boolean(projectRecord);
+      if (changed) {
+        const loaded = await readBundle(selected);
+        window.LedgerBoardModel.validateBundleSources(loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource);
+        await clearActiveProject({ keepRecent: true, clear: true });
+      }
+      if (!await load(selected, attempt, true)) return;
+      diagramDirectory = null;
+      computerFolderKind = "board";
+      importedBundle = null;
+      draftBundle = null;
+      await rememberLoadedDirectory();
+      return;
+    }
+    const diagrams = await projectComputerDiagrams(selected);
+    if (diagrams.entries.some(([path]) => /\.(?:ledgerdraw|ledger\.json)$/i.test(path))) {
+      await openComputerDiagrams(selected, attempt);
+      return;
+    }
+    pendingComputerFolder = selected;
+    dispatch({ type: "folderQuestion", name: selected.name });
+  }
+
+  async function openComputerDiagrams(directory, attempt = connectionAttempt) {
+    const changed = !await sameDirectory(directory, diagramDirectory || directoryHandle);
+    if (changed) {
+      await clearActiveProject({ keepRecent: true, clear: true });
+      stopFolderWatch();
+      importedBundle = null;
+      draftBundle = null;
+      if (providerAdapter) await disconnectProviderAdapter();
+      directoryHandle = null;
+    }
+    if (attempt !== connectionAttempt) return;
+    diagramDirectory = directory;
+    computerFolderKind = "diagram";
+    window.LedgerBoardEntry?.project(directory.name, "diagrams");
+    if (canRememberDirectories()) {
+      try { await rememberDirectory(directory, DIRECTORY_KEY, "diagram"); await rememberDirectory(directory, DIAGRAM_DIRECTORY_KEY); }
+      catch { directoryPersistenceAvailable = false; }
+    }
+    const key = tabFolderKey();
+    if (key && canRememberDirectories()) {
+      try { await rememberDirectory(directory, key, "diagram"); tabProject({ computer: key }); }
+      catch { directoryPersistenceAvailable = false; }
+    }
+    await reportDirectoryState();
+    dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: directory.name });
+    dispatch({ type: "diagramTreeChanged" });
+    dispatch({ type: "showDiagrams" });
+  }
+
+  async function startComputerFolder() {
+    const directory = pendingComputerFolder;
+    if (!directory) throw new Error("Choose a folder again.");
+    pendingComputerFolder = null;
+    await openComputerDiagrams(directory);
+    await startNewBoard();
+  }
+
+  async function initializeComputerBoard(directory) {
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const config = window.LedgerBoardModel.parseConfig(bundle.configSource);
+    config.workspace.boardTitle = directory.name;
+    bundle.configSource = window.LedgerBoardModel.serializeConfig(bundle.configSource, config);
+    for (const name of Object.values(FILES)) if (await projectFolderFile(directory, name)) throw projectFolderConflict(name);
+    const created = new Map();
+    try {
+      for (const name of Object.values(FILES)) {
+        const handle = await projectFolderFile(directory, name, true);
+        if (handle) created.set(name, handle);
+      }
+      for (const name of Object.values(FILES)) {
+        const handle = created.get(name);
+        if (!handle) throw new Error(`${name} could not be created.`);
+        if ((await (await handle.getFile()).text()) !== "") throw projectFolderConflict(name);
+        await writeText(handle, storage.bundleSource(bundle, name), { writableOptions: { mode: "exclusive" } });
+      }
+    } catch (error) {
+      for (const [name, handle] of created) {
+        try {
+          const latest = await projectFolderFile(directory, name);
+          if (latest && await sameDirectory(latest, handle) && (await (await latest.getFile()).text()) === "") await directory.removeEntry(name);
+        } catch { /* Do not delete a file that could not be confirmed empty. */ }
+      }
+      throw error;
+    }
+    diagramDirectory = null;
+    directoryHandle = directory;
+    computerFolderKind = "board";
+    if (!await load(directory, connectionAttempt, true)) throw new Error("The board could not be opened after it was created.");
     importedBundle = null;
     draftBundle = null;
     await rememberLoadedDirectory();
@@ -729,7 +945,12 @@
       return;
     }
     try {
-      await rememberDirectory(directoryHandle);
+      await rememberDirectory(directoryHandle || diagramDirectory, DIRECTORY_KEY, computerFolderKind || "board");
+      const key = tabFolderKey();
+      if (key) {
+        await rememberDirectory(directoryHandle || diagramDirectory, key, computerFolderKind || "board");
+        tabProject({ computer: key });
+      }
       directoryPersistenceAvailable = true;
       await reportDirectoryState();
     } catch {
@@ -754,7 +975,13 @@
     if (permission !== "granted") {
       throw Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
     }
+    if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
+      await openComputerDiagrams(rememberedHandle, attempt);
+      return;
+    }
     if (!await load(rememberedHandle, attempt, true)) return;
+    computerFolderKind = "board";
+    diagramDirectory = null;
     importedBundle = null;
     draftBundle = null;
     await reportDirectoryState();
@@ -762,11 +989,18 @@
 
   async function resumeRememberedBoard() {
     const attempt = connectionAttempt;
+    const tab = tabProject();
+    if (tab && !tab.computer) return;
     const permission = await reportDirectoryState({ refresh: true });
     if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || sampleEntry()) return;
     dispatch({ type: "entryReady", opening: true });
     try {
-      await load(rememberedHandle, attempt, false, { deferOnSample: true });
+      if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) await openComputerDiagrams(rememberedHandle, attempt);
+      else {
+        await load(rememberedHandle, attempt, false, { deferOnSample: true });
+        computerFolderKind = "board";
+        diagramDirectory = null;
+      }
     } catch (error) {
       if (attempt === connectionAttempt && !sampleEntry()) throw error;
     }
@@ -874,7 +1108,7 @@
 
   function projectBoardName(source, current = "") {
     const title = window.LedgerBoardModel.parseConfig(source).workspace?.boardTitle || "";
-    return title === "Untitled board" && !current ? current : title;
+    return title === "Untitled board" ? current : title;
   }
 
   function setProjectFolder(record) {
@@ -1065,11 +1299,12 @@
     return attempt;
   }
 
-  async function setProject(record, { resume = false } = {}) {
+  async function setProject(record, { resume = false, rememberRecent = true } = {}) {
     const previous = projectRecord;
     const current = projectSyncHost().state(record.id);
     projectRecord = record;
-    window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(record), record.kind);
+    tabProject({ id: record.id });
+    window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(record), record.kind, rememberRecent);
     setProjectFolder(record);
     projectResume = resume;
     projectPersistent = getProjectStore().persistent;
@@ -1101,9 +1336,11 @@
     if (projectRecord && !fresh && (kind !== "board" || projectRecord.kind === "board")) return projectRecord;
     let record = projectRecord;
     if (!record || fresh) {
+      if (record) await clearActiveProject({ keepRecent: true, clear: true });
       record = await store.create({ kind });
     } else if (kind === "board") {
-      record = await store.update(record.id, { kind: "board" });
+      const name = record.name || record.diagramTitle || "";
+      record = await store.update(record.id, { kind: "board", ...(name && !record.name ? { name } : {}) });
     }
     if (kind === "board") {
       const bundle = window.LedgerBoardModel.createDraftBundle();
@@ -1111,9 +1348,9 @@
       for (const [index, name] of Object.values(FILES).entries()) {
         if (await store.read(record.id, name) === null) {
           let source = [bundle.boardSource, bundle.configSource, bundle.historySource][index];
-          if (name === FILES.config && record.name) {
+          if (name === FILES.config && (record.name || record.diagramTitle)) {
             const config = window.LedgerBoardModel.parseConfig(source);
-            config.workspace.boardTitle = record.name;
+            config.workspace.boardTitle = record.name || record.diagramTitle;
             source = window.LedgerBoardModel.serializeConfig(source, config);
           }
           entries.push([name, source]);
@@ -1127,24 +1364,42 @@
     return record;
   }
 
+  async function projectOwnsDiagram(record, id) {
+    if (!record || record.incomplete || record.released) return false;
+    const files = await getProjectStore().entries(record.id);
+    return files.some((file) => file.path.startsWith("diagrams/") && !file.path.startsWith("diagrams/packs/")
+      && /\.(?:ledgerdraw|ledger\.json)$/i.test(file.path) && window.LedgerBoardDiagramLinks.metadata(file.source)?.id === id);
+  }
+
+  async function findDiagramProject(id, preferred) {
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id || "")) return null;
+    if (await projectOwnsDiagram(preferred, id)) return preferred;
+    const store = getProjectStore();
+    for (const candidate of await store.list()) {
+      if (candidate.id !== preferred?.id && await projectOwnsDiagram(candidate, id)) return candidate;
+    }
+    return null;
+  }
+
   async function resumeProject() {
     const store = getProjectStore();
     if (!store) return false;
-    const record = await store.active();
+    const tab = tabProject();
+    const target = window.location.hash.startsWith("#d=") ? window.location.hash.slice(3) : "";
+    let record = tab?.id ? (await store.list(tab.id))[0] : tab ? null : await store.active();
+    if (target) {
+      const owner = await findDiagramProject(target, record);
+      if (owner && owner.id !== record?.id) {
+        record = owner;
+        await store.activate(record.id);
+      }
+    }
     if (!record) return false;
     if (record.place === "computer") {
       if (record.name) window.LedgerBoardEntry?.project(record.name, "board");
       return false;
     }
-    const pending = await store.pending(record.id);
-    if (pending && record.kind === "board") {
-      const current = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
-      const base = { boardSource: current[FILES.board], configSource: current[FILES.config], historySource: current[FILES.history] };
-      await projectSyncHost().save(record.id, { base: pending.base || base, nextBoardSource: pending.boardSource,
-        nextConfigSource: pending.configSource, saveBoard: true, saveConfig: true, merge: true,
-        version: pending.version, renames: pending.renames });
-      await store.pending(record.id, null, { boardSource: pending.boardSource, configSource: pending.configSource });
-    }
+    await recoverPending(record, { wait: true });
     if (record.kind === "board") {
       const source = await store.read(record.id, FILES.config);
       if (source !== null) {
@@ -1152,7 +1407,7 @@
         if (name !== record.name) record.name = (await store.update(record.id, { name })).name;
       }
     }
-    await setProject(record, { resume: true });
+    await setProject(record, { resume: true, rememberRecent: !tab?.id || tab.id !== record.id });
     if (record.kind === "board") {
       await load();
     }
@@ -1184,7 +1439,7 @@
   async function projectDiagram(title) {
     if (!projectRecord || projectRecord.kind !== "diagram" || projectRecord.name || typeof title !== "string") return;
     const next = title.trim();
-    if (!next || projectRecord.diagramTitle === next) return;
+    if (!next || next === "Untitled diagram" || projectRecord.diagramTitle === next) return;
     projectRecord = await getProjectStore().update(projectRecord.id, { diagramTitle: next });
     window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), "diagrams");
     reportProject();
@@ -1450,7 +1705,7 @@
     let files = projectRecord ? await getProjectStore().entries(projectRecord.id) : [];
     if (!projectRecord && (directoryHandle || diagramDirectory)) {
       const directory = directoryHandle || diagramDirectory;
-      if (directoryHandle) {
+      if (directoryHandle && await projectFolderFile(directory, FILES.board)) {
         const bundle = await readBundle(directory);
         if (bundle) files.push({ path: FILES.board, source: bundle.bundle.boardSource });
       }
@@ -1472,7 +1727,7 @@
   }
 
   function projectItem(record) {
-    return { id: record.id, local: true, kind: record.kind, name: record.name || record.diagramTitle || (record.kind === "board" ? "Untitled board" : "Untitled diagram"),
+    return { id: record.id, local: true, kind: record.kind, name: record.name || record.diagramTitle || "Untitled project",
       place: record.place || "local", path: record.locationPath || [], changed: record.changed, remote: record.remote, legacy: record.legacy };
   }
 
@@ -1485,7 +1740,7 @@
     const store = getProjectStore();
     const local = (await store.list()).filter((record) => !record.incomplete && !record.released).map(projectItem);
     if (rememberedHandle && !local.some((item) => item.place === "computer")) {
-      local.push({ key: "computer", name: rememberedHandle.name, kind: "board", place: "computer", path: [rememberedHandle.name] });
+      local.push({ key: "computer", name: rememberedHandle.name, kind: rememberedKind, place: "computer", path: [rememberedHandle.name] });
     }
     const auth = projectAuthHost("Files.ReadWrite.AppFolder");
     try {
@@ -1743,11 +1998,12 @@
       projectOpenAborted(context.signal);
       const same = projectRecord?.id === record.id;
       if (!same) {
-        await clearActiveProject({ keepRecent: true });
+        await clearActiveProject({ keepRecent: true, clear: true });
         directoryHandle = null;
+        diagramDirectory = null;
+        computerFolderKind = "";
         draftBundle = null;
         importedBundle = null;
-        if (record.kind !== "board") dispatch({ type: "projectCleared" });
       }
       await store.activate(record.id);
       await setProject(record, { resume: true });
@@ -1787,7 +2043,7 @@
     const diagrams = [...files.keys()].some((path) => path.startsWith("diagrams/") && /\.(ledgerdraw|ledger\.json)$/i.test(path));
     if (!board && !diagrams) throw new Error("This folder has no board or diagrams.");
     let name = item.name;
-    if (board && files.has(FILES.config)) name = window.LedgerBoardModel.parseConfig(files.get(FILES.config).source).workspace?.boardTitle || name;
+    if (board && files.has(FILES.config)) name = projectBoardName(files.get(FILES.config).source, name) || name;
     const kind = board ? "board" : "diagram";
     if (item.legacy) {
       if (!record) { record = await store.create({ name, kind, active: false, incomplete: true }); context.created?.add(record.id); }
@@ -1817,14 +2073,16 @@
     return projectOpen({ local: true, id: record.id }, context);
   }
 
-  async function clearActiveProject({ keepRecent = false, release = false } = {}) {
-    if (!projectRecord) return;
-    if (!release) await getProjectStore().activate(null);
+  async function clearActiveProject({ keepRecent = false, release = false, clear = false } = {}) {
+    if (!projectRecord && !clear) return;
+    if (!release && projectRecord) await getProjectStore().activate(null);
+    if (clear) tabProject({ id: null });
     if (!keepRecent) window.LedgerBoardEntry?.project(null);
     projectRecord = null;
     projectFolder = null;
     projectState = null;
     diagramDirectory = null;
+    if (clear) dispatch({ type: "projectCleared" });
     dispatch({ type: "projectState", project: null, state: "local" });
     dispatch({ type: "diagramTreeChanged" });
   }
@@ -1832,8 +2090,9 @@
   async function projectRemove(message) {
     if (!projectRecord) {
       if (directoryHandle || rememberedHandle) {
-        const name = directoryHandle?.name || rememberedHandle?.name || "Untitled board";
+        const name = directoryHandle?.name || rememberedHandle?.name || "Untitled project";
         if (message.check) return { confirm: false };
+        tabProject({ id: null });
         await forgetDirectory();
         dispatch({ type: "projectReleased", removed: true, name, place: "computer" });
       }
@@ -1845,10 +2104,11 @@
     const revisions = new Map((await store.revisions(record.id)).map((value) => [value.path, value]));
     const unsent = !record.place && files.length > 0 || ["onedrive", "github"].includes(record.place) && (files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
       || [...revisions.values()].some((file) => file.deleted && file.revision));
-    const name = window.LedgerBoardEntry?.projectName(record) || record.name || (record.kind === "board" ? "Untitled board" : "Untitled diagram");
+    const name = window.LedgerBoardEntry?.projectName(record) || record.name || "Untitled project";
     const reason = unsent ? ["onedrive", "github"].includes(record.place) ? "unsent" : "local" : null;
     if (message.check) return { confirm: Boolean(unsent), reason, name, place: record.place || "local" };
     if (unsent && !message.confirm) return { confirm: true, reason, name, place: record.place || "local" };
+    tabProject({ id: null });
     await clearActiveProject();
     projectSyncHost().place(record.id, null);
     await store.erase(record.id);
@@ -1954,7 +2214,7 @@
       }
       if (known.has(FILES.board)) {
         const sources = new Map(files.map((file) => [file.path, file.source]));
-        draftBundle = { rootName: projectRecord.name || "Untitled board", needsExport: true,
+        draftBundle = { rootName: projectRecord.name || "Untitled project", needsExport: true,
           boardSource: sources.get(FILES.board), configSource: sources.get(FILES.config), historySource: sources.get(FILES.history) };
         try {
           const bundle = message.bundle ? { ...message.bundle, ...(configSource ? { configSource } : {}) } : draftBundle;
@@ -1971,20 +2231,27 @@
     if (name) await getProjectStore().update(id, { name });
     await getProjectStore().activate(null);
     await getProjectStore().update(id, { released: true });
-    window.LedgerBoardEntry?.project(name || target.name, "board");
+    window.LedgerBoardEntry?.project(name || target.name, known.has(FILES.board) ? "board" : "diagrams");
     projectRecord = null;
     projectFolder = null;
     projectState = null;
     diagramDirectory = null;
-    directoryHandle = target;
+    directoryHandle = known.has(FILES.board) ? target : null;
+    computerFolderKind = known.has(FILES.board) ? "board" : "diagram";
     projectSyncHost().place(id, null);
     if (known.has(FILES.board)) await rememberLoadedDirectory();
     else {
       diagramDirectory = target;
       if (canRememberDirectories()) {
-        try { await rememberDirectory(target, DIAGRAM_DIRECTORY_KEY); } catch { /* The selected folder remains available in this tab. */ }
+        try {
+          await rememberDirectory(target, DIRECTORY_KEY, "diagram");
+          await rememberDirectory(target, DIAGRAM_DIRECTORY_KEY);
+          const key = tabFolderKey();
+          if (key) { await rememberDirectory(target, key, "diagram"); tabProject({ computer: key }); }
+        } catch { /* The selected folder remains available in this tab. */ }
       }
     }
+    await reportDirectoryState();
     dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: target.name, previousPlace: place });
     dispatch({ type: "diagramTreeChanged" });
     return { ok: true, folderName: target.name, previousPlace: place };
@@ -1992,6 +2259,12 @@
 
   async function startNewBoard() {
     const attempt = connectionAttempt;
+    if (diagramDirectory && !directoryHandle && !projectRecord) {
+      await initializeComputerBoard(diagramDirectory);
+      return;
+    }
+    const join = projectRecord?.kind === "diagram";
+    const fresh = Boolean(projectRecord || directoryHandle);
     activeSaveOperation?.controller.abort();
     activeSaveOperation = null;
     if (providerAdapter) {
@@ -2002,17 +2275,20 @@
     }
     if (attempt !== connectionAttempt) return;
     stopFolderWatch();
+    if (directoryHandle && !projectRecord) dispatch({ type: "projectCleared" });
     directoryHandle = null;
+    diagramDirectory = null;
+    computerFolderKind = "";
     importedBundle = null;
     normalizationDirectory = null;
     pendingSaveRecovery = null;
     stagedSave = null;
     stagedRecovery = null;
     if (window.LedgerBoardProjectStorage) {
-      await ensureProject("board", { fresh: true });
+      await ensureProject("board", { fresh: !join && fresh });
       return;
     }
-    draftBundle = { ...window.LedgerBoardModel.createDraftBundle(), rootName: "Untitled board", needsExport: true };
+    draftBundle = { ...window.LedgerBoardModel.createDraftBundle(), rootName: "Untitled project", needsExport: true };
     await load();
     await reportDirectoryState();
   }
@@ -2776,7 +3052,7 @@
   }
 
   async function diagramRootHandle(boardOnly) {
-    if (boardOnly) return projectFolder || (!providerAdapter && directoryHandle) || null;
+    if (boardOnly) return projectFolder || (!providerAdapter && (directoryHandle || (computerFolderKind === "diagram" ? diagramDirectory : null))) || null;
     if (projectFolder && !diagramDirectory) return projectFolder;
     const savedDiagram = diagramDirectory
       ?? (canRememberDirectories() ? (await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY))?.handle : null);
@@ -3471,18 +3747,18 @@
   }
 
   async function diagramRequest(message) {
+    if (projectResumeWork && ["diagramList", "diagramLinks", "diagramTree", "diagramRoute"].includes(message.type)) await projectResumeWork;
     switch (message.type) {
+      case "diagramRoute": {
+        const owner = await findDiagramProject(message.id, projectRecord);
+        if (!owner || owner.id === projectRecord?.id) return { ok: true, changed: false };
+        await projectOpen({ local: true, id: owner.id });
+        return { ok: true, changed: true };
+      }
       case "diagramChooseFolder": {
         if (!canChooseDirectories()) return { ok: false, message: "This browser cannot browse local folders. Open a diagram file instead." };
-        diagramDirectory = await window.showDirectoryPicker({ id: "ledgerboard-diagrams", mode: "readwrite" });
-        if (canRememberDirectories()) {
-          try {
-            await rememberDirectory(diagramDirectory, DIAGRAM_DIRECTORY_KEY);
-          } catch (error) {
-            return { ok: true, message: `This folder is available for this tab only: ${errorMessage(error)}` };
-          }
-        }
-        return { ok: true };
+        await selectBoard();
+        return { ok: true, ...(pendingComputerFolder ? { question: true } : {}) };
       }
       case "diagramList":
         return { ok: true, ...await listDiagramFolder(message.boardOnly) };
@@ -3565,13 +3841,15 @@
   }
 
   async function handleMessage(message) {
+    if (projectResumeWork && ["projectEnsure", "newBoard"].includes(message.type)) await projectResumeWork;
     if (message.type === "boardQuestions" && !projectRecord && directoryHandle) {
       await rememberFolderQuestions(directoryHandle, Array.isArray(message.questions) ? message.questions : []);
       return;
     }
     if (message.type === "projectSnapshot") {
       if (projectRecord && message.projectId === projectRecord.id && message.bundle) {
-        await getProjectStore().pending(projectRecord.id, message.bundle);
+      await pendingOwnerReady;
+      await getProjectStore().pending(projectRecord.id, { ...message.bundle, ...(pendingOwner ? { owner: pendingOwner } : {}) });
       }
       return;
     }
@@ -3579,22 +3857,27 @@
       await projectDiagram(message.title);
       return;
     }
-    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectCurrent", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectOpenCancel", "projectRemove", "projectDisconnect", "projectGithubConnect", "projectGithubStatus", "projectGithubRepositories", "projectGithubBranches", "projectGithubProjects"].includes(message.type)) {
+    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "folderStart", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectCurrent", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectOpenCancel", "projectRemove", "projectDisconnect", "projectGithubConnect", "projectGithubStatus", "projectGithubRepositories", "projectGithubBranches", "projectGithubProjects"].includes(message.type)) {
       try {
         let result = {};
         if (message.type === "projectEnsure") {
-          const record = await ensureProject(message.kind || "diagram");
-          if (message.diagram && typeof message.diagram.source === "string") {
-            const extension = /\.ledger\.json$/i.test(message.diagram.name || "") ? ".ledger.json" : ".ledgerdraw";
-            const title = message.diagram.name?.replace(/\.(?:ledgerdraw|ledger\.json)$/i, "") || "Untitled diagram";
-            const path = window.LedgerBoardProjectStorage.diagramPath(title, extension, new Set((await getProjectStore().entries(record.id)).map((file) => file.path)));
-            await getProjectStore().write(record.id, path, message.diagram.source);
-            if (!record.name && !record.diagramTitle && title !== "Untitled diagram") {
-              const next = await getProjectStore().update(record.id, { diagramTitle: title });
-              if (projectRecord?.id === record.id) { projectRecord = next; reportProject(); }
+          if (message.kind === "board" && diagramDirectory && !directoryHandle && !projectRecord) {
+            await initializeComputerBoard(diagramDirectory);
+            result = { project: null };
+          } else {
+            const record = await ensureProject(message.kind || "diagram");
+            if (message.diagram && typeof message.diagram.source === "string") {
+              const extension = /\.ledger\.json$/i.test(message.diagram.name || "") ? ".ledger.json" : ".ledgerdraw";
+              const title = message.diagram.name?.replace(/\.(?:ledgerdraw|ledger\.json)$/i, "") || "Untitled diagram";
+              const path = window.LedgerBoardProjectStorage.diagramPath(title, extension, new Set((await getProjectStore().entries(record.id)).map((file) => file.path)));
+              await getProjectStore().write(record.id, path, message.diagram.source);
+              if (!record.name && !record.diagramTitle && title !== "Untitled diagram") {
+                const next = await getProjectStore().update(record.id, { diagramTitle: title });
+                if (projectRecord?.id === record.id) { projectRecord = next; reportProject(); }
+              }
             }
+            result = { project: publicProject(projectRecord?.id === record.id ? projectRecord : record) };
           }
-          result = { project: publicProject(projectRecord?.id === record.id ? projectRecord : record) };
         }
         if (message.type === "projectRename") result = { project: await projectRename(message.name) };
         if (message.type === "projectConnect") result = { project: await projectConnect(message) };
@@ -3604,6 +3887,7 @@
         if (message.type === "projectGithubBranches") result = { branches: await projectGithub().branches(message.repository) };
         if (message.type === "projectGithubProjects") result = await projectGithubProjects(message);
         if (message.type === "projectComputer") result = await projectComputer(message);
+        if (message.type === "folderStart") { await startComputerFolder(); result = {}; }
         if (message.type === "projectFolders") {
           const auth = projectAuthHost("Files.ReadWrite");
           if (!projectConnection("Files.ReadWrite").signed) {
@@ -3706,7 +3990,16 @@
         if (navigation?.sampleRoute()) {
           setSampleMode(true);
           await reportDirectoryState({ refresh: false });
-        } else if (!await resumeProject()) await resumeRememberedBoard();
+        } else {
+          if (!projectResumeWork) projectResumeWork = (async () => {
+            try {
+              if (!await resumeProject()) await resumeRememberedBoard();
+            } finally {
+              projectResumeWork = null;
+            }
+          })();
+          await projectResumeWork;
+        }
         return;
       }
       case "sampleMode":
@@ -3720,6 +4013,7 @@
         return;
       case "newBoard":
         await startNewBoard();
+        dispatch({ type: "boardOpened" });
         return;
       case "saveDraftToFolder":
         await saveDraftToFolder(message.bundle);

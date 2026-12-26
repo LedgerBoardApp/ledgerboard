@@ -213,11 +213,9 @@
     });
     openButton.addEventListener("click", () => {
       const actions = [];
-      if (standalone && !state().rootAvailable) actions.push({ label: "Choose folder…", icon: "home-open-folder", onSelect: () => void directory?.chooseFolder?.() });
+      if (standalone && ctx.openProject) actions.push({ label: "Open a project", icon: "home-open-folder", onSelect: () => ctx.openProject(openButton) });
       if (canOpenFile()) actions.push({ label: "Open a file…", icon: "home-open-file", onSelect: openFile });
       if (canImportMermaid()) actions.push({ label: "Import Mermaid…", icon: "home-mermaid", onSelect: importMermaid });
-      if (standalone && typeof ctx.openOneDrive === "function") actions.push({ label: "Open from OneDrive…", icon: "bar-cloud", onSelect: () => void ctx.openOneDrive("open", openButton) });
-      if (typeof ctx.openGithub === "function" && ctx.githubAvailable?.() !== false) actions.push({ label: "Open from GitHub…", icon: "bar-code", onSelect: () => void ctx.openGithub("open", openButton) });
       if (ctx.hasVersionHistory?.()) actions.push({ label: "Version history…", icon: "bar-history", onSelect: () => ctx.openVersionHistory?.(openButton) });
       if (actions.length) ui?.menu?.(actions, { anchor: openButton, align: "end", label: "Open", returnFocus: openButton });
     });
@@ -516,7 +514,7 @@
         "aria-label": `Link ${stem} to tickets`, "aria-haspopup": "dialog", "aria-expanded": "false",
         title: "Link to tickets", "data-testid": "home-card-link",
       }, icon("shell-link", { size: 16 }));
-      link.hidden = !tickets.all?.().length;
+      link.hidden = !tickets.all?.().length && !tickets.create;
       const article = el("article", {
         class: "studio-home__card",
         "data-path": node.path,
@@ -642,9 +640,8 @@
       newButton.hidden = Boolean(ticketId);
       foldersButton.hidden = !rooted;
       foldersButton.setAttribute("aria-expanded", String(ctx.layout?.sidebarOpen?.() ?? false));
-      const cloud = !ctx.sample?.active() && ((standalone && typeof ctx.openOneDrive === "function")
-        || (typeof ctx.openGithub === "function" && ctx.githubAvailable?.() !== false));
-      openButton.hidden = !canOpenFile() && !cloud && !canImportMermaid() && !ctx.hasVersionHistory?.() && !(standalone && !rooted);
+      const project = standalone && typeof ctx.openProject === "function" && !ctx.sample?.active();
+      openButton.hidden = !canOpenFile() && !project && !canImportMermaid() && !ctx.hasVersionHistory?.();
       quietActions.hidden = foldersButton.hidden && openButton.hidden;
     }
 
@@ -965,6 +962,15 @@
     const api = {
       render: () => render({ force: true }),
       clearFilters: () => clearSearch(false),
+      reset() {
+        clearSearch(false);
+        lastFocus = null;
+        pendingFocus = null;
+        metadata.clear();
+        revisions.clear();
+        lastSignature = "";
+        render({ force: true });
+      },
       focus(path) {
         if (path && focusCard(path)) { lastFocus = path; return; }
         if (lastFocus && focusCard(lastFocus)) return;

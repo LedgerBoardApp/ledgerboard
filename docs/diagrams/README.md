@@ -5,11 +5,12 @@ It runs in the VS Code panel and in the web app, works with or without a board, 
 on your device. Diagrams are [`.ledgerdraw` files](format.md): compact, line-based text that is
 easy to review, diff and merge in Git.
 
-- **Where diagrams live.** Diagrams are stored in a `diagrams/` folder inside the board folder. In
-  VS Code that is the open board's folder, or the first workspace folder when no board is open; in
-  the web app it is the folder you choose. The Studio creates `diagrams/` the first time you add a
-  diagram or folder. Diagrams never change the board's Markdown files and are not part of the
-  board ZIP.
+- **Where diagrams live.** Diagrams are stored in a `diagrams/` folder inside the project folder.
+  In VS Code that is the open board's folder, or the first workspace folder when no board is open.
+  In the web app it is the folder or cloud project you choose. The Studio creates `diagrams/` the
+  first time you add a diagram or folder. A project can have a board, diagrams, or both; its first
+  ticket adds the board without replacing the diagrams. Diagrams never change the board's
+  Markdown files and are not part of the board ZIP.
 - **Folders and Home.** The folder tree in the sidebar and the Home gallery both show every diagram
   in `diagrams/` and its subfolders. Create, rename, move, duplicate and delete diagrams and folders
   from either.
@@ -92,9 +93,10 @@ Related references:
   address does not store a draft.
 
 Without a diagrams folder, Home still offers **Draw your first diagram** and the same starting
-points. In the web app, **Open** offers **Choose folder…**; in VS Code, open a workspace folder to
-keep diagrams. A drawing started without a folder exists only in this window until you download it
-or choose **Save a copy as…**.
+points. In the web app, **Open** offers **Open a project**, **Open a file…** and **Import
+Mermaid…**. The project dialog also offers **Choose folder…**, OneDrive and GitHub. In VS Code,
+open a workspace folder to keep diagrams. A drawing started without a folder exists only in this
+window until you download it or choose **Save a copy as…**.
 
 The Studio fills the window under the header and has four areas:
 
@@ -127,8 +129,8 @@ diagrams, **Recent** shows the four most recently changed diagrams first. Hover 
 name for the full name and when it was last changed. An older
 `.ledger.json` diagram is marked **Older format** on Home and in the tree. The gallery searches
 names, folders and linked tickets; filters for Flowcharts, Azure, AWS and Google Cloud appear only
-when at least two kinds are present. The quiet **Open** menu offers **Open a file…**, **Import Mermaid…**
-(see [Import Mermaid](#import-mermaid)), and OneDrive or GitHub when available. With no diagrams,
+when at least two kinds are present. The quiet **Open** menu offers **Open a project**,
+**Open a file…** and **Import Mermaid…** (see [Import Mermaid](#import-mermaid)). With no diagrams,
 Home shows **Draw your first diagram**, **Start with an empty page, or change one of these.** and
 the starting points as pictures. While Home is showing, click a shape in the **Shapes** tab, or
 press <kbd>Enter</kbd> on it, to start a new diagram that contains it.
@@ -710,18 +712,21 @@ If the model is unavailable, blocked or replies invalidly, nothing changes.
 
 The board shows a live first-page picture for each linked ticket without opening Diagrams first.
 Choose it to open the drawing; **Back to ticket** returns to the same ticket. Done tickets show
-only a small diagram icon. In a ticket panel choose **Choose a diagram** to search and link one,
-or **Draw a new one** to create a named drawing already linked to that ticket; its creation is
-announced without covering the shapes. **Remove the link**
+only a small diagram icon. In a ticket panel choose **Choose a diagram** to search and link one
+when the project already has diagrams, or **Draw a new one** to create a named drawing already
+linked to that ticket; its creation is announced without covering the shapes. **Remove the link**
 does not delete the diagram; **Undo** reverses a link or unlink. **Show the picture on the card**
 is on by default and writes an optional `Diagram picture: off` detail only when turned off.
 
-The chain button on a gallery card or open drawing lists open tickets with tick boxes. **Link
-diagrams** in the board toolbar opens a tray: drag a picture onto a ticket or choose a ticket
-without dragging. The old **Linked diagrams** action still filters the gallery; **Show all
-diagrams** clears that filter. An open diagram's linked tickets also appear as chips in the top
-bar. A ticket not on the open board is marked **not on this board**. Links live in each drawing's
-ticket ID list, never in the board Markdown; only the picture preference travels there.
+The chain button on a gallery card or open drawing lists open tickets with tick boxes; **New
+ticket** adds a ticket in the first column and links it at once. If there is no board, that starts
+it. A diagram opened from a separate disk file is copied into the project before linking; the
+original file is unchanged. **Link diagrams** in the board toolbar opens a tray: drag a picture
+onto a ticket or choose a ticket without dragging. When it is empty, **New diagram** starts one.
+The old **Linked diagrams** action still filters the gallery; **Show all diagrams** clears that
+filter. An open diagram's linked tickets also appear as chips in the top bar. A ticket not on the
+open board is marked **not on this board**. Links live in each drawing's ticket ID list, never in
+the board Markdown; only the picture preference travels there.
 
 ### Older `.ledger.json` diagrams
 

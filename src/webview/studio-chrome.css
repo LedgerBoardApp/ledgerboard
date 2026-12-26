@@ -4490,6 +4490,13 @@
 .studio-home__card-link .studio-icon path:first-child, .studio-topbar [data-testid="topbar-link-tickets"] .studio-icon path:first-child { stroke: var(--violet); }
 .studio-home__card-link .studio-icon path:last-child, .studio-topbar [data-testid="topbar-link-tickets"] .studio-icon path:last-child { stroke: var(--coral); }
 .studio-ticket-links { display: grid; gap: 5px; min-width: 210px; padding: 8px; }
+.studio-ticket-links__rows { display: grid; gap: 5px; }
+.studio-ticket-links__new { display: flex; gap: 6px; }
+.studio-ticket-links__new[hidden] { display: none; }
+.studio-ticket-links .studio-ticket-links__new input { flex: 1; width: 100%; min-width: 0; height: 34px; margin: 0; padding: 5px 7px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; font: 400 15px/1.2 var(--font); }
+.studio-ticket-links__new button { min-height: 34px; height: 34px; padding: 0 8px; }
+.studio-ticket-links .studio-ticket-links__add { justify-content: flex-start; width: 100%; min-height: 34px; padding: 5px; gap: 7px; border: 0; border-radius: 5px; color: var(--ink); background: transparent; font-weight: 400; text-align: left; }
+.studio-ticket-links .studio-ticket-links__add:hover { background: var(--surface-muted); }
 .studio-ticket-links p { margin: 0 4px 5px; color: var(--ink-2); font-size: 14px; font-weight: 400; }
 .studio-ticket-links label { display: flex; align-items: center; gap: 7px; padding: 5px; color: var(--ink); border-radius: 5px; font-size: 15px; cursor: pointer; }
 .studio-ticket-links label:hover { background: var(--surface-muted); }

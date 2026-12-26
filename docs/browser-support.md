@@ -34,18 +34,21 @@ why saving needs write access, and that board content is not uploaded. The brows
 picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
 
 The workspace header switches between **Home**, **Board**, and **Diagrams** without reloading.
-The landing page offers **New board** and **New diagram**; **Open folder** and **Open file**
-remain separate actions. The standalone file uses `#board` and `#diagrams` (`#diagram` is also
+The landing page offers **New board** and **New diagram**; **Open a project** opens a project
+dialog, and **Open a file** remains separate. The standalone file uses `#board` and `#diagrams` (`#diagram` is also
 accepted); the hosted application also opens Diagram Studio directly at `/diagram/`. A draft or
 imported file remains in the current tab until it is saved or exported, even when Home or the
 other workspace is visible.
 
 ## New board and explicit folder save
 
-**New board** starts an editable **Untitled board** in current-tab memory without a folder prompt.
-It uses the default Inbox, Next, Doing, Review / Blocked, and Done columns, has no people or
-tickets, and is a valid bundle of the same three Markdown files. The toolbar reports **Draft in
-this tab** or **Saved in this tab**; refreshing or closing the tab discards an unexported draft.
+**New board** joins an open diagrams-only project in its current place and with its existing
+name; if a board is already open, it starts a fresh project instead. The first ticket on an
+empty Board tab starts a project too. It uses the default Inbox, Next, Doing, Review / Blocked,
+and Done columns, has no people or tickets, and is a valid bundle of the same three Markdown
+files. The toolbar reports **Draft in this tab** or **Saved in this tab**; refreshing or closing
+the tab discards an unexported draft. Each tab remembers its own project; a new tab starts with
+the project used last.
 On a visible standalone board, press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to focus search.
 The shortcuts leave typing, dialogs, and active edits alone.
 
@@ -56,7 +59,9 @@ files, writes the three canonical filenames, and verifies exact content and comp
 validity on readback before switching to direct editing. It does not overwrite an existing board
 file. Canceling the picker or denying permission leaves the draft in the tab. A partial write or
 readback failure reports that created files were left in place; the draft remains available for a
-different folder or ZIP export. A successful save can remember the selected directory handle.
+different folder or ZIP export. A successful save can remember the selected directory handle. **Open a project** also accepts
+folders that contain only diagrams; the first ticket writes the three missing board files there.
+Empty folders offer a choice before anything is written.
 
 Browsers without direct folder support still offer **New board** and **Export ZIP**. That ZIP
 contains the same three canonical files and does not claim to write to a folder.

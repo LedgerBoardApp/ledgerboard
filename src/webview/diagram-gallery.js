@@ -420,7 +420,7 @@
     "shell-link": { viewBox: "0 0 30 24", paths: ["M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3", "M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3"] },
   });
 
-  function create({ editor, standalone = false, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, ticketStatus, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
+  function create({ editor, standalone = false, openProject, openOneDrive, openGithub, githubAvailable, findTicket, openTicket, allTickets, createTicket, ticketStatus, ticketLinks, linkTicket, showView, showToast, sample, onLinkedTickets, backToTicket, backLabel } = {}) {
     const studio = root.LedgerBoardStudio ?? {};
     const model = root.LedgerBoardDiagram ?? {};
     const { el, icon, svgEl } = studio.dom ?? {};
@@ -443,6 +443,7 @@
       },
       open: (id) => openTicket?.(id),
       all: () => allTickets?.() ?? [],
+      create: createTicket ? (title) => createTicket(title) : null,
       status: (id) => ticketStatus?.(id) ?? { icon: "board-custom", color: "var(--ink-3)" },
       linked: (file) => ticketLinks?.(file) ?? [],
       link: (file, id, linked) => linkTicket?.(file, id, linked),
@@ -676,7 +677,7 @@
     function mountAll() {
       if (!section || !store) return;
       const base = { store, editor, announce, showToast: toast, standalone, directory, tickets, layout, sample, ticketLinksButton, backToTicket, backLabel, transition, closeWithTransition,
-        openOneDrive: standalone ? openOneDrive : undefined, openGithub, githubAvailable };
+        openProject, openOneDrive: standalone ? openOneDrive : undefined, openGithub, githubAvailable };
       mounted.tree = directory ? mountPart("tree", "studioTreePanel", base) : null;
       mounted.topbar = mountPart("topbar", "studioTopbar", {
         ...base,
@@ -790,9 +791,18 @@
     function ticketLinksButton(anchor, file) {
       const list = tickets.all();
       const linked = new Set(tickets.linked(file));
-      const content = el("div", { class: "studio-ticket-links" },
-        el("p", { text: "Which tickets should show it?" }),
-        ...(list.length ? list.map((ticket) => {
+      const heading = list.length || !tickets.create ? "Which tickets should show it?" : "Put it on a new ticket";
+      const content = el("div", { class: "studio-ticket-links" }, el("p", { text: heading }));
+      const rows = el("div", { class: "studio-ticket-links__rows" });
+      const empty = list.length || tickets.create ? null : el("p", { text: "No open tickets on this board." });
+      const add = tickets.create ? el("button", { type: "button", class: "studio-btn studio-btn--ghost studio-ticket-links__add" },
+        icon("plus", { size: 16 }), el("span", { text: "New ticket" })) : null;
+      const form = el("form", { class: "studio-ticket-links__new", hidden: true });
+      const field = el("input", { type: "text", "aria-label": "Ticket title", placeholder: "What needs doing?", maxlength: "500", required: true });
+      const submit = el("button", { type: "submit", class: "studio-btn studio-btn--primary", text: "Add" });
+      form.append(field, submit);
+      content.append(rows, empty, add, form);
+      const row = (ticket) => {
           const checkbox = el("input", { type: "checkbox", checked: linked.has(ticket.id) });
           let revision = 0;
           checkbox.setAttribute("aria-label", `${ticket.id}: ${ticket.title}`);
@@ -811,8 +821,50 @@
           glyph.dataset.status = ticket.column || "inbox";
           return el("label", {}, glyph, el("span", { class: "studio-ticket-number", text: ticket.id }),
             el("span", { class: "studio-ticket-title", text: ticket.title }), checkbox);
-        }) : [el("p", { text: "No open tickets on this board." })]));
-      studio.ui?.popover?.(content, { anchor, align: "end", label: "Which tickets should show it?", returnFocus: anchor });
+      };
+      for (const ticket of list) rows.append(row(ticket));
+      const edit = () => {
+        if (!add) return;
+        add.hidden = true;
+        form.hidden = false;
+        field.focus();
+      };
+      const cancel = () => {
+        form.hidden = true;
+        field.value = "";
+        add.hidden = false;
+        add.focus();
+      };
+      if (add) add.addEventListener("click", edit);
+      field.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const title = field.value.trim();
+        if (!title) return;
+        submit.disabled = true;
+        void Promise.resolve(tickets.create(title)).then(async (ticket) => {
+          if (!ticket?.id) return;
+          linked.add(ticket.id);
+          const next = row(ticket);
+          rows.append(next);
+          if (empty) empty.hidden = true;
+          content.querySelector("p").textContent = "Which tickets should show it?";
+          content.closest("[role='dialog']")?.setAttribute("aria-label", "Which tickets should show it?");
+          const ok = await tickets.link(file, ticket.id, true);
+          if (!ok) { linked.delete(ticket.id); next.querySelector("input").checked = false; return; }
+          next.querySelector("input").checked = true;
+          cancel();
+        }).catch((error) => toast(error?.message || "The ticket could not be added.", "error")).finally(() => { submit.disabled = false; });
+      });
+      if (add && !list.length) { add.hidden = true; form.hidden = false; }
+      const panel = studio.ui?.popover?.(content, { anchor, align: "end", label: heading, returnFocus: anchor });
+      if (add && !list.length) field.focus();
+      return panel;
     }
 
     // ---- Sidebar width ----
@@ -959,8 +1011,16 @@
       mounted.home?.focus?.();
     }
 
-    function refreshContext() {
+    function refreshContext({ reset = false } = {}) {
       if (sample?.active()) return;
+      if (reset) {
+        directory?.reset?.();
+        documentRoute = null;
+        followedUrl = null;
+        navigation += 1;
+        layout.closeOverlays();
+        mounted.home?.reset?.();
+      }
       directory?.setFilter?.({});
       mounted.topbar?.render?.();
       mounted.home?.render?.();
@@ -1097,7 +1157,7 @@
 
     async function followLocation() {
       if (routes.sampleRoute()) return;
-      const turn = ++navigation;
+      let turn = ++navigation;
       const index = root.history.state?.diagramIndex;
       const url = root.location.href;
       const hash = root.location.hash;
@@ -1124,6 +1184,12 @@
             return;
           }
           showView?.("diagrams", { fromLocation: true });
+          if (standalone) {
+            const project = await editor.request?.("diagramRoute", { id: target });
+            if (root.location.href !== url) return;
+            if (project?.changed) turn = ++navigation;
+            else if (turn !== navigation) return;
+          }
           const outcome = await openRoute(target, turn, index);
           if (outcome === "stale" || outcome === "kept") return;
           if (outcome === "missing") {

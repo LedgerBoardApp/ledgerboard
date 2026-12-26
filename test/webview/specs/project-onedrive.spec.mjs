@@ -34,7 +34,7 @@ async function newBoard(page) {
   await page.addInitScript(() => {
     window.__projectStartup = [];
     window.addEventListener('click', (event) => {
-      if (event.target.closest?.('#welcomeNewBoardButton')) window.__projectStartup.push('click:new-board');
+      if (event.target.closest?.('#addCardButton')) window.__projectStartup.push('click:new-board');
     }, true);
     window.addEventListener('message', (event) => { if (event.data?.type) window.__projectStartup.push(`received:${event.data.type}`); });
     window.addEventListener('error', (event) => window.__projectStartup.push(`error:${event.error?.name || 'error'}`));
@@ -50,7 +50,7 @@ async function newBoard(page) {
       return post(message);
     };
   });
-  await page.locator('#welcomeNewBoardButton').click();
+  await page.locator('#addCardButton').click();
   await expect.poll(async () => {
     const text = await page.locator('#saveStatePhrase').textContent();
     if (text === 'Only in this browser') return text;
@@ -877,7 +877,7 @@ test('removing a local project asks in the app and erases only this device copy'
   page.on('dialog', async (dialog) => { questions.push(dialog.message()); await dialog.dismiss(); });
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
-  const confirmation = page.getByRole('dialog', { name: 'Remove “Untitled board”?' });
+  const confirmation = page.getByRole('dialog', { name: 'Remove “Untitled project”?' });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('It is only in this browser. If you remove it, it is gone for good.');
   await expect(confirmation.getByRole('button', { name: 'Keep it' })).toBeFocused();
@@ -891,7 +891,7 @@ test('removing a local project asks in the app and erases only this device copy'
   await download;
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#startHome')).toBeVisible();
   await expect.poll(() => page.evaluate(async () => {
     const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
     return (await store.list()).length;
@@ -909,11 +909,9 @@ test('removing a saved OneDrive project clears the bar and Continue and leaves t
   await saved(page, appFile('Garden plan'));
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
-  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#startHome')).toBeVisible();
   await expect(page.locator('#projectName')).toHaveText('LedgerBoard');
-  await expect(page.locator('#welcomeTitle')).toHaveText('No board open yet.');
-  await expect(page.locator('#welcomeCopy')).toHaveText('Start a new board or open a project you already have.');
-  await expect(page.locator('#welcomePanel button:visible')).toHaveText(['New board', 'Open a project', 'Explore the sample board']);
+  await expect(page.locator('#welcomePanel')).toBeHidden();
   await expect(page.locator('#browserNote')).toBeHidden();
   await expect(page.locator('#directoryPermissionNote')).toBeHidden();
   await expect(page.locator('#toastRegion .toast')).toHaveCount(1);
@@ -945,7 +943,7 @@ test('removing a project with unsent OneDrive edits warns without losing the wor
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
   await confirmation.getByRole('button', { name: 'Remove anyway' }).click();
-  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#startHome')).toBeVisible();
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/BOARD.md'])).not.toContain('Not sent');
 });
 
@@ -995,6 +993,31 @@ test('a folder with only diagrams opens as a project and an empty folder says so
   await page.locator('#projectPlaceHere').click();
   await expect(page.locator('#projectPlaceMessage')).toHaveText('This folder has no board or diagrams.');
   await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+});
+
+test('the first board joins an existing OneDrive diagram project in the same folder', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate((source) => {
+    window.__projectDrive.put('Documents/Only/diagrams/Cloud.ledgerdraw', source);
+  }, JSON.stringify({ ...simpleDiagram(), id: 'cloud', title: 'Cloud' }));
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  await page.locator('#projectPlaceMore').click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Only' }).click();
+  await page.locator('#projectPlaceHere').click();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  const id = await activeProject(page);
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await quickAdd(page, 'Cloud board ticket');
+  await expect.poll(() => activeProject(page)).toBe(id);
+  await expect(page.locator('#projectName')).toHaveText('Only');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Documents/Only/BOARD.md'])).toContain('Cloud board ticket');
+  const files = await page.evaluate(() => window.__projectDrive.files());
+  expect(files['Documents/Only/KANBAN-CONFIG.md']).toContain('Only');
+  expect(files['Documents/Only/KANBAN-HISTORY.md']).toBeTruthy();
+  expect(files['Documents/Only/diagrams/Cloud.ledgerdraw']).toContain('Cloud');
 });
 
 test('moving to another OneDrive folder copies before switching and keeps the old copy', async ({ page }) => {
@@ -2117,10 +2140,10 @@ test('a computer folder gives way to a new project and does not remain in Contin
   await page.locator('#startContinue').click();
   await page.locator('#boardActionsToggle').click();
   await page.locator('#newBoardButton').click();
-  await expect(page.locator('#projectName')).toHaveText('Untitled board');
+  await expect(page.locator('#projectName')).toHaveText('Untitled project');
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await page.locator('#startHomeLink').click();
-  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled board');
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled project');
 });
 
 test('This computer opens the chooser directly and an existing board is never changed', async ({ page }) => {

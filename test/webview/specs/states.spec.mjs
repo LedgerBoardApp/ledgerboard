@@ -222,7 +222,7 @@ test.describe('load, save, and recovery states', () => {
     await boardAction(page, '#boardSettingsButton');
     await page.locator('#configWorkspaceName').fill('Silent migration attempt');
     await page.locator('#configWorkspaceName').blur();
-    await page.locator('#settingsSaveButton').click();
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
 
     await expect(page.locator('#saveStateLabel')).toHaveText('Migration required');
     expect(await page.evaluate(() => window.ledgerboardHarness.configSource())).toBe(originalConfig);

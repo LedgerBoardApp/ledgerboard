@@ -930,6 +930,28 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
+	test('a first ticket in a diagrams workspace initializes only the missing board files', async () => {
+		await withWorkspace('diagram-first-board', async (root) => {
+			const diagram = vscode.Uri.joinPath(root, 'diagrams', 'Bridge.ledgerdraw');
+			await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, 'diagrams'));
+			await vscode.workspace.fs.writeFile(diagram, Buffer.from('diagram stays'));
+			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), undefined]) as BoardPanel;
+			Reflect.set(panel, 'diagramRoot', () => root);
+			const messages = captureBoardMessages(panel);
+			try {
+				const handle = Reflect.get(panel, 'handleMessage').bind(panel);
+				await handle({ type: 'initializeDiagramBoard' });
+				assert.deepEqual((await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort(), [...BUNDLE_FILES, 'diagrams'].sort());
+				assert.equal((await vscode.workspace.fs.readFile(diagram)).toString(), 'diagram stays');
+				assert.equal(messages.filter((message) => message.type === 'load').length, 1);
+				await handle({ type: 'initializeDiagramBoard' });
+				assert.equal(messages.filter((message) => message.type === 'load').length, 1);
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
 	test('diagram model sends exactly one approved user message and reads its text stream', async () => {
 		const payload = 'Reviewed instructions\n{"request":"Add a queue"}';
 		const requests = new DiagramModelRequests({

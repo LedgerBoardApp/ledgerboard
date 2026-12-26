@@ -149,6 +149,7 @@
       isOpen: () => store.getState().open,
       openEntry,
       closeDiagram,
+      forceClose: resetAfterClose,
       renameOpen,
       notePathChange,
       noteDeleted,

@@ -98,31 +98,30 @@ test('exposes secondary board actions through a keyboard menu without a legacy t
 
 test('launches the sample from a new board and keeps storage actions in context', async ({ page }) => {
   await openDraft(page);
-  await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
-  await expect(page.locator('#boardView')).toHaveAccessibleName('Untitled board');
+  await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled project');
+  await expect(page.locator('#boardView')).toHaveAccessibleName('Untitled project');
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#projectPlaceButton')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#boardMembers')).toBeHidden();
-  await expect(page.locator('#draftHint')).toContainText('Add it to Inbox');
+  await expect(page.locator('#draftHint')).toBeHidden();
   await expect(page.locator('.kanban-column[data-column="next"] .empty-column')).toHaveText('Ready to start');
   await expect(page.locator('.kanban-column[data-column="doing"] .empty-column')).toHaveText('Work in progress');
   await expect(page.locator('.kanban-column[data-column="blocked"] .empty-column')).toHaveText('Waiting for review');
   await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Completed work');
-  await page.locator('#boardGuideButton').click();
+  await boardAction(page, '#projectGuideButton');
+  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await returnFromSample(page);
-  await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled board');
-  await expect(page.locator('#boardGuideButton')).toBeFocused();
+  await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled project');
+  await expect(page.locator('#boardActionsToggle')).toBeFocused();
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#newBoardButton')).toBeVisible();
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   await expect(page.locator('#aboutButton')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#draftHintDismissButton').click();
   await expect(page.locator('#draftHint')).toBeHidden();
-  await expect(page.locator('#addCardButton')).toBeFocused();
 });
 
 test('shows the empty-board hint for a connected board and names its real first column', async ({ page }) => {

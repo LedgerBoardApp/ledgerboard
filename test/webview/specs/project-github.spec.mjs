@@ -20,7 +20,7 @@ async function fake(page, options = {}) {
 
 async function newBoard(page) {
   await page.goto('/?standalone=1#board');
-  await page.locator('#welcomeNewBoardButton').click();
+  await page.locator('#addCardButton').click();
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 }
 
@@ -368,6 +368,33 @@ test('GitHub opens 60 diagrams at one commit and keeps links in the working copy
   await expect(diagrams.getByRole('button', { name: /^Open Diagram / })).toHaveCount(60);
   await expect(diagrams.getByRole('button', { name: 'Open Diagram 59', exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.__projectGithub.files.get('work/diagrams/Diagram 0.ledgerdraw'))).toContain('AO-001');
+});
+
+test('the first board joins a GitHub diagram project and commits only once for its files', async ({ page }) => {
+  await fake(page, { files: { 'work/diagrams/Cloud.ledgerdraw': diagramSource('cloud', 'Cloud') } });
+  await page.clock.install();
+  await page.goto('/?standalone');
+  await page.locator('#landingOpenMenuButton').click();
+  const dialog = page.getByRole('dialog', { name: 'Open a project' });
+  await dialog.locator('#projectPlaceGithub').click();
+  await dialog.getByRole('button', { name: /work/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  const id = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active()).id);
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await quickAdd(page, 'Cloud board ticket');
+  expect(await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active()).id)).toBe(id);
+  await expect(page.locator('#projectName')).toHaveText('work');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saves in a moment');
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => page.evaluate(() => window.__projectGithub.files.get('work/BOARD.md'))).toContain('Cloud board ticket');
+  const files = await page.evaluate(() => [...window.__projectGithub.files]);
+  expect(files.find(([path]) => path === 'work/KANBAN-CONFIG.md')?.[1]).toBeTruthy();
+  expect(files.find(([path]) => path === 'work/KANBAN-HISTORY.md')?.[1]).toBeTruthy();
+  expect(files.find(([path]) => path === 'work/diagrams/Cloud.ledgerdraw')?.[1]).toContain('Cloud');
+  expect(await page.evaluate(() => window.__projectGithub.commits.map((commit) => commit.additions.map(({ path }) => path)))).toEqual([
+    expect.arrayContaining(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']),
+  ]);
 });
 
 test('GitHub batches edits, exposes Save now and reports a protected branch without losing work', async ({ page }) => {
