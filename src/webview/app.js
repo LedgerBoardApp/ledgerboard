@@ -2959,7 +2959,7 @@
       labelBoardSaveControls(state.currentView === "diagrams");
       elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
       if (state.project) {
-        elements.projectName.textContent = entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title) || "Untitled board";
+        setProjectName(entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title) || "Untitled board");
         elements.boardActionsToggle.setAttribute("aria-label", `${elements.projectName.textContent}, project menu`);
       }
       if (state.board) {
@@ -8210,9 +8210,9 @@
     elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = state.config.workspace?.boardTitle || "Untitled board";
-    elements.projectName.textContent = state.project
+    setProjectName(state.project
       ? state.project.name || (state.board ? state.config.workspace?.boardTitle : "") || "Untitled project"
-      : state.board ? isDraft() ? elements.draftBoardTitle.textContent : elements.boardTitle.textContent : "LedgerBoard";
+      : state.board ? isDraft() ? elements.draftBoardTitle.textContent : elements.boardTitle.textContent : "LedgerBoard");
     elements.boardActionsToggle.setAttribute("aria-label",
       `${elements.projectName.textContent}, project menu${elements.boardActionsToggle.hasAttribute("data-update-available") ? " (update available)" : ""}`);
     renderBoardMembers();
@@ -8223,6 +8223,11 @@
         : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
         : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+  }
+
+  function setProjectName(name) {
+    // Replacing an identical text node can cancel a WebKit click between pointer down and up.
+    if (elements.projectName.textContent !== name) elements.projectName.textContent = name;
   }
 
   function shadeColor(hex, amount) {

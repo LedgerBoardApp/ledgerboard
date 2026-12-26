@@ -827,6 +827,12 @@ test('a folder with only diagrams opens as a project and an empty folder says so
   await page.locator('#projectPlaceHere').click();
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.getByTestId('home-card-open').getByText('Folder drawing', { exact: true })).toBeVisible();
+  await expect(page.locator('#projectName')).toHaveText('Only');
+  await page.evaluate(() => { window.__projectNameNode = document.getElementById('projectName').firstChild; });
+  await page.evaluate((id) => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'projectState', project: { id, name: 'Only', kind: 'diagram', place: 'onedrive', path: ['Documents', 'Only'], persistent: true }, state: 'saved',
+  } })), await activeProject(page));
+  expect(await page.evaluate(() => window.__projectNameNode === document.getElementById('projectName').firstChild)).toBe(true);
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Open a project' }).click();
   await page.locator('#projectPlaceMore').click();
