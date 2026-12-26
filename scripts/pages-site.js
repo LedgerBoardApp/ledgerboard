@@ -62,8 +62,11 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
     if (!/data-board-cloud=["']false["']/.test(html)) {
       findings.push('Pages must disable the board cloud connector while retaining diagram opt-in.');
     }
-    if (!/data-ledgerboard-module=["']diagram-onedrive-panel["']/.test(html)) {
-      findings.push('Pages artifact is missing the opt-in diagram cloud controls.');
+    if (!/data-ledgerboard-module=["']project-onedrive["']/.test(html) || !/data-ledgerboard-module=["']onedrive-storage["']/.test(html)) {
+      findings.push('Pages artifact is missing whole-project OneDrive storage.');
+    }
+    if (/id=["']diagramOneDriveVersions["']|data-ledgerboard-module=["']diagram-onedrive-(?:versions|transport|panel)["']/.test(html)) {
+      findings.push('Pages artifact contains separate OneDrive diagram versions.');
     }
     if (/id="diagramGithubVersions"/.test(html) && !/data-ledgerboard-module=["']diagram-github-panel["']/.test(html)) {
       findings.push('Pages artifact is missing the opt-in GitHub diagram controls.');
@@ -206,10 +209,11 @@ function buildPagesHtml(sourceRef, buildInfo) {
   } else {
     baseHtml = baseHtml
       .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="onedrive-storage">[\s\S]*?<\/script>/, '')
-      .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-(?:versions|panel)">[\s\S]*?<\/script>/g, '')
-      .replace(/\s*<details class="diagram-panel" id="diagramOneDriveVersions" hidden>[\s\S]*?<\/details>/, '')
       .replace(/connect-src [^;"]*;/, "connect-src 'none';");
   }
+  baseHtml = baseHtml
+    .replace(/\s*<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-(?:versions|transport|panel)">[\s\S]*?<\/script>/g, '')
+    .replace(/\s*<details class="diagram-panel" id="diagramOneDriveVersions" hidden>[\s\S]*?<\/details>/, '');
   const pwaCss = readPagesAsset('pwa.css', sourceRef).toString('utf8');
   const pwaScript = readPagesAsset('pwa.js', sourceRef).toString('utf8');
   const icon = readPagesAsset('icon-192.png', sourceRef).toString('base64');

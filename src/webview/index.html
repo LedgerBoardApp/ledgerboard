@@ -123,9 +123,6 @@
           <span class="visually-hidden" id="projectSaveAnnouncer" role="status" aria-live="polite" aria-atomic="true"></span>
           <button class="secondary-button" id="sampleStartOwnButton" type="button" hidden>Start my own</button>
           <button class="secondary-button" id="draftSaveShortcut" type="button" aria-label="Save to folder" hidden>Save to folder</button>
-          <button class="secondary-button merge-indicator" id="mergeConflictIndicator" type="button" hidden>
-            Review changes
-          </button>
           <div class="connection-state visually-hidden" id="connectionState" data-state="offline">
             <span class="status-dot" aria-hidden="true"></span>
             <span id="connectionLabel">Folder not connected</span>
@@ -197,31 +194,6 @@
             <button class="secondary-button" id="externalDismissButton" type="button">Keep editing</button>
           </div>
         </div>
-        <aside class="external-change-summary" id="externalChangeSummary" aria-label="Changes outside LedgerBoard" hidden>
-          <p id="externalChangeSummaryText" role="status"></p>
-          <div class="external-change-actions">
-            <button class="link-button" id="externalChangeViewButton" type="button">View change</button>
-            <button class="link-button" id="externalChangeDismissButton" type="button">Dismiss</button>
-          </div>
-        </aside>
-        <aside class="merge-conflict-panel" id="mergeConflictPanel" aria-label="Changes needing a decision" hidden>
-          <div class="merge-conflict-heading">
-            <div>
-              <h2 id="mergeConflictSummary">Changes need a decision</h2>
-              <p>Nothing is overwritten. Your choices apply only to the affected fields.</p>
-            </div>
-            <button class="secondary-button" id="mergeConflictDismiss" type="button">Keep editing</button>
-          </div>
-          <div id="mergeConflictList"></div>
-          <div class="external-change-actions">
-            <button class="secondary-button" id="mergeConflictExport" type="button">Export recovery</button>
-            <button class="secondary-button" id="mergeConflictReview" type="button">Compare Markdown</button>
-          </div>
-          <details>
-            <summary>Show Markdown</summary>
-            <pre id="mergeConflictMarkdown"></pre>
-          </details>
-        </aside>
         <section class="board-view" id="boardView" aria-labelledby="boardTitle">
           <div class="draft-hint" id="draftHint" hidden>
             <p id="draftHintCopy" hidden>Add it to Inbox, then move it across the board as work progresses.</p>
@@ -248,9 +220,6 @@
                   </button>
                   <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
                     Open previous board
-                  </button>
-                  <button class="secondary-button large-button" id="connectOneDriveButton" type="button" hidden>
-                    Connect OneDrive
                   </button>
                   <button class="secondary-button large-button" id="welcomeOneDriveButton" type="button" hidden>Open from OneDrive</button>
                   <button class="secondary-button large-button" id="welcomeGitHubButton" type="button" hidden>Open from GitHub</button>
@@ -783,10 +752,6 @@
             <p>Connect with your Microsoft account. Save only the open diagram; existing versions are never replaced. Choose a folder in your own OneDrive or use LedgerBoard's app folder.</p>
             <p id="diagramOneDriveStatus" role="status"></p>
             <div class="diagram-cloud-config" id="diagramOneDriveConfig">
-              <div class="field" id="diagramOneDriveClientField" hidden>
-                <label for="diagramOneDriveClient">Public Microsoft app client ID</label>
-                <input id="diagramOneDriveClient" type="text" autocomplete="off" spellcheck="false" placeholder="Registered application ID">
-              </div>
               <label class="diagram-check"><input id="diagramOneDriveMyDrive" type="checkbox"> Access folders anywhere in my OneDrive (separate Microsoft consent)</label>
             </div>
             <div class="diagram-file-actions">
@@ -1013,81 +978,30 @@
           <button class="project-conflict-choice" id="projectConflictOther" type="button"><span class="project-conflict-content" id="projectConflictOtherPicture"></span><span class="project-conflict-by"><strong id="projectConflictOtherLabel">The other one</strong><span id="projectConflictOtherTime"></span></span></button>
         </div>
         <p class="project-place-message" id="projectConflictMessage" role="status" hidden></p>
+        <details class="project-conflict-details" id="projectConflictDetails" hidden>
+          <summary>Details</summary>
+          <p id="projectConflictTechnical"></p>
+          <pre id="projectConflictMarkdown"></pre>
+          <div class="external-change-actions"><button class="secondary-button" id="projectConflictExport" type="button">Download both versions</button><button class="secondary-button" id="projectConflictReview" type="button">Compare the two texts</button></div>
+        </details>
       </div>
       <div class="dialog-footer">
         <button class="primary-button" id="projectConflictBoth" type="button">Keep both</button>
         <small id="projectConflictBothCopy"></small>
+        <div class="project-conflict-bulk" id="projectConflictBulk" hidden><button class="link-button" id="projectConflictAllMine" type="button" hidden>Use mine for all three</button><button class="link-button" id="projectConflictAllOther" type="button" hidden>Use the others for all three</button></div>
         <button class="secondary-button" id="projectConflictKeep" type="button" hidden>Keep it here</button>
+        <button class="secondary-button" id="projectConflictLook" type="button" hidden>Look again</button>
         <button class="primary-button" id="projectConflictSave" type="button" hidden>Save it again</button>
       </div>
     </dialog>
 
     <dialog class="confirmation-dialog" id="boardCloudDialog" aria-labelledby="boardCloudTitle">
       <div class="dialog-header"><h2 id="boardCloudTitle">Board cloud storage</h2><button id="boardCloudClose" type="button" aria-label="Close">×</button></div>
-      <p>Save or open the three board Markdown files in your own cloud folder. Local board files are never changed by a cloud copy.</p>
+      <p>Save or open a copy of the three board Markdown files in GitHub. Local files are never changed by a cloud copy.</p>
       <div class="diagram-file-actions">
-        <button class="secondary-button" id="boardCloudOpenOneDrive" type="button">Open from OneDrive</button>
-        <button class="secondary-button" id="boardCloudSaveOneDrive" type="button">Save to OneDrive</button>
         <button class="secondary-button" id="boardCloudOpenGithub" type="button">Open from GitHub</button>
         <button class="secondary-button" id="boardCloudSaveGithub" type="button">Save to GitHub</button>
       </div>
-    </dialog>
-
-    <dialog class="confirmation-dialog" id="oneDriveConnectDialog" aria-labelledby="oneDriveConnectTitle" aria-describedby="oneDriveConnectCopy">
-      <div class="dialog-header">
-        <p class="eyebrow">Opt-in cloud connector</p>
-        <h2 id="oneDriveConnectTitle">Connect the OneDrive app folder</h2>
-      </div>
-      <p id="oneDriveConnectCopy">
-        LedgerBoard requests only the delegated <code>Files.ReadWrite.AppFolder</code> Microsoft
-        Graph scope. Microsoft hosts the account and consent screen. Board Markdown is sent to
-        OneDrive only after the user completes consent.
-      </p>
-      <div class="onedrive-consent-details">
-        <h3>What this connection can access</h3>
-        <ul>
-          <li>Only BOARD.md, KANBAN-CONFIG.md, and KANBAN-HISTORY.md in this app's OneDrive folder.</li>
-          <li>No unrelated OneDrive folders, mail, profile, or tenant directory.</li>
-          <li>An access token kept in this tab's JavaScript memory, never in Markdown or browser storage.</li>
-        </ul>
-        <p>
-          This is a direct Graph connector, not OneDrive Files On-Demand or a locally synchronized
-          folder. Disconnecting clears the in-tab connector state and does not delete OneDrive files.
-        </p>
-      </div>
-      <form method="dialog" id="oneDriveConnectForm">
-        <div class="field-grid">
-          <label class="field">
-            <span>Public app client ID</span>
-            <input id="oneDriveClientId" type="text" autocomplete="off" spellcheck="false"
-              aria-describedby="oneDriveConnectCopy" required
-              placeholder="00000000-0000-0000-0000-000000000000">
-          </label>
-          <label class="field">
-            <span>Microsoft tenant or account mode</span>
-            <input id="oneDriveTenant" type="text" value="common" autocomplete="off"
-              spellcheck="false" list="oneDriveTenantModes"
-              aria-describedby="oneDriveTenantHint" required
-              placeholder="common, organizations, consumers, tenant ID, or domain">
-            <datalist id="oneDriveTenantModes">
-              <option value="common">Personal and work or school accounts</option>
-              <option value="organizations">Work or school accounts</option>
-              <option value="consumers">Personal Microsoft accounts</option>
-            </datalist>
-            <span id="oneDriveTenantHint">
-              Use the tenant GUID or verified domain for a single-tenant app registration.
-            </span>
-          </label>
-        </div>
-        <label class="analytics-toggle onedrive-create-option">
-          <input id="oneDriveCreateBundle" type="checkbox" checked>
-          <span>Create the three-file bundle when this app folder is empty</span>
-        </label>
-        <div class="dialog-actions">
-          <button class="secondary-button" id="cancelOneDriveButton" type="button">Cancel</button>
-          <button class="primary-button" id="submitOneDriveButton" type="submit">Review consent &amp; connect</button>
-        </div>
-      </form>
     </dialog>
 
     <dialog class="confirmation-dialog" id="googleDriveConnectDialog" aria-labelledby="googleDriveConnectTitle" aria-describedby="googleDriveConnectCopy">

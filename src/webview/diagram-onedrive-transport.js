@@ -12,7 +12,6 @@ const driveRoot = `${graph}/v1.0/me/drive/root`;
 const fields = 'id,name,eTag,createdDateTime,size,file,@microsoft.graph.downloadUrl';
 const maxPages = 20;
 const maxItems = 2000;
-const boardFiles = Object.freeze({ 'BOARD.md': 'boardSource', 'KANBAN-CONFIG.md': 'configSource', 'KANBAN-HISTORY.md': 'historySource' });
 
 function urlFor(value, predicate) {
   const url = URL.parse(value ?? '');
@@ -219,105 +218,7 @@ function createOneDriveDiagramTransport({ fetchImpl = globalThis.fetch, getAcces
     }
   }
 
-  async function boardFile(parent, name) {
-    const response = await send(`${driveItems}/${parent}:/${encodeURIComponent(name)}?$select=${fields}`, {}, true);
-    if (response.status === 404) return null;
-    if (!response.ok) throw new VersionError('The OneDrive board file could not be checked.');
-    const item = await response.json();
-    if (!item.file || typeof item.id !== 'string' || !item.id || typeof item.eTag !== 'string' || !item.eTag
-      || !Number.isSafeInteger(item.size) || item.size < 0 || item.size > byteLimit) throw new VersionError('OneDrive returned an invalid board file.');
-    return item;
-  }
-
-  async function boardMetadata(path) {
-    const parent = await target(path);
-    const items = {};
-    for (const name of Object.keys(boardFiles)) {
-      const item = await boardFile(parent, name);
-      if (item) items[name] = item;
-    }
-    return { parent, items };
-  }
-
-  async function boardRead(path = '') {
-    const { items } = await boardMetadata(path);
-    const missing = Object.keys(boardFiles).filter((name) => !items[name]);
-    if (missing.length) {
-      const error = new VersionError('This OneDrive folder does not contain a complete LedgerBoard board.', 'missing-board');
-      error.missing = missing;
-      throw error;
-    }
-    const bundle = {};
-    const revisions = {};
-    for (const [name, key] of Object.entries(boardFiles)) {
-      const bytes = await read(items[name]);
-      try { bundle[key] = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-      catch { throw new VersionError('The OneDrive board file is not valid UTF-8.', 'invalid-board'); }
-      revisions[name] = items[name].eTag;
-    }
-    return { bundle, revisions };
-  }
-
-  async function writeBoardFile(parent, name, source, current) {
-    if (!current) {
-      const response = await send(`${driveItems}/${parent}:/${encodeURIComponent(name)}:/content`, {
-        method: 'PUT', headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'If-None-Match': '*' }, body: source,
-      }, true);
-      if (response.status === 409 || response.status === 412) throw new VersionError('The OneDrive board changed. Refresh before saving.', 'conflict');
-      if (!response.ok) throw new VersionError('OneDrive did not confirm the board file.', 'partial');
-      return;
-    }
-    const session = await send(`${driveItems}/${encodeURIComponent(current.id)}/createUploadSession`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': current.eTag },
-      body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'fail' } }),
-    }, true);
-    if (session.status === 409 || session.status === 412) throw new VersionError('The OneDrive board changed. Refresh before saving.', 'conflict');
-    if (!session.ok) throw new VersionError('OneDrive did not start the board file update.', 'partial');
-    const url = directUrl((await session.json()).uploadUrl);
-    const bytes = new TextEncoder().encode(source);
-    const response = await send(url, { method: 'PUT', headers: {
-      'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}`, 'Content-Type': 'application/octet-stream',
-    }, body: bytes });
-    if (response.status === 409 || response.status === 412) throw new VersionError('The OneDrive board changed. Refresh before saving.', 'conflict');
-    if (response.status !== 200 && response.status !== 201) throw new VersionError('OneDrive did not confirm the board file.', 'partial');
-  }
-
-  async function boardSave(path = '', bundle, expected) {
-    if (!bundle || Object.values(boardFiles).some((key) => typeof bundle[key] !== 'string' || !bundle[key]
-      || new TextEncoder().encode(bundle[key]).length > byteLimit)) throw new VersionError('Choose a complete LedgerBoard board within the 4 MiB per-file limit.', 'invalid-board');
-    const { parent, items } = await boardMetadata(path);
-    const revisions = Object.fromEntries(Object.entries(items).map(([name, item]) => [name, item.eTag]));
-    if (Object.keys(items).length && expected === undefined) {
-      const error = new VersionError('Board files already exist in this OneDrive folder. They were not replaced.', 'exists');
-      error.revisions = revisions;
-      throw error;
-    }
-    if (expected !== undefined) {
-      if (!expected || typeof expected !== 'object' || Array.isArray(expected)) throw new VersionError('The OneDrive board revision is invalid.', 'invalid-revision');
-      for (const name of Object.keys(boardFiles)) if (expected[name] !== revisions[name]) throw new VersionError('The OneDrive board changed. Refresh before saving.', 'conflict');
-    }
-    const persisted = [];
-    const final = { ...revisions };
-    for (const [name, key] of Object.entries(boardFiles)) {
-      try {
-        await writeBoardFile(parent, name, bundle[key], items[name]);
-        const verified = await boardFile(parent, name);
-        if (!verified || verified.eTag === items[name]?.eTag) throw new VersionError('OneDrive did not verify the board file.', 'partial');
-        persisted.push(name);
-        final[name] = verified.eTag;
-      } catch (error) {
-        if (persisted.length) {
-          error.persisted = persisted;
-          error.revisions = final;
-          error.code = 'partial';
-        }
-        throw error;
-      }
-    }
-    return { persisted, revisions: final };
-  }
-
-  return Object.freeze({ list, folders, find, read, upload, folder, boardRead, boardSave, disconnect });
+  return Object.freeze({ list, folders, find, read, upload, folder, disconnect });
 }
 
 return Object.freeze({ createOneDriveDiagramTransport });

@@ -188,6 +188,30 @@ test('only changed project files sync, and a conflicting revision never overwrit
   assert.equal(provider.calls.length, 3);
 });
 
+test('a revision mismatch checks once and a retained invalid board does not restart that check', async () => {
+  const { store, record, provider } = await boardSetup();
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles,
+    validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  sync.place(record.id, 'onedrive');
+  const local = await store.read(record.id, board);
+  let checks = 0;
+  let checked;
+  const first = new Promise((resolve) => { checked = resolve; });
+  const tree = provider.tree;
+  provider.tree = async (...args) => { checks++; const result = await tree(...args); checked(); return result; };
+  provider.files.set(board, { source: '# Not a board', revision: 'invalid' });
+  await store.write(record.id, board, ticket(local, 'Local'));
+  await sync.flush(record.id);
+  await first;
+  await sync.check(record.id);
+  await sync.check(record.id, { force: true });
+  await sync.flush(record.id);
+  await new Promise((resolve) => globalThis.setImmediate(resolve));
+  assert.equal(checks, 2);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'board-invalid');
+  assert.equal(provider.files.get(board).source, '# Not a board');
+});
+
 test('a stopped upload is resumable, and a deletion is revision guarded', async () => {
   const { store, record, folder } = await setup();
   const provider = fakeProvider();
@@ -462,7 +486,7 @@ async function boardSetup() {
   for (const [path, source] of Object.entries(bundle([base.boardSource, base.configSource, base.historySource]))) {
     await store.write(record.id, path, source);
   }
-  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  const sync = trackedSync({ store, provider, delay: 60_000, plan: model.planBundleMergeSave, merge: model.mergeBoardBundles, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
   sync.place(record.id, 'onedrive');
   await sync.flush(record.id);
   return { store, record, provider, base, sync };
@@ -497,7 +521,7 @@ async function raceComputer(provider, base, name = 'B', options = {}) {
     options.afterMerge?.(result);
     return result;
   }, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource),
-  now: options.now || (() => Date.now()) });
+  now: options.now || (() => Date.now()), onState: options.onState });
   sync.place(record.id, 'onedrive');
   return { store, record, sync, online(value) { online = value; } };
 }
@@ -526,6 +550,126 @@ function raceGate() {
   const started = new Promise((resolve) => { start = resolve; });
   const gate = new Promise((resolve) => { release = resolve; });
   return { started, gate, start, release };
+}
+
+async function raceWait(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((resolve, reject) => {
+      timer = globalThis.setTimeout(() => reject(new Error('The forced follow-up check did not start.')), 1_000);
+    })]);
+  } finally { globalThis.clearTimeout(timer); }
+}
+
+test('a separately received settings deletion restores a person already used in the saved board', async () => {
+  const provider = fakeProvider();
+  const initial = raceBundle([['AO-001', 'Base title']]);
+  const config = model.parseConfig(initial.configSource);
+  config.people.push({ id: 'sam', name: 'Sam', color: '#654321' });
+  const base = { ...initial, configSource: model.serializeConfig(initial.configSource, config) };
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const document = model.parseBoard(base.boardSource);
+  model.findCard(document, 'AO-001').card.detailValues.assignee = 'sam';
+  const local = model.serializeBoard(document);
+  await side.store.write(side.record.id, board, local);
+  await side.sync.flush(side.record.id);
+  assert.equal(provider.files.get(board).source, local);
+  assert.ok(model.parseConfig(provider.files.get('KANBAN-CONFIG.md').source).people.some((item) => item.id === 'sam'));
+  const without = model.parseConfig(base.configSource);
+  without.people = without.people.filter((item) => item.id !== 'sam');
+  provider.files.set('KANBAN-CONFIG.md', { source: model.serializeConfig(base.configSource, without), revision: 'deleted-sam' });
+  await side.sync.check(side.record.id, { force: true });
+  assert.deepEqual(await side.store.conflicts(side.record.id), {});
+  assert.equal(side.sync.state(side.record.id).state, 'saved');
+  assert.ok(model.parseConfig(provider.files.get('KANBAN-CONFIG.md').source).people.some((item) => item.id === 'sam' && item.name === 'Sam'));
+  assert.equal(model.findCard(model.parseBoard(provider.files.get(board).source), 'AO-001').card.detailValues.assignee, 'sam');
+  model.validateBundleSources(provider.files.get(board).source, provider.files.get('KANBAN-CONFIG.md').source, provider.files.get('KANBAN-HISTORY.md').source);
+});
+
+test('individually broken settings and history are reported on their own paths', async () => {
+  for (const [path, source] of [['KANBAN-CONFIG.md', 'broken'], ['KANBAN-HISTORY.md', '# History\n\n## Events\n    {broken}\n']]) {
+    const { store, record, provider } = await boardSetup();
+    const sync = trackedSync({ store, provider, delay: 60_000, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+    sync.place(record.id, 'onedrive');
+    const local = await store.read(record.id, path);
+    provider.files.set(path, { source, revision: 'invalid' });
+    await sync.check(record.id);
+    assert.equal(await store.read(record.id, path), local);
+    assert.equal((await store.conflicts(record.id))[path].kind, 'board-invalid');
+    assert.equal((await store.conflicts(record.id))[path].path, path);
+    assert.equal(provider.files.get(path).source, source);
+  }
+});
+
+for (const phase of ['before', 'after']) {
+  test(`a stale board upload refused ${phase} the incoming merge is checked again and saves local priority`, { timeout: 5_000 }, async () => {
+    const provider = fakeProvider();
+    const base = raceBundle([['AO-001', 'Base title']]);
+    await raceSeed(provider, base);
+    let saved;
+    const finished = new Promise((resolve) => { saved = resolve; });
+    const side = await raceComputer(provider, base, 'A', { onState: (value) => { if (value.state === 'saved') saved(); } });
+    const local = base.boardSource.replace('· P2', '· P1');
+    await side.store.write(side.record.id, board, local);
+    const attempt = raceGate();
+    const refusal = raceGate();
+    const reading = raceGate();
+    const remoteRead = raceGate();
+    const merged = raceGate();
+    const secondTree = raceGate();
+    const originalWrite = provider.write;
+    const originalRead = provider.read;
+    const originalTree = provider.tree;
+    let checks = 0;
+    let first = true;
+    provider.tree = async (...args) => { if (++checks === 2) secondTree.start(); return originalTree(...args); };
+    provider.write = async (folder, path, source, revision, ...rest) => {
+      if (path === board && first) {
+        first = false;
+        attempt.start();
+        await refusal.gate;
+      }
+      return originalWrite(folder, path, source, revision, ...rest);
+    };
+    provider.read = async (folder, path, ...rest) => {
+      if (path === board && phase === 'before') {
+        reading.start();
+        await remoteRead.gate;
+      }
+      return originalRead(folder, path, ...rest);
+    };
+    side.store.subscribe((id, path, remote, kind) => {
+      if (id === side.record.id && path === '__board__' && kind === 'remote') merged.start();
+    });
+    const uploading = side.sync.flush(side.record.id);
+    await attempt.started;
+    provider.files.set(board, { source: base.boardSource.replace('Base title', 'External title'), revision: 'external-1' });
+    const checking = side.sync.check(side.record.id, { force: true });
+    if (phase === 'before') {
+      await reading.started;
+      refusal.release();
+      await uploading;
+      assert.deepEqual(side.sync.state(side.record.id).conflicts, [board]);
+      remoteRead.release();
+    } else {
+      await merged.started;
+      await new Promise((resolve) => globalThis.setImmediate(resolve));
+      assert.equal((await side.store.revision(side.record.id, board)).revision, 'external-1');
+      assert.deepEqual(side.sync.state(side.record.id).conflicts, []);
+      refusal.release();
+      await uploading;
+    }
+    await checking;
+    await raceWait(secondTree.started);
+    await finished;
+    assert.equal(checks, 2);
+    assert.deepEqual(side.sync.state(side.record.id).conflicts, []);
+    assert.deepEqual(await side.store.conflicts(side.record.id), {});
+    assert.equal(side.sync.state(side.record.id).state, 'saved');
+    assert.equal(await side.store.read(side.record.id, board), provider.files.get(board).source);
+    assert.match(provider.files.get(board).source, /External title · P1/);
+  });
 }
 
 test('project saves and incoming merges preserve a late ticket at every interleaving without a network lock', async () => {
@@ -1116,12 +1260,242 @@ test('same ticket ids changed in both places stay conflicts and can keep both', 
   await other.check(record.id);
   assert.equal(await store.read(record.id, board), local);
   assert.equal(provider.files.get(board).source, remote);
-  const conflict = (await store.conflicts(record.id))[board];
-  assert.equal(conflict.kind, 'board');
-  assert.equal(conflict.base.boardSource, base);
-  assert.equal(conflict.remote.boardSource, remote);
+  const conflict = (await store.conflicts(record.id))['ticket:AO-001:title'];
+  assert.equal(conflict.kind, 'field');
+  assert.equal(conflict.base, 'Original');
+  assert.equal(conflict.external, 'Same id there');
+  assert.equal((await store.conflicts(record.id))[board], undefined);
   assert.ok(incoming.some((value) => value.kind === 'board-conflict'));
   assert.equal(other.state(record.id).state, 'conflict');
+});
+
+test('a waiting field is durable and holds only its value while other tickets, moves and diagrams save', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  await store.write(record.id, board, ticket(await store.read(record.id, board), 'Original', 'AO-001'));
+  await sync.flush(record.id);
+  const base = await store.read(record.id, board);
+  const mine = base.replace('Original', 'Mine');
+  const theirs = base.replace('Original', 'Theirs');
+  await store.write(record.id, board, mine);
+  provider.files.set(board, { source: theirs, revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  const key = 'ticket:AO-001:title';
+  assert.equal((await store.conflicts(record.id))[key].kind, 'field');
+  assert.equal((await store.conflicts(record.id))[board], undefined);
+  assert.equal(await store.read(record.id, board), mine);
+  const later = ticket(mine, 'Added while waiting', 'AO-002');
+  await store.write(record.id, board, later);
+  const path = 'diagrams/while-waiting.ledgerdraw';
+  await store.write(record.id, path, 'drawing');
+  await sync.flush(record.id);
+  assert.match(provider.files.get(board).source, /Theirs/);
+  assert.match(provider.files.get(board).source, /Added while waiting/);
+  assert.equal(provider.files.get(path).source, 'drawing');
+  assert.equal((await store.revision(record.id, board)).source, provider.files.get(board).source);
+  assert.equal(await store.read(record.id, board), later);
+  const reopened = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles });
+  reopened.place(record.id, 'onedrive');
+  await reopened.check(record.id, { force: true });
+  assert.equal((await store.conflicts(record.id))[key].local, 'Mine');
+  assert.equal(await store.read(record.id, board), later);
+  await reopened.resolve(record.id, key, 'mine');
+  assert.deepEqual(await store.conflicts(record.id), {});
+  assert.equal(await store.read(record.id, board), later);
+  assert.equal(provider.files.get(board).source, later);
+});
+
+test('a check uploads an offline deletion while another ticket has a waiting title', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  const initial = ticket(ticket(await store.read(record.id, board), 'Original', 'AO-001'), 'Delete offline', 'AO-002');
+  await store.write(record.id, board, initial);
+  await sync.flush(record.id);
+  await store.write(record.id, board, initial.replace('Original', 'Mine'));
+  provider.files.set(board, { source: initial.replace('Original', 'Theirs'), revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  const local = model.parseBoard(await store.read(record.id, board));
+  local.columns[0].cards = local.columns[0].cards.filter((item) => item.id !== 'AO-002');
+  await store.write(record.id, board, model.serializeBoard(local));
+  await sync.check(record.id, { force: true });
+  assert.doesNotMatch(provider.files.get(board).source, /Delete offline/);
+  assert.match(provider.files.get(board).source, /Theirs/);
+  assert.match(await store.read(record.id, board), /Mine/);
+  assert.equal((await store.conflicts(record.id))['ticket:AO-001:title'].external, 'Theirs');
+});
+
+test('a fourth question from a save retains three waiting questions and their values', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  let initial = await store.read(record.id, board);
+  for (let index = 1; index <= 4; index++) initial = ticket(initial, `Original ${index}`, `AO-00${index}`);
+  await store.write(record.id, board, initial);
+  await sync.flush(record.id);
+  let mine = initial;
+  let theirs = initial;
+  for (let index = 1; index <= 3; index++) {
+    mine = mine.replace(`Original ${index}`, `Mine ${index}`);
+    theirs = theirs.replace(`Original ${index}`, `Theirs ${index}`);
+  }
+  await store.write(record.id, board, mine);
+  provider.files.set(board, { source: theirs, revision: 'three' });
+  await sync.check(record.id, { force: true });
+  assert.equal(Object.keys(await store.conflicts(record.id)).length, 3);
+  const before = await raceStored(store, record.id);
+  const next = mine.replace('Original 4', 'Mine 4');
+  await sync.save(record.id, raceSave(before, next));
+  assert.equal(Object.keys(await store.conflicts(record.id)).length, 3);
+  theirs = theirs.replace('Original 4', 'Theirs 4');
+  provider.files.set(board, { source: theirs, revision: 'four' });
+  await sync.check(record.id, { force: true });
+  const questions = await store.conflicts(record.id);
+  assert.deepEqual(Object.keys(questions), [1, 2, 3, 4].map((index) => `ticket:AO-00${index}:title`));
+  for (let index = 1; index <= 4; index++) {
+    assert.equal(questions[`ticket:AO-00${index}:title`].local, `Mine ${index}`);
+    assert.equal(questions[`ticket:AO-00${index}:title`].external, `Theirs ${index}`);
+  }
+});
+
+test('a bulk answer affects only the field ids counted by the dialog', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  let initial = await store.read(record.id, board);
+  for (let index = 1; index <= 3; index++) initial = ticket(initial, `Original ${index}`, `AO-00${index}`);
+  await store.write(record.id, board, initial);
+  await sync.flush(record.id);
+  let mine = initial;
+  let theirs = initial;
+  for (let index = 1; index <= 3; index++) {
+    mine = mine.replace(`Original ${index}`, `Mine ${index}`);
+    theirs = theirs.replace(`Original ${index}`, `Theirs ${index}`);
+  }
+  await store.write(record.id, board, mine);
+  provider.files.set(board, { source: theirs, revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  await sync.resolve(record.id, '__questions__', 'mine', { ids: ['ticket:AO-001:title', 'ticket:AO-002:title'] });
+  assert.deepEqual(Object.keys(await store.conflicts(record.id)), ['ticket:AO-003:title']);
+  assert.match(provider.files.get(board).source, /Mine 1/);
+  assert.match(provider.files.get(board).source, /Mine 2/);
+  assert.match(provider.files.get(board).source, /Theirs 3/);
+});
+
+test('an invalid merged bundle is never stored or sent and reports a comparison failure', async () => {
+  const { store, record, provider } = await boardSetup();
+  const original = await store.read(record.id, board);
+  const remote = ticket(original, 'Remote ticket', 'AO-001');
+  provider.files.set(board, { source: remote, revision: 'outside' });
+  const events = [];
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: () => ({ bundle: {
+    boardSource: '# Invalid merged board', configSource: provider.files.get('KANBAN-CONFIG.md').source,
+    historySource: provider.files.get('KANBAN-HISTORY.md').source,
+  }, conflicts: [], changes: [] }), onRemote: (event) => events.push(event) });
+  sync.place(record.id, 'onedrive');
+  const status = await sync.check(record.id, { force: true });
+  assert.equal(await store.read(record.id, board), original);
+  assert.equal(provider.files.get(board).source, remote);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'reference');
+  assert.equal(status.state, 'conflict');
+  assert.ok(events.some((event) => event.kind === 'board-conflict' && event.conflicts.some((item) => item.kind === 'reference')));
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(board).source, remote);
+});
+
+test('a save that produces an invalid merged bundle leaves the working and remote boards intact', async () => {
+  const { store, record, provider } = await boardSetup();
+  const original = await store.read(record.id, board);
+  const current = await raceStored(store, record.id);
+  const sync = trackedSync({ store, provider, delay: 60_000, plan: () => ({ bundle: {
+    ...current, boardSource: '# Invalid merged board',
+  }, changedFiles: [board], conflicts: [] }), validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  sync.place(record.id, 'onedrive');
+  const local = ticket(original, 'Local ticket', 'AO-001');
+  const result = await sync.save(record.id, raceSave(current, local));
+  assert.equal(await store.read(record.id, board), original);
+  assert.equal(provider.files.get(board).source, original);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'reference');
+  assert.equal(sync.state(record.id).state, 'conflict');
+  assert.deepEqual(result.conflicts.map((item) => item.kind), ['reference']);
+  assert.deepEqual(result.changed, []);
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(board).source, original);
+});
+
+test('another change arriving never overwrites a waiting title or either deletion direction', async () => {
+  for (const kind of ['title', 'deleted there', 'deleted here']) {
+    const { store, record, provider, sync } = await boardSetup();
+    const initial = ticket(ticket(await store.read(record.id, board), 'Original', 'AO-001'), 'Second', 'AO-002');
+    await store.write(record.id, board, initial);
+    await sync.flush(record.id);
+    const local = model.parseBoard(initial);
+    const remote = model.parseBoard(initial);
+    if (kind === 'deleted here') {
+      local.columns[0].cards = local.columns[0].cards.filter((card) => card.id !== 'AO-001');
+      remote.columns[0].cards[0].title = 'Their title';
+    } else if (kind === 'deleted there') {
+      local.columns[0].cards[0].title = 'My title';
+      remote.columns[0].cards = remote.columns[0].cards.filter((card) => card.id !== 'AO-001');
+    } else {
+      local.columns[0].cards[0].title = 'My title';
+      remote.columns[0].cards[0].title = 'Their title';
+    }
+    await store.write(record.id, board, model.serializeBoard(local));
+    provider.files.set(board, { source: model.serializeBoard(remote), revision: 'outside' });
+    await sync.check(record.id, { force: true });
+    const key = kind === 'title' ? 'ticket:AO-001:title' : 'ticket:AO-001:ticket';
+    assert.ok((await store.conflicts(record.id))[key], kind);
+    await sync.flush(record.id);
+    const next = model.parseBoard(provider.files.get(board).source);
+    const second = next.columns[0].cards.find((item) => item.id === 'AO-002');
+    second.detailValues.description = 'An unrelated change arrived';
+    if (kind !== 'deleted there') {
+      const card = next.columns[0].cards.find((item) => item.id === 'AO-001');
+      card.detailValues.description = kind === 'deleted here' ? 'Their next words' : 'An unrelated change arrived';
+    }
+    provider.files.set(board, { source: model.serializeBoard(next), revision: 'another' });
+    await sync.check(record.id, { force: true });
+    assert.ok((await store.conflicts(record.id))[key], kind);
+    assert.match(await store.read(record.id, board), /An unrelated change arrived/);
+    if (kind === 'title') {
+      assert.match(await store.read(record.id, board), /My title/);
+      assert.equal((await store.conflicts(record.id))[key].external, 'Their title');
+    } else if (kind === 'deleted there') {
+      assert.match(await store.read(record.id, board), /My title/);
+      assert.equal((await store.conflicts(record.id))[key].external, null);
+    } else {
+      assert.doesNotMatch(await store.read(record.id, board), /Their title/);
+      assert.equal((await store.conflicts(record.id))[key].external.detailValues.description, 'Their next words');
+    }
+    await sync.flush(record.id);
+    assert.ok((await store.conflicts(record.id))[key], kind);
+    if (kind === 'title') assert.match(provider.files.get(board).source, /Their title/);
+    if (kind === 'deleted there') assert.doesNotMatch(provider.files.get(board).source, /My title/);
+    if (kind === 'deleted here') assert.match(provider.files.get(board).source, /Their title/);
+  }
+});
+
+test('waiting field values update in either direction and clear when both become the same', async () => {
+  for (const equal of ['here', 'there']) {
+    const { store, record, provider, sync } = await boardSetup();
+    await store.write(record.id, board, ticket(await store.read(record.id, board), 'Original', 'AO-001'));
+    await sync.flush(record.id);
+    const base = await store.read(record.id, board);
+    await store.write(record.id, board, base.replace('Original', 'Mine'));
+    provider.files.set(board, { source: base.replace('Original', 'Theirs'), revision: 'outside' });
+    await sync.check(record.id, { force: true });
+    const key = 'ticket:AO-001:title';
+    const mine = base.replace('Original', 'Mine again');
+    await store.write(record.id, board, mine);
+    await sync.flush(record.id);
+    assert.equal((await store.conflicts(record.id))[key].local, 'Mine again');
+    const theirs = base.replace('Original', 'Theirs again');
+    provider.files.set(board, { source: theirs, revision: 'outside-again' });
+    await sync.check(record.id, { force: true });
+    assert.equal((await store.conflicts(record.id))[key].external, 'Theirs again');
+    if (equal === 'here') {
+      await store.write(record.id, board, theirs);
+      await sync.flush(record.id);
+    } else {
+      provider.files.set(board, { source: mine, revision: 'same' });
+      await sync.check(record.id, { force: true });
+    }
+    assert.deepEqual(await store.conflicts(record.id), {});
+  }
 });
 
 test('a strict lock releases before a check flushes unsent work', async () => {
@@ -1180,12 +1554,11 @@ test('a board decision keeps edits made while the question was open', async () =
     await sync.check(record.id);
     const latest = ticket(mine.replace('Mine', 'Mine later'), 'Added while deciding', 'AO-002');
     await store.write(record.id, board, latest);
-    await sync.resolve(record.id, board, 'merged', { bundle: { ...base, boardSource: choice === 'mine' ? mine : other } });
+    await sync.resolve(record.id, 'ticket:AO-001:title', choice);
     const stored = await store.read(record.id, board);
-    assert.match(stored, /Mine later/);
+    assert.match(stored, choice === 'mine' ? /Mine later/ : /Theirs/);
     assert.match(stored, /Added while deciding/);
-    if (choice === 'mine') assert.equal((await store.conflicts(record.id))[board], undefined);
-    else assert.equal((await store.conflicts(record.id))[board].kind, 'board');
+    assert.equal((await store.conflicts(record.id))['ticket:AO-001:title'], undefined);
   }
 });
 

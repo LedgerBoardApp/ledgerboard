@@ -166,7 +166,7 @@ test.describe('ticket context-menu ordering', () => {
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
   });
 
-  test('keeps competing placements explicit and records only the chosen local reorder', async ({ page }) => {
+  test('keeps the local placement without asking and records only that reorder', async ({ page }) => {
     await page.clock.install();
     await openBoard(page, { scenario: 'long-column' });
     await choose(page, 'AO-025', 'Move to top');
@@ -177,10 +177,8 @@ test.describe('ticket context-menu ordering', () => {
       harness.externalWrite({ boardSource: window.LedgerBoardModel.serializeBoard(board) });
     });
     await page.clock.fastForward(3000);
-    const conflict = page.locator('[data-conflict-id="ticket:AO-025:order"]');
-    await expect(conflict).toBeVisible();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
-    await conflict.getByRole('button', { name: 'Keep mine' }).click();
     await page.clock.fastForward(3000);
     await waitForSaved(page);
 

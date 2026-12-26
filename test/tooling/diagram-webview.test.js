@@ -138,7 +138,7 @@ test('model provider calls are absent from both HTML builds and the standalone h
   assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
 });
 
-test('the Pages app ships opt-in diagram cloud controls without enabling board cloud storage', () => {
+test('the Pages app ships whole-project OneDrive and GitHub copies without separate diagram versions', () => {
   const html = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(html), []);
   const policy = policyOf(html);
@@ -149,7 +149,9 @@ test('the Pages app ships opt-in diagram cloud controls without enabling board c
   assert.doesNotMatch(html, /id="diagramDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-auth"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-panel"/);
-  assert.match(html, /id="diagramOneDriveVersions"/);
+  assert.doesNotMatch(html, /id="diagramOneDriveVersions"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="diagram-onedrive-panel"/);
+  assert.match(html, /data-ledgerboard-module="project-onedrive"/);
   assert.match(html, /id="diagramGithubVersions"/);
   assert.match(html, /id="boardCloudDialog"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="google-drive-storage"/);

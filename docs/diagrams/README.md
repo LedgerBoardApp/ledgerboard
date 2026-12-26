@@ -780,8 +780,8 @@ repositories, and choose a repository, branch and folder. Existing filenames are
 without confirmation; GitHub retains the previous file in commit history. Only `.ledgerdraw` and
 `.ledger.json` files are shown; saved copies keep ticket IDs but not ticket titles or board content.
 
-The public web app also has **Cloud storage…** beside the board for explicit board copies. It
-opens or saves exactly the three board Markdown files to OneDrive or GitHub without turning on
+The public web app keeps **Cloud storage…** beside the board for explicit GitHub copies.
+Choose **Where it is saved** and **OneDrive** instead to save the entire project together with
 automatic synchronization.
 
 **Google Drive.** The connector is separate from the hidden board app-data connector and uses only
@@ -796,7 +796,8 @@ and **Retry same version** rechecks first and resends only the captured snapshot
 ID. It never falls back to another ID or overwrites anything. Disconnect clears local access and
 tries to revoke the broker grant without deleting files.
 
-**OneDrive.** **OneDrive diagram versions** uses the dedicated app folder by default. Enter a
+**OneDrive.** The public web app uses whole-project OneDrive storage; the separate diagram
+version panel remains in VS Code. It uses the dedicated app folder by default. Enter a
 relative path such as `Projects/Design`, then choose **Use folder** to reopen it or **Create folder
 if missing** to create only missing segments. The root is the app folder when the path is empty.
 The public browser uses LedgerBoard's registration; visitors do not enter a Microsoft application

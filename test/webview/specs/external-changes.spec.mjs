@@ -176,22 +176,23 @@ test.describe('external Markdown changes', () => {
 
     await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
 
-    const notice = page.locator('#mergeConflictPanel');
+    const notice = page.locator('#projectConflictDialog');
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText('Nothing is overwritten');
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    await expect(notice).toContainText('here and in the file');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local work in progress');
     expect(await boardSource(page)).toContain('External work');
     expect(await externalReloads(page)).toBe(reloadsBefore);
 
-    await page.locator('#mergeConflictReview').click();
+    await notice.getByText('Details', { exact: true }).click();
+    await page.locator('#projectConflictReview').click();
     await expect(page.locator('#saveReviewDialog')).toBeVisible();
     await expect(page.locator('#saveReviewComparison')).toContainText('External work');
     await expect(page.locator('#saveReviewComparison')).toContainText('Local work in progress');
     await page.locator('#keepLocalButton').click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local work in progress');
 
-    await notice.getByRole('button', { name: 'Use on-disk' }).click();
+    await page.locator('#projectConflictOther').click();
 
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External work');
     await expect(page.locator('[data-card-id="AO-001"]')).not.toContainText('Local work in progress');
@@ -206,11 +207,12 @@ test.describe('external Markdown changes', () => {
     await page.locator('#cardPanelClose').click();
     await externalWrite(page, { board: ['Confirm research themes', 'External work'] });
 
-    await page.locator('#mergeConflictDismiss').click();
+    await page.locator('#projectConflictClose').click();
 
-    await expect(page.locator('#mergeConflictPanel')).toBeHidden();
-    await expect(page.locator('#mergeConflictIndicator')).toBeFocused();
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+    await expect(page.locator('#saveStateAction')).toBeFocused();
+    await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still editing locally');
   });
 
@@ -253,11 +255,12 @@ test.describe('external Markdown changes', () => {
 
     await externalWrite(page, { boardSource: '# Harness Board\n\n---\n\n## Inbox\n\n- [ ] broken ticket line\n' });
 
-    const notice = page.locator('#externalChangeNotice');
-    await expect(notice).toHaveAttribute('data-kind', 'invalid');
-    await expect(notice).toContainText('BOARD.md changed outside LedgerBoard but cannot be loaded');
-    await expect(notice).toContainText('The board still shows the last valid version');
-    await expect(page.locator('#externalRepairButton')).toBeVisible();
+    const notice = page.locator('#projectConflictDialog');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('BOARD.md cannot be read.');
+    await expect(notice).toContainText('Your version is still here.');
+    await expect(notice.getByRole('button', { name: 'Save mine again' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Look again' })).toBeVisible();
     await expect(page.locator('#saveStateLabel')).toHaveText('External file invalid');
     await expect(page.locator('.kanban-card')).toHaveCount(6);
     await expect(page.locator('#welcomePanel')).toBeHidden();
@@ -277,7 +280,7 @@ test.describe('external Markdown changes', () => {
 
     await page.evaluate(() => window.ledgerboardHarness.releaseExternalReloads());
 
-    await expect(page.locator('#externalChangeNotice')).toHaveAttribute('data-kind', 'invalid');
+    await expect(page.locator('#projectConflictDialog')).toContainText('BOARD.md cannot be read.');
     await expect(page.locator('.kanban-card')).toHaveCount(6);
     await expect(page.locator('#welcomePanel')).toBeHidden();
   });
