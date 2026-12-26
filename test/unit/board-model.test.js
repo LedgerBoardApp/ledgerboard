@@ -18,6 +18,23 @@ test('empty board round-trips byte-for-byte', () => {
   assert.equal(board.columns.length, 5);
 });
 
+test('one matching offline ticket acknowledges only matching fields and keeps other offline changes', () => {
+  const base = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Base' }) });
+  const sent = buildBoard({ Inbox: [card({ id: 'AO-001', title: 'Moved' }), card({ id: 'AO-002', title: 'Offline ticket' })].join('\n\n') });
+  const external = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved' }) });
+  const arrived = model.arrivedBoard({ base, sent, external });
+  assert.equal(model.findCard(model.parseBoard(arrived), 'AO-001').card.title, 'Moved');
+  assert.equal(model.findCard(model.parseBoard(arrived), 'AO-002'), null);
+  assert.equal(model.findCard(model.parseBoard(model.arrivedBoard({ base, sent, external: sent })), 'AO-002').card.title, 'Offline ticket');
+  const only = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved' }) });
+  assert.equal(model.arrivedBoard({ base, sent: only, external: only }), only);
+  const changed = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved', priority: 'P1' }) });
+  const partial = model.arrivedBoard({ base, sent: changed, external: only });
+  assert.equal(model.findCard(model.parseBoard(partial), 'AO-001').card.priority, 'P2');
+  assert.equal(model.arrivedBoard({ base, sent: base, external: only }), base);
+  assert.equal(model.findCard(model.parseBoard(model.arrivedBoard({ base, sent: buildBoard(), external: buildBoard() })), 'AO-001'), null);
+});
+
 test('the per-ticket diagram picture is optional, preserved, and written only when off', () => {
   const source = boardWith('- [ ] AO-001 — Picture · P2 · area:internal\n'
     + '    - **Description:** Keep me.\n'
@@ -38,6 +55,17 @@ test('the per-ticket diagram picture is optional, preserved, and written only wh
   restored.columns[0].cards[0].detailValues.diagramPicture = '';
   assert.doesNotMatch(model.serializeBoard(restored), /Diagram picture/);
   assert.match(model.serializeBoard(restored), /Future field/);
+});
+
+test('an unsupported diagram picture value is not interpreted or written after editing', () => {
+  const source = boardWith('- [ ] AO-001 — Picture · P2 · area:internal\n'
+    + '    - **Diagram picture:** on\n');
+  const board = model.parseBoard(source);
+  const ticket = board.columns[0].cards[0];
+  assert.equal(ticket.detailValues.diagramPicture, undefined);
+  assert.match(model.serializeBoard(board), /Diagram picture:\*\* on/);
+  ticket.title = 'Edited picture';
+  assert.doesNotMatch(model.serializeBoard(board), /Diagram picture/);
 });
 
 test('a new browser draft is a valid independent bundle with the approved defaults', () => {
@@ -210,6 +238,8 @@ test('rejects invalid column configuration and unresolved non-empty column remov
     }),
     /A board can have a maximum of 10 columns/,
   );
+  const headings = Array.from({ length: 11 }, (_, index) => `## Column ${index} <!-- ledgerboard-column:column-${index} -->\n\n<!-- empty -->`);
+  assert.throws(() => model.parseBoard(`# Board\n\n${headings.join('\n\n')}`), /A board can have a maximum of 10 columns/);
   assert.throws(
     () => model.validateConfig({
       ...config,

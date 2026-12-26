@@ -82,6 +82,28 @@ dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font
 .project-place-name { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; }
 .project-place-name input { min-height: 42px; padding: 7px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 450 14px var(--font); }
 .project-place-name input:focus-visible { outline-offset: -2px; }
+.project-github-another { display: none; }
+dialog.project-place-dialog[data-github="true"] { max-height: min(92vh, 760px); padding: 24px 28px; }
+.project-place-dialog[data-github="true"] .dialog-body { gap: 6px; }
+.project-place-dialog[data-github="true"] #projectPlaceCopy { margin: 0; }
+.project-place-dialog[data-github="true"] .project-places { margin: 6px 0 0; }
+.project-place-dialog[data-github="true"] .project-place { min-height: 94px; padding: 10px 15px; gap: 2px; }
+.project-place-dialog[data-github="true"] .project-place svg { width: 38px; height: 26px; margin-bottom: 2px; margin-left: -4px; }
+.project-place-dialog[data-github="true"] .project-place strong { font-size: 18px; line-height: 1.2; }
+.project-place-dialog[data-github="true"] .project-place small { padding-top: 3px; }
+.project-place-dialog[data-github="true"] .project-place span { display: none; }
+.project-place-dialog[data-github="true"] .project-place-more { gap: 3px; }
+.project-place-dialog[data-github="true"] .project-place-name { margin: 0; }
+.project-place-dialog[data-github="true"] .project-place-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.project-place-dialog[data-github="true"] .project-place-name input { min-height: 34px; }
+@media (min-width: 761px) {
+  .project-place-dialog[data-github="true"] .dialog-body { gap: 16px; }
+  .project-place-dialog[data-github="true"] .project-places { margin: 0; }
+  .project-place-dialog[data-github="true"] .project-place-more { gap: 16px; }
+}
+@media (max-height: 760px) {
+  dialog.project-place-dialog[data-github="true"] { padding-bottom: 16px; }
+}
 .project-place-more { display: grid; gap: 8px; }
 .project-place-browse { justify-self: start; padding: 0; min-height: 34px; color: var(--ink-2); background: transparent; border: 0; text-decoration: underline; text-underline-offset: 3px; font: 450 12px var(--font); }
 .project-place-summary { display: block; margin: 10px 0 0; font-size: 16px; line-height: 1.6; }
@@ -358,6 +380,12 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
   .project-place { min-height: 70px; display: grid; grid-template-columns: 50px 1fr; gap: 2px 14px; padding: 14px 15px; }
   .project-place svg { grid-row: 1 / 4; align-self: center; width: 46px; height: 35px; margin: 3px 0 0; }
   .project-place span, .project-place small { grid-column: 2; }
+  .project-place-dialog[data-github="true"] .project-places { margin: 4px 0 0; }
+  .project-place-dialog[data-github="true"] .project-place:not(#projectPlaceGithub) { display: none; }
+  .project-place-dialog[data-github="true"] .project-place { min-height: 60px; padding: 8px 12px; gap: 2px 12px; }
+  .project-place-dialog[data-github="true"] .project-place svg { width: 40px; height: 31px; margin: 0; }
+  .project-place-dialog[data-github="true"] .project-github-another { display: block; min-height: 26px; margin-top: -5px; }
+  .project-place-dialog[data-github="true"] .project-github-another[hidden] { display: none; }
   .wrap { width: calc(100% - 32px); }
   .start-top { height: 58px; padding-inline: 16px; grid-template-columns: 1fr auto; gap: 6px; }
   .start-brand { font-size: 18.5px; gap: 8px; }

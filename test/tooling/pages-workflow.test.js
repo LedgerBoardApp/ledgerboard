@@ -206,16 +206,18 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.doesNotMatch(html, /id="diagramDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-panel"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-auth"/);
-  assert.match(html, /data-ledgerboard-module="diagram-github-panel"/);
+  assert.match(html, /data-ledgerboard-module="project-github"/);
+  assert.match(html, /data-ledgerboard-module="diagram-github-auth"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="diagram-github-panel"/);
   assert.match(html, /ledgerboard-diagram-version-v1/);
   assert.deepEqual(validatePagesHtml(html), []);
   const missingOneDrive = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="project-onedrive">[\s\S]*?<\/script>/, '');
   assert.deepEqual(validatePagesHtml(missingOneDrive), [
     'Pages artifact is missing whole-project OneDrive storage.',
   ]);
-  const missingGithubPanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-github-panel">[\s\S]*?<\/script>/, '');
-  assert.deepEqual(validatePagesHtml(missingGithubPanel), [
-    'Pages artifact is missing the opt-in GitHub diagram controls.',
+  const missingGithubProject = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="project-github">[\s\S]*?<\/script>/, '');
+  assert.deepEqual(validatePagesHtml(missingGithubProject), [
+    'Pages artifact is missing whole-project GitHub storage.',
   ]);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
   assert.doesNotMatch(diagramHtml, /id="diagramOneDriveVersions"/);

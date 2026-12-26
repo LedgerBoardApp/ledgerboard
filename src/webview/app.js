@@ -68,6 +68,15 @@
   let projectOpeningSequence = 0;
   let projectPlaceOpener = null;
   let projectCancelled = false;
+  let projectGithubActive = false;
+  let projectGithubSigned = false;
+  let projectGithubRepos = [];
+  let projectGithubSelection = null;
+  let projectGithubGeneration = 0;
+  let projectGithubFolderEdited = false;
+  let projectGithubInstallRefresh = false;
+  let projectGithubReconnect = false;
+  let projectGithubIssue = null;
   let projectRemovedEmpty = false;
   let appConfirmation = null;
   let initialDirectoryKnown = false;
@@ -304,8 +313,6 @@
   let diagramGallery;
   let diagramContextKey = null;
   let diagramOneDrive;
-  let diagramGithub;
-  let boardCloudFocus;
   initialize();
 
   function ensureDiagrams() {
@@ -327,7 +334,6 @@
         }
         diagramGallery?.onDocumentChange(state.currentView === "diagrams");
         diagramOneDrive?.update();
-        diagramGithub?.update();
         startScreen?.updateContinue();
         scheduleUpdateSafetyCheck();
       },
@@ -339,8 +345,11 @@
         ? openProjectPlace({ currentTarget: returnTo })
         : openProjectDialog({ currentTarget: returnTo }),
       openProjectPlace: standalone ? openProjectPlace : undefined,
-      openGithub: (action, returnTo) => diagramGithub?.open(action, returnTo),
-      githubAvailable: () => diagramGithub?.available() === true,
+      openGithub: standalone ? (action, returnTo) => {
+        if (action === "save") openProjectPlace({ currentTarget: returnTo }, { provider: "github" });
+        else openProjectPlace({ currentTarget: returnTo }, { mode: "open", provider: "github" });
+      } : undefined,
+      githubAvailable: () => standalone,
       findTicket: (id) => state.board ? model.findCard(state.board, id)?.card : null,
       openTicket: (id) => {
         if (sampleActive()) {
@@ -381,25 +390,9 @@
       },
       onLinkedTickets: (ids) => { linkedTickets.clear(); for (const id of ids) linkedTickets.add(id); },
     });
-    const boardCloud = standalone ? {
-      bundle() {
-        if (!state.board) return null;
-        const bundle = localBundle();
-        model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
-        return bundle;
-      },
-      async open(bundle, provider) {
-        model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
-        if (hasPendingBoardChanges() && !window.confirm("Discard unsaved or unexported board changes before opening the cloud copy?")) return false;
-        const result = await diagramEditor.request("boardCloudOpen", { bundle, provider });
-        return result.ok;
-      },
-    } : undefined;
     if (!standalone) diagramOneDrive = window.LedgerBoardDiagramOneDrivePanel?.create(diagramEditor);
-    diagramGithub = window.LedgerBoardDiagramGithubPanel?.create(diagramEditor, { board: boardCloud });
     if (standalone) diagramGallery.start({ followInitial: navigation.isDiagramPath() });
     diagramOneDrive?.start();
-    void diagramGithub?.start().then(() => diagramGallery?.refreshCloud());
     window.LedgerBoardDiagramDrivePanel?.create(diagramEditor);
     startupMark("diagrams-ready");
     return { editor: diagramEditor, gallery: diagramGallery };
@@ -422,7 +415,10 @@
       "boardLinkDiagramsButton", "boardDiagramTray", "boardDiagramTrayClose", "boardDiagramTrayList",
       "boardAnalyticsButton", "analyticsBackButton", "projectSaveButton", "sampleStartOwnButton", "draftSaveShortcut", "openAnotherBoardButton", "projectGuideButton",
       "projectPlaceButton", "projectRenameButton", "projectPlaceDialog", "projectPlaceTitle", "projectPlaceClose", "projectPlaceNameField", "projectPlaceName",
-      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces",
+      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces", "projectPlaceAnother",
+      "projectGithub", "projectGithubForm", "projectGithubSearchField", "projectGithubSearch", "projectGithubRepositories", "projectGithubFolder", "projectGithubSave",
+      "projectGithubBranchDetails", "projectGithubBranch", "projectGithubPublic", "projectGithubRights", "projectGithubProjects", "projectGithubInstall", "projectGithubAccess",
+      "projectGithubQuestion", "projectGithubIssue", "projectGithubDetails", "projectGithubAdvanced", "projectGithubOptions", "projectGithubInstallRow",
       "projectPlaceFolders", "projectPlaceFolderList", "projectPlaceBack", "projectPlacePath", "projectPlaceFolderCopy", "projectPlaceHere", "projectPlaceMessage", "projectPlaceWait", "projectPlaceCancel", "projectPlaceRetry",
       "projectOpenList", "projectOpenDeviceHeading", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn", "projectOpenProgress",
       "projectRenameDialog", "projectRenameForm", "projectRenameName", "projectRenameClose", "projectRenameCancel",
@@ -432,14 +428,12 @@
       "projectConflictMessage", "projectConflictClose", "projectConflictMine", "projectConflictOther", "projectConflictBoth", "projectConflictKeep", "projectConflictSave",
       "projectConflictBulk", "projectConflictAllMine", "projectConflictAllOther", "projectConflictDetails", "projectConflictTechnical", "projectConflictMarkdown",
       "projectConflictExport", "projectConflictReview", "projectConflictLook",
-      "connectOneDriveMenuButton", "connectGoogleDriveMenuButton", "openGitHubMenuButton", "welcomeOneDriveButton", "welcomeGitHubButton", "welcomeSampleButton",
+      "connectOneDriveMenuButton", "connectGoogleDriveMenuButton", "welcomeOneDriveButton", "welcomeGitHubButton", "welcomeSampleButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
       "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel", "boardAnalyticsTools",
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail", "saveStatePhrase", "saveStateAction", "projectSaveAnnouncer",
       "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "projectDisconnectButton", "projectRemoveButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
-      "boardCloudButton", "boardCloudDialog", "boardCloudClose",
-      "boardCloudOpenGithub", "boardCloudSaveGithub",
       "draftBoardHeading", "draftBoardTitle", "draftBoardStatus", "draftMetaDivider", "draftSaveButton", "draftRenameButton",
       "draftHint", "draftHintCopy", "draftHintDismissButton", "freshBoardDialog", "freshBoardCopy", "continueDraftButton",
       "startFreshBoardButton",
@@ -539,20 +533,7 @@
           if (!await settleProjectWork()) return null;
           return ensureDiagrams().editor.openFromDevice(options);
         },
-        openCloud: (provider, kind, opener) => {
-          if (provider === "onedrive") {
-            openProjectDialog({ currentTarget: opener });
-            return;
-          }
-          if (kind === "board") {
-            chooseBoardCloud(provider, "open", opener);
-            return;
-          }
-          const diagrams = ensureDiagrams();
-          const panel = diagramGithub;
-          if (panel) panel.open("open", opener);
-          else showToast("GitHub is unavailable in this build.", "error");
-        },
+        openCloud: (provider, kind, opener) => openProjectPlace({ currentTarget: opener }, { mode: "open", provider }),
         about: openAbout,
         sample: (route = "board", diagramId) => openSample(route, { diagramId }),
         measurePictures: positionCardPreviews,
@@ -889,7 +870,6 @@
     const active = sampleActive();
     const diagram = active ? diagramEditor?.suspendedDiagram() : null;
     elements.sampleFooter.hidden = !active;
-    elements.boardCloudButton.hidden = !standalone || active;
     elements.sampleReturn.hidden = !active || (!realState?.board && !diagram);
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
@@ -936,8 +916,8 @@
     elements.welcomeNewBoardButton.hidden = false;
     elements.welcomeConnectButton.classList.replace("primary-button", "secondary-button");
     elements.welcomeSampleButton.hidden = false;
-    elements.welcomeGitHubButton.hidden = !document.getElementById("diagramGithubVersions");
     elements.welcomeOneDriveButton.hidden = !standalone;
+    elements.welcomeGitHubButton.hidden = !standalone;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "Local files stay on your device. OneDrive or GitHub is contacted only when you choose to open or save there.";
     document.getElementById("startFolderGuideSlot").append(elements.folderPermissionGuide);
@@ -949,12 +929,6 @@
 
   function bindEvents() {
     observeBoardToolbar();
-    elements.boardCloudButton.hidden = !standalone || sampleActive();
-    elements.boardCloudButton.addEventListener("click", openBoardCloud);
-    elements.boardCloudClose.addEventListener("click", closeBoardCloud);
-    elements.boardCloudDialog.addEventListener("cancel", (event) => { event.preventDefault(); closeBoardCloud(); });
-    elements.boardCloudOpenGithub.addEventListener("click", () => chooseBoardCloud("github", "open"));
-    elements.boardCloudSaveGithub.addEventListener("click", () => chooseBoardCloud("github", "save"));
     elements.connectButton.addEventListener("click", connectRepository);
     elements.welcomeConnectButton.addEventListener("click", connectRepository);
     elements.newBoardButton.addEventListener("click", () => {
@@ -973,11 +947,12 @@
     elements.projectDisconnectButton.addEventListener("click", () => {
       closeBoardActions();
       void projectRequest("projectDisconnect").then((reply) => {
-        if (!reply.ok) showToast(reply.message || "OneDrive could not be disconnected.", "error");
+        if (!reply.ok) showToast(reply.message || "The account could not be disconnected.", "error");
         else {
           projectOpenSigned = false;
           projectOpenLoaded = false;
-          showToast("Signed out of OneDrive. Your project is still here.", "success");
+          if (state.project?.place === "github") projectGithubSigned = false;
+          showToast(`Signed out of ${state.project?.place === "github" ? "GitHub" : "OneDrive"}. Your project is still here.`, "success");
         }
       });
     });
@@ -994,7 +969,7 @@
           const answer = await showAppConfirmation({
             title: local ? `Remove “${name}”?` : `Remove “${name}” from this device?`,
             copy: local ? "It is only in this browser. If you remove it, it is gone for good."
-              : "Your last changes have not reached OneDrive yet. They would be lost.",
+              : `Your last changes have not reached ${state.project?.place === "github" ? "GitHub" : "OneDrive"} yet. They would be lost.`,
             actions,
           });
           if (answer !== "remove") return;
@@ -1010,6 +985,8 @@
       if (projectOpening) finishProjectOpening(projectOpening, true);
       projectOpenGeneration++;
       projectFolderGeneration++;
+      projectGithubGeneration++;
+      delete elements.projectPlaceDialog.dataset.github;
       projectDetailsQueue = [];
       projectDetailsObserver?.disconnect();
       projectOpenLoaded = false;
@@ -1023,18 +1000,36 @@
     });
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
     elements.projectPlaceOneDrive.addEventListener("click", () => {
+      projectGithubActive = false;
+      elements.projectGithub.hidden = true;
+      delete elements.projectPlaceDialog.dataset.github;
       if (projectPlaceMode === "open") {
         if (projectOpenLoaded && projectOpenSigned) focusProjectList();
         else void loadProjectList(true);
       }
       else chooseProjectOneDrive();
     });
-    elements.projectPlaceGithub.addEventListener("click", () => {
-      elements.projectPlaceDialog.close();
-      if (state.board) chooseBoardCloud("github", projectPlaceMode === "open" ? "open" : "save", elements.boardActionsToggle);
-      else if (projectPlaceMode === "open" && startScreen) startScreen.openCloudDialog("github", projectPlaceOpener);
-      else { ensureDiagrams(); diagramGithub?.open("save", elements.boardActionsToggle); }
+    elements.projectPlaceGithub.addEventListener("click", chooseProjectGithub);
+    elements.projectPlaceAnother.addEventListener("click", () => { showProjectPlaces(); elements.projectPlaceComputer.focus(); });
+    elements.projectGithubSearch.addEventListener("input", renderProjectGithubRepositories);
+    elements.projectPlaceName.addEventListener("input", () => {
+      if (projectGithubActive && !projectGithubFolderEdited && projectPlaceMode !== "open") elements.projectGithubFolder.value = projectGithubSlug(projectPlaceName());
     });
+    elements.projectGithubFolder.addEventListener("input", () => { projectGithubFolderEdited = true; projectGithubIssue = null; projectGithubControls(); });
+    elements.projectGithubBranchDetails.addEventListener("toggle", () => { if (elements.projectGithubBranchDetails.open) void loadProjectGithubBranches(); });
+    elements.projectGithubAdvanced.addEventListener("toggle", () => {
+      if (projectPlaceMode === "open" && elements.projectGithubAdvanced.open) {
+        elements.projectGithubBranchDetails.open = true;
+        void loadProjectGithubBranches();
+      }
+    });
+    elements.projectGithubBranch.addEventListener("change", () => { if (projectPlaceMode === "open") void loadProjectGithubProjects(); });
+    elements.projectGithubForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (projectPlaceMode === "open") void loadProjectGithubProjects();
+      else saveProjectGithub();
+    });
+    elements.projectGithubInstall.addEventListener("click", () => { projectGithubInstallRefresh = true; });
     elements.projectPlaceMore.addEventListener("click", () => browseProjectFolders([], { open: projectPlaceMode === "open" }));
     elements.projectPlaceBack.addEventListener("click", () => {
       if (projectFolderPath.length) browseProjectFolders(projectFolderPath.slice(0, -1), { open: projectFolderOpen });
@@ -1047,13 +1042,15 @@
     elements.projectOpenSignIn.addEventListener("click", () => void loadProjectList(!projectOpenSigned, projectOpenSigned));
     elements.projectPlaceCancel.addEventListener("click", () => {
       projectCancelled = true;
-      void projectRequest("projectCancel");
-      elements.projectPlaceMessage.textContent = "Sign-in cancelled. Your work is still here.";
+      void projectRequest("projectCancel", { place: projectGithubActive ? "github" : "onedrive" });
+      projectPlaceMessage("Sign-in cancelled. Your work is still here.");
+      if (projectGithubActive) elements.projectPlaceGithub.querySelector("small").textContent = "A repository you pick";
       elements.projectPlaceWait.hidden = true;
       projectPlaceBusy(false);
     });
     elements.projectPlaceRetry.addEventListener("click", () => {
       projectCancelled = false;
+      if (projectGithubActive) { const generation = projectGithubGeneration; void projectRequest("projectRetry", { place: "github" }).then((reply) => { if (generation === projectGithubGeneration) projectGithubConnected(reply); }); return; }
       void projectRequest("projectRetry", { name: projectPlaceName(), custom: projectCustom, parent: projectFolderPath }).then(projectPlaceResult);
     });
     elements.projectRenameButton.addEventListener("click", openProjectRename);
@@ -1151,16 +1148,13 @@
     });
     elements.projectSaveButton.addEventListener("click", () => {
       closeBoardActions({ restoreFocus: true });
-      persistChanges({ manual: true });
+      if (state.project?.place) void settleProjectWork().then((ready) => { if (ready) void projectRequest("projectFlush"); });
+      else persistChanges({ manual: true });
     });
     elements.connectOneDriveMenuButton.addEventListener("click", openProjectDialog);
     elements.connectGoogleDriveMenuButton.addEventListener("click", openGoogleDriveConnection);
-    elements.openGitHubMenuButton.addEventListener("click", () => {
-      closeBoardActions({ restoreFocus: true });
-      chooseBoardCloud("github", "open", elements.boardActionsToggle);
-    });
     elements.welcomeOneDriveButton.addEventListener("click", openProjectDialog);
-    elements.welcomeGitHubButton.addEventListener("click", (event) => chooseBoardCloud("github", "open", event.currentTarget));
+    elements.welcomeGitHubButton.addEventListener("click", (event) => openProjectPlace(event, { mode: "open", provider: "github" }));
     elements.analyticsBackButton.addEventListener("click", () => setView("board"));
     elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
     elements.boardLinkDiagramsButton.addEventListener("click", () => toggleDiagramTray());
@@ -1184,15 +1178,26 @@
         openPendingProjectConflict(true);
       } else if (!state.project && [...projectConflicts.values()].some((item) => item.kind === "board-invalid")) {
         openPendingProjectConflict(true);
-      } else if (state.project?.place === "onedrive") {
-        const status = projectStatus();
+      } else if (["onedrive", "github"].includes(state.project?.place)) {
+        const status = projectBarStatus();
         const phrase = elements.saveStateAction.getAttribute("aria-label");
         const phone = window.matchMedia("(max-width: 760px)").matches;
-        if (status === "auth") { openProjectPlace(); chooseProjectOneDrive(projectCustom); }
+        if (status === "auth") {
+          openProjectPlace();
+          if (state.project.place === "github") chooseProjectGithub({ reconnect: true, fresh: ["reconnect", "invalid-session", "disconnected"].includes(state.projectStatus?.code) });
+          else chooseProjectOneDrive(projectCustom);
+        }
+        else if (state.project.place === "github" && status === "error") {
+          openProjectPlace();
+          chooseProjectGithub({ issue: state.projectStatus });
+          if (state.projectStatus?.code === "protected") elements.projectGithubBranchDetails.open = true;
+        }
         else if (status === "gone") openProjectPlace();
         else if (status === "conflict") {
           if (phone) showToast(phrase, "warning");
           if (!openPendingProjectConflict(true)) void projectRequest("projectFlush");
+        } else if (state.project.place === "github" && status === "saving" && (state.projectStatus?.waiting || state.dirtyBoard || state.dirtyConfig || state.saveInFlight || ticketPanel.pending())) {
+          void settleProjectWork().then((ready) => { if (ready) void projectRequest("projectFlush"); });
         } else if (["offline", "error", "full", "retry"].includes(status)) {
           if (phone) showToast(phrase, ["error", "full"].includes(status) ? "error" : "warning");
           void projectRequest("projectFlush");
@@ -1501,8 +1506,13 @@
         const ready = diagramEditor?.store.getState().file?.fileId ? diagramEditor.flush() : Promise.resolve();
         void Promise.resolve(ready).then(() => vscode.postMessage({ type: "projectCheck" })).catch((error) => showToast(error.message || String(error), "warning"));
       };
-      window.addEventListener("focus", check);
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+      const github = () => {
+        if (document.visibilityState === "hidden" || !projectGithubActive || !projectGithubSigned || !projectGithubInstallRefresh) return;
+        projectGithubInstallRefresh = false;
+        void loadProjectGithubRepositories();
+      };
+      window.addEventListener("focus", () => { check(); github(); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { check(); github(); } });
     }
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -1607,6 +1617,10 @@
         snapshotProject();
         persistChanges();
       }
+      if (document.visibilityState === "hidden" && state.project?.place === "github") {
+        const ready = diagramEditor?.store.getState().file?.fileId ? diagramEditor.flush() : Promise.resolve();
+        void Promise.resolve(ready).then(() => projectRequest("projectFlush")).catch((error) => showToast(error.message || String(error), "warning"));
+      }
     });
 
     window.addEventListener("beforeunload", (event) => {
@@ -1621,6 +1635,11 @@
     });
     window.addEventListener("pagehide", () => {
       if (state.project && (state.dirtyBoard || state.dirtyConfig)) snapshotProject();
+      if (state.project?.place === "github") {
+        if (ticketPanel.pending()) ticketPanel.flush();
+        if (state.dirtyBoard || state.dirtyConfig) persistChanges();
+        void projectRequest("projectFlush");
+      }
     });
     window.addEventListener("resize", () => {
       const selected = state.mobileColumn;
@@ -1709,10 +1728,8 @@
     elements.newBoardButton.hidden = !standalone || !state.board;
     elements.openAnotherBoardButton.hidden = !standalone || !state.board || (!sampleActive() && !hasProviderStorage());
     elements.projectSaveButton.hidden = !state.board || sampleActive() || isDraft() || elements.saveButton.disabled;
-    elements.boardCloudButton.hidden = !standalone || sampleActive();
     elements.connectOneDriveMenuButton.hidden = !standalone || sampleActive() || Boolean(state.board);
     elements.connectGoogleDriveMenuButton.hidden = !standalone || !googleDriveAvailable || sampleActive() || Boolean(state.board);
-    elements.openGitHubMenuButton.hidden = !standalone || !document.getElementById("diagramGithubVersions") || sampleActive() || Boolean(state.board);
     elements.reloadButton.hidden = !state.board || isDraft() || sampleActive();
     if (!standalone && !state.board) elements.disconnectBoardButton.hidden = true;
     elements.sampleFilesButton.hidden = !sampleActive();
@@ -1728,15 +1745,15 @@
       elements.projectPlaceButton.hidden = false;
       elements.draftSaveShortcut.hidden = Boolean(state.project.place);
       elements.saveButton.hidden = true;
-      elements.projectSaveButton.hidden = true;
+      elements.projectSaveButton.hidden = !projectGithubCanSave();
       elements.draftSaveButton.hidden = true;
       elements.reloadButton.hidden = true;
       elements.exportBundleButton.hidden = !state.board && state.currentView !== "diagrams";
       elements.exportBundleButton.querySelector("span").textContent = "Download a copy";
       elements.disconnectBoardButton.hidden = true;
-      elements.projectDisconnectButton.hidden = state.project.place !== "onedrive";
+      elements.projectDisconnectButton.hidden = !["onedrive", "github"].includes(state.project.place);
+      elements.projectDisconnectButton.querySelector("span").textContent = `Sign out of ${state.project.place === "github" ? "GitHub" : "OneDrive"}`;
       elements.projectRemoveButton.hidden = false;
-      elements.boardCloudButton.hidden = !standalone || sampleActive();
       updateProjectBar();
     } else {
       elements.projectRenameButton.hidden = true;
@@ -1939,6 +1956,17 @@
     return typeof state.projectStatus === "string" ? state.projectStatus : state.projectStatus?.state ?? "local";
   }
 
+  function projectBoardPending() {
+    return Boolean(state.dirtyBoard || state.dirtyConfig || state.saveInFlight || ticketPanel.pending());
+  }
+
+  function projectBarStatus() {
+    let status = projectStatus();
+    if (status === "saved" && projectBoardPending()) status = "saving";
+    if (state.projectFailure) status = "error";
+    return status;
+  }
+
   function refreshDiagramContext(force = false) {
     const key = state.project ? `project:${state.project.id}:${state.project.place || "local"}:${state.project.name || ""}`
       : `${state.storageMode}:${state.rootName || ""}`;
@@ -1953,7 +1981,7 @@
 
   function projectPlaceName() {
     const title = state.board ? state.config.workspace.boardTitle : "";
-    return elements.projectPlaceName.value.trim() || state.project?.name || (title !== "Untitled board" ? title : "") || "Untitled project";
+    return elements.projectPlaceName.value.trim() || state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "") || "Untitled project";
   }
 
   function projectConflictPicture(node, source, label) {
@@ -1982,7 +2010,7 @@
 
   function projectConflictTime(value, where) {
     const date = typeof value === "number" ? value : Date.parse(value);
-    const place = state.project?.place === "onedrive" ? "in OneDrive" : "in the file";
+    const place = state.project?.place === "github" ? "in GitHub" : state.project?.place === "onedrive" ? "in OneDrive" : "in the file";
     if (!Number.isFinite(date)) return where === "here" ? "here, just now" : place;
     if (where === "here" && Date.now() - date < 60_000) return "here, just now";
     return `${where === "here" ? "here" : place}, ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date)}`;
@@ -2260,11 +2288,12 @@
     const remote = state.mergeExternal || (model.fieldQuestion(value) && state.project
       ? model.applyBoardQuestions(local, { [value.id]: value }, "external") : value.remote);
     const field = model.fieldQuestion(value);
+    const other = state.project?.place === "github" ? "On another computer" : state.project?.place === "onedrive" ? "In OneDrive" : "In the file";
     const markdown = remote && typeof remote === "object" ? Object.entries({
-      Here: local, [state.project?.place === "onedrive" ? "In OneDrive" : "In the file"]: remote,
+      Here: local, [other]: remote,
     }).map(([label, bundle]) => `${label}\n${window.LedgerBoardStorage.BUNDLE_FILES.map((name) =>
       `${name}\n${window.LedgerBoardStorage.bundleSource(bundle, name) || ""}`).join("\n\n")}`).join("\n\n")
-      : field ? `Here\n${typeof value.local === "string" ? value.local : JSON.stringify(value.local, null, 2) || "(empty)"}\n\n${state.project?.place === "onedrive" ? "In OneDrive" : "In the file"}\n${typeof value.external === "string" ? value.external : JSON.stringify(value.external, null, 2) || "(empty)"}` : "";
+      : field ? `Here\n${typeof value.local === "string" ? value.local : JSON.stringify(value.local, null, 2) || "(empty)"}\n\n${other}\n${typeof value.external === "string" ? value.external : JSON.stringify(value.external, null, 2) || "(empty)"}` : "";
     return { message: value.message || "", markdown, export: Boolean(state.board), review: Boolean(state.board) };
   }
 
@@ -2275,7 +2304,7 @@
       return;
     }
     const file = value.path || value.fileName || "BOARD.md";
-    const where = state.project?.place === "onedrive" ? " in OneDrive" : "";
+    const where = state.project?.place === "github" ? " in GitHub" : state.project?.place === "onedrive" ? " in OneDrive" : "";
     renderProjectDecision({ title: `${file}${where} cannot be read.`, copy: state.project ? "Your copy is still here." : "Your version is still here. Fix the file or save yours again.",
       details: decisionDetails(value), count: projectDecisionCount(path, force) });
     elements.projectConflictKeep.hidden = true;
@@ -2287,7 +2316,7 @@
   function showFieldDecision(path, question, force) {
     const title = decisionTitle(question);
     const field = decisionField(question);
-    const where = state.project?.place === "onedrive" ? "on another computer" : "in the file";
+    const where = ["onedrive", "github"].includes(state.project?.place) ? "on another computer" : "in the file";
     const items = projectDecisionItems(true);
     const count = projectDecisionCount(path, force);
     const plural = { title: "titles", text: "texts", person: "people", priority: "priorities", label: "labels",
@@ -2349,8 +2378,8 @@
     const board = value.kind === "board-deleted" || value.kind === "board-invalid";
     const title = board ? "" : window.LedgerBoardProjectStorage.diagramTitle(value.local, "") || window.LedgerBoardProjectStorage.diagramTitle(value.remote, path.split("/").at(-1).replace(/\.(?:ledgerdraw|ledger\.json)$/i, ""));
     const count = projectDecisionCount(path, force);
-    const heading = value.kind === "board-deleted" ? "This board was deleted in OneDrive." : `“${title}” changed in both places.`;
-    const copy = board ? "Your board is still here. Keep it on this device or save it to OneDrive again."
+    const heading = value.kind === "board-deleted" ? `This board was deleted in ${state.project?.place === "github" ? "GitHub" : "OneDrive"}.` : `“${title}” changed in both places.`;
+    const copy = board ? `Your board is still here. Keep it on this device or save it to ${state.project?.place === "github" ? "GitHub" : "OneDrive"} again.`
       : "Nothing is lost. Which one do you want to use?";
     const choices = board ? [] : [
       { id: "mine", label: "Mine", when: projectConflictTime(value.localChanged, "here"), kind: "picture", source: value.local, title, action: () => resolveProjectConflict("mine") },
@@ -2499,14 +2528,15 @@
       return;
     }
     if (!notice.paths.size) return;
+    const text = `${notice.paths.size === 1 ? "A file was" : `${notice.paths.size} files were`} deleted in ${state.project?.place === "github" ? "GitHub" : "OneDrive"}.`;
     if (notice.toast) {
       notice.toast.hidden = false;
-      notice.toast.querySelector("span").textContent = `${notice.paths.size === 1 ? "A file was" : `${notice.paths.size} files were`} deleted in OneDrive.`;
+      notice.toast.querySelector("span").textContent = text;
       if (!notice.toast.isConnected) { placeToastRegion(); elements.toastRegion.append(notice.toast); }
       return;
     }
     const paths = () => [...notice.paths.keys()];
-    notice.toast = showToast(`${notice.paths.size === 1 ? "A file was" : `${notice.paths.size} files were`} deleted in OneDrive.`, "warning", {
+    notice.toast = showToast(text, "warning", {
       persistent: true,
       undo: async () => {
         const reply = await projectRequest("projectRestore", { paths: paths() });
@@ -2550,7 +2580,7 @@
     openProjectPlace(event, { mode: "open" });
   }
 
-  function openProjectPlace(event, { mode = "place" } = {}) {
+  function openProjectPlace(event, { mode = "place", provider = "" } = {}) {
     if (!standalone) return;
     for (const toast of elements.toastRegion.querySelectorAll(".toast")) {
       if (![...projectDeletionNotices.values()].some((notice) => notice.toast === toast)) toast.remove();
@@ -2565,9 +2595,28 @@
     projectOpenGeneration++;
     projectOpenLoaded = false;
     projectOpenRequest = null;
+    projectGithubGeneration++;
+    projectGithubActive = false;
+    projectGithubSelection = null;
+    projectGithubFolderEdited = false;
+    projectGithubIssue = null;
+    elements.projectGithub.hidden = true;
+    elements.projectGithubProjects.hidden = true;
+    elements.projectGithubBranchDetails.open = false;
+    elements.projectGithubAdvanced.open = false;
+    delete elements.projectPlaceDialog.dataset.github;
+    elements.projectPlaceAnother.hidden = true;
+    elements.projectGithubAccess.hidden = true;
+    elements.projectGithubInstallRow.querySelectorAll("span").forEach((node) => { node.hidden = false; });
+    elements.projectGithubForm.append(elements.projectGithubInstallRow);
+    if (mode === "open") elements.projectGithubAdvanced.append(elements.projectGithubOptions);
+    else elements.projectGithubForm.insertBefore(elements.projectGithubOptions, elements.projectGithubInstallRow);
     if (mode === "place" && !state.project && !state.board) {
-      void projectRequest("projectEnsure", { kind: state.board ? "board" : "diagram" }).then((reply) => {
-        if (reply.ok) openProjectPlace();
+      const document = diagramEditor?.store.getState().document;
+      const file = diagramEditor?.store.getState().file;
+      const diagram = document && !file?.sample ? { name: file?.name || document.title, source: window.LedgerBoardDiagram.writeDiagram(document) } : null;
+      void projectRequest("projectEnsure", { kind: state.board ? "board" : "diagram", diagram }).then((reply) => {
+        if (reply.ok) openProjectPlace(event, { mode, provider });
         else showToast(reply.message || "The project could not be opened.", "error");
       });
       return;
@@ -2582,7 +2631,7 @@
     if (mode === "place" && !state.project?.place && !(state.board && state.directoryHasSavedBoard) && window.LedgerBoardEntry?.safari?.()) copy.textContent = "Safari removes it if you do not come back for a week.";
     elements.projectPlaceNameField.hidden = mode === "open" || named;
     const title = state.board ? state.config.workspace.boardTitle : "";
-    elements.projectPlaceName.value = state.project?.name || (title !== "Untitled board" ? title : "") || "Untitled project";
+    elements.projectPlaceName.value = state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "") || "Untitled project";
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
     elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
@@ -2599,8 +2648,10 @@
       else if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
       if (place === "onedrive" && mode === "place" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
       else if (place === "onedrive") label.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
-      if (place === "github") label.textContent = "A repository you pick";
+      if (place === "github") label.textContent = state.project?.place === "github" && mode === "place" && state.project.path?.length
+        ? `It lives here now · ${state.project.path.join(" / ")}` : "A repository you pick";
       if (mode === "place" && place === state.project?.place && place !== "onedrive" || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) label.textContent = "It lives here now";
+      if (place === "github" && mode === "place" && state.project?.place === "github" && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
     }
     elements.projectPlaceMore.hidden = mode === "open" && !projectOpenSigned;
     elements.projectPlacePlaces.hidden = false;
@@ -2620,6 +2671,7 @@
     else elements.projectPlaceTitle.focus();
     if (mode === "place") renderProjectSummary();
     if (mode === "place" && place === "computer") elements.projectPlaceComputer.querySelector("small").textContent = "It lives here now";
+    if (provider === "github") chooseProjectGithub();
   }
 
   function renderProjectSummary() {
@@ -2645,20 +2697,41 @@
 
   function projectPlaceBusy(busy) {
     for (const button of [elements.projectPlaceComputer, elements.projectPlaceOneDrive, elements.projectPlaceGithub, elements.projectPlaceMore]) button.disabled = busy;
+    if (projectGithubActive && !projectGithubSigned) elements.projectPlaceGithub.disabled = false;
+    if (busy) elements.projectGithubSave.disabled = true;
+    else projectGithubControls();
   }
 
   function projectPlaceMessage(message, tone = "") {
-    elements.projectPlaceMessage.textContent = message;
-    elements.projectPlaceMessage.dataset.tone = tone;
-    elements.projectPlaceMessage.hidden = !message;
+    if (projectGithubActive && projectGithubSelection && !elements.projectGithub.hidden && message) {
+      projectGithubIssue = { message, tone };
+      elements.projectPlaceMessage.hidden = true;
+    } else {
+      elements.projectPlaceMessage.textContent = message;
+      elements.projectPlaceMessage.dataset.tone = tone;
+      elements.projectPlaceMessage.hidden = !message;
+    }
+    projectGithubControls();
   }
 
   function projectPlaceResult(reply) {
     projectPlaceBusy(false);
     if (!reply?.ok) {
       if (reply?.code === "consent-denied") projectPlaceMessage("Sign-in cancelled. Your work is still here.");
-      else projectPlaceMessage(reply?.message || "The project could not be saved. Your work is still here.", "error");
-      elements.projectPlaceWait.hidden = projectCancelled;
+      else if (projectGithubActive && reply?.code === "exists" && reply.suggested) {
+        projectGithubIssue = { message: `That folder already has a project. The next free name is ${reply.suggested}.`, tone: "error" };
+        elements.projectGithubFolder.value = reply.suggested;
+        projectGithubFolderEdited = true;
+        projectGithubControls();
+      } else if (projectGithubActive && reply?.code === "forbidden") {
+        projectGithubIssue = { code: "forbidden", message: reply.message, tone: "error" };
+        projectGithubControls();
+      } else if (projectGithubActive && reply?.code === "protected") {
+        projectGithubIssue = { code: "protected", message: reply.message, detail: reply.detail, tone: "error" };
+        elements.projectGithubBranchDetails.open = true;
+        projectGithubControls();
+      } else projectPlaceMessage(reply?.message || "The project could not be saved. Your work is still here.", "error");
+      elements.projectPlaceWait.hidden = projectGithubActive || projectCancelled;
       return;
     }
     elements.projectPlaceWait.hidden = true;
@@ -2667,6 +2740,239 @@
     if (reply.renamed || reply.project?.renamed) {
       showToast(`That name was taken. Your project is saved as ${reply.project?.name || projectPlaceName()}.`, "info");
     } else if (projectPlaceMove) showToast("The project was moved. The old copy stays where it was.", "success");
+  }
+
+  function projectGithubSlug(name) {
+    return window.LedgerBoardProjectGithub?.folderName(name) || "project";
+  }
+
+  function projectGithubControls() {
+    const selected = projectGithubSelection;
+    const open = projectPlaceMode === "open";
+    const publicRepo = selected?.private === false;
+    const readonly = selected?.push === false || selected?.mayWrite === false;
+    const empty = projectGithubActive && projectGithubSigned && !projectGithubRepos.length;
+    const current = state.project?.place === "github" && state.project.path?.[0];
+    const access = projectGithubIssue?.code === "forbidden" && (current || selected?.fullName);
+    const protectedBranch = projectGithubIssue?.code === "protected";
+    elements.projectGithub.dataset.empty = String(empty);
+    elements.projectGithubRepositories.dataset.many = String(projectGithubRepos.length > 3);
+    elements.projectGithubQuestion.hidden = empty;
+    elements.projectGithubSearchField.hidden = projectGithubRepos.length <= 5;
+    elements.projectGithubSave.textContent = open ? "Look here" : "Save here";
+    elements.projectGithubSave.disabled = !selected || !open && readonly;
+    elements.projectGithubFolder.closest(".project-github-folder").hidden = empty;
+    elements.projectGithubOptions.hidden = empty;
+    elements.projectGithubAdvanced.hidden = !open || empty || !selected;
+    elements.projectGithubPublic.hidden = open || !publicRepo;
+    elements.projectGithubRights.hidden = !readonly || open;
+    elements.projectGithubRights.textContent = readonly ? "This repository is read only. Choose another repository or place to save." : "";
+    elements.projectGithubProjects.hidden = !open || !selected;
+    elements.projectGithubIssue.hidden = !projectGithubIssue?.message || Boolean(access);
+    elements.projectGithubIssue.textContent = projectGithubIssue?.message || "";
+    elements.projectGithubIssue.dataset.tone = projectGithubIssue?.tone || "";
+    elements.projectGithubDetails.hidden = !projectGithubIssue?.detail;
+    elements.projectGithubDetails.querySelector("p").textContent = projectGithubIssue?.detail || "";
+    elements.projectGithubAccess.hidden = !access;
+    elements.projectGithubAccess.textContent = access ? `LedgerBoard can no longer reach ${current || selected.fullName}. Give it access again, or choose another place. Your copy is still here.` : "";
+    const install = elements.projectGithubInstallRow;
+    install.dataset.main = String(Boolean(access || empty));
+    install.querySelectorAll("span").forEach((node) => { node.hidden = Boolean(access || empty); });
+    elements.projectGithubInstall.textContent = empty ? "Choose repositories on GitHub" : "Give LedgerBoard access to another repository";
+    if (access) elements.projectGithubForm.insertBefore(install, elements.projectGithubForm.querySelector("fieldset"));
+    else if (!open && selected && !empty) elements.projectGithubOptions.append(install);
+    else elements.projectGithubForm.append(install);
+    if (open) elements.projectGithubAdvanced.append(elements.projectGithubOptions);
+    else if (!access && install.parentElement === elements.projectGithubForm) elements.projectGithubForm.insertBefore(elements.projectGithubOptions, install);
+    else elements.projectGithubForm.append(elements.projectGithubOptions);
+    if (protectedBranch) elements.projectGithubBranchDetails.open = true;
+    if (open && elements.projectGithubAdvanced.open) elements.projectGithubBranchDetails.open = true;
+    if (projectGithubIssue && selected) elements.projectPlaceMessage.hidden = true;
+  }
+
+  function chooseProjectGithub(options = {}) {
+    if (projectGithubActive && !elements.projectGithub.hidden && projectGithubSigned && !options.reconnect) {
+      elements.projectGithub.querySelector("input:checked")?.focus();
+      return;
+    }
+    projectGithubActive = true;
+    projectGithubReconnect = options?.reconnect === true;
+    projectGithubIssue = options?.issue || null;
+    projectGithubGeneration++;
+    projectCancelled = false;
+    elements.projectPlaceDialog.dataset.github = "true";
+    elements.projectPlaceAnother.hidden = false;
+    elements.projectGithub.hidden = true;
+    elements.projectOpenList.hidden = true;
+    elements.projectPlaceMore.hidden = true;
+    elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
+    elements.projectGithubFolder.value = projectPlaceMode === "open" ? "" : state.project?.place === "github" && state.project.path?.length > 1
+      ? state.project.path.slice(1).join("/") : projectGithubSlug(projectPlaceName());
+    elements.projectGithubFolderEdited = false;
+    projectPlaceBusy(true);
+    projectPlaceMessage("Waiting for GitHub");
+    elements.projectPlaceGithub.querySelector("small").textContent = "Waiting for GitHub…";
+    elements.projectPlaceWait.hidden = false;
+    const generation = projectGithubGeneration;
+    void projectRequest("projectGithubConnect", { fresh: Boolean(options.fresh) }).then((reply) => { if (generation === projectGithubGeneration) projectGithubConnected(reply); });
+  }
+
+  function projectGithubConnected(reply) {
+    if (!projectGithubActive || !elements.projectPlaceDialog.open || projectCancelled) return;
+    if (!reply?.ok) {
+      projectPlaceBusy(false);
+      elements.projectPlaceWait.hidden = true;
+      elements.projectPlaceGithub.querySelector("small").textContent = "A repository you pick";
+      if (reply?.code === "configuration-error") {
+        const message = "GitHub sign-in is not switched on for this site yet.";
+        elements.projectPlaceGithub.querySelector("small").textContent = message;
+        projectPlaceMessage(message);
+      } else if (reply?.code === "cancelled") projectPlaceMessage("Sign-in cancelled. Your work is still here.");
+      else if (reply?.code === "offline") projectPlaceMessage("GitHub sign-in does not work right now. Try again later.", "error");
+      else projectPlaceMessage(reply?.message || "GitHub could not sign in. Try again.", "error");
+      return;
+    }
+    if (projectGithubSigned && !elements.projectGithub.hidden && !projectGithubReconnect) return;
+    projectGithubSigned = true;
+    projectPlaceBusy(false);
+    elements.projectPlaceWait.hidden = true;
+    elements.projectPlaceGithub.querySelector("small").textContent = "A repository you pick";
+    if (projectGithubReconnect && state.project?.place === "github") {
+      projectGithubReconnect = false;
+      elements.projectPlaceDialog.close();
+      void projectRequest("projectFlush");
+      return;
+    }
+    for (const button of [elements.projectPlaceComputer, elements.projectPlaceOneDrive, elements.projectPlaceGithub]) {
+      if (button === elements.projectPlaceGithub) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    }
+    elements.projectGithub.hidden = false;
+    elements.projectPlaceSummary.hidden = true;
+    projectPlaceMessage("");
+    void loadProjectGithubRepositories();
+  }
+
+  async function loadProjectGithubRepositories() {
+    const generation = projectGithubGeneration;
+    projectPlaceBusy(true);
+    const reply = await projectRequest("projectGithubRepositories");
+    if (generation !== projectGithubGeneration || !projectGithubActive || !elements.projectPlaceDialog.open) return;
+    projectPlaceBusy(false);
+    if (!reply.ok) {
+      if (["reconnect", "invalid-session", "disconnected"].includes(reply.code)) projectGithubSigned = false;
+      projectPlaceMessage(reply.message || "GitHub could not list repositories. Try again.", "error"); return;
+    }
+    projectGithubRepos = window.LedgerBoardProjectGithub.repositoriesOrder(Array.isArray(reply.repositories) ? reply.repositories : []);
+    if (reply.installUrl) elements.projectGithubInstall.href = reply.installUrl;
+    elements.projectGithubSearchField.hidden = projectGithubRepos.length <= 5;
+    renderProjectGithubRepositories();
+    if (projectGithubRepos.length) {
+      const current = state.project?.place === "github" ? state.project.path?.[0] : null;
+      const writable = projectGithubRepos.filter((repo) => repo.push !== false && repo.mayWrite !== false);
+      const selected = projectGithubRepos.find((repo) => repo.fullName === projectGithubSelection?.fullName)
+        || projectGithubRepos.find((repo) => repo.fullName === current)
+        || (writable.length === 1 ? writable[0] : null);
+      if (selected) {
+        selectProjectGithubRepository(selected);
+        elements.projectGithubRepositories.querySelector("input:checked")?.focus({ preventScroll: !elements.projectPlaceGithub.matches(":focus-visible") });
+      } else projectGithubControls();
+    } else {
+      projectGithubSelection = null;
+      projectGithubControls();
+      const empty = document.createElement("p"); empty.textContent = "No repositories yet. Give LedgerBoard access to one.";
+      elements.projectGithubRepositories.append(empty);
+    }
+  }
+
+  function renderProjectGithubRepositories() {
+    const query = elements.projectGithubSearch.value.trim().toLowerCase();
+    const repos = projectGithubRepos.filter((repo) => repo.fullName.toLowerCase().includes(query));
+    elements.projectGithubRepositories.replaceChildren();
+    for (const repository of repos) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "projectGithubRepository"; radio.value = repository.fullName;
+      radio.checked = projectGithubSelection?.fullName === repository.fullName;
+      radio.setAttribute("aria-label", `${repository.fullName}, ${repository.private === false ? "Public" : "Private"}`);
+      radio.addEventListener("change", () => selectProjectGithubRepository(repository));
+      const card = document.createElement("span");
+      const title = document.createElement("b"); title.textContent = repository.fullName;
+      const badge = document.createElement("small"); badge.textContent = repository.private === false ? "Public" : "Private";
+      if (repository.push === false) badge.textContent += " · Read only";
+      card.append(title, badge);
+      label.append(radio, card);
+      elements.projectGithubRepositories.append(label);
+    }
+    if (!repos.length && query) {
+      const empty = document.createElement("p"); empty.textContent = "No repositories match. Give LedgerBoard access to another one below.";
+      elements.projectGithubRepositories.append(empty);
+    }
+  }
+
+  function selectProjectGithubRepository(repository) {
+    if (projectGithubSelection && projectGithubSelection.fullName !== repository.fullName) {
+      projectGithubIssue = null;
+      projectPlaceMessage("");
+    }
+    projectGithubSelection = repository;
+    const branch = repository.defaultBranch || "main";
+    const option = document.createElement("option"); option.value = branch; option.textContent = branch;
+    elements.projectGithubBranch.replaceChildren(option);
+    if (!projectGithubFolderEdited && projectPlaceMode !== "open") elements.projectGithubFolder.value = state.project?.place === "github"
+      && state.project.path?.[0] === repository.fullName && state.project.path.length > 1 ? state.project.path.slice(1).join("/") : projectGithubSlug(projectPlaceName());
+    if (projectPlaceMode === "open" && !projectGithubFolderEdited) elements.projectGithubFolder.value = "";
+    projectGithubControls();
+    for (const radio of elements.projectGithubRepositories.querySelectorAll("input")) radio.checked = radio.value === repository.fullName;
+    if (projectPlaceMode === "open") void loadProjectGithubProjects();
+    if (elements.projectGithubBranchDetails.open) void loadProjectGithubBranches();
+  }
+
+  async function loadProjectGithubBranches() {
+    const selected = projectGithubSelection;
+    if (!selected) return;
+    const reply = await projectRequest("projectGithubBranches", { repository: selected.fullName });
+    if (projectGithubSelection !== selected || !elements.projectPlaceDialog.open) return;
+    if (!reply.ok) { projectPlaceMessage(reply.message || "GitHub could not list branches. Try again.", "error"); return; }
+    const current = elements.projectGithubBranch.value;
+    const names = [...new Set([selected.defaultBranch || "main", ...(Array.isArray(reply.branches) ? reply.branches : [])])];
+    elements.projectGithubBranch.replaceChildren();
+    for (const name of names) {
+      const option = document.createElement("option"); option.value = name; option.textContent = name;
+      elements.projectGithubBranch.append(option);
+    }
+    if (names.includes(current)) elements.projectGithubBranch.value = current;
+    if (projectPlaceMode === "open" && elements.projectGithubAdvanced.open) elements.projectGithubBranchDetails.open = true;
+  }
+
+  async function loadProjectGithubProjects() {
+    const selected = projectGithubSelection;
+    if (!selected || projectPlaceMode !== "open") return;
+    const generation = projectGithubGeneration;
+    const folder = elements.projectGithubFolder.value.trim();
+    const branch = elements.projectGithubBranch.value || selected.defaultBranch || "main";
+    elements.projectGithubProjects.hidden = false;
+    elements.projectGithubProjects.replaceChildren();
+    const loading = document.createElement("p"); loading.textContent = "Looking for projects…"; elements.projectGithubProjects.append(loading);
+    const reply = await projectRequest("projectGithubProjects", { repository: selected.fullName, branch, ...(folder ? { folder } : {}) });
+    if (generation !== projectGithubGeneration || projectGithubSelection !== selected || !elements.projectPlaceDialog.open) return;
+    if (!reply.ok) { projectPlaceMessage(reply.message || "GitHub could not find projects. Try again.", "error"); elements.projectGithubProjects.replaceChildren(); return; }
+    projectPlaceMessage("");
+    renderProjectList(elements.projectGithubProjects, reply.projects || []);
+    for (const button of elements.projectGithubProjects.querySelectorAll("button")) button.projectDetails?.();
+    if (reply.truncated) projectPlaceMessage("Some folders could not be listed. Enter a folder to look in.");
+    if (!projectDetailsObserver) for (const button of elements.projectGithubProjects.querySelectorAll("button")) button.projectDetails?.();
+  }
+
+  async function saveProjectGithub() {
+    const selected = projectGithubSelection;
+    if (!selected || elements.projectGithubSave.disabled || !await settleProjectWork()) return;
+    projectPlaceBusy(true);
+    projectPlaceMessage("");
+    const reply = await projectRequest("projectConnect", { place: "github", name: projectPlaceName(), repository: selected.fullName,
+      branch: elements.projectGithubBranch.value || selected.defaultBranch || "main", folder: elements.projectGithubFolder.value.trim(),
+      confirmPublic: selected.private === false });
+    projectPlaceResult(reply);
   }
 
   function showAppConfirmation({ title, copy, actions, opener = elements.boardActionsToggle }) {
@@ -2727,7 +3033,7 @@
 
   function chooseProjectComputer() {
     if (projectPlaceMode === "open") {
-      if (!state.directoryCanChoose) { projectPlaceMessage("Works in Chrome and Edge. You can open a project from OneDrive here."); return; }
+      if (!state.directoryCanChoose) { projectPlaceMessage("Works in Chrome and Edge. You can open a project from OneDrive or GitHub here."); return; }
       elements.projectPlaceDialog.close();
       if (state.currentView === "home") setView("board");
       void connectRepository({ folder: true });
@@ -2759,7 +3065,7 @@
         return;
       }
       elements.projectPlaceDialog.close();
-      if (previous?.place === "onedrive") showToast(`${previous.name || projectPlaceName()} is now in the folder ${reply.folderName || projectPlaceName()}. The copy in OneDrive stays where it was.`, "success");
+      if (["onedrive", "github"].includes(previous?.place)) showToast(`${previous.name || projectPlaceName()} is now in the folder ${reply.folderName || projectPlaceName()}. The copy in ${previous.place === "github" ? "GitHub" : "OneDrive"} stays where it was.`, "success");
     } catch (error) {
       projectPlaceMessage(error.message || String(error), "error");
     } finally {
@@ -2775,6 +3081,14 @@
     projectFolderPath = [];
     projectFolderOpen = false;
     elements.projectPlaceFolders.hidden = true;
+    projectGithubActive = false;
+    projectGithubGeneration++;
+    projectGithubIssue = null;
+    delete elements.projectPlaceDialog.dataset.github;
+    elements.projectPlaceAnother.hidden = true;
+    elements.projectPlaceGithub.querySelector("small").textContent = "A repository you pick";
+    elements.projectGithub.hidden = true;
+    elements.projectGithubProjects.hidden = true;
     elements.projectPlacePlaces.hidden = false;
     elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
@@ -2897,7 +3211,7 @@
 
   function projectOpenPlace(item) {
     if (item.place === "computer") return "This computer";
-    if (item.local) return item.place === "local" ? "Only in this browser" : "OneDrive";
+    if (item.local) return item.place === "local" ? "Only in this browser" : item.place === "github" ? "GitHub" : "OneDrive";
     return "";
   }
 
@@ -2926,7 +3240,7 @@
     const name = document.createElement("strong"); name.textContent = item.name;
     const details = document.createElement("small"); details.className = "project-open-details";
     const date = projectDate(item.changed);
-    details.textContent = [projectOpenPlace(item), date].filter(Boolean).join(" · ");
+    details.textContent = [projectOpenPlace(item), item.folder || "", date].filter(Boolean).join(" · ");
     const pictures = document.createElement("span"); pictures.className = "project-open-pictures";
     projectOpenPicture(pictures, item);
     const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -2966,7 +3280,7 @@
   }
 
   function focusProjectList() {
-    if (!elements.projectPlaceDialog.open || !elements.projectPlaceFolders.hidden) return;
+    if (!elements.projectPlaceDialog.open || !elements.projectPlaceFolders.hidden || projectGithubActive) return;
     const first = [...elements.projectOpenList.querySelectorAll("button.project-open-row")].find((button) => !button.hidden && button.getClientRects().length);
     (first || elements.projectPlaceOneDrive).focus();
   }
@@ -2983,7 +3297,12 @@
       return;
     }
     host.replaceChildren();
-    if (!items.length) { const empty = document.createElement("p"); empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : "No projects in OneDrive yet."; host.append(empty); return; }
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : host === elements.projectGithubProjects
+        ? "No projects here yet. Anything you save to GitHub shows up here." : "No projects in OneDrive yet.";
+      host.append(empty); return;
+    }
     for (const [index, item] of items.entries()) {
       const { button, details, pictures } = projectOpenRow(item);
       host.append(button);
@@ -2997,11 +3316,16 @@
         result = reply;
         if (!reply.project) { button.hidden = true; return; }
         const current = button.projectItem;
+        if (reply.name && current.place === "github") {
+          button.title = reply.name;
+          button.querySelector("strong").textContent = reply.name;
+          current.name = reply.name;
+        }
         const date = projectDate(current.changed);
         const diagrams = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
         const tickets = reply.tickets ? `${reply.tickets} ticket${reply.tickets === 1 ? "" : "s"}` : "";
         const counts = [tickets, diagrams].filter(Boolean).join(", ");
-        button.projectDetailsText([projectOpenPlace(current), counts, date].filter(Boolean).join(" · "));
+        button.projectDetailsText([projectOpenPlace(current), current.folder || "", counts, date].filter(Boolean).join(" · "));
         projectOpenPicture(pictures, current, reply);
       };
       const detail = (priority = projectDetailsBatch) => {
@@ -3072,6 +3396,14 @@
         return;
       }
       renderProjectList(elements.projectOpenLocal, reply.local || []);
+      if (projectPlaceMode === "open" && !projectGithubActive) {
+        const selected = reply.signed && reply.remote?.length ? elements.projectPlaceOneDrive
+          : reply.local?.length ? elements.projectPlaceComputer : null;
+        for (const button of [elements.projectPlaceComputer, elements.projectPlaceOneDrive, elements.projectPlaceGithub]) {
+          if (button === selected) button.setAttribute("aria-current", "true");
+          else button.removeAttribute("aria-current");
+        }
+      }
       if (reply.remoteError || !reply.signed) {
         elements.projectOpenRemote.replaceChildren();
         if (reply.remoteError) {
@@ -3081,7 +3413,7 @@
       } else renderProjectList(elements.projectOpenRemote, reply.remote || []);
       const newcomer = !reply.signed && !reply.local?.length && !reply.remoteError;
       const emptyDevice = !reply.local?.length;
-      elements.projectOpenList.hidden = newcomer;
+      elements.projectOpenList.hidden = projectGithubActive || newcomer;
       elements.projectOpenDeviceHeading.hidden = emptyDevice;
       elements.projectOpenLocal.hidden = emptyDevice;
       elements.projectOpenSignIn.hidden = newcomer || Boolean(reply.signed && !reply.remoteError);
@@ -3184,32 +3516,35 @@
       return;
     }
     elements.saveState.setAttribute("aria-live", "off");
-    let status = projectStatus();
+    const status = projectBarStatus();
     const local = !state.project.place;
-    const boardPending = state.dirtyBoard || state.dirtyConfig || state.saveInFlight || ticketPanel.pending();
-    if (status === "saved" && boardPending) status = "saving";
-    if (state.projectFailure) status = "error";
+    const github = state.project.place === "github";
+    const boardPending = projectBoardPending();
+    const provider = github ? "GitHub" : "OneDrive";
+    const pending = github && status === "saving" && (state.projectStatus?.waiting || boardPending);
     const labels = { local: state.project.persistent === false ? "Gone when this tab closes" : "Only in this browser",
-      saving: "Saving", saved: "Saved to OneDrive", auth: boardPending || state.projectStatus?.pending ? "Sign in to OneDrive to save" : "Sign in to OneDrive",
+      saving: pending ? "Saves in a moment" : "Saving", saved: `Saved to ${provider}`,
+      auth: boardPending || state.projectStatus?.pending ? `Sign in to ${provider} to save` : `Sign in to ${provider}`,
       offline: "Will save when the connection is back", conflict: "Changed in both places",
-      gone: "This project is no longer in OneDrive. Your copy is still here.",
-      full: "OneDrive is full. Your copy is safe here.", retry: "OneDrive is busy. Your changes will save shortly.",
+      gone: `This project is no longer in ${provider}. Your copy is still here.`,
+      full: "OneDrive is full. Your copy is safe here.", retry: `${provider} is busy. Your changes will save shortly.`,
       error: "Could not save. Your copy is still here." };
     const comparison = state.mergeConflicts.some((item) => item.kind === "reference");
-    const phrase = comparison ? "Could not be compared" : labels[status] || (local ? "Only in this browser" : "Saved to OneDrive");
-    const short = { saving: "Saving", auth: "Sign in", offline: "Offline", full: "Full",
+    const phrase = comparison ? "Could not be compared" : labels[status] || (local ? "Only in this browser" : `Saved to ${provider}`);
+    const short = { saving: pending ? "Save now" : "Saving", auth: "Sign in", offline: "Offline", full: "Full",
       conflict: "Choose", gone: "Not saved", retry: "Not saved", error: "Not saved" }[status] || "";
     const accessible = comparison ? "Could not be compared. Your copy is still here."
       : status === "conflict" ? state.mergeConflicts.some(model.fieldQuestion) ? "Choose which change to keep" : "Changed in both places. Your copy is still here."
-        : status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase;
+        : status === "saved" ? `Saved to ${provider}. Change where this project lives` : github && status === "error" ? state.projectStatus?.message || phrase : phrase;
     elements.saveState.dataset.state = status === "saved" || local && !boardPending ? "saved" : status === "saving" ? "saving" : ["conflict", "error", "full"].includes(status) ? "error" : "pending";
     elements.saveState.dataset.projectState = status;
     elements.saveState.dataset.place = state.project.place || "local";
-    if (state.project.place === "onedrive" && status !== "saving") {
-      if (!elements.saveStateIcon.querySelector("svg")) {
+    if (github || state.project.place === "onedrive" && status !== "saving") {
+      const href = github ? "#landing-github" : "#landing-onedrive";
+      if (elements.saveStateIcon.querySelector("use")?.getAttribute("href") !== href) {
         const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         icon.setAttribute("aria-hidden", "true"); icon.classList.add("project-cloud-icon");
-        const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", "#landing-onedrive"); icon.append(use);
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", href); icon.append(use);
         elements.saveStateIcon.replaceChildren(icon);
       }
     } else if (elements.saveStateIcon.childElementCount || elements.saveStateIcon.textContent) elements.saveStateIcon.replaceChildren();
@@ -3218,11 +3553,11 @@
     elements.saveStateDetail.setAttribute("aria-hidden", "true");
     elements.saveStateDetail.parentElement.hidden = true;
     elements.saveStateScope.hidden = true;
-    elements.saveStatePhrase.hidden = !(local || status === "conflict") || ["auth", "error"].includes(status);
+    elements.saveStatePhrase.hidden = !(local || status === "conflict" || pending) || ["auth", "error"].includes(status);
     elements.saveStateAction.hidden = local && !["auth", "conflict", "error"].includes(status);
     elements.saveStatePhrase.textContent = elements.saveStatePhrase.hidden ? "" : phrase;
-    elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : status === "conflict" ? "Choose" : phrase;
-    elements.saveStateAction.setAttribute("aria-label", accessible);
+    elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : pending ? "Save now" : status === "conflict" ? "Choose" : phrase;
+    elements.saveStateAction.setAttribute("aria-label", pending ? "Save now" : accessible);
     elements.saveStateAction.dataset.short = short;
     if (elements.projectSaveAnnouncer.textContent !== phrase) elements.projectSaveAnnouncer.textContent = phrase;
     elements.saveState.title = local && window.LedgerBoardEntry?.safari?.() ? "Safari removes it if you do not come back for a week." : elements.saveStateDetail.textContent;
@@ -3231,7 +3566,11 @@
     elements.draftSaveShortcut.setAttribute("aria-label", "Choose where to save");
     elements.draftSaveShortcut.hidden = !local;
     elements.saveButton.hidden = true;
-    elements.projectSaveButton.hidden = true;
+    elements.projectSaveButton.hidden = !projectGithubCanSave();
+  }
+
+  function projectGithubCanSave() {
+    return state.project?.place === "github" && (state.projectStatus?.waiting || projectBoardPending());
   }
 
   function draftHasContent() {
@@ -3622,28 +3961,6 @@
       return;
     }
     vscode.postMessage({ type: "selectBoard", ...(options?.entryAction ? { entryAction: true } : {}) });
-  }
-
-  function openBoardCloud(event) {
-    if (!standalone || sampleActive()) return;
-    boardCloudFocus = event.currentTarget;
-    elements.boardCloudSaveGithub.disabled = !state.board;
-    elements.boardCloudDialog.showModal();
-  }
-
-  function closeBoardCloud() {
-    if (elements.boardCloudDialog.open) elements.boardCloudDialog.close();
-    if (boardCloudFocus?.closest("#boardActionsMenu")) focusBoardAction(boardCloudFocus);
-    else boardCloudFocus?.focus?.();
-  }
-
-  function chooseBoardCloud(provider, action, opener = boardCloudFocus) {
-    if (action === "save" && !state.board) return;
-    elements.boardCloudDialog.close();
-    ensureDiagrams();
-    const panel = diagramGithub;
-    if (panel) panel.open(`board-${action}`, opener);
-    else showToast("GitHub is unavailable in this build.", "error");
   }
 
   async function openSavedRepository({ entryAction = false } = {}) {
@@ -4181,7 +4498,7 @@
       if (!state.externalSummary.length) showToast("Board refreshed from external changes.", "info");
       restoreViewState(externalRefresh.view);
     } else {
-      const status = state.project ? (state.project.place === "onedrive" ? "This project is saved to OneDrive." : "This project is kept in this browser.")
+      const status = state.project ? (["onedrive", "github"].includes(state.project.place) ? `This project is saved to ${state.project.place === "github" ? "GitHub" : "OneDrive"}.` : "This project is kept in this browser.")
         : storageMode === "draft"
         ? `${compatibilityMessage ? `${compatibilityMessage} ` : ""}Draft in this tab. Save to a folder or export a ZIP before reloading or closing.`
         : `${compatibilityMessage || (storageMode === "imported"
@@ -4295,6 +4612,7 @@
       }
       state.project = message.project;
       state.projectStatus = message.state;
+      if (message.project?.place === "github" && message.state?.state === "auth" && ["reconnect", "invalid-session", "disconnected"].includes(message.state.code)) projectGithubSigned = false;
       if (state.project && Array.isArray(message.state?.conflicts)) {
         const known = new Set(message.state.conflicts);
         for (const [id, value] of projectConflicts) if (model.fieldQuestion(value) && !known.has(id)) projectConflicts.delete(id);
@@ -4328,8 +4646,10 @@
       updateProjectOpening(message);
     } else if (message.type === "projectAuthState") {
       if (!elements.projectPlaceDialog.open) return;
-      if (!elements.projectPlaceFolders.hidden && projectFolderLoaded || projectPlaceMode === "open" && projectOpenLoaded && projectOpenSigned) return;
-      projectPlaceMessage(projectAuthMessage(message.message || "Waiting for Microsoft"));
+      if (!projectGithubActive && (!elements.projectPlaceFolders.hidden && projectFolderLoaded || projectPlaceMode === "open" && projectOpenLoaded && projectOpenSigned)) return;
+      const github = message.provider === "github";
+      const waiting = github ? message.state === "closed" ? "The GitHub window closed. Try again, or keep waiting." : "Waiting for GitHub" : message.message || "Waiting for Microsoft";
+      projectPlaceMessage(projectAuthMessage(waiting));
       elements.projectPlaceWait.hidden = false;
     } else if (message.type === "projectRemote") {
       if (message.id !== state.project?.id) return;
@@ -4359,7 +4679,7 @@
       }
       if (message.kind === "deleted" && Array.isArray(message.paths)) projectDeletionNotice(message.id, message.paths);
       if (message.kind === "gone" && state.currentView !== "home") {
-        showToast("This project is no longer in OneDrive. Your copy is still here.", "warning");
+        showToast(`This project is no longer in ${state.project?.place === "github" ? "GitHub" : "OneDrive"}. Your copy is still here.`, "warning");
       }
     } else if (message.type === "draftFolderSaved") {
       state.draftFolderSaving = false;
@@ -4393,6 +4713,7 @@
         startScreen?.updateContinue();
         if (message.name) {
           const copy = message.place === "onedrive" ? " It is still in OneDrive."
+            : message.place === "github" ? " It is still in GitHub."
             : message.place === "computer" ? " The folder is still on this computer." : "";
           showToast(`“${message.name}” was removed from this device.${copy}`, "success");
         }
@@ -4474,8 +4795,8 @@
     elements.welcomeConnectButton.hidden = false;
     elements.welcomeConnectButton.textContent = "Open a project";
     elements.welcomeSampleButton.hidden = false;
-    for (const element of [elements.openSavedBoardButton, elements.welcomeOneDriveButton,
-      elements.welcomeGitHubButton, elements.connectGoogleDriveButton, elements.fallbackImportActions, elements.welcomeDropzone,
+    for (const element of [elements.openSavedBoardButton, elements.welcomeOneDriveButton, elements.welcomeGitHubButton,
+      elements.connectGoogleDriveButton, elements.fallbackImportActions, elements.welcomeDropzone,
       elements.browserNote, elements.directoryPermissionNote, elements.welcomeAboutButton]) element.hidden = true;
   }
 
@@ -4492,7 +4813,7 @@
 
   function storageExternalChanges() {
     if (sampleActive()) return "This preview does not read or watch files.";
-    if (state.project) return state.project.place === "onedrive" ? "Changes save to OneDrive when connected." : "Choose a place to save this project outside this browser.";
+    if (state.project) return ["onedrive", "github"].includes(state.project.place) ? `Changes save to ${state.project.place === "github" ? "GitHub" : "OneDrive"} when connected.` : "Choose a place to save this project outside this browser.";
     if (state.storage?.capabilities?.externalChangeDetection) return "Live external-change detection is available.";
     if (isDraft()) return "This draft exists only in this tab; live external-change detection is unavailable.";
     return "Reload rechecks the complete bundle because live external-change detection is unavailable.";
@@ -9738,7 +10059,7 @@
     if (state.project) {
       elements.connectionLabel.textContent = "";
       elements.saveButton.hidden = true;
-      elements.projectSaveButton.hidden = true;
+      elements.projectSaveButton.hidden = !projectGithubCanSave();
       elements.exportBundleButton.hidden = !state.board && state.currentView !== "diagrams";
       elements.exportBundleButton.disabled = false;
       updateProjectBar();

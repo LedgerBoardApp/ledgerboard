@@ -97,9 +97,10 @@ test('optional Studio scripts and styles remain inert in the offline shell until
   const styles = html.match(/<template id="ledgerboardDiagramStyles">([\s\S]*?)<\/template>/)?.[1];
   assert.ok(scripts);
   assert.ok(styles);
-  for (const name of ['diagram-tree-rules', 'diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel', 'diagram-onedrive-panel', 'diagram-github-auth', 'diagram-github-panel']) {
+  for (const name of ['diagram-tree-rules', 'diagram-modules', 'studio-dom', 'studio-canvas', 'diagram-editor', 'studio-home', 'diagram-gallery', 'diagram-drive-auth', 'diagram-drive-panel', 'diagram-onedrive-panel', 'diagram-github-auth']) {
     assert.match(scripts, new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">`));
   }
+  assert.doesNotMatch(scripts, /data-ledgerboard-module="diagram-github-panel"/);
   assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-modules"') < scripts.indexOf('data-ledgerboard-module="diagram-editor"'));
   assert.ok(scripts.indexOf('data-ledgerboard-module="diagram-editor"') < scripts.indexOf('data-ledgerboard-module="diagram-gallery"'));
   assert.equal([...styles.matchAll(/<style nonce="[^"]+">/g)].length, 3);
@@ -138,7 +139,7 @@ test('model provider calls are absent from both HTML builds and the standalone h
   assert.doesNotMatch(standalone, /diagramModelPropose|diagramModelCancel/);
 });
 
-test('the Pages app ships whole-project OneDrive and GitHub copies without separate diagram versions', () => {
+test('the Pages app ships whole-project OneDrive and GitHub without separate diagram versions', () => {
   const html = buildPagesHtml();
   assert.deepEqual(validatePagesHtml(html), []);
   const policy = policyOf(html);
@@ -152,8 +153,10 @@ test('the Pages app ships whole-project OneDrive and GitHub copies without separ
   assert.doesNotMatch(html, /id="diagramOneDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-onedrive-panel"/);
   assert.match(html, /data-ledgerboard-module="project-onedrive"/);
-  assert.match(html, /id="diagramGithubVersions"/);
-  assert.match(html, /id="boardCloudDialog"/);
+  assert.match(html, /data-ledgerboard-module="project-github"/);
+  assert.match(html, /data-ledgerboard-module="diagram-github-auth"/);
+  assert.doesNotMatch(html, /id="diagramGithubVersions"/);
+  assert.doesNotMatch(html, /id="boardCloudDialog"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="google-drive-storage"/);
 });
 

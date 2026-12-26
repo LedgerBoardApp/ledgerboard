@@ -639,7 +639,7 @@
 
     function versionPanels() {
       const host = ctx.versionHost ?? document.getElementById("studioVersionPanels");
-      const panels = ["diagramOneDriveVersions", "diagramDriveVersions", "diagramGithubVersions"]
+      const panels = ["diagramOneDriveVersions", "diagramDriveVersions"]
         .map((id) => document.getElementById(id))
         .filter((panel) => panel && !panel.hidden);
       return { host, panels };

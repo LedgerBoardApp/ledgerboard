@@ -1,32 +1,37 @@
 # Diagram cloud storage
 
 The web app and VS Code can save and reopen diagrams in cloud services. In the web app, a
-OneDrive project keeps the board, diagrams, packs and links in one folder; every change saves
-there after you choose it. GitHub and Google Drive diagram copies remain separate and explicit.
+OneDrive or GitHub project keeps the board, diagrams, packs and links together; every change
+saves there after you choose it. Google Drive diagram copies remain separate and explicit.
 Default diagram editing and autosave stay local; connecting, choosing a folder, saving and
 reopening are explicit actions.
 
-## Board copies in the public web app
+## Whole projects in the public web app
 
-Choose **Open a project** on Home or in the project menu to open a whole OneDrive project.
-The web app also keeps explicit GitHub board copies reachable. A GitHub board copy contains
-exactly `BOARD.md`, `KANBAN-CONFIG.md` and `KANBAN-HISTORY.md`; unrelated files are ignored.
-Opening it creates a local copy in the current tab. Saving to an existing board asks before
-replacement.
-
-GitHub saves all three files in a single commit and refuses a stale branch update. The board's
-local folder and GitHub diagram copies remain separate. The legacy automatic board connectors
-are disabled on public Pages.
+Choose **Open a project** on Home or in the project menu to open a whole OneDrive or GitHub
+project. GitHub lists repositories you have given LedgerBoard access to, then finds project
+folders containing `BOARD.md` or diagrams. Opening one downloads its board, history, settings,
+diagrams and shape packs to a working copy on this device. Unrelated files are ignored.
+The legacy automatic board connectors are disabled on public Pages.
 
 ## GitHub
 
-Choose **Open from GitHub…** on the Diagrams home screen, or **More actions → Save to GitHub…**
-with a diagram open. Connect with your own GitHub account, then select an installed repository,
-branch and folder. Only `.ledgerdraw` and `.ledger.json` files are shown; opening a file creates
-an unsaved local copy. Saving to an existing filename asks before replacement; GitHub retains
-the previous content in commit history. GitHub copies keep the diagram's ticket IDs, never ticket
-titles or board content. Local editing and autosave remain separate; diagram actions never upload board Markdown. The explicit
-board-copy action described above is separate and requires its own selection.
+Choose **GitHub** in **Where it is saved** or **Open a project**. Connect with your own
+GitHub account, choose an installed repository and a folder (filled in from the project name).
+The default branch is used; **Branch** offers another branch when needed. Public repositories
+show a warning before the first save. If a repository is missing, **Give LedgerBoard access to
+another repository** opens the GitHub App installation; the list refreshes when you return.
+Read-only access and protected branches explain why saving is blocked and offer another place
+or branch. In VS Code, a project in a cloned repository is just files; it has no GitHub buttons.
+
+GitHub gathers board, settings, history, diagrams and shape-pack changes into one commit about
+30 seconds after the last edit and at least every five minutes while work continues. **Save now**
+flushes it immediately; leaving the tab also tries to save if the browser allows it. The commit
+message counts changes and never contains ticket text. Diagram ticket IDs stay in the saved
+files. An unrelated commit can move the branch without blocking a save; if project files changed
+too, LedgerBoard uses the shared board merge and **Keep both** for diagrams. It never forces a
+branch. An empty repository is initialized with its first file and may need a second commit for
+the remaining files because GitHub cannot create a branch and add all files in one operation.
 
 The public registration is [LedgerBoard Diagrams](https://github.com/apps/ledgerboard-diagrams),
 owned by `LedgerBoardApp`. Its only requested repository permission is **Contents: Read and
@@ -34,16 +39,26 @@ write**; users can install it on selected repositories, and their own GitHub acc
 what the app can do. No webhook, organization permissions or account-wide repository access is
 required. The app is public so users can install it on their own accounts or organizations.
 
-The browser and VS Code use `https://api.ledgerboard.app/github`. The broker keeps GitHub access
-and refresh tokens on the server and never returns them to the browser. It uses a separate
-session key for each connection, PKCE, origin checks and expiring sessions. The public GitHub
+The public browser uses `https://api.ledgerboard.app/github`. The broker keeps GitHub access
+and refresh tokens on the server and never returns them to the browser. It also keeps the old
+operations available to earlier versions of the site and VS Code. It uses a separate session
+key for each connection, PKCE, origin checks and expiring sessions. The public GitHub
 client ID is `Iv23li8uvqIhLuNYvYJ6`; it is safe to ship. The **client secret** is private and
 must be stored only in the broker host, never in GitHub repository secrets, source, or the VSIX.
 The broker does not require a private key for user authorization; GitHub separately requires a
 key pair before the registration can be installed. Keep that private key outside the repository;
 it is not needed by this broker.
 
-For production, deploy `wrangler.github.jsonc` to Cloudflare Workers. The Worker routes
+The browser keeps only the session key in current-tab session storage; it is never a GitHub
+token. An expired or removed grant asks for sign-in again. If a commit reply is lost, the next
+look checks the exact file hashes; matching files acknowledge the save without asking again or
+duplicating a ticket. The broker accepts only project file kinds inside the selected folder:
+the three board files, `.ledgerdraw`, `.ledger.json`, and shape packs under `diagrams/packs/`.
+It rejects paths outside that folder and oversized files. GitHub's 512,000-byte GraphQL limit
+falls back to reading that blob by hash; project reads batch up to 100 files at a fixed commit.
+
+For production, deploy with `npx wrangler deploy --config wrangler.github.jsonc` to Cloudflare
+Workers. The Worker routes
 `api.ledgerboard.app/github/*`; if the hostname has no DNS record yet, add a proxied DNS record
 for `api` in the `ledgerboard.app` zone (Cloudflare can use a reserved address for a Worker
 route), then deploy. The Worker and SQLite-backed Durable Objects are separate from Google
@@ -62,9 +77,9 @@ For a local broker, run `npm run broker:github` with `LEDGERBOARD_GITHUB_CLIENT_
 `LEDGERBOARD_GITHUB_CLIENT_SECRET` and `LEDGERBOARD_GITHUB_REDIRECT_URI`. The production
 callback must still be registered in GitHub; local tests use a fake provider and do not need
 credentials. The default local port is `8788`. For a live loopback test, register
-`http://127.0.0.1:8788/github/callback` and set that value in the broker; VS Code can point
-`ledgerBoard.githubBrokerUrl` at `http://127.0.0.1:8788/github`. The public web app only uses
-the fixed LedgerBoard HTTPS broker origin.
+`http://127.0.0.1:8788/github/callback` and set that value in the broker; older VS Code
+versions can point `ledgerBoard.githubBrokerUrl` at `http://127.0.0.1:8788/github`. The public
+web app only uses the fixed LedgerBoard HTTPS broker origin.
 
 ## OneDrive
 

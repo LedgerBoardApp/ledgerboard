@@ -294,6 +294,18 @@ test('the period comparison contrasts the window with the one before it', () => 
   assert.equal(result.comparison.previous.created, 2);
 });
 
+test('a growing ready queue identifies the active tickets in it', () => {
+  const board = model.parseBoard(SAMPLE_BOARD);
+  model.moveCard(board, 'AO-001', 'next');
+  const events = [
+    { at: '2026-03-01T09:00:00.000Z', card: 'AO-001', event: 'created', to: 'inbox' },
+    { at: '2026-03-02T09:00:00.000Z', card: 'AO-001', event: 'moved', from: 'inbox', to: 'next' },
+  ];
+  const result = model.buildAnalytics(board, events, { now: NOW, timeZone: 'Etc/UTC', startDate: '2026-03-01', endDate: '2026-03-10' });
+  assert.deepEqual(result.cumulativeFlow.map((bucket) => bucket.next), [0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(result.insights.find((insight) => insight.id === 'growing-queue').cardIds, ['AO-001']);
+});
+
 test('the cumulative flow series covers every day in the range', () => {
   const result = analytics(SAMPLE_BOARD, SAMPLE_EVENTS, { startDate: '2026-03-01', endDate: '2026-03-10' });
 

@@ -7,8 +7,13 @@ const defaultOrigin = 'https://ledgerboard.app';
 const prefix = '/github';
 const pendingTtl = 10 * 60 * 1000;
 const sessionTtl = 8 * 60 * 60 * 1000;
+const renewalTtl = 20 * 1000;
 const maxBytes = 4 * 1024 * 1024;
 const maxBody = 16 * 1024 * 1024;
+const maxProjectFiles = 1000;
+const maxProjectChanges = 500;
+const maxRead = 100;
+const maxLargeReads = 30;
 const idPattern = /^[A-Za-z0-9_-]{43}$/;
 const keyPattern = /^[A-Za-z0-9_-]{32,128}$/;
 const ownerPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -16,10 +21,88 @@ const repoPattern = /^[A-Za-z0-9_.-]{1,100}$/;
 const shaPattern = /^[0-9a-f]{40,64}$/i;
 const filePattern = /^[^/\\\u0000-\u001f]{1,120}\.(?:ledgerdraw|ledger\.json)$/i;
 const boardFiles = Object.freeze({ 'BOARD.md': 'boardSource', 'KANBAN-CONFIG.md': 'configSource', 'KANBAN-HISTORY.md': 'historySource' });
+const projectBoard = Object.keys(boardFiles);
+const projectDiagram = (path) => /^diagrams\/(?:[^/]+\/)*[^/]+\.(?:ledgerdraw|ledger\.json)$/i.test(path) && !path.startsWith('diagrams/packs/');
+const projectFile = (path) => projectBoard.includes(path) || projectDiagram(path) || /^diagrams\/packs\/(?:[^/]+\/)*[^/]+\.ledgerpack\.json$/i.test(path);
 
 function random() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function projectFolder(value = '') {
+  if (value === undefined || value === null) return '';
+  const parts = pathParts(value);
+  if (parts.some((part) => part.toLowerCase() === '.git')) throw problem(400, 'invalid-path');
+  return parts.join('/');
+}
+
+function projectPath(folder, value) {
+  const parts = pathParts(value);
+  if (!parts.length || parts.some((part) => part === '.git' || part.toLowerCase() === '.git') || !projectFile(parts.join('/'))) throw problem(400, 'invalid-path');
+  const full = [...pathParts(folder), ...parts].join('/');
+  if (full.length > 512) throw problem(400, 'invalid-path');
+  return full;
+}
+
+function projectRelative(folder, path) {
+  if (typeof path !== 'string') return null;
+  if (folder && !path.startsWith(`${folder}/`)) return null;
+  const value = folder ? path.slice(folder.length + 1) : path;
+  try { if (projectPath(folder, value) === path) return value; } catch { return null; }
+  return null;
+}
+
+function projectFolders(entries, folder = '') {
+  const found = new Set();
+  for (const entry of entries) {
+    if (entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode) || typeof entry.path !== 'string') continue;
+    const parts = entry.path.split('/');
+    if (parts.some((part) => part.toLowerCase() === '.git')) continue;
+    if (folder && entry.path !== folder && !entry.path.startsWith(`${folder}/`)) continue;
+    if (parts.at(-1) === 'BOARD.md') found.add(parts.slice(0, -1).join('/'));
+    if (!/\.(?:ledgerdraw|ledger\.json)$/i.test(parts.at(-1))) continue;
+    for (let index = 0; index < parts.length - 1; index++) {
+      if (parts[index] !== 'diagrams' || parts.slice(index + 1, -1).includes('packs')) continue;
+      const prefix = parts.slice(0, index);
+      if (prefix.includes('diagrams')) continue;
+      found.add(prefix.join('/'));
+    }
+  }
+  return [...found].sort((left, right) => left.localeCompare(right)).map((name) => {
+    const files = entries.filter((entry) => entry.type === 'blob' && ['100644', '100755'].includes(entry.mode)
+      && projectRelative(name, entry.path) && typeof entry.sha === 'string' && shaPattern.test(entry.sha))
+      .map((entry) => ({ path: projectRelative(name, entry.path), revision: entry.sha, ...(Number.isSafeInteger(entry.size) ? { size: entry.size } : {}) }));
+    return { folder: name, files: files.slice(0, maxProjectFiles), ...(files.length > maxProjectFiles ? { limited: true } : {}) };
+  });
+}
+
+function projectChanges(data, folder) {
+  if (data.additions !== undefined && !Array.isArray(data.additions) || data.deletions !== undefined && !Array.isArray(data.deletions)) throw problem(400, 'invalid-changes');
+  const additions = data.additions ?? [];
+  const deletions = data.deletions ?? [];
+  if (!additions.length && !deletions.length || additions.length + deletions.length > maxProjectChanges) throw problem(400, 'invalid-changes');
+  const seen = new Set();
+  function path(value) {
+    const relative = typeof value === 'string' ? value : value?.path;
+    const full = projectPath(folder, relative);
+    if (seen.has(full)) throw problem(400, 'invalid-path');
+    seen.add(full);
+    return { relative, full };
+  }
+  const add = additions.map((entry) => {
+    const target = path(entry);
+    const source = typeof entry?.source === 'string' ? entry.source : typeof entry?.content === 'string' ? entry.content : null;
+    if (source === null) throw problem(400, 'invalid-file');
+    const bytes = new TextEncoder().encode(source);
+    if (bytes.length > maxBytes) throw problem(413, 'too-large');
+    return { path: target.full, relative: target.relative, source, bytes };
+  });
+  const del = deletions.map((entry) => {
+    const target = path(entry);
+    return { path: target.full, relative: target.relative };
+  });
+  return { add, del };
 }
 
 async function hash(value) {
@@ -89,8 +172,8 @@ function matchingFormat(name, version) {
   }
 }
 
-function problem(status, code) {
-  return Object.assign(new Error(code), { status, code });
+function problem(status, code, details = {}) {
+  return Object.assign(new Error(code), { status, code, ...details });
 }
 
 export function applyGithubSessionOperation(current, operation, data = {}, now = Date.now()) {
@@ -121,7 +204,18 @@ export function applyGithubSessionOperation(current, operation, data = {}, now =
   if (operation === 'refresh') {
     if (current.status !== 'connected' || current.refresh !== data.previous) return current;
     return { ...current, token: data.token, refresh: data.refresh, tokenExpires: data.tokenExpires,
-      refreshExpires: data.refreshExpires, expiresAt: now + sessionTtl };
+      refreshExpires: data.refreshExpires, refreshOwner: undefined, refreshUntil: undefined, refreshError: undefined, expiresAt: now + sessionTtl };
+  }
+  if (operation === 'renew-start') {
+    if (current.status !== 'connected' || current.refresh !== data.previous) return current;
+    if (current.refreshOwner && current.refreshUntil > now) return current;
+    if (current.refreshError && current.refreshError.until > now) return current;
+    return { ...current, refreshOwner: data.owner, refreshUntil: now + renewalTtl, refreshError: undefined };
+  }
+  if (operation === 'renew-fail') {
+    if (current.status !== 'connected' || current.refreshOwner !== data.owner) return current;
+    return { ...current, refreshOwner: undefined, refreshUntil: undefined,
+      refreshError: { code: data.code, until: now + (data.code === 'reconnect' ? sessionTtl : 5000) } };
   }
   if (operation === 'touch') return { ...current, expiresAt: now + sessionTtl };
   if (operation === 'delete') return null;
@@ -164,7 +258,7 @@ function callbackHtml(session, nonce, error) {
 }
 
 export function createGithubBroker({ clientId, clientSecret, redirectUri, origins = [defaultOrigin], store,
-  fetchImpl = globalThis.fetch, now = Date.now, randomId = random } = {}) {
+  fetchImpl = globalThis.fetch, now = Date.now, randomId = random, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   if (typeof clientId !== 'string' || !clientId || typeof clientSecret !== 'string' || !clientSecret) throw new TypeError('GitHub OAuth credentials are required.');
   const redirect = URL.parse(redirectUri ?? '');
   if (!redirect || (redirect.protocol !== 'https:' && !(redirect.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(redirect.hostname)))
@@ -175,7 +269,9 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
   if (!allowed.size || [...allowed].some((value) => !validUrl(value))) throw new TypeError('Configure HTTPS opener origins only.');
 
   async function provider(url, options = {}) {
-    const response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(15000), redirect: 'error' });
+    const response = await fetchImpl(url, { ...options, headers: { 'User-Agent': 'LedgerBoard/1.0 (+https://ledgerboard.app)', ...options.headers },
+      signal: AbortSignal.timeout(15000), redirect: 'manual' });
+    if (!response.status || (response.status >= 300 && response.status < 400)) throw problem(502, 'provider-error');
     return response;
   }
 
@@ -185,6 +281,7 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
     });
     if (!response.ok) throw problem(502, 'provider-error');
     const data = await response.json();
+    if (data.error === 'bad_refresh_token' || data.error === 'invalid_grant') throw problem(401, 'reconnect');
     if (typeof data.access_token !== 'string' || !data.access_token || (data.expires_in !== undefined
       && (!Number.isFinite(data.expires_in) || data.expires_in <= 0))) throw problem(502, 'provider-error');
     return data;
@@ -199,12 +296,302 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
   async function githubJson(token, pathname, options) {
     const response = await githubRequest(token, pathname, options);
     if (!response.ok) {
+      const rate = rateLimit(response);
+      if (rate) throw rate;
       if (response.status === 401) throw problem(401, 'reconnect');
       if (response.status === 403 || response.status === 404) throw problem(response.status, 'forbidden');
       if (response.status === 409 || response.status === 422) throw problem(409, 'conflict');
       throw problem(502, 'provider-error');
     }
     return response.json();
+  }
+
+  function rateLimit(response) {
+    const header = response.headers?.get('retry-after');
+    if (response.status !== 429 && !(response.status === 403 && (header || response.headers?.get('x-ratelimit-remaining') === '0'))) return null;
+    const seconds = header ? Number(header) : NaN;
+    const reset = Number(response.headers?.get('x-ratelimit-reset'));
+    const wait = Number.isFinite(seconds) ? seconds * 1000 : header && Number.isFinite(Date.parse(header)) ? Date.parse(header) - now()
+      : Number.isFinite(reset) && reset > 0 ? reset * 1000 - now() : NaN;
+    return problem(429, 'rate', { retryAfter: Number.isFinite(wait) && wait > 0 ? wait : 5000 });
+  }
+
+  async function graph(token, query, variables) {
+    const response = await githubRequest(token, '/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }) });
+    const rate = rateLimit(response);
+    if (rate) throw rate;
+    if (response.status === 401) throw problem(401, 'reconnect');
+    if (response.status === 403 || response.status === 404) throw problem(response.status, 'forbidden');
+    if (!response.ok) throw problem(502, 'provider-error');
+    const result = await response.json();
+    if (!result || typeof result !== 'object') throw problem(502, 'provider-error');
+    return result;
+  }
+
+  function graphError(result, stale = false) {
+    if (!result.errors?.length) return null;
+    const error = result.errors[0];
+    if (stale && error.type === 'STALE_DATA') return error;
+    if (/pull request|protected|read.only|archived|rule violations/i.test(error.message || '')) {
+      throw problem(403, 'protected', { detail: error.message });
+    }
+    if (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') throw problem(403, 'forbidden');
+    if (error.type === 'RATE_LIMITED') throw problem(429, 'rate', { retryAfter: 5000 });
+    if (error.type === 'STALE_DATA') throw problem(409, 'moved');
+    throw problem(502, 'provider-error');
+  }
+
+  async function projectMeta(token, repository, branch) {
+    const [owner, name] = repositoryParts(repository);
+    const ref = branchName(branch);
+    const result = await graph(token, `query ProjectMeta($owner:String!,$name:String!${ref ? ',$branch:String!' : ''}) {
+      repository(owner:$owner,name:$name) { isPrivate viewerPermission defaultBranchRef { name target { oid ... on Commit { committedDate } } }${ref ? ' ref(qualifiedName:$branch) { name target { oid ... on Commit { committedDate } } }' : ''} }
+    }`, { owner, name, ...(ref ? { branch: `refs/heads/${ref}` } : {}) });
+    graphError(result);
+    const value = result.data?.repository;
+    if (!value || typeof value.isPrivate !== 'boolean') throw problem(502, 'provider-error');
+    let defaultBranch = value.defaultBranchRef?.name ?? '';
+    if (!defaultBranch) {
+      const details = await githubJson(token, `/repos/${owner}/${name}`);
+      if (typeof details.default_branch === 'string') defaultBranch = details.default_branch;
+    }
+    if (ref && !value.ref) {
+      return { private: value.isPrivate, mayWrite: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(value.viewerPermission),
+        defaultBranch, head: null };
+    }
+    const selected = ref ? value.ref : value.defaultBranchRef;
+    return { private: value.isPrivate, mayWrite: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(value.viewerPermission),
+      defaultBranch, head: typeof selected?.target?.oid === 'string' && shaPattern.test(selected.target.oid) ? selected.target.oid : null,
+      ...(typeof selected?.target?.committedDate === 'string' ? { modified: selected.target.committedDate } : {}) };
+  }
+
+  async function treeAt(token, repository, head, folder = '', budget = null, rootOnly = false) {
+    const [owner, repo] = repositoryParts(repository);
+    const base = `/repos/${owner}/${repo}/git/trees/${encodeURIComponent(head)}`;
+    if (budget && budget.remaining <= 0) return { entries: [], truncated: true };
+    if (budget) budget.remaining--;
+    const response = await githubRequest(token, `${base}?recursive=1`);
+    if (response.status === 409) return { entries: [], truncated: false };
+    const rate = rateLimit(response);
+    if (rate) throw rate;
+    if (response.status === 404) throw problem(404, 'forbidden');
+    if (!response.ok) throw problem(502, 'provider-error');
+    const root = await response.json();
+    if (!Array.isArray(root.tree)) throw problem(502, 'provider-error');
+    if (!root.truncated) return { entries: root.tree, truncated: false };
+    const entries = [];
+    const queue = [{ path: '', sha: head }];
+    const visited = new Set();
+    const parts = pathParts(folder);
+    let remaining = Math.min(40, budget?.remaining ?? 40);
+    while (queue.length && remaining > 0) {
+      const next = queue.splice(0, Math.min(6, remaining));
+      if (budget) budget.remaining -= next.length;
+      const values = await Promise.all(next.map(async (item) => {
+        if (visited.has(item.sha)) return [];
+        visited.add(item.sha);
+        const result = await githubJson(token, `/repos/${owner}/${repo}/git/trees/${encodeURIComponent(item.sha)}`);
+        if (!Array.isArray(result.tree)) throw problem(502, 'provider-error');
+        return result.tree.map((entry) => ({ ...entry, path: item.path ? `${item.path}/${entry.path}` : entry.path }));
+      }));
+      remaining -= next.length;
+      for (const entry of values.flat()) {
+        if (entry.type === 'tree' && entry.path.split('/').at(-1) !== '.git') {
+          if (rootOnly && !folder ? entry.path === 'diagrams' || entry.path.startsWith('diagrams/') : !folder
+            || parts.some((part, index) => index < entry.path.split('/').length && entry.path.split('/')[index] !== part) === false
+            || entry.path.startsWith(`${folder}/`)) {
+            queue.push({ path: entry.path, sha: entry.sha });
+          }
+        } else if (entry.type === 'blob') entries.push(entry);
+      }
+    }
+    return { entries, truncated: Boolean(queue.length) };
+  }
+
+  async function projectList(token, data) {
+    const folder = projectFolder(data.folder);
+    const meta = await projectMeta(token, data.repository, data.branch);
+    if (!meta.head) return { ...meta, projects: [] };
+    const tree = await treeAt(token, data.repository, meta.head, folder, { remaining: 45 }, data.folder !== undefined && !folder);
+    const projects = projectFolders(tree.entries, folder);
+    if (meta.modified) for (const project of projects) for (const file of project.files) file.modified = meta.modified;
+    return { ...meta, projects, ...(tree.truncated ? { truncated: true } : {}) };
+  }
+
+  async function blob(token, repository, item) {
+    const [owner, repo] = repositoryParts(repository);
+    const data = await githubJson(token, `/repos/${owner}/${repo}/git/blobs/${encodeURIComponent(item.oid)}`);
+    if (data.sha !== item.oid || data.encoding !== 'base64' || typeof data.content !== 'string') throw problem(422, 'invalid-file');
+    try {
+      const bytes = Uint8Array.from(atob(data.content.replace(/\s/g, '')), (letter) => letter.charCodeAt(0));
+      if (bytes.length !== item.byteSize) throw problem(422, 'invalid-file');
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch { throw problem(422, 'invalid-file'); }
+  }
+
+  async function projectRead(token, data) {
+    const folder = projectFolder(data.folder);
+    if (typeof data.commit !== 'string' || !shaPattern.test(data.commit)) throw problem(400, 'invalid-revision');
+    if (!Array.isArray(data.paths) || !data.paths.length || data.paths.length > maxRead) throw problem(400, 'invalid-path');
+    const paths = data.paths.map((path) => ({ path, full: projectPath(folder, path) }));
+    if (new Set(paths.map((item) => item.full)).size !== paths.length) throw problem(400, 'invalid-path');
+    const tree = await treeAt(token, data.repository, data.commit, folder, null, true);
+    if (tree.truncated) throw problem(413, 'too-large');
+    projectTreePaths(tree.entries, { add: paths.map(({ full }) => ({ path: full })), del: [] }, folder);
+    const [owner, name] = repositoryParts(data.repository);
+    const variables = { owner, name, ...Object.fromEntries(paths.map((item, index) => [`p${index}`, `${data.commit}:${item.full}`])) };
+    const fields = paths.map((item, index) => `f${index}:object(expression:$p${index}) { ... on Blob { oid byteSize isTruncated text } }`).join('\n');
+    const args = paths.map((item, index) => `$p${index}:String!`).join(',');
+    const result = await graph(token, `query ProjectRead($owner:String!,$name:String!,${args}) { repository(owner:$owner,name:$name) { ${fields} } }`, variables);
+    graphError(result);
+    const repository = result.data?.repository;
+    if (!repository) throw problem(502, 'provider-error');
+    const items = paths.map(({ path }, index) => {
+      const item = repository[`f${index}`];
+      if (!item) return { path, source: null, revision: null };
+      if (typeof item.oid !== 'string' || !shaPattern.test(item.oid) || !Number.isSafeInteger(item.byteSize)) throw problem(422, 'invalid-file');
+      if (item.byteSize > maxBytes) throw problem(413, 'too-large');
+      return { path, item };
+    });
+    if (items.filter(({ item }) => item?.isTruncated).length > maxLargeReads) throw problem(413, 'too-large');
+    const files = new Array(items.length);
+    for (let offset = 0; offset < items.length; offset += 6) {
+      const group = items.slice(offset, offset + 6);
+      const values = await Promise.all(group.map(async ({ path, item, source, revision }) => {
+        if (!item) return { path, source, revision };
+        const value = item.isTruncated ? await blob(token, data.repository, item) : item.text;
+        if (typeof value !== 'string' || new TextEncoder().encode(value).length !== item.byteSize) throw problem(422, 'invalid-file');
+        return { path, source: value, revision: item.oid };
+      }));
+      for (const [index, value] of values.entries()) files[offset + index] = value;
+    }
+    return { commit: data.commit, files };
+  }
+
+  async function projectHash(source) {
+    const bytes = new TextEncoder().encode(source);
+    const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
+    const combined = new Uint8Array(header.length + bytes.length);
+    combined.set(header); combined.set(bytes, header.length);
+    const result = await crypto.subtle.digest('SHA-1', combined);
+    return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function projectResult(token, repository, folder, head, add, del, budget) {
+    const tree = await treeAt(token, repository, head, folder, budget, true);
+    if (tree.truncated) throw problem(502, 'unverified');
+    const files = new Map(tree.entries.filter((item) => item.type === 'blob' && ['100644', '100755'].includes(item.mode) && projectRelative(folder, item.path))
+      .map((item) => [projectRelative(folder, item.path), item.sha]));
+    if (files.size > maxProjectFiles) throw problem(413, 'too-many');
+    for (const item of add) {
+      const hash = await projectHash(item.source);
+      if (files.get(item.relative) !== hash) throw problem(502, 'unverified');
+    }
+    for (const item of del) if (files.has(item.relative)) throw problem(502, 'unverified');
+    return { head, files: Object.fromEntries([...files]) };
+  }
+
+  function sameProject(left, right) {
+    if (left.size !== right.size) return false;
+    return [...left].every(([path, revision]) => right.get(path) === revision);
+  }
+
+  function projectTreePaths(entries, changes, folder) {
+    const paths = [...changes.add, ...changes.del].map((item) => item.path);
+    const current = new Set(entries.filter((entry) => entry.type === 'blob' && ['100644', '100755'].includes(entry.mode) && projectRelative(folder, entry.path))
+      .map((entry) => projectRelative(folder, entry.path)));
+    for (const item of changes.add) current.add(item.relative ?? projectRelative(folder, item.path));
+    for (const item of changes.del) current.delete(item.relative ?? projectRelative(folder, item.path));
+    if (current.size > maxProjectFiles) throw problem(413, 'too-many');
+    for (const entry of entries) {
+      if (entry.type !== 'commit' && (entry.type !== 'blob' || entry.mode !== '120000')) continue;
+      if (paths.some((path) => path === entry.path || path.startsWith(`${entry.path}/`))) throw problem(400, 'invalid-path');
+    }
+  }
+
+  async function projectCommit(token, data) {
+    const folder = projectFolder(data.folder);
+    const changes = projectChanges(data, folder);
+    const branch = branchName(data.branch);
+    const budget = { remaining: 40 };
+    const trees = new Map();
+    const tree = async (head) => {
+      if (!trees.has(head)) trees.set(head, await treeAt(token, data.repository, head, folder, budget, true));
+      return trees.get(head);
+    };
+    const message = data.message;
+    if (typeof message !== 'string' || !message.trim() || message.length > 120 || /[\u0000-\u001f]/.test(message)) throw problem(400, 'invalid-message');
+    if (data.expectedHead !== null && (typeof data.expectedHead !== 'string' || !shaPattern.test(data.expectedHead))) throw problem(400, 'invalid-revision');
+    const meta = await projectMeta(token, data.repository, branch);
+    const selected = branch || meta.defaultBranch || 'main';
+    if (!meta.mayWrite) throw problem(403, 'forbidden');
+    let head = data.expectedHead;
+    if (head === null && meta.head) throw problem(409, 'moved', { head: meta.head });
+    if (head) {
+      const current = await tree(head);
+      if (current.truncated) throw problem(413, 'too-many');
+      projectTreePaths(current.entries, changes, folder);
+    }
+    if (head === null) {
+      if (branch && meta.defaultBranch && branch !== meta.defaultBranch) throw problem(400, 'invalid-branch');
+      if (!changes.add.length) throw problem(400, 'invalid-changes');
+      const first = changes.add.shift();
+      const [owner, repo] = repositoryParts(data.repository);
+      const response = await githubRequest(token, `/repos/${owner}/${repo}/contents/${first.path.split('/').map(encodeURIComponent).join('/')}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: selected, message, content: bytes64(first.bytes) }),
+      });
+      const rate = rateLimit(response);
+      if (rate) throw rate;
+      if (response.status === 403 || response.status === 404) throw problem(response.status, 'forbidden');
+      if (response.status === 409 || response.status === 422) {
+        const latest = await projectMeta(token, data.repository, selected);
+        if (latest.head) throw problem(409, 'moved', { head: latest.head });
+        throw problem(409, 'conflict');
+      }
+      if (!response.ok) throw problem(502, 'provider-error');
+      const initial = await response.json();
+      if (typeof initial.commit?.sha !== 'string' || !shaPattern.test(initial.commit.sha)) throw problem(502, 'unverified');
+      head = initial.commit.sha;
+      if (!changes.add.length && !changes.del.length) return projectResult(token, data.repository, folder, head, [first], [], budget);
+      changes.add.unshift(first);
+      const checked = await projectResult(token, data.repository, folder, head, [first], [], budget);
+      if (!checked.head) throw problem(502, 'unverified');
+      changes.add.shift();
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const input = { branch: { repositoryNameWithOwner: data.repository, branchName: selected }, expectedHeadOid: head,
+        message: { headline: message }, fileChanges: { additions: changes.add.map((item) => ({ path: item.path, contents: bytes64(item.bytes) })),
+          deletions: changes.del.map((item) => ({ path: item.path })) } };
+      const result = await graph(token, `mutation ProjectCommit($input:CreateCommitOnBranchInput!) {
+        createCommitOnBranch(input:$input) { commit { oid } }
+      }`, { input });
+      const stale = graphError(result, true);
+      if (!stale) {
+        const next = result.data?.createCommitOnBranch?.commit?.oid;
+        if (typeof next !== 'string' || !shaPattern.test(next)) throw problem(502, 'provider-error');
+        return projectResult(token, data.repository, folder, next, changes.add, changes.del, budget);
+      }
+      const latest = await projectMeta(token, data.repository, selected);
+      if (!latest.head || latest.head === head || attempt === 2) throw problem(409, 'moved', { head: latest.head });
+      const [previous, current] = await Promise.all([tree(head), tree(latest.head)]);
+      if (previous.truncated || current.truncated) throw problem(409, 'moved', { head: latest.head });
+      const relevant = (tree) => new Map(tree.entries.filter((item) => item.type === 'blob' && ['100644', '100755'].includes(item.mode) && projectRelative(folder, item.path))
+        .map((item) => [projectRelative(folder, item.path), item.sha]));
+      const before = relevant(previous);
+      const after = relevant(current);
+      projectTreePaths(current.entries, changes, folder);
+      if (sameProject(before, after)) { head = latest.head; continue; }
+      const sent = await Promise.all(changes.add.map(async (item) => [item.relative, await projectHash(item.source)]));
+      const touched = new Set([...changes.add, ...changes.del].map((item) => item.relative));
+      const untouched = (files) => new Map([...files].filter(([path]) => !touched.has(path)));
+      if (sameProject(untouched(before), untouched(after)) && sent.every(([path, revision]) => after.get(path) === revision)
+        && changes.del.every((item) => !after.has(item.relative))) {
+        return { head: latest.head, files: Object.fromEntries(after) };
+      }
+      throw problem(409, 'moved', { head: latest.head, files: Object.fromEntries(after) });
+    }
+    throw problem(409, 'moved', { head });
   }
 
   async function getUser(token) {
@@ -223,11 +610,34 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
     if (!session.token) throw problem(401, 'reconnect');
     if (!session.tokenExpires || session.tokenExpires - now() > 30000) return session.token;
     if (!session.refresh || (session.refreshExpires && session.refreshExpires <= now())) throw problem(401, 'reconnect');
-    const data = await oauth(new URLSearchParams({ client_id: clientId, client_secret: clientSecret,
-      grant_type: 'refresh_token', refresh_token: session.refresh }));
-    const update = await tokenData(data);
-    await store.mutate(session.id, 'refresh', { previous: session.refresh, ...update });
-    return update.token;
+    const owner = randomId();
+    for (let attempt = 0; attempt < 220; attempt++) {
+      if (session.tokenExpires && session.tokenExpires - now() > 30000) return session.token;
+      if (!session.refresh || (session.refreshExpires && session.refreshExpires <= now())) throw problem(401, 'reconnect');
+      if (session.refreshError && session.refreshError.until > now()) throw problem(session.refreshError.code === 'reconnect' ? 401 : 502, session.refreshError.code);
+      if (session.refreshOwner && session.refreshUntil > now() && session.refreshOwner !== owner) {
+        await sleep(100);
+        session = await store.mutate(session.id, 'get');
+        if (!session) throw problem(401, 'reconnect');
+        continue;
+      }
+      const next = await store.mutate(session.id, 'renew-start', { previous: session.refresh, owner });
+      if (!next) throw problem(401, 'reconnect');
+      session = next;
+      if (session.refreshOwner !== owner) continue;
+      try {
+        const data = await oauth(new URLSearchParams({ client_id: clientId, client_secret: clientSecret,
+          grant_type: 'refresh_token', refresh_token: session.refresh }));
+        const update = await tokenData(data);
+        const saved = await store.mutate(session.id, 'refresh', { previous: session.refresh, ...update });
+        return saved?.token || update.token;
+      } catch (error) {
+        const code = error?.code === 'reconnect' ? 'reconnect' : 'provider-error';
+        await store.mutate(session.id, 'renew-fail', { owner, code });
+        throw problem(code === 'reconnect' ? 401 : 502, code);
+      }
+    }
+    throw problem(502, 'provider-error');
   }
 
   async function exchange(session) {
@@ -380,7 +790,8 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'Save LedgerBoard board', tree: tree.sha, parents: [head] }) });
     if (typeof created.sha !== 'string' || !shaPattern.test(created.sha)) throw problem(502, 'provider-error');
-    const updated = await githubJson(token, refPath, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    const updated = await githubJson(token, `/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sha: created.sha, force: false }) });
     if (updated.object?.sha !== created.sha) {
       const verified = await githubJson(token, refPath);
@@ -408,14 +819,15 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
           if (typeof repo.full_name === 'string' && Number.isSafeInteger(repo.id)) {
             list.push({ id: repo.id, fullName: repo.full_name, private: repo.private === true,
               defaultBranch: typeof repo.default_branch === 'string' ? repo.default_branch : 'main',
-              push: repo.permissions?.push !== false });
+              push: repo.permissions?.push !== false, ...(typeof repo.pushed_at === 'string' ? { pushed_at: repo.pushed_at } : {}) });
           }
         }
         if (data.repositories.length < 100) break;
         page += 1;
       }
     }
-    return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
+    return list.sort((a, b) => Number(b.push) - Number(a.push) || (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0)
+      || a.fullName.localeCompare(b.fullName));
   }
 
   async function contents(token, data) {
@@ -529,6 +941,9 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
     if (data.action === 'save') return await save(token, data);
     if (data.action === 'boardRead') return await boardRead(token, data);
     if (data.action === 'boardSave') return await boardSave(token, data);
+    if (data.action === 'project.list') return await projectList(token, data);
+    if (data.action === 'project.read') return await projectRead(token, data);
+    if (data.action === 'project.commit') return await projectCommit(token, data);
     throw problem(400, 'invalid-action');
   }
 
@@ -611,7 +1026,9 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
       if (typeof error?.status === 'number') {
         return out(error.status, { error: error.code,
           ...(error.sha ? { sha: error.sha } : {}), ...(error.revisions ? { revisions: error.revisions } : {}),
-          ...(error.missing ? { missing: error.missing } : {}) });
+          ...(error.missing ? { missing: error.missing } : {}), ...(error.head ? { head: error.head } : {}),
+          ...(error.files ? { files: error.files } : {}), ...(error.detail ? { detail: error.detail } : {}),
+          ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) });
       }
       return out(502, { error: 'provider-error' });
     }

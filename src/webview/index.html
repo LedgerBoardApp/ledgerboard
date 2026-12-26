@@ -79,11 +79,9 @@
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
               <button class="secondary-button" id="draftSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Save to folder</span></button>
-              <button class="secondary-button" id="boardCloudButton" type="button" role="menuitem" aria-haspopup="dialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-cloud"/></svg><span>Cloud storage…</span></button>
               <button class="secondary-button" id="connectButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span id="connectButtonLabel">Switch board</span></button>
               <button class="secondary-button" id="connectOneDriveMenuButton" type="button" role="menuitem" hidden>Open from OneDrive</button>
               <button class="secondary-button" id="connectGoogleDriveMenuButton" type="button" role="menuitem" hidden>Open from Google Drive</button>
-              <button class="secondary-button" id="openGitHubMenuButton" type="button" role="menuitem" hidden>Open from GitHub</button>
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="newBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-plus"/></svg><span>New board</span></button>
               <button class="secondary-button" id="openAnotherBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Open another board</span></button>
@@ -746,7 +744,6 @@
           <p class="visually-hidden" id="studioAnnouncer" role="status" aria-live="polite"></p>
           <div class="studio-version-panels" id="studioVersionPanels" hidden>
           <!-- LEDGERBOARD_DIAGRAM_DRIVE_PANEL -->
-          <!-- LEDGERBOARD_DIAGRAM_GITHUB_PANEL -->
           <details class="diagram-panel" id="diagramOneDriveVersions" hidden>
             <summary>OneDrive diagram versions</summary>
             <p>Connect with your Microsoft account. Save only the open diagram; existing versions are never replaced. Choose a folder in your own OneDrive or use LedgerBoard's app folder.</p>
@@ -995,15 +992,6 @@
       </div>
     </dialog>
 
-    <dialog class="confirmation-dialog" id="boardCloudDialog" aria-labelledby="boardCloudTitle">
-      <div class="dialog-header"><h2 id="boardCloudTitle">Board cloud storage</h2><button id="boardCloudClose" type="button" aria-label="Close">×</button></div>
-      <p>Save or open a copy of the three board Markdown files in GitHub. Local files are never changed by a cloud copy.</p>
-      <div class="diagram-file-actions">
-        <button class="secondary-button" id="boardCloudOpenGithub" type="button">Open from GitHub</button>
-        <button class="secondary-button" id="boardCloudSaveGithub" type="button">Save to GitHub</button>
-      </div>
-    </dialog>
-
     <dialog class="confirmation-dialog" id="googleDriveConnectDialog" aria-labelledby="googleDriveConnectTitle" aria-describedby="googleDriveConnectCopy">
       <div class="dialog-header">
         <p class="eyebrow">Opt-in cloud connector</p>
@@ -1088,7 +1076,7 @@
         <section class="about-explanation" aria-label="About the board and diagrams">
           <h3>Your work. Your files.</h3>
           <p>Plan tickets in readable Markdown and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
-          <p>No account is needed to start. Choose OneDrive to keep the whole project in one folder and open it on any computer you sign in to. Every change saves there by itself. GitHub copies are separate and explicit.</p>
+          <p>No account is needed to start. Choose OneDrive or GitHub to keep the whole project together and open it on any computer you sign in to. Every change saves there by itself.</p>
         </section>
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>
@@ -1177,6 +1165,7 @@
     <!-- LEDGERBOARD_ONEDRIVE -->
     <!-- LEDGERBOARD_PROJECT_STORAGE -->
     <!-- LEDGERBOARD_PROJECT_ONEDRIVE -->
+    <!-- LEDGERBOARD_PROJECT_GITHUB -->
     <!-- LEDGERBOARD_GOOGLE_DRIVE -->
     <!-- LEDGERBOARD_DIAGRAM_LOADER -->
     <!-- LEDGERBOARD_STANDALONE -->
@@ -1197,7 +1186,6 @@
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_TRANSPORT -->
     <!-- LEDGERBOARD_DIAGRAM_ONEDRIVE_PANEL -->
     <!-- LEDGERBOARD_DIAGRAM_DRIVE_UI -->
-    <!-- LEDGERBOARD_DIAGRAM_GITHUB_UI -->
     </template>
     <template id="ledgerboardLandingScript">
     <!-- LEDGERBOARD_LANDING_DEMO -->

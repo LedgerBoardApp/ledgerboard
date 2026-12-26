@@ -97,7 +97,7 @@
 
   <section class="landing-band" id="files" tabindex="-1" aria-labelledby="landingFolderTitle">
     <div class="wrap">
-      <div class="landing-section-head"><h2 id="landingFolderTitle">One folder.<br>Keep it where you like.</h2><p>Your board, diagrams and their links are ordinary files. Choose a place once; OneDrive keeps the whole project together.</p></div>
+      <div class="landing-section-head"><h2 id="landingFolderTitle">One folder.<br>Keep it where you like.</h2><p>Your board, diagrams and their links are ordinary files. Choose a place once; OneDrive and GitHub keep the whole project together.</p></div>
       <div class="landing-home" id="landingFolder">
         <div class="landing-home-top"><div class="landing-segments" role="group" aria-label="Where to keep copies"><button type="button" data-landing-place="computer" aria-pressed="true"><svg class="start-icon" aria-hidden="true"><use href="#landing-computer"/></svg>This computer</button><button type="button" data-landing-place="onedrive" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#landing-onedrive"/></svg>OneDrive</button><button type="button" data-landing-place="github" aria-pressed="false"><svg class="start-icon" aria-hidden="true"><use href="#landing-github"/></svg>GitHub</button></div><span class="landing-path" id="landingPath">Documents <i>/</i> <b>Website launch</b></span></div>
         <div class="landing-home-grid"><div class="landing-home-board"><h3><svg class="start-icon coral" aria-hidden="true"><use href="#start-board-icon"/></svg>The board</h3><ul><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>BOARD.md</b><span>Your tickets</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-CONFIG.md</b><span>Columns, people and labels</span></span></li><li><svg class="start-icon" aria-hidden="true"><use href="#start-file"/></svg><span><b>KANBAN-HISTORY.md</b><span>What changed, and when</span></span></li></ul></div><div class="landing-home-diagrams"><h3><svg class="start-icon purple" aria-hidden="true"><use href="#start-diagram-icon"/></svg>The diagrams, still linked to their tickets</h3><div class="landing-figures" id="landingFigures">
@@ -117,7 +117,7 @@
 
   <section class="landing-band" id="ways" aria-labelledby="landingWaysTitle"><div class="wrap landing-ways"><h2 id="landingWaysTitle">Two ways to use it. Same files.</h2><a class="landing-way" href="#board"><svg class="start-icon" aria-hidden="true"><use href="#landing-browser"/></svg><span><strong>In your browser</strong><span>Current Chrome and Edge can save directly to a folder. Other browsers can import and export files.</span></span><b>Open the board<svg class="start-icon" aria-hidden="true"><use href="#start-arrow"/></svg></b></a><a class="landing-way" href="https://marketplace.visualstudio.com/items?itemName=ricky-g.ledgerboard" target="_blank" rel="noopener noreferrer"><svg class="start-icon" aria-hidden="true"><use href="#landing-code"/></svg><span><strong>In VS Code</strong><span>Keep the board and diagrams beside your code.</span></span><b>Get it for VS Code<svg class="start-icon" aria-hidden="true"><use href="#start-external"/></svg></b></a></div></section>
 
-  <section class="landing-band landing-faq" id="faq" tabindex="-1" aria-labelledby="landingFaqTitle"><div class="wrap landing-faq-grid"><h2 id="landingFaqTitle">Good to know.</h2><div class="landing-faq-list"><details><summary>Do I need an account?</summary><p>No. Start in your browser or in VS Code without an account. Choose OneDrive only when you want to open the project on another computer.</p></details><details><summary>Can I use it offline?</summary><p>Yes. New browser projects stay on this device when it can keep them; if it cannot, they stay in this tab. OneDrive changes wait for a connection. The installed app also works offline.</p></details><details><summary>What do I need to open a board?</summary><p>A folder with <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code> and <code>KANBAN-HISTORY.md</code>. Current Chrome and Edge can open it directly; other browsers can import those three files or open a project from OneDrive. Import makes a copy.</p></details><details><summary>Can I draw without a board?</summary><p>Yes. Open a new diagram or import a diagram file. You can link it to tickets later; both can live in the same project in OneDrive. <a href="#diagrams">Open the diagram editor</a>.</p></details><details><summary>Does it track me?</summary><p>No. There is no telemetry or analytics. The browser contacts a cloud service only when you choose it; OneDrive receives only the project files you chose to keep there.</p></details></div></div></section>
+  <section class="landing-band landing-faq" id="faq" tabindex="-1" aria-labelledby="landingFaqTitle"><div class="wrap landing-faq-grid"><h2 id="landingFaqTitle">Good to know.</h2><div class="landing-faq-list"><details><summary>Do I need an account?</summary><p>No. Start in your browser or in VS Code without an account. Choose OneDrive or GitHub when you want to open the project on another computer.</p></details><details><summary>Can I use it offline?</summary><p>Yes. New browser projects stay on this device when it can keep them; if it cannot, they stay in this tab. OneDrive and GitHub changes wait for a connection. The installed app also works offline.</p></details><details><summary>What do I need to open a board?</summary><p>A folder with <code>BOARD.md</code>, <code>KANBAN-CONFIG.md</code> and <code>KANBAN-HISTORY.md</code>. Current Chrome and Edge can open it directly; other browsers can import those three files or open a project from OneDrive or GitHub. Import makes a copy.</p></details><details><summary>Can I draw without a board?</summary><p>Yes. Open a new diagram or import a diagram file. You can link it to tickets later; both can live in the same project in OneDrive or GitHub. <a href="#diagrams">Open the diagram editor</a>.</p></details><details><summary>Does it track me?</summary><p>No. There is no telemetry or analytics. The browser contacts a cloud service only when you choose it; it receives only the project files you chose to keep there.</p></details></div></div></section>
 
   <footer class="landing-footer"><div class="wrap"><a class="start-brand" href="#home" data-landing-anchor="home" aria-label="LedgerBoard home"><svg aria-hidden="true" viewBox="0 0 38 38"><use href="#start-brand"/></svg><span>LedgerBoard</span></a><a href="https://github.com/LedgerBoardApp/ledgerboard/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT licence</a><a href="https://github.com/LedgerBoardApp/ledgerboard" target="_blank" rel="noopener noreferrer">Source</a><button id="landingGuideButton" type="button" aria-haspopup="dialog">Quick guide</button><button id="tourBuildButton" type="button" aria-haspopup="dialog">About this build</button><details class="font-licences site-wrap"><summary>Font licences</summary><div><!-- LEDGERBOARD_FONT_LICENCES --></div></details></div></footer>
 </main>
@@ -142,7 +142,38 @@
       <button class="project-place" id="projectPlaceOneDrive" type="button"><svg aria-hidden="true"><use href="#landing-onedrive"/></svg><strong>OneDrive</strong><span>Open it on any computer you sign in to.</span><small id="projectPlaceOneDrivePath">A folder for your project</small></button>
       <button class="project-place" id="projectPlaceGithub" type="button"><svg aria-hidden="true"><use href="#landing-github"/></svg><strong>GitHub</strong><span>Beside your code, with every change in its history.</span><small>A repository you pick</small></button>
     </div>
+    <button class="project-place-browse project-github-another" id="projectPlaceAnother" type="button" hidden>Another place</button>
     <div class="project-place-more">
+      <section class="project-github" id="projectGithub" aria-label="GitHub" hidden>
+        <form id="projectGithubForm">
+          <p class="project-github-access" id="projectGithubAccess" hidden></p>
+          <fieldset>
+            <legend id="projectGithubQuestion">Which repository?</legend>
+            <label class="project-github-search" id="projectGithubSearchField" hidden>Search repositories<input id="projectGithubSearch" type="search" placeholder="Search repositories" autocomplete="off" spellcheck="false"></label>
+            <div class="project-github-repositories" id="projectGithubRepositories"></div>
+          </fieldset>
+          <div class="project-open-list" id="projectGithubProjects" aria-label="Projects in GitHub" hidden></div>
+          <details class="project-github-branch" id="projectGithubAdvanced" hidden>
+            <summary>Not here? Look in a folder or on another branch.</summary>
+          </details>
+          <div class="project-github-options" id="projectGithubOptions">
+            <details class="project-github-branch" id="projectGithubBranchDetails">
+              <summary>Branch</summary><label><select id="projectGithubBranch" aria-label="Branch"></select></label>
+            </details>
+            <div class="project-github-folder">
+              <div class="project-github-notices">
+                <p id="projectGithubIssue" hidden></p>
+                <p id="projectGithubRights" hidden></p>
+                <p class="project-github-public" id="projectGithubPublic" hidden>Anyone can see this project.</p>
+                <details id="projectGithubDetails" hidden><summary>Details</summary><p></p></details>
+              </div>
+              <label>Folder<input id="projectGithubFolder" type="text" maxlength="240" autocomplete="off" spellcheck="false"></label>
+              <button class="primary-button" id="projectGithubSave" type="submit">Save here</button>
+            </div>
+          </div>
+          <p class="project-github-install" id="projectGithubInstallRow"><span>Don't see it? </span><a id="projectGithubInstall" href="https://github.com/apps/ledgerboard-diagrams/installations/new" target="_blank" rel="noopener noreferrer">Give LedgerBoard access to another repository</a><span>.</span></p>
+        </form>
+      </section>
       <div class="project-place-folders" id="projectPlaceFolders" hidden>
         <div class="project-folder-heading">
           <button class="icon-button" id="projectPlaceBack" type="button" aria-label="Back"><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
@@ -167,5 +198,3 @@
     </div>
   </div>
 </dialog>
-
-<dialog class="start-dialog" id="landingCloudDialog" aria-labelledby="landingCloudTitle"><button class="start-icon-btn start-close" id="landingCloudClose" type="button" aria-label="Close"><svg class="start-icon" aria-hidden="true"><use href="#start-close"/></svg></button><h2 id="landingCloudTitle">Open from OneDrive</h2><p>Choose what you want to open. The board and its diagrams are copied separately.</p><button class="start-btn primary" id="landingCloudBoard" type="button">Open board</button><button class="start-btn" id="landingCloudDiagram" type="button">Open diagram</button></dialog>

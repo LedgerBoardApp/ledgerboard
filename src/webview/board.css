@@ -701,18 +701,20 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 
 .project-rename-dialog label { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; }
 .project-rename-dialog input { min-height: 42px; padding: 7px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 450 14px var(--font); }
-.topbar-actions .save-state[data-place="onedrive"] { padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); }
-.topbar-actions .save-state[data-place="onedrive"] .save-state-copy #saveStateAction { min-height: 34px; text-decoration: none; }
-.topbar-actions .save-state[data-place="onedrive"] { position: relative; }
-.topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
-.topbar-actions .save-state[data-place="onedrive"] .save-state-icon { width: 24px; height: 18px; flex-basis: 24px; color: var(--ink); background: transparent; }
-.topbar-actions .save-state[data-place="onedrive"] .save-state-icon:empty { display: none; }
-.topbar-actions .save-state[data-place="onedrive"] .save-state-icon:has(svg) { border: 0; animation: none; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) { padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) .save-state-copy #saveStateAction { min-height: 34px; text-decoration: none; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) { position: relative; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) #saveStateAction::after { content: ""; position: absolute; inset: 0; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) .save-state-icon { width: 24px; height: 18px; flex-basis: 24px; color: var(--ink); background: transparent; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) .save-state-icon:empty { display: none; }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) .save-state-icon:has(svg) { border: 0; animation: none; }
 .project-cloud-icon { width: 24px; height: 18px; fill: none; stroke: none; }
 .topbar-actions .save-state[data-place="local"] .save-state-icon { display: none; }
-.topbar-actions .save-state[data-place="onedrive"][data-project-state="auth"] { color: var(--ink-2); }
+.topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"])[data-project-state="auth"] { color: var(--ink-2); }
 .topbar-actions .save-state[data-project-state="conflict"] .save-state-copy { display: flex; align-items: center; gap: 8px; }
 .topbar-actions .save-state[data-project-state="conflict"] #saveStateAction { color: var(--ink); }
+.topbar-actions .save-state[data-place="github"][data-project-state="saving"] .save-state-copy { display: flex; align-items: center; gap: 8px; }
+.topbar-actions .save-state[data-place="github"][data-project-state="saving"] #saveStateAction { color: var(--ink); }
 .topbar-actions .save-state[data-board-conflict="true"] { position: relative; min-height: 36px; padding: 0 9px; gap: 6px; color: var(--ink-2); border: 1px solid var(--line); border-radius: 9px; }
 .topbar-actions .save-state[data-board-conflict="true"] .save-state-copy { display: flex; align-items: center; gap: 8px; }
 .topbar-actions .save-state[data-board-conflict="true"] #saveStateAction { color: var(--ink); text-decoration: none; }
@@ -754,6 +756,66 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .project-open-pictures[data-kind="board"] svg { width: 34px; height: 34px; }
 .project-open-arrow { grid-column: 3; grid-row: 1 / 3; align-self: center; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .project-open-list p { margin: 4px 10px; color: var(--ink-2); font-size: 13px; }
+.project-github { border-top: 1px solid var(--line); padding-top: 8px; }
+.project-github [hidden] { display: none !important; }
+.project-github fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.project-github legend { padding: 0; font-size: 18px; font-weight: 720; letter-spacing: -.024em; }
+.project-github-search { display: grid; gap: 0; margin-top: 6px; color: var(--ink-2); font-size: 0; }
+.project-github-search input { margin-top: 0 !important; }
+.project-github-repositories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 11px; }
+.project-github-repositories[data-many="true"] { max-height: 156px; overflow-y: auto; padding: 4px; margin-inline: -4px; }
+.project-github-repositories[data-many="true"] label { align-self: start; }
+.project-github-repositories label { position: relative; min-width: 0; cursor: pointer; }
+.project-github-repositories input { position: absolute; opacity: 0; }
+.project-github-repositories span { display: block; min-height: 57px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.project-github-repositories b { display: block; overflow-wrap: anywhere; font: 600 14px/1.45 var(--mono); }
+.project-github-repositories small { color: var(--ink-3); font-size: 13.5px; }
+.project-github-repositories span:hover { border-color: var(--ink-3); }
+.project-github-repositories :checked + span { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px var(--card), 0 0 0 5px var(--violet); }
+.project-github-repositories :focus-visible + span { outline: 3px solid var(--violet); outline-offset: 2px; }
+.project-github-folder { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; margin-top: 10px; }
+.project-github-folder > label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; color: var(--ink-2); font-size: 14px; }
+#projectGithubFolder { height: 42px; margin-top: 0; min-width: 0; }
+.project-github-notices { grid-column: 1 / -1; }
+.project-github-notices:empty { display: none; }
+.project-github-notices:not(:has(> :not([hidden]))) { display: none; }
+.project-github-notices p { margin: 0; color: var(--ink-2); font-size: 13px; }
+.project-github-notices p[data-tone="error"] { color: var(--danger); }
+.project-github-notices details { margin-top: 4px; font-size: 12px; color: var(--ink-2); }
+.project-github-notices details summary { cursor: pointer; }
+.project-github-notices details p { margin-top: 4px; overflow-wrap: anywhere; }
+.project-github-folder > button { grid-column: 2; justify-self: end; }
+.project-github-folder > button { flex: none; height: 42px; min-height: 42px; padding: 0 20px; color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.project-github-folder > button:hover:not(:disabled) { background: var(--ink-2); border-color: var(--ink-2); }
+.project-github-folder > button:disabled { color: var(--disabled-ink); background: var(--disabled-surface); border-color: var(--control-line); }
+.project-github input:not([type="radio"]):not([type="checkbox"]), .project-github select { display: block; width: 100%; min-height: 42px; margin-top: 4px; padding: 0 12px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; font: 500 14.5px var(--mono); }
+.project-github input:not([type="radio"]):not([type="checkbox"]):focus, .project-github select:focus { outline: 0; border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet); }
+.project-github-branch { margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.project-github-options { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+.project-github-options > .project-github-branch { grid-row: 2; grid-column: 1; }
+.project-github-options > .project-github-folder { grid-row: 1; grid-column: 1 / -1; }
+.project-github-options > .project-github-install { grid-row: 2; grid-column: 2; align-self: center; }
+.project-github-branch[open] > label { margin-top: 4px; }
+.project-github-branch summary { cursor: pointer; }
+.project-github-branch label { display: block; margin-top: 8px; }
+.project-github-branch select { max-width: 300px; }
+.project-github-public { color: var(--ink-2); font-size: 13px; }
+.project-github-install { margin: 4px 0 0; color: var(--ink-2); font-size: 14px; }
+.project-github-install a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: currentColor; }
+.project-github-install[data-main="true"] { margin: 8px 0 0; }
+.project-github-install[data-main="true"] a { display: inline-flex; min-height: 40px; align-items: center; padding: 0 13px; color: var(--bg); background: var(--ink); border-radius: 9px; font-weight: 650; text-decoration: none; }
+.project-github-access { margin: 0 0 8px; color: var(--ink); font-size: 14px; }
+.project-github[data-empty="true"] fieldset { margin-top: 8px; }
+.project-github[data-empty="true"] .project-github-repositories { grid-template-columns: 1fr; margin: 0; }
+.project-github[data-empty="true"] .project-github-repositories p { margin: 0; color: var(--ink-2); }
+.project-github[data-empty="true"] .project-github-install a { white-space: nowrap; }
+#projectGithubRights { color: var(--ink-2); font-size: 13px; }
+#projectGithubProjects { margin-top: 10px; }
+#projectGithubAdvanced { margin-top: 10px; }
+#projectGithubAdvanced .project-github-folder { grid-template-columns: minmax(0, 1fr) auto; }
+#projectGithubAdvanced .project-github-folder > button { grid-column: 2; }
+#projectGithubAdvanced .project-github-options > .project-github-branch { grid-row: 2; }
+@media (min-width: 761px) { .project-github { padding-top: 16px; } }
 .project-rename-dialog { width: min(420px, calc(100vw - 28px)); }
 .project-rename-dialog form { padding: 0 20px 18px; }
 .project-rename-dialog .dialog-footer { padding: 0; }
@@ -824,6 +886,17 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 @media (max-width: 760px) {
   .project-folder-row { min-height: 44px; }
   .project-folder-footer { gap: 8px; }
+  .project-github-repositories { grid-template-columns: 1fr; gap: 7px; }
+  .project-github-repositories span { min-height: 0; padding: 6px 10px; }
+  .project-github-repositories b { font-size: 13px; }
+  .project-github-repositories small { font-size: 12px; }
+  .project-github-repositories[data-many="true"] { max-height: 145px; }
+  .project-github-folder > button { padding-inline: 14px; }
+  .project-github-folder { margin-top: 8px; }
+  .project-github-options { grid-template-columns: minmax(0, 1fr); }
+  .project-github-options > .project-github-install { grid-column: 1; grid-row: 3; justify-self: start; }
+  .project-github-notices { font-size: 12px; }
+  .project-github-notices p { font-size: 12px; }
   .project-open-row { grid-template-columns: 84px minmax(0, 1fr) 18px; gap: 2px 10px; min-height: 70px; }
   .project-open-row small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
   .project-open-row .project-open-pictures { width: 84px; height: 52px; }
@@ -842,13 +915,16 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
   .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStatePhrase,
   .app-shell[data-project="true"] .topbar-actions .save-state-copy #saveStateAction { max-width: 25vw; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="conflict"] #saveStatePhrase { display: none; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] { gap: 0; padding-inline: 7px; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="github"][data-project-state="saving"] #saveStatePhrase { display: none; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="github"][data-project-state="saving"] .save-state-icon { display: grid; }
+  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="github"]:not([data-project-state="saved"]) .save-state-icon { display: grid; }
+  .app-shell[data-project="true"] .topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) { gap: 0; padding-inline: 7px; }
+  .app-shell[data-project="true"] .topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) #saveStateAction { width: auto; min-width: 0; font-size: 0; }
+  .app-shell[data-project="true"] .topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]) #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
   .topbar-actions .save-state[data-board-conflict="true"] #saveStatePhrase { display: none; }
   .topbar-actions .save-state[data-board-conflict="true"] #saveStateAction { min-width: 0; font-size: 0; }
   .topbar-actions .save-state[data-board-conflict="true"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
-  .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"]:not([data-project-state="saved"]) .save-state-icon { display: none; }
+  .app-shell[data-project="true"] .topbar-actions .save-state:is([data-place="onedrive"], [data-place="github"]):not([data-project-state="saved"]) .save-state-icon { display: none; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction { width: 0; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
   .app-shell[data-project="true"] .topbar-actions #draftSaveShortcut { min-width: 42px; font-size: 0; }
