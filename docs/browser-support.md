@@ -20,7 +20,8 @@ validates the current files if access is granted. The application root still sho
 reload, defers file reads; return to **Home > Open folder > Open previous board** to open them
 explicitly. Otherwise, **Reauthorize previous board** requests access to the saved folder from a
 user gesture. A canceled or invalid selection does not replace the last successfully opened folder.
-LedgerBoard never stores board text for reconnect.
+LedgerBoard stores no board text for reconnect unless a field question is still open; only the
+values in both places and that field's original value are kept, so closing the tab loses neither.
 
 While the tab is visible, direct folder mode checks file metadata about once per second and again
 on focus. It rereads stable content, preserves filters, scroll and focus, and can merge disjoint
@@ -55,7 +56,7 @@ files, writes the three canonical filenames, and verifies exact content and comp
 validity on readback before switching to direct editing. It does not overwrite an existing board
 file. Canceling the picker or denying permission leaves the draft in the tab. A partial write or
 readback failure reports that created files were left in place; the draft remains available for a
-different folder or ZIP export. A successful save can remember only the selected directory handle.
+different folder or ZIP export. A successful save can remember the selected directory handle.
 
 Browsers without direct folder support still offer **New board** and **Export ZIP**. That ZIP
 contains the same three canonical files and does not claim to write to a folder.
@@ -86,11 +87,10 @@ behavior. Firefox and WebKit runs exercise the capability-free fallback using th
 validation, edit, and ZIP export path. Browser installation and operating-system integration can
 still differ by platform and are not substitutes for the documented board-folder permission rules.
 
-The optional automatic OneDrive board proof of concept is tested only when served from a
-separately registered connector origin. Public Pages keeps that automatic connector disabled
-but offers explicit board copies to OneDrive and GitHub, plus opt-in OneDrive diagram versions.
+Public Pages saves whole projects to OneDrive and keeps GitHub's explicit board-copy actions.
 The browser uses LedgerBoard's public application ID and an exact SPA redirect URI; users sign
-in to their own account and are never asked for an application ID.
+in to their own account and are never asked for an application ID. The separate OneDrive diagram
+versions remain available in VS Code.
 
 The optional Google Drive board proof of concept additionally requires the reviewed token-broker
 origin and a browser popup. Public Pages removes that board module. Diagram versions use the

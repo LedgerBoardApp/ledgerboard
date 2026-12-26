@@ -20,6 +20,7 @@ import {
 export class BoardPanel implements vscode.Disposable {
   private static current: BoardPanel | undefined;
   private static readonly saveRecoveries = new Map<string, BundleSaveRecovery | ReviewedSaveRecovery>();
+  private static readonly boardQuestions = new Map<string, unknown[]>();
 
   private repository: BoardRepository | undefined;
   private requestedRepository: BoardRepository | undefined;
@@ -225,6 +226,7 @@ export class BoardPanel implements vscode.Disposable {
     folder?: string;
     unique?: boolean;
     at?: number;
+    questions?: unknown[];
   }): Promise<void> {
     if (message.type === 'startupTiming') {
       if (typeof message.name === 'string' && typeof message.at === 'number') {
@@ -248,6 +250,20 @@ export class BoardPanel implements vscode.Disposable {
     let saveOperation: BoardPanel['activeSaveOperation'];
     try {
       switch (message.type) {
+        case 'boardQuestions': {
+          const repository = this.repository;
+          if (!repository) {break;}
+          const key = repository.root.toString();
+          const value = message.questions ?? [];
+          if (value.length) {
+            BoardPanel.boardQuestions.set(key, value);
+            await this.context.workspaceState?.update(`ledgerboard.questions:${key}`, value);
+          } else {
+            BoardPanel.boardQuestions.delete(key);
+            await this.context.workspaceState?.update(`ledgerboard.questions:${key}`, undefined);
+          }
+          break;
+        }
         case 'ready':
           this.ready = true;
           startupProfile.mark('webview-ready');
@@ -653,6 +669,9 @@ export class BoardPanel implements vscode.Disposable {
       && displayedBundle.historySource === bundle.historySource
       ? validated
       : repository.validate(displayedBundle);
+    const key = repository.root.toString();
+    const questions = BoardPanel.boardQuestions.get(key)
+      ?? this.context.workspaceState?.get<unknown[]>(`ledgerboard.questions:${key}`);
     if (!this.isLatestLoad(generation)) {return;}
     await this.postBoardMessage({
       type: 'load',
@@ -665,6 +684,7 @@ export class BoardPanel implements vscode.Disposable {
         warnings: validation.warnings,
         storage: repository.descriptor,
         recovery,
+        ...(questions?.length ? { questions } : {}),
       },
     });
     if (!this.isLatestLoad(generation)) {return;}
@@ -708,13 +728,8 @@ export class BoardPanel implements vscode.Disposable {
           void this.postExternalChangeFailure(error, fileNames, bundle);
           return;
         }
-        void this.panel.webview.postMessage({
-          type: 'externalChange',
-          status: 'valid',
-          fileName: fileNames[0],
-          fileNames,
-          bundle,
-        });
+        void this.panel.webview.postMessage({ type: 'externalChange', status: 'valid', fileName: fileNames[0],
+          fileNames, bundle, changed: Date.now() });
       },
       onError: ({ error, fileNames }) => {
         if (repository !== this.repository) {return;}

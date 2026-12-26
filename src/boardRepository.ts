@@ -416,7 +416,9 @@ export class BoardRepository implements StorageAdapterContract {
     let plan: BundleSavePlan | BundleMergePlan;
     let mergeCurrent: BoardBundle | undefined;
     try {
-      if (request.merge) {
+      if (request.replaceInvalid) {
+        plan = boardModel.planBundleSave({ ...request, current: request.base, at: eventTimestamp });
+      } else if (request.merge) {
         const current = await this.read();
         const disk = await this.readFromDisk();
         if (!bundlesMatch(current, disk)) {
@@ -457,7 +459,7 @@ export class BoardRepository implements StorageAdapterContract {
         { currentLabel: 'Stored files', expectedLabel: 'Open editor buffers' },
       );
     }
-    if (request.merge && mergeCurrent && !bundlesMatch(mergeCurrent, current)) {
+    if (request.merge && !request.replaceInvalid && mergeCurrent && !bundlesMatch(mergeCurrent, current)) {
       plan = boardModel.planBundleMergeSave({ request, current, at: eventTimestamp });
     }
     const stage = {
@@ -468,7 +470,8 @@ export class BoardRepository implements StorageAdapterContract {
       events: plan.events,
       changedFiles: [...changedBundleFiles(current, plan.bundle).keys()],
       eventTimestamp,
-      ...('conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
+      ...(request.replaceInvalid ? { conflicts: [], changes: [], safeChanges: true, semantic: true }
+        : 'conflicts' in plan ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
     };
     throwIfSaveAborted(options.signal);
     this.stagedSave = stage;

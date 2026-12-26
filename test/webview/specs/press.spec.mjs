@@ -164,12 +164,12 @@ for (const method of ['mouse', 'touch', 'Space']) {
     await frames(page);
     expect(await same(target)).toBe(true);
     await expect(card(page, 'AO-002')).toContainText('Define reporting signal');
-    await expect(page.locator('#externalChangeSummary')).toBeHidden();
+    await expect(page.locator('#externalChangeSummary')).toHaveCount(0);
     await release();
     await expect(page.locator('#cardDialog')).toBeVisible();
     await expect(page.locator('#cardDialog')).toHaveAccessibleName('AO-001, Confirm research themes');
     await expect(card(page, 'AO-002')).toContainText('Define reporting signal externally');
-    await expect(page.locator('#externalChangeSummary')).toBeVisible();
+    await expect(page.locator('#externalChangeSummary')).toHaveCount(0);
   });
 
   test(`the column Add counts when an external redraw arrives during a ${method} press`, async ({ page }) => {
@@ -180,12 +180,12 @@ for (const method of ['mouse', 'touch', 'Space']) {
     await externalTitle(page);
     await frames(page);
     expect(await same(target)).toBe(true);
-    await expect(page.locator('#externalChangeSummary')).toBeHidden();
+    await expect(page.locator('#externalChangeSummary')).toHaveCount(0);
     await release();
     await expect(page.locator('#quickAddComposer')).toBeVisible();
     await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
     await expect(card(page, 'AO-002')).toContainText('Define reporting signal externally');
-    await expect(page.locator('#externalChangeSummary')).toBeVisible();
+    await expect(page.locator('#externalChangeSummary')).toHaveCount(0);
   });
 
   test(`opening a gallery picture counts when a tree redraw arrives during a ${method} press`, async ({ page }) => {

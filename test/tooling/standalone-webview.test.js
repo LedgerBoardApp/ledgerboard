@@ -56,7 +56,7 @@ test('media contains one self-contained offline HTML application', () => {
   assert.doesNotMatch(html, /id="draftSaveDialog"/);
   assert.match(html, /id="projectPlaceDialog"/);
   assert.match(html, /id="freshBoardDialog"/);
-  assert.match(html, /id="connectOneDriveButton"/);
+  assert.doesNotMatch(html, /id="(?:connectOneDriveButton|oneDriveConnectDialog)"/);
   assert.match(html, /id="connectGoogleDriveButton"/);
   assert.match(html, /LedgerBoardOneDrive/);
   assert.match(html, /LedgerBoardGoogleDrive/);
@@ -109,7 +109,10 @@ test('the standalone build includes the landing shell before the host app', () =
   assert.match(html, /id="startTogetherLink"/);
   assert.match(html, /id="landingHero"/);
   assert.match(html, /<template id="ledgerboardLandingScript">[\s\S]*?data-ledgerboard-module="landing"[\s\S]*?<\/template>/);
-  assert.match(html, /(?:if\s*\(standalone\)|standalone&&)\s*[\({]?\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\)/);
+  const gate = html.match(/(?:if\s*\(([A-Za-z_$][\w$]*)\)|([A-Za-z_$][\w$]*)&&)\s*[\({]?\s*window\.LedgerBoardDiagramAssets\.loadLanding\(\)/);
+  assert.ok(gate);
+  const standalone = (gate[1] || gate[2]).replaceAll('$', '\\$');
+  assert.match(html, new RegExp(`\\b${standalone}=[A-Za-z_$][\\w$]*\\.mode==="standalone"`));
   assert.doesNotMatch(html, /id="marketing"|id="start-flow-art"/);
   assert.doesNotMatch(html, /id="start[^"]+"[^>]*(?:src|href)="https?:\/\//i);
 });
@@ -150,12 +153,19 @@ test('the generated webview does not inject HTML indentation into classic script
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
     const syntax = ['app', 'board-model', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model' || name === 'standalone',
+      charset: 'utf8', legalComments: name === 'app' ? 'inline' : 'none', minifyWhitespace: true,
+      minifyIdentifiers: ['app', 'board-model', 'standalone'].includes(name),
       minifySyntax: syntax, keepNames: name === 'standalone',
     }).code.trimEnd() : source;
     if (syntax) {
       expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
         `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+    }
+    if (name === 'app') {
+      const binding = expected.match(/\/\*! @ledgerboard-name:hasUnsavedLocalWork \*\/\s*function\s+([A-Za-z_$][\w$]*)/)?.[1];
+      assert.ok(binding);
+      expected = expected.replace('/*! @ledgerboard-name:hasUnsavedLocalWork */', '')
+        .replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'hasUnsavedLocalWork');
     }
     if (name === 'standalone') {
       const binding = expected.match(/\b[A-Za-z_$][\w$]*\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*"resumeProject"\s*\)/)?.[1];
@@ -317,7 +327,7 @@ test('the host-neutral storage contract owns capabilities and save recovery', ()
   assert.match(documentation, /browser-folder/);
   assert.match(documentation, /browser-draft/);
   assert.match(documentation, /browser-import/);
-  assert.match(documentation, /onedrive-app-folder/);
+  assert.match(documentation, /browser-project/);
 });
 
 test('OneDrive stays opt-in, least privilege, and credential-free in board state', () => {
@@ -331,10 +341,6 @@ test('OneDrive stays opt-in, least privilege, and credential-free in board state
   );
   const app = fs.readFileSync(
     repositoryPath('src', 'webview', 'app.js'),
-    'utf8',
-  );
-  const typeFacade = fs.readFileSync(
-    repositoryPath('src', 'oneDriveAdapter.ts'),
     'utf8',
   );
   const documentation = fs.readFileSync(
@@ -355,13 +361,11 @@ test('OneDrive stays opt-in, least privilege, and credential-free in board state
   assert.match(connector, /"If-Match": expectedEtag/);
   assert.match(connector, /revision-mismatch/);
   assert.match(connector, /writeFile:.*replaceFile/s);
-  assert.match(host, /case "connectOneDrive":/);
-  assert.match(host, /providerAdapter\.stageSave/);
-  assert.match(host, /providerAdapter\.saveReviewed/);
+  assert.doesNotMatch(host, /case "connectOneDrive":/);
+  assert.match(host, /projectSyncHost\(\)\.save/);
   assert.match(host, /oneDrive && oneDrive\.captureOAuthCallback/);
-  assert.match(app, /oneDriveAvailable = standalone && Boolean\(window\.LedgerBoardOneDrive\)/);
-  assert.doesNotMatch(typeFacade, /class OneDriveAdapter/);
-  assert.doesNotMatch(typeFacade, /commitReviewedBundle/);
+  assert.doesNotMatch(app, /oneDriveAvailable/);
+  assert.match(app, /openProjectPlace/);
   assert.match(documentation, /public client/);
   assert.match(documentation, /Files\.ReadWrite\.AppFolder/);
   assert.match(documentation, /current-tab JavaScript memory/);
@@ -430,8 +434,8 @@ test('web privacy note states the hosting, folder, connector, and analytics boun
   assert.match(privacy, /local mode makes no application network requests/);
   assert.match(privacy, /selected directory.*including files and subdirectories/s);
   assert.match(privacy, /dedicated folder for each board/);
-  assert.match(privacy, /handle alone in\s+IndexedDB/);
-  assert.match(privacy, /contains the handle and no board or history text/);
+  assert.match(privacy, /stores that handle in IndexedDB/);
+  assert.match(privacy, /field question is still open, a separate record keeps only the values/);
   assert.match(privacy, /separate reviewed origin/);
   assert.match(privacy, /never receive a File System Access API handle/);
   assert.match(privacy, /Telemetry and product analytics remain disabled/);

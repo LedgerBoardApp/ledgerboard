@@ -150,7 +150,7 @@
       }
       if (deleted) markDeleted(false);
       for (const [name, value] of Object.entries(next)) {
-        if (pending(name)) continue;
+        if (pending(name) || textFields.includes(name) && document.activeElement === field(name)) continue;
         if (applied[name] !== value || !Object.hasOwn(applied, name)) {
           const keep = sameTyping(name, value);
           setField(name, value);

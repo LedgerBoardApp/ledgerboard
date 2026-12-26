@@ -200,24 +200,25 @@ test('Pages artifact contains only the validated self-contained application', (t
   assert.match(html, /data-board-cloud="false"/);
   assert.match(html, /data-ledgerboard-module=["']onedrive-storage["']/);
   assert.doesNotMatch(html, /data-ledgerboard-module=["']google-drive-storage["']/);
-  assert.match(html, /data-ledgerboard-module=["']diagram-onedrive-panel["']/);
-  assert.match(html, /id="diagramOneDriveVersions"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module=["']diagram-onedrive-panel["']/);
+  assert.doesNotMatch(html, /id="diagramOneDriveVersions"/);
+  assert.match(html, /data-ledgerboard-module=["']project-onedrive["']/);
   assert.doesNotMatch(html, /id="diagramDriveVersions"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-panel"/);
   assert.doesNotMatch(html, /data-ledgerboard-module="diagram-drive-auth"/);
   assert.match(html, /data-ledgerboard-module="diagram-github-panel"/);
   assert.match(html, /ledgerboard-diagram-version-v1/);
   assert.deepEqual(validatePagesHtml(html), []);
-  const missingOneDrivePanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-onedrive-panel">[\s\S]*?<\/script>/, '');
-  assert.deepEqual(validatePagesHtml(missingOneDrivePanel), [
-    'Pages artifact is missing the opt-in diagram cloud controls.',
+  const missingOneDrive = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="project-onedrive">[\s\S]*?<\/script>/, '');
+  assert.deepEqual(validatePagesHtml(missingOneDrive), [
+    'Pages artifact is missing whole-project OneDrive storage.',
   ]);
   const missingGithubPanel = html.replace(/<script nonce="[^"]+" data-ledgerboard-module="diagram-github-panel">[\s\S]*?<\/script>/, '');
   assert.deepEqual(validatePagesHtml(missingGithubPanel), [
     'Pages artifact is missing the opt-in GitHub diagram controls.',
   ]);
   const diagramHtml = fs.readFileSync(path.join(outputDirectory, 'diagram', 'index.html'), 'utf8');
-  assert.match(diagramHtml, /id="diagramOneDriveVersions"/);
+  assert.doesNotMatch(diagramHtml, /id="diagramOneDriveVersions"/);
   assert.deepEqual(validatePagesHtml(diagramHtml, 'https://ledgerboard.app/diagram/'), []);
   assert.match(diagramHtml, /rel="manifest" href="\.\.\/manifest\.webmanifest"/);
   assert.match(diagramHtml, /<noscript><p class="entry-waiting-fallback">The editor needs JavaScript\. <a href="\.\.\/" data-entry-home>See what LedgerBoard does<\/a>\.<\/p><\/noscript>/);

@@ -42,11 +42,31 @@ conflicts outside LedgerBoard.
 
 The app checks when a project opens and when its window gets focus again, at most once every
 ten seconds; there is no polling timer. It reads only changed files. The board uses the last
-saved contents as the common ancestor for a three-way merge. A diagram changed in both places
-keeps both versions and asks which to use; **Keep both** preserves the other version beside
-the current one. Deletions are applied to an unchanged working copy with Undo; changed local
-files stay here. If the project folder disappears, the local copy remains and the bar offers
-to choose a place again.
+saved contents as the common ancestor for a three-way merge. Changes to different fields merge
+without a question; if two new tickets get the same number, both are kept and the local one
+gets the next free number. Moving a ticket within its column never asks: the local position
+wins. The history takes the other copy's rows in order, then adds local rows missing there.
+
+When the same field has two different values, or a ticket was deleted in one place and changed
+in the other, one dialog asks which to use. It covers the ticket title, details, person,
+priority, label, column and renamed columns or labels. The other side is **on another
+computer** for a OneDrive project, or **in the file** for a folder on this computer and VS
+Code. **Keep both texts** puts your details first, followed by the other text. Several choices
+appear one after another; **Use mine for all three** and **Use the others for all three**
+answer them together.
+
+Closing the dialog leaves the choice for **Later**. The bar says **Changed in both places**
+with a **Choose** button. Your version stays visible, including after reopening the tab.
+Unrelated edits and incoming changes continue to save; only the unanswered value waits. The
+other value stays in OneDrive or the file until you choose. If the values become identical,
+the question goes away. A diagram changed in both places asks in the same dialog; **Keep both**
+preserves the other version beside the current one. Deletions are applied to an unchanged
+working copy with Undo; changed local files stay here. If the project folder disappears, the
+local copy remains and the bar offers to choose a place again.
+
+If a file cannot be read, the dialog names it, says what is wrong and keeps the version here.
+Use **Save mine again** to replace it or **Look again** after fixing it. **Details** exposes
+the technical message and the Markdown comparison for anyone keeping the board in Git.
 
 When offline, changes stay on this device and save when the connection returns. A 401 renews
 the sign-in once and repeats the request once; only a second 401 asks you to sign in again.
@@ -85,8 +105,8 @@ delete its OneDrive folder. To delete that folder, use OneDrive itself.
 
 ## Registration and references
 
-The public Pages build enables whole-project OneDrive storage and disables the legacy automatic
-board connector. VS Code keeps separate diagram versions; it does not change board Markdown.
+The public Pages build enables whole-project OneDrive storage. VS Code keeps separate diagram
+versions; it does not change board Markdown through those versions.
 Register the exact HTTPS origin and pathname as a Single-page application redirect URI,
 including `https://ledgerboard.app/` and `https://ledgerboard.app/diagram/`. The authorization
 code flow uses PKCE, a random state and a public client; it does not use a client secret.

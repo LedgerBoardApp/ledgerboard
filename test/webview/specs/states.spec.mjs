@@ -455,9 +455,10 @@ test.describe('load, save, and recovery states', () => {
     await page.evaluate(() => window.ledgerboardHarness.corruptDisk('# Rewritten elsewhere\n'));
     await page.locator('#saveButton').click();
 
-    await expect(page.locator('#mergeConflictPanel')).toBeVisible();
-    await expect(page.locator('#mergeConflictPanel')).toContainText('cannot be loaded');
-    await expect(page.locator('#mergeConflictMarkdown')).toContainText('# Rewritten elsewhere');
+    await expect(page.locator('#projectConflictDialog')).toBeVisible();
+    await expect(page.locator('#projectConflictDialog')).toContainText('cannot be read');
+    await page.locator('#projectConflictDetails summary').click();
+    await expect(page.locator('#projectConflictMarkdown')).toContainText('# Rewritten elsewhere');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
     expect(await boardSource(page)).toBe('# Rewritten elsewhere\n');
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Conflicting edit');

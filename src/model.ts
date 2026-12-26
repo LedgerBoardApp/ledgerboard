@@ -154,7 +154,7 @@ export type MergeResolution = string | { choice: 'combine'; value: string } | { 
 export interface BundleMergeConflict {
   id: string;
   scope: 'ticket' | 'config' | 'history' | 'bundle';
-  kind: 'field' | 'delete-edit' | 'id-collision' | 'history-rewrite' | 'bundle-invalid' | 'reference';
+  kind: 'field' | 'delete-edit' | 'id-collision' | 'bundle-invalid' | 'reference';
   field: string;
   ticketId?: string;
   title?: string;
@@ -219,6 +219,7 @@ interface BoardModelApi {
     local: { boardSource: string; configSource: string; historySource: string };
     external: { boardSource: string; configSource: string; historySource: string };
     resolutions?: Record<string, MergeResolution>;
+    pending?: Record<string, BundleMergeConflict>;
   }): { bundle: { boardSource: string; configSource: string; historySource: string };
     conflicts: BundleMergeConflict[]; changes: BundleMergeChange[] };
   parseBoard(markdown: string): BoardDocument;
@@ -295,6 +296,7 @@ interface BoardModelApi {
       duplicateSources?: Record<string, string>;
       reorderedCardIds?: string[];
       resolutions?: Record<string, MergeResolution>;
+      questions?: Record<string, BundleMergeConflict>;
     };
     current: { boardSource: string; configSource: string; historySource: string };
     at: string;
