@@ -227,6 +227,7 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
   await page.goto('/?standalone#board');
   await page.locator('#startThemeButton').click();
   await page.locator('#welcomeNewBoardButton').click();
+  await expect(page.locator('#quickAddComposer')).toBeVisible();
   await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
   for (let index = 0; index < 4; index += 1) await page.locator('#addPersonButton').click();
