@@ -1030,7 +1030,7 @@
       mounted.topbar?.render?.();
       mounted.home?.render?.();
       if (started) {
-        void directory?.refresh?.();
+        if (directory?.state.status !== "loading") void directory?.refresh?.();
         void editor?.packs?.refresh?.();
       }
     }

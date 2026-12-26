@@ -176,7 +176,7 @@ for (const width of [320, 360, 390, 430]) {
   }
 }
 
-test('the phone toolbar counts again when Link diagrams appears and disappears', async ({ page }) => {
+test('the phone toolbar keeps Link diagrams and its space when the diagram folder changes', async ({ page }) => {
   await page.setViewportSize(phone);
   await openBoard(page, { scenario: 'empty' });
   await setPeople(page, 6, 'folder');
@@ -188,8 +188,12 @@ test('the phone toolbar counts again when Link diagrams appears and disappears',
     window.ledgerboardHarness.setDiagramTreeAvailable(false);
     window.ledgerboardHarness.signalDiagramTreeChange();
   });
-  await expect(link).toBeHidden();
-  await expect.poll(() => faces.count()).toBeGreaterThan(linkedFaces);
+  await expect(link).toBeVisible();
+  await expect.poll(() => faces.count()).toBe(linkedFaces);
+  await link.click();
+  await expect(page.locator('#boardDiagramTrayHint')).toHaveText('No diagrams yet.');
+  await expect(page.locator('#boardDiagramTrayNew')).toBeVisible();
+  await page.locator('#boardDiagramTrayClose').click();
   await expectToolbarFits(page, phone.width);
   await page.evaluate(() => {
     window.ledgerboardHarness.setDiagramTreeAvailable(true);

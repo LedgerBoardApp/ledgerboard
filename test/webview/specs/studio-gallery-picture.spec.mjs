@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { writeDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { exampleDiagram } from '../../../src/webview/diagram-examples.mjs';
-import { diagramSource, hostPaths, libraryEntries, menuItem, openDiagrams, openPath, parseDiagram, hostSource, tree, treeItem } from './studio-chrome-fixture.mjs';
+import { diagramSource, homeOpen, hostPaths, libraryEntries, menuItem, openDiagrams, openPath, parseDiagram, hostSource, tree, treeItem } from './studio-chrome-fixture.mjs';
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 
 const home = (page) => page.locator('#studioHome');
@@ -320,8 +320,7 @@ test('Back shows the gallery and focuses the same picture; Forward reopens it', 
     { path: 'Hosting.ledgerdraw', source: diagramSource('hosting', 'Hosting') },
     { path: 'Second.ledgerdraw', source: diagramSource('second', 'Second') },
   ]);
-  await home(page).getByRole('button', { name: 'Open', exact: true }).click();
-  await menuItem(page, 'Choose folder…').click();
+  await homeOpen(page, 'Open a project', '#projectPlaceComputer');
   const picture = home(page).getByRole('button', { name: 'Open Hosting', exact: true });
   await expect(picture).toBeVisible();
   await picture.click();
@@ -366,8 +365,7 @@ test('permanent deletion in a folder focuses the next and then the previous pict
     { path: 'Hosting.ledgerdraw', source: diagramSource('hosting', 'Hosting') },
     { path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') },
   ]);
-  await home(page).getByRole('button', { name: 'Open', exact: true }).click();
-  await menuItem(page, 'Choose folder…').click();
+  await homeOpen(page, 'Open a project', '#projectPlaceComputer');
   const hosting = card(page, 'Hosting.ledgerdraw');
   await hosting.getByRole('button', { name: 'Actions for Hosting' }).click();
   await menuItem(page, 'Delete…').click();

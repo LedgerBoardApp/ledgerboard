@@ -47,18 +47,19 @@ test('public Pages opens the shared place dialog without contacting GitHub befor
   await expect(page.locator('body')).toHaveAttribute('data-board-cloud', 'false');
 });
 
-test('the empty Pages board places OneDrive and GitHub beside each other', async ({ page }) => {
+test('the empty Pages board opens a project with OneDrive and GitHub beside each other', async ({ page }) => {
   await mock(page);
   await page.goto('/pwa/#board');
-  const oneDrive = page.locator('#welcomeOneDriveButton');
-  const github = page.locator('#welcomeGitHubButton');
+  await page.locator('#boardOpenProjectButton').click();
+  const chooser = page.getByRole('dialog', { name: 'Open a project' });
+  const oneDrive = chooser.locator('#projectPlaceOneDrive');
+  const github = chooser.locator('#projectPlaceGithub');
   await expect(oneDrive).toBeVisible();
   await expect(github).toBeVisible();
   const [first, second] = await Promise.all([oneDrive.boundingBox(), github.boundingBox()]);
   expect(first.y).toBe(second.y);
   expect(first.x + first.width).toBeLessThan(second.x);
   await github.click();
-  const chooser = page.getByRole('dialog', { name: 'Open a project' });
   await expect(chooser).toBeVisible();
   await expect(chooser.getByRole('radio', { name: 'fixture/project, Private' })).toBeChecked();
 });

@@ -11,7 +11,12 @@ async function openWebHome(page, viewport, names = ['Checkout']) {
   await page.goto('/?standalone#diagrams');
   await seedDiagramFolder(page, names.map((name) => ({ path: `${name}.ledgerdraw`, source: diagramSource(name.toLowerCase(), name) })));
   await page.locator('#startDiagramsLink').click();
-  await homeOpen(page, 'Choose folder…');
+  await homeOpen(page, 'Open a project', '#projectPlaceComputer');
+  if (!names.length) {
+    await expect(page.locator('#projectFolderQuestion')).toBeVisible();
+    await page.locator('#projectFolderStart').click();
+    await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  }
   await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(names.length);
   return errors;
 }

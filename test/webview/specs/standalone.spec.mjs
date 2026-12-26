@@ -2143,6 +2143,33 @@ test('an empty remembered folder loads behind the start page without taking focu
   await expect(page.locator('#draftHint')).toBeHidden();
 });
 
+test('a tab keeps its board folder name when another project was used last', async ({ page }) => {
+  const bundle = createBundle(model);
+  await installStandaloneOpfs(page, bundle);
+  await page.goto('/?standalone#board');
+  await chooseBoardFolder(page);
+  await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.sessionStorage.getItem('ledgerboard-tab-project')).value.name)).toBe('Harness board');
+  await page.evaluate(async () => {
+    localStorage.setItem('ledgerboard.start.project', 'Another project');
+    await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
+  });
+  await page.goto('/?standalone=1');
+  await expect.poll(() => page.evaluate(() => window.__standaloneStartupReady)).toBe(true);
+  await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
+  await page.evaluate(async (source) => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('remembered-board');
+    const handle = await directory.getFileHandle('KANBAN-HISTORY.md', { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(source);
+    await writable.close();
+  }, bundle.historySource);
+  await page.goto('/?standalone#board');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
+  await expect(page.locator('#projectName')).toHaveText('Harness board');
+  expect(await page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Another project');
+});
+
 for (const address of ['/?standalone=1', '/pwa/', '/pwa/about/']) {
   test(`an invalid remembered folder stays quiet on ${address} and is retryable through the sample`, async ({ page }) => {
     const bundle = createBundle(model);

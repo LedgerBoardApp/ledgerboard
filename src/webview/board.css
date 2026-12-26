@@ -982,6 +982,8 @@ body[data-ledgerboard-host="vscode"] .app-shell[data-diagram-workspace="true"][d
 .board-diagram-tray h2 { margin: 0; font-size: 17px; }
 .board-diagram-tray-heading button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 22px; }
 .board-diagram-tray > p { margin: 8px 0 14px; color: var(--board-muted); font-size: 14.5px; line-height: 1.4; }
+#boardDiagramTrayNew { color: var(--on); background: var(--violet); border-color: var(--violet); }
+#boardDiagramTrayNew:hover { background: var(--violet-ink); border-color: var(--violet-ink); }
 #boardDiagramTrayList { display: grid; gap: 10px; }
 .board-diagram-tray-item { display: grid; gap: 6px; min-width: 0; }
 .board-diagram-tray-picture { --diagram-picture-paper: var(--lilac-2); display: grid; width: 100%; padding: 0; color: var(--violet-ink); background: var(--lilac-2); border: 1px solid var(--board-line); border-radius: 9px; text-align: left; cursor: grab; }

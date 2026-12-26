@@ -140,8 +140,8 @@ export async function seedDiagramFolder(page, entries) {
  * ignores, as sorted `[path, source]` pairs; a folder's source is null. Returns
  * null when the diagrams folder does not exist.
  */
-export async function readDiagramFolder(page) {
-  return page.evaluate(async (root) => {
+export async function readDiagramFolder(page, { sources = true } = {}) {
+  return page.evaluate(async ({ root, sources }) => {
     const origin = await navigator.storage.getDirectory();
     let diagrams;
     try {
@@ -158,13 +158,13 @@ export async function readDiagramFolder(page) {
           entries.push([path, null]);
           await visit(handle, path);
         } else {
-          entries.push([path, await (await handle.getFile()).text()]);
+          entries.push([path, sources ? await (await handle.getFile()).text() : null]);
         }
       }
     };
     await visit(diagrams, '');
     return entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  }, ROOT);
+  }, { root: ROOT, sources });
 }
 
 /**
@@ -192,4 +192,8 @@ export async function diagramHost(page, message) {
 export async function authorizeDiagramFolder(page) {
   const result = await diagramHost(page, { type: 'diagramChooseFolder' });
   if (!result.ok) throw new Error(`The diagram folder was not authorized: ${JSON.stringify(result)}`);
+  if (result.question) {
+    await page.locator('#projectFolderStart').click();
+    await page.locator('#projectPlaceDialog').waitFor({ state: 'hidden' });
+  }
 }

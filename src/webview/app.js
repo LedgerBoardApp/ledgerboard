@@ -1009,12 +1009,13 @@
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
     elements.boardOpenProjectButton.addEventListener("click", openProjectDialog);
     elements.projectFolderStart.addEventListener("click", () => {
+      const fromDrawing = state.currentView === "diagrams" && diagramEditor?.isOpen();
       projectPlaceBusy(true);
       void projectRequest("folderStart").then((reply) => {
         projectPlaceBusy(false);
         if (!reply.ok) { projectPlaceMessage(reply.message || "The project could not be started.", "error"); return; }
         elements.projectPlaceDialog.close();
-        setView("board");
+        if (fromDrawing || state.currentView !== "diagrams") setView("board");
       });
     });
     elements.projectFolderAnother.addEventListener("click", () => {
@@ -1793,9 +1794,10 @@
       updateProjectBar();
     } else {
       elements.projectRenameButton.hidden = true;
-      elements.projectPlaceButton.hidden = !standalone || !(state.board && state.directoryHasSavedBoard) && !(state.currentView === "diagrams" && diagramEditor?.store.getState().file?.draft);
+      elements.projectPlaceButton.hidden = !standalone || !(state.board && state.directoryHasSavedBoard) && !(state.directoryFolderOpen && state.directoryFolderKind === "diagram")
+        && !(state.currentView === "diagrams" && diagramEditor?.store.getState().file?.draft);
       elements.projectDisconnectButton.hidden = true;
-      elements.projectRemoveButton.hidden = !standalone || !state.board || !state.directoryHasSavedBoard;
+      elements.projectRemoveButton.hidden = !standalone || !state.directoryHasSavedBoard || !(state.board || state.directoryFolderOpen && state.directoryFolderKind === "diagram");
       if (standalone && state.directoryHasSavedBoard) elements.disconnectBoardButton.hidden = true;
       elements.exportBundleButton.querySelector("span").textContent = "Export board bundle";
       updateProjectBar();
@@ -2015,13 +2017,13 @@
     return status;
   }
 
-  function refreshDiagramContext(force = false) {
+  function refreshDiagramContext(force = false, { gallery = true } = {}) {
     const key = state.project ? `project:${state.project.id}:${state.project.place || "local"}:${state.project.name || ""}`
       : `${state.storageMode}:${state.rootName || state.directoryFolderName || ""}`;
     if (!force && key === diagramContextKey) return;
     diagramContextKey = key;
     if (standalone && !state.board) diagramLinks.start(state.project?.id || state.directoryFolderName || null, { poll: true });
-    diagramGallery?.refreshContext();
+    if (gallery) diagramGallery?.refreshContext();
   }
 
   function resetProjectSurface() {
@@ -2058,7 +2060,8 @@
 
   function projectPlaceName() {
     const title = state.board ? state.config.workspace.boardTitle : "";
-    return elements.projectPlaceName.value.trim() || state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "") || "Untitled project";
+    return elements.projectPlaceName.value.trim() || state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
+      || (state.directoryFolderOpen ? state.directoryFolderName : "") || "Untitled project";
   }
 
   function projectConflictPicture(node, source, label) {
@@ -2675,7 +2678,7 @@
     }
     projectPlaceOpener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
     projectPlaceMode = mode;
-    projectPlaceMove = mode === "place" && Boolean(state.project?.place || state.board && state.directoryHasSavedBoard);
+    projectPlaceMove = mode === "place" && Boolean(state.project?.place || state.directoryFolderOpen);
     projectFolderPath = [];
     projectFolderOpen = false;
     projectFolderLoaded = false;
@@ -2699,10 +2702,10 @@
     elements.projectGithubForm.append(elements.projectGithubInstallRow);
     if (mode === "open") elements.projectGithubAdvanced.append(elements.projectGithubOptions);
     else elements.projectGithubForm.insertBefore(elements.projectGithubOptions, elements.projectGithubInstallRow);
-    if (mode === "place" && !state.project && !state.board) {
+    if (mode === "place" && !state.project && !state.board && !state.directoryFolderOpen) {
       const document = diagramEditor?.store.getState().document;
       const file = diagramEditor?.store.getState().file;
-      const diagram = document && !file?.sample ? { name: file?.name || document.title, source: window.LedgerBoardDiagram.writeDiagram(document) } : null;
+      const diagram = document && !file?.sample ? { name: document.title || file?.name, source: window.LedgerBoardDiagram.writeDiagram(document) } : null;
       void projectRequest("projectEnsure", { kind: state.board ? "board" : "diagram", diagram }).then((reply) => {
         if (reply.ok) openProjectPlace(event, { mode, provider });
         else showToast(reply.message || "The project could not be opened.", "error");
@@ -2710,7 +2713,8 @@
       return;
     }
     closeBoardActions();
-    const named = Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
+    const named = Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board"
+      || state.directoryFolderOpen && state.directoryFolderName);
     elements.projectPlaceDialog.dataset.mode = mode;
     elements.projectPlaceTitle.textContent = mode === "open" ? "Open a project" : "Where should this project live?";
     const copy = document.getElementById("projectPlaceCopy");
@@ -2720,7 +2724,8 @@
     if (mode === "place" && !state.project?.place && !(state.board && state.directoryHasSavedBoard) && window.LedgerBoardEntry?.safari?.()) copy.textContent = "Safari removes it if you do not come back for a week.";
     elements.projectPlaceNameField.hidden = mode === "open" || named;
     const title = state.board ? state.config.workspace.boardTitle : "";
-    elements.projectPlaceName.value = state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "") || "Untitled project";
+    elements.projectPlaceName.value = state.project?.name || state.project?.diagramTitle || (title !== "Untitled board" ? title : "")
+      || (state.directoryFolderOpen ? state.directoryFolderName : "") || "Untitled project";
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
     elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
@@ -2728,7 +2733,7 @@
       ? projectOpenSigned ? "Your projects are below." : "Sign in to see your projects." : "Open it on any computer you sign in to.";
     elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in and pick a repository." : "Beside your code, with every change in its history.";
     elements.projectPlaceOneDrivePath.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
-    const place = state.project?.place || (state.board && state.directoryHasSavedBoard ? "computer" : "");
+    const place = state.project?.place || (state.directoryFolderOpen ? "computer" : "");
     for (const [place, button] of [["computer", elements.projectPlaceComputer], ["onedrive", elements.projectPlaceOneDrive], ["github", elements.projectPlaceGithub]]) {
       if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
@@ -3139,9 +3144,9 @@
       void connectRepository({ folder: true });
       return;
     }
-    if (!state.project && !state.board) return;
+    if (!state.project && !state.board && !state.directoryFolderOpen) return;
     if (!state.directoryCanChoose) { downloadProjectCopy(); return; }
-    if (!state.project && state.board && state.directoryHasSavedBoard) { projectPlaceMessage("This project already lives in that folder."); return; }
+    if (!state.project && state.directoryFolderOpen) { projectPlaceMessage("This project already lives in that folder."); return; }
     void saveProjectToComputer();
   }
 
@@ -3720,6 +3725,7 @@
   function requestNewBoard() {
     if (!standalone) return;
     if (keepUnfinishedCard()) return;
+    if (state.currentView !== "board") setView("board");
     if (state.project) {
       if (!state.board && state.project.kind === "diagram") {
         startNewBoard();
@@ -4641,10 +4647,10 @@
     const pendingQuickAdd = boardQuickAddPending;
     boardQuickAddPending = null;
     if (pendingQuickAdd) {
-      openQuickAdd(pendingQuickAdd.columnId, elements.addCardButton, { focus: pendingQuickAdd.focus });
+      openQuickAdd(pendingQuickAdd.columnId, elements.addCardButton, { focus: pendingQuickAdd.focus && state.currentView === "board" });
     } else if (isDraft()) {
-      if (!payload.projectResume && state.currentView !== "diagrams") setView("board");
-      if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume && state.currentView !== "diagrams") openQuickAdd(firstColumnId(), elements.addCardButton);
+      if (!payload.projectResume && !["diagrams", "home"].includes(state.currentView)) setView("board");
+      if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume && state.currentView === "board") openQuickAdd(firstColumnId(), elements.addCardButton);
       else if (!payload.projectResume && state.currentView === "board") elements.draftBoardTitle.focus();
     } else if (state.currentView === "board" && !externalRefresh && !payload.projectResume && board.columns.every((column) => column.cards.length === 0)
         && !sampleActive()) {
@@ -4898,7 +4904,9 @@
     if (message.folderOpen && message.folderKind === "diagram") {
       setProjectName(message.folderName || "Untitled project");
       updateSaveState("saved", "Saved", "Saved in this folder.");
-      refreshDiagramContext();
+      const tree = diagramGallery?.directory?.state;
+      const listed = tree?.status === "ready" && tree.rootAvailable && tree.rootLabel === `${message.folderName}/diagrams`;
+      refreshDiagramContext(false, { gallery: !listed });
       if (state.currentView === "board") showInitialEmpty();
     }
     updateDraftControls();

@@ -44,9 +44,10 @@ test('opens About from an open board, closes with Escape, and restores focus', a
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
 });
 
-test('opens About from the welcome project menu and returns focus there', async ({ page }) => {
+test('opens About from the empty board project menu and returns focus there', async ({ page }) => {
   await page.goto('/?standalone#board');
-  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#welcomePanel')).toBeHidden();
+  await expect(page.locator('#kanbanBoard .kanban-column')).toHaveCount(5);
 
   await boardAction(page, '#aboutButton');
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
