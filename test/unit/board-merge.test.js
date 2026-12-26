@@ -602,10 +602,12 @@ test('a sent board can arrive with another change and a deletion can arrive with
   const base = board({ Inbox: [a(), b()] });
   const sent = board({ Inbox: [a('Sent'), b()] });
   const external = board({ Inbox: [a('Sent'), b('Another change')] });
-  assert.equal(model.boardArrived({ base, sent, external }), true);
-  assert.equal(model.boardArrived({ base, sent, external: board({ Inbox: [a(), b()] }) }), false);
-  assert.equal(model.boardArrived({ base, sent: board({ Inbox: [b()] }), external: board({ Inbox: [b('Another change')] }) }), true);
-  assert.equal(model.boardArrived({ base, sent: board({ Inbox: [b()] }), external: base }), false);
+  assert.equal(model.arrivedBoard({ base, sent, external }), sent);
+  assert.equal(model.arrivedBoard({ base, sent, external: base }), base);
+  assert.equal(model.arrivedBoard({ base, sent, external: board({ Inbox: [a(), b('Another change')] }) }), base);
+  const deleted = board({ Inbox: [b()] });
+  assert.equal(model.arrivedBoard({ base, sent: deleted, external: board({ Inbox: [b('Another change')] }) }), deleted);
+  assert.equal(model.arrivedBoard({ base, sent: deleted, external: base }), base);
 });
 
 test('empty history is a valid base when external and local history rows diverge', () => {
