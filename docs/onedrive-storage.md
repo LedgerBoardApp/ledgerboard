@@ -31,6 +31,10 @@ latest versions of the old diagrams as **Diagrams saved earlier**. Opening eithe
 project folder and copies the files; it never changes the originals. Opening it again reuses
 that folder, including from another computer.
 
+OneDrive Files On-Demand can also synchronize an ordinary folder on a computer. Opening that
+folder directly uses the browser-folder or VS Code adapter; OneDrive controls downloads and
+conflicts outside LedgerBoard.
+
 ## Changes and conflicts
 
 The app checks when a project opens and when its window gets focus again, at most once every
@@ -44,6 +48,9 @@ to choose a place again.
 When offline, changes stay on this device and save when the connection returns. A 401 renews
 the sign-in once and repeats the request once; only a second 401 asks you to sign in again.
 The app reports conflicts, full storage, throttling and failed saves without discarding work.
+Microsoft Graph does not offer a three-file transaction. The working copy saves the board
+files together in IndexedDB, sends them in order, and checks them together before accepting
+an outside change.
 
 ## Microsoft access and data
 
@@ -64,7 +71,7 @@ Business OneDrive may instead return a short-lived HTTPS download address under 
 SharePoint host; the request sends no bearer token to that address. The static application
 permits the exact reviewed origins above and the reviewed SharePoint download hosts.
 
-Access and refresh tokens stay in the current tab's memory only. They are not in IndexedDB,
+Access and refresh tokens stay in current-tab JavaScript memory only. They are not in IndexedDB,
 localStorage, the service worker, Markdown, or downloads. The working copy keeps the project
 folder ID and file revisions so a renamed folder can still be found and concurrent changes
 can be detected. It does not store an account name or a per-file provider ID.
@@ -75,6 +82,8 @@ folder. To delete that folder, use OneDrive itself.
 
 ## Registration and references
 
+The public Pages build enables whole-project OneDrive storage and disables the legacy automatic
+board connector. VS Code keeps separate diagram versions; it does not change board Markdown.
 Register the exact HTTPS origin and pathname as a Single-page application redirect URI,
 including `https://ledgerboard.app/` and `https://ledgerboard.app/diagram/`. The authorization
 code flow uses PKCE, a random state and a public client; it does not use a client secret.
