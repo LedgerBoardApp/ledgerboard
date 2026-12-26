@@ -155,6 +155,19 @@ async function projectVisual(page, testInfo, name) {
   }
 }
 
+async function projectColors(page, text, background) {
+  return page.evaluate(({ text, background }) => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${text})`;
+    probe.style.backgroundColor = `var(${background})`;
+    document.body.append(probe);
+    const style = getComputedStyle(probe);
+    const colors = { text: style.color, background: style.backgroundColor };
+    probe.remove();
+    return colors;
+  }, { text, background });
+}
+
 async function cloudPixels(page, icon) {
   const screenshot = await icon.screenshot({ animations: 'disabled' });
   return page.evaluate(async (base64) => {
@@ -265,7 +278,7 @@ test('open a project shows the device first, then OneDrive and old saves without
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md'])).toBe(before);
 });
 
-test('Open uses its own copy, and the cloud and project menu use their real symbols', async ({ page }) => {
+test('Open uses its own copy, and the cloud and project menu use their real symbols', async ({ page }, testInfo) => {
   await fake(page);
   await page.goto('/?standalone=1');
   await page.locator('#landingOpenMenuButton').click();
@@ -320,6 +333,13 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
     return Boolean(rows.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(order).toBe(true);
+  await page.locator('#projectPlaceMore').click();
+  await expect(page.locator('#projectPlaceHere')).toHaveText('Open');
+  await expect(page.locator('#projectPlaceHere')).toBeDisabled();
+  const disabled = await projectColors(page, '--disabled-ink', '--disabled-surface');
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('background-color', disabled.background);
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('color', disabled.text);
+  await projectVisual(page, testInfo, 'open-folders');
 });
 
 test('the project name focus frame stays inside the field at desktop and phone sizes', async ({ page }) => {
@@ -371,7 +391,7 @@ test('project rows have one left picture, counts and an arrow, and signing in li
   const board = page.locator('#projectOpenRemote').getByRole('button', { name: 'Board only' });
   await expect(row).toBeVisible();
   await expect(row).toBeFocused();
-  await expect(row.locator('.project-open-details')).toHaveText('6 tickets · 2 diagrams · Changed yesterday');
+  await expect.soft(row.locator('.project-open-details')).toHaveText('6 tickets, 2 diagrams · Changed yesterday');
   await expect(board.locator('.project-open-details')).toHaveText('Changed yesterday');
   await expect(row.locator('.project-open-pictures > *')).toHaveCount(1);
   await expect(row.locator('.project-open-pictures')).toHaveAttribute('data-kind', 'diagram');
@@ -382,6 +402,10 @@ test('project rows have one left picture, counts and an arrow, and signing in li
   await expect(board.locator('.project-open-pictures use')).toHaveAttribute('href', '#start-board-icon');
   await expect(row).toHaveCSS('border-top-width', '1px');
   await expect(row).toHaveCSS('border-radius', '13px');
+  await expect.soft(page.locator('#projectOpenRemote')).toHaveCSS('row-gap', '8px');
+  const rowBox = await row.boundingBox();
+  const boardBox = await board.boundingBox();
+  expect.soft(boardBox.y - rowBox.y - rowBox.height).toBe(8);
   await expect(page.locator('#projectOpenDeviceHeading')).toBeHidden();
   await expect(page.locator('#projectOpenLocal')).toBeHidden();
   for (const width of [1280, 390]) {
@@ -392,6 +416,13 @@ test('project rows have one left picture, counts and an arrow, and signing in li
     expect(picture.height).toBe(width === 1280 ? 65 : 52);
     expect(picture.x).toBeLessThan(name.x);
     await expect(row.locator('strong')).toHaveCSS('white-space', 'nowrap');
+    await expect.soft(row.locator('.project-open-details')).toHaveCSS('white-space', width === 1280 ? 'nowrap' : 'normal');
+    if (width === 390) {
+      const lines = await row.locator('.project-open-details').evaluate((node) => ({
+        height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight),
+      }));
+      expect.soft(lines.height).toBeGreaterThan(lines.line * 1.5);
+    }
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('#projectPlaceOneDrive').click();
@@ -490,8 +521,10 @@ test('the shared folder list replaces the cards, sorts naturally and keeps its f
   await expect(page.locator('#projectPlaceWait')).toBeHidden();
   await expect(page.locator('#projectPlaceMessage')).toBeHidden();
   await expect(page.locator('#projectPlaceHere')).toBeInViewport();
-  await expect(page.locator('#projectPlaceHere')).toHaveCSS('background-color', await page.locator('#addCardButton').evaluate((button) => getComputedStyle(button).backgroundColor));
-  await expect(page.locator('#projectPlaceHere')).toHaveCSS('color', await page.locator('#addCardButton').evaluate((button) => getComputedStyle(button).color));
+  await expect(page.locator('#projectPlaceHere')).toBeEnabled();
+  const primary = await projectColors(page, '--board-button-text', '--board-button');
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('background-color', primary.background);
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('color', primary.text);
   await expect(page.locator('#projectPlaceHere')).toHaveCSS('box-shadow', 'none');
   await projectVisual(page, testInfo, 'folders');
   await page.locator('#projectPlaceBack').click();
@@ -742,12 +775,29 @@ test('another computer opens the same project and a move releases the old tab', 
     await sharedFake(second, drive);
     await newBoard(page);
     await quickAdd(page, 'Shared');
-    await openCardDialog(page, 'AO-001');
-    await page.locator('#cardDiagramDraw').click();
-    await drawRectangle(page, [0, 0], [120, 60], 'Shared picture');
-    await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+    const diagram = simpleDiagram();
+    diagram.version = 1;
+    diagram.id = 'shared';
+    diagram.title = 'Shared';
+    diagram.tickets = ['AO-001'];
+    diagram.pages.p1.objects = { a: { kind: 'rect', text: 'Shared picture', box: [0, 0, 120, 60] } };
+    diagram.pages.p1.order = ['a'];
+    await page.evaluate(async (source) => {
+      const requestId = 'seed-shared-diagram';
+      const reply = await new Promise((resolve) => {
+        const listener = (event) => {
+          if (event.data?.type !== 'diagramResult' || event.data.requestId !== requestId) return;
+          window.removeEventListener('message', listener);
+          resolve(event.data);
+        };
+        window.addEventListener('message', listener);
+        window.acquireVsCodeApi().postMessage({ type: 'diagramCreate', requestId, path: 'Shared.ledger.json', source, boardOnly: true });
+      });
+      if (!reply.ok) throw new Error(reply.message || 'The linked diagram could not be seeded.');
+    }, JSON.stringify(diagram));
     await choose(page, 'Shared project');
     await expect.poll(() => drive.files()['Apps/LedgerBoard/Shared project/BOARD.md']).toContain('Shared');
+    await expect.poll(() => drive.files()['Apps/LedgerBoard/Shared project/diagrams/Shared.ledger.json']).toContain('Shared picture');
     await second.goto('/?standalone=1');
     await second.locator('#landingOpenMenuButton').click();
     await second.locator('#projectPlaceOneDrive').click();
@@ -758,7 +808,6 @@ test('another computer opens the same project and a move releases the old tab', 
     await expect(second.locator('[data-card-id="AO-001"]')).toContainText('Shared');
     await expect.poll(() => second.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action svg text')
       .evaluate((node) => [...node.querySelectorAll('tspan')].map((line) => line.textContent).join(' '))).toBe('Shared picture');
-    await page.evaluate(() => window.__projectDrive.mkdir('Documents/Work'));
     drive.mkdir('Documents/Work');
     await page.locator('#saveStateAction').click();
     await page.locator('#projectPlaceMore').click();
@@ -768,6 +817,7 @@ test('another computer opens the same project and a move releases the old tab', 
     await expect.poll(() => drive.files()['Documents/Work/Shared project/BOARD.md']).toContain('Shared');
     await expect(page.locator('#projectPlaceDialog')).toBeHidden();
     expect(drive.files()['Apps/LedgerBoard/Shared project/BOARD.md']).toContain('Shared');
+    expect(JSON.parse(drive.files()['Documents/Work/Shared project/diagrams/Shared.ledger.json']).tickets).toEqual(['AO-001']);
   } finally { await secondContext.close(); }
 });
 test('a lost database connection reconnects and retains the next two tickets after reload', async ({ page }) => {

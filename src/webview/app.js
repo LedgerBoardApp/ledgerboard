@@ -2597,9 +2597,10 @@
         if (!reply.project) { button.hidden = true; return; }
         const current = button.projectItem;
         const date = projectDate(current.changed);
-        const counts = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
+        const diagrams = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
         const tickets = reply.tickets ? `${reply.tickets} ticket${reply.tickets === 1 ? "" : "s"}` : "";
-        details.textContent = [projectOpenPlace(current), tickets, counts, date].filter(Boolean).join(" · ");
+        const counts = [tickets, diagrams].filter(Boolean).join(", ");
+        details.textContent = [projectOpenPlace(current), counts, date].filter(Boolean).join(" · ");
         projectOpenPicture(pictures, current, reply);
       };
       const detail = (priority = projectDetailsBatch) => {
