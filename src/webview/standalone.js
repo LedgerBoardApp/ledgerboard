@@ -23,9 +23,12 @@
   const DIRECTORY_STORE = "directory";
   const DIRECTORY_KEY = "selected-directory";
   const DIAGRAM_DIRECTORY_KEY = "diagram-directory";
+  const FOLDER_QUESTIONS_PREFIX = "folder-questions:";
+  const folderQuestionIds = new WeakMap();
+  let folderQuestionSequence = 0;
   const CONNECTION_MESSAGES = new Set([
     "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
-    "closeDraftBoard", "disconnectBoard", "connectOneDrive", "connectGoogleDrive", "boardCloudOpen",
+    "disconnectBoard", "connectGoogleDrive", "boardCloudOpen",
   ]);
   let directoryHandle = null;
   let normalizationDirectory = null;
@@ -92,20 +95,17 @@
   }
 
   function providerName(adapter = providerAdapter) {
-    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive";
     if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive";
     return "Connected provider";
   }
 
   function providerStorageMode(adapter = providerAdapter) {
-    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "onedrive";
     if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "google-drive";
     return "provider";
   }
 
   function providerRootName(adapter = providerAdapter) {
     if (adapter?.descriptor?.adapterId === "google-drive-appdata") return "Google Drive app data";
-    if (adapter?.descriptor?.adapterId === "onedrive-app-folder") return "OneDrive app folder";
     return "Connected provider";
   }
 
@@ -224,8 +224,80 @@
     if (key === DIRECTORY_KEY) rememberedHandle = handle;
   }
 
+  function folderQuestionsKey(directory) {
+    return directory?.name ? `${FOLDER_QUESTIONS_PREFIX}${directory.name}` : null;
+  }
+
+  function folderQuestionId(directory) {
+    if (!folderQuestionIds.has(directory)) {
+      folderQuestionIds.set(directory, window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${++folderQuestionSequence}`);
+    }
+    return folderQuestionIds.get(directory);
+  }
+
+  function folderQuestionHandle(directory) {
+    try { if (typeof structuredClone === "function") return structuredClone(directory); }
+    catch (error) {
+      if (error?.name !== "DataCloneError") throw error;
+    }
+    return Object.fromEntries(Object.entries(directory).filter(([, value]) =>
+      value === null || ["string", "number", "boolean"].includes(typeof value)));
+  }
+
+  async function folderQuestionEntry(directory, entries) {
+    for (const entry of entries) {
+      if ((entry.id && folderQuestionIds.has(directory) && entry.id === folderQuestionIds.get(directory))
+        || await sameDirectory(directory, entry.handle)) {
+        folderQuestionIds.set(directory, entry.id);
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  async function folderQuestions(directory) {
+    const key = folderQuestionsKey(directory);
+    if (!key || !canRememberDirectories()) return null;
+    try {
+      const saved = await readRememberedDirectory(key);
+      if (!saved) return null;
+      const entries = Array.isArray(saved) ? saved : [saved];
+      return await folderQuestionEntry(directory, entries);
+    }
+    catch (error) { console.warn("LedgerBoard could not read the saved folder choices.", error); return null; }
+  }
+
+  async function rememberFolderQuestions(directory, questions) {
+    const key = folderQuestionsKey(directory);
+    if (!key || !canRememberDirectories()) return;
+    try {
+      const saved = await readRememberedDirectory(key);
+      const entries = Array.isArray(saved) ? saved : saved ? [saved] : [];
+      const previous = await folderQuestionEntry(directory, entries);
+      if (!questions.length && !previous) return;
+      const id = previous?.id || folderQuestionId(directory);
+      const next = entries.filter((entry) => entry !== previous);
+      if (questions.length) next.push({ id, handle: previous?.handle || folderQuestionHandle(directory), questions });
+      const database = await openDirectoryDatabase();
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
+        const store = transaction.objectStore(DIRECTORY_STORE);
+        if (next.length) store.put(next, key);
+        else store.delete(key);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+        transaction.oncomplete = () => resolve();
+      });
+      database.close();
+    } catch (error) {
+      dispatch({ type: "notice", tone: "warning", message: "This browser could not remember the choice for another visit. Your copy is still here." });
+      console.warn("LedgerBoard could not remember the folder choices.", error);
+    }
+  }
+
   async function forgetDirectory() {
     if (canRememberDirectories()) {
+      if (rememberedHandle || directoryHandle) await rememberFolderQuestions(rememberedHandle || directoryHandle, []);
       const database = await openDirectoryDatabase();
       await new Promise((resolve, reject) => {
         const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
@@ -482,7 +554,7 @@
           dispatchExternalFailure(error, fileNames, next);
           return;
         }
-        dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames, bundle: next });
+        dispatch({ type: "externalChange", status: "valid", fileName: fileNames[0], fileNames, bundle: next, changed: Date.now() });
       },
       onError: ({ error, fileNames }) => {
         if (folderWatch === watch) dispatchExternalFailure(error, fileNames);
@@ -607,6 +679,7 @@
     } else {
       stopFolderWatch();
     }
+    const questions = loaded.bundle.storageMode === "direct" && directory ? await folderQuestions(directory) : null;
     dispatch({
       type: "load",
       bundle: {
@@ -617,6 +690,7 @@
         requiresMigration: validation.requiresMigration,
         warnings: validation.warnings,
         recovery,
+        ...(questions?.questions?.length ? { questions: questions.questions } : {}),
       },
     });
     return true;
@@ -789,7 +863,7 @@
 
   function projectConflictKind(value) {
     return value.kind === "diagram" ? "diagram-conflict" : value.kind === "board-deleted" ? "board-deleted"
-      : value.kind === "board-invalid" ? "board-invalid" : value.kind === "board" ? "board-conflict" : "file-conflict";
+      : value.kind === "board-invalid" ? "board-invalid" : window.LedgerBoardModel.fieldQuestion(value) ? "field-conflict" : "file-conflict";
   }
 
   function projectBoardName(source, current = "") {
@@ -984,18 +1058,22 @@
       await load();
     }
     if (record.place === "onedrive") {
+      const conflicts = await projectSyncHost().conflicts(record.id);
       const files = await store.entries(record.id);
       const revisions = new Map((await store.revisions(record.id)).map((value) => [value.path, value]));
       const unsent = files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
         || [...revisions.values()].some((value) => value.deleted && value.revision);
       if (unsent) {
-        if (!projectConnection(projectScope).signed) {
+        if (!projectConnection(projectScope).signed && !Object.keys(conflicts).length) {
           projectState = { state: "auth", pending: true };
           reportProject();
         }
         void projectSyncHost().flush(record.id);
       }
-      const conflicts = await store.conflicts(record.id);
+      if (Object.keys(conflicts).length) {
+        projectState = { state: "conflict", conflicts: Object.keys(conflicts) };
+        reportProject();
+      }
       for (const [path, value] of Object.entries(conflicts)) dispatch({ type: "projectRemote", id: record.id, kind: projectConflictKind(value), path, conflict: value });
       if (projectConnection(projectScope).signed) void projectSyncHost().check(record.id);
     }
@@ -1925,14 +2003,6 @@
     });
   }
 
-  async function closeDraftBoard() {
-    stopFolderWatch();
-    draftBundle = null;
-    directoryHandle = null;
-    dispatch({ type: "disconnected" });
-    await reportDirectoryState({ message: "The draft was closed. No local files were changed." });
-  }
-
   async function disconnectBoard() {
     if (providerAdapter) {
       const name = providerName();
@@ -2163,7 +2233,8 @@
     const eventTimestamp = new Date().toISOString();
     let plan;
     try {
-      plan = request.merge
+      plan = request.replaceInvalid ? model.planBundleSave({ ...request, current: request.base, at: eventTimestamp })
+        : request.merge
         ? model.planBundleMergeSave({ request: { ...request, keepNewTickets: projectRecord?.place === "onedrive" || request.keepNewTickets }, current: current.bundle, at: eventTimestamp })
         : model.planBundleSave({
           ...request,
@@ -2190,7 +2261,8 @@
       ),
       eventTimestamp,
       adapterId: storageDescriptor().adapterId,
-      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true, ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
+      ...(request.replaceInvalid ? { conflicts: [], changes: [], safeChanges: true, semantic: true }
+        : plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true, ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
     };
     throwIfSaveAborted(options.signal);
     stagedSave = stage;
@@ -3223,7 +3295,6 @@
     }
   }
 
-  let diagramOneDriveSession;
   let diagramDriveSession;
   let diagramGithubSession;
 
@@ -3246,44 +3317,11 @@
     return diagramGithubSession;
   }
 
-  async function connectDiagramOneDrive({ signal, mode = "app-folder", config }) {
-    if (typeof window.__ledgerboardDiagramOneDriveConnect === "function") {
-      return window.__ledgerboardDiagramOneDriveConnect({ signal, mode, config });
-    }
-    window.LedgerBoardDiagramAssets.load();
-    if (!window.LedgerBoardOneDrive || !window.LedgerBoardDiagramOneDriveTransport) {
-      throw new Error("OneDrive diagram storage is unavailable in this build.");
-    }
-    if (window.location.protocol !== "https:") {
-      throw new Error("Open the hosted LedgerBoard web app over HTTPS to connect OneDrive.");
-    }
-    const scope = mode === "my-drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder";
-    const auth = window.LedgerBoardOneDrive.createPublicClientAuth({ scope });
-    await auth.connect(config);
-    return window.LedgerBoardDiagramOneDriveTransport.createOneDriveDiagramTransport({
-      getAccessToken: () => auth.accessToken(), disconnect: () => auth.disconnect(), signal, mode,
-    });
-  }
-
   async function handleDiagramMessage(message) {
     if (message.type.startsWith("diagramGithub")) {
       const host = diagramGithubHost();
       const state = host ? await host.handle(message)
         : { ok: message.type === "diagramGithubStatus", available: false };
-      dispatch({ ...state, type: "diagramResult", requestId: message.requestId });
-      return;
-    }
-    if (message.type.startsWith("diagramOneDrive")) {
-      window.LedgerBoardDiagramAssets.load();
-      if (!diagramOneDriveSession && window.LedgerBoardDiagramOneDrive) {
-        diagramOneDriveSession = window.LedgerBoardDiagramOneDrive.createOneDriveDiagramSession({
-          readDiagram: window.LedgerBoardDiagram.readDiagram,
-          connect: connectDiagramOneDrive,
-        });
-      }
-      const state = diagramOneDriveSession
-        ? await diagramOneDriveSession.request(message)
-        : { ok: message.type === "diagramOneDriveStatus", available: false };
       dispatch({ ...state, type: "diagramResult", requestId: message.requestId });
       return;
     }
@@ -3299,6 +3337,10 @@
   }
 
   async function handleMessage(message) {
+    if (message.type === "boardQuestions" && !projectRecord && directoryHandle) {
+      await rememberFolderQuestions(directoryHandle, Array.isArray(message.questions) ? message.questions : []);
+      return;
+    }
     if (message.type === "projectSnapshot") {
       if (projectRecord && message.projectId === projectRecord.id && message.bundle) {
         await getProjectStore().pending(projectRecord.id, message.bundle);
@@ -3342,14 +3384,14 @@
         }
         if (message.type === "projectFlush" && projectRecord) {
           const values = await getProjectStore().conflicts(projectRecord.id);
-          if (Object.keys(values).length) result = { conflicts: values };
+          if (Object.values(values).some((value) => !window.LedgerBoardModel.fieldQuestion(value))) result = { conflicts: values };
           else {
             projectSyncHost().clearConflict(projectRecord.id);
             await projectSyncHost().check(projectRecord.id, { force: true });
             void projectSyncHost().flush(projectRecord.id);
           }
         }
-        if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id);
+        if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id, { force: true });
         if (message.type === "projectCurrent" && projectRecord) {
           const record = (await getProjectStore().list(projectRecord.id))[0];
           result = { bundle: (await readBundle())?.bundle, version: record?.version ?? 0 };
@@ -3426,9 +3468,6 @@
       case "saveDraftToFolder":
         await saveDraftToFolder(message.bundle);
         return;
-      case "connectOneDrive":
-        await connectOneDrive(message.config);
-        return;
       case "connectGoogleDrive":
         await connectGoogleDrive(message.config);
         return;
@@ -3438,9 +3477,6 @@
         return;
       case "closeImportedBoard":
         await closeImportedBoard();
-        return;
-      case "closeDraftBoard":
-        await closeDraftBoard();
         return;
       case "importBoardFiles":
         await importBoardFiles(message.files);
@@ -3525,122 +3561,6 @@
         }
         return;
     }
-  }
-
-  async function connectOneDrive(config) {
-    if (document.body.dataset.boardCloud === "false") throw new Error("Board cloud storage is unavailable in this build.");
-    if (!oneDrive) throw new Error("The OneDrive connector is unavailable in this build.");
-    const attempt = connectionAttempt;
-    if (providerAdapter
-        && providerAdapter.descriptor.adapterId !== oneDrive.ADAPTER_ID) {
-      await disconnectProviderAdapter();
-      if (attempt !== connectionAttempt) return;
-      pendingSaveRecovery = null;
-    }
-    const reconnecting = providerConnected;
-    const retainedIncompleteAdapter = Boolean(providerAdapter && !providerConnected);
-    let adapter = providerAdapter;
-    if (!adapter) {
-      const initialBundle = oneDrive.createInitialBundle(window.LedgerBoardModel);
-      if (typeof window.__ledgerboardOneDriveAdapterFactory === "function") {
-        adapter = window.__ledgerboardOneDriveAdapterFactory({ config, initialBundle });
-        if (adapter instanceof Promise) adapter = await adapter;
-      } else {
-        const auth = oneDrive.createPublicClientAuth({ storage });
-        const graph = oneDrive.createGraphTransport({
-          auth,
-          storage,
-        });
-        adapter = oneDrive.createAdapter({
-          storage,
-          model: window.LedgerBoardModel,
-          auth,
-          graph,
-          initialBundle,
-          archiveBundle: (bundle) => createStoredZip([
-            { name: FILES.board, source: bundle.boardSource },
-            { name: FILES.config, source: bundle.configSource },
-            { name: FILES.history, source: bundle.historySource },
-          ]),
-        });
-      }
-    }
-    if (attempt !== connectionAttempt) {
-      await discardStaleProvider(adapter);
-      return;
-    }
-    try {
-      await adapter.connect(config);
-      if (attempt !== connectionAttempt) {
-        await discardStaleProvider(adapter);
-        return;
-      }
-      let snapshot;
-      try {
-        snapshot = await adapter.open();
-      } catch (error) {
-        if (attempt !== connectionAttempt) {
-          await discardStaleProvider(adapter);
-          return;
-        }
-        if (!(error instanceof storage.MissingBundleFileError) || !config?.create) {
-          throw error;
-        }
-        await adapter.create();
-        if (attempt !== connectionAttempt) {
-          await discardStaleProvider(adapter);
-          return;
-        }
-        snapshot = await adapter.open();
-      }
-      if (attempt !== connectionAttempt) {
-        await discardStaleProvider(adapter);
-        return;
-      }
-      window.LedgerBoardModel.validateBundleSources(
-        snapshot.boardSource,
-        snapshot.configSource,
-        snapshot.historySource,
-      );
-    } catch (error) {
-      if (attempt !== connectionAttempt) {
-        await discardStaleProvider(adapter);
-        return;
-      }
-      if (!reconnecting && (
-        error?.recovery?.kind === "incomplete-create"
-        || retainedIncompleteAdapter
-      )) {
-        providerAdapter = adapter;
-        providerConnected = false;
-      } else if (!reconnecting) {
-        await adapter.disconnect();
-        if (providerAdapter === adapter) providerAdapter = null;
-      }
-      throw error;
-    }
-    providerAdapter = adapter;
-    providerConnected = true;
-    directoryHandle = null;
-    if (reconnecting) {
-      dispatch({
-        type: "oneDriveState",
-        connected: true,
-        message: "OneDrive was reconnected. Local edits and any recoverable save state were preserved.",
-      });
-    } else {
-      stagedSave = null;
-      stagedRecovery = null;
-      if (!await load(undefined, attempt)) return;
-      importedBundle = null;
-      draftBundle = null;
-    }
-    if (attempt !== connectionAttempt) return;
-    await reportDirectoryState({
-      message: reconnecting
-        ? "OneDrive was reconnected after explicit Microsoft consent."
-        : "Connected to the OneDrive app folder after explicit Microsoft consent.",
-    });
   }
 
   async function connectGoogleDrive(config) {
@@ -3814,8 +3734,6 @@
           };
         }
         const providerId = providerAdapter?.descriptor?.adapterId || "";
-        const oneDriveFailure = message.type === "connectOneDrive"
-          || (message.type === "reload" && providerId === "onedrive-app-folder");
         const googleDriveFailure = message.type === "connectGoogleDrive"
           || (message.type === "reload" && providerId === "google-drive-appdata");
         const structuredFailure = error instanceof storage.BundleStorageError
@@ -3831,11 +3749,7 @@
         dispatch({
           type: saveFailure
             ? "saveError"
-            : oneDriveFailure
-              ? "oneDriveError"
-              : googleDriveFailure
-                ? "googleDriveError"
-                : "loadError",
+            : googleDriveFailure ? "googleDriveError" : "loadError",
           ...failure,
           ...(saveFailure && message.requestId ? { requestId: message.requestId } : {}),
           ...(message.type === "ready" ? { startup: true } : {}),

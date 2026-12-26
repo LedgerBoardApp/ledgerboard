@@ -154,7 +154,7 @@ export type MergeResolution = string | { choice: 'combine'; value: string } | { 
 export interface BundleMergeConflict {
   id: string;
   scope: 'ticket' | 'config' | 'history' | 'bundle';
-  kind: 'field' | 'delete-edit' | 'id-collision' | 'history-rewrite' | 'bundle-invalid' | 'reference';
+  kind: 'field' | 'delete-edit' | 'id-collision' | 'bundle-invalid' | 'reference';
   field: string;
   ticketId?: string;
   title?: string;

@@ -25,15 +25,14 @@ test.describe('semantic board changes', () => {
     expect(await boardSource(page)).toContain('An ordinary local edit');
   });
 
-  test('merges disjoint edits without a dialog and shows a quiet clickable external summary', async ({ page }) => {
+  test('merges disjoint edits without a dialog or box and keeps the visible change and focus', async ({ page }) => {
     await openBoard(page);
     await selectFilter(page, '#priorityFilter', 'P2');
     await page.locator('[data-card-id="AO-003"]').focus();
     await external(page, { board: ['Define reporting signal', 'Define reporting signal externally'] });
 
-    await expect(page.locator('#externalChangeSummary')).toContainText('AO-002');
-    await expect(page.locator('#externalChangeSummary')).toContainText('title changed');
-    await expect(page.locator('#externalChangeViewButton')).toBeVisible();
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Define reporting signal externally');
+    await expect(page.locator('#externalChangeSummary')).toHaveCount(0);
     await expect(page.locator('#priorityFilter')).toHaveValue('P2');
     await expect(page.locator('[data-card-id="AO-003"]')).toBeFocused();
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
@@ -55,25 +54,30 @@ test.describe('semantic board changes', () => {
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Jordan Lee');
   });
 
-  test('keeps a same-field conflict nonmodal and saves unrelated edits before its decision', async ({ page }) => {
+  test('opens a same-field choice, keeps the board usable and saves unrelated edits', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Local title');
     await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Confirm research themes', 'External title'] });
 
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(panel).toBeVisible();
-    await expect(panel).toContainText('AO-001');
-    await expect(panel).toContainText('Local title');
-    await expect(panel).toContainText('External title');
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#projectConflictTitle')).toHaveText('“Confirm research themes” has two different titles');
+    await expect(page.locator('#projectConflictTitle')).toBeFocused();
+    await expect(dialog).toContainText('Local title');
+    await expect(dialog).toContainText('External title');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Local title');
 
-    await panel.getByRole('button', { name: 'Keep mine' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+    await page.locator('#saveStateAction').click();
+    await page.locator('#projectConflictMine').click();
     await waitForSaved(page);
-    await expect(panel).toBeHidden();
+    await expect(dialog).toBeHidden();
     expect(await boardSource(page)).toContain('Local title');
   });
 
@@ -87,19 +91,19 @@ test.describe('semantic board changes', () => {
     await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Confirm research themes', 'External title'] });
 
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(panel).toBeVisible();
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
     await expect.poll(() => boardSource(page)).toContain('Unrelated local edit');
     expect(await boardSource(page)).toContain('External title');
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
     await page.evaluate(() => {
       window.ledgerboardHarness.externalChange('BOARD.md');
       window.ledgerboardHarness.externalChange('KANBAN-HISTORY.md');
     });
     const history = await historySource(page);
     expect(history.match(/"card":"AO-002","event":"updated"/g)).toHaveLength(1);
-    await panel.getByRole('button', { name: 'Use on-disk' }).click();
-    await expect(panel).toBeHidden();
+    await page.locator('#projectConflictOther').click();
+    await expect(dialog).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External title');
   });
 
@@ -147,10 +151,10 @@ test.describe('semantic board changes', () => {
       harness.externalWrite({ boardSource: window.LedgerBoardModel.serializeBoard(document) });
     });
 
-    await expect(page.locator('#mergeConflictPanel')).toContainText('column');
-    await expect(page.locator('#mergeConflictPanel')).toContainText('Doing');
-    await expect(page.locator('#mergeConflictPanel')).toContainText('Next');
-    await page.locator('#mergeConflictPanel').getByRole('button', { name: 'Use on-disk' }).click();
+    await expect(page.locator('#projectConflictDialog')).toContainText('columns');
+    await expect(page.locator('#projectConflictDialog')).toContainText('Doing');
+    await expect(page.locator('#projectConflictDialog')).toContainText('Next');
+    await page.locator('#projectConflictOther').click();
     await expect.poll(() => columnCardIds(page, 'next')).toContain('AO-001');
   });
 
@@ -162,17 +166,18 @@ test.describe('semantic board changes', () => {
     await page.locator('#confirmDeleteCardButton').click();
     await external(page, { board: ['Confirm research themes', 'External edit'] });
 
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(panel).toContainText('delete versus edit');
-    await expect(panel.getByRole('button', { name: 'Keep the edited ticket' })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Delete it' })).toBeVisible();
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toContainText('You deleted “Confirm research themes”');
+    await expect(dialog.getByRole('button', { name: 'Keep the ticket' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Delete it there too' })).toBeVisible();
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
+    await dialog.getByText('Details', { exact: true }).click();
     const download = page.waitForEvent('download');
-    await panel.getByRole('button', { name: 'Export recovery' }).click();
+    await dialog.getByRole('button', { name: 'Download both versions' }).click();
     expect((await download).suggestedFilename()).toBe('ledgerboard-recovery.json');
-    await panel.getByRole('button', { name: 'Keep the edited ticket' }).click();
+    await dialog.getByRole('button', { name: 'Keep the ticket' }).click();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit');
-    await expect(panel).toBeHidden();
+    await expect(dialog).toBeHidden();
   });
 
   test('offers explicit combination for overlapping descriptions', async ({ page }) => {
@@ -182,14 +187,15 @@ test.describe('semantic board changes', () => {
     await page.locator('#cardPanelClose').click();
     await external(page, { board: ['Consolidate interview findings into three launch themes.', 'External description'] });
 
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(panel).toContainText('description');
-    await panel.getByRole('button', { name: 'Combine' }).click();
-    await panel.getByRole('textbox', { name: 'Combined description' }).fill('Combined explicitly');
-    await panel.getByRole('button', { name: 'Apply combined value' }).click();
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toContainText('two different texts');
+    await expect(dialog.locator('mark')).not.toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Keep both texts' }).click();
     await waitForSaved(page);
-    expect(await boardSource(page)).toContain('Combined explicitly');
-    await expect(panel).toBeHidden();
+    expect(await page.evaluate(() => window.LedgerBoardModel.findCard(
+      window.LedgerBoardModel.parseBoard(window.ledgerboardHarness.boardSource()), 'AO-001',
+    ).card.detailValues.description)).toBe('Local description\n\nExternal description');
+    await expect(dialog).toBeHidden();
   });
 
   test('resolves one overlapping field without blocking another decision', async ({ page }) => {
@@ -206,18 +212,153 @@ test.describe('semantic board changes', () => {
         .replace('Confirm research themes', 'External alpha')
         .replace('Define reporting signal', 'External beta') });
     });
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(page.locator('#saveStateLabel')).toHaveText('2 changes need a decision');
-    await panel.locator('[data-conflict-id="ticket:AO-001:title"]').getByRole('button', { name: 'Keep mine' }).click();
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
+    await expect(page.locator('#projectConflictCount')).toHaveText('1 of 2');
+    await expect(page.locator('#projectConflictAllMine')).toHaveText('Use mine for both');
+    const top = (await dialog.boundingBox()).y;
+    await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
     await expect.poll(() => boardSource(page)).toContain('Local alpha');
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    await expect(page.locator('#projectConflictTitle')).toContainText('Define reporting signal');
+    await expect(page.locator('#projectConflictCount')).toHaveText('2 of 2');
+    expect((await dialog.boundingBox()).y).toBe(top);
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
-    await panel.locator('[data-conflict-id="ticket:AO-002:title"]').getByRole('button', { name: 'Use on-disk' }).click();
+    await dialog.getByRole('button', { name: 'The other one', exact: true }).click();
     await waitForSaved(page);
     expect(await boardSource(page)).toContain('External beta');
   });
 
-  test('preserves concurrent ticket proposals until Keep both explicitly assigns a new ID', async ({ page }) => {
+  test('ignores a double click and holds every open question for later', async ({ page }) => {
+    await openBoard(page);
+    for (const [id, title] of [['AO-001', 'Mine alpha'], ['AO-002', 'Mine beta'], ['AO-003', 'Mine gamma']]) {
+      await openCardDialog(page, id);
+      await page.locator('#cardTitle').fill(title);
+      await page.locator('#cardPanelClose').click();
+    }
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      harness.externalWrite({ boardSource: harness.boardSource()
+        .replace('Confirm research themes', 'Their alpha')
+        .replace('Define reporting signal', 'Their beta')
+        .replace('Finalize readiness checklist', 'Their gamma') });
+    });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(page.locator('#projectConflictCount')).toHaveText('1 of 3');
+    await expect(page.locator('#projectConflictAllMine')).toHaveText('Use mine for all three');
+    await page.locator('#projectConflictMine').dblclick({ delay: 25 });
+    await expect(page.locator('#projectConflictCount')).toHaveText('2 of 3');
+    await expect(page.locator('#projectConflictTitle')).toContainText('Define reporting signal');
+    await expect(page.locator('#projectConflictAllMine')).toHaveText('Use mine for the rest');
+    expect(await boardSource(page)).toContain('Their beta');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await quickAdd(page, 'While choices wait');
+    await expect.poll(() => boardSource(page)).toContain('While choices wait');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+    await page.locator('#saveStateAction').click();
+    await expect(page.locator('#projectConflictTitle')).toContainText('Define reporting signal');
+    await expect(page.locator('#projectConflictCount')).toHaveText('1 of 2');
+  });
+
+  test('marks neighboring changed words once and compares repeated words in order', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardDescription').fill('At the tap, old faded words follow');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Consolidate interview findings into three launch themes.', 'At a tap, new bright words follow the path.'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    const mine = dialog.locator('#projectConflictMinePicture');
+    const other = dialog.locator('#projectConflictOtherPicture');
+    await expect(mine.locator('mark')).toHaveText(['the', 'old faded']);
+    await expect(other.locator('mark')).toHaveText(['a', 'new bright', 'the path.']);
+    await expect(mine).toHaveCSS('align-items', 'start');
+    await expect(mine).toHaveCSS('justify-items', 'start');
+    await expect(mine.locator('mark').first()).toHaveCSS('box-shadow', 'none');
+  });
+
+  test('a reopened VS Code board refreshes a waiting file value before choosing it', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine in VS Code');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs in the file'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      const questions = harness.lastPosted('boardQuestions').questions;
+      const boardSource = harness.boardSource().replace('Theirs in the file', 'Newer in the file');
+      harness.externalWrite({ boardSource });
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'load', bundle: {
+        boardSource, configSource: harness.configSource(), historySource: harness.historySource(),
+        storage: { adapterId: 'vscode-workspace', capabilities: { externalChangeDetection: true } }, questions,
+      } } }));
+    });
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine in VS Code');
+    await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+    if (await dialog.isHidden()) await page.locator('#saveStateAction').click();
+    await expect(dialog).toContainText('Newer in the file');
+    await page.locator('#projectConflictOther').click();
+    await expect.poll(() => boardSource(page)).toContain('Newer in the file');
+  });
+
+  for (const field of ['title', 'description']) {
+    test(`a same-ticket external change keeps the focused ${field} and its trailing space`, async ({ page }) => {
+      await page.clock.install();
+      await openBoard(page);
+      await openCardDialog(page, 'AO-001');
+      const selector = field === 'title' ? '#cardTitle' : '#cardDescription';
+      const input = page.locator(selector);
+      const value = field === 'title' ? 'A title with a space ' : 'Half a sentence, and the rest ';
+      await input.fill(value);
+      await page.clock.fastForward(1100);
+      await expect(input).toHaveValue(value);
+      await external(page, { board: field === 'title'
+        ? ['Consolidate interview findings into three launch themes.', 'A new external description']
+        : ['Confirm research themes', 'A new external title'] });
+      await page.clock.fastForward(1600);
+      await expect.poll(() => boardSource(page)).toContain(field === 'title' ? 'A new external description' : 'A new external title');
+      await expect(input).toHaveValue(value);
+      await expect(input).toBeFocused();
+      await input.press('End');
+      await input.pressSequentially('more');
+      await expect(input).toHaveValue(`${value}more`);
+    });
+  }
+
+  test('the field dialog stays readable in light, dark and both VS Code high contrast themes', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    for (const theme of ['light', 'dark', 'high-contrast', 'high-contrast-light']) {
+      await page.evaluate((theme) => {
+        document.body.classList.remove('vscode-light', 'vscode-dark', 'vscode-high-contrast', 'vscode-high-contrast-light');
+        document.body.classList.add(`vscode-${theme}`);
+        if (theme === 'high-contrast-light') document.body.classList.add('vscode-high-contrast');
+      }, theme);
+      await page.keyboard.press('Tab');
+      await page.locator('#projectConflictMine').focus();
+      await expect(page.locator('#projectConflictMine')).toHaveCSS('outline-style', 'solid');
+      const colors = await dialog.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return [style.color, style.backgroundColor];
+      });
+      expect(colors[0]).not.toBe(colors[1]);
+      await expect(page.locator('#projectConflictTitle')).toBeVisible();
+    }
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(page.locator('#projectConflictMine')).toHaveCSS('border-style', 'solid');
+  });
+
+  test('keeps concurrent ticket proposals and assigns a new ID without asking', async ({ page }) => {
     await openBoard(page);
     await quickAdd(page, 'Local proposal', { area: 'internal' });
     await page.evaluate(() => {
@@ -227,16 +368,11 @@ test.describe('semantic board changes', () => {
       document.columns[0].cards.push(card);
       harness.externalWrite({ boardSource: window.LedgerBoardModel.serializeBoard(document) });
     });
-    const panel = page.locator('#mergeConflictPanel');
-    await expect(panel).toContainText('the same ID was proposed twice');
-    await expect(panel).toContainText('Local proposal');
-    await expect(panel).toContainText('External proposal');
-    await panel.getByRole('button', { name: 'Keep both' }).click();
     await waitForSaved(page);
     const source = await boardSource(page);
     expect(source).toContain('AO-007 — External proposal');
     expect(source).toContain('AO-008 — Local proposal');
-    await expect(panel).toBeHidden();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
   });
 
   test('does not interrupt a drag when an earlier automatic edit finishes saving', async ({ page }) => {
@@ -256,17 +392,16 @@ test.describe('semantic board changes', () => {
     expect(await boardSource(page)).toContain('Saved while dragging');
   });
 
-  test('reports a clean external history rewrite without silently refreshing it', async ({ page }) => {
+  test('accepts an external history rewrite without a question', async ({ page }) => {
     await openBoard(page);
     const original = await historySource(page);
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
       harness.externalWrite({ historySource: harness.historySource().replace('Ship assignment history', 'Rewritten history title') });
     });
-    await expect(page.locator('#mergeConflictPanel')).toContainText('rewritten or truncated');
-    await expect(page.locator('#saveStateLabel')).toHaveText('1 change needs a decision');
+    await expect.poll(() => historySource(page)).toContain('Rewritten history title');
     expect(await historySource(page)).not.toBe(original);
-    await expect(page.locator('#mergeConflictExport')).toBeVisible();
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
     await expect(page.locator('#saveReviewDialog')).toBeHidden();
   });
 });

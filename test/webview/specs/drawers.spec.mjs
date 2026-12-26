@@ -224,9 +224,9 @@ test('keeps analytics behind settings and autosaved writes when closing', async 
 
 test('fits a mobile dark drawer and keeps actions visible while scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?standalone');
+  await page.goto('/?standalone#board');
   await page.locator('#startThemeButton').click();
-  await page.locator('#startNewBoardButton').click();
+  await page.locator('#welcomeNewBoardButton').click();
   await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
   for (let index = 0; index < 4; index += 1) await page.locator('#addPersonButton').click();
@@ -278,10 +278,9 @@ test('keeps validation and external notices accessible inside the active drawer'
   await page.evaluate(() => window.ledgerboardHarness.externalWrite({
     boardSource: '# Harness Board\n\n---\n\n## Inbox\n\n- [ ] broken ticket line\n',
   }));
-  await expect(page.locator('#settingsNoticeSlot #externalChangeNotice')).toBeVisible();
-  await expect(page.locator('#settingsNoticeSlot #externalChangeNotice')).toContainText('cannot be loaded');
-  await page.locator('#externalDismissButton').click();
-  await expect(page.locator('#settingsPeopleTab')).toBeFocused();
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
   await page.locator('#settingsCloseButton').click();
+  await expect(page.locator('#projectConflictDialog')).toContainText('BOARD.md cannot be read.');
+  await page.locator('#projectConflictClose').click();
   await expect(page.locator('#settingsNoticeSlot #externalChangeNotice')).toHaveCount(0);
 });

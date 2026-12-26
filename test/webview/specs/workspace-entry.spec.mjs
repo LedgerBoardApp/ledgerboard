@@ -237,10 +237,14 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
       expect(await diagramTreeRequests(page)).toBe(1);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await diagramTreeRequests(page)).toBe(1);
+      await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+      await expect.poll(() => diagramTreeRequests(page)).toBe(2);
 
       await page.locator('#startHomeLink').click();
       await expect(start(page)).toBeVisible();
-      expect(await diagramTreeRequests(page)).toBe(1);
+      expect(await diagramTreeRequests(page)).toBe(2);
       await start(page).getByRole('button', { name: 'New board' }).click();
       await expect(page.locator('#boardView')).toBeVisible();
       // Loading a board refreshes the gallery's context; showing Diagrams itself must not read again.

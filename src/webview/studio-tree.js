@@ -113,6 +113,7 @@
     let refreshAgain = false;
     let destroyed = false;
     let lastOpenPath = null;
+    let away = standalone && root.document?.visibilityState === "hidden";
 
     const state = {
       status: "idle",
@@ -695,15 +696,21 @@
     });
 
     function onFocus() {
+      if (!away) return;
+      away = false;
       if (state.status === "ready" || state.status === "error") void refresh();
     }
 
     function onVisibility() {
-      if (root.document?.visibilityState === "visible") onFocus();
+      if (root.document?.visibilityState === "hidden") away = true;
+      else if (root.document?.visibilityState === "visible") onFocus();
     }
+
+    function onBlur() { away = true; }
 
     if (standalone) {
       root.addEventListener?.("focus", onFocus);
+      root.addEventListener?.("blur", onBlur);
       root.document?.addEventListener?.("visibilitychange", onVisibility);
     }
 
@@ -755,6 +762,7 @@
         offTreeChanged?.();
         if (standalone) {
           root.removeEventListener?.("focus", onFocus);
+          root.removeEventListener?.("blur", onBlur);
           root.document?.removeEventListener?.("visibilitychange", onVisibility);
         }
       },

@@ -662,7 +662,7 @@ test('real recovery notices and pending review remain suspended, not exposed in 
   await page.evaluate(() => { window.location.hash = 'example'; });
   await expect(board(page)).toBeVisible();
   await expect(page.locator('#saveReviewDialog')).toBeHidden();
-  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('#mergeConflictPanel')).toHaveCount(0);
   await expect(page.locator('#externalChangeNotice')).toBeHidden();
   await expect(page.locator('#statusMessage')).toContainText('Interactive preview');
   await returnFromSample(page);

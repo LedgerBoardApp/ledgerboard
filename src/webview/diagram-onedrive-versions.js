@@ -16,9 +16,6 @@
     "consent-denied": "Microsoft consent was not granted. OneDrive remains disconnected.",
     "reconnect-required": "Reconnect OneDrive diagram versions to continue.",
     "offline-pending": "OneDrive is unavailable. Your local diagram is unchanged. Try again when online.",
-    "missing-board": "This OneDrive folder does not contain a complete LedgerBoard board.",
-    "invalid-board": "Choose a complete, valid LedgerBoard board bundle.",
-    partial: "Some board files were saved. Check the folder before retrying; no complete save was reported.",
   };
 
   function folderPath(value) {
@@ -221,7 +218,7 @@
             }
             if (pending) throw new VersionError("Check the interrupted OneDrive save before switching folders.", "pending");
             folder = path;
-            result = message.board ? { versions: [] } : await list();
+            result = await list();
             break;
           }
           case "diagramOneDriveFolders": {
@@ -254,18 +251,6 @@
             const source = await verifiedSource({ name }, true);
             if (source === null) throw new VersionError("That OneDrive file is no longer available.");
             result = { source, title: documentFor(source).title };
-            break;
-          }
-          case "diagramOneDriveBoardRead": {
-            activeTransport();
-            if (!transport.boardRead) throw new VersionError("Board storage is unavailable in this OneDrive connector.", "invalid-board");
-            result = await transport.boardRead(folderPath(message.path ?? folder));
-            break;
-          }
-          case "diagramOneDriveBoardSave": {
-            activeTransport();
-            if (!transport.boardSave) throw new VersionError("Board storage is unavailable in this OneDrive connector.", "invalid-board");
-            result = await transport.boardSave(folderPath(message.path ?? folder), message.bundle, message.expected);
             break;
           }
           default: throw new VersionError("Unknown OneDrive diagram request.");

@@ -65,6 +65,7 @@ export interface BundleSaveRequest {
   recovery?: BundleSaveRecovery;
   merge?: boolean;
   resolutions?: Record<string, MergeResolution>;
+  replaceInvalid?: boolean;
 }
 
 export interface ReviewedBundleSave {

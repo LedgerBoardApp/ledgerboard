@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 import { expect, test } from '@playwright/test';
 
 import fixture from '../../fixtures/project-onedrive.js';
@@ -6,6 +8,7 @@ import { simpleDiagram } from './studio-panels-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const { install } = fixture;
+const model = createRequire(import.meta.url)('../../../src/webview/board-model.js');
 
 async function fake(page, options = {}) {
   await page.addInitScript({ content: `(${install.toString()})(window, ${JSON.stringify({ browser: true, ...options })});` });
@@ -691,6 +694,65 @@ for (const [field, remote] of [['title', 'description'], ['description', 'title'
     await input.pressSequentially('the rest');
     await expect(input).toHaveValue('Half a sentence, and the rest');
   });
+}
+
+test('an unanswered OneDrive ticket keeps mine, receives other fields and saves unrelated work', async ({ page }) => {
+  const drive = install({});
+  await sharedFake(page, drive);
+  await newBoard(page);
+  await quickAdd(page, 'Starting title');
+  await choose(page, 'Waiting ticket');
+  const path = appFile('Waiting ticket');
+  await expect.poll(() => drive.files()[path]).toContain('Starting title');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  drive.offline(true);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine here');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('Mine here');
+  const remote = modelSource(drive.files()[path], (board) => { board.columns[0].cards[0].title = 'Theirs there'; });
+  drive.put(path, remote);
+  drive.offline(false);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('here and on another computer');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+
+  await page.reload();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#projectPlaceButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await quickAdd(page, 'Another ticket');
+  await expect.poll(() => drive.files()[path]).toContain('Another ticket');
+  expect(drive.files()[path]).toContain('Theirs there');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
+
+  drive.put(path, modelSource(drive.files()[path], (board) => {
+    board.columns[0].cards.find((card) => card.id === 'AO-001').detailValues.description = 'A later external detail';
+  }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await expect.poll(() => drive.files()[path]).toContain('A later external detail');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await page.locator('#saveStateAction').click();
+  await page.locator('#projectConflictMine').click();
+  await expect.poll(() => drive.files()[path]).toContain('Mine here');
+  expect(drive.files()[path]).toContain('A later external detail');
+  expect(drive.files()[path]).toContain('Another ticket');
+});
+
+function modelSource(source, edit) {
+  const board = model.parseBoard(source);
+  edit(board);
+  return model.serializeBoard(board);
 }
 
 test('opening a project on this device works offline and never asks to sign in again', async ({ page }) => {
@@ -1422,7 +1484,7 @@ test('phone project states keep short labels clear of the cloud and theme button
       ['auth', 'Sign in to OneDrive', 'Sign in'],
       ['offline', 'Will save when the connection is back', 'Offline'],
       ['full', 'OneDrive is full. Your copy is safe here.', 'Full'],
-      ['conflict', 'Changed in both places. Your copy is still here.', 'Changed'],
+      ['conflict', 'Changed in both places. Your copy is still here.', 'Choose'],
       ['retry', 'OneDrive is busy. Your changes will save shortly.', 'Not saved'],
       ['error', 'Could not save. Your copy is still here.', 'Not saved'],
     ];
@@ -1564,7 +1626,7 @@ test('an incoming diagram question waits while typing and the bar opens it witho
     drive.put(path, window.LedgerBoardDiagram.writeDiagram(document));
     window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
   }, path);
-  await expect(page.locator('#saveStateAction')).toHaveAttribute('data-short', 'Changed');
+  await expect(page.locator('#saveStateAction')).toHaveAttribute('data-short', 'Choose');
   await expect(page.locator('#projectConflictDialog')).toBeHidden();
   await expect(page.locator('#cardTitle')).toBeFocused();
   await expect(page.locator('#cardTitle')).toHaveValue('Still typing');
@@ -1755,7 +1817,7 @@ test('a ticket typed while a focus check is reading keeps both without a questio
   await quickAdd(page, 'Mine');
   await page.evaluate(() => window.__releaseProjectRead());
   await expect.poll(() => page.evaluate(() => Boolean(window.__projectRemoteSeen))).toBe(true);
-  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('#mergeConflictPanel')).toHaveCount(0);
   await expect(page.locator('.kanban-card').filter({ hasText: 'Mine' })).toHaveCount(1);
   await page.evaluate(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
@@ -1765,7 +1827,7 @@ test('a ticket typed while a focus check is reading keeps both without a questio
   const titles = await page.evaluate(() => window.LedgerBoardModel.parseBoard(window.__projectDrive.files()['Apps/LedgerBoard/Focus race/BOARD.md'])
     .columns[0].cards.map((card) => [card.id, card.title]));
   expect(titles).toEqual([['AO-001', 'First'], ['AO-002', 'Second'], ['AO-003', 'Theirs'], ['AO-004', 'Mine']]);
-  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('#mergeConflictPanel')).toHaveCount(0);
   await expect(page.locator('.kanban-card').filter({ hasText: 'Mine' })).toHaveCount(1);
 });
 
@@ -1819,7 +1881,7 @@ test('a ticket saved while an offline project is being checked never disappears'
   })).toContain('B three');
   await page.evaluate(() => window.__releaseProjectRead());
   await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Late ticket/BOARD.md'])).toContain('B three');
-  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('#mergeConflictPanel')).toHaveCount(0);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
   const titles = await page.evaluate(() => window.LedgerBoardModel.parseBoard(window.__projectDrive.files()['Apps/LedgerBoard/Late ticket/BOARD.md'])
     .columns[0].cards.map((card) => card.title));

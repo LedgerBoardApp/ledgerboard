@@ -1798,7 +1798,7 @@ suite('Extension Test Suite', function () {
 		assert.match(html, /window\.LedgerBoardBuildInfo|root\.LedgerBoardBuildInfo = api/);
 	});
 
-	test('keeps the OneDrive proof-of-concept host disabled in the VS Code webview', async () => {
+	test('keeps the OneDrive project host out of VS Code and retains its diagram versions', async () => {
 		const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
 		assert.ok(extension, 'LedgerBoard extension was not discovered by the test host.');
 		const html = new TextDecoder().decode(await vscode.workspace.fs.readFile(
@@ -1816,11 +1816,8 @@ suite('Extension Test Suite', function () {
 			get LedgerBoardGoogleDrive(): unknown { return assert.fail('The standalone host must not initialize Google Drive inside VS Code.'); },
 		};
 		vm.runInNewContext(standalone, { window });
-		assert.match(
-			html,
-			/oneDriveAvailable\s*=\s*standalone\s*&&\s*(?:Boolean\(window\.LedgerBoardOneDrive\)|!!window\.LedgerBoardOneDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/,
-			'The shared UI must keep the connector opt-in and capability-driven.',
-		);
+		assert.doesNotMatch(html, /id="(?:connectOneDriveButton|oneDriveConnectDialog)"/);
+		assert.match(html, /id="diagramOneDriveVersions"/);
 		assert.match(html, /data-ledgerboard-module="onedrive-storage"/);
 		assert.match(html, /data-ledgerboard-module="google-drive-storage"/);
 		assert.match(
@@ -2076,7 +2073,7 @@ suite('Extension Test Suite', function () {
 		});
 	});
 
-	test('semantic workspace staging preserves a rewritten history as an unresolved conflict', async () => {
+	test('semantic workspace staging accepts rewritten history and keeps its current rows', async () => {
 		await withWorkspace('semantic-history', async (root) => {
 			const repository = new BoardRepository(root);
 			await repository.initialize();
@@ -2114,9 +2111,11 @@ suite('Extension Test Suite', function () {
 				saveConfig: false,
 				merge: true,
 			});
-			assert.equal(conflict.conflicts?.[0].kind, 'history-rewrite');
-			assert.equal(conflict.safeChanges, false);
-			assert.deepEqual(conflict.changedFiles, []);
+			assert.deepEqual(conflict.conflicts, []);
+			assert.equal(conflict.safeChanges, true);
+			assert.ok(conflict.changedFiles.includes('BOARD.md'));
+			assert.ok(conflict.next.historySource.includes('Rewritten row'));
+			assert.ok(!conflict.next.historySource.includes('Existing row'));
 			assert.equal((await repository.readFromDisk()).historySource, rewritten);
 		});
 	});

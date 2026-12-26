@@ -78,9 +78,10 @@ separate storage boundary from board contents. Application-shell caching can pre
 LedgerBoard UI for offline relaunch, but it must never cache directory contents, file reads,
 Markdown sources, parsed boards, analytics exports, people, or ticket text.
 
-If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle alone in
-IndexedDB for reconnection. That record contains the handle and no board or history text. A
-subsequent visit queries read/write permission without prompting and automatically loads and
+If a browser can serialize `FileSystemDirectoryHandle`, the app stores that handle in IndexedDB
+for reconnection. When a field question is still open, a separate record keeps only the values
+in both places and that field's original value; it is removed when the question is answered.
+A subsequent visit queries read/write permission without prompting and automatically loads and
 validates the current on-disk bundle when access is still granted. Direct landing-page and sample
 entry, including reload, defer the file reads; the previous board can still be opened explicitly
 from Home. If access needs review, **Reauthorize previous board** requires a new user gesture to

@@ -20,14 +20,6 @@ async function mock(page) {
       boardRead: async () => { state.opened += 1; return { bundle, revisions: {} }; },
       boardSave: async (_repository, path, branch, value) => { state.saved.push({ path, branch, value }); return { commit: 'fixture-commit' }; },
     };
-    window.__ledgerboardDiagramOneDriveConnect = async () => ({
-      folders: async () => [{ id: 'boards', name: 'Boards' }],
-      folder: async (path) => ({ id: path, name: path }),
-      list: async () => [],
-      boardRead: async () => { state.opened += 1; return { bundle, revisions: {} }; },
-      boardSave: async (path, value) => { state.saved.push({ path, value }); return { revisions: {} }; },
-      disconnect: async () => {},
-    });
   }, { bundle: board });
 }
 
@@ -56,18 +48,17 @@ test('the public board can be saved explicitly to GitHub and opened as a local c
   expect(await page.evaluate(() => window.__boardCloudMock.opened)).toBe(1);
 });
 
-test('the public board can choose an arbitrary OneDrive folder and save all three files', async ({ page }) => {
+test('the board cloud menu keeps GitHub copies but sends OneDrive to whole-project storage', async ({ page }) => {
   await mock(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await boardAction(page, '#boardCloudButton');
-  await page.getByRole('dialog', { name: 'Board cloud storage' }).getByRole('button', { name: 'Save to OneDrive' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Save board to OneDrive' });
-  await dialog.getByRole('button', { name: 'Open folder Boards' }).click();
-  await dialog.getByRole('button', { name: 'Save board to this folder' }).click();
-  await expect(dialog.getByRole('status').first()).toContainText('Saved board');
-  expect(await page.evaluate(() => window.__boardCloudMock.saved[0].path)).toBe('Boards');
-  expect(await page.evaluate(() => Object.keys(window.__boardCloudMock.saved[0].value))).toEqual(['boardSource', 'configSource', 'historySource']);
+  const dialog = page.getByRole('dialog', { name: 'Board cloud storage' });
+  await expect(dialog.getByRole('button', { name: /OneDrive/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Save to GitHub' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.locator('#draftSaveShortcut').click();
+  await expect(page.getByRole('dialog', { name: 'Where should this project live?' }).locator('#projectPlaceOneDrive')).toBeVisible();
 });
 
 test('public Pages offers explicit board copies without enabling legacy automatic board sync', async ({ page }) => {
