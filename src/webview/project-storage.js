@@ -1559,7 +1559,7 @@
         retry: `${name} is busy. Your changes will save shortly.`,
         error: error?.code && ["forbidden", "configuration-error", "updating", "protected", "too-large", "too-many"].includes(error.code) && error.message
           ? error.message : `${name} could not be checked. Your copy is still here.` }[kind];
-      return       state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions, questions), message,
+      return state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions, questions), message,
         ...(error?.code && record.place === "github" ? { code: error.code, retryAfter: error.retryAfter } : {}) });
     }
 
