@@ -5,7 +5,7 @@
   const places = {
     computer: { path: ["Documents", "Website launch"], note: "Keep the board and its diagrams together in a folder on your computer." },
     onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep the whole project in one OneDrive folder. Open it on any computer you sign in to; changes save by themselves." },
-    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep separate copies of the board and each diagram in GitHub. They do not sync as one folder." },
+    github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep the board, diagrams and their links together in a GitHub repository. Each pause saves one commit." },
   };
 
   function element(tag, className, text) {
@@ -34,8 +34,6 @@
     const folderButton = byId("startChooseFolderButton");
     const savedButton = byId("startSavedBoardButton");
     const stage = byId("landingStage");
-    const cloudDialog = byId("landingCloudDialog");
-    const cloudTitle = byId("landingCloudTitle");
     const model = root.LedgerBoardModel;
     const sampleApi = root.LedgerBoardSample;
     const demo = root.LedgerBoardLandingDemo;
@@ -45,8 +43,6 @@
     let continueView = null;
     let directory = { canChoose: true, hasSavedBoard: false, permission: "" };
     let guideOpener = null;
-    let cloudOpener = null;
-    let provider = "";
     let selectedDiagram = null;
     let selectedCard = null;
     let dragging = null;
@@ -208,14 +204,6 @@
     function closeGuide() { if (dialog.open) dialog.close(); }
     function enterBoard() { closeGuide(); setView("board"); }
 
-    function openCloudDialog(next, opener) {
-      provider = next;
-      cloudOpener = opener;
-      cloudTitle.textContent = `Open from ${next === "github" ? "GitHub" : "OneDrive"}`;
-      cloudDialog.showModal();
-      byId("landingCloudBoard").focus();
-    }
-
     function closeOpenMenu(restore = false) {
       const trigger = byId("landingOpenMenuButton");
       const menu = byId("landingOpenMenu");
@@ -232,11 +220,6 @@
       menu.hidden = false;
       trigger.setAttribute("aria-expanded", "true");
       menu.querySelector("button").focus();
-    }
-
-    function chooseCloud(kind) {
-      cloudDialog.close();
-      openCloud(provider, kind, cloudOpener);
     }
 
     function makeBoard(key) { const state = demo.board(model, sampleApi, key); boards.set(key, state); return state.board; }
@@ -656,7 +639,7 @@
       for (const button of home.querySelectorAll("[data-landing-provider]")) button.addEventListener("click", () => {
         closeOpenMenu();
         if (button.dataset.landingProvider === "onedrive") openProject({ currentTarget: byId("landingOpenMenuButton") });
-        else openCloudDialog(button.dataset.landingProvider, byId("landingOpenMenuButton"));
+        else openCloud(button.dataset.landingProvider, "board", byId("landingOpenMenuButton"));
       });
       for (const link of home.querySelectorAll("[data-landing-sample]")) link.addEventListener("click", (event) => {
         if (!plain(event)) return;
@@ -731,10 +714,6 @@
     savedButton.addEventListener("click", () => { enterBoard(); openSavedFolder(); });
     byId("startImportFilesButton").addEventListener("click", () => { enterBoard(); importFiles(); });
     byId("startImportFolderButton").addEventListener("click", () => { enterBoard(); importFolder(); });
-    byId("landingCloudClose").addEventListener("click", () => cloudDialog.close());
-    cloudDialog.addEventListener("close", () => { if (cloudOpener?.isConnected) cloudOpener.focus(); });
-    byId("landingCloudBoard").addEventListener("click", () => chooseCloud("board"));
-    byId("landingCloudDiagram").addEventListener("click", () => chooseCloud("diagram"));
     home.addEventListener("dragover", (event) => {
       if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) event.preventDefault();
     });
@@ -752,7 +731,7 @@
     root.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (event) => { if (event.matches) stopAutoplay(); });
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, openCloudDialog, workspace: () => lastWorkspace });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, workspace: () => lastWorkspace });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });

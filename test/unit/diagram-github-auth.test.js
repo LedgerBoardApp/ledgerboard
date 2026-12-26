@@ -36,3 +36,80 @@ test('the browser broker rejects unreviewed origins and permits loopback only as
   assert.throws(() => createDiagramGithubBroker({ brokerUrl: 'https://untrusted.test/github', open: () => ({}) }), { code: 'unavailable' });
   assert.doesNotThrow(() => createDiagramGithubBroker({ brokerUrl: 'http://127.0.0.1:8788/github', allowCustom: true, open: () => ({}) }));
 });
+
+test('GitHub sign-in ignores a closed popup and keeps polling until the service accepts it', async () => {
+  const states = [];
+  let polls = 0;
+  let closed = true;
+  let clock = 0;
+  const broker = createDiagramGithubBroker({
+    origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => closed, close: () => {} }),
+    random: () => 'a'.repeat(43), now: () => clock, sleep: async (ms) => { clock += ms; },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/sessions')) return Response.json({ sessionId: 'fixture', state: 'fixture', authorizationUrl: 'https://github.com/login/oauth/authorize?state=fixture' });
+      if (++polls < 12) return Response.json({ pending: true }, { status: 202 });
+      return Response.json({ connected: true, login: 'fixture-user' });
+    },
+  });
+  assert.deepEqual(await broker.connect({ onState: (value) => states.push(value) }), { login: 'fixture-user' });
+  assert.equal(polls, 12);
+  assert.ok(states.some((value) => value.state === 'waiting'));
+  assert.ok(states.some((value) => value.state === 'closed'));
+});
+
+test('GitHub sign-in allows Cancel and Try again while still accepting a late answer', async () => {
+  const states = [];
+  let polls = 0;
+  let clock = 0;
+  let options;
+  const broker = createDiagramGithubBroker({
+    origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => true, close: () => {} }),
+    random: () => 'a'.repeat(43), now: () => clock, sleep: async (ms) => { clock += ms; },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/sessions')) return Response.json({ sessionId: 'fixture', state: 'fixture', authorizationUrl: 'https://github.com/login/oauth/authorize?state=fixture' });
+      if (url.endsWith('/disconnect')) return Response.json({});
+      if (++polls === 12) { options?.retry?.(); return Response.json({ pending: true }, { status: 202 }); }
+      if (polls < 25) return Response.json({ pending: true }, { status: 202 });
+      return Response.json({ connected: true, login: 'fixture-user' });
+    },
+  });
+  const result = await broker.connect({ onState: (value) => { states.push(value); options = value; } });
+  assert.deepEqual(result, { login: 'fixture-user' });
+  assert.ok(states.filter((value) => value.state === 'closed').length >= 2);
+  const cancellation = new AbortController();
+  let cancelClock = 0;
+  let disconnects = 0;
+  const cancel = createDiagramGithubBroker({
+    origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => false, close: () => {} }),
+    random: () => 'a'.repeat(43), now: () => cancelClock, sleep: async (ms) => { cancelClock += ms; },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/sessions')) return Response.json({ sessionId: 'fixture', state: 'fixture', authorizationUrl: 'https://github.com/login/oauth/authorize?state=fixture' });
+      if (url.endsWith('/disconnect')) { disconnects++; return Response.json({}); }
+      return Response.json({ pending: true }, { status: 202 });
+    },
+  });
+  await assert.rejects(cancel.connect({ signal: cancellation.signal, onState: () => cancellation.abort() }), { code: 'cancelled' });
+  assert.equal(disconnects, 1);
+});
+
+test('GitHub sign-in retries temporary status failures and slows polling after one minute', async () => {
+  let polls = 0;
+  let clock = 0;
+  const pauses = [];
+  const broker = createDiagramGithubBroker({
+    origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => false, close: () => {} }),
+    random: () => 'a'.repeat(43), now: () => clock, sleep: async (ms) => { pauses.push(ms); clock += ms; },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/sessions')) return Response.json({ sessionId: 'fixture', state: 'fixture', authorizationUrl: 'https://github.com/login/oauth/authorize?state=fixture' });
+      polls++;
+      if (polls === 1) throw new Error('connection changed');
+      if (polls === 2) return new Response(null, { status: 503 });
+      if (polls === 3) return Response.json({ error: 'rate', retryAfter: 1000 }, { status: 429 });
+      if (polls < 63) return Response.json({ pending: true }, { status: 202 });
+      return Response.json({ connected: true, login: 'fixture-user' });
+    },
+  });
+  assert.deepEqual(await broker.connect(), { login: 'fixture-user' });
+  assert.equal(polls, 63);
+  assert.deepEqual(pauses, [...Array(60).fill(1000), 3000, 3000]);
+});

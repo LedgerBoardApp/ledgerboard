@@ -43,10 +43,10 @@ async function split({ host = false, theme = '', hero = false, demo = false, con
         : hero ? html.indexOf('<div class="landing-entry"')
           : demo ? html.indexOf('<div class="landing-stage"')
             : continuePaint ? html.indexOf('<script nonce=', html.indexOf('id="startResume"'))
-              : html.indexOf('</dialog>', html.indexOf('id="landingCloudDialog"'));
+              : html.indexOf('</dialog>', html.indexOf('id="projectPlaceDialog"'));
     if (boundary < 0) throw new Error('The split fixture could not find the end of the landing page.');
     const end = hero || demo || continuePaint || board || app ? boundary : boundary + 9;
-    const finish = continuePaint ? html.indexOf('</dialog>', html.indexOf('id="landingCloudDialog"')) + 9 : html.length;
+    const finish = continuePaint ? html.indexOf('</dialog>', html.indexOf('id="projectPlaceDialog"')) + 9 : html.length;
     const first = html.slice(0, end);
     const second = html.slice(end, finish);
     const current = gate;

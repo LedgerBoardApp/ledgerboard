@@ -18,6 +18,23 @@ test('empty board round-trips byte-for-byte', () => {
   assert.equal(board.columns.length, 5);
 });
 
+test('one matching offline ticket acknowledges only matching fields and keeps other offline changes', () => {
+  const base = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Base' }) });
+  const sent = buildBoard({ Inbox: [card({ id: 'AO-001', title: 'Moved' }), card({ id: 'AO-002', title: 'Offline ticket' })].join('\n\n') });
+  const external = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved' }) });
+  const arrived = model.arrivedBoard({ base, sent, external });
+  assert.equal(model.findCard(model.parseBoard(arrived), 'AO-001').card.title, 'Moved');
+  assert.equal(model.findCard(model.parseBoard(arrived), 'AO-002'), null);
+  assert.equal(model.findCard(model.parseBoard(model.arrivedBoard({ base, sent, external: sent })), 'AO-002').card.title, 'Offline ticket');
+  const only = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved' }) });
+  assert.equal(model.arrivedBoard({ base, sent: only, external: only }), only);
+  const changed = buildBoard({ Inbox: card({ id: 'AO-001', title: 'Moved', priority: 'P1' }) });
+  const partial = model.arrivedBoard({ base, sent: changed, external: only });
+  assert.equal(model.findCard(model.parseBoard(partial), 'AO-001').card.priority, 'P2');
+  assert.equal(model.arrivedBoard({ base, sent: base, external: only }), base);
+  assert.equal(model.findCard(model.parseBoard(model.arrivedBoard({ base, sent: buildBoard(), external: buildBoard() })), 'AO-001'), null);
+});
+
 test('the per-ticket diagram picture is optional, preserved, and written only when off', () => {
   const source = boardWith('- [ ] AO-001 — Picture · P2 · area:internal\n'
     + '    - **Description:** Keep me.\n'

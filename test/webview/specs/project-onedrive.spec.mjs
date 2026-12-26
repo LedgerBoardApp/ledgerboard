@@ -384,7 +384,8 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   expect(Math.abs(pixels.corner[2] - pixels.corner[0])).toBeLessThan(20);
   expect(pixels.center[2] - pixels.center[0]).toBeGreaterThan(60);
   await page.locator('#boardActionsToggle').click();
-  await expect(page.locator('#boardCloudButton svg use')).toHaveAttribute('href', '#board-cloud');
+  await expect(page.locator('#projectPlaceButton svg use')).toHaveAttribute('href', '#board-folder');
+  await expect(page.locator('#boardCloudButton')).toHaveCount(0);
   await expect(page.locator('#projectDisconnectButton')).toHaveText('Sign out of OneDrive');
   await expect(page.locator('#projectDisconnectButton svg use')).toHaveAttribute('href', '#board-signout');
   await expect(page.locator('#projectRemoveButton svg use')).toHaveAttribute('href', '#board-trash');

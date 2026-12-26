@@ -68,8 +68,11 @@ function validatePagesHtml(html, canonicalUrl = CANONICAL_URL) {
     if (/id=["']diagramOneDriveVersions["']|data-ledgerboard-module=["']diagram-onedrive-(?:versions|transport|panel)["']/.test(html)) {
       findings.push('Pages artifact contains separate OneDrive diagram versions.');
     }
-    if (/id="diagramGithubVersions"/.test(html) && !/data-ledgerboard-module=["']diagram-github-panel["']/.test(html)) {
-      findings.push('Pages artifact is missing the opt-in GitHub diagram controls.');
+    if (!/data-ledgerboard-module=["']project-github["']/.test(html) || !/data-ledgerboard-module=["']diagram-github-auth["']/.test(html)) {
+      findings.push('Pages artifact is missing whole-project GitHub storage.');
+    }
+    if (/id=["']diagramGithubVersions["']|data-ledgerboard-module=["']diagram-github-panel["']/.test(html)) {
+      findings.push('Pages artifact contains separate GitHub diagram controls.');
     }
   } else if (/data-ledgerboard-module=["'](?:onedrive-storage|diagram-drive-panel|diagram-onedrive-panel)["']/.test(html)) {
     findings.push('Legacy local-only Pages artifact contains a cloud connector.');

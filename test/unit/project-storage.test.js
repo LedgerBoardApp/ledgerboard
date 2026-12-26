@@ -1079,6 +1079,37 @@ test('a diagram changed in both places survives reload and resolves without losi
   assert.equal(provider.files.get('diagrams/one (other).ledgerdraw').source, 'other');
 });
 
+test('two new drawings under the same name ask instead of replacing the local one', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base']]);
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const path = 'diagrams/same.ledgerdraw';
+  await side.store.write(side.record.id, path, 'mine');
+  provider.files.set(path, { source: 'theirs', revision: 'outside' });
+  await side.sync.check(side.record.id, { force: true });
+  assert.equal(await side.store.read(side.record.id, path), 'mine');
+  assert.equal(provider.files.get(path).source, 'theirs');
+  assert.equal((await side.store.conflicts(side.record.id))[path].kind, 'diagram');
+});
+
+test('a drawing that returns after a local deletion does not stop later drawings arriving', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base']]);
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const path = 'diagrams/returned.ledgerdraw';
+  await side.store.write(side.record.id, path, 'original');
+  await side.sync.flush(side.record.id);
+  await side.store.remove(side.record.id, path);
+  provider.files.set(path, { source: 'original', revision: 'restored' });
+  await side.sync.check(side.record.id, { force: true });
+  assert.equal(await side.store.read(side.record.id, path), null);
+  provider.files.set('diagrams/later.ledgerdraw', { source: 'later', revision: 'new' });
+  await side.sync.check(side.record.id, { force: true });
+  assert.equal(await side.store.read(side.record.id, 'diagrams/later.ledgerdraw'), 'later');
+});
+
 test('remote deletion is undoable, but a changed local file and a deleted board stay here', async () => {
   const { store, record, provider, sync } = await boardSetup();
   const path = 'diagrams/old.ledgerdraw';
@@ -1193,6 +1224,52 @@ test('a lost diagram upload answer does not ask about the same drawing', async (
   assert.deepEqual(await side.store.conflicts(side.record.id), {});
   assert.equal(provider.files.get(path).source, next);
   assert.equal((await side.store.unsure(side.record.id))[path], undefined);
+});
+
+test('a refused diagram upload mark clears when the working copy is back to the saved version', async () => {
+  const { store, record, provider } = await boardSetup();
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  const path = 'diagrams/changed.ledgerdraw';
+  await store.write(record.id, path, 'base');
+  await sync.flush(record.id);
+  await store.write(record.id, path, 'changed');
+  const write = provider.write;
+  provider.write = async (...args) => {
+    if (args[1] === path) throw Object.assign(new Error('Refused'), { code: 'conflict' });
+    return write(...args);
+  };
+  await sync.flush(record.id);
+  assert.deepEqual(sync.state(record.id).conflicts, [path]);
+  await store.write(record.id, path, 'base');
+  await sync.check(record.id, { force: true });
+  assert.deepEqual(await store.conflicts(record.id), {});
+  assert.deepEqual(sync.state(record.id).conflicts, []);
+  assert.equal(sync.state(record.id).state, 'saved');
+});
+
+test('looking at a different remote diagram clears the old lost upload but keeps its real question', async () => {
+  const { store, record, provider } = await boardSetup();
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  const path = 'diagrams/changed.ledgerdraw';
+  await store.write(record.id, path, 'base');
+  await sync.flush(record.id);
+  await store.write(record.id, path, 'lost');
+  const write = provider.write;
+  provider.write = async (...args) => {
+    const revision = await write(...args);
+    if (args[1] === path) throw Object.assign(new Error('Lost'), { code: 'offline' });
+    return revision;
+  };
+  await sync.flush(record.id);
+  assert.deepEqual((await store.unsure(record.id))[path], ['lost']);
+  await store.write(record.id, path, 'local');
+  provider.files.set(path, { source: 'theirs', revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  assert.equal(await store.read(record.id, path), 'local');
+  assert.equal((await store.conflicts(record.id))[path].kind, 'diagram');
+  assert.equal((await store.unsure(record.id))[path], undefined);
 });
 
 test('a focus inside ten seconds schedules one visible check and drops it when hidden', async () => {

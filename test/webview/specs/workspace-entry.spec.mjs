@@ -484,7 +484,7 @@ test('Home offers real fallback import and drop paths when direct folder access 
   await page.locator('#landingOpenMenuButton').click();
   const guide = page.getByRole('dialog', { name: 'Open a project' });
   await guide.getByRole('button', { name: /This computer/ }).click();
-  await expect(guide).toContainText('Works in Chrome and Edge. You can open a project from OneDrive here.');
+  await expect(guide).toContainText('Works in Chrome and Edge. You can open a project from OneDrive or GitHub here.');
   await page.keyboard.press('Escape');
   await page.locator('#landingOpenApp').click();
   await expect(page.getByRole('button', { name: 'Import board files' })).toBeVisible();

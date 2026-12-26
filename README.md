@@ -22,7 +22,7 @@ or proprietary export.
 ## What LedgerBoard does
 
 - **Markdown stays authoritative.** Review every change in Git and edit the files with any text editor.
-- **Local-first by design.** No telemetry or automatic cloud sync. Optional diagram cloud storage
+- **Local-first by design.** No telemetry or automatic cloud sync. Optional project and diagram cloud storage
   is separate from the board and requires explicit consent.
 - **Useful beyond software teams.** Labels can represent projects, clients, products, teams, or workstreams.
 - **History without a database.** Semantic create, move, update, and delete events append to a readable ledger.
@@ -180,12 +180,14 @@ people, tickets, and analytics remain on the selected device. See the
 The [browser support matrix](docs/browser-support.md) distinguishes direct folder access from
 fallback import/export and PWA installation support.
 
-The public web app can keep a whole project in OneDrive: the board, its history and settings,
-diagrams, shape packs and ticket links. Choose **Where it is saved** or **Choose where to save**,
-then **OneDrive**. **Open a project** reuses a working copy on this device or downloads one on
-another computer. The connector uses delegated `Files.ReadWrite.AppFolder` by default; tokens
-stay in current-tab memory. See [OneDrive projects](docs/onedrive-storage.md) for permissions,
-privacy, conflicts and moving between places.
+The public web app can keep a whole project in OneDrive or GitHub: the board, its history and
+settings, diagrams, shape packs and ticket links. Choose **Where it is saved** or **Choose where
+to save**, then select a place. **Open a project** reuses a working copy on this device or
+downloads one on another computer. OneDrive uses delegated `Files.ReadWrite.AppFolder` by
+default; its tokens stay in current-tab memory. GitHub keeps changes together in one commit
+after a pause and uses only the selected repository folder. See [OneDrive projects](docs/onedrive-storage.md)
+for the shared working-copy and conflict rules, and [diagram cloud storage](docs/diagram-cloud-storage.md)
+for GitHub permissions and setup.
 
 The parallel Google Drive proof of concept uses the hidden app-data folder and the non-sensitive
 `drive.appdata` scope. A separately reviewed token broker owns Google OAuth secrets and refresh
@@ -194,17 +196,11 @@ tokens; this static app keeps only a short-lived current-tab access token. See t
 revision/review behavior, privacy, and disconnect details. The public Pages build strips this mode
 along with its network code.
 
-Diagrams also offer separate, opt-in **Google Drive** and **GitHub** controls in the public web
-app and VS Code. VS Code retains separate OneDrive diagram versions. Choose a folder, save a new
-verified version, or open an existing diagram as a local copy. Google uses per-file access and
-its native picker. GitHub lets users choose an installed repository, branch and folder.
-Separate diagram cloud operations never upload the three board Markdown files. See
-[diagram cloud storage](docs/diagram-cloud-storage.md) for setup and recovery.
-
-The public web app also keeps explicit GitHub board copies reachable through **Cloud storage…**.
-Choose **Open from** or **Save to** GitHub, then select a folder. Only the three board Markdown
-files are copied; local edits are not automatically synchronized. GitHub saves the bundle in
-one commit.
+Diagrams also offer separate, opt-in **Google Drive** controls in the public web app and VS
+Code. VS Code retains separate OneDrive diagram versions; a project in a cloned GitHub
+repository uses ordinary files and has no GitHub buttons. Google uses per-file access and its
+native picker. Separate diagram cloud operations never upload the three board Markdown files.
+See [diagram cloud storage](docs/diagram-cloud-storage.md) for setup and recovery.
 
 The canonical application URL is `https://ledgerboard.app/`. The Pages release workflow deploys
 the reviewed self-contained `media/index.html` plus an allowlisted manifest, icons, and

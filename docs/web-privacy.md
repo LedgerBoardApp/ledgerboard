@@ -15,11 +15,11 @@ The LedgerBoard web application has two distinct pieces of data flow:
    people, analytics, or permission state. It does not collect telemetry or use product analytics.
 
 The production Pages document permits only reviewed Microsoft identity/Graph origins, the Google
-APIs origin, and the LedgerBoard broker for explicit diagram cloud actions. Google Drive is not
+APIs origin, and the LedgerBoard broker for explicit GitHub project actions. Google Drive is not
 offered on public Pages. GitHub uses the reviewed broker origin; GitHub user tokens stay on that
 broker, never in browser storage. No request is made until the user chooses to connect, select a
-folder, save, or reopen. Public Pages offers project storage in OneDrive and explicit board copies
-to GitHub; legacy automatic board cloud connectors remain disabled. The `media/index.html`
+folder, save, or reopen. Public Pages offers whole-project storage in OneDrive and GitHub;
+legacy automatic board cloud connectors remain disabled. The `media/index.html`
 artifact has the same reviewed origin allowlist.
 Scripts, styles, and the icon remain bundled in their self-contained documents or use data URLs.
 A connector, sync service, hosted API, or analytics service is not a small exception to local mode:
@@ -101,7 +101,13 @@ device. Microsoft tokens stay in the current tab's memory, never in the working 
 refreshed there while the tab is open. The OneDrive project folder ID is kept in this browser to
 find a renamed folder; file revisions are kept to detect conflicts. No account name or per-file
 provider ID is stored.
-Removing a project from this device does not delete its OneDrive copy. Safari may remove
+Choosing GitHub sends only the selected repository folder's project files to the reviewed
+LedgerBoard broker. The broker keeps GitHub access and renewal tokens on the server; only a
+random session key is kept in the current tab's session storage, never a token or project
+contents. GitHub is contacted only after the user chooses it. Repository paths are listed to
+find projects; no file contents outside the chosen project folder are read or written. The
+GitHub App is limited to selected repositories and their contents.
+Removing a project from this device does not delete its OneDrive or GitHub copy. Safari may remove
 browser-only projects if you do not return for a week; an installed app does not show that warning.
 
 The fallback import workflow stores a validated bundle only in JavaScript memory for the current

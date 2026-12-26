@@ -1,67 +1,32 @@
 import { expect, test } from '@playwright/test';
-import { createRequire } from 'node:module';
-import { createBundle } from '../harness/bundle.mjs';
-import { boardAction } from './helpers.mjs';
+import fixture from '../../fixtures/project-github.js';
 
-const require = createRequire(import.meta.url);
-const model = require('../../../src/webview/board-model.js');
-const { boardSource, configSource, historySource } = createBundle(model, 'empty');
-const board = { boardSource, configSource, historySource };
+const { install } = fixture;
 
 async function mock(page) {
-  await page.addInitScript(({ bundle }) => {
-    const state = window.__boardCloudMock = { saved: [], opened: 0 };
-    window.__ledgerboardDiagramGithubBroker = {
-      connect: async () => ({ login: 'fixture-user' }),
-      disconnect: async () => {},
-      repositories: async () => [{ id: 2, fullName: 'fixture/project', defaultBranch: 'main', push: true }],
-      branches: async () => ['main'],
-      contents: async () => [{ type: 'dir', name: 'boards', path: 'boards' }],
-      boardRead: async () => { state.opened += 1; return { bundle, revisions: {} }; },
-      boardSave: async (_repository, path, branch, value) => { state.saved.push({ path, branch, value }); return { commit: 'fixture-commit' }; },
-    };
-  }, { bundle: board });
+  await page.addInitScript({ content: `(${install.toString()})(window);` });
 }
 
-test('the public board can be saved explicitly to GitHub and opened as a local copy', async ({ page }) => {
+test('the board menu has no separate cloud dialog and GitHub saves the whole project', async ({ page }) => {
   await mock(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#boardWorkspace')).toBeVisible();
-  await boardAction(page, '#boardCloudButton');
-  const chooser = page.getByRole('dialog', { name: 'Board cloud storage' });
-  await chooser.getByRole('button', { name: 'Save to GitHub' }).click();
-  const github = page.getByRole('dialog', { name: 'Save board to GitHub' });
-  await github.getByRole('button', { name: 'Connect GitHub' }).click();
-  await github.getByRole('combobox', { name: 'Repository' }).selectOption('fixture/project');
-  await github.getByRole('button', { name: 'Open folder boards' }).click();
-  await github.getByRole('button', { name: 'Save board to this folder' }).click();
-  await expect(github.getByRole('status').first()).toContainText('Saved board');
-  expect(await page.evaluate(() => window.__boardCloudMock.saved[0].path)).toBe('boards');
-  await github.getByRole('button', { name: 'Done', exact: true }).click();
-  await boardAction(page, '#boardCloudButton');
-  await page.getByRole('dialog', { name: 'Board cloud storage' }).getByRole('button', { name: 'Open from GitHub' }).click();
-  const open = page.getByRole('dialog', { name: 'Open board from GitHub' });
-  await open.getByRole('button', { name: 'Open board from this folder' }).click();
-  await expect(open).toBeHidden();
-  await expect(page.locator('#boardTitle')).toHaveText('Harness board');
-  expect(await page.evaluate(() => window.__boardCloudMock.opened)).toBe(1);
+  await page.locator('#boardActionsToggle').click();
+  await expect(page.locator('#boardCloudButton')).toHaveCount(0);
+  await page.locator('#projectPlaceButton').click();
+  const dialog = page.getByRole('dialog', { name: 'Where should this project live?' });
+  await expect(dialog).toBeVisible();
+  await dialog.locator('#projectPlaceGithub').click();
+  await expect(dialog.getByRole('radio', { name: 'fixture/project, Private' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Save here' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.__projectGithub.commits.length)).toBe(1);
+  expect(await page.evaluate(() => window.__projectGithub.commits[0].additions.map((item) => item.path))).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
+  await expect(page.locator('#boardCloudDialog')).toHaveCount(0);
 });
 
-test('the board cloud menu keeps GitHub copies but sends OneDrive to whole-project storage', async ({ page }) => {
-  await mock(page);
-  await page.goto('/?standalone');
-  await page.locator('#startNewBoardButton').click();
-  await boardAction(page, '#boardCloudButton');
-  const dialog = page.getByRole('dialog', { name: 'Board cloud storage' });
-  await expect(dialog.getByRole('button', { name: /OneDrive/ })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Save to GitHub' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.locator('#draftSaveShortcut').click();
-  await expect(page.getByRole('dialog', { name: 'Where should this project live?' }).locator('#projectPlaceOneDrive')).toBeVisible();
-});
-
-test('public Pages offers explicit board copies without enabling legacy automatic board sync', async ({ page }) => {
+test('public Pages opens the shared place dialog without contacting GitHub before selection', async ({ page }) => {
   const requests = [];
   page.on('request', (request) => {
     if (/^https:\/\/(?:graph\.microsoft\.com|login\.microsoftonline\.com|api\.ledgerboard\.app)/.test(request.url())) requests.push(request.url());
@@ -72,18 +37,17 @@ test('public Pages offers explicit board copies without enabling legacy automati
   const chooser = page.getByRole('dialog', { name: 'Open a project' });
   await expect(chooser.getByRole('button', { name: /OneDrive/ }).first()).toBeVisible();
   await expect(chooser.getByRole('button', { name: /GitHub/ })).toBeVisible();
-  await chooser.getByRole('button', { name: /GitHub/ }).click();
-  const github = page.getByRole('dialog', { name: 'Open from GitHub' });
-  await expect(github.getByRole('button', { name: 'Open board' })).toBeVisible();
-  await expect(github.getByRole('button', { name: 'Open diagram' })).toBeVisible();
   expect(requests).toEqual([]);
-  await github.getByRole('button', { name: 'Close' }).click();
+  await chooser.getByRole('button', { name: /GitHub/ }).click();
+  await expect(chooser.getByRole('radio', { name: 'fixture/project, Private' })).toBeChecked();
+  await expect(page.locator('#landingCloudDialog')).toHaveCount(0);
+  await chooser.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('#connectOneDriveButton')).toBeHidden();
   await expect(page.locator('#connectGoogleDriveButton')).toBeHidden();
   await expect(page.locator('body')).toHaveAttribute('data-board-cloud', 'false');
 });
 
-test('the empty Pages board places explicit OneDrive and GitHub actions beside each other', async ({ page }) => {
+test('the empty Pages board places OneDrive and GitHub beside each other', async ({ page }) => {
   await mock(page);
   await page.goto('/pwa/#board');
   const oneDrive = page.locator('#welcomeOneDriveButton');
@@ -93,11 +57,8 @@ test('the empty Pages board places explicit OneDrive and GitHub actions beside e
   const [first, second] = await Promise.all([oneDrive.boundingBox(), github.boundingBox()]);
   expect(first.y).toBe(second.y);
   expect(first.x + first.width).toBeLessThan(second.x);
-  await oneDrive.click();
+  await github.click();
   const chooser = page.getByRole('dialog', { name: 'Open a project' });
   await expect(chooser).toBeVisible();
-  await expect(chooser.getByRole('button', { name: /OneDrive/ }).first()).toBeVisible();
-  await chooser.getByRole('button', { name: 'Close' }).click();
-  await github.click();
-  await expect(page.getByRole('dialog', { name: 'Open board from GitHub' })).toBeVisible();
+  await expect(chooser.getByRole('radio', { name: 'fixture/project, Private' })).toBeChecked();
 });

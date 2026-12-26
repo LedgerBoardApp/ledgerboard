@@ -687,7 +687,7 @@
         newDiagram,
       });
       mounted.home = mountPart("home", "studioHome", { ...base, newDiagram, revealInSidebar, focusTree,
-        hasVersionHistory: () => ["diagramOneDriveVersions", "diagramDriveVersions", "diagramGithubVersions"]
+        hasVersionHistory: () => ["diagramOneDriveVersions", "diagramDriveVersions"]
           .some(id => byId(id) && !byId(id).hidden),
         openVersionHistory: (anchor) => mounted.topbar?.openVersionHistory?.(anchor) });
       mounted.library = mountPart("library", "studioLibraryPanel", { ...base, startWithShape });

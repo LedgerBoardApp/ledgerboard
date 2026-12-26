@@ -145,7 +145,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       },
       textContent: async () => selector === card ? title || draftTitle
         : selector === '#projectPlaceTitle' ? 'Open a project'
-          : selector === '#projectPlaceMessage' ? 'Works in Chrome and Edge. You can open a project from OneDrive here.' : '',
+          : selector === '#projectPlaceMessage' ? 'Works in Chrome and Edge. You can open a project from OneDrive or GitHub here.' : '',
       waitFor: async ({ state = 'visible' } = {}) => {
         calls.push(['wait', selector, state]);
         assert.equal(visible.has(selector), state === 'visible', `${selector} must be ${state}`);

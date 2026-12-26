@@ -165,12 +165,12 @@ test('packages the OneDrive diagram bridge and live Graph transport without runt
   assert.equal(manifest.contributes.configuration.properties['ledgerBoard.oneDriveClientId'].type, 'string');
 });
 
-test('packages GitHub diagram storage without shipping its broker credentials', () => {
+test('packages the GitHub broker boundary without GitHub buttons or credentials', () => {
   const html = readEntry('extension/media/index.html');
-  assert.match(html, /id="diagramGithubVersions" hidden/);
-  for (const module of ['diagram-github-auth', 'diagram-github-panel']) {
-    assert.ok(html.includes(`data-ledgerboard-module="${module}"`));
-  }
+  assert.doesNotMatch(html, /id="diagramGithubVersions"/);
+  assert.doesNotMatch(html, /data-ledgerboard-module="diagram-github-panel"/);
+  assert.match(html, /data-ledgerboard-module="diagram-github-auth"/);
+  assert.match(html, /data-ledgerboard-module="project-github"/);
   const bundle = readEntry('extension/dist/extension.js');
   assert.ok(bundle.includes('diagramGithubStatus'));
   assert.match(bundle, /api\.ledgerboard\.app[^;]{0,40}\/github/);

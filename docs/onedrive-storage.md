@@ -71,6 +71,9 @@ the technical message and the Markdown comparison for anyone keeping the board i
 When offline, changes stay on this device and save when the connection returns. A 401 renews
 the sign-in once and repeats the request once; only a second 401 asks you to sign in again.
 The app reports conflicts, full storage, throttling and failed saves without discarding work.
+If the answer to a save is lost, only matching ticket fields are treated as received; other
+offline edits still merge or ask. A refused upload does not leave a stale question after you
+return to the saved version.
 Microsoft Graph does not offer a three-file transaction. The working copy saves the board
 files together in IndexedDB, sends them in order, and checks them together before accepting
 an outside change.

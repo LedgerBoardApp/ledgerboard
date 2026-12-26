@@ -545,12 +545,15 @@
     }
     const board = parseBoard(bundle.boardSource);
     const found = findCard(board, question.ticketId);
-    if (!found) return null;
-    if (question.field === "ticket") return found.card;
-    if (question.field === "column") return found.card.columnId;
-    if (question.field === "details") return unknownCardDetails(found.card);
-    if (["description", "assignee", "diagramPicture"].includes(question.field)) return found.card.detailValues[question.field] || "";
-    return found.card[question.field] ?? null;
+    return found ? ticketField(found.card, question.field) : null;
+  }
+
+  function ticketField(card, field) {
+    if (field === "ticket") return card;
+    if (field === "column") return card.columnId;
+    if (field === "details") return unknownCardDetails(card);
+    if (["description", "assignee", "diagramPicture"].includes(field)) return card.detailValues[field] || "";
+    return card[field] ?? null;
   }
 
   const ENTRY_LISTS = { column: "columns", area: "entities", assignee: "people" };
@@ -1193,14 +1196,33 @@
     }));
   }
 
-  function boardArrived({ base, sent, external }) {
+  function arrivedBoard({ base, sent, external }) {
+    const board = parseBoard(base);
     const before = boardCardMap(parseBoard(base));
     const ours = boardCardMap(parseBoard(sent));
     const there = boardCardMap(parseBoard(external));
+    const columns = new Set(board.columns.map((column) => column.id));
+    let changed = false;
+    const put = (ticketId, field, value) => {
+      setTicketQuestion(board, { id: `ticket:${ticketId}:${field}`, scope: "ticket", kind: "field", ticketId, field }, value);
+      changed = true;
+    };
     for (const [id, { card }] of ours) {
-      if (!sameMergeValue(before.get(id)?.card, card) && there.has(id) && sameMergeValue(there.get(id).card, card)) return true;
+      const old = before.get(id)?.card;
+      const now = there.get(id)?.card;
+      if (!now) continue;
+      if (!old) {
+        if (now.title === card.title && columns.has(card.columnId)) put(id, "ticket", card);
+        continue;
+      }
+      for (const field of ["title", "priority", "area", "column", "description", "assignee", "diagramPicture", "details"]) {
+        const value = ticketField(card, field);
+        if (sameMergeValue(ticketField(old, field), value) || !sameMergeValue(ticketField(now, field), value)) continue;
+        if (field !== "column" || columns.has(value)) put(id, field, value);
+      }
     }
-    return [...before.keys()].some((id) => !ours.has(id) && !there.has(id));
+    for (const id of before.keys()) if (!ours.has(id) && !there.has(id)) put(id, "ticket", null);
+    return changed ? serializeBoard(board) : base;
   }
 
   function incomingNumbers({ base, local, external }) {
@@ -3790,7 +3812,7 @@
     renumberHistory,
     incomingNumbers,
     savedNumbers,
-    boardArrived,
+    arrivedBoard,
     moveCard,
     nextCardId,
     normalizeBoardSource,

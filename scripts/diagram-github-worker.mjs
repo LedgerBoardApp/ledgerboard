@@ -7,16 +7,18 @@ export class GithubSessions extends DurableObject {
   async fetch(request) {
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     const { operation, data } = await request.json();
-    const current = await this.ctx.storage.get('session');
-    const next = applyGithubSessionOperation(current, operation, data);
-    if (next) {
-      await this.ctx.storage.put('session', next);
-      await this.ctx.storage.setAlarm(next.expiresAt);
-    } else {
-      await this.ctx.storage.delete('session');
-      await this.ctx.storage.deleteAlarm();
-    }
-    return Response.json(next);
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const current = await this.ctx.storage.get('session');
+      const next = applyGithubSessionOperation(current, operation, data);
+      if (next) {
+        await this.ctx.storage.put('session', next);
+        await this.ctx.storage.setAlarm(next.expiresAt);
+      } else {
+        await this.ctx.storage.delete('session');
+        await this.ctx.storage.deleteAlarm();
+      }
+      return Response.json(next);
+    });
   }
 
   async alarm() {
