@@ -6,6 +6,7 @@ const { after } = require('node:test');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const project = require('../../src/webview/project-storage.js');
 const model = require('../../src/webview/board-model.js');
+const fixtures = require('../fixtures/board-fixtures.js');
 
 const board = 'BOARD.md';
 const syncs = new Set();
@@ -475,6 +476,207 @@ function ticket(source, title, id) {
   return model.serializeBoard(board);
 }
 
+function raceBundle(titles) {
+  return { boardSource: fixtures.buildBoard({ Inbox: titles.map(([id, title]) => fixtures.card({ id, title })).join('\n\n') }),
+    configSource: fixtures.CURRENT_CONFIG, historySource: fixtures.HISTORY };
+}
+
+async function raceComputer(provider, base, name = 'B', options = {}) {
+  if (typeof options === 'function') options = { now: options };
+  const store = project.createStore(null);
+  const record = await store.create({ name });
+  await store.update(record.id, { place: 'onedrive', remote: { root: 'drive', id: 'folder', path: ['Project'] } });
+  for (const [index, path] of project.BOARD.entries()) {
+    const source = [base.boardSource, base.configSource, base.historySource][index];
+    await store.write(record.id, path, source);
+    if (provider.files.has(path)) await store.accept(record.id, [{ path, source, revision: provider.files.get(path).revision }]);
+  }
+  let online = true;
+  const sync = trackedSync({ store, provider, delay: 60_000, authorized: () => online, plan: model.planBundleMergeSave, merge: (value) => {
+    const result = model.mergeBoardBundles(value);
+    options.afterMerge?.(result);
+    return result;
+  }, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource),
+  now: options.now || (() => Date.now()) });
+  sync.place(record.id, 'onedrive');
+  return { store, record, sync, online(value) { online = value; } };
+}
+
+async function raceSeed(provider, base) {
+  for (const [index, path] of project.BOARD.entries()) {
+    provider.files.set(path, { source: [base.boardSource, base.configSource, base.historySource][index], revision: `base-${index}` });
+  }
+}
+
+function raceSave(base, nextBoardSource) {
+  return { base, nextBoardSource, nextConfigSource: base.configSource, saveBoard: true, saveConfig: false, merge: true, project: true };
+}
+
+function raceTitles(source) {
+  return model.parseBoard(source).columns.flatMap((column) => column.cards).map((card) => card.title);
+}
+
+async function raceStored(store, id) {
+  return Object.fromEntries(await Promise.all(project.BOARD.map(async (path, index) =>
+    [['boardSource', 'configSource', 'historySource'][index], await store.read(id, path)])));
+}
+
+function raceGate() {
+  let start; let release;
+  const started = new Promise((resolve) => { start = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  return { started, gate, start, release };
+}
+
+test('project saves and incoming merges preserve a late ticket at every interleaving without a network lock', async () => {
+  for (const phase of ['before read', 'between read and merge', 'between merge and write', 'after merge']) {
+    const provider = fakeProvider();
+    const base = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two']]);
+    await raceSeed(provider, base);
+    let afterMerge;
+    const b = await raceComputer(provider, base, 'B', { afterMerge: (result) => afterMerge?.(result) });
+    const a = await raceComputer(provider, base, 'A');
+    b.online(false);
+    const bOne = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'B one'], ['AO-004', 'B two']]);
+    await b.store.batch(b.record.id, [[board, bOne.boardSource]]);
+    const bThree = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'B one'], ['AO-004', 'B two'], ['AO-005', 'B three']]);
+    const aTwo = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'A one'], ['AO-004', 'A two']]);
+    await a.sync.save(a.record.id, raceSave(base, aTwo.boardSource));
+    await a.sync.flush(a.record.id);
+    b.online(true);
+    const originalRead = provider.read;
+    const gate = raceGate();
+    let releaseRead = false;
+    provider.read = async (folder, path, ...rest) => {
+      const value = await originalRead(folder, path, ...rest);
+      if (path === board && !releaseRead) { releaseRead = true; gate.start(); await gate.gate; }
+      return value;
+    };
+    if (phase === 'before read') await b.sync.save(b.record.id, raceSave(bOne, bThree.boardSource));
+    const checking = b.sync.check(b.record.id, { force: true });
+    if (phase === 'between read and merge') {
+      await gate.started;
+      await b.sync.save(b.record.id, raceSave(bOne, bThree.boardSource));
+    }
+    if (phase === 'between merge and write') {
+      afterMerge = () => { afterMerge = null; void b.sync.save(b.record.id, raceSave(bOne, bThree.boardSource)); };
+    }
+    gate.release();
+    await checking;
+    if (phase === 'after merge') await b.sync.save(b.record.id, raceSave(bOne, bThree.boardSource));
+    await b.sync.flush(b.record.id);
+    const local = await raceStored(b.store, b.record.id);
+    assert.deepEqual(raceTitles(local.boardSource), ['Base one', 'Base two', 'A one', 'A two', 'B one', 'B two', 'B three'], phase);
+    assert.deepEqual(raceTitles(provider.files.get(board).source), raceTitles(local.boardSource), phase);
+    assert.deepEqual((await b.store.conflicts(b.record.id)), {}, phase);
+    assert.equal(model.parseHistory(local.historySource).events.filter((row) => row.title === 'B three' && row.event === 'created').length, 1, phase);
+  }
+});
+
+test('two computers converge through fixed-seed adds, writes, moves, saves and offline checks', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two']]);
+  await raceSeed(provider, base);
+  let clock = Date.parse('2026-12-25T10:00:00.000Z');
+  const a = await raceComputer(provider, base, 'A', () => clock);
+  const b = await raceComputer(provider, base, 'B', () => clock);
+  const sides = [a, b];
+  const drafts = [base, base];
+  const bases = [base, base];
+  const expected = new Map();
+  const counts = [0, 0];
+  let seed = 123456789;
+  const random = (maximum) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % maximum; };
+  for (let step = 0; step < 240; step++) {
+    clock += 1000;
+    const index = random(2);
+    const side = sides[index];
+    const draft = model.parseBoard(drafts[index].boardSource);
+    const own = [...expected].filter(([, value]) => value.owner === index);
+    const operation = random(7);
+    switch (operation) {
+      case 0: {
+        const title = `${index ? 'B' : 'A'} ${++counts[index]}`;
+        const card = model.createCard(draft, { title, area: 'internal' });
+        draft.columns[0].cards.push(card);
+        expected.set(title, { owner: index, description: '', column: 'inbox' });
+        break;
+      }
+      case 1:
+      case 2: {
+        if (!own.length) break;
+        const [title, value] = own[random(own.length)];
+        const card = draft.columns.flatMap((column) => column.cards).find((item) => item.title === title);
+        if (!card) break;
+        card.detailValues.description = `${title} edit ${step}`;
+        value.description = card.detailValues.description;
+        break;
+      }
+      case 3: {
+        if (!own.length) break;
+        const [title, value] = own[random(own.length)];
+        const current = model.findCard(draft, draft.columns.flatMap((column) => column.cards).find((item) => item.title === title)?.id);
+        if (!current) break;
+        const column = random(2) ? 'doing' : 'next';
+        model.moveCard(draft, current.card.id, column);
+        value.column = column;
+        break;
+      }
+      case 4: {
+        const next = model.serializeBoard(draft);
+        const result = await side.sync.save(side.record.id, raceSave(bases[index], next));
+        drafts[index] = result.bundle;
+        bases[index] = result.bundle;
+        assert.deepEqual(result.conflicts, [], `step ${step}`);
+        break;
+      }
+      case 5:
+        side.online(false);
+        break;
+      case 6:
+        side.online(true);
+        const before = await raceStored(side.store, side.record.id);
+        await side.sync.check(side.record.id, { force: true });
+        await side.sync.flush(side.record.id);
+        const current = await raceStored(side.store, side.record.id);
+        if (drafts[index].boardSource !== bases[index].boardSource) {
+          const result = await side.sync.save(side.record.id, raceSave(bases[index], drafts[index].boardSource));
+          drafts[index] = result.bundle;
+          bases[index] = result.bundle;
+        } else {
+          drafts[index] = current;
+          bases[index] = current;
+        }
+        assert.notEqual(before, null);
+        break;
+    }
+    if (operation < 4) drafts[index] = { ...drafts[index], boardSource: model.serializeBoard(draft) };
+  }
+  for (const [index, side] of sides.entries()) {
+    side.online(true);
+    await side.sync.save(side.record.id, raceSave(bases[index], drafts[index].boardSource));
+  }
+  for (let round = 0; round < 8; round++) {
+    for (const side of sides) {
+      await side.sync.check(side.record.id, { force: true });
+      await side.sync.flush(side.record.id);
+    }
+  }
+  const bundles = await Promise.all(sides.map((side) => raceStored(side.store, side.record.id)));
+  assert.deepEqual(bundles[0], bundles[1]);
+  assert.deepEqual(bundles[0], Object.fromEntries(project.BOARD.map((path, index) =>
+    [['boardSource', 'configSource', 'historySource'][index], provider.files.get(path).source])));
+  const cards = model.parseBoard(bundles[0].boardSource).columns.flatMap((column) => column.cards);
+  assert.deepEqual(cards.map((card) => card.title).sort(), ['Base one', 'Base two', ...expected.keys()].sort());
+  assert.equal(new Set(cards.map((card) => card.id)).size, cards.length);
+  for (const [title, value] of expected) {
+    const card = model.parseBoard(bundles[0].boardSource).columns.flatMap((column) => column.cards).find((item) => item.title === title);
+    assert.equal(card.detailValues.description || '', value.description, title);
+    assert.equal(card.columnId, value.column, title);
+  }
+  for (const side of sides) assert.deepEqual(await side.store.conflicts(side.record.id), {});
+});
+
 test('incoming changes update unchanged files and revisions without reading unchanged paths', async () => {
   const { store, record, provider } = await boardSetup();
   const notices = [];
@@ -571,6 +773,71 @@ test('remote deletion is undoable, but a changed local file and a deleted board 
   assert.equal(provider.files.has(board), false);
 });
 
+test('a failed upload of a deleted file is cleared by a check and the changed copy saves again', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  const path = 'diagrams/changed.ledgerdraw';
+  await store.write(record.id, path, 'old');
+  await sync.flush(record.id);
+  await store.write(record.id, path, 'drawn while offline');
+  provider.files.delete(path);
+  const write = provider.write;
+  provider.write = async (...args) => {
+    if (args[1] === path && args[3] && !provider.files.has(path)) throw Object.assign(new Error('Deleted'), { code: 'deleted' });
+    return write(...args);
+  };
+  await sync.flush(record.id);
+  assert.deepEqual(sync.state(record.id).conflicts, [path]);
+  await sync.check(record.id, { force: true });
+  assert.equal(await store.read(record.id, path), 'drawn while offline');
+  assert.equal(provider.files.get(path).source, 'drawn while offline');
+  assert.deepEqual(sync.state(record.id).conflicts, []);
+  assert.equal(sync.state(record.id).state, 'saved');
+  await store.write(record.id, path, 'next change');
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(path).source, 'next change');
+});
+
+test('a focus inside ten seconds schedules one visible check and drops it when hidden', async () => {
+  const { store, record, provider } = await boardSetup();
+  let checks = 0;
+  const tree = provider.tree;
+  let visible = true;
+  let time = 0;
+  const timers = new Map();
+  let timerId = 0;
+  const arrivals = [];
+  provider.tree = async (...args) => { checks++; const result = await tree(...args); for (const resolve of arrivals.splice(0)) resolve(); return result; };
+  const next = () => new Promise((resolve) => arrivals.push(resolve));
+  const schedule = (callback, delay) => { const id = ++timerId; timers.set(id, { callback, delay }); return id; };
+  const cancel = (id) => timers.delete(id);
+  const sync = trackedSync({ store, provider, delay: 60_000, now: () => time, visible: () => visible, checkInterval: 20, schedule, cancel });
+  sync.place(record.id, 'onedrive');
+  await sync.check(record.id);
+  assert.equal(checks, 1);
+  time = 5;
+  await sync.check(record.id);
+  await sync.check(record.id);
+  assert.equal(checks, 1);
+  assert.deepEqual([...timers.values()].map((timer) => timer.delay), [15]);
+  time = 20;
+  const [first, timer] = [...timers][0];
+  timers.delete(first);
+  timer.callback();
+  await next();
+  assert.equal(checks, 2);
+  time = 25;
+  visible = false;
+  await sync.check(record.id);
+  const [hidden, hiddenTimer] = [...timers][0];
+  timers.delete(hidden);
+  hiddenTimer.callback();
+  assert.equal(checks, 2);
+  visible = true;
+  time = 45;
+  await sync.check(record.id);
+  assert.equal(checks, 3);
+});
+
 test('a gone project or all its files never empties the working copy', async () => {
   const { store, record, provider, sync } = await boardSetup();
   provider.files.clear();
@@ -622,6 +889,28 @@ test('incoming decisions compare the current file inside the database transactio
   assert.equal(await store.read(record.id, 'diagrams/one.ledgerdraw'), 'initial');
   assert.deepEqual(await store.accept(record.id, [{ path: 'diagrams/one.ledgerdraw', source: 'remote', expected: 'initial' }]), ['diagrams/one.ledgerdraw']);
   assert.equal(await store.read(record.id, 'diagrams/one.ledgerdraw'), 'remote');
+});
+
+test('a board decision keeps edits made while the question was open', async () => {
+  for (const choice of ['mine', 'other']) {
+    const { store, record, provider, sync, base } = await boardSetup();
+    await store.write(record.id, board, ticket(base.boardSource, 'Original', 'AO-001'));
+    await sync.flush(record.id);
+    const original = await store.read(record.id, board);
+    const mine = original.replace('Original', 'Mine');
+    const other = original.replace('Original', 'Theirs');
+    await store.write(record.id, board, mine);
+    provider.files.set(board, { source: other, revision: 'outside' });
+    await sync.check(record.id);
+    const latest = ticket(mine.replace('Mine', 'Mine later'), 'Added while deciding', 'AO-002');
+    await store.write(record.id, board, latest);
+    await sync.resolve(record.id, board, 'merged', { bundle: { ...base, boardSource: choice === 'mine' ? mine : other } });
+    const stored = await store.read(record.id, board);
+    assert.match(stored, /Mine later/);
+    assert.match(stored, /Added while deciding/);
+    if (choice === 'mine') assert.equal((await store.conflicts(record.id))[board], undefined);
+    else assert.equal((await store.conflicts(record.id))[board].kind, 'board');
+  }
 });
 
 test('a file edited during a remote read is reconsidered instead of overwritten', async () => {
@@ -715,6 +1004,8 @@ test('an invalid remote board stays out and only a missing BOARD.md asks a quest
   assert.equal(provider.files.has('KANBAN-CONFIG.md'), true);
   assert.equal(provider.files.has('KANBAN-HISTORY.md'), true);
   assert.deepEqual(await store.conflicts(record.id), {});
+  assert.equal((await store.revision(record.id, 'KANBAN-CONFIG.md')).deleted, undefined);
+  assert.equal((await store.revision(record.id, 'KANBAN-HISTORY.md')).deleted, undefined);
 });
 
 test('saving ours waits for an in-flight incoming check before clearing a board conflict', async () => {

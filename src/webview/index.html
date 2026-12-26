@@ -53,6 +53,9 @@
           <symbol id="board-folder" viewBox="0 0 24 24"><path d="M3 18V5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3H19A1.5 1.5 0 0 1 20.5 8v2M3 18l2.3-7a1.6 1.6 0 0 1 1.6-1.1h14.2a1 1 0 0 1 .95 1.35l-2.6 7.6a2 2 0 0 1-1.9 1.35H5A2 2 0 0 1 3 18Z"/></symbol>
           <symbol id="board-save" viewBox="0 0 24 24"><path d="M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 0v7h10V3M8 21v-7h8v7"/></symbol>
           <symbol id="board-export" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></symbol>
+          <symbol id="board-cloud" viewBox="0 0 24 24"><path d="M6.5 18a4.5 4.5 0 0 1-.8-8.9A6.5 6.5 0 0 1 18 8a5 5 0 0 1 .5 10Z"/></symbol>
+          <symbol id="board-signout" viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m4-12 4 4-4 4m4-4H9"/></symbol>
+          <symbol id="board-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></symbol>
           <symbol id="board-reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-10v4h-4"/></symbol>
           <symbol id="board-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
           <symbol id="board-chain" viewBox="0 0 30 24"><path d="M13 16a6 6 0 0 1 0-8l4-4a6 6 0 0 1 8.5 8.5l-3 3" stroke="var(--violet)"/><path d="M17 8a6 6 0 0 1 0 8l-4 4a6 6 0 0 1-8.5-8.5l3-3" stroke="var(--coral)"/></symbol>
@@ -76,7 +79,7 @@
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
               <button class="secondary-button" id="draftSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Save to folder</span></button>
-              <button class="secondary-button" id="boardCloudButton" type="button" role="menuitem" aria-haspopup="dialog" hidden>Cloud storage…</button>
+              <button class="secondary-button" id="boardCloudButton" type="button" role="menuitem" aria-haspopup="dialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-cloud"/></svg><span>Cloud storage…</span></button>
               <button class="secondary-button" id="connectButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span id="connectButtonLabel">Switch board</span></button>
               <button class="secondary-button" id="connectOneDriveMenuButton" type="button" role="menuitem" hidden>Open from OneDrive</button>
               <button class="secondary-button" id="connectGoogleDriveMenuButton" type="button" role="menuitem" hidden>Open from Google Drive</button>
@@ -88,8 +91,8 @@
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
               <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
               <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden>Forget this folder</button>
-              <button class="secondary-button" id="projectDisconnectButton" type="button" role="menuitem" hidden>Disconnect</button>
-              <button class="secondary-button" id="projectRemoveButton" type="button" role="menuitem" hidden>Remove from this device</button>
+              <button class="secondary-button" id="projectDisconnectButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Sign out of OneDrive</span></button>
+              <button class="secondary-button" id="projectRemoveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-trash"/></svg><span>Remove from this device</span></button>
               <div class="menu-divider" role="separator"></div>
               <button id="projectGuideButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>
               <button class="icon-button about-button" id="aboutButton" type="button" role="menuitem" title="About LedgerBoard" aria-label="About LedgerBoard" aria-haspopup="dialog"><svg class="board-icon" aria-hidden="true"><use href="#board-info"/></svg><span>About</span></button>
@@ -992,12 +995,12 @@
     </dialog>
 
     <dialog class="confirmation-dialog project-rename-dialog" id="projectRenameDialog" aria-labelledby="projectRenameTitle">
-      <div class="dialog-header"><h2 id="projectRenameTitle">Rename this project</h2><button class="icon-button close-dialog-button" id="projectRenameClose" type="button" aria-label="Close">×</button></div>
+      <div class="dialog-header"><h2 id="projectRenameTitle">Rename this project</h2><button class="icon-button close-dialog-button" id="projectRenameClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
       <form id="projectRenameForm"><label>Project name<input id="projectRenameName" maxlength="120" autocomplete="off" spellcheck="false"></label><div class="dialog-footer"><button class="secondary-button" id="projectRenameCancel" type="button">Cancel</button><button class="primary-button" type="submit">Rename</button></div></form>
     </dialog>
 
     <dialog class="confirmation-dialog project-conflict-dialog" id="projectConflictDialog" aria-labelledby="projectConflictTitle" aria-describedby="projectConflictCopy">
-      <div class="dialog-header"><h2 id="projectConflictTitle" tabindex="-1">This diagram changed in both places.</h2><span id="projectConflictCount" hidden></span><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close">×</button></div>
+      <div class="dialog-header"><h2 id="projectConflictTitle" tabindex="-1">This diagram changed in both places.</h2><span id="projectConflictCount" hidden></span><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
       <div class="dialog-body">
         <p id="projectConflictCopy">Nothing is lost. Which one do you want to use?</p>
         <div class="project-conflict-pictures" id="projectConflictPictures">

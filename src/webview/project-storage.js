@@ -283,7 +283,31 @@
 
     async function activate(id) { await open(true); await put("settings", "active", id); }
 
-    async function pending(id, value) {
+    async function pending(id, value, expected) {
+      if (value !== undefined && expected !== undefined) {
+        await open(true);
+        const matches = (current) => Boolean(current && Object.entries(expected).every(([field, source]) => current[field] === source));
+        if (!database) {
+          const current = readMemory("settings", `pending:${id}`);
+          if (!matches(current)) return current;
+          remember("settings", `pending:${id}`, value === null ? undefined : value);
+          return value;
+        }
+        const holder = {};
+        await transactionOn(database, ["settings"], "readwrite", (transaction) => {
+          const request = transaction.objectStore("settings").get(`pending:${id}`);
+          request.onsuccess = () => {
+            holder.value = clone(request.result ?? null);
+            if (!matches(holder.value)) return;
+            if (value === null) transaction.objectStore("settings").delete(`pending:${id}`);
+            else transaction.objectStore("settings").put(clone(value), `pending:${id}`);
+            holder.applied = true;
+          };
+          return holder;
+        });
+        if (holder.applied) forget("settings", `pending:${id}`);
+        return holder.applied ? value : holder.value;
+      }
       if (value !== undefined) { await open(true); await put("settings", `pending:${id}`, value === null ? undefined : value); }
       return get("settings", `pending:${id}`);
     }
@@ -291,6 +315,10 @@
     async function conflicts(id, value) {
       if (value !== undefined) await put("settings", `conflicts:${id}`, value);
       return (await get("settings", `conflicts:${id}`)) ?? {};
+    }
+
+    async function renames(id) {
+      return (await get("settings", `renames:${id}`)) ?? {};
     }
 
     async function deletions(id, value) {
@@ -483,11 +511,115 @@
       for (const value of values) if (value.source !== "") notify(id, value.path);
     }
 
+    async function board(id, decide) {
+      await open(true);
+      if (database && !await flushMemory()) throw openError || new Error("This browser could not open the working copy.");
+      const changed = now();
+      const fields = ["boardSource", "configSource", "historySource"];
+      const bundleOf = (files) => Object.fromEntries(BOARD.map((path, index) => [fields[index], files.get(path)?.source ?? null]));
+      function prepare(files, revisions, record, knownRenames, knownConflicts) {
+        const bundle = bundleOf(files);
+        const decision = decide({ bundle, files, revisions, record, renames: knownRenames, conflicts: knownConflicts });
+        if (!decision) return null;
+        const writes = [];
+        for (const [index, path] of BOARD.entries()) {
+          const source = decision.bundle?.[fields[index]];
+          const previous = files.get(path);
+          if (source === undefined || source === previous?.source || source === null && !previous) continue;
+          if (source !== null && typeof source !== "string") throw new TypeError("Project files must be UTF-8 text.");
+          writes.push({ path, source, previous, value: source === null ? undefined : {
+            project: id, path, source, changed: Math.max(changed, (previous?.changed ?? 0) + 1),
+          } });
+        }
+        const revisionChanges = Object.entries(decision.revisions || {}).map(([path, value]) => [path, value === null ? undefined : { project: id, path, ...value }]);
+        const conflictChanges = decision.conflictPatch && { ...knownConflicts };
+        if (conflictChanges) for (const [path, value] of Object.entries(decision.conflictPatch)) {
+          if (value === null) delete conflictChanges[path];
+          else conflictChanges[path] = clone(value);
+        }
+        const renameChanges = decision.identities && { ...knownRenames, ...clone(decision.identities) };
+        return { decision, writes, revisionChanges, conflictChanges, renameChanges, record, bundle: decision.bundle || bundle };
+      }
+      function applyMemory(prepared) {
+        if (!prepared) return null;
+        for (const item of prepared.writes) remember("files", [id, item.path], item.value);
+        for (const [path, value] of prepared.revisionChanges) remember("revisions", [id, path], value);
+        if (prepared.conflictChanges) remember("settings", `conflicts:${id}`, prepared.conflictChanges);
+        if (prepared.renameChanges) remember("settings", `renames:${id}`, prepared.renameChanges);
+        if (prepared.writes.length && prepared.record) remember("projects", id, { ...prepared.record, changed });
+        return prepared;
+      }
+      if (!database) {
+        const files = new Map(BOARD.map((path) => [path, readMemory("files", [id, path])]).filter(([, value]) => value));
+        const revisions = new Map(BOARD.map((path) => [path, readMemory("revisions", [id, path])]).filter(([, value]) => value));
+        const record = readMemory("projects", id);
+        const knownRenames = readMemory("settings", `renames:${id}`) || {};
+        const knownConflicts = readMemory("settings", `conflicts:${id}`) || {};
+        const prepared = applyMemory(prepare(files, revisions, record, knownRenames, knownConflicts));
+        if (!prepared) return null;
+        if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
+        if (prepared.conflictChanges) notify(id, "__conflicts__", "conflicts");
+        return { ...prepared.decision, bundle: prepared.bundle, changed: prepared.writes.map((item) => item.path) };
+      }
+      const holder = {};
+      await transactionOn(database, ["files", "revisions", "projects", "settings"], "readwrite", (transaction) => {
+        const files = new Map();
+        const revisions = new Map();
+        let record = null;
+        let knownRenames = {};
+        let knownConflicts = {};
+        let remaining = BOARD.length * 2 + 3;
+        const ready = () => {
+          if (--remaining) return;
+          try {
+            const prepared = prepare(files, revisions, record, knownRenames, knownConflicts);
+            if (!prepared) return;
+            holder.value = prepared;
+            for (const item of prepared.writes) {
+              if (item.value) transaction.objectStore("files").put(clone(item.value), [id, item.path]);
+              else transaction.objectStore("files").delete([id, item.path]);
+            }
+            for (const [path, value] of prepared.revisionChanges) {
+              if (value) transaction.objectStore("revisions").put(clone(value), [id, path]);
+              else transaction.objectStore("revisions").delete([id, path]);
+            }
+            if (prepared.conflictChanges) transaction.objectStore("settings").put(clone(prepared.conflictChanges), `conflicts:${id}`);
+            if (prepared.renameChanges) transaction.objectStore("settings").put(clone(prepared.renameChanges), `renames:${id}`);
+            if (prepared.writes.length && record) transaction.objectStore("projects").put({ ...record, changed });
+          } catch (error) { holder.error = error; }
+        };
+        for (const path of BOARD) {
+          const file = transaction.objectStore("files").get([id, path]);
+          file.onsuccess = () => { if (file.result) files.set(path, clone(file.result)); ready(); };
+          const revision = transaction.objectStore("revisions").get([id, path]);
+          revision.onsuccess = () => { if (revision.result) revisions.set(path, clone(revision.result)); ready(); };
+        }
+        const project = transaction.objectStore("projects").get(id);
+        project.onsuccess = () => { record = clone(project.result ?? null); ready(); };
+        const rename = transaction.objectStore("settings").get(`renames:${id}`);
+        rename.onsuccess = () => { knownRenames = clone(rename.result || {}); ready(); };
+        const conflict = transaction.objectStore("settings").get(`conflicts:${id}`);
+        conflict.onsuccess = () => { knownConflicts = clone(conflict.result || {}); ready(); };
+        return holder;
+      });
+      if (holder.error) throw holder.error;
+      const prepared = holder.value;
+      if (!prepared) return null;
+      for (const item of prepared.writes) forget("files", [id, item.path]);
+      for (const [path] of prepared.revisionChanges) forget("revisions", [id, path]);
+      if (prepared.conflictChanges) forget("settings", `conflicts:${id}`);
+      if (prepared.renameChanges) forget("settings", `renames:${id}`);
+      if (prepared.writes.length && prepared.record) forget("projects", id);
+      if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
+      if (prepared.conflictChanges) notify(id, "__conflicts__", "conflicts");
+      return { ...prepared.decision, bundle: prepared.bundle, changed: prepared.writes.map((item) => item.path) };
+    }
+
     async function commit(id, path, source, nextRevision) {
       await open(true);
       const old = await revision(id, path);
       const local = await read(id, path);
-      const value = source !== null && old?.deleted
+      const value = source !== null && old?.deleted && local === null
         ? { project: id, path, deleted: true, ...(nextRevision ? { revision: nextRevision } : {}) }
         : source === null && local !== null
           ? { project: id, path, ...(old?.source ? { source: old.source } : {}), ...(nextRevision ? { revision: nextRevision } : {}) }
@@ -589,13 +721,14 @@
             transaction.objectStore("settings").delete(`pending:${id}`);
             transaction.objectStore("settings").delete(`conflicts:${id}`);
             transaction.objectStore("settings").delete(`deletions:${id}`);
+            transaction.objectStore("settings").delete(`renames:${id}`);
             if (active === id) transaction.objectStore("settings").delete("active");
           });
           persistent = true;
           for (const path of new Set([...paths, ...known])) {
             forget("files", [id, path]); forget("revisions", [id, path]);
           }
-          forget("projects", id); forget("settings", `pending:${id}`); forget("settings", `conflicts:${id}`); forget("settings", `deletions:${id}`);
+          forget("projects", id); forget("settings", `pending:${id}`); forget("settings", `conflicts:${id}`); forget("settings", `deletions:${id}`); forget("settings", `renames:${id}`);
           if (active === id) forget("settings", "active");
         } catch { persistent = false; }
       }
@@ -610,11 +743,12 @@
       await put("settings", `pending:${id}`, undefined);
       await put("settings", `conflicts:${id}`, undefined);
       await put("settings", `deletions:${id}`, undefined);
+      await put("settings", `renames:${id}`, undefined);
       notify(id, "__removed__", "removed");
     }
 
     return Object.freeze({
-      open, create, update, active, activate, pending, conflicts, conflict, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, remove, batch, commit, accept, copy, erase,
+      open, create, update, active, activate, pending, conflicts, conflict, renames, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, remove, batch, board, commit, accept, copy, erase,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       get persistent() { return persistent; },
       close() { broadcast?.close(); disconnect(); },
@@ -820,16 +954,20 @@
 
   function createSync({ store, provider, delay = 2000, onState = () => {}, onRemote = () => {}, locks = globalThis.navigator?.locks,
     authorized = () => true, merge = (value) => globalThis.LedgerBoardModel?.mergeBoardBundles(value), cloneDiagram = (source) => source,
+    plan = (value) => globalThis.LedgerBoardModel?.planBundleMergeSave(value),
     validate = (value) => globalThis.LedgerBoardModel?.validateBundleSources(value.boardSource, value.configSource, value.historySource),
-    now = () => Date.now() } = {}) {
+    now = () => Date.now(), checkInterval = 10_000, visible = () => globalThis.document?.visibilityState !== "hidden",
+    schedule: scheduleTimer = globalThis.setTimeout, cancel: cancelTimer = globalThis.clearTimeout } = {}) {
     const states = new Map();
     const timers = new Map();
     const pending = new Map();
     const checking = new Map();
     const checked = new Map();
+    const checks = new Map();
     const conflict = new Map();
     const dirty = new Set();
     const retries = new Map();
+    const announced = new Map();
     let closed = false;
 
     function state(id, value) {
@@ -847,6 +985,22 @@
         if (states.get(id).state === "auth") state(id, { state: "auth", pending: true, conflicts: [...(conflict.get(id) ?? [])] });
         else if (states.get(id).state !== "gone") state(id, { state: conflict.get(id)?.size ? "conflict" : "saving", conflicts: [...(conflict.get(id) ?? [])] });
       }
+    }
+
+    function clearCheck(id) {
+      if (checks.has(id)) cancelTimer(checks.get(id));
+      checks.delete(id);
+    }
+
+    function deferCheck(id) {
+      if (closed || checks.has(id) || !checked.has(id)) return;
+      const remaining = Math.max(0, checkInterval - (now() - checked.get(id)));
+      checks.set(id, scheduleTimer(() => {
+        checks.delete(id);
+        if (closed || !visible()) return;
+        if (checking.has(id)) void checking.get(id).finally(() => { if (!closed && visible()) void check(id, { force: true }); }).catch(() => {});
+        else void check(id, { force: true });
+      }, remaining));
     }
 
     store.subscribe((id, path, remote, kind) => {
@@ -966,7 +1120,7 @@
           else state(id, { state: "saved", message: "", conflicts: [] });
         }
       };
-      const operation = locks?.request ? locks.request(`ledgerboard-project-sync:${id}`, run) : run();
+      const operation = run();
       pending.set(id, operation);
       void operation.finally(() => {
         if (pending.get(id) === operation) pending.delete(id);
@@ -1015,7 +1169,41 @@
 
     function remoteEvent(id, value) { onRemote({ id, ...value }); }
 
-    async function renameTickets(id, renames, bundle) {
+    async function save(id, request) {
+      if (closed) throw failure("InvalidStateError", "This project is no longer open.");
+      if (!request?.base || typeof request.nextBoardSource !== "string" && typeof request.nextConfigSource !== "string") {
+        throw new TypeError("A project save requires its previous bundle and new contents.");
+      }
+      const record = (await store.list(id))[0];
+      if (!record || record.released) throw failure("NotFoundError", "This project is no longer on this device.");
+      const result = await store.board(id, ({ bundle, renames, conflicts }) => {
+        const at = request.at || new Date(now()).toISOString();
+        const planned = plan({ request: { ...request, project: true, knownRenames: renames }, current: bundle, at });
+        const paths = (planned.conflicts || []).filter((item) => item.scope === "ticket" || item.scope === "bundle").length
+          ? [BOARD[0]] : [];
+        if ((planned.conflicts || []).some((item) => item.scope === "config")) paths.push(BOARD[1]);
+        const patch = {};
+        if (request.resolved || Object.keys(request.resolutions || {}).length) for (const path of BOARD) if (conflicts[path]?.kind === "board") patch[path] = null;
+        for (const path of paths) patch[path] = { kind: "board", base: request.base, local: {
+          boardSource: request.saveBoard ? request.nextBoardSource : request.base.boardSource,
+          configSource: request.saveConfig ? request.nextConfigSource : request.base.configSource,
+          historySource: request.base.historySource,
+        }, remote: bundle, conflicts: planned.conflicts, renames: planned.renames };
+        return { ...planned, ...(Object.keys(patch).length ? { conflictPatch: patch } : {}) };
+      });
+      if (!result) return null;
+      for (const path of BOARD) if (result.conflictPatch?.[path] === null) conflict.get(id)?.delete(path);
+      if (result.conflicts?.length) {
+        if (!conflict.has(id)) conflict.set(id, new Set());
+        for (const item of result.conflicts) conflict.get(id).add(item.scope === "config" ? BOARD[1] : BOARD[0]);
+      }
+      if (result.renames) await renameTickets(id, result.renames, result.bundle, result.identities);
+      if (record.place && result.changed.length) schedule(id);
+      await store.pending(id, null, { boardSource: request.nextBoardSource, configSource: request.nextConfigSource });
+      return result;
+    }
+
+    async function renameTickets(id, renames, bundle, identities = {}) {
       if (!renames || !Object.keys(renames).length) return;
       for (const file of await store.entries(id)) {
         if (!diagram(file.path)) continue;
@@ -1032,13 +1220,24 @@
           if (attempt === 2) throw failure("ConflictError", "A linked diagram changed while tickets were being saved. Try again.");
         }
       }
-      remoteEvent(id, { kind: "ticket-renamed", renames, bundle });
+      const known = announced.get(id) || new Map();
+      const fresh = Object.fromEntries(Object.entries(renames).filter(([old, next]) => known.get(old) !== next));
+      for (const [old, next] of Object.entries(fresh)) known.set(old, next);
+      announced.set(id, known);
+      if (Object.keys(fresh).length) remoteEvent(id, { kind: "ticket-renamed", renames: fresh, identities, bundle });
     }
 
     async function check(id, { force = false } = {}) {
       if (closed) return;
-      if (checking.has(id)) return checking.get(id);
-      if (!force && states.get(id)?.state !== "gone" && checked.has(id) && now() - checked.get(id) < 10_000) return states.get(id);
+      if (checking.has(id)) {
+        if (!force) deferCheck(id);
+        return checking.get(id);
+      }
+      if (!force && states.get(id)?.state !== "gone" && checked.has(id) && now() - checked.get(id) < checkInterval) {
+        deferCheck(id);
+        return states.get(id);
+      }
+      clearCheck(id);
       checked.set(id, now());
       const run = async () => {
         for (let pass = 0; pass < 3; pass++) {
@@ -1078,7 +1277,7 @@
         const local = new Map(files.map((file) => [file.path, file]));
         const removed = [...revisions.values()].filter((file) => file.revision && !file.deleted && !outside.has(file.path));
         const knownRemote = [...revisions.values()].some((file) => file.revision && !file.deleted);
-        if (!outside.size && knownRemote && !remote.folder && local.has(BOARD[0]) && !removed.every((file) => !local.has(file.path))) {
+        if (!outside.size && knownRemote && local.has(BOARD[0]) && !removed.every((file) => !local.has(file.path))) {
           remoteEvent(id, { kind: "gone" });
           return state(id, { place: record.place, state: "gone", conflicts: [...(conflict.get(id) ?? [])], message: "This project is no longer in OneDrive. Your copy is still here." });
         }
@@ -1105,95 +1304,58 @@
           changed.set(path, { ...item, source: read.source, revision: read.revision || item.revision });
         }
         const boardChanged = BOARD.some((path) => changed.has(path) || removed.some((item) => item.path === path));
-        const boardRemote = boardBundle(local, revisions, "base");
-        for (const path of BOARD) if (changed.has(path)) boardRemote[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] = changed.get(path).source;
-        const base = boardBundle(local, revisions, "base");
-        const mine = boardBundle(local, revisions);
-        const boardLocal = BOARD.some((path) => local.has(path) && revisions.get(path)?.source !== undefined && local.get(path).source !== revisions.get(path).source);
         const boardMissing = removed.filter((item) => item.path === BOARD[0]);
         const companions = removed.filter((item) => BOARD.slice(1).includes(item.path));
-        if (boardChanged && (await Promise.all(BOARD.map((path) => store.read(id, path)))).some((source, index) => source !== (local.get(BOARD[index])?.source ?? null))) {
-          retry = true;
-          continue;
-        }
-        for (const item of companions) {
-          const file = local.get(item.path);
-          if (file) {
-            if ((await store.accept(id, [{ path: item.path, source: file.source, base: item.source, expected: file.source, local: true }])).length) continue;
-            retry = true;
-          }
-        }
-        if (boardMissing.length) {
-          for (const item of boardMissing) {
-            const value = { kind: "board-deleted", local: local.get(item.path)?.source ?? item.source, base: item.source, revision: item.revision,
-              ...(known[item.path]?.held ? { held: true } : {}) };
-            if (local.has(item.path) && (await store.read(id, item.path)) !== local.get(item.path).source) { retry = true; continue; }
-            await rememberConflict(id, item.path, value);
-            if (!value.held) remoteEvent(id, { kind: "board-deleted", path: item.path, conflict: value });
-          }
-        } else if (boardChanged) {
-          let result = null;
-          let invalid = false;
-          const invalidPath = BOARD.find((path) => changed.has(path)) || BOARD[0];
-          if (BOARD.every((path) => typeof boardRemote[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] === "string")) {
-            try { validate(boardRemote); } catch { invalid = true; }
-          }
-          if (invalid) {
-            const value = { kind: "board-invalid", path: invalidPath, local: local.get(invalidPath)?.source, remote: boardRemote, base, revision: changed.get(invalidPath)?.revision };
-            await rememberConflict(id, invalidPath, value);
-            remoteEvent(id, { kind: "board-invalid", path: invalidPath, conflict: value });
-          } else {
-          const identical = [...changed].filter(([path]) => BOARD.includes(path) && local.get(path)?.source === changed.get(path).source);
-          for (const [path, item] of identical) {
-            const applied = await store.accept(id, [{ path, source: item.source, revision: item.revision, expected: local.get(path)?.source ?? null }]);
-            if (!applied.length) retry = true;
-            if (conflict.get(id)?.delete(path)) await rememberConflict(id, path);
-            changed.delete(path);
-          }
-          if (boardLocal && BOARD.every((path) => typeof base[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] === "string")
-              && BOARD.every((path) => typeof mine[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] === "string")
-              && BOARD.every((path) => typeof boardRemote[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] === "string")
-              && BOARD.some((path) => changed.has(path) && local.get(path)?.source !== changed.get(path).source)) {
-            result = merge({ base, local: mine, external: boardRemote });
-            const collisions = result?.conflicts?.filter((item) => item.kind === "id-collision") ?? [];
-            if (collisions.length) {
-              result = merge({ base, local: mine, external: boardRemote,
-                resolutions: Object.fromEntries(collisions.map((item) => [item.id, "keep-both"])) });
+        if (boardChanged) {
+          const outcome = await store.board(id, ({ bundle: mine, files: currentFiles, revisions: currentRevisions, renames, conflicts }) => {
+            const base = boardBundle(currentFiles, currentRevisions, "base");
+            const remoteBundle = { ...base };
+            for (const [index, path] of BOARD.entries()) if (changed.has(path)) remoteBundle[["boardSource", "configSource", "historySource"][index]] = changed.get(path).source;
+            const missing = boardMissing[0];
+            if (missing) {
+              const value = { kind: "board-deleted", local: currentFiles.get(missing.path)?.source ?? missing.source, base: missing.source, revision: missing.revision,
+                ...(conflicts[missing.path]?.held ? { held: true } : {}) };
+              return { event: value.held ? null : { kind: "board-deleted", path: missing.path, conflict: value },
+                conflictPatch: { [missing.path]: value } };
             }
-          }
-          if (result?.conflicts?.length) {
+            const invalidPath = BOARD.find((path) => changed.has(path)) || BOARD[0];
+            try { validate(remoteBundle); } catch {
+              const value = { kind: "board-invalid", path: invalidPath, local: currentFiles.get(invalidPath)?.source, remote: remoteBundle, base, revision: changed.get(invalidPath)?.revision };
+              return { event: { kind: "board-invalid", path: invalidPath, conflict: value }, conflictPatch: { [invalidPath]: value } };
+            }
+            const result = merge({ base, local: mine, external: remoteBundle, project: true, knownRenames: renames });
             const paths = BOARD.filter((path) => changed.has(path));
+            const revisionsPatch = {};
+            const conflictPatch = {};
+            for (const item of companions) {
+              const file = currentFiles.get(item.path);
+              const source = file?.source ?? item.source;
+              if (typeof source === "string") {
+                revisionsPatch[item.path] = { source, deleted: true };
+                if (file?.source === undefined) remoteBundle[["boardSource", "configSource", "historySource"][BOARD.indexOf(item.path)]] = source;
+              }
+            }
+            for (const [path, item] of changed) if (BOARD.includes(path)) revisionsPatch[path] = { source: item.source, revision: item.revision };
             for (const path of paths) {
-              const value = { kind: "board", base, local: mine, remote: boardRemote,
-                revisions: Object.fromEntries(paths.map((name) => [name, changed.get(name).revision])), renames: result.renames };
-              await rememberConflict(id, path, value);
+              if (result?.conflicts?.length) conflictPatch[path] = { kind: "board", base, local: mine, remote: remoteBundle,
+                revisions: Object.fromEntries(paths.map((name) => [name, changed.get(name).revision])), renames: result.renames, conflicts: result.conflicts };
+              else if (conflicts[path]?.kind === "board" || conflicts[path]?.kind === "board-invalid") conflictPatch[path] = null;
             }
-            remoteEvent(id, { kind: "board-conflict", paths, base, bundle: boardRemote, conflicts: result.conflicts });
-          } else {
-            const accepted = [];
-            for (const [index, path] of BOARD.entries()) {
-              const field = ["boardSource", "configSource", "historySource"][index];
-              const item = changed.get(path);
-              const old = revisions.get(path);
-              const source = result?.bundle?.[field] ?? boardRemote[field];
-              if (!item && source === local.get(path)?.source) continue;
-              if (typeof source !== "string") continue;
-              if (item && source === old?.source && local.get(path)?.source === source) {
-                accepted.push({ path, source, revision: item.revision, base: source, expected: local.get(path)?.source ?? null });
-              } else if (item || source !== local.get(path)?.source) {
-                accepted.push({ path, source, revision: item?.revision || old?.revision, base: item?.source ?? old?.source ?? source, expected: local.get(path)?.source ?? null });
-              }
+            for (const item of companions) if (conflict.get(id)?.has(item.path)) conflictPatch[item.path] = null;
+            const bundle = result?.bundle || remoteBundle;
+            return { bundle, revisions: revisionsPatch, ...(Object.keys(conflictPatch).length ? { conflictPatch } : {}),
+              ...(result?.identities ? { identities: result.identities } : {}), remote: true, renames: result?.renames,
+              event: result?.conflicts?.length ? { kind: "board-conflict", paths, base, bundle, remote: remoteBundle, conflicts: result.conflicts }
+                : { kind: "board", paths: [...new Set([...paths, ...companions.map((item) => item.path)])], base, bundle } };
+          });
+          if (outcome) {
+            for (const path of BOARD) if (outcome.conflictPatch?.[path] === null || changed.has(path) && !outcome.conflictPatch?.[path]) conflict.get(id)?.delete(path);
+            if (outcome.conflictPatch) for (const [path, value] of Object.entries(outcome.conflictPatch)) if (value) {
+              if (!conflict.has(id)) conflict.set(id, new Set());
+              conflict.get(id).add(path);
             }
-            if (accepted.length) {
-              const applied = await store.accept(id, accepted);
-              if (applied.length !== accepted.length) retry = true;
-              for (const item of accepted.filter((item) => applied.includes(item.path))) {
-                if (conflict.get(id)?.delete(item.path) && known[item.path]) await rememberConflict(id, item.path);
-              }
-              if (!retry && result?.renames) await renameTickets(id, result.renames, result.bundle);
-            }
-            if (accepted.length && !retry && accepted.some((item) => item.source !== local.get(item.path)?.source)) remoteEvent(id, { kind: "board", paths: accepted.map((item) => item.path), base, bundle: boardRemote });
-          }
+            if (outcome.renames) await renameTickets(id, outcome.renames, outcome.bundle, outcome.identities);
+            if (outcome.event && (outcome.event.kind !== "board" || outcome.changed?.length)) remoteEvent(id, outcome.event);
           }
         }
         const deletions = [];
@@ -1201,6 +1363,7 @@
           const file = local.get(item.path);
           if (file && file.source !== item.source) {
             if (!(await store.accept(id, [{ path: item.path, source: file.source, base: item.source, expected: file.source }])).length) retry = true;
+            else if (conflict.get(id)?.delete(item.path)) await rememberConflict(id, item.path);
             continue;
           }
           if (!file) continue;
@@ -1255,7 +1418,7 @@
         }
         return states.get(id);
       };
-      const operation = locks?.request ? locks.request(`ledgerboard-project-sync:${id}`, run) : run();
+      const operation = run();
       const result = operation.then(async (value) => {
         if (states.get(id)?.state === "saving") await flush(id);
         return states.get(id) ?? value;
@@ -1266,6 +1429,7 @@
     }
 
     async function resolve(id, path, choice, data = {}) {
+      if (BOARD.includes(path) && checking.has(id)) await checking.get(id).catch(() => {});
       const operation = locks?.request ? locks.request(`ledgerboard-project-sync:${id}`, () => decision(id, path, choice, data)) : decision(id, path, choice, data);
       if (await operation) await flush(id);
     }
@@ -1302,21 +1466,44 @@
         await store.accept(id, [{ path, source: current, base: item.remote?.[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]], revision: item.revision, expected: current }]);
       } else if (item.kind === "board") {
         if (choice !== "merged" || !data.bundle) return null;
-        const accepted = [];
-        for (const [index, name] of BOARD.entries()) {
-          const source = data.bundle[["boardSource", "configSource", "historySource"][index]];
-          if (typeof source !== "string") continue;
-          const revision = item.revisions?.[name] || (await store.revision(id, name))?.revision;
-          const baseline = item.remote?.[["boardSource", "configSource", "historySource"][index]] ?? (await store.revision(id, name))?.source;
-          accepted.push({ path: name, source, revision, base: baseline });
+        const result = await store.board(id, ({ bundle, revisions, renames, conflicts }) => {
+          const pending = conflicts[path];
+          if (pending?.kind !== "board") return null;
+          const fields = ["boardSource", "configSource", "historySource"];
+          const equal = fields.every((field) => bundle[field] === pending.local?.[field]);
+          const merged = equal ? { bundle: data.bundle } : merge({
+            base: pending.local, local: bundle, external: data.bundle, project: true, knownRenames: renames,
+          });
+          const revisionPatch = {};
+          for (const [index, name] of BOARD.entries()) {
+            if (typeof merged.bundle?.[fields[index]] !== "string") continue;
+            const revision = pending.revisions?.[name] || revisions.get(name)?.revision;
+            const baseline = pending.remote?.[fields[index]] ?? revisions.get(name)?.source;
+            revisionPatch[name] = { ...(baseline !== undefined ? { source: baseline } : {}), ...(revision ? { revision } : {}) };
+          }
+          const patch = {};
+          for (const name of BOARD) if (conflicts[name]?.kind === "board") patch[name] = null;
+          if (merged.conflicts?.length) {
+            patch[path] = { ...pending, local: bundle, conflicts: merged.conflicts, renames: merged.renames };
+          }
+          return { bundle: merged.bundle, revisions: revisionPatch, conflictPatch: patch, renames: merged.renames,
+            ...(merged.identities ? { identities: merged.identities } : {}),
+            ...(merged.conflicts?.length ? { event: { kind: "board-conflict", paths: [path], base: pending.base, bundle: merged.bundle,
+              remote: pending.remote, conflicts: merged.conflicts } } : {}) };
+        });
+        if (!result) return null;
+        for (const name of BOARD) if (result.conflictPatch?.[name] === null) conflict.get(id)?.delete(name);
+        if (result.renames) await renameTickets(id, result.renames, result.bundle, result.identities);
+        if (result.event) {
+          remoteEvent(id, result.event);
+          return null;
         }
-        await store.accept(id, accepted);
-        if (item.renames) await renameTickets(id, item.renames, data.bundle);
+        remoteEvent(id, { kind: "board-resolved", paths: BOARD });
+        return item;
       } else return null;
       await rememberConflict(id, path);
       for (const name of Object.keys(await store.conflicts(id))) if (name !== path && known[name]?.kind === "board" && item.kind === "board") await rememberConflict(id, name);
       if (item.kind === "diagram" || item.kind === "file" || item.kind === "deleted-conflict") remoteEvent(id, { kind: "resolved", path, choice });
-      if (item.kind === "board") remoteEvent(id, { kind: "board-resolved", paths: BOARD });
       return item;
     }
 
@@ -1340,13 +1527,16 @@
     }
 
     return Object.freeze({
-      flush, schedule, check, resolve, restore, dismiss,
-      place(id, place, initial) { state(id, { place, state: initial ?? (place ? "saving" : "local"), conflicts: [...(conflict.get(id) ?? [])] }); },
+      flush, schedule, check, save, resolve, restore, dismiss, renameTickets,
+      place(id, place, initial) {
+        if (!place) { clearCheck(id); announced.delete(id); }
+        state(id, { place, state: initial ?? (place ? "saving" : "local"), conflicts: [...(conflict.get(id) ?? [])] });
+      },
       clearConflict(id, path) { if (path) conflict.get(id)?.delete(path); else conflict.delete(id); },
       state(id) { return states.get(id) ?? { state: "local", conflicts: [] }; },
       conflicts: knownConflicts,
       external(id, path, source, revision) { onRemote({ id, path, source, revision }); },
-      close() { closed = true; for (const timer of timers.values()) clearTimeout(timer); timers.clear(); },
+      close() { closed = true; for (const timer of timers.values()) clearTimeout(timer); timers.clear(); for (const id of checks.keys()) clearCheck(id); },
     });
   }
 

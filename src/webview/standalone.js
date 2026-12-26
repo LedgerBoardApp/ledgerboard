@@ -736,14 +736,14 @@
             reportProject();
           }
         }
-        if (remote && (kind === undefined || kind === "remote") && Object.values(FILES).includes(path)) {
+        if (remote && (kind === undefined || kind === "remote") && (path === "__board__" || Object.values(FILES).includes(path))) {
           void readBundle().then(async (loaded) => {
             if (!loaded) return;
             const revisions = await projectStore.revisions(id);
             const base = Object.fromEntries(Object.values(FILES).map((name, index) => [
               ["boardSource", "configSource", "historySource"][index], revisions.find((item) => item.path === name)?.source ?? loaded.bundle[["boardSource", "configSource", "historySource"][index]],
             ]));
-            dispatch({ type: "externalChange", status: "valid", fileNames: [path], bundle: loaded.bundle, base });
+            dispatch({ type: "externalChange", status: "valid", fileNames: path === "__board__" ? Object.values(FILES) : [path], bundle: loaded.bundle, base, project: true });
           });
           return;
         }
@@ -821,6 +821,7 @@
         },
         authorized: (record) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed,
         merge: (value) => window.LedgerBoardModel.mergeBoardBundles(value),
+        plan: (value) => window.LedgerBoardModel.planBundleMergeSave(value),
         cloneDiagram(source, id, local) {
           window.LedgerBoardDiagramAssets.load();
           const model = window.LedgerBoardDiagram;
@@ -847,7 +848,7 @@
             });
           }
           if (value.kind === "board") {
-            void readBundle().then(async (loaded) => {
+            void (value.bundle ? Promise.resolve({ bundle: value.bundle }) : readBundle()).then(async (loaded) => {
               if (!loaded || projectRecord?.id !== value.id) return;
               const name = projectBoardName(loaded.bundle.configSource, projectRecord.name);
               if (name && name !== projectRecord.name) {
@@ -855,10 +856,11 @@
                 window.LedgerBoardEntry?.project(name, projectRecord.kind);
                 reportProject();
               }
-              dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: loaded.bundle, base: value.base });
+              dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: loaded.bundle, base: value.base, project: true });
             });
           } else if (value.kind === "board-conflict") {
-            dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: value.bundle, base: value.base, projectConflict: true, conflicts: value.conflicts });
+            dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: value.bundle, base: value.base,
+              project: true, projectConflict: true, conflicts: value.conflicts, remote: value.remote });
           }
           dispatch({ type: "projectRemote", ...value });
         },
@@ -958,11 +960,9 @@
     if (pending && record.kind === "board") {
       const current = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
       const base = { boardSource: current[FILES.board], configSource: current[FILES.config], historySource: current[FILES.history] };
-      const plan = window.LedgerBoardModel.planBundleSave({ base, current: base, nextBoardSource: pending.boardSource,
-        nextConfigSource: pending.configSource, saveBoard: base.boardSource !== pending.boardSource,
-        saveConfig: base.configSource !== pending.configSource, at: new Date().toISOString() });
-      await store.batch(record.id, Object.values(FILES).map((name) => [name, storage.bundleSource(plan.bundle, name)]));
-      await store.pending(record.id, null);
+      await projectSyncHost().save(record.id, { base: pending.base || base, nextBoardSource: pending.boardSource,
+        nextConfigSource: pending.configSource, saveBoard: true, saveConfig: true, merge: true });
+      await store.pending(record.id, null, { boardSource: pending.boardSource, configSource: pending.configSource });
     }
     if (record.kind === "board") {
       const source = await store.read(record.id, FILES.config);
@@ -1179,7 +1179,7 @@
 
   function projectRemoteItem(item, path, root = "app") {
     return { key: `remote:${item.id}`, name: item.name, kind: "unknown", place: "onedrive", path: [...path, item.name],
-      changed: item.lastModifiedDateTime, remote: { root, path: [...path, item.name], id: item.id } };
+      changed: item.lastModifiedDateTime, remote: { root, path: [...path, item.name], id: item.id }, entry: item };
   }
 
   async function projectList(message = {}) {
@@ -1268,12 +1268,12 @@
       const remote = item.remote || { root: "app", path: [] };
       const provider = projectRemoteProvider(remote);
       const record = projectRemoteRecord(remote);
-      if (item.folderOnly) return { project: await provider.project(record) };
+      if (item.folderOnly) return { project: await provider.project(record, item.entry) };
       if (item.legacy === "diagrams") {
         const root = await provider.root("app");
         const versions = window.LedgerBoardProjectStorage.legacyVersions(await provider.list(root));
         const previews = [];
-        for (const version of versions.slice(0, 2)) {
+        for (const version of versions.slice(0, 1)) {
           const value = await provider.read(record, version.name, { item: version, revision: provider.revision(version.eTag) });
           if (value) previews.push({ source: value.source, title: window.LedgerBoardDiagramLinks.metadata(value.source)?.title || version.name });
         }
@@ -1286,7 +1286,7 @@
         const name = config ? window.LedgerBoardModel.parseConfig(config.source).workspace?.boardTitle : "";
         return { project: true, board: true, name, tickets: window.LedgerBoardModel.parseBoard(board.source).columns.flatMap((column) => column.cards).length, diagrams: 0, links: 0, previews: [] };
       }
-      const tree = await provider.tree(record);
+      const tree = await provider.tree(record, item.entry);
       const board = tree.some((entry) => entry.path === FILES.board);
       const diagrams = tree.filter((entry) => !entry.directory && entry.path.startsWith("diagrams/") && !entry.path.startsWith("diagrams/packs/") && /\.(ledgerdraw|ledger\.json)$/i.test(entry.path));
       if (!board && !diagrams.length) return { project: false };
@@ -1297,7 +1297,7 @@
         const value = await provider.read(record, FILES.board, tree.find((entry) => entry.path === FILES.board));
         if (value) tickets = window.LedgerBoardModel.parseBoard(value.source).columns.flatMap((column) => column.cards).length;
       }
-      for (const entry of diagrams.slice(0, 2)) {
+      for (const entry of diagrams.slice(0, 1)) {
         const value = await provider.read(record, entry.path, entry);
         if (value) {
           const metadata = window.LedgerBoardDiagramLinks.metadata(value.source);
@@ -1312,7 +1312,7 @@
     const metadata = diagrams.map((file) => ({ file, value: window.LedgerBoardDiagramLinks.metadata(file.source) }));
     return { project: Boolean(board || diagrams.length), board: Boolean(board), tickets: board ? window.LedgerBoardModel.parseBoard(board.source).columns.flatMap((column) => column.cards).length : 0,
       diagrams: diagrams.length, links: metadata.reduce((total, entry) => total + (entry.value?.tickets?.length ?? 0), 0),
-      previews: metadata.slice(0, 2).map(({ file, value }) => ({ source: file.source, title: value?.title || file.path.split("/").at(-1) })) };
+      previews: metadata.slice(0, 1).map(({ file, value }) => ({ source: file.source, title: value?.title || file.path.split("/").at(-1) })) };
   }
 
   async function projectLegacyMarker(legacy) {
@@ -2068,7 +2068,7 @@
     let plan;
     try {
       plan = request.merge
-        ? model.planBundleMergeSave({ request, current: current.bundle, at: eventTimestamp })
+        ? model.planBundleMergeSave({ request: { ...request, keepNewTickets: projectRecord?.place === "onedrive" || request.keepNewTickets }, current: current.bundle, at: eventTimestamp })
         : model.planBundleSave({
           ...request,
           recovery: null,
@@ -2094,7 +2094,7 @@
       ),
       eventTimestamp,
       adapterId: storageDescriptor().adapterId,
-      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true } : {}),
+      ...(plan.semantic ? { conflicts: plan.conflicts, changes: plan.changes, safeChanges: plan.safeChanges, semantic: true, ...(plan.renames ? { renames: plan.renames } : {}) } : {}),
     };
     throwIfSaveAborted(options.signal);
     stagedSave = stage;
@@ -2178,6 +2178,7 @@
         },
       });
       if (projectRecord && projectWrites.size) await getProjectStore().batch(projectRecord.id, [...projectWrites]);
+      if (projectRecord?.place === "onedrive" && stage.renames) await projectSyncHost().renameTickets(projectRecord.id, stage.renames, stage.next);
       if (projectRecord?.kind === "board" && projectWrites.has(FILES.config)) {
         const name = projectBoardName(projectWrites.get(FILES.config), projectRecord.name);
         if (name !== projectRecord.name) {
@@ -3212,7 +3213,7 @@
       await projectDiagram(message.title);
       return;
     }
-    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectRemove", "projectDisconnect"].includes(message.type)) {
+    if (["projectEnsure", "projectRename", "projectConnect", "projectComputer", "projectFolders", "projectSummary", "projectCancel", "projectRetry", "projectFlush", "projectCheck", "projectCurrent", "projectConflicts", "projectResolve", "projectRestore", "projectDismissDeletions", "projectList", "projectDetails", "projectOpen", "projectRemove", "projectDisconnect"].includes(message.type)) {
       try {
         let result = {};
         if (message.type === "projectEnsure") result = { project: publicProject(await ensureProject(message.kind || "diagram")) };
@@ -3252,6 +3253,7 @@
           }
         }
         if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id);
+        if (message.type === "projectCurrent" && projectRecord) result = { bundle: (await readBundle())?.bundle };
         if (message.type === "projectConflicts" && projectRecord) {
           const conflicts = await getProjectStore().conflicts(projectRecord.id);
           for (const [path, value] of Object.entries(conflicts)) if (value.kind === "diagram" || value.kind === "board-deleted" || value.kind === "board-invalid") {
@@ -3361,6 +3363,27 @@
       case "normalize":
         await normalize();
         return;
+      case "projectSave": {
+        if (!projectRecord || projectRecord.kind !== "board") throw new Error("This project is no longer open.");
+        const operation = beginSaveOperation(message.requestId);
+        const planned = await projectSyncHost().save(projectRecord.id, message.request);
+        if (!isCurrentSaveOperation(operation)) return;
+        if (planned?.bundle?.configSource) {
+          const name = projectBoardName(planned.bundle.configSource, projectRecord.name);
+          if (name !== projectRecord.name) {
+            projectRecord = await getProjectStore().update(projectRecord.id, { name });
+            setProjectFolder(projectRecord);
+            reportProject();
+          }
+        }
+        dispatch({ type: "saveResult", requestId: message.requestId, result: {
+          ...planned?.bundle, events: planned?.events || [], conflicts: planned?.conflicts || [], changes: planned?.changes || [],
+          ...(planned?.renames ? { renames: planned.renames, identities: planned.identities } : {}), semantic: true,
+          storageMode: currentStorageMode(), needsExport: !projectStore.persistent, storage: storageDescriptor(),
+        } });
+        finishSaveOperation(message.requestId);
+        return;
+      }
       case "stageSave": {
         const operation = beginSaveOperation(message.requestId);
         const review = await stageSave(message.request, {

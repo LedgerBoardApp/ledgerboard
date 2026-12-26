@@ -13,7 +13,7 @@ body[data-start-host="true"] .topbar .view-switcher { border-color: var(--edge);
 body[data-start-host="true"] .topbar .view-tab { font-family: inherit; }
 body[data-start-host="true"] .command-strip { top: 0; background: var(--paper); }
 body[data-start-host="true"] .statusbar { background: var(--card); }
-.start-symbols { display: none; position: absolute; width: 0; height: 0; overflow: hidden; }
+.start-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
 .start-top, .start-brand, .start-link, .start-btn, .start-icon-btn, .start-nav, .start-utilities { display: flex; align-items: center; }
 .start-top { width: 100%; height: var(--head); padding: 0 max(28px, calc((100% - 1280px) / 2)); display: grid; grid-template-columns: auto 1fr auto; gap: 16px; border-bottom: 1px solid var(--edge); }
 .start-brand { gap: 10px; width: fit-content; font-size: 20px; font-weight: 760; letter-spacing: -.03em; border-radius: 6px; text-decoration: none; color: var(--ink); white-space: nowrap; }
@@ -58,14 +58,15 @@ body:not([data-start-view="home"]) .landing-open { display: none; }
 .start-dialog .start-btn { width: 100%; margin-top: 18px; }
 .start-dialog code { font-size: 13px; overflow-wrap: anywhere; }
 .start-dialog kbd { font: inherit; font-size: 12px; padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 4px; }
-dialog.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 26px 28px 28px; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); border-radius: 7px; box-shadow: var(--shadow-dialog); font: 16px/1.5 var(--font); }
+dialog.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 26px 28px 28px; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: var(--shadow-dialog); font: 16px/1.5 var(--font); }
 .project-place-dialog::backdrop { background: hsl(var(--shade)/.46); backdrop-filter: none; }
 .project-place-dialog > .dialog-header { min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0; margin-bottom: 4px; border: 0; }
 .project-place-dialog .dialog-body { display: grid; gap: 16px; padding: 0; overflow: visible; }
-.project-place-dialog h2 { margin: 0; font-size: 30px; font-weight: 680; line-height: 1.1; letter-spacing: -.025em; }
+dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font-weight: 680; line-height: 1.1; letter-spacing: -.025em; }
 .project-place-dialog p { color: var(--ink-2); }
 .project-place-dialog #projectPlaceCopy { font-size: 16.5px; }
 .project-place-dialog .close-dialog-button { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; color: var(--ink-soft); background: var(--surface); border: 1px solid transparent; border-radius: 5px; font-size: 19px; line-height: 1; }
+.project-place-dialog .close-dialog-button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .project-place-dialog .close-dialog-button:hover { background: var(--surface-muted); border-color: var(--ink-faint); }
 .project-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 22px 0 14px; }
 .project-place-name[hidden] + .project-places { margin-top: 10px; }
@@ -74,13 +75,13 @@ dialog.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height:
 .project-place[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 .project-place:disabled { opacity: .4; }
 .project-place svg { width: 58px; height: 44px; margin-bottom: 12px; color: var(--ink); fill: none; stroke: currentColor; stroke-width: 2.4; }
-.project-place { --landing-cloud: var(--status-blue); --landing-cloud-dark: color-mix(in oklab, var(--status-blue) 80%, var(--avatar-ink)); --landing-cloud-light: color-mix(in oklab, var(--status-blue) 45%, var(--avatar-base)); }
 .project-place strong { font-size: 20.5px; letter-spacing: -.028em; }
 .project-place span { color: var(--ink-2); }
 .project-place small { margin-top: auto; padding-top: 8px; color: var(--ink-3); font-size: 13.5px; overflow-wrap: anywhere; }
 .project-place[aria-current="true"] small { color: var(--ink); font-weight: 650; }
 .project-place-name { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; }
 .project-place-name input { min-height: 42px; padding: 7px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 450 14px var(--font); }
+.project-place-name input:focus-visible { outline-offset: -2px; }
 .project-place-more { display: grid; gap: 8px; }
 .project-place-browse { justify-self: start; padding: 0; min-height: 34px; color: var(--ink-2); background: transparent; border: 0; text-decoration: underline; text-underline-offset: 3px; font: 450 12px var(--font); }
 .project-place-summary { display: block; margin: 10px 0 0; font-size: 16px; line-height: 1.6; }
@@ -102,7 +103,7 @@ body[data-ledgerboard-host="vscode"] #projectPlaceDialog { display: none !import
 .about-explanation p { margin: 0 0 10px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 body[data-start-host="true"] .about-dialog { border-color: var(--edge); border-radius: 18px; }
 
-.landing { color: var(--ink); font: 16px/1.5 var(--font); font-synthesis: weight style small-caps; --landing-cloud: var(--status-blue); --landing-cloud-dark: var(--violet); --landing-cloud-light: var(--lilac); }
+.landing { color: var(--ink); font: 16px/1.5 var(--font); font-synthesis: weight style small-caps; }
 .landing [hidden], .start-top [hidden], .start-dialog [hidden] { display: none !important; }
 .landing h1, .landing h2, .landing h3, .landing :where(p:not(.card-description)) { margin: 0; overflow-wrap: normal; }
 .landing h1, .landing h2, .landing h3 { font-family: inherit; }
@@ -352,7 +353,7 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
 }
 @media (max-width: 760px) {
   dialog.project-place-dialog { padding: 18px 16px 20px; }
-  .project-place-dialog h2 { font-size: 24px; }
+  dialog.project-place-dialog .dialog-header h2 { font-size: 24px; }
   .project-places { grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
   .project-place { min-height: 70px; display: grid; grid-template-columns: 50px 1fr; gap: 2px 14px; padding: 14px 15px; }
   .project-place svg { grid-row: 1 / 4; align-self: center; width: 46px; height: 35px; margin: 3px 0 0; }

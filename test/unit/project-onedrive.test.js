@@ -97,6 +97,22 @@ test('renaming the project folder keeps its stable ID across provider instances'
   assert.equal(drive.files()['Apps/LedgerBoard/Project/BOARD.md'], undefined);
 });
 
+test('a listed folder needs no second folder read for details but a sync still refreshes its identity', async () => {
+  const { drive, provider } = setup();
+  const folder = await provider.projectFolder('Listed');
+  const record = { id: 'project', remote: folder.place };
+  await provider.write(record, 'BOARD.md', 'board');
+  const root = await provider.root('app');
+  const entry = (await provider.list(root)).find((item) => item.id === folder.place.id);
+  drive.state.calls.length = 0;
+  assert.equal((await provider.tree(record, entry)).some((item) => item.path === 'BOARD.md'), true);
+  assert.equal(await provider.project(record, entry), true);
+  assert.equal(drive.state.calls.filter((call) => new URL(call.url).pathname === `/v1.0/me/drive/items/${entry.id}`).length, 0);
+  drive.rename('Apps/LedgerBoard/Listed', 'Renamed');
+  assert.equal((await provider.tree(record)).folder.name, 'Renamed');
+  assert.equal(drive.state.calls.filter((call) => new URL(call.url).pathname === `/v1.0/me/drive/items/${entry.id}`).length, 1);
+});
+
 test('interrupted uploads and 429 responses retain the local source and can retry', async () => {
   const { drive, provider } = setup();
   const folder = await provider.projectFolder('Project');

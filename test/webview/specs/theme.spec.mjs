@@ -275,7 +275,7 @@ for (const width of [390, 1000, 1280]) {
       await expect(menu.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
       await expect(menu.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
       await expect(menu.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
-      await expect(menu.locator('#projectPlaceGithub')).toContainText('Sign in to pick a repository.');
+      await expect(menu.locator('#projectPlaceGithub')).toContainText('Sign in and pick a repository.');
       const bounds = await menu.evaluate((menu) => {
         const rect = menu.getBoundingClientRect();
         return { left: rect.left, right: window.innerWidth - rect.right, scroll: document.documentElement.scrollWidth - window.innerWidth };
@@ -286,6 +286,7 @@ for (const width of [390, 1000, 1280]) {
       if (width >= 1000) expect(await menu.evaluate((dialog) => dialog.getBoundingClientRect().width)).toBeGreaterThanOrEqual(760);
       if (width === 390) expect(await menu.evaluate((dialog) => dialog.getBoundingClientRect().width)).toBeGreaterThanOrEqual(340);
       if (process.env.LEDGERBOARD_VISUAL && height === 720 && [390, 1280].includes(width)) {
+        await page.setViewportSize({ width, height: width === 1280 ? 860 : 844 });
         for (const theme of ['light', 'dark']) {
           await page.emulateMedia({ colorScheme: theme });
           await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
@@ -297,6 +298,35 @@ for (const width of [390, 1000, 1280]) {
     });
   }
 }
+
+test('the open project dialog keeps its desktop size and single-line computer label from Home and the app', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?standalone');
+  await page.locator('#landingOpenMenuButton').click();
+  for (const route of ['home', 'board']) {
+    if (route === 'board') {
+      await page.locator('#projectPlaceClose').click();
+      await page.locator('#startNewBoardButton').click();
+      await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+      await page.locator('#boardActionsToggle').click();
+      await page.getByRole('menuitem', { name: 'Open a project' }).click();
+    }
+    const dialog = page.locator('#projectPlaceDialog');
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect((await dialog.boundingBox()).width).toBeGreaterThanOrEqual(760);
+    await expect(dialog.locator('h2')).toHaveCSS('font-size', '30px');
+    const card = dialog.locator('#projectPlaceComputer');
+    const bounds = await card.boundingBox();
+    expect(bounds.width).toBeGreaterThanOrEqual(220);
+    expect(bounds.height).toBeGreaterThanOrEqual(222);
+    expect(await card.locator('strong').evaluate((label) => {
+      const range = document.createRange(); range.selectNodeContents(label); return range.getClientRects().length;
+    })).toBe(1);
+    expect(await dialog.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(dialog.locator('#projectPlaceClose svg use')).toHaveAttribute('href', '#start-close');
+  }
+});
 
 test('the landing and real sample ticket pictures use themed wires and labels', async ({ page }) => {
   await page.goto('/?standalone');

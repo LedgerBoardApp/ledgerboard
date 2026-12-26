@@ -222,7 +222,8 @@
         byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Works in Chrome and Edge.";
         byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "Works in Chrome and Edge";
         byId("projectPlaceOneDrive").querySelector("span").textContent = "Sign in to see your projects.";
-        byId("projectPlaceGithub").querySelector("span").textContent = "Sign in to pick a repository.";
+        byId("projectPlaceOneDrive").querySelector("small").textContent = "Apps / LedgerBoard";
+        byId("projectPlaceGithub").querySelector("span").textContent = "Sign in and pick a repository.";
         byId("projectPlaceNameField").hidden = true;
         byId("projectPlaceSummary").hidden = true;
         dialog.dataset.mode = "open";

@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 import fixture from '../../fixtures/project-onedrive.js';
-import { boardAction, openCardDialog, openSettings, quickAdd, waitForSaved } from './helpers.mjs';
+import { boardAction, holdOrdinaryAutosave, openCardDialog, openSettings, quickAdd, waitForSaved } from './helpers.mjs';
+import { simpleDiagram } from './studio-panels-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const { install } = fixture;
@@ -140,6 +141,31 @@ async function activeProject(page) {
   });
 }
 
+async function projectVisual(page, testInfo, name) {
+  if (!process.env.LEDGERBOARD_VISUAL) return;
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 860 : 844 });
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await page.screenshot({ path: testInfo.outputPath(`${name}-${width}-${theme}.png`) });
+    }
+  }
+}
+
+async function cloudPixels(page, icon) {
+  const screenshot = await icon.screenshot({ animations: 'disabled' });
+  return page.evaluate(async (base64) => {
+    const image = new window.Image(); image.src = `data:image/png;base64,${base64}`; await image.decode();
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    const pixel = (x, y) => [...context.getImageData(Math.floor(image.width * x), Math.floor(image.height * y), 1, 1).data];
+    return { corner: pixel(.05, .05), center: pixel(.5, .6) };
+  }, screenshot.toString('base64'));
+}
+
 async function storedBoard(page, id) {
   return page.evaluate(async (id) => {
     const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
@@ -232,22 +258,189 @@ test('open a project shows the device first, then OneDrive and old saves without
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Open a project' }).click();
   await expect(page.locator('#projectOpenLocal').getByRole('button', { name: 'Old board' })).toBeVisible();
-  if (process.env.LEDGERBOARD_VISUAL) {
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const theme of ['light', 'dark']) {
-        await page.emulateMedia({ colorScheme: theme });
-        await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.locator('#projectPlaceOneDrive').hover();
-        await page.screenshot({ path: testInfo.outputPath(`open-board-${width}-${theme}.png`) });
-      }
-    }
-    await page.setViewportSize({ width: 1280, height: 720 });
-  }
+  await projectVisual(page, testInfo, 'open-board');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' }).click();
   await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/BOARD.md') && path !== 'Apps/LedgerBoard/BOARD.md').length)).toBe(1);
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md'])).toBe(before);
+});
+
+test('Open uses its own copy, and the cloud and project menu use their real symbols', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.locator('#projectPlaceComputer span')).toHaveText('Pick the folder it is in.');
+  await expect(page.locator('#projectPlaceComputer small')).toHaveText('Any folder');
+  await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Sign in to see your projects.');
+  await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
+  await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');
+  await expect(page.locator('#projectPlaceGithub small')).toHaveText('A repository you pick');
+  await expect(page.locator('#landing-onedrive clipPath path')).toHaveAttribute('d', /^M12 33a10\.500/);
+  await expect(page.locator('#landing-onedrive > g > path').first()).toHaveAttribute('fill', '#0f62b8');
+  await expect(page.locator('#landing-onedrive > g > path').last()).toHaveAttribute('fill', '#3bbaf6');
+  for (const theme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+    const pixels = await cloudPixels(page, page.locator('#projectPlaceOneDrive svg'));
+    expect(Math.abs(pixels.corner[2] - pixels.corner[0])).toBeLessThan(20);
+    expect(pixels.center[2] - pixels.center[0]).toBeGreaterThan(60);
+  }
+  await page.locator('#projectPlaceOneDrive').click();
+  await expect(page.locator('#projectOpenRemote')).toHaveText('No projects found in the app folder.');
+  await expect(page.locator('#projectPlaceOneDrive')).toBeFocused();
+  await page.locator('#projectPlaceClose').click();
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Cloud icons');
+  await choose(page, 'Icons');
+  await saved(page, appFile('Icons'));
+  const pixels = await cloudPixels(page, page.locator('#saveStateIcon svg'));
+  expect(Math.abs(pixels.corner[2] - pixels.corner[0])).toBeLessThan(20);
+  expect(pixels.center[2] - pixels.center[0]).toBeGreaterThan(60);
+  await page.locator('#boardActionsToggle').click();
+  await expect(page.locator('#boardCloudButton svg use')).toHaveAttribute('href', '#board-cloud');
+  await expect(page.locator('#projectDisconnectButton')).toHaveText('Sign out of OneDrive');
+  await expect(page.locator('#projectDisconnectButton svg use')).toHaveAttribute('href', '#board-signout');
+  await expect(page.locator('#projectRemoveButton svg use')).toHaveAttribute('href', '#board-trash');
+  await page.getByRole('menuitem', { name: 'Open a project' }).click();
+  await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Your projects are below.');
+  await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
+  await expect(page.locator('#projectPlaceSummary')).toBeHidden();
+  await expect(page.locator('#projectPlaceDialog')).not.toContainText('It lives here now');
+});
+
+test('the project name focus frame stays inside the field at desktop and phone sizes', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await page.locator('#draftSaveShortcut').click();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('#projectPlaceName').focus();
+    await expect(page.locator('#projectPlaceName')).toHaveCSS('outline-offset', '-2px');
+    const frame = await page.locator('#projectPlaceName').evaluate((input) => {
+      const dialog = document.getElementById('projectPlaceDialog').getBoundingClientRect();
+      const field = input.getBoundingClientRect();
+      return { left: field.left - dialog.left, right: dialog.right - field.right };
+    });
+    expect(frame.left).toBeGreaterThanOrEqual(16);
+    expect(frame.right).toBeGreaterThanOrEqual(16);
+  }
+});
+
+test('project rows have one left picture, counts and an arrow, and signing in lists and focuses once', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(new Date('2026-12-26T12:00:00.000Z'));
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate((drawing) => {
+    const drive = window.__projectDrive;
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const board = window.LedgerBoardModel.parseBoard(bundle.boardSource);
+    for (const [index, title] of ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].entries()) {
+      const card = window.LedgerBoardModel.createCard(board, { title, area: 'general' });
+      card.id = `AO-00${index + 1}`;
+      board.columns[0].cards.push(card);
+    }
+    const path = 'Apps/LedgerBoard/Rows';
+    drive.put(`${path}/BOARD.md`, window.LedgerBoardModel.serializeBoard(board));
+    drive.put(`${path}/KANBAN-CONFIG.md`, bundle.configSource);
+    drive.put(`${path}/KANBAN-HISTORY.md`, bundle.historySource);
+    for (const [index, title] of ['First picture', 'Second picture'].entries()) {
+      drive.put(`${path}/diagrams/${title}.ledger.json`, JSON.stringify({ ...drawing, version: 1, id: `picture${index}`, title }));
+    }
+    const empty = 'Apps/LedgerBoard/Board only';
+    drive.put(`${empty}/BOARD.md`, bundle.boardSource);
+    drive.state.calls.length = 0;
+  }, simpleDiagram());
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.locator('#projectOpenSignIn')).toBeVisible();
+  await page.locator('#projectPlaceOneDrive').click();
+  const row = page.locator('#projectOpenRemote').getByRole('button', { name: 'Rows' });
+  const board = page.locator('#projectOpenRemote').getByRole('button', { name: 'Board only' });
+  await expect(row).toBeVisible();
+  await expect(row).toBeFocused();
+  await expect(row.locator('.project-open-details')).toHaveText('6 tickets · 2 diagrams · Changed yesterday');
+  await expect(board.locator('.project-open-details')).toHaveText('Changed yesterday');
+  await expect(row.locator('.project-open-pictures > *')).toHaveCount(1);
+  await expect(row.locator('.project-open-pictures')).toHaveAttribute('data-kind', 'diagram');
+  await expect(row.locator('.project-open-pictures svg[viewBox]')).toHaveCount(1);
+  await expect(row.locator('.project-open-pictures [data-object-id="a"]')).toHaveCount(1);
+  await expect(row.locator('.project-open-arrow use')).toHaveAttribute('href', '#start-arrow');
+  await expect(board.locator('.project-open-pictures')).toHaveAttribute('data-kind', 'board');
+  await expect(board.locator('.project-open-pictures use')).toHaveAttribute('href', '#start-board-icon');
+  await expect(row).toHaveCSS('border-top-width', '1px');
+  await expect(row).toHaveCSS('border-radius', '13px');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const picture = await row.locator('.project-open-pictures').boundingBox();
+    const name = await row.locator('strong').boundingBox();
+    expect(picture.width).toBe(width === 1280 ? 104 : 84);
+    expect(picture.height).toBe(width === 1280 ? 65 : 52);
+    expect(picture.x).toBeLessThan(name.x);
+    await expect(row.locator('strong')).toHaveCSS('white-space', 'nowrap');
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('#projectPlaceOneDrive').click();
+  await expect(row).toBeFocused();
+  await projectVisual(page, testInfo, 'open-rows');
+  const calls = await page.evaluate(() => window.__projectDrive.state.calls.map((call) => ({
+    ...call, path: new URL(call.url).pathname.replace('/v1.0/me/drive', ''),
+  })));
+  expect(calls.filter((call) => call.path === '/special/approot')).toHaveLength(1);
+  expect(calls.filter((call) => call.path === '/items/app-root/children')).toHaveLength(1);
+  const ids = await page.evaluate(() => [...window.__projectDrive.state.items.values()].filter((item) => item.name === 'Rows' || item.name === 'Board only').map((item) => item.id));
+  for (const id of ids) expect(calls.filter((call) => call.path === `/items/${id}/children`)).toHaveLength(1);
+  expect(calls.filter((call) => /^\/items\/item-\d+$/.test(call.path))).toHaveLength(0);
+  const previews = await page.evaluate(() => ['First picture', 'Second picture'].map((title) => window.__projectDrive.state.files.get(`Apps/LedgerBoard/Rows/diagrams/${title}.ledger.json`)));
+  expect(calls.filter((call) => previews.some((id) => call.path === `/dl/${id}/1`))).toHaveLength(1);
+});
+
+test('newly visible project rows take the next detail reads and rows left behind are dropped', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate(() => {
+    const drive = window.__projectDrive;
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    for (let index = 1; index <= 24; index++) {
+      drive.put(`Apps/LedgerBoard/Project ${String(index).padStart(2, '0')}/BOARD.md`, bundle.boardSource);
+    }
+    const fetch = window.fetch;
+    let release;
+    window.__projectDetailsGate = new Promise((resolve) => { release = resolve; });
+    window.__releaseProjectDetails = release;
+    window.__projectDetailsStarted = [];
+    window.fetch = async (url, options) => {
+      const address = new URL(url);
+      const match = address.pathname.match(/^\/v1\.0\/me\/drive\/items\/(item-\d+)\/children$/);
+      const name = match && drive.state.items.get(match[1])?.name;
+      if (name?.startsWith('Project ')) {
+        window.__projectDetailsStarted.push(name);
+        await window.__projectDetailsGate;
+      }
+      return fetch(url, options);
+    };
+  });
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.locator('#projectOpenSignIn')).toBeVisible();
+  await page.locator('#projectPlaceOneDrive').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDetailsStarted.length)).toBe(3);
+  await page.locator('#projectPlaceDialog').evaluate((dialog) => { dialog.scrollTop = dialog.scrollHeight; });
+  const last = page.locator('#projectOpenRemote').getByRole('button', { name: 'Project 24' });
+  await expect(last).toBeInViewport();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const visible = await page.locator('#projectPlaceDialog').evaluate((dialog) => {
+    const root = dialog.getBoundingClientRect();
+    return [...dialog.querySelectorAll('.project-open-row')].filter((row) => {
+      const rect = row.getBoundingClientRect();
+      return rect.bottom >= root.top && rect.top <= root.bottom + 80;
+    }).map((row) => row.title);
+  });
+  await page.evaluate(() => window.__releaseProjectDetails());
+  await expect.poll(() => page.evaluate(() => window.__projectDetailsStarted.length)).toBeGreaterThanOrEqual(6);
+  const started = await page.evaluate(() => window.__projectDetailsStarted);
+  expect(started.slice(0, 3)).toEqual(['Project 01', 'Project 02', 'Project 03']);
+  expect(started.slice(3).every((name) => visible.includes(name)), JSON.stringify(started)).toBe(true);
+  expect(started).not.toContain('Project 04');
+  await expect.poll(() => page.evaluate(() => window.__projectDetailsStarted.includes('Project 24'))).toBe(true);
 });
 
 test('the shared folder list replaces the cards, sorts naturally and keeps its footer in view', async ({ page }, testInfo) => {
@@ -269,21 +462,22 @@ test('the shared folder list replaces the cards, sorts naturally and keeps its f
   const first = page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Plan 2' });
   await expect(first).toContainText('Project');
   await expect(first).toBeFocused();
+  await expect(first.locator('svg use').last()).toHaveAttribute('href', '#start-arrow');
+  await expect(page.locator('#projectPlaceWait')).toBeHidden();
+  await expect(page.locator('#projectPlaceMessage')).toBeHidden();
+  await page.evaluate(() => {
+    window.__lateProjectAuth = false;
+    window.addEventListener('message', (event) => { if (event.data?.type === 'projectAuthState') window.__lateProjectAuth = true; });
+    window.postMessage({ type: 'projectAuthState', message: 'Waiting for Microsoft' }, window.location.origin);
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__lateProjectAuth))).toBe(true);
   await expect(page.locator('#projectPlaceWait')).toBeHidden();
   await expect(page.locator('#projectPlaceMessage')).toBeHidden();
   await expect(page.locator('#projectPlaceHere')).toBeInViewport();
-  if (process.env.LEDGERBOARD_VISUAL) {
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const theme of ['light', 'dark']) {
-        await page.emulateMedia({ colorScheme: theme });
-        await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await expect(page.locator('#projectPlaceHere')).toBeInViewport();
-        await page.screenshot({ path: testInfo.outputPath(`folders-${width}-${theme}.png`) });
-      }
-    }
-  }
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('background-color', await page.locator('#addCardButton').evaluate((button) => getComputedStyle(button).backgroundColor));
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('color', await page.locator('#addCardButton').evaluate((button) => getComputedStyle(button).color));
+  await expect(page.locator('#projectPlaceHere')).toHaveCSS('box-shadow', 'none');
+  await projectVisual(page, testInfo, 'folders');
   await page.locator('#projectPlaceBack').click();
   await expect(page.locator('#projectPlacePath')).toHaveText('OneDrive');
   await page.locator('#projectPlaceBack').click();
@@ -367,7 +561,7 @@ test('disconnecting stops OneDrive without removing the project or its remote fi
   await choose(page, 'Disconnect');
   await saved(page, appFile('Disconnect'));
   await page.locator('#boardActionsToggle').click();
-  await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sign out of OneDrive', exact: true }).click();
   await expect(page.locator('#saveStateAction')).toHaveAccessibleName('Sign in to OneDrive');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still connected');
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Disconnect/BOARD.md'])).toContain('Still connected');
@@ -563,7 +757,7 @@ test('an interrupted move can be retried in the same folder without overwriting 
   expect(await page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain('Move this ticket');
 });
 
-test('OneDrive saves the actual board, diagrams and links together with the returned folder name', async ({ page }) => {
+test('OneDrive saves the actual board, diagrams and links together with the returned folder name', async ({ page }, testInfo) => {
   await fake(page, { rootName: 'LedgerBoard from Microsoft' });
   await newBoard(page);
   await quickAdd(page, 'Cloud ticket');
@@ -583,9 +777,16 @@ test('OneDrive saves the actual board, diagrams and links together with the retu
     return (await store.entries(record.id)).find((file) => file.path.endsWith('.ledgerdraw'))?.source;
   })).toContain('Cloud picture');
   await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
-  await choose(page, 'Together');
+  await page.locator('#draftSaveShortcut').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await page.locator('#projectPlaceName').fill('Together');
+  await projectVisual(page, testInfo, 'place-project');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#projectPlaceOneDrive').click();
   const root = 'Apps/LedgerBoard from Microsoft/Together';
   await saved(page, `${root}/BOARD.md`);
+  await projectVisual(page, testInfo, 'saved-project');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 1280, height: 720 });
   const files = await page.evaluate(() => window.__projectDrive.files());
   expect(files[`${root}/BOARD.md`]).toContain('Cloud ticket');
   expect(files[`${root}/KANBAN-CONFIG.md`]).toBeTruthy();
@@ -862,7 +1063,7 @@ test('a file deleted remotely is never recreated and two tabs share the same wor
   await expect(second.locator('[data-card-id="AO-003"]')).toContainText('Kept after remote deletion');
 });
 
-test('the place dialog fits a phone and exposes only the cloud in the saved bar', async ({ page }) => {
+test('the place dialog fits a phone and exposes only the cloud in the saved bar', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fake(page);
   await newBoard(page);
@@ -878,12 +1079,16 @@ test('the place dialog fits a phone and exposes only the cloud in the saved bar'
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.width).toBeLessThanOrEqual(390);
   await expect(page.locator('#projectPlaceGithub')).toBeVisible();
+  await projectVisual(page, testInfo, 'place');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#projectPlaceOneDrive').click();
   await saved(page, appFile('Untitled project'));
   await expect(page.locator('#saveStateAction')).toHaveCSS('font-size', '0px');
   await expect(page.locator('#saveStateIcon svg')).toBeVisible();
   await expect(page.locator('#saveStateIcon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(page.locator('#draftSaveShortcut')).toBeHidden();
+  await projectVisual(page, testInfo, 'saved');
+  if (process.env.LEDGERBOARD_VISUAL) await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
   await expect(page.locator('#saveStateAction')).toHaveCSS('font-size', '0px');
@@ -977,6 +1182,7 @@ test('an incoming diagram conflict shows both pictures and keeps both versions w
   await expect(page.locator('#projectConflictDialog')).toBeVisible();
   await expect(page.locator('#projectConflictTitle')).toHaveText('“Two versions” changed in both places.');
   await expect(page.locator('#projectConflictTitle')).toBeFocused();
+  await expect(page.locator('#projectConflictClose svg use')).toHaveAttribute('href', '#board-close');
   await expect(page.locator('#projectConflictMine')).toHaveAccessibleName(/Mine.*here, just now/);
   await expect(page.locator('#projectConflictOther')).toHaveAccessibleName(/The other one.*in OneDrive/);
   await expect(page.locator('#projectConflictBoth')).toBeVisible();
@@ -985,7 +1191,7 @@ test('an incoming diagram conflict shows both pictures and keeps both versions w
   await expect(page.locator('#projectConflictOtherPicture svg')).toHaveCount(1);
   const colors = new Set();
   for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: width === 1280 ? 860 : 844 });
     for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme });
       await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
@@ -1197,6 +1403,120 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
   await expect.poll(() => page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.endsWith('.ledgerdraw'))?.[1])).toContain('"tickets":["AO-002"]');
   await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-002"]) .card-linked-action')).toBeVisible();
   await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action')).toHaveCount(0);
+});
+
+test('a ticket typed while a focus check is reading keeps both without a question or duplicate', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00.000Z'));
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'First');
+  await quickAdd(page, 'Second');
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+      const address = new URL(url);
+      const id = window.__projectDrive.state.files.get('Apps/LedgerBoard/Focus race/BOARD.md');
+      if (window.__projectReadGate && id && address.hostname === 'fake-my.sharepoint.com' && address.pathname.startsWith(`/dl/${id}/`)) {
+        window.__projectReadStarted = true;
+        await window.__projectReadGate;
+      }
+      return fetch(url, options);
+    };
+  });
+  await choose(page, 'Focus race');
+  await saved(page, appFile('Focus race'));
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:11.000Z'));
+  await holdOrdinaryAutosave(page);
+  await page.evaluate(() => {
+    const path = 'Apps/LedgerBoard/Focus race/BOARD.md';
+    const drive = window.__projectDrive;
+    const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+    const card = window.LedgerBoardModel.createCard(board, { title: 'Theirs', area: 'general' });
+    card.id = 'AO-003';
+    board.columns[0].cards.push(card);
+    drive.put(path, window.LedgerBoardModel.serializeBoard(board));
+    let release;
+    window.__projectReadGate = new Promise((resolve) => { release = resolve; });
+    window.__releaseProjectRead = release;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'externalChange') window.__projectRemoteSeen = true;
+    });
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__projectReadStarted))).toBe(true);
+  await quickAdd(page, 'Mine');
+  await page.evaluate(() => window.__releaseProjectRead());
+  await expect.poll(() => page.evaluate(() => Boolean(window.__projectRemoteSeen))).toBe(true);
+  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Mine' })).toHaveCount(1);
+  await page.evaluate(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Focus race/BOARD.md'])).toContain('Mine');
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Theirs' })).toHaveCount(1);
+  const titles = await page.evaluate(() => window.LedgerBoardModel.parseBoard(window.__projectDrive.files()['Apps/LedgerBoard/Focus race/BOARD.md'])
+    .columns[0].cards.map((card) => [card.id, card.title]));
+  expect(titles).toEqual([['AO-001', 'First'], ['AO-002', 'Second'], ['AO-003', 'Theirs'], ['AO-004', 'Mine']]);
+  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Mine' })).toHaveCount(1);
+});
+
+test('a ticket saved while an offline project is being checked never disappears', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Base one');
+  await quickAdd(page, 'Base two');
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+      const address = new URL(url);
+      const id = window.__projectDrive.state.files.get('Apps/LedgerBoard/Late ticket/BOARD.md');
+      if (window.__projectReadGate && id && address.hostname === 'fake-my.sharepoint.com' && address.pathname.startsWith(`/dl/${id}/`)) {
+        window.__projectReadStarted = true;
+        await window.__projectReadGate;
+      }
+      return fetch(url, options);
+    };
+  });
+  await choose(page, 'Late ticket');
+  await saved(page, appFile('Late ticket'));
+  await page.evaluate(() => { window.__projectDrive.offline(true); });
+  await quickAdd(page, 'B one');
+  await quickAdd(page, 'B two');
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, 'BOARD.md');
+  })).toContain('B two');
+  await page.evaluate(() => {
+    const path = 'Apps/LedgerBoard/Late ticket/BOARD.md';
+    const drive = window.__projectDrive;
+    const board = window.LedgerBoardModel.parseBoard(drive.files()[path]);
+    for (const title of ['A one', 'A two']) {
+      const card = window.LedgerBoardModel.createCard(board, { title, area: 'general' });
+      board.columns[0].cards.push(card);
+    }
+    drive.put(path, window.LedgerBoardModel.serializeBoard(board));
+    drive.offline(false);
+    let release;
+    window.__projectReadGate = new Promise((resolve) => { release = resolve; });
+    window.__releaseProjectRead = release;
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__projectReadStarted))).toBe(true);
+  await quickAdd(page, 'B three');
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, 'BOARD.md');
+  })).toContain('B three');
+  await page.evaluate(() => window.__releaseProjectRead());
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Late ticket/BOARD.md'])).toContain('B three');
+  await expect(page.locator('#mergeConflictPanel')).toBeHidden();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  const titles = await page.evaluate(() => window.LedgerBoardModel.parseBoard(window.__projectDrive.files()['Apps/LedgerBoard/Late ticket/BOARD.md'])
+    .columns[0].cards.map((card) => card.title));
+  expect(titles).toEqual(['Base one', 'Base two', 'A one', 'A two', 'B one', 'B two', 'B three']);
+  for (const title of titles) await expect(page.locator('.kanban-card').filter({ hasText: title })).toHaveCount(1);
 });
 
 test('an unreadable board in OneDrive stays separate and offers to save ours again', async ({ page }) => {

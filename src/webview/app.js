@@ -56,11 +56,15 @@
   let projectFolderOpen = false;
   let projectFolderGeneration = 0;
   let projectFolderItems = [];
+  let projectFolderLoaded = false;
   let projectDetailsQueue = [];
   let projectDetailsRunning = 0;
   let projectDetailsObserver = null;
+  let projectDetailsBatch = 0;
   let projectOpenGeneration = 0;
   let projectOpenSigned = false;
+  let projectOpenLoaded = false;
+  let projectOpenRequest = null;
   let projectPlaceOpener = null;
   let projectCancelled = false;
   let initialDirectoryKnown = false;
@@ -139,6 +143,7 @@
     projectFailure: null,
     projectMergeBase: null,
     projectBoardConflictPath: null,
+    projectExternalPending: null,
     storage: null,
     providerFailure: null,
     oneDriveFocusTarget: null,
@@ -943,7 +948,11 @@
       closeBoardActions();
       void projectRequest("projectDisconnect").then((reply) => {
         if (!reply.ok) showToast(reply.message || "OneDrive could not be disconnected.", "error");
-        else showToast("Disconnected from OneDrive. Your project is still here.", "success");
+        else {
+          projectOpenSigned = false;
+          projectOpenLoaded = false;
+          showToast("Signed out of OneDrive. Your project is still here.", "success");
+        }
       });
     });
     elements.projectRemoveButton.addEventListener("click", () => {
@@ -961,6 +970,9 @@
       projectFolderGeneration++;
       projectDetailsQueue = [];
       projectDetailsObserver?.disconnect();
+      projectOpenLoaded = false;
+      projectOpenRequest = null;
+      projectFolderLoaded = false;
       const active = document.activeElement;
       if (active !== document.body && active !== document.documentElement && !elements.projectPlaceDialog.contains(active) && active !== projectPlaceOpener) return;
       if (projectPlaceOpener?.getClientRects().length) projectPlaceOpener.focus();
@@ -968,7 +980,10 @@
     });
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
     elements.projectPlaceOneDrive.addEventListener("click", () => {
-      if (projectPlaceMode === "open") void loadProjectList(true);
+      if (projectPlaceMode === "open") {
+        if (projectOpenLoaded && projectOpenSigned) focusProjectList();
+        else void loadProjectList(true);
+      }
       else chooseProjectOneDrive();
     });
     elements.projectPlaceGithub.addEventListener("click", () => {
@@ -986,7 +1001,7 @@
       if (projectFolderOpen) void openProjectFolder();
       else chooseProjectOneDrive(true);
     });
-    elements.projectOpenSignIn.addEventListener("click", () => void loadProjectList(!projectOpenSigned));
+    elements.projectOpenSignIn.addEventListener("click", () => void loadProjectList(!projectOpenSigned, projectOpenSigned));
     elements.projectPlaceCancel.addEventListener("click", () => {
       projectCancelled = true;
       void projectRequest("projectCancel");
@@ -2103,7 +2118,7 @@
 
   function snapshotProject() {
     if (!state.project || !state.board || state.project.persistent === false) return;
-    vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: localBundle() });
+    vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: { ...localBundle(), base: currentBundle() } });
   }
 
   function openProjectDialog(event) {
@@ -2121,8 +2136,11 @@
     projectPlaceMove = mode === "place" && Boolean(state.project?.place || state.board && state.directoryHasSavedBoard);
     projectFolderPath = [];
     projectFolderOpen = false;
+    projectFolderLoaded = false;
     projectCustom = false;
     projectOpenGeneration++;
+    projectOpenLoaded = false;
+    projectOpenRequest = null;
     if (mode === "place" && !state.project && !state.board) {
       void projectRequest("projectEnsure", { kind: state.board ? "board" : "diagram" }).then((reply) => {
         if (reply.ok) openProjectPlace();
@@ -2144,10 +2162,10 @@
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
       ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
     elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
-    elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open" ? "Sign in to see your projects." : "Open it on any computer you sign in to.";
-    elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in to pick a repository." : "Beside your code, with every change in its history.";
-    elements.projectPlaceOneDrivePath.textContent = state.project?.place === "onedrive" && state.project.path?.length
-      ? state.project.path.join(" / ") : "A folder for your project";
+    elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open"
+      ? projectOpenSigned ? "Your projects are below." : "Sign in to see your projects." : "Open it on any computer you sign in to.";
+    elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in and pick a repository." : "Beside your code, with every change in its history.";
+    elements.projectPlaceOneDrivePath.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
     const place = state.project?.place || (state.board && state.directoryHasSavedBoard ? "computer" : "");
     for (const [place, button] of [["computer", elements.projectPlaceComputer], ["onedrive", elements.projectPlaceOneDrive], ["github", elements.projectPlaceGithub]]) {
       if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
@@ -2155,8 +2173,8 @@
       const label = button.querySelector("small");
       if (place === "computer" && !state.directoryCanChoose && mode === "open") label.textContent = "Works in Chrome and Edge";
       else if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
-      if (place === "onedrive" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
-      else if (place === "onedrive") label.textContent = "A folder for your project";
+      if (place === "onedrive" && mode === "place" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
+      else if (place === "onedrive") label.textContent = mode === "open" ? "Apps / LedgerBoard" : "A folder for your project";
       if (place === "github") label.textContent = "A repository you pick";
       if (mode === "place" && place === state.project?.place && place !== "onedrive" || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) label.textContent = "It lives here now";
     }
@@ -2293,6 +2311,7 @@
 
   function showProjectPlaces() {
     projectFolderGeneration++;
+    projectDetailsQueue = [];
     projectFolderPath = [];
     projectFolderOpen = false;
     elements.projectPlaceFolders.hidden = true;
@@ -2302,9 +2321,16 @@
     elements.projectOpenList.hidden = projectPlaceMode !== "open";
     elements.projectPlaceMore.hidden = false;
     elements.projectPlaceHere.disabled = false;
+    projectPlaceBusy(false);
     projectPlaceMessage("");
     elements.projectPlaceWait.hidden = true;
-    if (projectPlaceMode === "open") { elements.projectPlaceOneDrive.focus(); void loadProjectList(); }
+    if (projectPlaceMode === "open") {
+      if (projectOpenLoaded && projectOpenSigned) {
+        for (const button of elements.projectOpenList.querySelectorAll("button")) projectDetailsObserver?.observe(button);
+        focusProjectList();
+      }
+      else { elements.projectPlaceOneDrive.focus(); void loadProjectList(); }
+    }
     else elements.projectPlaceMore.focus();
   }
 
@@ -2319,7 +2345,7 @@
     };
     const name = document.createElement("span"); name.textContent = folder.name;
     const badge = document.createElement("small"); badge.textContent = folder.project ? "Project" : "";
-    button.append(icon(folder.project ? "start-board-icon" : "board-folder"), name, badge, icon("board-chevron"));
+    button.append(icon(folder.project ? "start-board-icon" : "board-folder"), name, badge, icon("start-arrow"));
     button.addEventListener("click", () => browseProjectFolders(folder.path, { open: projectFolderOpen }));
     return button;
   }
@@ -2339,10 +2365,12 @@
 
   function browseProjectFolders(path, { open = projectFolderOpen } = {}) {
     const generation = ++projectFolderGeneration;
-    projectOpenGeneration++;
+    projectDetailsQueue = [];
+    projectDetailsObserver?.disconnect();
     projectFolderPath = path;
     projectCustom = true;
     projectFolderOpen = open;
+    projectFolderLoaded = false;
     projectPlaceBusy(true);
     projectPlaceMessage("");
     elements.projectPlaceWait.hidden = true;
@@ -2373,6 +2401,7 @@
         retry.focus();
         return;
       }
+      projectFolderLoaded = true;
       projectPlaceMessage("");
       elements.projectPlaceWait.hidden = true;
       projectFolderItems = reply.folders || [];
@@ -2383,7 +2412,8 @@
       elements.projectPlaceHere.disabled = !path.length && open;
       if (projectFolderItems.length) elements.projectPlaceFolderList.querySelector("button")?.focus();
       else elements.projectPlaceHere.focus();
-      for (const folder of projectFolderItems) queueProjectDetails({ remote: { root: "drive", path: folder.path, id: folder.id }, key: `folder:${folder.id}`, kind: "unknown", folderOnly: true }, (details) => {
+      for (const folder of projectFolderItems) queueProjectDetails({ remote: { root: "drive", path: folder.path, id: folder.id }, entry: { id: folder.id, name: folder.name, folder: {} },
+        key: `folder:${folder.id}`, kind: "unknown", folderOnly: true }, (details) => {
         if (generation !== projectFolderGeneration) return;
         if (!details.project) return;
         folder.project = true;
@@ -2405,28 +2435,66 @@
     return window.LedgerBoardProjectStorage.relativeDate(value);
   }
 
+  function projectOpenPlace(item) {
+    if (item.place === "computer") return "This computer";
+    if (item.local) return item.place === "local" ? "Only in this browser" : "OneDrive";
+    return "";
+  }
+
+  function projectOpenPicture(holder, item, reply) {
+    holder.replaceChildren();
+    const preview = reply?.previews?.find((value) => value.source);
+    if (preview) {
+      projectConflictPicture(holder, preview.source, preview.title || item.name);
+      holder.dataset.kind = "diagram";
+      return;
+    }
+    holder.dataset.kind = "board";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#start-board-icon");
+    svg.append(use);
+    holder.append(svg);
+  }
+
   function projectOpenRow(item) {
     const button = document.createElement("button");
     button.type = "button"; button.className = "project-open-row"; button.title = item.name;
+    button.projectItem = item;
+    button.projectItemKey = item.key || item.id || item.remote?.id || item.name;
     const name = document.createElement("strong"); name.textContent = item.name;
     const details = document.createElement("small"); details.className = "project-open-details";
-    const place = item.place === "computer" ? "This computer" : item.place === "local" ? "Only in this browser" : "OneDrive";
     const date = projectDate(item.changed);
-    details.textContent = [place, date].filter(Boolean).join(" · ");
+    details.textContent = [projectOpenPlace(item), date].filter(Boolean).join(" · ");
     const pictures = document.createElement("span"); pictures.className = "project-open-pictures";
-    button.append(name, details, pictures);
-    button.addEventListener("click", () => void openProjectItem(item));
+    projectOpenPicture(pictures, item);
+    const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    arrow.classList.add("project-open-arrow"); arrow.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", "#start-arrow"); arrow.append(use);
+    button.append(pictures, name, details, arrow);
+    button.addEventListener("click", () => void openProjectItem(button.projectItem));
     return { button, details, pictures };
   }
 
-  function queueProjectDetails(item, apply) {
-    projectDetailsQueue.push({ item, apply, generation: projectOpenGeneration });
+  function queueProjectDetails(item, apply, options = {}) {
+    const job = { item, apply, generation: projectOpenGeneration, priority: options.priority ?? projectDetailsBatch,
+      order: options.order ?? 0, visible: options.visible || (() => true), drop: options.drop };
+    projectDetailsQueue.push(job);
     void drainProjectDetails();
+    return job;
   }
 
   async function drainProjectDetails() {
     if (projectDetailsRunning >= 3 || !projectDetailsQueue.length) return;
+    projectDetailsQueue.sort((left, right) => right.priority - left.priority || left.order - right.order);
     const next = projectDetailsQueue.shift();
+    if (next.generation !== projectOpenGeneration || !next.visible()) {
+      next.drop?.();
+      void drainProjectDetails();
+      return;
+    }
+    next.started = true;
     projectDetailsRunning++;
     try {
       const reply = await projectRequest("projectDetails", { item: next.item });
@@ -2437,40 +2505,76 @@
     }
   }
 
+  function focusProjectList() {
+    if (!elements.projectPlaceDialog.open || !elements.projectPlaceFolders.hidden) return;
+    const first = [...elements.projectOpenList.querySelectorAll("button.project-open-row")].find((button) => !button.hidden && button.getClientRects().length);
+    (first || elements.projectPlaceOneDrive).focus();
+  }
+
   function renderProjectList(host, items) {
+    const key = (item) => item.key || item.id || item.remote?.id || item.name;
+    const current = [...host.querySelectorAll(".project-open-row")];
+    if (items.length && current.length === items.length && current.every((button, index) => button.projectItemKey === key(items[index]))) {
+      for (const [index, button] of current.entries()) {
+        const previous = button.projectItem;
+        button.projectItem = items[index];
+        if (previous.name !== items[index].name || previous.changed !== items[index].changed) button.projectDetailsRefresh?.();
+      }
+      return;
+    }
     host.replaceChildren();
     if (!items.length) { const empty = document.createElement("p"); empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : "No projects found in the app folder."; host.append(empty); return; }
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const { button, details, pictures } = projectOpenRow(item);
       host.append(button);
       let queued = false;
-      const detail = () => {
-        if (queued) return;
+      let loaded = false;
+      let visible = false;
+      let job = null;
+      let result = null;
+      const drop = () => { if (job && !job.started) { projectDetailsQueue = projectDetailsQueue.filter((entry) => entry !== job); queued = false; job = null; } };
+      const apply = (reply) => {
+        result = reply;
+        if (!reply.project) { button.hidden = true; return; }
+        const current = button.projectItem;
+        const date = projectDate(current.changed);
+        const counts = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
+        const tickets = reply.tickets ? `${reply.tickets} ticket${reply.tickets === 1 ? "" : "s"}` : "";
+        details.textContent = [projectOpenPlace(current), tickets, counts, date].filter(Boolean).join(" · ");
+        projectOpenPicture(pictures, current, reply);
+      };
+      const detail = (priority = projectDetailsBatch) => {
+        if (loaded || queued) return;
         queued = true;
-        queueProjectDetails(item, (reply) => {
-          if (!reply.project) { button.hidden = true; return; }
-          const place = item.place === "computer" ? "This computer" : item.place === "local" ? "Only in this browser" : "OneDrive";
-          const date = projectDate(item.changed);
-          const counts = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
-          const tickets = reply.tickets ? `${reply.tickets} ticket${reply.tickets === 1 ? "" : "s"}` : "";
-          details.textContent = [place, date, tickets, counts].filter(Boolean).join(" · ");
-          pictures.replaceChildren();
-          for (const preview of reply.previews || []) {
-            if (!preview.source) continue;
-            const holder = document.createElement("span");
-            projectConflictPicture(holder, preview.source, preview.title || item.name);
-            pictures.append(holder);
-          }
-        });
+        job = queueProjectDetails(item, (reply) => { loaded = true; apply(reply); }, { priority, order: (host === elements.projectOpenRemote ? 10000 : 0) + index,
+          visible: () => visible, drop: () => { queued = false; job = null; } });
       };
       if (projectDetailsObserver) projectDetailsObserver.observe(button);
-      button.addEventListener("focus", detail, { once: true });
-      button.projectDetails = detail;
+      button.addEventListener("focus", () => { visible = true; detail(++projectDetailsBatch); });
+      button.projectDetails = () => { visible = true; detail(++projectDetailsBatch); };
+      button.projectDetailsVisible = (value) => { visible = value; if (value) detail(); else drop(); };
+      button.projectDetailsOrder = (host === elements.projectOpenRemote ? 10000 : 0) + index;
+      button.projectDetailsRefresh = () => {
+        button.title = button.projectItem.name;
+        button.querySelector("strong").textContent = button.projectItem.name;
+        if (result) apply(result);
+        else details.textContent = [projectOpenPlace(button.projectItem), projectDate(button.projectItem.changed)].filter(Boolean).join(" · ");
+      };
     }
   }
 
-  async function loadProjectList(signIn = false) {
+  async function loadProjectList(signIn = false, force = false) {
     const generation = projectOpenGeneration;
+    if (projectOpenLoaded && projectOpenSigned && !force) { focusProjectList(); return; }
+    if (projectOpenRequest) {
+      const active = projectOpenRequest;
+      if (signIn && !active.signIn && !projectOpenSigned) {
+        await active.promise;
+        if (generation === projectOpenGeneration && elements.projectPlaceDialog.open && !projectOpenSigned) return loadProjectList(true, force);
+        if (generation === projectOpenGeneration && projectOpenSigned) focusProjectList();
+      }
+      return active.promise;
+    }
     if (signIn) {
       projectPlaceBusy(true);
       projectPlaceMessage(projectAuthMessage("Waiting for Microsoft"));
@@ -2478,16 +2582,23 @@
     }
     if (!projectDetailsObserver && "IntersectionObserver" in window) {
       projectDetailsObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) if (entry.isIntersecting) entry.target.projectDetails?.();
+        projectDetailsBatch++;
+        for (const entry of entries.sort((left, right) => left.target.projectDetailsOrder - right.target.projectDetailsOrder)) entry.target.projectDetailsVisible?.(entry.isIntersecting);
       }, { root: elements.projectPlaceDialog, rootMargin: "0px 0px 80px 0px" });
     }
+    const pending = projectRequest("projectList", { signIn });
+    projectOpenRequest = { promise: pending, signIn };
     try {
-      const reply = await projectRequest("projectList", { signIn });
+      const reply = await pending;
       if (generation !== projectOpenGeneration || !elements.projectPlaceDialog.open) return;
       projectOpenSigned = Boolean(reply.signed);
+      projectOpenLoaded = Boolean(reply.ok && (!reply.signed || !reply.remoteError));
       if (reply.signed) {
-        elements.projectPlaceOneDrive.querySelector("span").textContent = "Open it on any computer you sign in to.";
+        elements.projectPlaceOneDrive.querySelector("span").textContent = "Your projects are below.";
         if (reply.defaultPath?.length) elements.projectPlaceOneDrivePath.textContent = reply.defaultPath.join(" / ");
+      } else {
+        elements.projectPlaceOneDrive.querySelector("span").textContent = "Sign in to see your projects.";
+        elements.projectPlaceOneDrivePath.textContent = "Apps / LedgerBoard";
       }
       if (!reply.ok) {
         projectPlaceMessage(reply.code === "consent-denied" ? "Sign-in cancelled. Your work is still here." : "OneDrive did not answer. Try again.", "error");
@@ -2505,14 +2616,15 @@
       if (reply.signed && !reply.remoteError) projectPlaceMessage("");
       else if (!signIn && !reply.remoteError) projectPlaceMessage("Sign in to see projects in OneDrive.");
       if (reply.remoteError && signIn) projectPlaceMessage(reply.message || "OneDrive did not answer. Try again.", "error");
-      if (signIn && reply.signed) elements.projectPlaceOneDrive.focus();
       if (!projectDetailsObserver) for (const button of elements.projectOpenList.querySelectorAll("button")) button.projectDetails?.();
     } catch (error) {
       if (generation === projectOpenGeneration) projectPlaceMessage(error.message || "The projects could not be read.", "error");
     } finally {
       if (generation === projectOpenGeneration) {
+        if (projectOpenRequest?.promise === pending) projectOpenRequest = null;
         projectPlaceBusy(false);
         elements.projectPlaceWait.hidden = true;
+        if (signIn && projectOpenSigned) focusProjectList();
       }
     }
   }
@@ -3713,29 +3825,14 @@
       if (state.project) refreshProjectDeletionNotice(message.project.id);
     } else if (message.type === "projectAuthState") {
       if (!elements.projectPlaceDialog.open) return;
+      if (!elements.projectPlaceFolders.hidden && projectFolderLoaded || projectPlaceMode === "open" && projectOpenLoaded && projectOpenSigned) return;
       projectPlaceMessage(projectAuthMessage(message.message || "Waiting for Microsoft"));
       elements.projectPlaceWait.hidden = false;
     } else if (message.type === "projectRemote") {
       if (message.id !== state.project?.id) return;
       if (["diagram-conflict", "board-deleted", "board-invalid"].includes(message.kind)) showProjectConflict(message.path, message.conflict);
       if (message.kind === "ticket-renamed") {
-        if (message.bundle?.boardSource && state.board) {
-          state.board = model.parseBoard(message.bundle.boardSource);
-          state.boardSource = message.bundle.boardSource;
-          if (message.bundle.configSource && !state.dirtyConfig) {
-            state.config = model.parseConfig(message.bundle.configSource);
-            state.configSource = message.bundle.configSource;
-          }
-          if (message.bundle.historySource) state.historySource = message.bundle.historySource;
-          renderBoard();
-        }
-        for (const [old, next] of Object.entries(message.renames || {})) {
-          if (state.editingCardId === old) ticketPanel.rename(next);
-          if (state.cardFocusId === old) state.cardFocusId = next;
-          if (diagramReturnTicket === old) diagramReturnTicket = next;
-          if (diagramPickerTicket === old) diagramPickerTicket = next;
-          if (state.actionMenuCardId === old) state.actionMenuCardId = next;
-        }
+        renameProjectTickets(message.renames, message.identities, true);
         const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
         if (messages.length) showToast(messages.join(" "), "info");
       }
@@ -4246,6 +4343,10 @@
       showExternalInvalid(fileNames, message);
       return;
     }
+    if (state.project && message.bundle) {
+      handleProjectExternal(message);
+      return;
+    }
     if (message.bundle) {
       if (message.base) state.projectMergeBase = message.base;
       state.mergeExternal = bundleSnapshot(message.bundle);
@@ -4327,6 +4428,81 @@
     requestExternalRefresh(fileNames);
   }
 
+  function renameProjectTickets(renames = {}, identities = {}, draft = false) {
+    if (!state.board || !renames || !Object.keys(renames).length) return;
+    const matches = (id) => {
+      const title = identities?.[id]?.title;
+      if (!title) return true;
+      const card = model.findCard(state.board, id)?.card;
+      return card ? card.title === title : state.editingCardId === id && elements.cardTitle.value === title;
+    };
+    const chosen = Object.fromEntries(Object.entries(renames).filter(([old]) => matches(old)));
+    if (draft) for (const card of state.board.columns.flatMap((column) => column.cards)) {
+      if (Object.hasOwn(chosen, card.id)) card.id = chosen[card.id];
+    }
+    for (const [old, next] of Object.entries(chosen)) {
+      if (state.editingCardId === old) ticketPanel.rename(next);
+      if (state.cardFocusId === old) state.cardFocusId = next;
+      if (diagramReturnTicket === old) diagramReturnTicket = next;
+      if (diagramPickerTicket === old) diagramPickerTicket = next;
+      if (state.actionMenuCardId === old) state.actionMenuCardId = next;
+    }
+    if (draft && Object.keys(chosen).length) {
+      state.reorderedCardIds = new Set([...state.reorderedCardIds].map((id) => chosen[id] || id));
+      state.duplicateSources = Object.fromEntries(Object.entries(state.duplicateSources).map(([id, source]) => [chosen[id] || id, chosen[source] || source]));
+    }
+  }
+
+  function applyProjectBoard(bundle, { force = false, renames = {}, identities = {} } = {}) {
+    if (!state.project || !state.board || !bundle?.boardSource || !bundle.configSource || !bundle.historySource) return;
+    if (!force && (state.dirtyBoard || state.dirtyConfig)) return;
+    const boardChanged = bundle.boardSource !== state.boardSource;
+    const configChanged = bundle.configSource !== state.configSource;
+    const historyChanged = bundle.historySource !== state.historySource;
+    if (!boardChanged && !configChanged && !historyChanged && !Object.keys(renames).length) return;
+    const view = captureViewState();
+    renameProjectTickets(renames, identities, true);
+    if (boardChanged) state.board = model.parseBoard(bundle.boardSource);
+    if (configChanged) state.config = model.parseConfig(bundle.configSource);
+    if (historyChanged) state.historyEvents = model.parseHistory(bundle.historySource).events;
+    state.boardSource = bundle.boardSource;
+    state.configSource = bundle.configSource;
+    state.historySource = bundle.historySource;
+    if (boardChanged || configChanged || Object.keys(renames).length) {
+      if (configChanged) renderAll();
+      else renderBoard();
+      restoreViewState(view);
+    }
+    if (historyChanged) renderAnalytics();
+  }
+
+  function handleProjectExternal(message) {
+    if (!state.project || !message.bundle) return;
+    if (state.saveInFlight) {
+      state.projectExternalPending = message;
+      return;
+    }
+    if (state.dirtyBoard || state.dirtyConfig) {
+      state.projectExternalPending = message;
+      if (!state.saveInFlight) scheduleAutosave();
+      return;
+    }
+    if (ticketPanel.pending() && state.editingCardId && !model.findCard(model.parseBoard(message.bundle.boardSource), state.editingCardId)) {
+      if (ticketPanel.flush({ focus: false }) && (state.dirtyBoard || state.dirtyConfig)) {
+        state.projectExternalPending = message;
+        scheduleAutosave();
+        return;
+      }
+    }
+    applyProjectBoard(message.bundle, { renames: message.renames, identities: message.identities });
+    if (message.projectConflict && message.conflicts?.length) {
+      if (message.fileNames?.[0]) state.projectBoardConflictPath = message.fileNames[0];
+      state.mergeExternal = bundleSnapshot(message.remote || message.bundle);
+      setMergeConflicts(message.conflicts);
+      state.mergeAutoBlocked = true;
+    }
+  }
+
   function bundleSnapshot(bundle) {
     return {
       boardSource: bundle.boardSource,
@@ -4353,7 +4529,10 @@
     const base = state.projectMergeBase || currentBundle();
     const local = localBundle();
     try {
-      const result = model.mergeBoardBundles({ base, local, external: bundle, resolutions: state.mergeResolutions });
+      const result = model.mergeBoardBundles({ base, local, external: bundle, resolutions: state.mergeResolutions, keepNewTickets: projectKeepsNewTickets() });
+      if (projectKeepsNewTickets() && state.mergeConflicts.some((conflict) => conflict.kind === "id-collision")) {
+        setMergeConflicts(state.mergeConflicts.filter((conflict) => conflict.kind !== "id-collision"));
+      }
       if (result.changes.length) {
         state.externalSummary = result.changes;
         if (!hasUnsavedBoardWork()) renderExternalSummary();
@@ -4687,7 +4866,7 @@
   function draftForSave() {
     const board = model.parseBoard(model.serializeBoard(state.board));
     const config = model.parseConfig(model.serializeConfig(state.configSource, state.config));
-    state.mergeConflicts.forEach((conflict) => applyConflictToDraft(board, config, conflict, "external"));
+    if (!state.project) state.mergeConflicts.forEach((conflict) => applyConflictToDraft(board, config, conflict, "external"));
     return {
       boardSource: model.serializeBoard(board),
       configSource: model.serializeConfig(state.configSource, config),
@@ -9264,6 +9443,10 @@
     return ["vscode-workspace", "browser-folder", "browser-import", "browser-draft", "browser-project"].includes(state.storage?.adapterId);
   }
 
+  function projectKeepsNewTickets() {
+    return Boolean(state.project);
+  }
+
   function scheduleAutosave() {
     if (sampleActive()) return;
     if (!state.board || (!state.dirtyBoard && !state.dirtyConfig)) {
@@ -9376,6 +9559,7 @@
         automatic: !manual,
         automaticMove: state.autoSaveMove && canAutosaveMove(),
         resolved,
+        project: Boolean(state.project),
         duplicateSources,
         reorderedCardIds,
         retryCount: 0,
@@ -9395,7 +9579,8 @@
           saveConfig,
           duplicateSources,
           reorderedCardIds,
-          ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions } } : {}),
+          ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions }, keepNewTickets: projectKeepsNewTickets() } : {}),
+          ...(state.project ? { resolved } : {}),
           recovery: state.storageRecovery || undefined,
         },
       };
@@ -9403,7 +9588,8 @@
         state.duplicateSources = {};
       }
       if (reorderedCardIds) state.reorderedCardIds.clear();
-      stagePendingSave();
+      if (state.project) startSaveOperation("write", { type: "projectSave", request: state.pendingSave.request });
+      else stagePendingSave();
     } catch (error) {
       failSave(error);
     }
@@ -9429,7 +9615,8 @@
     finishSaveOperation(state.activeSaveOperation?.id);
     const pending = state.pendingSave;
     const known = [...(pending.mergeConflicts || []), ...state.mergeConflicts, ...(review.conflicts || [])];
-    const conflicts = [...new Map(known.map((conflict) => [conflict.id, conflict])).values()];
+    const conflicts = [...new Map(known.filter((conflict) => !projectKeepsNewTickets() || conflict.kind !== "id-collision")
+      .map((conflict) => [conflict.id, conflict])).values()];
     pending.mergeConflicts = conflicts;
     pending.mergeExternal = review.current;
     pending.semantic = review.semantic === true;
@@ -9489,12 +9676,17 @@
     const pending = state.pendingSave;
     if (!pending) return;
     finishSaveOperation(state.activeSaveOperation?.id);
-    if (pending.semantic) rebaseAfterSave(result, pending);
+    if (pending.semantic && !pending.project) rebaseAfterSave(result, pending);
+    const newerProjectEdits = pending.project && (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision);
+    if (pending.project && !newerProjectEdits) applyProjectBoard(result, { force: true, renames: result.renames, identities: result.identities });
+    else if (pending.project && result.renames) renameProjectTickets(result.renames, result.identities, true);
 
-    state.boardSource = result.boardSource;
-    state.configSource = result.configSource;
-    state.historySource = result.historySource;
-    state.historyEvents = model.parseHistory(result.historySource).events;
+    if (!newerProjectEdits) {
+      state.boardSource = result.boardSource;
+      state.configSource = result.configSource;
+      state.historySource = result.historySource;
+      state.historyEvents = model.parseHistory(result.historySource).events;
+    }
     state.storageMode = result.storageMode || state.storageMode;
     state.needsExport = Boolean(result.needsExport);
     state.storage = result.storage || state.storage;
@@ -9515,7 +9707,13 @@
       state.columnEditBaseline = null;
     }
     if (!state.dirtyBoard && !state.dirtyConfig) state.autoSaveMove = false;
-    if (pending.semantic && pending.mergeConflicts?.length) {
+    if (pending.project && result.conflicts?.length) {
+      state.mergeConflicts = result.conflicts;
+      state.mergeExternal = bundleSnapshot(result);
+      state.dirtyBoard ||= result.conflicts.some((conflict) => conflict.scope === "ticket");
+      state.dirtyConfig ||= result.conflicts.some((conflict) => conflict.scope === "config");
+      state.mergeAutoBlocked = true;
+    } else if (pending.semantic && pending.mergeConflicts?.length) {
       state.mergeConflicts = pending.mergeConflicts;
       state.mergeExternal = bundleSnapshot(result);
       state.dirtyBoard ||= state.mergeConflicts.some((conflict) => conflict.scope === "ticket");
@@ -9530,6 +9728,13 @@
     state.pendingSave = null;
     state.saveInFlight = false;
     settleProjectWaiters(true);
+    if (pending.project && state.projectExternalPending && !newerProjectEdits) {
+      const external = state.projectExternalPending;
+      state.projectExternalPending = null;
+      void projectRequest("projectCurrent").then((reply) => {
+        if (reply.ok && reply.bundle) handleProjectExternal({ ...external, bundle: reply.bundle });
+      });
+    }
     if (state.externalChange?.kind === "conflict" && !state.mergeConflicts.length) {
       state.externalChange = null;
       renderExternalNotice();
@@ -9603,7 +9808,7 @@
     const staged = model.parseBoard(pending.request.nextBoardSource);
     const base = model.parseBoard(pending.request.base.boardSource);
     for (const card of staged.columns.flatMap((column) => column.cards)) {
-      if (!model.findCard(base, card.id) && model.findCard(model.parseBoard(result.boardSource), card.id)) {
+      if (!projectKeepsNewTickets() && !model.findCard(base, card.id) && model.findCard(model.parseBoard(result.boardSource), card.id)) {
         resolutions[`ticket:${card.id}:id`] = "mine";
       }
     }
@@ -9618,6 +9823,7 @@
         local,
         external: bundleSnapshot(result),
         resolutions,
+        keepNewTickets: projectKeepsNewTickets(),
       };
       let merged = model.mergeBoardBundles(options);
       if (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision) {
@@ -9626,7 +9832,7 @@
           const own = conflict.field === "column" ? card?.columnId
             : ["description", "assignee", "diagramPicture"].includes(conflict.field) ? card?.detailValues[conflict.field]
               : conflict.field === "id" ? card : card?.[conflict.field];
-          if (card && JSON.stringify(own) === JSON.stringify(conflict.external)) resolutions[conflict.id] = "mine";
+          if (card && (conflict.field !== "id" || !projectKeepsNewTickets()) && JSON.stringify(own) === JSON.stringify(conflict.external)) resolutions[conflict.id] = "mine";
         }
         merged = model.mergeBoardBundles(options);
       }
@@ -9637,7 +9843,7 @@
       state.board = model.parseBoard(merged.bundle.boardSource);
       state.config = model.parseConfig(merged.bundle.configSource);
       for (const conflict of pending.mergeConflicts || []) {
-        if (conflict.kind === "id-collision") {
+        if (conflict.kind === "id-collision" && !projectKeepsNewTickets()) {
           const proposal = model.findCard(model.parseBoard(local.boardSource), conflict.ticketId)?.card || conflict.local;
           if (proposal) applyConflictToDraft(state.board, state.config, { ...conflict, local: proposal }, "mine");
         }

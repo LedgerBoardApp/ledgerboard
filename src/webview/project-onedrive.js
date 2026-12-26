@@ -141,9 +141,9 @@
       return items;
     }
 
-    async function tree(record) {
-      if (record.remote?.id) folders.delete(key(record.remote));
-      const root = await folder(record.remote);
+    async function tree(record, known) {
+      if (record.remote?.id && !known) folders.delete(key(record.remote));
+      const root = known || await folder(record.remote);
       const entries = [];
       async function walk(parent, prefix) {
         let children;
@@ -205,8 +205,8 @@
       }));
     }
 
-    async function project(record) {
-      const parent = await folder(record.remote);
+    async function project(record, known) {
+      const parent = known || await folder(record.remote);
       const entries = await list(parent);
       return entries.some((entry) => entry.name === "BOARD.md" && !entry.folder || entry.name === "diagrams" && entry.folder);
     }

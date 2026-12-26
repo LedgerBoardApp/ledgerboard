@@ -435,6 +435,58 @@
       && keys.every((key) => Object.hasOwn(right, key) && sameMergeValue(left[key], right[key]));
   }
 
+  function sameNewTicket(left, right) {
+    if (!left || !right) return false;
+    const local = { ...left };
+    const external = { ...right };
+    delete local.id;
+    delete external.id;
+    return sameMergeValue(local, external);
+  }
+
+  function renameIdentity(card) {
+    return card ? { title: card.title } : null;
+  }
+
+  function matchesRename(card, identity) {
+    return Boolean(card && identity && card.title === identity.title);
+  }
+
+  function historyKey(value) {
+    if (Array.isArray(value)) return `[${value.map(historyKey).join(",")}]`;
+    if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${historyKey(value[key])}`).join(",")}}`;
+    return JSON.stringify(value);
+  }
+
+  function projectHistory(external, local, renames = {}, identities = {}) {
+    const newline = external.includes("\r\n") ? "\r\n" : "\n";
+    const rows = (source) => source.split(/\r?\n/).flatMap((line) => {
+      const match = line.match(/^ {4}(\{.*\})$/);
+      return match ? [{ line, event: JSON.parse(match[1]) }] : [];
+    });
+    const known = new Set(rows(external).map(({ event }) => historyKey(event)));
+    const append = [];
+    for (const { line, event } of rows(local)) {
+      let changed = false;
+      for (const field of ["card", "duplicatedFrom"]) {
+        const id = event[field];
+        const next = renames[id];
+        const identity = identities[id];
+        if (!next || (field === "card" && event.title && identity?.title && event.title !== identity.title
+          && Object.values(identities).some((item) => item.to === id && item.title === event.title))) continue;
+        event[field] = next;
+        changed = true;
+      }
+      const key = historyKey(event);
+      if (known.has(key)) continue;
+      known.add(key);
+      append.push(changed ? `    ${JSON.stringify(event)}` : line);
+    }
+    if (!append.length) return external;
+    const separator = external && !external.endsWith("\n") ? newline : "";
+    return `${external}${separator}${append.join(newline)}${newline}`;
+  }
+
   function mergeBundlesMatch(left, right) {
     return storage.BUNDLE_FILES.every((name) => storage.bundleSource(left, name) === storage.bundleSource(right, name));
   }
@@ -741,7 +793,8 @@
     return card;
   }
 
-  function mergeHistory(base, local, external, conflicts) {
+  function mergeHistory(base, local, external, conflicts, project = false, renames = {}, identities = {}) {
+    if (project) return projectHistory(external, local, renames, identities);
     if (external !== base && !external.startsWith(base)) {
       conflicts.push({ id: "history:rewrite", scope: "history", kind: "history-rewrite", field: "history",
         base, local, external, message: "KANBAN-HISTORY.md was rewritten or truncated outside LedgerBoard. No history row will be replaced." });
@@ -815,14 +868,14 @@
     return board.columns.find((column) => column.id === id).label;
   }
 
-  function mergeBoardBundles({ base, local, external, resolutions = {} }) {
+  function mergeBoardBundles({ base, local, external, resolutions = {}, keepNewTickets = false, project = false, knownRenames = {} }) {
     validateBundleSources(base.boardSource, base.configSource, base.historySource);
     validateBundleSources(local.boardSource, local.configSource, local.historySource);
     try {
       validateBundleSources(external.boardSource, external.configSource, external.historySource);
     } catch (error) {
       return {
-        bundle: { ...external },
+        bundle: project ? { ...local } : { ...external },
         conflicts: [{ id: "bundle:invalid", scope: "bundle", kind: "bundle-invalid", field: "bundle",
           base, local, external, message: `The external bundle cannot be loaded: ${error.message}` }],
         changes: [],
@@ -830,13 +883,13 @@
     }
     if (mergeBundlesMatch(base, external)) {
       const conflicts = [];
-      mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
-      return { bundle: { ...local }, conflicts, changes: [] };
+      const historySource = mergeHistory(base.historySource, local.historySource, external.historySource, conflicts, project);
+      return { bundle: { ...local, historySource }, conflicts, changes: [] };
     }
     if (mergeBundlesMatch(base, local)) {
       const conflicts = [];
-      mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
-      return { bundle: { ...external }, conflicts, changes: describeBundleChanges(base, external) };
+      const historySource = mergeHistory(base.historySource, local.historySource, external.historySource, conflicts, project);
+      return { bundle: { ...external, historySource }, conflicts, changes: describeBundleChanges(base, external) };
     }
     const conflicts = [];
     const baseBoard = parseBoard(base.boardSource);
@@ -848,29 +901,91 @@
     const tickets = new Set([...before.keys(), ...here.keys(), ...there.keys()]);
     const chosen = new Map();
     const renames = new Map();
+    const identities = new Map();
+    const aliases = new Map();
+    const known = new Map(Object.entries(knownRenames));
+    const aliasTarget = (old, identity) => {
+      let target = identity?.to;
+      const visited = new Set([old]);
+      while (target && !visited.has(target) && known.get(target)?.title === identity?.title) {
+        visited.add(target);
+        target = known.get(target).to;
+      }
+      return target;
+    };
+    if (project) {
+      for (const [id, old] of before) {
+        const mine = here.get(id)?.card;
+        const theirs = there.get(id)?.card;
+        if (!mine || sameNewTicket(old.card, theirs)) continue;
+        const record = known.get(id);
+        const target = matchesRename(old.card, record) ? aliasTarget(id, record) : null;
+        const counterpart = target && there.has(target) ? target
+          : [...there.values()].find(({ card }) => !before.has(card.id) && sameNewTicket(old.card, card))?.card.id;
+        if (counterpart && counterpart !== id) {
+          aliases.set(id, counterpart);
+          renames.set(id, counterpart);
+          identities.set(id, { ...renameIdentity(mine), to: counterpart });
+        } else if (target && target !== id && theirs && !sameNewTicket(old.card, theirs)) {
+          aliases.set(id, target);
+          renames.set(id, target);
+          identities.set(id, { ...renameIdentity(mine), to: target });
+        }
+      }
+    }
     for (const id of tickets) {
       const old = before.get(id)?.card;
       const mine = here.get(id)?.card;
       const theirs = there.get(id)?.card;
+      if (aliases.has(id)) {
+        const target = aliases.get(id);
+        const external = there.get(target)?.card;
+        if (theirs && !sameNewTicket(old, theirs)) chosen.set(id, theirs);
+        if (!mine && !external) continue;
+        if (!mine || !external) {
+          if (sameMergeValue(old, mine ?? external)) continue;
+          const conflict = ticketConflict(target, "ticket", old, mine ? { ...mine, id: target } : null, external ?? null, "delete-edit");
+          const decision = mergeChoice(resolutions, conflict, mine ?? external);
+          if (!decision.selected) conflicts.push(conflict);
+          if (decision.value) chosen.set(target, { ...decision.value, id: target });
+        } else if (sameMergeValue(old, mine)) chosen.set(target, external);
+        else if (sameNewTicket(old, external)) chosen.set(target, { ...mine, id: target });
+        else chosen.set(target, mergeTicketFields(old, { ...mine, id: target }, external, conflicts, resolutions));
+        continue;
+      }
+      if ([...aliases.values()].includes(id) && (!mine || sameNewTicket(mine, theirs) || sameNewTicket(mine, chosen.get(id)))) continue;
       if (!old && mine && theirs) {
         if (sameMergeValue(mine, theirs)) { chosen.set(id, theirs); continue; }
         const conflict = ticketConflict(id, "id", null, mine, theirs, "id-collision");
-        const decision = mergeChoice(resolutions, conflict, theirs);
-        const renamedId = resolutions[conflict.id]?.renamedId;
+        const existing = resolutions[conflict.id];
+        const choice = project || keepNewTickets ? existing === "keep-both" || existing?.choice === "keep-both" ? existing : "keep-both" : existing;
+        const decision = mergeChoice({ [conflict.id]: choice }, conflict, theirs);
+        const requested = choice?.renamedId;
+        const matching = (card) => card && card.id !== id && !before.has(card.id) && sameNewTicket(mine, card);
+        const knownTarget = matchesRename(mine, known.get(id)) ? aliasTarget(id, known.get(id)) : null;
+        const renamedId = knownTarget && there.has(knownTarget) ? knownTarget
+          : matching(there.get(requested)?.card) || matching(here.get(requested)?.card) ? requested
+            : [...there.values(), ...here.values()].find(({ card }) => matching(card))?.card.id;
         if (!decision.selected) conflicts.push(conflict);
-        if (decision.selected && (resolutions[conflict.id] === "keep-both" || resolutions[conflict.id]?.choice === "keep-both")
-          && !(renamedId && here.has(renamedId) && !before.has(renamedId) && !there.has(renamedId))) {
-          const highest = [...tickets, ...parseHistory(base.historySource).events.map((item) => item.card),
-            ...parseHistory(local.historySource).events.map((item) => item.card),
-            ...parseHistory(external.historySource).events.map((item) => item.card), ...renames.values()]
-            .map((item) => Number(item.slice(3))).filter(Number.isFinite);
-          let next = highest.reduce((maximum, value) => Math.max(maximum, value), 0) + 1;
-          let newId = `AO-${String(next).padStart(3, "0")}`;
-          while (tickets.has(newId) || chosen.has(newId)) newId = `AO-${String(++next).padStart(3, "0")}`;
-          renames.set(id, newId);
-          chosen.set(newId, { ...mine, id: newId, detailValues: { ...mine.detailValues }, rawDetailLines: [...mine.rawDetailLines] });
+        if (decision.selected && (choice === "keep-both" || choice?.choice === "keep-both")) {
+          if (renamedId) {
+            renames.set(id, renamedId);
+            identities.set(id, { ...renameIdentity(mine), to: renamedId });
+            if (!there.has(renamedId) && !here.has(renamedId)) chosen.set(renamedId, { ...mine, id: renamedId });
+          } else {
+            const highest = [...tickets, ...parseHistory(base.historySource).events.map((item) => item.card),
+              ...parseHistory(local.historySource).events.map((item) => item.card),
+              ...parseHistory(external.historySource).events.map((item) => item.card), ...renames.values()]
+              .map((item) => Number(item.slice(3))).filter(Number.isFinite);
+            let next = highest.reduce((maximum, value) => Math.max(maximum, value), 0) + 1;
+            let newId = `AO-${String(next).padStart(3, "0")}`;
+            while (tickets.has(newId) || chosen.has(newId)) newId = `AO-${String(++next).padStart(3, "0")}`;
+            renames.set(id, newId);
+            identities.set(id, { ...renameIdentity(mine), to: newId });
+            chosen.set(newId, { ...mine, id: newId, detailValues: { ...mine.detailValues }, rawDetailLines: [...mine.rawDetailLines] });
+          }
         }
-        chosen.set(id, decision.value);
+        chosen.set(id, [...aliases.values()].includes(id) && chosen.has(id) ? chosen.get(id) : decision.value);
       } else if (old && (!mine || !theirs)) {
         if (mine === undefined && theirs === undefined) continue;
         if (sameMergeValue(old, mine ?? theirs)) {
@@ -903,7 +1018,7 @@
     const aligned = sameMergeValue(externalColumns, finalColumns)
       ? board : reconfigureColumns(board, finalColumns);
     for (const column of aligned.columns) {
-      const baseIds = baseBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
+      const baseIds = baseBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => aliases.get(card.id) || card.id) || [];
       const localIds = localBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
       const externalIds = externalBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
       const available = new Set([...chosen].filter(([, card]) => card.columnId === column.id).map(([id]) => id));
@@ -925,7 +1040,8 @@
         message: `Tickets reference a column that is no longer configured: ${missingColumns.map((card) => card.id).join(", ")}.`,
         base, local, external });
     }
-    const historySource = mergeHistory(base.historySource, local.historySource, external.historySource, conflicts);
+    const historySource = mergeHistory(base.historySource, local.historySource, external.historySource, conflicts, project,
+      Object.fromEntries(renames), Object.fromEntries(identities));
     let boardSource = sameMergeValue(
       externalBoard.columns.map((column) => [column.id, column.cards.map((card) => card)]),
       aligned.columns.map((column) => [column.id, column.cards.map((card) => card)]),
@@ -937,7 +1053,21 @@
       conflicts.push({ id: "bundle:reference", scope: "bundle", kind: "reference", field: "bundle",
         base, local, external, message: error.message });
     }
-    return { bundle, conflicts, changes: describeBundleChanges(base, external), ...(renames.size ? { renames: Object.fromEntries(renames) } : {}) };
+    const result = { bundle, conflicts, changes: describeBundleChanges(base, external),
+      ...(renames.size ? { renames: Object.fromEntries(renames), identities: Object.fromEntries(identities) } : {}) };
+    if (project) {
+      const fallback = {};
+      for (const conflict of conflicts) {
+        if (Object.hasOwn(resolutions, conflict.id)) continue;
+        if (conflict.kind === "delete-edit") fallback[conflict.id] = "keep-edited";
+        else if (conflict.kind === "field") fallback[conflict.id] = "mine";
+      }
+      if (Object.keys(fallback).length) {
+        const chosen = mergeBoardBundles({ base, local, external, resolutions: { ...resolutions, ...fallback }, project, knownRenames });
+        return { ...chosen, conflicts };
+      }
+    }
+    return result;
   }
 
   function serializeMergeConfig(markdown, config) {
@@ -956,7 +1086,8 @@
       configSource: request.saveConfig ? request.nextConfigSource : request.base.configSource,
       historySource: request.base.historySource,
     };
-    const result = mergeBoardBundles({ base: request.base, local, external: current, resolutions: request.resolutions });
+    const result = mergeBoardBundles({ base: request.base, local, external: current, resolutions: request.resolutions,
+      keepNewTickets: request.keepNewTickets, project: request.project, knownRenames: request.knownRenames });
     const currentBoard = (() => {
       try { return parseBoard(current.boardSource); } catch { return null; }
     })();
@@ -979,6 +1110,7 @@
       storage.bundleSource(current, name) !== storage.bundleSource(bundle, name));
     if (!blocked) validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource);
     return { bundle, events, changedFiles, conflicts: result.conflicts, changes: result.changes,
+      ...(result.renames ? { renames: result.renames, identities: result.identities } : {}),
       safeChanges: !blocked && changedFiles.length > 0, semantic: true, modelPlan };
   }
 

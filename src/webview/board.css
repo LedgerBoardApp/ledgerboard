@@ -698,7 +698,7 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .board-actions-menu #sampleReturn .board-icon { transform: rotate(180deg); }
 .menu-divider { height: 1px; margin: 3px 5px; background: var(--line); }
 
-.topbar-actions { --landing-cloud: var(--status-blue); --landing-cloud-dark: color-mix(in oklab, var(--status-blue) 80%, var(--avatar-ink)); --landing-cloud-light: color-mix(in oklab, var(--status-blue) 45%, var(--avatar-base)); }
+
 .project-rename-dialog label { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; font-weight: 600; }
 .project-rename-dialog input { min-height: 42px; padding: 7px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 450 14px var(--font); }
 .topbar-actions .save-state[data-place="onedrive"] { padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); }
@@ -729,18 +729,22 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .project-folder-footer { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding-top: 8px; background: var(--card); }
 .project-folder-footer p { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .project-folder-footer button { flex: none; }
+.project-folder-footer #projectPlaceHere { color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); box-shadow: none; }
+.project-folder-footer #projectPlaceHere:hover:not(:disabled) { background: var(--board-button-hover); border-color: var(--board-button-hover); }
 .project-folder-empty { margin: 8px 10px; color: var(--ink-2); }
 .project-open-list { display: grid; gap: 8px; margin-top: 8px; }
 .project-open-list h3 { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
 .project-open-list > button { justify-self: start; }
-.project-open-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; width: 100%; min-height: 58px; padding: 9px 10px; color: var(--ink); background: transparent; border: 0; border-radius: 9px; text-align: left; }
+.project-open-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 18px; grid-template-rows: auto auto; gap: 2px 12px; width: 100%; min-height: 83px; padding: 8px 10px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 13px; text-align: left; }
 .project-open-row:hover, .project-open-row:focus-visible { background: var(--soft); }
-.project-open-row strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-open-row small { color: var(--ink-2); font-size: 12px; }
-.project-open-row .project-open-pictures { grid-column: 2; grid-row: 1 / 3; display: flex; align-items: center; gap: 4px; }
-.project-open-pictures svg { width: 43px; height: 34px; background: var(--soft); border-radius: 4px; }
-.project-open-row .project-open-details { grid-column: 1; }
-.project-open-row > small { grid-column: 1; }
+.project-open-row:focus-visible { outline: 2px solid var(--violet); outline-offset: 0; }
+.project-open-row strong { grid-column: 2; grid-row: 1; align-self: end; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-open-row small { grid-column: 2; grid-row: 2; align-self: start; min-width: 0; color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-open-row .project-open-pictures { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; width: 104px; height: 65px; overflow: hidden; color: var(--violet-ink); background-color: var(--lilac-3); background-image: radial-gradient(var(--dots) .95px, transparent 1.15px); background-size: 17px 17px; background-position: center; border-radius: 8px; }
+.project-open-pictures[data-kind="board"] { color: var(--coral-ink); background: var(--peach); }
+.project-open-pictures svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.project-open-pictures[data-kind="board"] svg { width: 34px; height: 34px; }
+.project-open-arrow { grid-column: 3; grid-row: 1 / 3; align-self: center; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .project-open-list p { margin: 4px 10px; color: var(--ink-2); font-size: 13px; }
 .project-rename-dialog { width: min(420px, calc(100vw - 28px)); }
 .project-rename-dialog form { padding: 0 20px 18px; }
@@ -750,6 +754,7 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .project-conflict-dialog h2 { flex: 1; min-width: 0; padding-right: 8px; font-size: 23px; line-height: 1.2; letter-spacing: -.032em; text-wrap: balance; }
 .project-conflict-dialog h2:focus { outline: none; }
 .project-conflict-dialog .dialog-header > button { width: 34px; height: 34px; flex-basis: 34px; padding: 0; color: var(--ink-2); border: 0; border-radius: 9px; font-size: 23px; }
+.project-conflict-dialog .dialog-header > button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .project-conflict-dialog .dialog-header > button:hover { background: var(--soft); }
 #projectConflictCount { flex: none; color: var(--ink-3); font-size: 14px; font-weight: 560; white-space: nowrap; }
 .project-conflict-dialog .dialog-body { gap: 0; padding: 0; overflow: visible; }
@@ -774,6 +779,9 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 @media (max-width: 760px) {
   .project-folder-row { min-height: 44px; }
   .project-folder-footer { gap: 8px; }
+  .project-open-row { grid-template-columns: 84px minmax(0, 1fr) 18px; gap: 2px 10px; min-height: 70px; }
+  .project-open-row .project-open-pictures { width: 84px; height: 52px; }
+  .project-open-pictures[data-kind="board"] svg { width: 29px; height: 29px; }
   .project-conflict-dialog { padding: 20px 16px 16px; }
   .project-conflict-dialog h2 { font-size: 21px; }
   .project-conflict-pictures { grid-template-columns: 1fr; gap: 10px; margin-top: 15px; }

@@ -1048,7 +1048,7 @@ for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['sta
         await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
         await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
         await expect(page.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
-        await expect(page.locator('#projectPlaceGithub')).toContainText('Sign in to pick a repository.');
+        await expect(page.locator('#projectPlaceGithub')).toContainText('Sign in and pick a repository.');
       }
       fixture.release();
       if (id === 'startContinue') {
