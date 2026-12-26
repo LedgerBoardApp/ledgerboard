@@ -1820,11 +1820,21 @@ suite('Extension Test Suite', function () {
 		assert.match(html, /id="diagramOneDriveVersions"/);
 		assert.match(html, /data-ledgerboard-module="onedrive-storage"/);
 		assert.match(html, /data-ledgerboard-module="google-drive-storage"/);
-		assert.match(
-			html,
-			/googleDriveAvailable\s*=\s*standalone\s*&&\s*(?:Boolean\(window\.LedgerBoardGoogleDrive\)|!!window\.LedgerBoardGoogleDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/,
-			'The Google connector must also remain standalone-only.',
+		const gate = html.match(/\b([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*&&\s*(?:Boolean\(window\.LedgerBoardGoogleDrive\)|!!window\.LedgerBoardGoogleDrive)\s*&&\s*document\.body\.dataset\.boardCloud\s*!==\s*"false"/);
+		assert.ok(gate, 'The Google connector must also remain standalone-only.');
+		assert.ok([...html.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\.mode\s*===\s*"standalone"/g)]
+			.some((match) => match[1] === gate[2]), 'The connector guard must use the host mode.');
+		const available = (standalone: boolean, module = true, cloud = true) => vm.runInNewContext(
+			`let ${gate[0]}; ${gate[1]}`, {
+				[gate[2]]: standalone,
+				window: { LedgerBoardGoogleDrive: module ? {} : undefined },
+				document: { body: { dataset: { boardCloud: cloud ? undefined : 'false' } } },
+			},
 		);
+		assert.equal(available(false), false);
+		assert.equal(available(true), true);
+		assert.equal(available(true, false), false);
+		assert.equal(available(true, true, false), false);
 	});
 
 	test('initialization preserves files that already exist', async () => {
