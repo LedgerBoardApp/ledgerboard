@@ -402,7 +402,7 @@
       "projectPlaceButton", "projectRenameButton", "projectPlaceDialog", "projectPlaceTitle", "projectPlaceClose", "projectPlaceNameField", "projectPlaceName",
       "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces",
       "projectPlaceFolders", "projectPlaceFolderList", "projectPlaceBack", "projectPlacePath", "projectPlaceFolderCopy", "projectPlaceHere", "projectPlaceMessage", "projectPlaceWait", "projectPlaceCancel", "projectPlaceRetry",
-      "projectOpenList", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn",
+      "projectOpenList", "projectOpenDeviceHeading", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn",
       "projectRenameDialog", "projectRenameForm", "projectRenameName", "projectRenameClose", "projectRenameCancel",
       "appConfirmDialog", "appConfirmTitle", "appConfirmCopy", "appConfirmActions",
       "projectConflictDialog", "projectConflictTitle", "projectConflictCount", "projectConflictCopy", "projectConflictPictures", "projectConflictMinePicture", "projectConflictOtherPicture",
@@ -2201,12 +2201,14 @@
       if (place === "github") label.textContent = "A repository you pick";
       if (mode === "place" && place === state.project?.place && place !== "onedrive" || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) label.textContent = "It lives here now";
     }
-    elements.projectPlaceMore.hidden = false;
+    elements.projectPlaceMore.hidden = mode === "open" && !projectOpenSigned;
     elements.projectPlacePlaces.hidden = false;
     elements.projectPlaceFolders.hidden = true;
     elements.projectPlaceMessage.hidden = true;
     elements.projectPlaceWait.hidden = true;
     elements.projectOpenList.hidden = mode !== "open";
+    elements.projectOpenDeviceHeading.hidden = false;
+    elements.projectOpenLocal.hidden = false;
     elements.projectPlaceSummary.hidden = mode === "open";
     elements.projectPlaceHere.textContent = "Save here";
     if (mode === "open") { elements.projectOpenLocal.replaceChildren(); elements.projectOpenRemote.replaceChildren(); }
@@ -2376,7 +2378,7 @@
     elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
     elements.projectOpenList.hidden = projectPlaceMode !== "open";
-    elements.projectPlaceMore.hidden = false;
+    elements.projectPlaceMore.hidden = projectPlaceMode === "open" && !projectOpenSigned;
     elements.projectPlaceHere.disabled = false;
     projectPlaceBusy(false);
     projectPlaceMessage("");
@@ -2580,7 +2582,7 @@
       return;
     }
     host.replaceChildren();
-    if (!items.length) { const empty = document.createElement("p"); empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : "No projects found in the app folder."; host.append(empty); return; }
+    if (!items.length) { const empty = document.createElement("p"); empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : "No projects in OneDrive yet."; host.append(empty); return; }
     for (const [index, item] of items.entries()) {
       const { button, details, pictures } = projectOpenRow(item);
       host.append(button);
@@ -2650,6 +2652,7 @@
       if (generation !== projectOpenGeneration || !elements.projectPlaceDialog.open) return;
       projectOpenSigned = Boolean(reply.signed);
       projectOpenLoaded = Boolean(reply.ok && (!reply.signed || !reply.remoteError));
+      if (projectPlaceMode === "open") elements.projectPlaceMore.hidden = !reply.signed;
       if (reply.signed) {
         elements.projectPlaceOneDrive.querySelector("span").textContent = "Your projects are below.";
         if (reply.defaultPath?.length) elements.projectPlaceOneDrivePath.textContent = reply.defaultPath.join(" / ");
@@ -2668,6 +2671,9 @@
         const message = document.createElement("p"); message.textContent = reply.remoteError ? "OneDrive did not answer. Try again." : "Sign in to see projects in OneDrive.";
         elements.projectOpenRemote.append(message);
       } else renderProjectList(elements.projectOpenRemote, reply.remote || []);
+      const emptyDevice = Boolean(reply.signed && reply.remote?.length && !reply.local?.length);
+      elements.projectOpenDeviceHeading.hidden = emptyDevice;
+      elements.projectOpenLocal.hidden = emptyDevice;
       elements.projectOpenSignIn.hidden = Boolean(reply.signed && !reply.remoteError);
       elements.projectOpenSignIn.textContent = reply.signed ? "Try again" : "Sign in to OneDrive";
       if (reply.signed && !reply.remoteError) projectPlaceMessage("");

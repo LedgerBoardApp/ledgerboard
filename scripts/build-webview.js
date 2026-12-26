@@ -11,8 +11,9 @@ const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js',
   'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
-const IDENTIFIER_COMPACT = new Set(['entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js',
+const IDENTIFIER_COMPACT = new Set(['entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js', 'standalone.js',
   'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
+const NAMED_DEBUG_FUNCTIONS = new Map([['standalone.js', ['resumeProject']]]);
 
 function readSource(fileName) {
   return fs.readFileSync(path.join(SOURCE_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
@@ -81,9 +82,15 @@ function inlineCritical(fileName, moduleName) {
     minifyWhitespace: true,
     minifyIdentifiers: IDENTIFIER_COMPACT.has(fileName),
     minifySyntax: SYNTAX_COMPACT.has(fileName),
+    keepNames: fileName === 'standalone.js',
   }).code;
   // esbuild drops a named IIFE when it is not recursive; keep the named startup/debugging boundary.
-  if (wrapper && SYNTAX_COMPACT.has(fileName)) source = source.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/, `(function ${wrapper}(`);
+  if (wrapper && SYNTAX_COMPACT.has(fileName)) source = source.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/, `(function ${wrapper}(`);
+  for (const name of NAMED_DEBUG_FUNCTIONS.get(fileName) || []) {
+    const binding = source.match(new RegExp(`\\b[A-Za-z_$][\\w$]*\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*,\\s*${JSON.stringify(name)}\\s*\\)`))?.[1];
+    if (!binding) throw new Error(`Missing compact debugging name: ${fileName} ${name}`);
+    source = source.replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), name);
+  }
   return inlineScript(source, moduleName, 0);
 }
 

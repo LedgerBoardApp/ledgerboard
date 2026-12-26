@@ -86,6 +86,18 @@ test('saved ticket numbers use recorded steps and reserve reused numbers without
   assert.deepEqual(ids(model.renumberTickets(next, result.numbers)), ['AO-001', 'AO-002', 'AO-005', 'AO-006', 'AO-007']);
 });
 
+test('identical new tickets keep their numbers and history notes survive renumbering', () => {
+  const base = bundle(board({ Inbox: [a()] }));
+  const same = bundle(board({ Inbox: [a(), b()] }));
+  assert.deepEqual(model.incomingNumbers({ base, local: same, external: same }), {});
+  const local = { ...same, historySource: fixtures.HISTORY + '## Local note\n' + event('AO-002', 'New ticket') };
+  const external = bundle(board({ Inbox: [a(), b('Different')] }));
+  assert.deepEqual(model.incomingNumbers({ base, local, external }), { 'AO-002': 'AO-003' });
+  assert.equal(model.renumberHistory(local.historySource, { 'AO-002': 'AO-003' }, base.historySource),
+    fixtures.HISTORY + '## Local note\n' + event('AO-003', 'New ticket'));
+  assert.deepEqual(model.incomingNumbers({ base: { ...base, boardSource: '' }, local, external }), { 'AO-002': 'AO-003' });
+});
+
 test('merges disjoint tickets and preserves an external addition and its exact history', () => {
   const base = bundle();
   const local = bundle(board({ Inbox: [b(), c(), d()], Doing: [a()] }));
@@ -237,6 +249,10 @@ test('keep both allocates a new number and an explicit folder retry reuses its c
   assert.deepEqual(merged.renames, { 'AO-003': 'AO-004' });
   assert.deepEqual(model.parseBoard(merged.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
     [['AO-001', 'Alpha'], ['AO-002', 'Beta'], ['AO-003', 'Theirs'], ['AO-004', 'Mine']]);
+  const plan = model.planBundleMergeSave({ request: { base, nextBoardSource: local.boardSource,
+    nextConfigSource: local.configSource, saveBoard: true, saveConfig: false, merge: true, keepNewTickets: true }, current: external, at });
+  assert.deepEqual(plan.renames, merged.renames);
+  assert.deepEqual(plan.conflicts, []);
   const again = model.mergeBoardBundles({ base, local, external: merged.bundle,
     resolutions: { 'ticket:AO-003:id': { choice: 'keep-both', renamedId: 'AO-004' } } });
   assert.deepEqual(again.conflicts, []);

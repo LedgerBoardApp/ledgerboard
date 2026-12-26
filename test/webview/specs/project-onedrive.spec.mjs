@@ -269,12 +269,14 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await fake(page);
   await page.goto('/?standalone=1');
   await page.locator('#landingOpenMenuButton').click();
-  await expect(page.locator('#projectPlaceComputer span')).toHaveText('Pick the folder it is in.');
-  await expect(page.locator('#projectPlaceComputer small')).toHaveText('Any folder');
+  const chooser = await page.evaluate(() => typeof window.showDirectoryPicker === 'function');
+  await expect(page.locator('#projectPlaceComputer span')).toHaveText(chooser ? 'Pick the folder it is in.' : 'Works in Chrome and Edge.');
+  await expect(page.locator('#projectPlaceComputer small')).toHaveText(chooser ? 'Any folder' : 'Works in Chrome and Edge');
   await expect(page.locator('#projectPlaceOneDrive span')).toHaveText('Sign in to see your projects.');
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');
   await expect(page.locator('#projectPlaceGithub small')).toHaveText('A repository you pick');
+  await expect(page.locator('#projectPlaceMore')).toBeHidden();
   await expect(page.locator('#landing-onedrive clipPath circle')).toHaveCount(3);
   await expect(page.locator('#landing-onedrive clipPath circle').first()).toHaveAttribute('cx', '20.500');
   await expect(page.locator('#landing-onedrive clipPath circle').first()).toHaveAttribute('r', '12.500');
@@ -290,8 +292,9 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
     expect(pixels.center[2] - pixels.center[0]).toBeGreaterThan(60);
   }
   await page.locator('#projectPlaceOneDrive').click();
-  await expect(page.locator('#projectOpenRemote')).toHaveText('No projects found in the app folder.');
+  await expect(page.locator('#projectOpenRemote')).toHaveText('No projects in OneDrive yet.');
   await expect(page.locator('#projectPlaceOneDrive')).toBeFocused();
+  await expect(page.locator('#projectPlaceMore')).toBeVisible();
   await page.locator('#projectPlaceClose').click();
   await page.locator('#startNewBoardButton').click();
   await quickAdd(page, 'Cloud icons');
@@ -310,6 +313,13 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceSummary')).toBeHidden();
   await expect(page.locator('#projectPlaceDialog')).not.toContainText('It lives here now');
+  await expect(page.locator('#projectPlaceMore')).toBeVisible();
+  const order = await page.locator('#projectPlaceDialog').evaluate(() => {
+    const browse = document.getElementById('projectPlaceMore');
+    const rows = document.getElementById('projectOpenList');
+    return Boolean(rows.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(order).toBe(true);
 });
 
 test('the project name focus frame stays inside the field at desktop and phone sizes', async ({ page }) => {
@@ -372,6 +382,8 @@ test('project rows have one left picture, counts and an arrow, and signing in li
   await expect(board.locator('.project-open-pictures use')).toHaveAttribute('href', '#start-board-icon');
   await expect(row).toHaveCSS('border-top-width', '1px');
   await expect(row).toHaveCSS('border-radius', '13px');
+  await expect(page.locator('#projectOpenDeviceHeading')).toBeHidden();
+  await expect(page.locator('#projectOpenLocal')).toBeHidden();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const picture = await row.locator('.project-open-pictures').boundingBox();

@@ -150,11 +150,17 @@ test('the generated webview does not inject HTML indentation into classic script
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
     const syntax = ['app', 'board-model', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model', minifySyntax: syntax,
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model' || name === 'standalone',
+      minifySyntax: syntax, keepNames: name === 'standalone',
     }).code.trimEnd() : source;
     if (syntax) {
-      expected = expected.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
+      expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
         `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+    }
+    if (name === 'standalone') {
+      const binding = expected.match(/\b[A-Za-z_$][\w$]*\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*"resumeProject"\s*\)/)?.[1];
+      assert.ok(binding);
+      expected = expected.replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'resumeProject');
     }
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
@@ -164,7 +170,7 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
     }
     if (name === 'standalone') {
-      assert.ok(script?.source.startsWith('(function initializeStandaloneHost()'), name);
+      assert.ok(script?.source.includes('(function initializeStandaloneHost()'), name);
       assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
@@ -213,6 +219,10 @@ test('the cold board compacts its app script without changing names or user-faci
     .map((match) => match[1]).find((value) => value.includes('function startKanbanApp'));
   assert.ok(script);
   assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.9);
+  const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
+  const host = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1]).find((value) => value.includes('function initializeStandaloneHost'));
+  assert.ok(Buffer.byteLength(host) < Buffer.byteLength(standalone) * 0.55);
   for (const value of ['function startKanbanApp', 'function hasUnsavedLocalWork', 'No further column to the ', 'Ticket title', 'Filter by person']) {
     assert.ok(script.includes(value), value);
   }

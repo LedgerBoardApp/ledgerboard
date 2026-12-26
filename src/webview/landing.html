@@ -143,7 +143,6 @@
       <button class="project-place" id="projectPlaceGithub" type="button"><svg aria-hidden="true"><use href="#landing-github"/></svg><strong>GitHub</strong><span>Beside your code, with every change in its history.</span><small>A repository you pick</small></button>
     </div>
     <div class="project-place-more">
-      <button class="project-place-browse" id="projectPlaceMore" type="button">Somewhere else in my OneDrive</button>
       <div class="project-place-folders" id="projectPlaceFolders" hidden>
         <div class="project-folder-heading">
           <button class="icon-button" id="projectPlaceBack" type="button" aria-label="Back"><svg class="board-icon" aria-hidden="true"><use href="#board-arrow"/></svg></button>
@@ -154,10 +153,11 @@
       </div>
       <p class="project-place-summary" id="projectPlaceSummary" aria-live="polite"></p>
       <section class="project-open-list" id="projectOpenList" aria-label="Projects" hidden>
-        <h3>On this device</h3><div id="projectOpenLocal"></div>
+        <h3 id="projectOpenDeviceHeading">On this device</h3><div id="projectOpenLocal"></div>
         <h3>OneDrive</h3><div id="projectOpenRemote"></div>
         <button class="secondary-button" id="projectOpenSignIn" type="button" hidden>Sign in to OneDrive</button>
       </section>
+      <button class="project-place-browse" id="projectPlaceMore" type="button">Somewhere else in my OneDrive</button>
       <p class="project-place-message" id="projectPlaceMessage" role="status" hidden></p>
       <div class="project-place-wait" id="projectPlaceWait" hidden>
         <button class="secondary-button" id="projectPlaceCancel" type="button">Cancel</button>
