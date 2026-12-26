@@ -717,14 +717,25 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   const dialog = page.locator('#projectConflictDialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('here and on another computer');
+  await expect(dialog.getByText('Details', { exact: true })).toBeHidden();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
 
   await page.reload();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
   await expect(dialog).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const id = (await store.active()).id;
+    const conflict = (await store.conflicts(id))['ticket:AO-001:title'];
+    const dialog = document.getElementById('projectConflictDialog');
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    if (dialog.open) dialog.close();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'projectRemote', id, kind: 'field-conflict', path: conflict.id, conflict } }));
+  });
+  await expect(dialog).toBeHidden();
   await page.locator('#boardActionsToggle').click();
   await page.locator('#projectPlaceButton').click();
   await page.locator('#projectPlaceOneDrive').click();
@@ -1705,6 +1716,9 @@ test('an incoming diagram question waits while typing and the bar opens it witho
   await expect(page.locator('#cardTitle')).toBeFocused();
   await expect(page.locator('#cardTitle')).toHaveValue('Still typing');
   await page.locator('#cardDialog [data-close-dialog]').click();
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
   await page.locator('#saveStateAction').click();
   await expect(page.locator('#projectConflictDialog')).toBeVisible();
   await expect(page.locator('#projectConflictTitle')).toBeFocused();

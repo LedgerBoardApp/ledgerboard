@@ -3403,7 +3403,7 @@
           }
           result = { conflicts };
         }
-        if (message.type === "projectResolve" && projectRecord) await projectSyncHost().resolve(projectRecord.id, message.path, message.choice, { bundle: message.bundle });
+        if (message.type === "projectResolve" && projectRecord) await projectSyncHost().resolve(projectRecord.id, message.path, message.choice, { bundle: message.bundle, ids: message.ids });
         if (message.type === "projectRestore" && projectRecord) await projectSyncHost().restore(projectRecord.id, message.paths);
         if (message.type === "projectDismissDeletions" && projectRecord) await projectSyncHost().dismiss(projectRecord.id, message.paths);
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: true, ...result });

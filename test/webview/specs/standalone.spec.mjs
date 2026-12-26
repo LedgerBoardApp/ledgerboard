@@ -1135,10 +1135,47 @@ test('a waiting browser-folder title keeps mine and saves unrelated changes with
   await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('A later external description');
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
+  await expect(page.locator('#saveState')).toHaveAttribute('data-board-conflict', 'true');
+  await expect(page.locator('#saveStateIcon use')).toHaveAttribute('href', '#board-folder');
+  await expect(page.locator('#draftSaveShortcut')).toBeHidden();
+  const frame = await page.locator('#saveState').boundingBox();
+  const phrase = await page.locator('#saveStatePhrase').boundingBox();
+  const action = await page.locator('#saveStateAction').boundingBox();
+  if (phrase) {
+    expect(Math.abs(phrase.y + phrase.height / 2 - action.y - action.height / 2)).toBeLessThan(3);
+    expect(phrase.y).toBeGreaterThanOrEqual(frame.y);
+  }
+  await expect(page.locator('#saveStateAction')).toHaveAttribute('aria-label', 'Choose which change to keep');
   await page.locator('#saveStateAction').click();
   await page.locator('#projectConflictMine').click();
   await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Mine here');
   expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('A later external description');
+});
+
+test('a second contradiction keeps unfinished browser-folder typing and saves an unrelated ticket', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine first');
+  await page.locator('#cardPanelClose').click();
+  await writeStandaloneFile(page, 'BOARD.md', 'Confirm research themes', 'Theirs first');
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine while typing');
+  await writeStandaloneFile(page, 'BOARD.md', 'Theirs first', 'Theirs second');
+  await expect(page.locator('#cardTitle')).toHaveValue('Mine while typing');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await page.locator('#cardPanelClose').click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Theirs second');
+  await quickAdd(page, 'Another folder ticket');
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Another folder ticket');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine while typing');
+  await page.locator('#saveStateAction').click();
+  await expect(dialog).toContainText('Theirs second');
+  await expect(dialog).toContainText('Mine while typing');
+  await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Mine while typing');
 });
 
 test('same-name folders keep separate choices and a reopened folder refreshes the external value', async ({ page }) => {

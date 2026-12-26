@@ -713,6 +713,12 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .topbar-actions .save-state[data-place="onedrive"][data-project-state="auth"] { color: var(--ink-2); }
 .topbar-actions .save-state[data-project-state="conflict"] .save-state-copy { display: flex; align-items: center; gap: 8px; }
 .topbar-actions .save-state[data-project-state="conflict"] #saveStateAction { color: var(--ink); }
+.topbar-actions .save-state[data-board-conflict="true"] { position: relative; min-height: 36px; padding: 0 9px; gap: 6px; color: var(--ink-2); border: 1px solid var(--line); border-radius: 9px; }
+.topbar-actions .save-state[data-board-conflict="true"] .save-state-copy { display: flex; align-items: center; gap: 8px; }
+.topbar-actions .save-state[data-board-conflict="true"] #saveStateAction { color: var(--ink); text-decoration: none; }
+.topbar-actions .save-state[data-board-conflict="true"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }
+.topbar-actions .save-state[data-board-conflict="true"] .save-state-icon { width: 21px; height: 18px; flex-basis: 21px; color: var(--ink); background: transparent; border: 0; animation: none; }
+.topbar-actions .save-state[data-board-conflict="true"] .save-state-icon svg { width: 19px; height: 18px; }
 .project-place-folders { display: grid; gap: 8px; }
 .project-folder-heading { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .project-folder-heading > button { flex: 0 0 36px; width: 36px; height: 36px; }
@@ -839,6 +845,9 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
   .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] { gap: 0; padding-inline: 7px; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction { width: auto; min-width: 0; font-size: 0; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
+  .topbar-actions .save-state[data-board-conflict="true"] #saveStatePhrase { display: none; }
+  .topbar-actions .save-state[data-board-conflict="true"] #saveStateAction { min-width: 0; font-size: 0; }
+  .topbar-actions .save-state[data-board-conflict="true"] #saveStateAction::after { content: attr(data-short); position: static; inset: auto; display: block; font-size: 12px; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-place="onedrive"]:not([data-project-state="saved"]) .save-state-icon { display: none; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction { width: 0; }
   .app-shell[data-project="true"] .topbar-actions .save-state[data-project-state="saved"] #saveStateAction::after { content: ""; position: absolute; inset: 0; }

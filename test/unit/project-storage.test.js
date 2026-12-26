@@ -1233,6 +1233,69 @@ test('a fourth question from a save retains three waiting questions and their va
   }
 });
 
+test('a bulk answer affects only the field ids counted by the dialog', async () => {
+  const { store, record, provider, sync } = await boardSetup();
+  let initial = await store.read(record.id, board);
+  for (let index = 1; index <= 3; index++) initial = ticket(initial, `Original ${index}`, `AO-00${index}`);
+  await store.write(record.id, board, initial);
+  await sync.flush(record.id);
+  let mine = initial;
+  let theirs = initial;
+  for (let index = 1; index <= 3; index++) {
+    mine = mine.replace(`Original ${index}`, `Mine ${index}`);
+    theirs = theirs.replace(`Original ${index}`, `Theirs ${index}`);
+  }
+  await store.write(record.id, board, mine);
+  provider.files.set(board, { source: theirs, revision: 'outside' });
+  await sync.check(record.id, { force: true });
+  await sync.resolve(record.id, '__questions__', 'mine', { ids: ['ticket:AO-001:title', 'ticket:AO-002:title'] });
+  assert.deepEqual(Object.keys(await store.conflicts(record.id)), ['ticket:AO-003:title']);
+  assert.match(provider.files.get(board).source, /Mine 1/);
+  assert.match(provider.files.get(board).source, /Mine 2/);
+  assert.match(provider.files.get(board).source, /Theirs 3/);
+});
+
+test('an invalid merged bundle is never stored or sent and reports a comparison failure', async () => {
+  const { store, record, provider } = await boardSetup();
+  const original = await store.read(record.id, board);
+  const remote = ticket(original, 'Remote ticket', 'AO-001');
+  provider.files.set(board, { source: remote, revision: 'outside' });
+  const events = [];
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: () => ({ bundle: {
+    boardSource: '# Invalid merged board', configSource: provider.files.get('KANBAN-CONFIG.md').source,
+    historySource: provider.files.get('KANBAN-HISTORY.md').source,
+  }, conflicts: [], changes: [] }), onRemote: (event) => events.push(event) });
+  sync.place(record.id, 'onedrive');
+  const status = await sync.check(record.id, { force: true });
+  assert.equal(await store.read(record.id, board), original);
+  assert.equal(provider.files.get(board).source, remote);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'reference');
+  assert.equal(status.state, 'conflict');
+  assert.ok(events.some((event) => event.kind === 'board-conflict' && event.conflicts.some((item) => item.kind === 'reference')));
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(board).source, remote);
+});
+
+test('a save that produces an invalid merged bundle leaves the working and remote boards intact', async () => {
+  const { store, record, provider } = await boardSetup();
+  const original = await store.read(record.id, board);
+  const current = await raceStored(store, record.id);
+  const sync = trackedSync({ store, provider, delay: 60_000, plan: () => ({ bundle: {
+    ...current, boardSource: '# Invalid merged board',
+  }, changedFiles: [board], conflicts: [] }), validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  sync.place(record.id, 'onedrive');
+  const local = ticket(original, 'Local ticket', 'AO-001');
+  const result = await sync.save(record.id, raceSave(current, local));
+  assert.equal(await store.read(record.id, board), original);
+  assert.equal(provider.files.get(board).source, original);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'reference');
+  assert.equal(sync.state(record.id).state, 'conflict');
+  assert.deepEqual(result.conflicts.map((item) => item.kind), ['reference']);
+  assert.deepEqual(result.changed, []);
+  await sync.flush(record.id);
+  assert.equal(provider.files.get(board).source, original);
+});
+
 test('another change arriving never overwrites a waiting title or either deletion direction', async () => {
   for (const kind of ['title', 'deleted there', 'deleted here']) {
     const { store, record, provider, sync } = await boardSetup();

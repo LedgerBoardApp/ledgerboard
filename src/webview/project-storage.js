@@ -1087,14 +1087,20 @@
       return patch;
     }
 
-    function uploadBundle(files, questions) {
-      const bundle = boardBundle(new Map(files.map((file) => [file.path, file])), new Map());
+    function comparisonFailure(error, base, local, external) {
+      return { id: "bundle:reference", scope: "bundle", kind: "reference", field: "bundle", base, local, external,
+        message: `These versions could not be compared: ${error.message || String(error)}` };
+    }
+
+    function uploadBundle(files, questions, revisions = new Map()) {
+      const current = new Map(files.map((file) => [file.path, file]));
+      const bundle = boardBundle(current, new Map());
       if (!Object.keys(questions).length || BOARD.some((path) => !files.some((file) => file.path === path))) return bundle;
-      return numbering.applyBoardQuestions(bundle, questions, "external");
+      return numbering.applyBoardQuestions(bundle, questions, "external", boardBundle(current, revisions, "base"));
     }
 
     function unsent(files, revisions, questions = {}) {
-      const projected = uploadBundle(files, questions);
+      const projected = uploadBundle(files, questions, revisions);
       return files.some((file) => {
         const source = BOARD.includes(file.path) ? projected[["boardSource", "configSource", "historySource"][BOARD.indexOf(file.path)]] : file.source;
         return revisions.get(file.path)?.source !== source || !revisions.get(file.path)?.revision;
@@ -1105,8 +1111,9 @@
       const known = await knownConflicts(id);
       const pending = fieldQuestions(known);
       if (!Object.keys(pending).length) return pending;
-      const result = await store.board(id, ({ bundle, conflicts }) => {
-        const next = numbering.reconcileBoardQuestions({ bundle, pending: fieldQuestions(conflicts) });
+      const result = await store.board(id, ({ bundle, files, revisions, conflicts }) => {
+        const next = numbering.reconcileBoardQuestions({ bundle, pending: fieldQuestions(conflicts),
+          received: boardBundle(files, revisions, "base") });
         return { bundle: next.bundle, conflictPatch: fieldPatch(conflicts, next.questions) };
       });
       if (result) for (const [path, value] of Object.entries(result.conflictPatch || {})) {
@@ -1127,7 +1134,17 @@
         const questions = await refreshQuestions(id);
         const revisions = new Map((await store.revisions(id)).map((value) => [value.path, value]));
         const files = await store.entries(id);
-        const projected = uploadBundle(files, questions);
+        const projected = uploadBundle(files, questions, revisions);
+        if (Object.keys(questions).length && BOARD.every((path) => typeof projected[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]] === "string")) {
+          try { validate(projected); } catch (error) {
+            const current = boardBundle(new Map(files.map((file) => [file.path, file])), revisions, "base");
+            const item = comparisonFailure(error, current, projected, projected);
+            await rememberConflict(id, BOARD[0], { ...item, path: BOARD[0] });
+            remoteEvent(id, { kind: "board-conflict", path: BOARD[0], conflicts: [item] });
+            state(id, { place: record.place, state: "conflict", conflicts: [...(conflict.get(id) ?? [])], message: item.message });
+            return;
+          }
+        }
         if (!authorized(record)) {
           const pending = unsent(files, revisions, questions);
           state(id, { place: record.place, state: conflict.get(id)?.size ? "conflict" : "auth",
@@ -1274,7 +1291,7 @@
       }
       const record = (await store.list(id))[0];
       if (!record || record.released) throw failure("NotFoundError", "This project is no longer on this device.");
-      const result = await store.board(id, ({ bundle, steps, conflicts }) => {
+      const result = await store.board(id, ({ bundle, files, revisions, steps, conflicts }) => {
         const at = request.at || new Date(now()).toISOString();
         const next = request.saveBoard ? request.nextBoardSource : request.base.boardSource;
         const since = [...(request.renames ? [request.renames] : []), ...steps.filter((step) => step.version > (request.version ?? 0)).map((step) => step.numbers)];
@@ -1283,19 +1300,27 @@
         const planned = plan({ request: { ...request, project: true,
           base: { ...request.base, boardSource: numbering.renumberTickets(request.base.boardSource, moved.base), historySource: bundle.historySource },
           nextBoardSource: numbering.renumberTickets(next, moved.numbers),
+          questions: fieldQuestions(conflicts),
           ...(request.duplicateSources ? { duplicateSources: Object.fromEntries(Object.entries(request.duplicateSources).map(([id, source]) => [follow(id), follow(source)])) } : {}),
           ...(request.reorderedCardIds ? { reorderedCardIds: [...request.reorderedCardIds].map(follow) } : {}) }, current: bundle, at });
         if (Object.keys(moved.numbers).length) planned.renames = { ...planned.renames, ...moved.numbers };
+        try { validate(planned.bundle); } catch (error) {
+          if (!planned.conflicts?.some((item) => ["bundle-invalid", "reference"].includes(item.kind))) {
+            planned.conflicts = [...(planned.conflicts || []), comparisonFailure(error, request.base, bundle, bundle)];
+          }
+        }
         const pending = fieldQuestions(conflicts);
         const numbers = planned.renames || {};
         const movedQuestions = numbering.renumberBoardQuestions(pending, numbers);
-        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending: movedQuestions,
-          when: { localChanged: now() } });
-        const patch = fieldPatch(conflicts, questions.questions);
         if ((planned.conflicts || []).some((item) => item.kind === "bundle-invalid" || item.kind === "reference")) {
           const item = planned.conflicts.find((value) => value.kind === "bundle-invalid" || value.kind === "reference");
-          patch[BOARD[0]] = { kind: "board-invalid", path: BOARD[0], base: request.base, local: bundle.boardSource, remote: item.external || bundle, message: item.message };
+          const patch = { [BOARD[0]]: { kind: item.kind === "reference" ? "reference" : "board-invalid", id: item.id, path: BOARD[0],
+            base: request.base, local: bundle.boardSource, remote: item.external || bundle, message: item.message } };
+          return { bundle, conflicts: [...Object.values(pending), item], conflictPatch: patch, changed: [] };
         }
+        const questions = numbering.reconcileBoardQuestions({ bundle: planned.bundle, conflicts: planned.conflicts, pending: movedQuestions,
+          received: boardBundle(files, revisions, "base"), when: { localChanged: now() } });
+        const patch = fieldPatch(conflicts, questions.questions);
         return { ...planned, bundle: questions.bundle, conflicts: [...Object.values(questions.questions), ...(planned.conflicts || []).filter((item) => !numbering.fieldQuestion(item))],
           ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
       });
@@ -1304,6 +1329,7 @@
         if (value === null) conflict.get(id)?.delete(path);
         else { if (!conflict.has(id)) conflict.set(id, new Set()); conflict.get(id).add(path); }
       }
+      if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
       if (result.renames) await renameTickets(id, result.renames, result.bundle);
       if (record.place && result.changed.length) schedule(id);
       await store.pending(id, null, { boardSource: request.nextBoardSource, configSource: request.nextConfigSource });
@@ -1451,11 +1477,23 @@
             const numbers = numbering.incomingNumbers({ base, local: mine, external: remoteBundle });
             const result = merge({ base, external: remoteBundle, project: true, local: { ...mine,
               boardSource: numbering.renumberTickets(mine.boardSource, numbers),
-              historySource: numbering.renumberHistory(mine.historySource, numbers, base.historySource) } });
+              historySource: numbering.renumberHistory(mine.historySource, numbers, base.historySource) },
+              pending: fieldQuestions(conflicts) });
+            try { validate(result.bundle); } catch (error) {
+              if (!result.conflicts?.some((item) => ["bundle-invalid", "reference"].includes(item.kind))) {
+                result.conflicts = [...(result.conflicts || []), comparisonFailure(error, base, mine, remoteBundle)];
+              }
+            }
             if (Object.keys(numbers).length) result.renames = numbers;
             const paths = BOARD.filter((path) => changed.has(path));
             const revisionsPatch = {};
             const pending = numbering.renumberBoardQuestions(fieldQuestions(conflicts), numbers);
+            const hard = result.conflicts.find((item) => ["bundle-invalid", "reference"].includes(item.kind));
+            if (hard) {
+              const path = changed.has(BOARD[1]) ? BOARD[1] : BOARD[0];
+              return { bundle: mine, conflictPatch: { [path]: { ...hard, path, revision: changed.get(path)?.revision, remote: remoteBundle } },
+                conflicts: [...Object.values(pending), hard], event: { kind: "board-conflict", paths, base, bundle: mine, remote: remoteBundle, conflicts: [...Object.values(pending), hard] } };
+            }
             const questions = numbering.reconcileBoardQuestions({ bundle: result.bundle, external: remoteBundle,
               conflicts: result.conflicts, pending, incoming: true,
               when: { localChanged: currentFiles.get(BOARD[0])?.changed, remoteChanged: changed.get(BOARD[0])?.modified } });
@@ -1574,12 +1612,13 @@
       const known = await knownConflicts(id);
       const item = known[path];
       if (path === "__questions__" || numbering?.fieldQuestion?.(item)) {
-        const result = await store.board(id, ({ bundle, conflicts }) => {
+        const result = await store.board(id, ({ bundle, files, revisions, conflicts }) => {
           const pending = fieldQuestions(conflicts);
           if (path !== "__questions__" && !pending[path]) return null;
-          const selected = path === "__questions__" ? pending : { [path]: pending[path] };
+          const selected = path === "__questions__" ? Object.fromEntries(Object.entries(pending).filter(([id]) => !Array.isArray(data.ids) || data.ids.includes(id))) : { [path]: pending[path] };
           const values = Object.fromEntries(Object.keys(selected).map((id) => [id, choice]));
-          const answer = numbering.chooseBoardQuestions(bundle, selected, values);
+          const answer = numbering.chooseBoardQuestions(bundle, selected, values, boardBundle(files, revisions, "base"));
+          validate(answer.bundle);
           const remaining = { ...pending };
           for (const id of Object.keys(selected)) if (!answer.questions[id]) delete remaining[id];
           if (Object.keys(remaining).length === Object.keys(pending).length) return null;

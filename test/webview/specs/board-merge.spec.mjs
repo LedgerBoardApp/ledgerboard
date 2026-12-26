@@ -81,6 +81,32 @@ test.describe('semantic board changes', () => {
     expect(await boardSource(page)).toContain('Local title');
   });
 
+  test('a second contradiction keeps unfinished VS Code typing and saves an unrelated edit', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine first');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs first'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine while typing');
+    await external(page, { board: ['Theirs first', 'Theirs second'] });
+    await expect(page.locator('#cardTitle')).toHaveValue('Mine while typing');
+    await expect(page.locator('#saveStateLabel')).toHaveText('Changed in both places');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => boardSource(page)).toContain('Theirs second');
+    await quickAdd(page, 'Another VS Code ticket');
+    await expect.poll(() => boardSource(page)).toContain('Another VS Code ticket');
+    await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine while typing');
+    await page.locator('#saveStateAction').click();
+    await expect(dialog).toContainText('Theirs second');
+    await expect(dialog).toContainText('Mine while typing');
+    await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
+    await expect.poll(() => boardSource(page)).toContain('Mine while typing');
+  });
+
   test('saves an unrelated edit while a field conflict remains and does not duplicate history', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');
