@@ -933,8 +933,8 @@
       const here = value(local);
       const there = value(external);
       const conflict = ticketConflict(ticketId, field, before, here, there);
-      conflict.title = field === "title" ? base.title || local.title || external.title || ticketId : local.title || external.title || base.title || ticketId;
-      conflict.column = local.columnId || external.columnId || base.columnId;
+      conflict.title = field === "title" ? base.title : local.title;
+      conflict.column = local.columnId;
       const chosen = mergeField(before, here, there, conflict, resolutions, conflicts);
       if (["description", "assignee", "diagramPicture"].includes(field)) {
         if (field === "diagramPicture" && !chosen) delete card.detailValues[field];
@@ -944,7 +944,7 @@
       else card[field] = chosen;
     }
     const rawConflict = ticketConflict(ticketId, "details", unknownCardDetails(base), unknownCardDetails(local), unknownCardDetails(external));
-    rawConflict.title = local.title || external.title || base.title || ticketId;
+    rawConflict.title = local.title;
     const raw = mergeField(rawConflict.base, rawConflict.local, rawConflict.external, rawConflict, resolutions, conflicts);
     if (!sameMergeValue(raw, unknownCardDetails(card))) {
       card.rawDetailLines = [...card.rawDetailLines.filter((line) => {
