@@ -749,6 +749,15 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .project-rename-dialog { width: min(420px, calc(100vw - 28px)); }
 .project-rename-dialog form { padding: 0 20px 18px; }
 .project-rename-dialog .dialog-footer { padding: 0; }
+.app-confirm-dialog { width: min(460px, calc(100vw - 28px)); padding: 22px; }
+.app-confirm-dialog .confirmation-body { padding: 0; }
+.app-confirm-dialog h2 { font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
+.app-confirm-dialog p { margin: 10px 0 0; color: var(--ink-2); line-height: 1.5; }
+.app-confirm-dialog .dialog-footer { flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 20px 0 0; border: 0; }
+.app-confirm-dialog .dialog-footer button { min-height: 42px; margin: 0; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 650; }
+.app-confirm-dialog .dialog-footer .primary-button { color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); }
+.app-confirm-dialog .dialog-footer .danger-button { color: var(--danger); background: transparent; border-color: transparent; }
+@media (max-width: 460px) { .app-confirm-dialog { padding: 18px; } .app-confirm-dialog .dialog-footer { justify-content: stretch; } .app-confirm-dialog .dialog-footer button { flex: 1 1 auto; } }
 .project-conflict-dialog { width: min(640px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); padding: 24px 26px 22px; overflow: auto; color: var(--ink); background: var(--card); }
 .project-conflict-dialog .dialog-header { min-height: 0; padding: 0; gap: 10px; border: 0; }
 .project-conflict-dialog h2 { flex: 1; min-width: 0; padding-right: 8px; font-size: 23px; line-height: 1.2; letter-spacing: -.032em; text-wrap: balance; }

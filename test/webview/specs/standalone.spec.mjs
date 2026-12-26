@@ -2337,11 +2337,20 @@ for (const [entry, address] of [
     await expect.poll(() => page.evaluate(() => [...new Set(window.__standaloneFileReads)].sort()))
       .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
     expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(reloaded);
-    const reads = await page.evaluate(() => window.__standaloneFileReads.length);
+    // The folder watcher can read independently; Continue must not ask the host to reopen it.
+    await page.evaluate(() => {
+      window.__folderContinueRequests = [];
+      const host = window.acquireVsCodeApi();
+      const post = host.postMessage;
+      host.postMessage = (message) => {
+        if (['openSavedBoard', 'selectBoard', 'ready'].includes(message.type)) window.__folderContinueRequests.push(message.type);
+        return post(message);
+      };
+    });
     await page.locator('#startContinue').click();
     await expect(page.locator('#boardView')).toBeVisible();
     await expect(page.locator('#connectButton')).toHaveAttribute('title', 'remembered-board');
-    expect(await page.evaluate(() => window.__standaloneFileReads.length)).toBe(reads);
+    expect(await page.evaluate(() => window.__folderContinueRequests)).toEqual([]);
     expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   });
 }
@@ -3440,8 +3449,13 @@ test('installs a real replacement build, defers it with Later, and resumes it fr
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard 9.9.0');
   await expect(page.locator('#aboutUpdate')).toBeHidden();
 
+  await expect.poll(() => page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return Boolean(registration.active?.state === 'activated' && navigator.serviceWorker.controller === registration.active
+      && await caches.match(new URL('index.html', window.location.href).href));
+  })).toBe(true);
   await context.setOffline(true);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#welcomePanel')).toBeVisible();
   expect(await runningBuild(page)).toMatchObject({ version: '9.9.0' });
   await context.setOffline(false);

@@ -46,9 +46,11 @@ test('project history unions divergent rows in external order and follows a renu
     fixtures.HISTORY + event('AO-003', 'Mine') + event('AO-002', 'Local beta'));
   const external = bundle(board({ Inbox: [a(), b(), c('Theirs')] }), fixtures.CURRENT_CONFIG,
     fixtures.HISTORY + event('AO-003', 'Theirs') + event('AO-001', 'External alpha'));
-  const result = model.mergeBoardBundles({ base, local, external, project: true });
+  const numbers = model.incomingNumbers({ base, local, external });
+  const result = model.mergeBoardBundles({ base, local: { ...local, boardSource: model.renumberTickets(local.boardSource, numbers),
+    historySource: model.renumberHistory(local.historySource, numbers, base.historySource) }, external, project: true });
   assert.deepEqual(result.conflicts, []);
-  assert.equal(result.renames['AO-003'], 'AO-004');
+  assert.deepEqual(numbers, { 'AO-003': 'AO-004' });
   assert.deepEqual(model.parseHistory(result.bundle.historySource).events.map((row) => [row.card, row.title]), [
     ['AO-003', 'Theirs'], ['AO-001', 'External alpha'], ['AO-004', 'Mine'], ['AO-002', 'Local beta'],
   ]);
@@ -60,14 +62,28 @@ test('a stale page save follows an already renumbered ticket without confusing a
   const local = bundle(board({ Inbox: [a(), b(), c('B one'), d('B two'), e('B three')] }));
   const external = bundle(board({ Inbox: [a(), b(), c('A one'), d('A two'), e('B one'),
     fixtures.card({ id: 'AO-006', title: 'B two' })] }));
-  const result = model.mergeBoardBundles({ base, local, external, project: true,
-    knownRenames: { 'AO-003': { to: 'AO-005', title: 'B one' }, 'AO-004': { to: 'AO-006', title: 'B two' } } });
+  const steps = [{ 'AO-003': 'AO-005', 'AO-004': 'AO-006' }];
+  const moved = model.savedNumbers({ base, next: local.boardSource, current: external, steps });
+  const result = model.mergeBoardBundles({ base: { ...base, boardSource: model.renumberTickets(base.boardSource, moved.base) },
+    local: { ...local, boardSource: model.renumberTickets(local.boardSource, moved.numbers) }, external, project: true });
   assert.deepEqual(result.conflicts, []);
   assert.deepEqual(model.parseBoard(result.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]), [
     ['AO-001', 'Alpha'], ['AO-002', 'Beta'], ['AO-003', 'A one'], ['AO-004', 'A two'],
     ['AO-005', 'B one'], ['AO-006', 'B two'], ['AO-007', 'B three'],
   ]);
-  assert.deepEqual(result.renames, { 'AO-003': 'AO-005', 'AO-004': 'AO-006', 'AO-005': 'AO-007' });
+  assert.deepEqual(moved.numbers, { 'AO-003': 'AO-005', 'AO-004': 'AO-006', 'AO-005': 'AO-007' });
+});
+
+test('saved ticket numbers use recorded steps and reserve reused numbers without matching titles', () => {
+  const base = bundle(board({ Inbox: [a(), b(), c('Test'), d('Call')] }));
+  const next = board({ Inbox: [a(), b(), c('Test'), d('Call'), e('Test')] });
+  const current = bundle(board({ Inbox: [a(), b(), c('Other'), d('Else'), e('Test'),
+    fixtures.card({ id: 'AO-006', title: 'Call' })] }));
+  const steps = [{ 'AO-003': 'AO-005', 'AO-004': 'AO-006' }];
+  const result = model.savedNumbers({ base, next, current, steps });
+  assert.deepEqual(result, { base: { 'AO-003': 'AO-005', 'AO-004': 'AO-006' },
+    numbers: { 'AO-003': 'AO-005', 'AO-004': 'AO-006', 'AO-005': 'AO-007' } });
+  assert.deepEqual(ids(model.renumberTickets(next, result.numbers)), ['AO-001', 'AO-002', 'AO-005', 'AO-006', 'AO-007']);
 });
 
 test('merges disjoint tickets and preserves an external addition and its exact history', () => {
@@ -212,7 +228,7 @@ test('detects concurrent ID allocation and only renumbers a proposal with explic
   assert.equal(model.findCard(model.parseBoard(kept.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
 });
 
-test('a project keeps concurrent new tickets and reuses a renumbering already in the other copy', () => {
+test('keep both allocates a new number and an explicit folder retry reuses its chosen number', () => {
   const base = bundle(board({ Inbox: [a(), b()] }));
   const local = bundle(board({ Inbox: [a(), b(), c('Mine')] }));
   const external = bundle(board({ Inbox: [a(), b(), c('Theirs')] }));
@@ -221,9 +237,10 @@ test('a project keeps concurrent new tickets and reuses a renumbering already in
   assert.deepEqual(merged.renames, { 'AO-003': 'AO-004' });
   assert.deepEqual(model.parseBoard(merged.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
     [['AO-001', 'Alpha'], ['AO-002', 'Beta'], ['AO-003', 'Theirs'], ['AO-004', 'Mine']]);
-  const again = model.mergeBoardBundles({ base, local, external: merged.bundle, keepNewTickets: true });
+  const again = model.mergeBoardBundles({ base, local, external: merged.bundle,
+    resolutions: { 'ticket:AO-003:id': { choice: 'keep-both', renamedId: 'AO-004' } } });
   assert.deepEqual(again.conflicts, []);
-  assert.deepEqual(again.renames, { 'AO-003': 'AO-004' });
+  assert.equal(again.renames, undefined);
   assert.deepEqual(model.parseBoard(again.bundle.boardSource).columns[0].cards.map((card) => [card.id, card.title]),
     [['AO-001', 'Alpha'], ['AO-002', 'Beta'], ['AO-003', 'Theirs'], ['AO-004', 'Mine']]);
   assert.equal(model.mergeBoardBundles({ base, local, external }).conflicts[0].kind, 'id-collision');

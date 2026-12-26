@@ -307,9 +307,9 @@
 
     function rename(next) {
       if (!isOpen() || !next || id === next) return;
+      if (getState().cardFocusId === id) getState().cardFocusId = next;
       id = next;
       getState().editingCardId = next;
-      if (getState().cardFocusId) getState().cardFocusId = next;
       elements.cardId.value = next;
       namePanel(field("title").value);
       render();

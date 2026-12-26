@@ -271,16 +271,17 @@
         message ||= "This browser could not read a remembered folder handle.";
       }
     }
-    const permission = rememberedHandle
-      ? await directoryPermission(rememberedHandle)
+    const directory = rememberedHandle || directoryHandle;
+    const permission = directory
+      ? await directoryPermission(directory)
       : "unavailable";
     dispatch({
       type: "directoryState",
       canChoose: canChooseDirectories(),
       canPersist,
       storageMode: currentStorageMode(),
-      hasSavedBoard: Boolean(rememberedHandle),
-      folderName: rememberedHandle?.name || "",
+      hasSavedBoard: Boolean(directory),
+      folderName: directory?.name || "",
       permission,
       message,
       storage: storageDescriptor(),
@@ -308,10 +309,11 @@
       if (projectRecord.kind !== "board") return null;
       const handles = await Promise.all(Object.values(FILES).map((name) => projectFolder.getFileHandle(name)));
       const [boardSource, configSource, historySource] = await Promise.all(handles.map(readText));
+      const record = (await getProjectStore().list(projectRecord.id))[0] || projectRecord;
       return {
         handles: { boardHandle: handles[0], configHandle: handles[1], historyHandle: handles[2] },
         bundle: { rootName: projectRecord.name || window.LedgerBoardModel.parseConfig(configSource).workspace.boardTitle || "Untitled board", boardSource, configSource, historySource,
-          storageMode: currentStorageMode(), needsExport: !projectStore.persistent, project: publicProject(), projectResume: Boolean(projectResume) },
+          storageMode: currentStorageMode(), needsExport: !projectStore.persistent, project: publicProject(record), projectResume: Boolean(projectResume) },
       };
     }
     if (providerAdapter && !directory) {
@@ -740,10 +742,12 @@
           void readBundle().then(async (loaded) => {
             if (!loaded) return;
             const revisions = await projectStore.revisions(id);
+            const version = (await projectStore.list(id))[0]?.version ?? 0;
             const base = Object.fromEntries(Object.values(FILES).map((name, index) => [
               ["boardSource", "configSource", "historySource"][index], revisions.find((item) => item.path === name)?.source ?? loaded.bundle[["boardSource", "configSource", "historySource"][index]],
             ]));
-            dispatch({ type: "externalChange", status: "valid", fileNames: path === "__board__" ? Object.values(FILES) : [path], bundle: loaded.bundle, base, project: true });
+            dispatch({ type: "externalChange", status: "valid", fileNames: path === "__board__" ? Object.values(FILES) : [path],
+              bundle: loaded.bundle, base, version, project: true });
           });
           return;
         }
@@ -760,7 +764,7 @@
   function publicProject(record = projectRecord) {
     if (!record) return null;
     return { id: record.id, name: record.name, kind: record.kind, place: record.place, path: record.locationPath ?? [],
-      persistent: Boolean(projectStore?.persistent), ...(record.diagramTitle ? { diagramTitle: record.diagramTitle } : {}) };
+      version: record.version ?? 0, persistent: Boolean(projectStore?.persistent), ...(record.diagramTitle ? { diagramTitle: record.diagramTitle } : {}) };
   }
 
   function reportProject(state = projectState, configSource = null) {
@@ -819,6 +823,7 @@
           tree: (record) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.tree(record),
           read: (record, ...args) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider.read(record, ...args),
         },
+        numbering: window.LedgerBoardModel,
         authorized: (record) => projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed,
         merge: (value) => window.LedgerBoardModel.mergeBoardBundles(value),
         plan: (value) => window.LedgerBoardModel.planBundleMergeSave(value),
@@ -856,11 +861,12 @@
                 window.LedgerBoardEntry?.project(name, projectRecord.kind);
                 reportProject();
               }
-              dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: loaded.bundle, base: value.base, project: true });
+              dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: loaded.bundle, base: value.base,
+                version: value.version, renames: value.renames, project: true });
             });
           } else if (value.kind === "board-conflict") {
             dispatch({ type: "externalChange", status: "valid", fileNames: value.paths, bundle: value.bundle, base: value.base,
-              project: true, projectConflict: true, conflicts: value.conflicts, remote: value.remote });
+              version: value.version, project: true, projectConflict: true, conflicts: value.conflicts, remote: value.remote });
           }
           dispatch({ type: "projectRemote", ...value });
         },
@@ -961,7 +967,8 @@
       const current = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
       const base = { boardSource: current[FILES.board], configSource: current[FILES.config], historySource: current[FILES.history] };
       await projectSyncHost().save(record.id, { base: pending.base || base, nextBoardSource: pending.boardSource,
-        nextConfigSource: pending.configSource, saveBoard: true, saveConfig: true, merge: true });
+        nextConfigSource: pending.configSource, saveBoard: true, saveConfig: true, merge: true,
+        version: pending.version, renames: pending.renames });
       await store.pending(record.id, null, { boardSource: pending.boardSource, configSource: pending.configSource });
     }
     if (record.kind === "board") {
@@ -1019,6 +1026,23 @@
     return { ...publicProject(record), ...(configSource !== null ? { configSource } : {}) };
   }
 
+  async function projectComputerDiagrams(directory) {
+    const entries = [];
+    const folders = [];
+    async function visit(folder, prefix) {
+      for await (const [name, handle] of folder.entries()) {
+        const path = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === "directory") {
+          if (path.startsWith("diagrams/")) folders.push(path);
+          await visit(handle, path);
+        } else if (/^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) entries.push([path, await readText(handle)]);
+      }
+    }
+    try { await visit(await directory.getDirectoryHandle("diagrams"), "diagrams"); }
+    catch (error) { if (error?.name !== "NotFoundError") throw error; }
+    return { entries, folders };
+  }
+
   async function projectFromComputer() {
     const directory = directoryHandle || diagramDirectory;
     if (!directory) return null;
@@ -1032,17 +1056,9 @@
         const name = projectBoardName(bundle.bundle.configSource, record.name);
         if (name) await getProjectStore().update(record.id, { name });
       }
-      async function visit(folder, prefix) {
-        for await (const [name, handle] of folder.entries()) {
-          const path = prefix ? `${prefix}/${name}` : name;
-          if (handle.kind === "directory") {
-            if (path.startsWith("diagrams/")) await getProjectStore().mkdir(record.id, path);
-            await visit(handle, path);
-          } else if (/^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) entries.push([path, await readText(handle)]);
-        }
-      }
-      try { await visit(await directory.getDirectoryHandle("diagrams"), "diagrams"); }
-      catch (error) { if (error?.name !== "NotFoundError") throw error; }
+      const diagrams = await projectComputerDiagrams(directory);
+      for (const path of diagrams.folders) await getProjectStore().mkdir(record.id, path);
+      entries.push(...diagrams.entries);
       if (!directoryHandle && !entries.length) throw new Error("This folder has no board or diagrams.");
       await getProjectStore().batch(record.id, entries);
       return await getProjectStore().update(record.id, { incomplete: false });
@@ -1148,6 +1164,11 @@
     const next = await getProjectStore().update(record.id, {
       name: folder.name, place: "onedrive", remote: folder.place, locationPath: folder.path, moveTarget: null,
     });
+    if (fromComputer) {
+      await getProjectStore().activate(next.id);
+      directoryHandle = null;
+      diagramDirectory = null;
+    }
     await setProject(next);
     projectSyncHost().place(next.id, "onedrive");
     if (original.place === "onedrive" || fromComputer) {
@@ -1158,10 +1179,19 @@
   }
 
   async function projectSummary() {
-    const files = projectRecord ? await getProjectStore().entries(projectRecord.id) : [];
+    let files = projectRecord ? await getProjectStore().entries(projectRecord.id) : [];
+    if (!projectRecord && (directoryHandle || diagramDirectory)) {
+      const directory = directoryHandle || diagramDirectory;
+      if (directoryHandle) {
+        const bundle = await readBundle(directory);
+        if (bundle) files.push({ path: FILES.board, source: bundle.bundle.boardSource });
+      }
+      const diagrams = await projectComputerDiagrams(directory);
+      files.push(...diagrams.entries.map(([path, source]) => ({ path, source })));
+    }
     const diagrams = files.filter((file) => file.path.startsWith("diagrams/") && !file.path.startsWith("diagrams/packs/") && /\.(ledgerdraw|ledger\.json)$/i.test(file.path));
     return { board: files.some((file) => file.path === FILES.board), diagrams: diagrams.length,
-      links: diagrams.reduce((total, file) => total + (window.LedgerBoardDiagramLinks.metadata(file.source).tickets?.length ?? 0), 0) };
+      links: diagrams.reduce((total, file) => total + (window.LedgerBoardDiagramLinks.metadata(file.source)?.tickets?.length ?? 0), 0) };
   }
 
   function projectRemoteProvider(remote) {
@@ -1425,9 +1455,10 @@
   async function projectRemove(message) {
     if (!projectRecord) {
       if (directoryHandle || rememberedHandle) {
+        const name = directoryHandle?.name || rememberedHandle?.name || "Untitled board";
         if (message.check) return { confirm: false };
         await forgetDirectory();
-        dispatch({ type: "projectReleased", removed: true });
+        dispatch({ type: "projectReleased", removed: true, name, place: "computer" });
       }
       return {};
     }
@@ -1437,12 +1468,15 @@
     const revisions = new Map((await store.revisions(record.id)).map((value) => [value.path, value]));
     const unsent = !record.place && files.length > 0 || record.place === "onedrive" && (files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
       || [...revisions.values()].some((file) => file.deleted && file.revision));
-    if (message.check) return { confirm: Boolean(unsent) };
-    if (unsent && !message.confirm) return { confirm: true };
+    const name = window.LedgerBoardEntry?.projectName(record) || record.name || (record.kind === "board" ? "Untitled board" : "Untitled diagram");
+    const reason = unsent ? record.place === "onedrive" ? "unsent" : "local" : null;
+    if (message.check) return { confirm: Boolean(unsent), reason, name, place: record.place || "local" };
+    if (unsent && !message.confirm) return { confirm: true, reason, name, place: record.place || "local" };
     await clearActiveProject();
+    projectSyncHost().place(record.id, null);
     await store.erase(record.id);
-    dispatch({ type: "projectReleased", removed: true });
-    return {};
+    dispatch({ type: "projectReleased", removed: true, name, place: record.place || "local" });
+    return { name, place: record.place || "local" };
   }
 
   async function projectDisconnect() {
@@ -1550,6 +1584,7 @@
       throw projectFolderFailure(error);
     }
     const id = projectRecord.id;
+    const place = projectRecord.place;
     if (name) await getProjectStore().update(id, { name });
     await getProjectStore().activate(null);
     await getProjectStore().update(id, { released: true });
@@ -1559,6 +1594,7 @@
     projectState = null;
     diagramDirectory = null;
     directoryHandle = target;
+    projectSyncHost().place(id, null);
     if (known.has(FILES.board)) await rememberLoadedDirectory();
     else {
       diagramDirectory = target;
@@ -1566,9 +1602,9 @@
         try { await rememberDirectory(target, DIAGRAM_DIRECTORY_KEY); } catch { /* The selected folder remains available in this tab. */ }
       }
     }
-    dispatch({ type: "projectState", project: null, state: "local" });
+    dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: target.name, previousPlace: place });
     dispatch({ type: "diagramTreeChanged" });
-    return { ok: true };
+    return { ok: true, folderName: target.name, previousPlace: place };
   }
 
   async function startNewBoard() {
@@ -3253,7 +3289,10 @@
           }
         }
         if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id);
-        if (message.type === "projectCurrent" && projectRecord) result = { bundle: (await readBundle())?.bundle };
+        if (message.type === "projectCurrent" && projectRecord) {
+          const record = (await getProjectStore().list(projectRecord.id))[0];
+          result = { bundle: (await readBundle())?.bundle, version: record?.version ?? 0 };
+        }
         if (message.type === "projectConflicts" && projectRecord) {
           const conflicts = await getProjectStore().conflicts(projectRecord.id);
           for (const [path, value] of Object.entries(conflicts)) if (value.kind === "diagram" || value.kind === "board-deleted" || value.kind === "board-invalid") {
@@ -3368,6 +3407,7 @@
         const operation = beginSaveOperation(message.requestId);
         const planned = await projectSyncHost().save(projectRecord.id, message.request);
         if (!isCurrentSaveOperation(operation)) return;
+        if (Number.isInteger(planned?.version)) projectRecord.version = planned.version;
         if (planned?.bundle?.configSource) {
           const name = projectBoardName(planned.bundle.configSource, projectRecord.name);
           if (name !== projectRecord.name) {
@@ -3378,7 +3418,7 @@
         }
         dispatch({ type: "saveResult", requestId: message.requestId, result: {
           ...planned?.bundle, events: planned?.events || [], conflicts: planned?.conflicts || [], changes: planned?.changes || [],
-          ...(planned?.renames ? { renames: planned.renames, identities: planned.identities } : {}), semantic: true,
+          version: planned?.version ?? 0, ...(planned?.renames ? { renames: planned.renames } : {}), semantic: true,
           storageMode: currentStorageMode(), needsExport: !projectStore.persistent, storage: storageDescriptor(),
         } });
         finishSaveOperation(message.requestId);
@@ -3664,7 +3704,7 @@
         : null;
       void handleMessage(message).catch(async (error) => {
         if (attempt !== null && attempt !== connectionAttempt) return;
-        const saveFailure = ["save", "stageSave", "confirmSave", "retrySave"].includes(message.type);
+        const saveFailure = ["save", "stageSave", "confirmSave", "retrySave", "projectSave"].includes(message.type);
         if (saveFailure
             && message.requestId
             && activeSaveOperation?.requestId !== message.requestId) {

@@ -67,6 +67,8 @@
   let projectOpenRequest = null;
   let projectPlaceOpener = null;
   let projectCancelled = false;
+  let projectRemovedEmpty = false;
+  let appConfirmation = null;
   let initialDirectoryKnown = false;
   let entryChooserPending = false;
   let entryContinueRequested = false;
@@ -141,6 +143,8 @@
     project: null,
     projectStatus: null,
     projectFailure: null,
+    projectVersion: 0,
+    projectRenames: null,
     projectMergeBase: null,
     projectBoardConflictPath: null,
     projectExternalPending: null,
@@ -400,6 +404,7 @@
       "projectPlaceFolders", "projectPlaceFolderList", "projectPlaceBack", "projectPlacePath", "projectPlaceFolderCopy", "projectPlaceHere", "projectPlaceMessage", "projectPlaceWait", "projectPlaceCancel", "projectPlaceRetry",
       "projectOpenList", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn",
       "projectRenameDialog", "projectRenameForm", "projectRenameName", "projectRenameClose", "projectRenameCancel",
+      "appConfirmDialog", "appConfirmTitle", "appConfirmCopy", "appConfirmActions",
       "projectConflictDialog", "projectConflictTitle", "projectConflictCount", "projectConflictCopy", "projectConflictPictures", "projectConflictMinePicture", "projectConflictOtherPicture",
       "projectConflictMineLabel", "projectConflictOtherLabel", "projectConflictMineTime", "projectConflictOtherTime", "projectConflictBothCopy",
       "projectConflictMessage", "projectConflictClose", "projectConflictMine", "projectConflictOther", "projectConflictBoth", "projectConflictKeep", "projectConflictSave",
@@ -491,7 +496,8 @@
         } : null,
         getDiagram: () => {
           if (diagramEditor?.sampleActive()) return diagramEditor.suspendedDiagram();
-          const document = diagramEditor?.store.getState().document;
+          if (projectRemovedEmpty && !state.project) return null;
+          const document = (state.project?.kind === "diagram" || diagramEditor?.isOpen()) && diagramEditor?.store.getState().document;
           return document ? { title: document.title || "Untitled diagram" } : null;
         },
         getProject: () => state.project,
@@ -959,11 +965,26 @@
       closeBoardActions();
       void projectRequest("projectRemove", { check: true }).then(async (reply) => {
         if (!reply.ok) { showToast(reply.message || "The project could not be removed.", "error"); return; }
-        if (reply.confirm && !window.confirm("This project has changes that are not saved to a place. Remove it from this device?")) return;
+        if (reply.confirm) {
+          const name = reply.name || state.project?.name || "Untitled board";
+          const local = reply.reason === "local";
+          const actions = [{ id: "keep", label: "Keep it", primary: true }];
+          if (local) actions.push({ id: "download", label: "Download a copy", stay: true, run: downloadProjectCopy });
+          actions.push({ id: "remove", label: local ? "Remove" : "Remove anyway", danger: true });
+          const answer = await showAppConfirmation({
+            title: local ? `Remove “${name}”?` : `Remove “${name}” from this device?`,
+            copy: local ? "It is only in this browser. If you remove it, it is gone for good."
+              : "Your last changes have not reached OneDrive yet. They would be lost.",
+            actions,
+          });
+          if (answer !== "remove") return;
+        }
         const removed = await projectRequest("projectRemove", { confirm: true });
         if (!removed.ok) showToast(removed.message || "The project could not be removed.", "error");
       });
     });
+    elements.appConfirmDialog.addEventListener("cancel", (event) => { event.preventDefault(); appConfirmation?.finish("cancel"); });
+    elements.appConfirmDialog.addEventListener("close", () => { if (!elements.appConfirmDialog.open) appConfirmation?.finish("cancel"); });
     elements.projectPlaceClose.addEventListener("click", () => elements.projectPlaceDialog.close());
     elements.projectPlaceDialog.addEventListener("close", () => {
       projectOpenGeneration++;
@@ -1701,7 +1722,7 @@
       elements.projectRenameButton.hidden = true;
       elements.projectPlaceButton.hidden = !standalone || !(state.board && state.directoryHasSavedBoard) && !(state.currentView === "diagrams" && diagramEditor?.store.getState().file?.draft);
       elements.projectDisconnectButton.hidden = true;
-      elements.projectRemoveButton.hidden = !standalone || !state.directoryHasSavedBoard;
+      elements.projectRemoveButton.hidden = !standalone || !state.board || !state.directoryHasSavedBoard;
       if (standalone && state.directoryHasSavedBoard) elements.disconnectBoardButton.hidden = true;
       elements.exportBundleButton.querySelector("span").textContent = "Export board bundle";
       updateProjectBar();
@@ -2118,7 +2139,9 @@
 
   function snapshotProject() {
     if (!state.project || !state.board || state.project.persistent === false) return;
-    vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: { ...localBundle(), base: currentBundle() } });
+    vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: {
+      ...localBundle(), base: currentBundle(), version: state.projectVersion, renames: state.projectRenames,
+    } });
   }
 
   function openProjectDialog(event) {
@@ -2242,8 +2265,40 @@
     } else if (projectPlaceMove) showToast("The project was moved. The old copy stays where it was.", "success");
   }
 
+  function showAppConfirmation({ title, copy, actions, opener = elements.boardActionsToggle }) {
+    if (appConfirmation) return appConfirmation.promise;
+    const dialog = elements.appConfirmDialog;
+    elements.appConfirmTitle.textContent = title;
+    elements.appConfirmCopy.textContent = copy;
+    elements.appConfirmActions.replaceChildren();
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    const finish = (answer) => {
+      if (!appConfirmation) return;
+      if (dialog.open) dialog.close();
+      if (opener?.getClientRects().length) opener.focus();
+      appConfirmation = null;
+      resolve(answer);
+    };
+    appConfirmation = { promise, finish };
+    for (const action of actions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = action.primary ? "primary-button" : action.danger ? "danger-button" : "secondary-button";
+      button.textContent = action.label;
+      if (action.primary) button.autofocus = true;
+      button.addEventListener("click", () => {
+        if (action.run) Promise.resolve().then(action.run).catch(showError);
+        if (!action.stay) finish(action.id);
+      });
+      elements.appConfirmActions.append(button);
+    }
+    dialog.showModal();
+    elements.appConfirmActions.querySelector("[autofocus]")?.focus();
+    return promise;
+  }
+
   function chooseProjectOneDrive(custom = false) {
-    if (!state.project) return;
     if (state.dirtyBoard || state.dirtyConfig || state.saveInFlight) {
       void settleProjectWork().then((ready) => { if (ready) startProjectOneDrive(custom); });
       return;
@@ -2282,12 +2337,13 @@
   }
 
   function downloadProjectCopy() {
-    if (state.board) exportBundle();
-    else if (diagramEditor?.isOpen()) void diagramEditor.downloadCopy();
+    if (state.board) return exportBundle();
+    if (diagramEditor?.isOpen()) return diagramEditor.downloadCopy();
   }
 
   async function saveProjectToComputer() {
     if (state.draftFolderSaving || !await settleProjectWork()) return;
+    const previous = state.project;
     state.draftFolderSaving = true;
     projectPlaceBusy(true);
     projectPlaceMessage("");
@@ -2300,6 +2356,7 @@
         return;
       }
       elements.projectPlaceDialog.close();
+      if (previous?.place === "onedrive") showToast(`${previous.name || projectPlaceName()} is now in the folder ${reply.folderName || projectPlaceName()}. The copy in OneDrive stays where it was.`, "success");
     } catch (error) {
       projectPlaceMessage(error.message || String(error), "error");
     } finally {
@@ -2316,7 +2373,7 @@
     projectFolderOpen = false;
     elements.projectPlaceFolders.hidden = true;
     elements.projectPlacePlaces.hidden = false;
-    elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name);
+    elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
     elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
     elements.projectOpenList.hidden = projectPlaceMode !== "open";
     elements.projectPlaceMore.hidden = false;
@@ -3450,10 +3507,16 @@
     const previousProjectId = state.project?.id;
     if (payload.project) {
       state.project = payload.project;
+      if (initialLoad || previousProjectId !== payload.project.id) {
+        state.projectVersion = payload.project.version ?? 0;
+        state.projectRenames = null;
+      } else if (Number.isInteger(payload.project.version)) state.projectVersion = payload.project.version;
       if (payload.projectResume) state.projectStatus = payload.project.place ? "auth" : "local";
     } else if (!externalRefresh && !sampleActive()) {
       state.project = null;
       state.projectStatus = null;
+      state.projectVersion = 0;
+      state.projectRenames = null;
     }
     if (previousProjectId && previousProjectId !== state.project?.id) {
       projectDeletionNotices.get(previousProjectId)?.toast?.remove();
@@ -3752,6 +3815,7 @@
     }
     if (message.startup && state.currentView === "home" && ["folderRecovery", "loadError"].includes(message.type)) return;
     if (message.type === "load") {
+      projectRemovedEmpty = false;
       const external = Boolean(state.externalReloadPending);
       try {
         loadRepository(message.bundle);
@@ -3800,6 +3864,8 @@
       if (sampleActive()) { sampleHostMessages.push(message); return; }
       if (message.project?.id !== state.project?.id) {
         state.projectFailure = null;
+        state.projectVersion = message.project?.version ?? 0;
+        state.projectRenames = null;
         projectDiagramTitle = null;
         if (state.project?.id) {
           projectDeletionNotices.get(state.project.id)?.toast?.remove();
@@ -3810,6 +3876,7 @@
       }
       state.project = message.project;
       state.projectStatus = message.state;
+      if (message.project) projectRemovedEmpty = false;
       if (entryContinueRequested && message.project) {
         entryContinueRequested = false;
         if (message.project.kind === "diagram" && !state.board) setView("diagrams");
@@ -3820,6 +3887,10 @@
       updateDraftControls();
       updateProjectBar();
       if (!state.project) applyConfig();
+      if (!state.project && message.place === "computer" && message.state === "saved") {
+        state.storageMode = "direct";
+        updateSaveState("saved", "Saved", "Saved in this folder.");
+      }
       startScreen?.updateContinue();
       if (state.project) refreshDiagramContext();
       if (state.project) refreshProjectDeletionNotice(message.project.id);
@@ -3832,7 +3903,6 @@
       if (message.id !== state.project?.id) return;
       if (["diagram-conflict", "board-deleted", "board-invalid"].includes(message.kind)) showProjectConflict(message.path, message.conflict);
       if (message.kind === "ticket-renamed") {
-        renameProjectTickets(message.renames, message.identities, true);
         const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
         if (messages.length) showToast(messages.join(" "), "info");
       }
@@ -3873,10 +3943,26 @@
     } else if (message.type === "projectCleared") {
       if (state.board) showDisconnectedBoard({ silent: true });
     } else if (message.type === "projectReleased") {
-      if (state.board) showDisconnectedBoard({ silent: true });
+      if (message.removed) {
+        projectRemovedEmpty = true;
+        state.project = null;
+        state.projectStatus = null;
+        state.projectFailure = null;
+        state.directoryHasSavedBoard = false;
+        entry?.project(null);
+      }
+      if (state.board || message.removed) showDisconnectedBoard({ silent: true });
       if (diagramEditor?.store.getState().open) void diagramEditor.closeDiagram();
       diagramGallery?.refreshContext();
-      if (message.removed) { entry?.project(null); startScreen?.updateContinue(); }
+      if (message.removed) {
+        if (state.currentView !== "board") setView("board");
+        startScreen?.updateContinue();
+        if (message.name) {
+          const copy = message.place === "onedrive" ? " It is still in OneDrive."
+            : message.place === "computer" ? " The folder is still on this computer." : "";
+          showToast(`“${message.name}” was removed from this device.${copy}`, "success");
+        }
+      }
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
       refreshDiagramContext(true);
@@ -3905,10 +3991,10 @@
       state.storage = message.storage;
       if (state.board) updateStorageDiagnostics();
     }
-    updateDraftControls();
     const hasSavedBoard = Boolean(message.hasSavedBoard);
     state.directoryHasSavedBoard = hasSavedBoard;
     state.directoryPermission = message.permission;
+    updateDraftControls();
     elements.folderPermissionGuide.hidden = !message.canChoose;
     elements.welcomeConnectButton.hidden = false;
     elements.welcomeConnectButton.disabled = false;
@@ -3934,6 +4020,7 @@
     }
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
+    if (projectRemovedEmpty && !state.board) showProjectRemovedEmpty();
   }
 
   function showInitialEmpty() {
@@ -3943,6 +4030,19 @@
     elements.welcomeTitle.textContent = state.directoryOpening ? "Opening your previous board…" : "No board open yet.";
     elements.welcomeCopy.textContent = state.directoryOpening ? "Choose another board folder or start a new board while it opens." : "Start a new board or open an existing one.";
     elements.welcomeNewBoardButton.hidden = false;
+    if (projectRemovedEmpty) showProjectRemovedEmpty();
+  }
+
+  function showProjectRemovedEmpty() {
+    elements.welcomeTitle.textContent = "No board open yet.";
+    elements.welcomeCopy.textContent = "Start a new board or open a project you already have.";
+    elements.welcomeNewBoardButton.hidden = false;
+    elements.welcomeConnectButton.hidden = false;
+    elements.welcomeConnectButton.textContent = "Open a project";
+    elements.welcomeSampleButton.hidden = false;
+    for (const element of [elements.openSavedBoardButton, elements.connectOneDriveButton, elements.welcomeOneDriveButton,
+      elements.welcomeGitHubButton, elements.connectGoogleDriveButton, elements.fallbackImportActions, elements.welcomeDropzone,
+      elements.browserNote, elements.directoryPermissionNote, elements.welcomeAboutButton]) element.hidden = true;
   }
 
   function storageAdapterName() {
@@ -4195,7 +4295,8 @@
     elements.aboutStorageDetails.hidden = true;
     updateDraftControls();
     startScreen?.updateContinue();
-    if (closedDraft) applyConfig();
+    applyConfig();
+    if (projectRemovedEmpty) showProjectRemovedEmpty();
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
     if (!silent) setStatus(
@@ -4428,40 +4529,31 @@
     requestExternalRefresh(fileNames);
   }
 
-  function renameProjectTickets(renames = {}, identities = {}, draft = false) {
+  function renameProjectTickets(renames = {}) {
     if (!state.board || !renames || !Object.keys(renames).length) return;
-    const matches = (id) => {
-      const title = identities?.[id]?.title;
-      if (!title) return true;
-      const card = model.findCard(state.board, id)?.card;
-      return card ? card.title === title : state.editingCardId === id && elements.cardTitle.value === title;
-    };
-    const chosen = Object.fromEntries(Object.entries(renames).filter(([old]) => matches(old)));
-    if (draft) for (const card of state.board.columns.flatMap((column) => column.cards)) {
-      if (Object.hasOwn(chosen, card.id)) card.id = chosen[card.id];
-    }
-    for (const [old, next] of Object.entries(chosen)) {
-      if (state.editingCardId === old) ticketPanel.rename(next);
-      if (state.cardFocusId === old) state.cardFocusId = next;
-      if (diagramReturnTicket === old) diagramReturnTicket = next;
-      if (diagramPickerTicket === old) diagramPickerTicket = next;
-      if (state.actionMenuCardId === old) state.actionMenuCardId = next;
-    }
-    if (draft && Object.keys(chosen).length) {
-      state.reorderedCardIds = new Set([...state.reorderedCardIds].map((id) => chosen[id] || id));
-      state.duplicateSources = Object.fromEntries(Object.entries(state.duplicateSources).map(([id, source]) => [chosen[id] || id, chosen[source] || source]));
-    }
+    const editing = state.editingCardId;
+    const focus = state.cardFocusId;
+    if (Object.hasOwn(renames, editing)) ticketPanel.rename(renames[editing]);
+    if (Object.hasOwn(renames, focus)) state.cardFocusId = renames[focus];
+    if (Object.hasOwn(renames, diagramReturnTicket)) diagramReturnTicket = renames[diagramReturnTicket];
+    if (Object.hasOwn(renames, diagramPickerTicket)) diagramPickerTicket = renames[diagramPickerTicket];
+    if (Object.hasOwn(renames, state.actionMenuCardId)) state.actionMenuCardId = renames[state.actionMenuCardId];
+    state.reorderedCardIds = new Set([...state.reorderedCardIds].map((id) => renames[id] || id));
+    state.duplicateSources = Object.fromEntries(Object.entries(state.duplicateSources).map(([id, source]) => [renames[id] || id, renames[source] || source]));
   }
 
-  function applyProjectBoard(bundle, { force = false, renames = {}, identities = {} } = {}) {
+  function applyProjectBoard(bundle, { force = false, renames = {} } = {}) {
     if (!state.project || !state.board || !bundle?.boardSource || !bundle.configSource || !bundle.historySource) return;
     if (!force && (state.dirtyBoard || state.dirtyConfig)) return;
+    renames ||= {};
     const boardChanged = bundle.boardSource !== state.boardSource;
     const configChanged = bundle.configSource !== state.configSource;
     const historyChanged = bundle.historySource !== state.historySource;
+    if (Number.isInteger(bundle.version)) state.projectVersion = bundle.version;
     if (!boardChanged && !configChanged && !historyChanged && !Object.keys(renames).length) return;
     const view = captureViewState();
-    renameProjectTickets(renames, identities, true);
+    if (view.focusCardId && Object.hasOwn(renames, view.focusCardId)) view.focusCardId = renames[view.focusCardId];
+    renameProjectTickets(renames);
     if (boardChanged) state.board = model.parseBoard(bundle.boardSource);
     if (configChanged) state.config = model.parseConfig(bundle.configSource);
     if (historyChanged) state.historyEvents = model.parseHistory(bundle.historySource).events;
@@ -4487,14 +4579,18 @@
       if (!state.saveInFlight) scheduleAutosave();
       return;
     }
-    if (ticketPanel.pending() && state.editingCardId && !model.findCard(model.parseBoard(message.bundle.boardSource), state.editingCardId)) {
+    if (ticketPanel.pending() && state.editingCardId) {
       if (ticketPanel.flush({ focus: false }) && (state.dirtyBoard || state.dirtyConfig)) {
         state.projectExternalPending = message;
         scheduleAutosave();
         return;
       }
+      if (ticketPanel.pending()) {
+        state.projectExternalPending = message;
+        return;
+      }
     }
-    applyProjectBoard(message.bundle, { renames: message.renames, identities: message.identities });
+    applyProjectBoard({ ...message.bundle, version: message.version }, { renames: message.renames });
     if (message.projectConflict && message.conflicts?.length) {
       if (message.fileNames?.[0]) state.projectBoardConflictPath = message.fileNames[0];
       state.mergeExternal = bundleSnapshot(message.remote || message.bundle);
@@ -8121,6 +8217,7 @@
   }
 
   function setView(view, { fromLocation = false, anchor, tab = false } = {}) {
+    if (view === "diagrams" && projectRemovedEmpty) projectRemovedEmpty = false;
     if (tab && view === "diagrams" && state.currentView === "diagrams" && !elements.diagramsView.hidden && diagramEditor?.store.getState().open) {
       const gallery = ensureDiagrams().gallery;
       void gallery.showAll().then((closed) => {
@@ -9580,7 +9677,7 @@
           duplicateSources,
           reorderedCardIds,
           ...(usesSemanticMerge() ? { merge: true, resolutions: { ...state.mergeResolutions }, keepNewTickets: projectKeepsNewTickets() } : {}),
-          ...(state.project ? { resolved } : {}),
+          ...(state.project ? { resolved, version: state.projectVersion, renames: state.projectRenames } : {}),
           recovery: state.storageRecovery || undefined,
         },
       };
@@ -9678,8 +9775,19 @@
     finishSaveOperation(state.activeSaveOperation?.id);
     if (pending.semantic && !pending.project) rebaseAfterSave(result, pending);
     const newerProjectEdits = pending.project && (state.boardRevision !== pending.boardRevision || state.configRevision !== pending.configRevision);
-    if (pending.project && !newerProjectEdits) applyProjectBoard(result, { force: true, renames: result.renames, identities: result.identities });
-    else if (pending.project && result.renames) renameProjectTickets(result.renames, result.identities, true);
+    if (pending.project) {
+      state.projectVersion = result.version ?? state.projectVersion;
+      if (!newerProjectEdits) {
+        applyProjectBoard(result, { force: true, renames: result.renames });
+        state.projectRenames = null;
+      } else {
+        state.projectRenames = result.renames ?? null;
+        state.boardSource = pending.request.nextBoardSource;
+        if (pending.saveConfig) state.configSource = pending.request.nextConfigSource;
+        state.historySource = result.historySource;
+        state.historyEvents = model.parseHistory(result.historySource).events;
+      }
+    }
 
     if (!newerProjectEdits) {
       state.boardSource = result.boardSource;
@@ -9732,7 +9840,7 @@
       const external = state.projectExternalPending;
       state.projectExternalPending = null;
       void projectRequest("projectCurrent").then((reply) => {
-        if (reply.ok && reply.bundle) handleProjectExternal({ ...external, bundle: reply.bundle });
+        if (reply.ok && reply.bundle) handleProjectExternal({ ...external, bundle: reply.bundle, version: reply.version });
       });
     }
     if (state.externalChange?.kind === "conflict" && !state.mergeConflicts.length) {

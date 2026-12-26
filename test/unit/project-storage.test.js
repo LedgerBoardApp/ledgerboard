@@ -13,7 +13,7 @@ const syncs = new Set();
 after(() => { for (const sync of syncs) sync.close(); });
 
 function trackedSync(options) {
-  const sync = project.createSync(options);
+  const sync = project.createSync({ numbering: model, ...options });
   syncs.add(sync);
   return sync;
 }
@@ -483,7 +483,7 @@ function raceBundle(titles) {
 
 async function raceComputer(provider, base, name = 'B', options = {}) {
   if (typeof options === 'function') options = { now: options };
-  const store = project.createStore(null);
+  const store = project.createStore(null, { now: options.now || (() => Date.now()) });
   const record = await store.create({ name });
   await store.update(record.id, { place: 'onedrive', remote: { root: 'drive', id: 'folder', path: ['Project'] } });
   for (const [index, path] of project.BOARD.entries()) {
@@ -573,6 +573,33 @@ test('project saves and incoming merges preserve a late ticket at every interlea
   }
 });
 
+test('project saves follow recorded ticket numbers without renumbering a page draft', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two']]);
+  await raceSeed(provider, base);
+  const a = await raceComputer(provider, base, 'A');
+  const b = await raceComputer(provider, base, 'B');
+  const version = async (side) => (await side.store.list(side.record.id))[0].version ?? 0;
+  const startingVersion = await version(b);
+  b.online(false);
+  const bTwo = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'B one'], ['AO-004', 'B two']]);
+  const bThree = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'B one'], ['AO-004', 'B two'], ['AO-005', 'B three']]);
+  const aTwo = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two'], ['AO-003', 'A one'], ['AO-004', 'A two']]);
+  const saved = await b.sync.save(b.record.id, { ...raceSave(base, bTwo.boardSource), version: startingVersion });
+  await a.sync.save(a.record.id, raceSave(base, aTwo.boardSource));
+  await a.sync.flush(a.record.id);
+  b.online(true);
+  await b.sync.check(b.record.id, { force: true });
+  assert.deepEqual(raceTitles((await raceStored(b.store, b.record.id)).boardSource),
+    ['Base one', 'Base two', 'A one', 'A two', 'B one', 'B two']);
+  const answer = await b.sync.save(b.record.id, { ...raceSave(saved.bundle, bThree.boardSource), version: saved.version ?? startingVersion });
+  assert.deepEqual(answer.conflicts, []);
+  assert.deepEqual(raceTitles(answer.bundle.boardSource),
+    ['Base one', 'Base two', 'A one', 'A two', 'B one', 'B two', 'B three']);
+  assert.equal(model.parseBoard(answer.bundle.boardSource).columns[0].cards.find((item) => item.title === 'B three').id, 'AO-007');
+  assert.equal(model.parseHistory(answer.bundle.historySource).events.filter((item) => item.card === 'AO-007' && item.event === 'created').length, 1);
+});
+
 test('two computers converge through fixed-seed adds, writes, moves, saves and offline checks', async () => {
   const provider = fakeProvider();
   const base = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two']]);
@@ -583,6 +610,7 @@ test('two computers converge through fixed-seed adds, writes, moves, saves and o
   const sides = [a, b];
   const drafts = [base, base];
   const bases = [base, base];
+  const versions = [0, 0];
   const expected = new Map();
   const counts = [0, 0];
   let seed = 123456789;
@@ -624,9 +652,10 @@ test('two computers converge through fixed-seed adds, writes, moves, saves and o
       }
       case 4: {
         const next = model.serializeBoard(draft);
-        const result = await side.sync.save(side.record.id, raceSave(bases[index], next));
+        const result = await side.sync.save(side.record.id, { ...raceSave(bases[index], next), version: versions[index] });
         drafts[index] = result.bundle;
         bases[index] = result.bundle;
+        versions[index] = result.version;
         assert.deepEqual(result.conflicts, [], `step ${step}`);
         break;
       }
@@ -640,12 +669,14 @@ test('two computers converge through fixed-seed adds, writes, moves, saves and o
         await side.sync.flush(side.record.id);
         const current = await raceStored(side.store, side.record.id);
         if (drafts[index].boardSource !== bases[index].boardSource) {
-          const result = await side.sync.save(side.record.id, raceSave(bases[index], drafts[index].boardSource));
+          const result = await side.sync.save(side.record.id, { ...raceSave(bases[index], drafts[index].boardSource), version: versions[index] });
           drafts[index] = result.bundle;
           bases[index] = result.bundle;
+          versions[index] = result.version;
         } else {
           drafts[index] = current;
           bases[index] = current;
+          versions[index] = (await side.store.list(side.record.id))[0].version ?? 0;
         }
         assert.notEqual(before, null);
         break;
@@ -654,7 +685,7 @@ test('two computers converge through fixed-seed adds, writes, moves, saves and o
   }
   for (const [index, side] of sides.entries()) {
     side.online(true);
-    await side.sync.save(side.record.id, raceSave(bases[index], drafts[index].boardSource));
+    await side.sync.save(side.record.id, { ...raceSave(bases[index], drafts[index].boardSource), version: versions[index] });
   }
   for (let round = 0; round < 8; round++) {
     for (const side of sides) {
@@ -675,6 +706,137 @@ test('two computers converge through fixed-seed adds, writes, moves, saves and o
     assert.equal(card.columnId, value.column, title);
   }
   for (const side of sides) assert.deepEqual(await side.store.conflicts(side.record.id), {});
+});
+
+test('repeating titles and delayed page saves converge with fixed seeds and exact ticket numbers', async () => {
+  const titles = ['Test', 'Call', 'Bug'];
+  for (const fixed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    const provider = fakeProvider();
+    const base = raceBundle([['AO-001', 'Base one'], ['AO-002', 'Base two']]);
+    await raceSeed(provider, base);
+    let clock = Date.parse('2026-12-25T10:00:00.000Z');
+    const sides = [await raceComputer(provider, base, 'A', () => clock), await raceComputer(provider, base, 'B', () => clock)];
+    const version = async (side) => (await side.store.list(side.record.id))[0].version ?? 0;
+    const pages = await Promise.all(sides.map(async (side) => ({ base, version: await version(side), renames: null, draft: base.boardSource, sent: null })));
+    const expected = new Map();
+    let count = 0;
+    let seed = fixed * 7919;
+    const random = (maximum) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 8) % maximum; };
+    const log = [];
+    const cards = (source) => model.parseBoard(source).columns.flatMap((column) => column.cards);
+    const mark = (card) => card.detailValues.description?.match(/#\d+/)?.[0];
+    const context = () => `seed ${fixed}\n${log.slice(-18).join('\n')}`;
+    const run = async (index) => {
+      const page = pages[index];
+      if (!page.sent || page.sent.result) return;
+      page.sent.result = await sides[index].sync.save(sides[index].record.id, page.sent.request);
+      assert.deepEqual(page.sent.result.conflicts, [], context());
+      log.push(`${index} stores ${JSON.stringify(page.sent.result.renames || {})}`);
+    };
+    const deliver = async (index) => {
+      const page = pages[index];
+      if (!page.sent) return;
+      await run(index);
+      const { request, result } = page.sent;
+      page.sent = null;
+      if (page.draft === request.nextBoardSource) {
+        page.base = result.bundle;
+        page.draft = result.bundle.boardSource;
+        page.renames = null;
+      } else {
+        page.base = { ...result.bundle, boardSource: request.nextBoardSource };
+        page.renames = result.renames ?? null;
+      }
+      page.version = result.version;
+    };
+    const send = async (index) => {
+      const page = pages[index];
+      if (page.sent) await deliver(index);
+      if (page.draft === page.base.boardSource && !page.renames) return;
+      page.sent = { request: { ...raceSave(page.base, page.draft), version: page.version, renames: page.renames } };
+      log.push(`${index} sends`);
+    };
+    const look = async (index) => {
+      const side = sides[index];
+      const page = pages[index];
+      await side.sync.check(side.record.id, { force: true });
+      await side.sync.flush(side.record.id);
+      if (!page.sent && !page.renames && page.draft === page.base.boardSource) {
+        page.base = await raceStored(side.store, side.record.id);
+        page.draft = page.base.boardSource;
+        page.version = await version(side);
+      }
+      log.push(`${index} looks`);
+    };
+    for (let step = 0; step < 140; step++) {
+      clock += 1000;
+      const index = random(2);
+      const page = pages[index];
+      const draft = model.parseBoard(page.draft);
+      const own = [...expected].filter(([, value]) => value.owner === index);
+      const operation = random(12);
+      let changed = false;
+      if (operation <= 2) {
+        const id = `#${++count}`;
+        const card = model.createCard(draft, { title: titles[random(titles.length)], area: 'internal',
+          historyEvents: model.parseHistory(page.base.historySource).events });
+        card.detailValues.description = id;
+        draft.columns[0].cards.push(card);
+        expected.set(id, { owner: index, description: id, title: card.title });
+        log.push(`${index} adds ${id} as ${card.id}`);
+        changed = true;
+      } else if (operation <= 4 && own.length) {
+        const [id, value] = own[random(own.length)];
+        const card = draft.columns.flatMap((column) => column.cards).find((item) => mark(item) === id);
+        assert.ok(card, `${id} disappeared from page ${index}: ${context()}`);
+        value.description = `${id} edit ${step}`;
+        card.detailValues.description = value.description;
+        log.push(`${index} writes ${value.description} on ${card.id}`);
+        changed = true;
+      } else if (operation === 5 && own.length) {
+        const [id] = own[random(own.length)];
+        const card = draft.columns.flatMap((column) => column.cards).find((item) => mark(item) === id);
+        assert.ok(card, `${id} disappeared from page ${index}: ${context()}`);
+        model.moveCard(draft, card.id, random(2) ? 'doing' : 'next');
+        changed = true;
+      } else if (operation === 6 && own.length > 3) {
+        const [id] = own[random(own.length)];
+        const card = draft.columns.flatMap((column) => column.cards).find((item) => mark(item) === id);
+        assert.ok(card, `${id} disappeared from page ${index}: ${context()}`);
+        for (const column of draft.columns) column.cards = column.cards.filter((item) => item.id !== card.id);
+        expected.delete(id);
+        changed = true;
+      } else if (operation === 7) await send(index);
+      else if (operation === 8) await run(index);
+      else if (operation === 9) await deliver(index);
+      else if (operation === 10) sides[index].online(false);
+      else if (operation === 11) { sides[index].online(true); await look(index); }
+      if (changed) page.draft = model.serializeBoard(draft);
+    }
+    for (const [index, side] of sides.entries()) {
+      side.online(true);
+      await deliver(index);
+      await send(index);
+      await deliver(index);
+    }
+    for (let round = 0; round < 8; round++) for (const [index] of sides.entries()) await look(index);
+    const bundles = await Promise.all(sides.map((side) => raceStored(side.store, side.record.id)));
+    assert.deepEqual(bundles[0], bundles[1], context());
+    assert.deepEqual(bundles[0].boardSource, provider.files.get(board).source, context());
+    const final = cards(bundles[0].boardSource);
+    assert.equal(final.length, expected.size + 2, context());
+    assert.equal(new Set(final.map((card) => card.id)).size, final.length, context());
+    for (const [id, value] of expected) {
+      const found = final.filter((card) => mark(card) === id);
+      assert.equal(found.length, 1, `${id}: ${context()}`);
+      assert.equal(found[0].detailValues.description, value.description, context());
+      assert.equal(found[0].title, value.title, context());
+    }
+    for (const card of final.filter((item) => !/^Base/.test(item.title))) {
+      assert.equal(model.parseHistory(bundles[0].historySource).events.filter((row) => row.card === card.id && row.event === 'created').length, 1, context());
+    }
+    for (const side of sides) assert.deepEqual(await side.store.conflicts(side.record.id), {}, context());
+  }
 });
 
 test('incoming changes update unchanged files and revisions without reading unchanged paths', async () => {
@@ -797,6 +959,70 @@ test('a failed upload of a deleted file is cleared by a check and the changed co
   assert.equal(provider.files.get(path).source, 'next change');
 });
 
+test('a lost board upload answer is recognised when later local edits arrive before the check', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base one']]);
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const draft = model.parseBoard(base.boardSource);
+  const card = model.createCard(draft, { title: 'Test', area: 'internal' });
+  card.detailValues.description = '#1';
+  draft.columns[0].cards.push(card);
+  const first = await side.sync.save(side.record.id, raceSave(base, model.serializeBoard(draft)));
+  const write = provider.write;
+  let lost = true;
+  provider.write = async (...args) => {
+    const revision = await write(...args);
+    if (lost && args[1] === board) {
+      lost = false;
+      throw Object.assign(new Error('The answer was lost'), { code: 'offline' });
+    }
+    return revision;
+  };
+  await side.sync.flush(side.record.id);
+  assert.equal(provider.files.get(board).source, first.bundle.boardSource);
+  assert.deepEqual((await side.store.unsure(side.record.id))[board], [first.bundle.boardSource]);
+  card.detailValues.description = '#1 edited';
+  await side.sync.save(side.record.id, raceSave(first.bundle, model.serializeBoard(draft)));
+  await side.sync.check(side.record.id, { force: true });
+  const stored = await raceStored(side.store, side.record.id);
+  const cards = model.parseBoard(stored.boardSource).columns.flatMap((column) => column.cards);
+  assert.equal(cards.filter((item) => item.title === 'Test').length, 1);
+  assert.equal(cards.find((item) => item.title === 'Test').detailValues.description, '#1 edited');
+  assert.deepEqual(await side.store.conflicts(side.record.id), {});
+  assert.equal(provider.files.get(board).source, stored.boardSource);
+  assert.equal((await side.store.unsure(side.record.id))[board], undefined);
+});
+
+test('a lost diagram upload answer does not ask about the same drawing', async () => {
+  const provider = fakeProvider();
+  const base = raceBundle([['AO-001', 'Base one']]);
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const path = 'diagrams/first.ledgerdraw';
+  const first = '["ledgerdraw",2,{"id":"d1","title":"First","tickets":[]}]';
+  const next = '["ledgerdraw",2,{"id":"d1","title":"Edited","tickets":[]}]';
+  await side.store.write(side.record.id, path, first);
+  const write = provider.write;
+  let lost = true;
+  provider.write = async (...args) => {
+    const revision = await write(...args);
+    if (lost && args[1] === path) {
+      lost = false;
+      throw Object.assign(new Error('The answer was lost'), { code: 'offline' });
+    }
+    return revision;
+  };
+  await side.sync.flush(side.record.id);
+  assert.equal(provider.files.get(path).source, first);
+  await side.store.write(side.record.id, path, next);
+  await side.sync.check(side.record.id, { force: true });
+  assert.equal(await side.store.read(side.record.id, path), next);
+  assert.deepEqual(await side.store.conflicts(side.record.id), {});
+  assert.equal(provider.files.get(path).source, next);
+  assert.equal((await side.store.unsure(side.record.id))[path], undefined);
+});
+
 test('a focus inside ten seconds schedules one visible check and drops it when hidden', async () => {
   const { store, record, provider } = await boardSetup();
   let checks = 0;
@@ -878,6 +1104,28 @@ test('a strict lock releases before a check flushes unsent work', async () => {
   await sync.check(record.id);
   assert.equal(provider.files.get(board).source, await store.read(record.id, board));
   assert.equal(sync.state(record.id).state, 'saved');
+});
+
+test('a released project no longer sends or checks files after moving away', async () => {
+  const { store, record } = await setup();
+  await store.update(record.id, { place: 'onedrive', remote: { root: 'app', path: ['Moved'] } });
+  await store.write(record.id, board, 'local change');
+  const provider = fakeProvider();
+  let looks = 0;
+  provider.tree = async () => { looks++; return []; };
+  const states = [];
+  const sync = trackedSync({ store, provider, delay: 0, onState: (value) => states.push(value.state) });
+  sync.place(record.id, 'onedrive');
+  await store.update(record.id, { released: true });
+  sync.place(record.id, null);
+  const before = states.length;
+  await sync.flush(record.id);
+  await sync.check(record.id, { force: true });
+  await new Promise((resolve) => globalThis.setImmediate(resolve));
+  assert.deepEqual(provider.calls, []);
+  assert.equal(looks, 0);
+  assert.deepEqual(states.slice(before), []);
+  assert.equal(sync.state(record.id).state, 'local');
 });
 
 test('incoming decisions compare the current file inside the database transaction', async () => {

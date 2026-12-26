@@ -275,7 +275,11 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await expect(page.locator('#projectPlaceOneDrive small')).toHaveText('Apps / LedgerBoard');
   await expect(page.locator('#projectPlaceGithub span')).toHaveText('Sign in and pick a repository.');
   await expect(page.locator('#projectPlaceGithub small')).toHaveText('A repository you pick');
-  await expect(page.locator('#landing-onedrive clipPath path')).toHaveAttribute('d', /^M12 33a10\.500/);
+  await expect(page.locator('#landing-onedrive clipPath circle')).toHaveCount(3);
+  await expect(page.locator('#landing-onedrive clipPath circle').first()).toHaveAttribute('cx', '20.500');
+  await expect(page.locator('#landing-onedrive clipPath circle').first()).toHaveAttribute('r', '12.500');
+  await expect(page.locator('#landing-onedrive clipPath rect')).toHaveAttribute('width', '26.500');
+  await expect(page.locator('#landing-onedrive clipPath rect')).toHaveAttribute('height', '13.300');
   await expect(page.locator('#landing-onedrive > g > path').first()).toHaveAttribute('fill', '#0f62b8');
   await expect(page.locator('#landing-onedrive > g > path').last()).toHaveAttribute('fill', '#3bbaf6');
   for (const theme of ['light', 'dark']) {
@@ -530,7 +534,7 @@ test('opening a project on this device works offline and never asks to sign in a
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
 });
 
-test('removing a project asks about unsaved work and erases only this device copy', async ({ page }) => {
+test('removing a local project asks in the app and erases only this device copy', async ({ page }) => {
   await newBoard(page);
   await quickAdd(page, 'Still mine');
   await waitForSaved(page);
@@ -538,20 +542,76 @@ test('removing a project asks about unsaved work and erases only this device cop
   page.on('dialog', async (dialog) => { questions.push(dialog.message()); await dialog.dismiss(); });
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
-  await expect.poll(() => questions.length).toBe(1);
-  expect(questions[0]).toContain('changes that are not saved to a place');
+  const confirmation = page.getByRole('dialog', { name: 'Remove “Untitled board”?' });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText('It is only in this browser. If you remove it, it is gone for good.');
+  await expect(confirmation.getByRole('button', { name: 'Keep it' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toBeHidden();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still mine');
-  page.removeAllListeners('dialog');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  const download = page.waitForEvent('download');
+  await confirmation.getByRole('button', { name: 'Download a copy' }).click();
+  await download;
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.locator('#welcomePanel')).toBeVisible();
   await expect.poll(() => page.evaluate(async () => {
     const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
     return (await store.list()).length;
   })).toBe(0);
+  expect(questions).toEqual([]);
   await page.reload();
   await expect(page.locator('#startContinueButton')).toBeHidden();
+});
+
+test('removing a saved OneDrive project clears the bar and Continue and leaves the remote copy', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Still in OneDrive');
+  await choose(page, 'Garden plan');
+  await saved(page, appFile('Garden plan'));
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#projectName')).toHaveText('LedgerBoard');
+  await expect(page.locator('#welcomeTitle')).toHaveText('No board open yet.');
+  await expect(page.locator('#welcomeCopy')).toHaveText('Start a new board or open a project you already have.');
+  await expect(page.locator('#welcomePanel button:visible')).toHaveText(['New board', 'Open a project', 'Explore the sample board']);
+  await expect(page.locator('#browserNote')).toBeHidden();
+  await expect(page.locator('#directoryPermissionNote')).toBeHidden();
+  await expect(page.locator('#toastRegion .toast')).toHaveCount(1);
+  await expect(page.locator('#toastRegion')).toContainText('“Garden plan” was removed from this device. It is still in OneDrive.');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/BOARD.md'])).toContain('Still in OneDrive');
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startContinue')).toBeHidden();
+});
+
+test('removing a project with unsent OneDrive edits warns without losing the working copy', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Already saved');
+  await choose(page, 'Garden plan');
+  await saved(page, appFile('Garden plan'));
+  const id = await activeProject(page);
+  await page.evaluate(() => window.__projectDrive.offline(true));
+  await quickAdd(page, 'Not sent');
+  await expect.poll(() => storedBoard(page, id)).toContain('Not sent');
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Remove “Garden plan” from this device?' });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText('Your last changes have not reached OneDrive yet. They would be lost.');
+  await expect(confirmation.getByRole('button', { name: 'Keep it' })).toBeFocused();
+  await expect(confirmation.getByRole('button', { name: 'Download a copy' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Not sent');
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  await confirmation.getByRole('button', { name: 'Remove anyway' }).click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/BOARD.md'])).not.toContain('Not sent');
 });
 
 test('disconnecting stops OneDrive without removing the project or its remote files', async ({ page }) => {
@@ -619,6 +679,47 @@ test('moving to another OneDrive folder copies before switching and keeps the ol
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Move/BOARD.md'])).toContain('Move me');
 });
+
+for (const custom of [false, true]) {
+  test(`a computer folder can move to ${custom ? 'a chosen' : 'the app'} OneDrive folder with its real counts`, async ({ page }) => {
+    await fake(page);
+    await folderPicker(page);
+    await page.goto('/?standalone=1');
+    await seedFolder(page);
+    await page.evaluate(async () => {
+      const folder = window.__projectFolder;
+      const diagrams = await folder.getDirectoryHandle('diagrams', { create: true });
+      for (let index = 0; index < 7; index++) {
+        const file = await diagrams.getFileHandle(`Drawing ${index}.ledger.json`, { create: true });
+        const writer = await file.createWritable();
+        await writer.write(JSON.stringify({ version: 1, id: `drawing${index}`, title: `Drawing ${index}`,
+          tickets: index < 3 ? ['AO-001'] : [], pages: { p1: { name: 'Page 1', objects: {}, order: [] } }, pageOrder: ['p1'] }));
+        await writer.close();
+      }
+      window.__projectDrive.mkdir('Documents/Work');
+    });
+    await page.locator('#landingOpenMenuButton').click();
+    await page.locator('#projectPlaceComputer').click();
+    await expect(page.locator('#projectName')).toHaveText('Other board');
+    await quickAdd(page, 'In the folder');
+    await waitForSaved(page);
+    await page.locator('#boardActionsToggle').click();
+    await page.getByRole('menuitem', { name: 'Where it is saved' }).click();
+    await expect(page.locator('#projectPlaceSummary')).toHaveText('One folder holds the board, 7 diagrams and 3 links.');
+    if (custom) {
+      await page.locator('#projectPlaceMore').click();
+      await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+      await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Work' }).click();
+      await page.locator('#projectPlaceHere').click();
+    } else await page.locator('#projectPlaceOneDrive').click();
+    const path = custom ? 'Documents/Work/Other board' : 'Apps/LedgerBoard/Other board';
+    await saved(page, `${path}/BOARD.md`);
+    const files = await page.evaluate(() => window.__projectDrive.files());
+    expect(files[`${path}/BOARD.md`]).toContain('In the folder');
+    expect(Object.keys(files).filter((name) => name.startsWith(`${path}/diagrams/`) && name.endsWith('.ledger.json'))).toHaveLength(7);
+    expect(await page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain('In the folder');
+  });
+}
 
 test('another computer opens the same project and a move releases the old tab', async ({ page, browser }) => {
   const drive = install({});
@@ -868,6 +969,9 @@ test('the renamed project travels to a computer folder and survives reopening', 
   await page.locator('#saveStateAction').click();
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved');
+  await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
+  await expect(page.locator('#toastRegion')).toContainText('The garden is now in the folder Other board. The copy in OneDrive stays where it was.');
   await expect.poll(() => page.evaluate(() => window.__projectFolder.source('KANBAN-CONFIG.md')))
     .toContain('"boardTitle": "The garden"');
   await expect(page.locator('#projectName')).toHaveText('The garden');
