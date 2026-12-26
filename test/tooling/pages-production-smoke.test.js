@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, folderAction = true, directImport = false } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, folderAction = true, directImport = false, projectDialog = false } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -51,6 +51,9 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       exists.add('#landingOpenMenuButton');
       exists.add('#landingOpenMenu');
       visible.add('#landingOpenMenuButton');
+    }
+    if (projectDialog) {
+      for (const selector of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceMessage', '#projectPlaceClose']) exists.add(selector);
     }
   }
   if (aboutEntry) {
@@ -140,7 +143,9 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
         assert.equal(name, 'href');
         return `https://ledgerboard.app/${visible.has('#landingHero') ? '' : visible.has('#marketing') ? 'about/' : 'diagram/'}`;
       },
-      textContent: async () => selector === card ? title || draftTitle : '',
+      textContent: async () => selector === card ? title || draftTitle
+        : selector === '#projectPlaceTitle' ? 'Open a project'
+          : selector === '#projectPlaceMessage' ? 'Works in Chrome and Edge. You can open a project from OneDrive here.' : '',
       waitFor: async ({ state = 'visible' } = {}) => {
         calls.push(['wait', selector, state]);
         assert.equal(visible.has(selector), state === 'visible', `${selector} must be ${state}`);
@@ -164,8 +169,16 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           visible.delete('#startHomeLink');
           visible.add('#startHome');
         } else if (selector === '#landingOpenMenuButton') {
-          visible.add('#landingOpenMenu');
-          visible.add('#startOpenFolderButton');
+          if (projectDialog) {
+            for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceClose']) visible.add(element);
+          } else {
+            visible.add('#landingOpenMenu');
+            visible.add('#startOpenFolderButton');
+          }
+        } else if (selector === '#projectPlaceComputer') {
+          visible.add('#projectPlaceMessage');
+        } else if (selector === '#projectPlaceClose') {
+          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceMessage', '#projectPlaceClose']) visible.delete(element);
         } else if (selector === '#startBoardLink' || selector === '#landingOpenApp') {
           visible.delete('#startHome');
           visible.add('#appShell');
@@ -547,6 +560,16 @@ test('production fallback imports through the visible current or legacy action a
     assert.ok(fake.calls.some(([action, target]) => action === 'event' && target === 'download'));
     assert.equal(fake.closed(), true);
   }
+});
+
+test('production fallback opens the project dialog and imports from the board when folder access is unavailable', async () => {
+  const fake = fakeSmoke({ projectDialog: true });
+  assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
+  const clicked = fake.calls.filter(([action]) => action === 'click').map(([, target]) => target);
+  assert.deepEqual(clicked.slice(0, 5), ['#landingOpenMenuButton', '#projectPlaceComputer', '#projectPlaceClose', '#landingOpenApp', '#importBoardFilesButton']);
+  assert.equal(clicked.includes('#startOpenFolderButton'), false);
+  assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#projectPlaceDialog' && state === 'hidden'));
+  assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
 });
 
 test('production smoke uses isolated synthetic browser contexts without content capture', () => {

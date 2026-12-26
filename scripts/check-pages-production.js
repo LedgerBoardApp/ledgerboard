@@ -409,7 +409,21 @@ async function smokeFallbackContext(browser, url) {
     if (home) {
       await page.locator('#startHome').waitFor({ state: 'visible' });
       const folder = page.locator('#startOpenFolderButton');
-      if (await folder.count()) {
+      const project = page.locator('#projectPlaceDialog');
+      if (await project.count()) {
+        await page.locator('#landingOpenMenuButton').click();
+        await project.waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#projectPlaceTitle').textContent(), 'Open a project');
+        await page.locator('#projectPlaceComputer').click();
+        await page.locator('#projectPlaceMessage').waitFor({ state: 'visible' });
+        assert.match(await page.locator('#projectPlaceMessage').textContent(), /Works in Chrome and Edge/);
+        await page.locator('#projectPlaceClose').click();
+        await project.waitFor({ state: 'hidden' });
+        const board = page.locator('#startBoardLink');
+        const app = page.locator('#landingOpenApp');
+        if (await board.isVisible()) await board.click();
+        else if (await app.isVisible()) await app.click();
+      } else if (await folder.count()) {
         const menu = page.locator('#landingOpenMenuButton');
         if (await menu.count() && !await folder.isVisible()) await menu.click();
         await folder.click();
