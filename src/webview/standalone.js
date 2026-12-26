@@ -1208,7 +1208,7 @@
       if (legacy.versions.length) remote.push({ key: "legacy:diagrams", name: "Diagrams saved earlier", kind: "diagram", place: "onedrive", legacy: "diagrams",
         path: [], changed: legacy.versions.map((item) => item.lastModifiedDateTime).filter(Boolean).sort().at(-1) });
       const found = remote.filter((item) => item.legacy || !local.some((current) => window.LedgerBoardProjectStorage.sameRemote(current.remote, item.remote)));
-      return { local, remote: found, signed: true };
+      return { local, remote: found, signed: true, defaultPath: projectProvider.location(root) };
     } catch (error) {
       return { local, remote: [], signed: projectConnection("Files.ReadWrite.AppFolder").signed, remoteError: error?.code || "error", message: errorMessage(error) };
     }

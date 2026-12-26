@@ -58,7 +58,7 @@ body:not([data-start-view="home"]) .landing-open { display: none; }
 .start-dialog .start-btn { width: 100%; margin-top: 18px; }
 .start-dialog code { font-size: 13px; overflow-wrap: anywhere; }
 .start-dialog kbd { font: inherit; font-size: 12px; padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 4px; }
-.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 26px 28px 28px; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); border-radius: 7px; box-shadow: var(--shadow-dialog); font: 16px/1.5 var(--font); }
+dialog.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height: min(85vh, 760px); padding: 26px 28px 28px; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); border-radius: 7px; box-shadow: var(--shadow-dialog); font: 16px/1.5 var(--font); }
 .project-place-dialog::backdrop { background: hsl(var(--shade)/.46); backdrop-filter: none; }
 .project-place-dialog > .dialog-header { min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0; margin-bottom: 4px; border: 0; }
 .project-place-dialog .dialog-body { display: grid; gap: 16px; padding: 0; overflow: visible; }
@@ -351,7 +351,7 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
   .landing-columns { --landing-card-title-size: 16px; }
 }
 @media (max-width: 760px) {
-  .project-place-dialog { padding: 18px 16px 20px; }
+  dialog.project-place-dialog { padding: 18px 16px 20px; }
   .project-place-dialog h2 { font-size: 24px; }
   .project-places { grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
   .project-place { min-height: 70px; display: grid; grid-template-columns: 50px 1fr; gap: 2px 14px; padding: 14px 15px; }

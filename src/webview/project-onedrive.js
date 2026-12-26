@@ -324,7 +324,7 @@
       return null;
     }
 
-    return Object.freeze({ projectFolder, directory, project, list, tree, meta, read, write, remove, root, revision });
+    return Object.freeze({ projectFolder, directory, project, list, tree, meta, read, write, remove, root, location: pathOf, revision });
   }
 
   return Object.freeze({ createProvider, revision: (value) => {

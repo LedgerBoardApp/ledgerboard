@@ -1043,7 +1043,13 @@ for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['sta
       }
       await page.locator(`#${id}`).click();
       await expect(page.locator(`#${id}`)).toHaveAttribute('aria-busy', 'true');
-      if (id === 'landingOpenMenuButton') await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+      if (id === 'landingOpenMenuButton') {
+        await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+        await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
+        await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
+        await expect(page.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
+        await expect(page.locator('#projectPlaceGithub')).toContainText('Sign in to pick a repository.');
+      }
       fixture.release();
       if (id === 'startContinue') {
         await expect(page.locator('#appShell')).toBeVisible();

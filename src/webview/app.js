@@ -896,7 +896,7 @@
     if (!standalone) return;
     elements.saveStateDetail.textContent = "Choose a local board folder";
     elements.connectionLabel.textContent = "Folder not selected";
-    elements.connectButtonLabel.textContent = "Open a project";
+    elements.connectButtonLabel.textContent = standaloneConnectLabel();
     elements.welcomeTitle.textContent = "No board open yet.";
     elements.welcomeCopy.textContent = "Start a new board or open an existing one.";
     elements.welcomeNewBoardButton.hidden = false;
@@ -961,6 +961,8 @@
       projectFolderGeneration++;
       projectDetailsQueue = [];
       projectDetailsObserver?.disconnect();
+      const active = document.activeElement;
+      if (active !== document.body && active !== document.documentElement && !elements.projectPlaceDialog.contains(active) && active !== projectPlaceOpener) return;
       if (projectPlaceOpener?.getClientRects().length) projectPlaceOpener.focus();
       else if (state.currentView !== "home") elements.boardActionsToggle.focus();
     });
@@ -972,7 +974,8 @@
     elements.projectPlaceGithub.addEventListener("click", () => {
       elements.projectPlaceDialog.close();
       if (state.board) chooseBoardCloud("github", projectPlaceMode === "open" ? "open" : "save", elements.boardActionsToggle);
-      else { ensureDiagrams(); diagramGithub?.open(projectPlaceMode === "open" ? "open" : "save", elements.boardActionsToggle); }
+      else if (projectPlaceMode === "open" && startScreen) startScreen.openCloudDialog("github", projectPlaceOpener);
+      else { ensureDiagrams(); diagramGithub?.open("save", elements.boardActionsToggle); }
     });
     elements.projectPlaceMore.addEventListener("click", () => browseProjectFolders([], { open: projectPlaceMode === "open" }));
     elements.projectPlaceBack.addEventListener("click", () => {
@@ -1172,13 +1175,13 @@
       if (elements.boardSearchControl.classList.contains("is-mobile-open")) hideMobileSearch({ restoreFocus: true });
       else showMobileSearch();
     });
-    elements.folderRecoveryChooseButton.addEventListener("click", connectRepository);
+    elements.folderRecoveryChooseButton.addEventListener("click", () => connectRepository({ folder: true }));
     elements.folderRecoveryKeepButton.addEventListener("click", () => {
       elements.folderRecoveryPanel.hidden = true;
       focusBoardAction(elements.connectButton);
     });
     if (oneDriveAvailable) {
-      elements.connectOneDriveButton.addEventListener("click", openProjectDialog);
+      elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
       elements.cancelOneDriveButton.addEventListener("click", closeOneDriveConnection);
       elements.oneDriveConnectForm.addEventListener("submit", connectOneDrive);
       elements.oneDriveConnectDialog.addEventListener("cancel", (event) => {
@@ -1703,7 +1706,9 @@
     }
     if (standalone) {
       elements.connectButton.hidden = sampleActive();
-      elements.connectButtonLabel.textContent = "Open a project";
+      elements.connectButtonLabel.textContent = standaloneConnectLabel();
+      if (state.rootName && !hasProviderStorage()) elements.connectButton.title = state.rootName;
+      else elements.connectButton.removeAttribute("title");
       const header = document.getElementById("startHeader");
       const nav = document.getElementById("startNav");
       const home = document.getElementById("startHomeLink");
@@ -2130,25 +2135,28 @@
     elements.projectPlaceDialog.dataset.mode = mode;
     elements.projectPlaceTitle.textContent = mode === "open" ? "Open a project" : "Where should this project live?";
     const copy = document.getElementById("projectPlaceCopy");
-    copy.textContent = mode === "open" ? "Open a project from this device or a place you choose."
+    copy.textContent = mode === "open" ? "The board, its diagrams and their links all open together."
       : projectPlaceMove ? "Moving copies everything. The old copy stays where it was." : "Choose once. After that every change saves by itself. You can move it later.";
     if (mode === "place" && !state.project?.place && !(state.board && state.directoryHasSavedBoard) && window.LedgerBoardEntry?.safari?.()) copy.textContent = "Safari removes it if you do not come back for a week.";
     elements.projectPlaceNameField.hidden = mode === "open" || named;
     const title = state.board ? state.config.workspace.boardTitle : "";
     elements.projectPlaceName.value = state.project?.name || (title !== "Untitled board" ? title : "") || "Untitled project";
-    elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose ? "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
-    elements.projectPlaceComputer.querySelector("small").textContent = mode === "open" ? "Choose a folder" : state.directoryCanChoose ? "Any folder" : "Download a copy";
+    elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose
+      ? mode === "open" ? "Pick the folder it is in." : "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
+    elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
+    elements.projectPlaceOneDrive.querySelector("span").textContent = mode === "open" ? "Sign in to see your projects." : "Open it on any computer you sign in to.";
+    elements.projectPlaceGithub.querySelector("span").textContent = mode === "open" ? "Sign in to pick a repository." : "Beside your code, with every change in its history.";
     elements.projectPlaceOneDrivePath.textContent = state.project?.place === "onedrive" && state.project.path?.length
-      ? state.project.path.join(" / ") : "App folder";
+      ? state.project.path.join(" / ") : "A folder for your project";
     const place = state.project?.place || (state.board && state.directoryHasSavedBoard ? "computer" : "");
     for (const [place, button] of [["computer", elements.projectPlaceComputer], ["onedrive", elements.projectPlaceOneDrive], ["github", elements.projectPlaceGithub]]) {
       if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
       const label = button.querySelector("small");
       if (place === "computer" && !state.directoryCanChoose && mode === "open") label.textContent = "Works in Chrome and Edge";
-      else if (place === "computer") label.textContent = mode === "open" ? "Choose a folder" : state.directoryCanChoose ? "Any folder" : "Download a copy";
+      else if (place === "computer") label.textContent = state.directoryCanChoose ? "Any folder" : mode === "open" ? "Works in Chrome and Edge" : "Download a copy";
       if (place === "onedrive" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
-      else if (place === "onedrive") label.textContent = "App folder";
+      else if (place === "onedrive") label.textContent = "A folder for your project";
       if (place === "github") label.textContent = "A repository you pick";
       if (mode === "place" && place === state.project?.place && place !== "onedrive" || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) label.textContent = "It lives here now";
     }
@@ -2295,7 +2303,8 @@
     elements.projectPlaceMore.hidden = false;
     elements.projectPlaceHere.disabled = false;
     projectPlaceMessage("");
-    if (projectPlaceMode === "open") elements.projectPlaceOneDrive.focus();
+    elements.projectPlaceWait.hidden = true;
+    if (projectPlaceMode === "open") { elements.projectPlaceOneDrive.focus(); void loadProjectList(); }
     else elements.projectPlaceMore.focus();
   }
 
@@ -2330,10 +2339,13 @@
 
   function browseProjectFolders(path, { open = projectFolderOpen } = {}) {
     const generation = ++projectFolderGeneration;
+    projectOpenGeneration++;
     projectFolderPath = path;
     projectCustom = true;
     projectFolderOpen = open;
     projectPlaceBusy(true);
+    projectPlaceMessage("");
+    elements.projectPlaceWait.hidden = true;
     elements.projectPlacePlaces.hidden = true;
     elements.projectPlaceNameField.hidden = true;
     elements.projectPlaceSummary.hidden = true;
@@ -2357,9 +2369,12 @@
         const retry = document.createElement("button"); retry.type = "button"; retry.className = "secondary-button"; retry.textContent = "Try again";
         retry.addEventListener("click", () => browseProjectFolders(path, { open }));
         elements.projectPlaceFolderList.append(message, retry);
+        elements.projectPlaceWait.hidden = true;
         retry.focus();
         return;
       }
+      projectPlaceMessage("");
+      elements.projectPlaceWait.hidden = true;
       projectFolderItems = reply.folders || [];
       for (const folder of projectFolderItems) elements.projectPlaceFolderList.append(projectFolderRow(folder));
       if (!projectFolderItems.length) {
@@ -2373,7 +2388,10 @@
         if (!details.project) return;
         folder.project = true;
         const old = [...elements.projectPlaceFolderList.children].find((row) => row.title === folder.name);
-        if (old) old.replaceWith(projectFolderRow(folder));
+        if (old) {
+          old.querySelector("svg use")?.setAttribute("href", "#start-board-icon");
+          old.querySelector("small").textContent = "Project";
+        }
       });
     });
   }
@@ -2467,6 +2485,10 @@
       const reply = await projectRequest("projectList", { signIn });
       if (generation !== projectOpenGeneration || !elements.projectPlaceDialog.open) return;
       projectOpenSigned = Boolean(reply.signed);
+      if (reply.signed) {
+        elements.projectPlaceOneDrive.querySelector("span").textContent = "Open it on any computer you sign in to.";
+        if (reply.defaultPath?.length) elements.projectPlaceOneDrivePath.textContent = reply.defaultPath.join(" / ");
+      }
       if (!reply.ok) {
         projectPlaceMessage(reply.code === "consent-denied" ? "Sign-in cancelled. Your work is still here." : "OneDrive did not answer. Try again.", "error");
         elements.projectOpenSignIn.hidden = false;
@@ -2481,7 +2503,7 @@
       elements.projectOpenSignIn.hidden = Boolean(reply.signed && !reply.remoteError);
       elements.projectOpenSignIn.textContent = reply.signed ? "Try again" : "Sign in to OneDrive";
       if (reply.signed && !reply.remoteError) projectPlaceMessage("");
-      else if (!signIn) projectPlaceMessage("Sign in to see projects in OneDrive.");
+      else if (!signIn && !reply.remoteError) projectPlaceMessage("Sign in to see projects in OneDrive.");
       if (reply.remoteError && signIn) projectPlaceMessage(reply.message || "OneDrive did not answer. Try again.", "error");
       if (signIn && reply.signed) elements.projectPlaceOneDrive.focus();
       if (!projectDetailsObserver) for (const button of elements.projectOpenList.querySelectorAll("button")) button.projectDetails?.();
@@ -2710,7 +2732,7 @@
         elements.boardActionsToggle.setAttribute("aria-label", `${elements.projectName.textContent}, project menu`);
       }
       if (state.board) {
-        elements.connectButtonLabel.textContent = standalone ? "Open a project" : draft
+        elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : draft
           ? state.directoryCanChoose ? "Open board folder" : "Import board files"
           : state.storageMode === "imported" ? "Import another bundle" : elements.connectButtonLabel.textContent;
         elements.reloadButton.disabled = draft;
@@ -3141,6 +3163,10 @@
       );
   }
 
+  function standaloneConnectLabel() {
+    return hasProviderStorage() ? `Reconnect ${providerName()}` : "Open a project";
+  }
+
   function providerName() {
     if (state.storage?.adapterId === "onedrive-app-folder") return "OneDrive";
     if (state.storage?.adapterId === "google-drive-appdata") return "Google Drive";
@@ -3460,7 +3486,7 @@
     const storageName = storageAdapterName();
     const externalChanges = storageExternalChanges();
     updateStorageDiagnostics();
-    elements.connectButtonLabel.textContent = standalone ? "Open a project" : storageMode === "draft"
+    elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : storageMode === "draft"
       ? state.directoryCanChoose ? "Open board folder" : "Import board files"
       : storageMode === "imported"
       ? "Import another bundle"

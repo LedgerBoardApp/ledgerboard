@@ -752,7 +752,7 @@
     root.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (event) => { if (event.matches) stopAutoplay(); });
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, workspace: () => lastWorkspace });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, openCloudDialog, workspace: () => lastWorkspace });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });

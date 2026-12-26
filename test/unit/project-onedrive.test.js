@@ -56,7 +56,13 @@ test('the project folder uses the returned app path and allocates the next free 
   assert.ok(folder.place.id);
   const root = await provider.root('app');
   assert.equal(root.name, 'LedgerBoard');
+  assert.deepEqual(provider.location(root), ['Apps', 'LedgerBoard']);
   assert.equal(drive.state.calls.some((call) => call.url.includes('/special/approot')), true);
+});
+
+test('the displayed app path comes from Microsoft rather than a fixed name', async () => {
+  const { provider } = setup({ rootName: 'LedgerBoard from Microsoft' });
+  assert.deepEqual(provider.location(await provider.root('app')), ['Apps', 'LedgerBoard from Microsoft']);
 });
 
 test('file names and revision guards work across folders without retaining Graph file IDs', async () => {

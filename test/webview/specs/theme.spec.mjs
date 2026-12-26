@@ -261,14 +261,21 @@ test('mobile studio panels are readable and interactive at 390px', async ({ page
 
 for (const width of [390, 1000, 1280]) {
   for (const height of [720, 900]) {
-    test(`cloud choices fit inside the landing open menu at ${width}x${height}`, async ({ page }) => {
+    test(`project choices fit inside the landing open dialog at ${width}x${height}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height });
       await page.goto('/?standalone');
       await expect(page.locator('#startHome')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await page.locator('#landingOpenMenuButton').click();
-      const menu = page.locator('#landingOpenMenu');
+      const menu = page.locator('#projectPlaceDialog');
       await expect(menu).toBeVisible();
+      await expect(menu.locator('#projectPlaceComputer')).toBeVisible();
+      await expect(menu.locator('#projectPlaceOneDrive')).toBeVisible();
+      await expect(menu.locator('#projectPlaceGithub')).toBeVisible();
+      await expect(menu.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
+      await expect(menu.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
+      await expect(menu.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
+      await expect(menu.locator('#projectPlaceGithub')).toContainText('Sign in to pick a repository.');
       const bounds = await menu.evaluate((menu) => {
         const rect = menu.getBoundingClientRect();
         return { left: rect.left, right: window.innerWidth - rect.right, scroll: document.documentElement.scrollWidth - window.innerWidth };
@@ -276,6 +283,17 @@ for (const width of [390, 1000, 1280]) {
       expect(bounds.left).toBeGreaterThanOrEqual(1);
       expect(bounds.right).toBeGreaterThanOrEqual(1);
       expect(bounds.scroll).toBeLessThanOrEqual(0);
+      if (width >= 1000) expect(await menu.evaluate((dialog) => dialog.getBoundingClientRect().width)).toBeGreaterThanOrEqual(760);
+      if (width === 390) expect(await menu.evaluate((dialog) => dialog.getBoundingClientRect().width)).toBeGreaterThanOrEqual(340);
+      if (process.env.LEDGERBOARD_VISUAL && height === 720 && [390, 1280].includes(width)) {
+        for (const theme of ['light', 'dark']) {
+          await page.emulateMedia({ colorScheme: theme });
+          await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          await menu.locator('#projectPlaceOneDrive').hover();
+          await page.screenshot({ path: testInfo.outputPath(`open-${width}-${theme}.png`) });
+        }
+      }
     });
   }
 }

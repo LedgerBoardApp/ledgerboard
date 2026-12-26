@@ -218,7 +218,11 @@
       const dialog = byId("projectPlaceDialog");
       if (dialog && !dialog.open) {
         byId("projectPlaceTitle").textContent = "Open a project";
-        byId("projectPlaceCopy").textContent = "Open a project from this device or a place you choose.";
+        byId("projectPlaceCopy").textContent = "The board, its diagrams and their links all open together.";
+        byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Works in Chrome and Edge.";
+        byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "Works in Chrome and Edge";
+        byId("projectPlaceOneDrive").querySelector("span").textContent = "Sign in to see your projects.";
+        byId("projectPlaceGithub").querySelector("span").textContent = "Sign in to pick a repository.";
         byId("projectPlaceNameField").hidden = true;
         byId("projectPlaceSummary").hidden = true;
         dialog.dataset.mode = "open";

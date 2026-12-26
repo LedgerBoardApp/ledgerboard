@@ -207,7 +207,7 @@ test('a new project, its linked diagram and its pending edits continue after a r
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
-test('open a project shows the device first, then OneDrive and old saves without copying twice', async ({ page }) => {
+test('open a project shows the device first, then OneDrive and old saves without copying twice', async ({ page }, testInfo) => {
   await fake(page);
   await page.goto('/?standalone=1');
   await page.evaluate(() => {
@@ -219,10 +219,12 @@ test('open a project shows the device first, then OneDrive and old saves without
   });
   await page.locator('#landingOpenMenuButton').click();
   await expect(page.getByRole('heading', { name: 'Open a project' })).toBeVisible();
+  await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
   await expect(page.locator('#projectOpenLocal')).toHaveText('No projects here yet.');
   await page.locator('#projectPlaceOneDrive').click();
   const old = page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' });
   await expect(old).toBeVisible();
+  await expect(page.locator('#projectPlaceOneDrivePath')).toHaveText('Apps / LedgerBoard');
   await old.click();
   await expect(page.locator('#projectName')).toHaveText('Old board');
   await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Old board/BOARD.md'])).toBeTruthy();
@@ -230,17 +232,31 @@ test('open a project shows the device first, then OneDrive and old saves without
   await page.locator('#boardActionsToggle').click();
   await page.getByRole('menuitem', { name: 'Open a project' }).click();
   await expect(page.locator('#projectOpenLocal').getByRole('button', { name: 'Old board' })).toBeVisible();
+  if (process.env.LEDGERBOARD_VISUAL) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await page.locator('#projectPlaceOneDrive').hover();
+        await page.screenshot({ path: testInfo.outputPath(`open-board-${width}-${theme}.png`) });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
   await page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' }).click();
   await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/BOARD.md') && path !== 'Apps/LedgerBoard/BOARD.md').length)).toBe(1);
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md'])).toBe(before);
 });
 
-test('the shared folder list replaces the cards, sorts naturally and keeps its footer in view', async ({ page }) => {
+test('the shared folder list replaces the cards, sorts naturally and keeps its footer in view', async ({ page }, testInfo) => {
   await fake(page);
   await newBoard(page);
   await page.evaluate(() => {
     window.__projectDrive.mkdir('Documents/Plan 10');
     window.__projectDrive.mkdir('Documents/Plan 2');
+    window.__projectDrive.put('Documents/Plan 2/BOARD.md', 'board');
   });
   await page.locator('#draftSaveShortcut').click();
   await page.locator('#projectPlaceMore').click();
@@ -250,7 +266,24 @@ test('the shared folder list replaces the cards, sorts naturally and keeps its f
   await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
   await expect(page.locator('#projectPlacePath')).toHaveText('OneDrive/Documents');
   await expect(page.locator('#projectPlaceFolderList button span:nth-child(2)')).toHaveText(['Plan 2', 'Plan 10']);
+  const first = page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Plan 2' });
+  await expect(first).toContainText('Project');
+  await expect(first).toBeFocused();
+  await expect(page.locator('#projectPlaceWait')).toBeHidden();
+  await expect(page.locator('#projectPlaceMessage')).toBeHidden();
   await expect(page.locator('#projectPlaceHere')).toBeInViewport();
+  if (process.env.LEDGERBOARD_VISUAL) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const theme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.locator('#projectPlaceHere')).toBeInViewport();
+        await page.screenshot({ path: testInfo.outputPath(`folders-${width}-${theme}.png`) });
+      }
+    }
+  }
   await page.locator('#projectPlaceBack').click();
   await expect(page.locator('#projectPlacePath')).toHaveText('OneDrive');
   await page.locator('#projectPlaceBack').click();
@@ -293,6 +326,10 @@ test('opening a project on this device works offline and never asks to sign in a
   await page.locator('#landingOpenMenuButton').click();
   const row = page.locator('#projectOpenLocal').getByRole('button', { name: 'Offline opening' });
   await expect(row).toBeVisible();
+  await expect(page.locator('#projectOpenRemote')).toContainText('OneDrive did not answer. Try again.');
+  await expect(page.locator('#projectOpenSignIn')).toHaveText('Try again');
+  await expect(page.locator('#projectPlaceMessage')).not.toContainText('Sign in');
+  await expect(page.locator('#projectPlaceOneDrive')).not.toContainText('Sign in to see your projects.');
   await row.click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still here');
   await expect(page.locator('#saveStateAction')).toHaveAccessibleName('Will save when the connection is back');
