@@ -3391,7 +3391,7 @@
             void projectSyncHost().flush(projectRecord.id);
           }
         }
-        if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id, { force: true });
+        if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id, { force: Boolean(message.force) });
         if (message.type === "projectCurrent" && projectRecord) {
           const record = (await getProjectStore().list(projectRecord.id))[0];
           result = { bundle: (await readBundle())?.bundle, version: record?.version ?? 0 };

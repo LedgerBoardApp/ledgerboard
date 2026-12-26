@@ -74,6 +74,10 @@ test.describe('semantic board changes', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#saveStateAction')).toHaveAttribute('data-short', 'Choose');
+    expect(await page.locator('#saveStateAction').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Choose"');
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator('#saveStateAction').click();
     await page.locator('#projectConflictMine').click();
     await waitForSaved(page);
@@ -105,6 +109,34 @@ test.describe('semantic board changes', () => {
     await expect(dialog).toContainText('Mine while typing');
     await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
     await expect.poll(() => boardSource(page)).toContain('Mine while typing');
+  });
+
+  test('a new VS Code contradiction while another waits keeps unfinished typing', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine first');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs first'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openCardDialog(page, 'AO-002');
+    await page.locator('#cardTitle').fill('My second');
+    await external(page, { board: ['Define reporting signal', 'Their second'] });
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted.some((item) =>
+      item.type === 'boardQuestions' && item.questions?.some((question) => question.id === 'ticket:AO-002:title')))).toBe(true);
+    await expect(page.locator('#cardTitle')).toHaveValue('My second');
+    await page.locator('#cardTitle').pressSequentially(' one');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => boardSource(page)).toContain('Their second');
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('My second one');
+    await expect(dialog).toContainText('My second one');
+    await page.keyboard.press('Escape');
+    await page.locator('#saveStateAction').click();
+    await expect(dialog).toContainText('Mine first');
+    await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
+    await expect(dialog).toContainText('My second one');
+    await expect(dialog).toContainText('Their second');
   });
 
   test('saves an unrelated edit while a field conflict remains and does not duplicate history', async ({ page }) => {

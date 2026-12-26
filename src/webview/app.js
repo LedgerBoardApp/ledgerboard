@@ -1103,7 +1103,7 @@
       const path = projectConflictPath;
       projectConflictPath = null;
       elements.projectConflictDialog.close();
-      if (state.project) void projectRequest("projectCheck");
+      if (state.project) void projectRequest("projectCheck", { force: true });
       else requestExternalRefresh(state.externalChange?.fileNames || (path ? [path] : []));
     });
     elements.draftHintDismissButton.addEventListener("click", () => {
@@ -3197,8 +3197,10 @@
     const comparison = state.mergeConflicts.some((item) => item.kind === "reference");
     const phrase = comparison ? "Could not be compared" : labels[status] || (local ? "Only in this browser" : "Saved to OneDrive");
     const short = { saving: "Saving", auth: "Sign in", offline: "Offline", full: "Full",
-      conflict: state.mergeConflicts.some(model.fieldQuestion) ? "Changed" : "Choose", gone: "Not saved", retry: "Not saved", error: "Not saved" }[status] || "";
-    const accessible = comparison ? "Could not be compared. Your copy is still here." : status === "conflict" ? "Choose which change to keep" : status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase;
+      conflict: "Choose", gone: "Not saved", retry: "Not saved", error: "Not saved" }[status] || "";
+    const accessible = comparison ? "Could not be compared. Your copy is still here."
+      : status === "conflict" ? state.mergeConflicts.some(model.fieldQuestion) ? "Choose which change to keep" : "Changed in both places. Your copy is still here."
+        : status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase;
     elements.saveState.dataset.state = status === "saved" || local && !boardPending ? "saved" : status === "saving" ? "saving" : ["conflict", "error", "full"].includes(status) ? "error" : "pending";
     elements.saveState.dataset.projectState = status;
     elements.saveState.dataset.place = state.project.place || "local";
@@ -4799,8 +4801,10 @@
       return;
     }
     if (message.bundle) {
-      if (ticketPanel.pending()) ticketPanel.flush({ focus: false });
-      if (state.mergeConflicts.some(model.fieldQuestion) && receiveFileQuestions(message.bundle, message.changed)) return;
+      if (state.mergeConflicts.some(model.fieldQuestion)) {
+        if (ticketPanel.pending()) ticketPanel.flush({ focus: false });
+        if (receiveFileQuestions(message.bundle, message.changed)) return;
+      }
       if (message.base) state.projectMergeBase = message.base;
       state.mergeExternal = bundleSnapshot(message.bundle);
       if (state.mergeConflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
@@ -4904,7 +4908,8 @@
       state.mergeAutoBlocked = true;
       return true;
     }
-    const ordinary = model.applyBoardQuestions(result.bundle, local.questions, "local");
+    const fields = { ...model.boardQuestions(Object.fromEntries(result.conflicts.map((item) => [item.id, item]))), ...local.questions };
+    const ordinary = model.applyBoardQuestions(result.bundle, fields, "local");
     const questions = model.reconcileBoardQuestions({ bundle: ordinary, external, conflicts: result.conflicts,
       pending: local.questions, incoming: true, when: { remoteChanged: changed || Date.now() } });
     state.projectMergeBase = bundleSnapshot(external);
@@ -10813,7 +10818,7 @@
       elements.saveStatePhrase.textContent = phrase;
       elements.saveStateAction.textContent = "Choose";
       elements.saveStateAction.setAttribute("aria-label", "Choose which change to keep");
-      elements.saveStateAction.dataset.short = "Changed";
+      elements.saveStateAction.dataset.short = "Choose";
     } else elements.saveStateAction.removeAttribute("aria-label");
     elements.saveStatePhrase.hidden = field ? false : special;
     elements.saveStateAction.hidden = field ? false : !special;
@@ -10828,7 +10833,7 @@
     const field = state.mergeConflicts.some(model.fieldQuestion);
     if (field) {
       elements.saveState.dataset.boardConflict = "true";
-      elements.saveStateAction.dataset.short = "Changed";
+      elements.saveStateAction.dataset.short = "Choose";
       if (!elements.saveStateIcon.querySelector('[href="#board-folder"]')) elements.saveStateIcon.replaceChildren(createBoardIcon("board-folder"));
     } else {
       delete elements.saveState.dataset.boardConflict;

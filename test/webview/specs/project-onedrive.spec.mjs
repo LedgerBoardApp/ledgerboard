@@ -713,7 +713,7 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   const remote = modelSource(drive.files()[path], (board) => { board.columns[0].cards[0].title = 'Theirs there'; });
   drive.put(path, remote);
   drive.offline(false);
-  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
   const dialog = page.locator('#projectConflictDialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('here and on another computer');
@@ -721,6 +721,10 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#saveStateAction')).toHaveAttribute('data-short', 'Choose');
+  expect(await page.locator('#saveStateAction').evaluate((button) => getComputedStyle(button, '::after').content)).toBe('"Choose"');
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.reload();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Mine here');
@@ -756,7 +760,7 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   drive.put(path, modelSource(drive.files()[path], (board) => {
     board.columns[0].cards.find((card) => card.id === 'AO-001').detailValues.description = 'A later external detail';
   }));
-  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
   await expect.poll(() => page.evaluate(() => window.__waitingBoardChanges)).toBeGreaterThan(0);
   await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('A later external detail');
   await expect(dialog).toBeHidden();
@@ -765,7 +769,7 @@ test('an unanswered OneDrive ticket keeps mine, receives other fields and saves 
   drive.put(path, modelSource(drive.files()[path], (board) => {
     board.columns[0].cards.find((card) => card.id === 'AO-001').title = 'Their newest title';
   }));
-  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
   await expect.poll(() => page.evaluate(() => window.__waitingBoardChanges)).toBeGreaterThan(1);
   await expect(dialog).toBeHidden();
   await page.locator('#saveStateAction').click();
@@ -798,7 +802,7 @@ test('later holds every OneDrive question when another ticket changes there', as
     board.columns[0].cards[1].title = 'Second theirs';
   }));
   drive.offline(false);
-  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
   const dialog = page.locator('#projectConflictDialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('1 of 2');
@@ -816,7 +820,7 @@ test('later holds every OneDrive question when another ticket changes there', as
   drive.put(path, modelSource(drive.files()[path], (board) => {
     board.columns[0].cards.find((card) => card.id === 'AO-003').title = 'Third changed there';
   }));
-  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck' }));
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true }));
   await expect.poll(() => page.evaluate(() => window.__heldBoardChanges)).toBeGreaterThan(0);
   await expect.poll(async () => storedBoard(page, await activeProject(page))).toContain('Third changed there');
   await expect(dialog).toBeHidden();
@@ -1599,6 +1603,45 @@ test('phone project states keep short labels clear of the cloud and theme button
   await expect(page.locator('#saveStateAction')).toHaveText('Sign in to OneDrive');
   await page.locator('#saveStateAction').click();
   await expect(page.locator('#projectPlaceMessage')).toContainText('Sign in to OneDrive');
+});
+
+test('focus checks wait ten seconds while an explicit check reads OneDrive at once', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:00.000Z'));
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Focus checks');
+  await saved(page, appFile('Focus checks'));
+  await page.evaluate(() => new Promise((resolve) => {
+    const listener = (event) => {
+      if (event.data?.type !== 'diagramResult' || event.data.requestId !== 'initial-focus-check') return;
+      window.removeEventListener('message', listener);
+      resolve();
+    };
+    window.addEventListener('message', listener);
+    window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true, requestId: 'initial-focus-check' });
+  }));
+  await page.evaluate(() => {
+    window.__projectDrive.state.calls.length = 0;
+    window.__focusReplies = 0;
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'diagramResult' && event.data.requestId === undefined) window.__focusReplies++;
+    });
+    for (let index = 0; index < 3; index++) window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => page.evaluate(() => window.__focusReplies)).toBe(3);
+  const folderReads = () => page.evaluate(() => window.__projectDrive.state.calls.filter((call) =>
+    new URL(call.url).pathname.endsWith(`/items/${window.__projectDrive.state.children.get('app-root').get('Focus checks')}/children`)).length);
+  expect(await folderReads()).toBe(0);
+  await page.evaluate(() => new Promise((resolve) => {
+    const listener = (event) => {
+      if (event.data?.type !== 'diagramResult' || event.data.requestId !== 'explicit-focus-check') return;
+      window.removeEventListener('message', listener);
+      resolve();
+    };
+    window.addEventListener('message', listener);
+    window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true, requestId: 'explicit-focus-check' });
+  }));
+  expect(await folderReads()).toBe(1);
 });
 
 test('an incoming diagram conflict shows both pictures and keeps both versions when chosen', async ({ page }, testInfo) => {

@@ -521,7 +521,7 @@ async function raceComputer(provider, base, name = 'B', options = {}) {
     options.afterMerge?.(result);
     return result;
   }, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource),
-  now: options.now || (() => Date.now()) });
+  now: options.now || (() => Date.now()), onState: options.onState });
   sync.place(record.id, 'onedrive');
   return { store, record, sync, online(value) { online = value; } };
 }
@@ -550,6 +550,85 @@ function raceGate() {
   const started = new Promise((resolve) => { start = resolve; });
   const gate = new Promise((resolve) => { release = resolve; });
   return { started, gate, start, release };
+}
+
+async function raceWait(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((resolve, reject) => {
+      timer = globalThis.setTimeout(() => reject(new Error('The forced follow-up check did not start.')), 1_000);
+    })]);
+  } finally { globalThis.clearTimeout(timer); }
+}
+
+for (const phase of ['before', 'after']) {
+  test(`a stale board upload refused ${phase} the incoming merge is checked again and saves local priority`, { timeout: 5_000 }, async () => {
+    const provider = fakeProvider();
+    const base = raceBundle([['AO-001', 'Base title']]);
+    await raceSeed(provider, base);
+    let saved;
+    const finished = new Promise((resolve) => { saved = resolve; });
+    const side = await raceComputer(provider, base, 'A', { onState: (value) => { if (value.state === 'saved') saved(); } });
+    const local = base.boardSource.replace('· P2', '· P1');
+    await side.store.write(side.record.id, board, local);
+    const attempt = raceGate();
+    const refusal = raceGate();
+    const reading = raceGate();
+    const remoteRead = raceGate();
+    const merged = raceGate();
+    const secondTree = raceGate();
+    const originalWrite = provider.write;
+    const originalRead = provider.read;
+    const originalTree = provider.tree;
+    let checks = 0;
+    let first = true;
+    provider.tree = async (...args) => { if (++checks === 2) secondTree.start(); return originalTree(...args); };
+    provider.write = async (folder, path, source, revision, ...rest) => {
+      if (path === board && first) {
+        first = false;
+        attempt.start();
+        await refusal.gate;
+      }
+      return originalWrite(folder, path, source, revision, ...rest);
+    };
+    provider.read = async (folder, path, ...rest) => {
+      if (path === board && phase === 'before') {
+        reading.start();
+        await remoteRead.gate;
+      }
+      return originalRead(folder, path, ...rest);
+    };
+    side.store.subscribe((id, path, remote, kind) => {
+      if (id === side.record.id && path === '__board__' && kind === 'remote') merged.start();
+    });
+    const uploading = side.sync.flush(side.record.id);
+    await attempt.started;
+    provider.files.set(board, { source: base.boardSource.replace('Base title', 'External title'), revision: 'external-1' });
+    const checking = side.sync.check(side.record.id, { force: true });
+    if (phase === 'before') {
+      await reading.started;
+      refusal.release();
+      await uploading;
+      assert.deepEqual(side.sync.state(side.record.id).conflicts, [board]);
+      remoteRead.release();
+    } else {
+      await merged.started;
+      await new Promise((resolve) => globalThis.setImmediate(resolve));
+      assert.equal((await side.store.revision(side.record.id, board)).revision, 'external-1');
+      assert.deepEqual(side.sync.state(side.record.id).conflicts, []);
+      refusal.release();
+      await uploading;
+    }
+    await checking;
+    await raceWait(secondTree.started);
+    await finished;
+    assert.equal(checks, 2);
+    assert.deepEqual(side.sync.state(side.record.id).conflicts, []);
+    assert.deepEqual(await side.store.conflicts(side.record.id), {});
+    assert.equal(side.sync.state(side.record.id).state, 'saved');
+    assert.equal(await side.store.read(side.record.id, board), provider.files.get(board).source);
+    assert.match(provider.files.get(board).source, /External title · P1/);
+  });
 }
 
 test('project saves and incoming merges preserve a late ticket at every interleaving without a network lock', async () => {

@@ -1018,6 +1018,7 @@
     const timers = new Map();
     const pending = new Map();
     const checking = new Map();
+    const again = new Map();
     const checked = new Map();
     const checks = new Map();
     const conflict = new Map();
@@ -1057,6 +1058,13 @@
         if (checking.has(id)) void checking.get(id).finally(() => { if (!closed && visible()) void check(id, { force: true }); }).catch(() => {});
         else void check(id, { force: true });
       }, remaining));
+    }
+
+    function requestCheck(id) {
+      if (closed || !provider.tree) return;
+      void check(id, { force: true }).catch(() => {
+        state(id, { state: "error", message: "This browser could not check the working copy. Your changes are still here." });
+      });
     }
 
     store.subscribe((id, path, remote, kind) => {
@@ -1180,10 +1188,7 @@
               if (!conflict.has(id)) conflict.set(id, new Set());
               conflict.get(id).add(path);
               state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
-              if (provider.tree) {
-                if (timers.has(id)) clearTimeout(timers.get(id));
-                timers.set(id, setTimeout(() => { timers.delete(id); void check(id, { force: true }); }, 0));
-              }
+              requestCheck(id);
               return null;
             }
             return error || new Error("The file could not be saved.");
@@ -1208,6 +1213,8 @@
             return level === 0 ? rank < 2 : rank === level;
           });
           if (level === 2 && BOARD.some((path) => conflict.get(id)?.has(path))) {
+            const known = await store.conflicts(id);
+            if (BOARD.some((path) => conflict.get(id)?.has(path) && !known[path])) requestCheck(id);
             return state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
           }
           const error = await group(paths, level === 0 ? 4 : 1);
@@ -1363,7 +1370,17 @@
     async function check(id, { force = false } = {}) {
       if (closed) return;
       if (checking.has(id)) {
-        if (!force) deferCheck(id);
+        if (force) {
+          if (!again.has(id)) {
+            const following = checking.get(id).catch(() => {}).then(() => {
+              if (again.get(id) === following) again.delete(id);
+              if (!closed) return check(id, { force: true });
+            });
+            again.set(id, following);
+          }
+          return again.get(id);
+        }
+        deferCheck(id);
         return checking.get(id);
       }
       if (!force && states.get(id)?.state !== "gone" && checked.has(id) && now() - checked.get(id) < checkInterval) {
@@ -1522,9 +1539,15 @@
               if (!conflict.has(id)) conflict.set(id, new Set());
               conflict.get(id).add(path);
             } else conflict.get(id)?.delete(path);
+            for (const path of BOARD) if (changed.has(path) && !outcome.conflictPatch?.[path]) conflict.get(id)?.delete(path);
             if (outcome.renames) await renameTickets(id, outcome.renames, outcome.bundle);
             if (outcome.event && (outcome.event.kind !== "board" || outcome.changed?.length)) remoteEvent(id, { ...outcome.event, version: outcome.version });
           }
+        }
+        if (BOARD.some((path) => conflict.get(id)?.has(path))) {
+          const latest = new Map((await store.revisions(id)).map((value) => [value.path, value]));
+          for (const path of BOARD) if (conflict.get(id)?.has(path) && !known[path] && outside.has(path) && latest.has(path)
+            && outside.get(path).revision === latest.get(path).revision) conflict.get(id).delete(path);
         }
         const deletions = [];
         for (const item of removed.filter((item) => !BOARD.includes(item.path))) {
@@ -1593,8 +1616,13 @@
       };
       const operation = run();
       const result = operation.then(async (value) => {
+        const uploading = pending.get(id);
+        if (uploading) await uploading;
         if (states.get(id)?.state === "saving" || states.get(id)?.state === "conflict" && states.get(id)?.pending
-          && !BOARD.some((path) => conflict.get(id)?.has(path))) await flush(id);
+          && !BOARD.some((path) => conflict.get(id)?.has(path))) {
+          if (uploading) schedule(id, 0);
+          else await flush(id);
+        }
         return states.get(id) ?? value;
       });
       checking.set(id, result);
@@ -1696,7 +1724,7 @@
       state(id) { return states.get(id) ?? { state: "local", conflicts: [] }; },
       conflicts: knownConflicts,
       external(id, path, source, revision) { onRemote({ id, path, source, revision }); },
-      close() { closed = true; for (const timer of timers.values()) clearTimeout(timer); timers.clear(); for (const id of checks.keys()) clearCheck(id); },
+      close() { closed = true; for (const timer of timers.values()) clearTimeout(timer); timers.clear(); for (const id of checks.keys()) clearCheck(id); again.clear(); },
     });
   }
 
