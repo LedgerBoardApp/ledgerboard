@@ -34,7 +34,7 @@ async function openPagesFolder(page) {
   }, createBundle(model));
   await page.goto('/pwa/');
   await openOwn(page, 'startOpenFolderButton');
-  await page.locator('#startChooseFolderButton').click();
+  await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 }
 

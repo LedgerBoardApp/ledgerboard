@@ -160,8 +160,7 @@ async function startupGate(page) {
 
 async function connectFolder(page) {
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
-  await page.locator('#startChooseFolderButton').click();
+  await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectName')).toHaveText('Garden plan');
 }
 
@@ -1029,7 +1028,7 @@ test('the main route paints home first and carries an early sample press through
   } finally { await fixture.close(); }
 });
 
-for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['startNewDiagramButton', '#studioCanvas'], ['startContinue', '#draftBoardHeading'], ['landingOpenMenuButton', '#landingOpenMenu']]) {
+for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['startNewDiagramButton', '#studioCanvas'], ['startContinue', '#draftBoardHeading'], ['landingOpenMenuButton', '#projectPlaceDialog']]) {
   test(`an early ${id} press is acknowledged and carried through startup`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'The Chromium matrix covers every early action.');
     if (id === 'startContinue') {
@@ -1044,7 +1043,13 @@ for (const [id, target] of [['startNewBoardButton', '#draftBoardHeading'], ['sta
       }
       await page.locator(`#${id}`).click();
       await expect(page.locator(`#${id}`)).toHaveAttribute('aria-busy', 'true');
-      if (id === 'landingOpenMenuButton') await expect(page.locator('#landingOpenMenu')).toBeVisible();
+      if (id === 'landingOpenMenuButton') {
+        await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+        await expect(page.locator('#projectPlaceCopy')).toHaveText('The board, its diagrams and their links all open together.');
+        await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
+        await expect(page.locator('#projectPlaceOneDrive')).toContainText('Sign in to see your projects.');
+        await expect(page.locator('#projectPlaceGithub')).toContainText('Sign in and pick a repository.');
+      }
       fixture.release();
       if (id === 'startContinue') {
         await expect(page.locator('#appShell')).toBeVisible();
@@ -1106,20 +1111,19 @@ test('a later theme press cancels an earlier navigation without losing the theme
   } finally { await fixture.close(); }
 });
 
-test('closing an early guide cancels its queued action instead of reopening it', async ({ page, browserName }) => {
+test('closing an early project dialog cancels its queued action instead of reopening it', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'The Chromium matrix covers competing early actions.');
   const fixture = await split();
   try {
     await held(page, fixture);
     await page.locator('#landingOpenMenuButton').click();
-    await page.locator('#startOpenFolderButton').click();
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await page.locator('#startGuideClose').click();
-    await expect(page.locator('#startGuideDialog')).toBeHidden();
-    await expect(page.locator('#startOpenFolderButton')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+    await page.locator('#projectPlaceClose').click();
+    await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+    await expect(page.locator('#landingOpenMenuButton')).not.toHaveAttribute('aria-busy', 'true');
     fixture.release();
     await expect(page.locator('body')).toHaveAttribute('data-entry-ready', 'true');
-    await expect(page.locator('#startGuideDialog')).toBeHidden();
+    await expect(page.locator('#projectPlaceDialog')).toBeHidden();
     await expect(page.locator('#startHome')).toBeVisible();
   } finally { await fixture.close(); }
 });
@@ -1138,10 +1142,8 @@ test('an early folder action leaves a fresh press when the browser refuses a del
   try {
     await held(page, fixture);
     await page.locator('#landingOpenMenuButton').click();
-    await page.locator('#startOpenFolderButton').click();
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await page.locator('#startChooseFolderButton').click();
-    await expect(page.locator('#startChooseFolderButton')).toHaveAttribute('aria-busy', 'true');
+    await page.locator('#projectPlaceComputer').click();
+    await expect(page.locator('#projectPlaceComputer')).toHaveAttribute('aria-busy', 'true');
     fixture.release();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
     await expect(page.locator('#startGuideDialog')).toBeVisible();
@@ -1165,7 +1167,7 @@ test('an early file action leaves a fresh press when the browser refuses a delay
   try {
     await held(page, fixture);
     await page.locator('#landingOpenMenuButton').click();
-    await page.locator('#startOpenFileButton').click();
+    await page.locator('#startOpenFileButton').evaluate((button) => button.click());
     await expect(page.locator('#startOpenFileButton')).toHaveAttribute('aria-busy', 'true');
     fixture.release();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
@@ -1240,6 +1242,8 @@ test('a real project name is cached from the first paint, follows rename and cle
       await store.erase(active.id);
       store.close();
     });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBeNull();
+    await page.evaluate(() => localStorage.setItem('ledgerboard.start.project', 'Garden plan'));
     fixture.hold();
     await held(page, fixture, '?gone=1');
     await expect(page.locator('#startContinue')).toHaveText('Continue Garden plan');

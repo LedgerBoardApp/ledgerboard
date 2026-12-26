@@ -572,8 +572,7 @@ test('the browser and Studio Back return to the same real ticket and focus its c
   }, { 'BOARD.md': bundle.boardSource, 'KANBAN-CONFIG.md': bundle.configSource, 'KANBAN-HISTORY.md': bundle.historySource });
   await seedDiagramFolder(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch', { tickets: ['AO-001'] }) }]);
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
-  await page.locator('#startChooseFolderButton').click();
+  await page.locator('#projectPlaceComputer').click();
   const card = page.locator('[data-card-id="AO-001"]');
   const link = page.locator('[data-linked-ticket="AO-001"]');
   await expect(link).toBeVisible();

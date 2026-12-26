@@ -20,7 +20,7 @@
     if (!auth || typeof fetchImpl !== "function") throw new TypeError("OneDrive project storage requires authentication and fetch.");
     const folders = new Map();
     const nested = new Map();
-    const key = (place) => `${place.root}:${place.path.join("/")}`;
+    const key = (place) => place.id ? `id:${place.id}` : `${place.root}:${place.path.join("/")}`;
 
     function parts(path) {
       const value = typeof path === "string" ? path.split("/") : [];
@@ -48,6 +48,7 @@
     }
 
     async function send(url, options = {}, direct = false, renewed = false) {
+      if (options.signal?.aborted) throw new DOMException("The request was cancelled.", "AbortError");
       const headers = { ...options.headers };
       if (!direct) {
         const token = await auth.accessToken();
@@ -59,7 +60,10 @@
         response = await fetchImpl(safe(url, direct), {
           ...options, headers, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: options.redirect || (direct ? "follow" : "error"),
         });
-      } catch { throw failure("offline", "Your changes will save when the connection is back."); }
+      } catch (error) {
+        if (options.signal?.aborted || error?.name === "AbortError") throw new DOMException("The request was cancelled.", "AbortError");
+        throw failure("offline", "Your changes will save when the connection is back.");
+      }
       if (direct && response.url) safe(response.url, true);
       if (response.status === 401) {
         if (!direct && !renewed) {
@@ -86,41 +90,50 @@
       return value;
     }
 
-    async function root(place = "app") {
+    async function root(place = "app", signal) {
       const target = place === "drive" ? `${graph}/root` : `${graph}/special/approot`;
-      const response = await send(target);
+      const response = await send(target, { signal });
       if (!response.ok) throw failure("provider", "The OneDrive folder could not be opened.");
       const value = item(await response.json());
       if (!value.folder) throw failure("provider", "OneDrive did not return a folder.");
       return value;
     }
 
-    async function metaAt(parent, name) {
-      const response = await send(`${graph}/items/${encodeURIComponent(parent.id)}:/${encodeURIComponent(name)}?$select=${FIELDS}`);
+    async function metaAt(parent, name, signal) {
+      const response = await send(`${graph}/items/${encodeURIComponent(parent.id)}:/${encodeURIComponent(name)}?$select=${FIELDS}`, { signal });
       if (response.status === 404) return null;
       if (!response.ok) throw failure("provider", "This OneDrive item could not be checked.");
       return item(await response.json());
     }
 
-    async function folder(place) {
+    async function folder(place, signal) {
       const id = key(place);
       return remember(folders, id, async () => {
-        if (!place.path.length) return root(place.root);
-        const parent = await folder({ ...place, path: place.path.slice(0, -1) });
-        const next = await metaAt(parent, place.path.at(-1));
+        if (place.id) {
+          const response = await send(`${graph}/items/${encodeURIComponent(place.id)}?$select=${FIELDS}`, { signal });
+          if (response.status === 404) throw failure("deleted", "This project folder is no longer in OneDrive.");
+          if (!response.ok) throw failure("provider", "This OneDrive folder could not be opened.");
+          const found = item(await response.json());
+          if (!found.folder) throw failure("deleted", "This project folder is no longer in OneDrive.");
+          return found;
+        }
+        if (!place.path.length) return root(place.root, signal);
+        const parent = await folder({ ...place, path: place.path.slice(0, -1) }, signal);
+        const next = await metaAt(parent, place.path.at(-1), signal);
         if (!next?.folder) throw failure("deleted", "This project folder is no longer in OneDrive.");
         return next;
       });
     }
 
-    async function list(parent) {
+    async function list(parent, signal) {
       const items = [];
       const seen = new Set();
       let url = `${graph}/items/${encodeURIComponent(parent.id)}/children?$select=${FIELDS}`;
       while (url) {
         if (seen.has(url) || items.length > 2000) throw failure("provider", "This OneDrive folder is too large to list.");
         seen.add(url);
-        const response = await send(url);
+        const response = await send(url, { signal });
+        if (response.status === 404) throw failure("deleted", "This project folder is no longer in OneDrive.");
         if (!response.ok) throw failure("provider", "The OneDrive folder could not be listed.");
         const data = await response.json();
         if (!Array.isArray(data.value)) throw failure("provider", "OneDrive returned an invalid folder listing.");
@@ -130,6 +143,31 @@
         url = next ?? null;
       }
       return items;
+    }
+
+    async function tree(record, known, signal) {
+      if (record.remote?.id && !known) folders.delete(key(record.remote));
+      const root = known || await folder(record.remote, signal);
+      const entries = [];
+      async function walk(parent, prefix) {
+        let children;
+        try { children = await list(parent, signal); }
+        catch (error) { if (error?.code === "deleted" && prefix) return; throw error; }
+        for (const child of children) {
+          const path = prefix ? `${prefix}/${child.name}` : child.name;
+          if (child.folder) {
+            if (path !== "diagrams" && !prefix) continue;
+            if (path.startsWith("diagrams/")) entries.push({ path, directory: true });
+            await walk(child, path);
+          } else if (path === "BOARD.md" || path === "KANBAN-CONFIG.md" || path === "KANBAN-HISTORY.md"
+            || /^diagrams\/.*\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path)) {
+            entries.push({ path, revision: revision(child.eTag), modified: child.lastModifiedDateTime, item: child });
+          }
+        }
+      }
+      await walk(root, "");
+      Object.defineProperty(entries, "folder", { value: { id: root.id, name: root.name } });
+      return entries;
     }
 
     async function createFolder(parent, name) {
@@ -155,8 +193,9 @@
         if (created) break;
       }
       if (!created) throw failure("exists", "No free project name was found in this OneDrive folder.");
-      const next = { ...place, path: [...place.path, chosen] };
+      const next = { ...place, path: [...place.path, chosen], id: created.id };
       folders.set(key(next), Promise.resolve(created));
+      folders.set(`${place.root}:${next.path.join("/")}`, Promise.resolve(created));
       const rootItem = await folder({ root: place.root, path: [] });
       const base = place.root === "app" ? pathOf(rootItem) : [];
       return { place: next, name: chosen, path: [...base, ...next.path], renamed: chosen !== name };
@@ -165,7 +204,15 @@
     async function directory(path = []) {
       const place = { root: "drive", path };
       const current = await folder(place);
-      return (await list(current)).filter((entry) => entry.folder).map((entry) => ({ name: entry.name, path: [...path, entry.name] }));
+      return (await list(current)).filter((entry) => entry.folder).map((entry) => ({
+        name: entry.name, path: [...path, entry.name], id: entry.id, modified: entry.lastModifiedDateTime,
+      }));
+    }
+
+    async function project(record, known) {
+      const parent = known || await folder(record.remote);
+      const entries = await list(parent);
+      return entries.some((entry) => entry.name === "BOARD.md" && !entry.folder || entry.name === "diagrams" && entry.folder);
     }
 
     async function ensureFolders(record, path) {
@@ -195,13 +242,13 @@
       return value.eTag;
     }
 
-    async function endpoint(record, path, content = false) {
-      const parent = await folder(record.remote);
+    async function endpoint(record, path, content = false, signal) {
+      const parent = await folder(record.remote, signal);
       return `${graph}/items/${encodeURIComponent(parent.id)}:/${encode(parts(path))}${content ? ":/content" : ""}`;
     }
 
-    async function meta(record, path) {
-      const response = await send(`${await endpoint(record, path)}?$select=${FIELDS}`);
+    async function meta(record, path, signal) {
+      const response = await send(`${await endpoint(record, path, false, signal)}?$select=${FIELDS}`, { signal });
       if (response.status === 404) return null;
       if (!response.ok) throw failure("provider", "This OneDrive item could not be checked.");
       const result = item(await response.json());
@@ -209,16 +256,16 @@
       return result ? { revision: revision(etag(result)), modified: result.lastModifiedDateTime, item: result } : null;
     }
 
-    async function read(record, path, found) {
-      if (found === undefined) found = await meta(record, path);
+    async function read(record, path, found, signal) {
+      if (found === undefined) found = await meta(record, path, signal);
       if (!found) return null;
       let response;
       if (found.item["@microsoft.graph.downloadUrl"]) {
-        response = await send(found.item["@microsoft.graph.downloadUrl"], {}, true);
+        response = await send(found.item["@microsoft.graph.downloadUrl"], { signal }, true);
       } else {
-        response = await send(`${graph}/items/${encodeURIComponent(found.item.id)}/content`, { redirect: "manual" });
+        response = await send(`${graph}/items/${encodeURIComponent(found.item.id)}/content`, { redirect: "manual", signal });
         if ([301, 302, 303, 307, 308].includes(response.status) && response.headers?.get("Location")) {
-          response = await send(response.headers.get("Location"), {}, true);
+          response = await send(response.headers.get("Location"), { signal }, true);
         }
       }
       if (response.status === 404) return null;
@@ -281,7 +328,35 @@
       return null;
     }
 
-    return Object.freeze({ projectFolder, directory, list, meta, read, write, remove, root, revision });
+    async function removeFolder(record, known) {
+      const parent = await folder(record.remote);
+      async function own(folder, prefix = "") {
+        for (const child of await list(folder)) {
+          const path = prefix ? `${prefix}/${child.name}` : child.name;
+          if (child.folder) {
+            if (![...known.keys()].some((name) => name.startsWith(`${path}/`)) || !await own(child, path)) return false;
+          } else {
+            const value = known.get(path);
+            if (!value) return false;
+            if (value.revision && revision(child.eTag) !== value.revision) return false;
+            if (!value.revision) {
+              const current = await read(record, path, { item: child, revision: revision(child.eTag) });
+              if (current?.source !== value.source) return false;
+            }
+          }
+        }
+        return true;
+      }
+      if (!await own(parent)) return false;
+      const response = await send(`${graph}/items/${encodeURIComponent(parent.id)}`, { method: "DELETE" });
+      if (response.status === 404) return true;
+      if (response.status === 409 || response.status === 412) return false;
+      if (!response.ok) throw failure("provider", "The cancelled OneDrive copy could not be removed.");
+      folders.delete(key(record.remote));
+      return true;
+    }
+
+    return Object.freeze({ projectFolder, directory, project, list, tree, meta, read, write, remove, removeFolder, root, location: pathOf, revision });
   }
 
   return Object.freeze({ createProvider, revision: (value) => {

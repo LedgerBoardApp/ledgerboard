@@ -41,10 +41,11 @@ test('the landing page is the site entry and shares its heading, actions and ali
   await expect(landing(page).getByRole('button', { name: 'New diagram' })).toBeVisible();
   await expect(landing(page).getByRole('button', { name: 'open your own' })).toBeVisible();
   await page.locator('#landingOpenMenuButton').click();
-  await expect(landing(page).getByRole('menuitem', { name: 'Folder on this computer' })).toBeVisible();
-  await expect(landing(page).getByRole('menuitem', { name: 'File' })).toBeVisible();
-  await expect(landing(page).getByRole('menuitem', { name: 'OneDrive' })).toBeVisible();
-  await expect(landing(page).getByRole('menuitem', { name: 'GitHub' })).toBeVisible();
+  const chooser = page.getByRole('dialog', { name: 'Open a project' });
+  await expect(chooser).toBeVisible();
+  await expect(chooser.getByRole('button', { name: /This computer/ })).toBeVisible();
+  await expect(chooser.getByRole('button', { name: /OneDrive/ }).first()).toBeVisible();
+  await expect(chooser.getByRole('button', { name: /GitHub/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#landingOpenMenuButton')).toBeFocused();
   await expect(page.locator('#appShell')).toBeHidden();

@@ -90,8 +90,9 @@ test('the standalone entry shows the working actions and guide', async ({ page }
   await expect(start(page).getByRole('button', { name: 'New diagram' })).toBeVisible();
   await expect(start(page).getByRole('button', { name: 'open your own' })).toBeVisible();
   await page.locator('#landingOpenMenuButton').click();
-  await expect(start(page).getByRole('menuitem', { name: 'Folder on this computer' })).toBeVisible();
-  await expect(start(page).getByRole('menuitem', { name: 'File' })).toBeVisible();
+  const chooser = page.getByRole('dialog', { name: 'Open a project' });
+  await expect(chooser.getByRole('button', { name: /This computer/ })).toBeVisible();
+  await expect(chooser.getByRole('button', { name: /OneDrive/ }).first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#appShell')).toBeHidden();
   await expect(workspace(page)).toBeHidden();
@@ -123,8 +124,7 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await page.locator('#startHomeLink').click();
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
-  await expect(page.getByRole('dialog', { name: 'Open a board folder' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Open a project' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#startNewBoardButton').focus();
   await page.keyboard.press('Space');
@@ -142,8 +142,12 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
     }];
   });
   await page.evaluate((source) => { window.__startDiagramSource = source; }, diagramSource('secondary-action', 'Secondary action'));
-  await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFileButton').focus();
+  await page.locator('#landingOpenApp').click();
+  await page.locator('#startDiagramsLink').click();
+  await expect(page.locator('#diagramsView')).toBeVisible();
+  if (await page.locator('#studioHome').isVisible()) await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+  else await page.getByTestId('topbar-more').click();
+  await page.getByRole('menuitem', { name: 'Open a file…' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('topbar-title')).toHaveText('Secondary action');
   await page.locator('#startHomeLink').click();
@@ -152,12 +156,11 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
   await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram 2');
 });
 
-test('the folder guide queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
+test('the project dialog queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
   await page.evaluate(async () => {
-    const dialog = document.getElementById('startGuideDialog');
+    const dialog = document.getElementById('projectPlaceDialog');
     const closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
     dialog.close();
     document.getElementById('startNewBoardButton').focus();
@@ -168,9 +171,8 @@ test('the folder guide queued close preserves a later focus and Escape still res
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await page.locator('#startHomeLink').click();
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
   await page.evaluate(() => {
-    window.__folderClosed = new Promise((resolve) => document.getElementById('startGuideDialog')
+    window.__folderClosed = new Promise((resolve) => document.getElementById('projectPlaceDialog')
       .addEventListener('close', resolve, { once: true }));
   });
   await page.keyboard.press('Escape');
@@ -421,12 +423,12 @@ test('Open folder explains permissions before selecting and shows recovery for m
   });
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
-  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
-  const guide = page.getByRole('dialog', { name: 'Open a board folder' });
+  const guide = page.getByRole('dialog', { name: 'Open a project' });
   await expect(guide).toBeVisible();
-  await expect(guide).toContainText('folder and its subfolders');
+  await expect(guide.getByRole('button', { name: /This computer/ })).toContainText('Pick the folder it is in.');
+  await expect(guide).toContainText('The board, its diagrams and their links all open together.');
   expect(await page.evaluate(() => window.__startPickerCalls)).toBe(0);
-  await guide.getByRole('button', { name: 'Choose board folder' }).click();
+  await guide.getByRole('button', { name: /This computer/ }).click();
   await expect.poll(() => page.evaluate(() => window.__startPickerCalls)).toBe(1);
   await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
   await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');
@@ -452,8 +454,7 @@ test('Home opens a valid board folder and returns to it without reopening the pi
   }, { 'BOARD.md': EMPTY_BOARD, 'KANBAN-CONFIG.md': CURRENT_CONFIG, 'KANBAN-HISTORY.md': HISTORY });
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
-  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
-  await page.getByRole('button', { name: 'Choose board folder' }).click();
+  await page.getByRole('dialog', { name: 'Open a project' }).getByRole('button', { name: /This computer/ }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Current board');
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
@@ -477,13 +478,14 @@ test('Home offers real fallback import and drop paths when direct folder access 
   });
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
-  await start(page).getByRole('menuitem', { name: 'Folder on this computer' }).click();
-  const guide = page.getByRole('dialog', { name: 'Open a board folder' });
-  await expect(guide).toContainText('cannot open local folders directly');
-  await expect(guide.getByRole('button', { name: 'Choose board folder' })).toBeHidden();
-  await expect(guide.getByRole('button', { name: 'Import board files' })).toBeVisible();
-  await expect(guide.getByRole('button', { name: 'Import board folder' })).toBeVisible();
+  const guide = page.getByRole('dialog', { name: 'Open a project' });
+  await guide.getByRole('button', { name: /This computer/ }).click();
+  await expect(guide).toContainText('Works in Chrome and Edge. You can open a project from OneDrive here.');
   await page.keyboard.press('Escape');
+  await page.locator('#landingOpenApp').click();
+  await expect(page.getByRole('button', { name: 'Import board files' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import board folder' })).toBeVisible();
+  await page.locator('#startHomeLink').click();
   await page.evaluate((sources) => {
     const transfer = new DataTransfer();
     for (const [name, source] of Object.entries(sources)) {
@@ -506,8 +508,10 @@ test('Open file uses the real diagram picker without a board and keeps About rea
   });
   await page.goto('/?standalone');
   await page.evaluate((source) => { window.__startDiagramSource = source; }, diagramSource('from-home', 'From home'));
-  await page.locator('#landingOpenMenuButton').click();
-  await start(page).getByRole('menuitem', { name: 'File' }).click();
+  await page.locator('#landingOpenApp').click();
+  await page.locator('#startDiagramsLink').click();
+  await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open a file…' }).click();
   await expect(page.getByTestId('topbar-title')).toHaveText('From home');
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();

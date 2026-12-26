@@ -148,11 +148,20 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = name === 'app' || name === 'standalone';
+    const syntax = ['app', 'board-model', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: syntax,
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model' || name === 'standalone',
+      minifySyntax: syntax, keepNames: name === 'standalone',
     }).code.trimEnd() : source;
-    if (syntax) expected = expected.replace(/^\(function\s*\(/, `(function ${name === 'app' ? 'startKanbanApp' : 'initializeStandaloneHost'}(`);
+    if (syntax) {
+      expected = expected.replace(/\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
+        `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
+    }
+    if (name === 'standalone') {
+      const binding = expected.match(/\b[A-Za-z_$][\w$]*\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*"resumeProject"\s*\)/)?.[1];
+      assert.ok(binding);
+      expected = expected.replace(new RegExp(`\\b${binding.replaceAll('$', '\\$')}\\b`, 'g'), 'resumeProject');
+    }
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
@@ -161,10 +170,29 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script.source.includes('function hasUnsavedLocalWork'), name);
     }
     if (name === 'standalone') {
-      assert.ok(script?.source.startsWith('(function initializeStandaloneHost()'), name);
+      assert.ok(script?.source.includes('(function initializeStandaloneHost()'), name);
       assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
+});
+
+test('the compact board model retains its public API and can merge a board', () => {
+  const html = buildWebviewHtml();
+  const scripts = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="([^"]+)")?>([\s\S]*?)<\/script>/g)]
+    .map((match) => ({ name: match[1], source: match[2] }));
+  const storage = scripts.find(({ source }) => source.includes('function initStorageContract'));
+  const model = scripts.find(({ source }) => source.includes('function initBoardModel'));
+  assert.ok(storage);
+  assert.ok(model);
+  const window = {};
+  const context = vm.createContext({ window });
+  vm.runInContext(storage.source, context);
+  vm.runInContext(model.source, context);
+  const api = context.LedgerBoardModel;
+  const bundle = api.createDraftBundle();
+  const board = api.parseBoard(bundle.boardSource);
+  assert.equal(api.serializeBoard(board), bundle.boardSource);
+  assert.equal(typeof api.mergeBoardBundles, 'function');
 });
 
 test('the compact standalone host returns before touching storage or cloud services inside VS Code', () => {
@@ -191,6 +219,10 @@ test('the cold board compacts its app script without changing names or user-faci
     .map((match) => match[1]).find((value) => value.includes('function startKanbanApp'));
   assert.ok(script);
   assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.9);
+  const standalone = fs.readFileSync(repositoryPath('src', 'webview', 'standalone.js'), 'utf8');
+  const host = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1]).find((value) => value.includes('function initializeStandaloneHost'));
+  assert.ok(Buffer.byteLength(host) < Buffer.byteLength(standalone) * 0.55);
   for (const value of ['function startKanbanApp', 'function hasUnsavedLocalWork', 'No further column to the ', 'Ticket title', 'Filter by person']) {
     assert.ok(script.includes(value), value);
   }

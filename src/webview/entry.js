@@ -114,6 +114,11 @@
     paintRecent();
   }
 
+  function safari() {
+    return /safari/i.test(root.navigator?.userAgent || "") && !/chrome|chromium|android|edg|opr/i.test(root.navigator?.userAgent || "")
+      && !root.navigator?.standalone && !root.matchMedia?.("(display-mode: standalone)").matches;
+  }
+
   function paintRecent() {
     syncThemeButton();
     const link = byId("startContinue");
@@ -179,7 +184,7 @@
   function capture(event) {
     if (ready || host !== "site" || !(event.target instanceof Element) || event.button !== 0
         || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startOpenFolderButton, #startOpenFileButton, #startChooseFolderButton, #startChooseFileButton, #startGuideClose");
+    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startOpenFolderButton, #startOpenFileButton, #startChooseFolderButton, #startChooseFileButton, #startGuideClose, #projectPlaceClose, #projectPlaceComputer");
     if (!node) return;
     if (node.id === "startThemeButton") {
       event.preventDefault(); event.stopPropagation();
@@ -192,6 +197,11 @@
       byId("startGuideDialog")?.close();
       return;
     }
+    if (node.id === "projectPlaceClose") {
+      if (queued?.kind === "menu") { queued = null; acknowledge(null); }
+      byId("projectPlaceDialog")?.close();
+      return;
+    }
     let kind;
     if (node.id === "landingSample") kind = "sample";
     else if (node.id === "startNewBoardButton") kind = "board";
@@ -200,17 +210,31 @@
     else if (node.id === "landingOpenMenuButton") kind = "menu";
     else if (node.id === "startOpenFolderButton") kind = "folder-guide";
     else if (node.id === "startOpenFileButton" || node.id === "startChooseFileButton") kind = "file";
-    else if (node.id === "startChooseFolderButton") kind = "folder";
+    else if (node.id === "startChooseFolderButton" || node.id === "projectPlaceComputer" && byId("projectPlaceDialog")?.open) kind = "folder";
     if (!kind) return;
     event.preventDefault(); event.stopPropagation();
     queued = { kind, id: node.id };
     if (kind === "menu") {
-      if (byId("landingOpenMenu")?.hidden === false) { menu(false); queued = null; acknowledge(null); }
-      else { menu(true); acknowledge(node.id, "Open your own. Choose a folder or a file."); }
+      const dialog = byId("projectPlaceDialog");
+      if (dialog && !dialog.open) {
+        byId("projectPlaceTitle").textContent = "Open a project";
+        byId("projectPlaceCopy").textContent = "The board, its diagrams and their links all open together.";
+        byId("projectPlaceComputer").querySelector("span").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Pick the folder it is in." : "Works in Chrome and Edge.";
+        byId("projectPlaceComputer").querySelector("small").textContent = root.isSecureContext && typeof root.showDirectoryPicker === "function" ? "Any folder" : "Works in Chrome and Edge";
+        byId("projectPlaceOneDrive").querySelector("span").textContent = "Sign in to see your projects.";
+        byId("projectPlaceOneDrive").querySelector("small").textContent = "Apps / LedgerBoard";
+        byId("projectPlaceGithub").querySelector("span").textContent = "Sign in and pick a repository.";
+        byId("projectPlaceNameField").hidden = true;
+        byId("projectPlaceSummary").hidden = true;
+        dialog.dataset.mode = "open";
+        dialog.showModal();
+      }
+      acknowledge(node.id, "Opening projects.");
     } else if (kind === "folder-guide") {
       menu(false); guide("folder"); acknowledge(node.id, "Choose a board folder.");
     } else {
       if (kind === "folder" || kind === "file") menu(false);
+      if (kind === "folder" && node.id === "projectPlaceComputer") byId("projectPlaceDialog")?.close();
       if (kind === "folder" && byId("startGuideDialog")?.open) acknowledge(node.id, "Opening a board folder.");
       else acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
         : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project." : "Opening a diagram file.");
@@ -227,7 +251,7 @@
     const next = queued;
     queued = null;
     acknowledge(null);
-    if (next.kind === "menu") return;
+    if (next.kind === "menu" && actions.has("menu")) { perform(next); return; }
     if (next.kind === "folder-guide") { guide("folder"); return; }
     perform(next);
   }
@@ -307,7 +331,7 @@
   }
   fonts();
   root.LedgerBoardEntry = Object.freeze({
-    host, route, view, theme: paintTheme, project, projectName, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
+    host, route, view, theme: paintTheme, project, projectName, safari, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
     connect, ready: complete, pending, recover, guide, menu, announce, paint: paintRecent, fonts, requestContinue,
   });
 })(window);

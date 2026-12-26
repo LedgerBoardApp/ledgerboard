@@ -27,7 +27,7 @@
 
   const FILE_POLL_MS = 3000;
   const REQUEST_TIMEOUT_MS = 15_000;
-  const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect", "diagramOneDriveConnect", "diagramGithubConnect", "diagramPackOpen"]);
+  const INTERACTIVE = new Set(["diagramOpen", "diagramSaveAs", "diagramExport", "diagramChooseFolder", "diagramDriveConnect", "diagramOneDriveConnect", "diagramGithubConnect", "diagramPackOpen", "projectOpen"]);
   const TRANSFER_MODES = new Set(["import", "proposal", "model", "tidy", "mermaid", "png"]);
   const PENDING_INPUT_MODES = new Set(["import", "proposal", "model", "tidy"]);
   const MODEL_MODES = new Set(["model", "tidy"]);

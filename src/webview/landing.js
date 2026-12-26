@@ -4,7 +4,7 @@
   const SVG = "http://www.w3.org/2000/svg";
   const places = {
     computer: { path: ["Documents", "Website launch"], note: "Keep the board and its diagrams together in a folder on your computer." },
-    onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep separate copies of the board and each diagram in OneDrive. They do not sync as one folder." },
+    onedrive: { path: ["OneDrive", "Apps", "LedgerBoard", "Website launch"], note: "Keep the whole project in one OneDrive folder. Open it on any computer you sign in to; changes save by themselves." },
     github: { path: ["GitHub", "your-name", "website", "Website launch"], note: "Keep separate copies of the board and each diagram in GitHub. They do not sync as one folder." },
   };
 
@@ -19,7 +19,7 @@
   }
   function copy(value) { return structuredClone(value); }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, openProject, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
     const doc = root.document;
     const byId = (id) => doc.getElementById(id);
     const body = doc.body;
@@ -655,7 +655,8 @@
       });
       for (const button of home.querySelectorAll("[data-landing-provider]")) button.addEventListener("click", () => {
         closeOpenMenu();
-        openCloudDialog(button.dataset.landingProvider, byId("landingOpenMenuButton"));
+        if (button.dataset.landingProvider === "onedrive") openProject({ currentTarget: byId("landingOpenMenuButton") });
+        else openCloudDialog(button.dataset.landingProvider, byId("landingOpenMenuButton"));
       });
       for (const link of home.querySelectorAll("[data-landing-sample]")) link.addEventListener("click", (event) => {
         if (!plain(event)) return;
@@ -689,7 +690,7 @@
       if (!getBoard()) setView("board");
       newBoard();
     });
-    byId("landingOpenMenuButton").addEventListener("click", openMenu);
+    byId("landingOpenMenuButton").addEventListener("click", (event) => openProject(event));
     const openMenuElement = byId("landingOpenMenu");
     openMenuElement.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.preventDefault(); closeOpenMenu(true); return; }
@@ -707,7 +708,7 @@
     });
     byId("startOpenFolderButton").addEventListener("click", () => {
       closeOpenMenu();
-      openGuide("folder", byId("landingOpenMenuButton"));
+      openProject({ currentTarget: byId("landingOpenMenuButton") });
     });
     byId("startNewDiagramButton").addEventListener("click", () => { setView("diagrams"); void newDiagram(); });
     byId("startOpenFileButton").addEventListener("click", () => { closeOpenMenu(); setView("diagrams"); void openDiagram(); });
@@ -751,7 +752,7 @@
     root.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", (event) => { if (event.matches) stopAutoplay(); });
     updateDirectory({ canChoose: Boolean(root.isSecureContext) && typeof root.showDirectoryPicker === "function" });
     show(getView());
-    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, workspace: () => lastWorkspace });
+    return Object.freeze({ show, updateContinue, updateDirectory, openGuide, closeGuide, openCloudDialog, workspace: () => lastWorkspace });
   }
 
   root.LedgerBoardStart = Object.freeze({ create });
