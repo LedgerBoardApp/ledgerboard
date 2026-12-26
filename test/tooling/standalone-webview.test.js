@@ -148,11 +148,12 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = name === 'app' || name === 'standalone';
+    const syntax = ['app', 'board-model', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
-      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: syntax,
+      charset: 'utf8', legalComments: 'none', minifyWhitespace: true, minifyIdentifiers: name === 'board-model', minifySyntax: syntax,
     }).code.trimEnd() : source;
-    if (syntax) expected = expected.replace(/^\(function\s*\(/, `(function ${name === 'app' ? 'startKanbanApp' : 'initializeStandaloneHost'}(`);
+    if (syntax) expected = expected.replace(/^\(function(?:\s+[A-Za-z_$][\w$]*)?\s*\(/,
+      `(function ${{ app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name]}(`);
     const script = scripts.find((item) => item.name === name || item.source.includes(start));
     assert.ok(script?.source === expected, name);
     assert.doesNotThrow(() => new vm.Script(script.source), name);
@@ -165,6 +166,25 @@ test('the generated webview does not inject HTML indentation into classic script
       assert.ok(script.source.includes('function resumeProject'), name);
     }
   }
+});
+
+test('the compact board model retains its public API and can merge a board', () => {
+  const html = buildWebviewHtml();
+  const scripts = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="([^"]+)")?>([\s\S]*?)<\/script>/g)]
+    .map((match) => ({ name: match[1], source: match[2] }));
+  const storage = scripts.find(({ source }) => source.includes('function initStorageContract'));
+  const model = scripts.find(({ source }) => source.includes('function initBoardModel'));
+  assert.ok(storage);
+  assert.ok(model);
+  const window = {};
+  const context = vm.createContext({ window });
+  vm.runInContext(storage.source, context);
+  vm.runInContext(model.source, context);
+  const api = context.LedgerBoardModel;
+  const bundle = api.createDraftBundle();
+  const board = api.parseBoard(bundle.boardSource);
+  assert.equal(api.serializeBoard(board), bundle.boardSource);
+  assert.equal(typeof api.mergeBoardBundles, 'function');
 });
 
 test('the compact standalone host returns before touching storage or cloud services inside VS Code', () => {

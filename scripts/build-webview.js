@@ -9,8 +9,10 @@ const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src', 'webview');
 const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
-const SYNTAX_COMPACT = new Set(['app.js', 'entry.js', 'standalone.js', 'ticket-panel.js', 'storage-contract.js']);
-const IDENTIFIER_COMPACT = new Set(['entry.js']);
+const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js',
+  'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
+const IDENTIFIER_COMPACT = new Set(['entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js',
+  'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js']);
 
 function readSource(fileName) {
   return fs.readFileSync(path.join(SOURCE_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
@@ -71,7 +73,7 @@ function inlineScript(source, moduleName, spaces = 6) {
 
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
-  // Keep cold scripts compact without renaming APIs or changing literals.
+  // Keep cold scripts compact without renaming public APIs or changing literals.
   const wrapper = source.match(/^\s*(?:\/\/[^\n]*\n\s*)*\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
   source = transformSync(source, {
     charset: 'utf8',
