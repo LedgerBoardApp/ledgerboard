@@ -802,8 +802,8 @@
           const result = model.readDiagram(source);
           if (result.kind !== "editable") return source;
           const document = result.document;
-          const mine = model.readDiagram(local);
-          const tickets = new Set(mine.kind === "editable" ? mine.document.tickets ?? [] : []);
+          const mine = local ? model.readDiagram(local) : null;
+          const tickets = new Set(mine?.kind === "editable" ? mine.document.tickets ?? [] : []);
           return model.writeDiagram({ ...document, id, title: `${document.title} (other)`, tickets: (document.tickets ?? []).filter((ticket) => !tickets.has(ticket)) });
         },
         onState: (value) => {
@@ -2832,7 +2832,13 @@
           }
         }
         if (message.type === "projectCheck" && projectRecord) await projectSyncHost().check(projectRecord.id);
-        if (message.type === "projectConflicts" && projectRecord) result = { conflicts: await getProjectStore().conflicts(projectRecord.id) };
+        if (message.type === "projectConflicts" && projectRecord) {
+          const conflicts = await getProjectStore().conflicts(projectRecord.id);
+          for (const [path, value] of Object.entries(conflicts)) if (value.kind === "diagram" || value.kind === "board-deleted" || value.kind === "board-invalid") {
+            conflicts[path] = { ...value, local: await getProjectStore().read(projectRecord.id, path) };
+          }
+          result = { conflicts };
+        }
         if (message.type === "projectResolve" && projectRecord) await projectSyncHost().resolve(projectRecord.id, message.path, message.choice, { bundle: message.bundle });
         if (message.type === "projectRestore" && projectRecord) await projectSyncHost().restore(projectRecord.id, message.paths);
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: true, ...result });

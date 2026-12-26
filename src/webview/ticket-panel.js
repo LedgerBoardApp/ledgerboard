@@ -305,6 +305,17 @@
       return true;
     }
 
+    function rename(next) {
+      if (!isOpen() || !next || id === next) return;
+      id = next;
+      getState().editingCardId = next;
+      if (getState().cardFocusId) getState().cardFocusId = next;
+      elements.cardId.value = next;
+      namePanel(field("title").value);
+      render();
+      reveal(next);
+    }
+
     function menuItems() { return [...elements.cardPanelMenu.querySelectorAll("button:not([hidden]):not(:disabled)")]; }
 
     function openMenu() {
@@ -458,7 +469,7 @@
     }
 
     configure();
-    return { open, close, flush, pending, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle, focusField, invalidField };
+    return { open, close, rename, flush, pending, sync, values, suspended, fromSuspended, isOpen, closeMenu, onKeydown, growTitle, focusField, invalidField };
   }
 
   root.LedgerBoardTicketPanel = Object.freeze({ create });

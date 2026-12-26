@@ -853,6 +853,7 @@
       const mine = here.get(id)?.card;
       const theirs = there.get(id)?.card;
       if (!old && mine && theirs) {
+        if (sameMergeValue(mine, theirs)) { chosen.set(id, theirs); continue; }
         const conflict = ticketConflict(id, "id", null, mine, theirs, "id-collision");
         const decision = mergeChoice(resolutions, conflict, theirs);
         const renamedId = resolutions[conflict.id]?.renamedId;
@@ -861,10 +862,11 @@
           && !(renamedId && here.has(renamedId) && !before.has(renamedId) && !there.has(renamedId))) {
           const highest = [...tickets, ...parseHistory(base.historySource).events.map((item) => item.card),
             ...parseHistory(local.historySource).events.map((item) => item.card),
-            ...parseHistory(external.historySource).events.map((item) => item.card)]
+            ...parseHistory(external.historySource).events.map((item) => item.card), ...renames.values()]
             .map((item) => Number(item.slice(3))).filter(Number.isFinite);
           let next = highest.reduce((maximum, value) => Math.max(maximum, value), 0) + 1;
-          const newId = `AO-${String(next).padStart(3, "0")}`;
+          let newId = `AO-${String(next).padStart(3, "0")}`;
+          while (tickets.has(newId) || chosen.has(newId)) newId = `AO-${String(++next).padStart(3, "0")}`;
           renames.set(id, newId);
           chosen.set(newId, { ...mine, id: newId, detailValues: { ...mine.detailValues }, rawDetailLines: [...mine.rawDetailLines] });
         }
@@ -935,7 +937,7 @@
       conflicts.push({ id: "bundle:reference", scope: "bundle", kind: "reference", field: "bundle",
         base, local, external, message: error.message });
     }
-    return { bundle, conflicts, changes: describeBundleChanges(base, external) };
+    return { bundle, conflicts, changes: describeBundleChanges(base, external), ...(renames.size ? { renames: Object.fromEntries(renames) } : {}) };
   }
 
   function serializeMergeConfig(markdown, config) {

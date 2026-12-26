@@ -182,6 +182,14 @@ test('detects concurrent ID allocation and only renumbers a proposal with explic
   assert.equal(model.findCard(model.parseBoard(kept.bundle.boardSource), 'AO-006').card.title, 'Local proposal');
 });
 
+test('identical new tickets from two computers are not an ID collision', () => {
+  const base = bundle();
+  const next = bundle(board({ Inbox: [a(), b(), c(), d(), e('Same proposal')] }));
+  const result = merge(base, next, next);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(model.findCard(model.parseBoard(result.bundle.boardSource), 'AO-005').card.title, 'Same proposal');
+});
+
 test('merges configuration fields and directories by stable ID, preserving unknown fields', () => {
   const base = bundle(undefined, fixtures.FUTURE_FIELDS_CONFIG);
   const local = bundle(undefined, configChange(base.configSource, (config) => {

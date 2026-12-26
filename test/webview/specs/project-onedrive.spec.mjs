@@ -740,6 +740,55 @@ test('an incoming board change keeps an open ticket and applies after it closes'
   await expect(page.locator('[data-card-id="AO-002"]')).toBeVisible();
 });
 
+test('a concurrent ticket number keeps both and an open panel follows the local ticket', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await choose(page, 'Two computers');
+  await saved(page, appFile('Two computers'));
+  await page.evaluate(() => { window.__baseBoard = window.__projectDrive.files()['Apps/LedgerBoard/Two computers/BOARD.md']; window.__projectDrive.offline(true); });
+  await quickAdd(page, 'Mine');
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, 'BOARD.md');
+  })).toContain('Mine');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Still typing');
+  await page.evaluate(() => {
+    const drive = window.__projectDrive;
+    const path = 'Apps/LedgerBoard/Two computers/BOARD.md';
+    const board = window.LedgerBoardModel.parseBoard(window.__baseBoard);
+    const card = window.LedgerBoardModel.createCard(board, { title: 'Theirs', area: 'general' });
+    card.id = 'AO-001';
+    board.columns[0].cards.push(card);
+    drive.put(path, window.LedgerBoardModel.serializeBoard(board));
+    drive.offline(false);
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  });
+  await expect(page.locator('#toastRegion')).toContainText('AO-001 was already taken. Yours is AO-002 now.');
+  await expect(page.locator('#cardId')).toHaveValue('AO-002');
+  await expect(page.locator('#cardTitle')).toHaveValue('Still typing');
+  await page.locator('#cardDialog [data-close-dialog]').click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Theirs');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Still typing');
+});
+
+test('an unreadable board in OneDrive stays separate and offers to save ours again', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Good board');
+  await choose(page, 'Readable');
+  await saved(page, appFile('Readable'));
+  await page.evaluate(() => {
+    window.__projectDrive.put('Apps/LedgerBoard/Readable/BOARD.md', '# Shopping list\n- Milk');
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  });
+  await expect(page.locator('#projectConflictTitle')).toHaveText('BOARD.md in OneDrive cannot be read.');
+  await expect(page.locator('#projectConflictCopy')).toHaveText('Your copy is still here.');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Good board');
+  await page.locator('#projectConflictSave').click();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Readable/BOARD.md'])).toContain('Good board');
+});
+
 for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'computer']) {
   test(`a change immediately before ${route} reaches its working copy`, async ({ page }) => {
     await fake(page);

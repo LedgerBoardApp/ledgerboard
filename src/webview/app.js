@@ -1858,9 +1858,11 @@
     projectConflicts.set(path, value);
     if (state.currentView === "home" || sampleActive() || value.held && !force) return;
     projectConflictPath = path;
-    const board = value.kind === "board-deleted";
-    elements.projectConflictTitle.textContent = board ? "This board was deleted in OneDrive." : "This diagram changed in both places.";
-    elements.projectConflictCopy.textContent = board ? "Your board is still here. Keep it on this device or save it to OneDrive again."
+    const board = value.kind === "board-deleted" || value.kind === "board-invalid";
+    elements.projectConflictTitle.textContent = value.kind === "board-invalid" ? `${path} in OneDrive cannot be read.`
+      : value.kind === "board-deleted" ? "This board was deleted in OneDrive." : "This diagram changed in both places.";
+    elements.projectConflictCopy.textContent = value.kind === "board-invalid" ? "Your copy is still here."
+      : board ? "Your board is still here. Keep it on this device or save it to OneDrive again."
       : "Both versions are safe. Which one would you like to use?";
     elements.projectConflictPictures.hidden = board;
     elements.projectConflictMine.hidden = board;
@@ -1868,6 +1870,7 @@
     elements.projectConflictBoth.hidden = board;
     elements.projectConflictKeep.hidden = !board;
     elements.projectConflictSave.hidden = !board;
+    elements.projectConflictSave.textContent = value.kind === "board-invalid" ? "Save mine again" : "Save it again";
     elements.projectConflictMessage.hidden = true;
     if (!board) {
       projectConflictPicture(elements.projectConflictMinePicture, value.local, "Mine");
@@ -1879,7 +1882,7 @@
   }
 
   function openPendingProjectConflict(force = false) {
-    const item = [...projectConflicts].find(([, value]) => (value.kind === "diagram" || value.kind === "board-deleted") && (force || !value.held));
+    const item = [...projectConflicts].find(([, value]) => (value.kind === "diagram" || value.kind === "board-deleted" || value.kind === "board-invalid") && (force || !value.held));
     if (!item && state.projectBoardConflictPath) {
       state.mergePanelHidden = false;
       renderMergeConflicts();
@@ -1887,7 +1890,12 @@
       return Boolean(state.mergeConflicts.length);
     }
     if (!item) return false;
-    showProjectConflict(...item, { force });
+    if (item[1].kind === "diagram") {
+      void projectRequest("projectConflicts").then((reply) => {
+        if (reply.ok && reply.conflicts?.[item[0]]) showProjectConflict(item[0], reply.conflicts[item[0]], { force });
+        else showProjectConflict(...item, { force });
+      });
+    } else showProjectConflict(...item, { force });
     return true;
   }
 
@@ -3254,7 +3262,28 @@
       elements.projectPlaceWait.hidden = false;
     } else if (message.type === "projectRemote") {
       if (message.id !== state.project?.id) return;
-      if (message.kind === "diagram-conflict" || message.kind === "board-deleted") showProjectConflict(message.path, message.conflict);
+      if (["diagram-conflict", "board-deleted", "board-invalid"].includes(message.kind)) showProjectConflict(message.path, message.conflict);
+      if (message.kind === "ticket-renamed") {
+        if (message.bundle?.boardSource && state.board) {
+          state.board = model.parseBoard(message.bundle.boardSource);
+          state.boardSource = message.bundle.boardSource;
+          if (message.bundle.configSource && !state.dirtyConfig) {
+            state.config = model.parseConfig(message.bundle.configSource);
+            state.configSource = message.bundle.configSource;
+          }
+          if (message.bundle.historySource) state.historySource = message.bundle.historySource;
+          renderBoard();
+        }
+        for (const [old, next] of Object.entries(message.renames || {})) {
+          if (state.editingCardId === old) ticketPanel.rename(next);
+          if (state.cardFocusId === old) state.cardFocusId = next;
+          if (diagramReturnTicket === old) diagramReturnTicket = next;
+          if (diagramPickerTicket === old) diagramPickerTicket = next;
+          if (state.actionMenuCardId === old) state.actionMenuCardId = next;
+        }
+        const messages = Object.entries(message.renames || {}).map(([old, next]) => `${old} was already taken. Yours is ${next} now.`);
+        if (messages.length) showToast(messages.join(" "), "info");
+      }
       if (message.kind === "board-conflict") {
         const path = message.path || message.paths?.[0];
         if (path) {

@@ -16,6 +16,15 @@ function trackedSync(options) {
   return sync;
 }
 
+function strictLocks() {
+  const held = new Set();
+  return { request(name, work) {
+    if (held.has(name)) return Promise.reject(new Error(`Lock ${name} is already held`));
+    held.add(name);
+    return Promise.resolve().then(work).finally(() => held.delete(name));
+  } };
+}
+
 function fakeProvider() {
   const files = new Map();
   const calls = [];
@@ -68,6 +77,7 @@ function fakeIndexedDB() {
   let lostConnection = null;
   let last = null;
   let opened = 0;
+  const waiting = [];
   const storageKey = (value) => typeof value === 'string' ? value : JSON.stringify(value);
   const database = () => {
     const connection = {
@@ -84,18 +94,40 @@ function fakeIndexedDB() {
           delete(key) { if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
         };
       } };
-      if (!hangingTransactions) globalThis.queueMicrotask(() => transaction.oncomplete?.());
+      if (!hangingTransactions) globalThis.setImmediate(() => transaction.oncomplete?.());
       return transaction;
     },
     };
     last = connection;
     return connection;
   };
-  return { open() { opened++; const request = {}; if (!hangingOpen) globalThis.queueMicrotask(() => { request.result = database(); request.onsuccess?.(); }); return request; },
+  return { open() { opened++; const request = {}; if (hangingOpen) waiting.push(request); else globalThis.queueMicrotask(() => { request.result = database(); request.onsuccess?.(); }); return request; },
     fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; },
     hangOpen(value) { hangingOpen = value; }, hangTransactions(value) { hangingTransactions = value; },
+    releaseOpen() { for (const request of waiting.splice(0)) { request.result = database(); request.onsuccess?.(); } },
     get opened() { return opened; }, calls };
 }
+
+test('a late IndexedDB answer adopts the connection and writes what waited in memory', async () => {
+  const indexed = fakeIndexedDB();
+  indexed.hangOpen(true);
+  const store = project.createStore(indexed, { timeout: 5 });
+  const ready = [];
+  let notify;
+  const notified = new Promise((resolve) => { notify = resolve; });
+  store.subscribe((id, path, remote, kind) => { if (kind === 'ready') { ready.push([id, path]); notify(); } });
+  const record = await store.create({ name: 'Late project' });
+  await store.write(record.id, 'BOARD.md', 'kept');
+  assert.equal(store.persistent, false);
+  indexed.hangOpen(false);
+  indexed.releaseOpen();
+  await notified;
+  assert.equal(store.persistent, true);
+  assert.deepEqual(ready, [[null, '__ready__']]);
+  assert.equal((await store.active()).id, record.id);
+  assert.equal(await store.read(record.id, 'BOARD.md'), 'kept');
+  assert.equal((await project.createStore(indexed).list(record.id))[0].name, 'Late project');
+});
 
 test('the working folder keeps board, diagrams and packs and reports file changes without permission APIs', async () => {
   const { store, record, folder } = await setup();
@@ -418,7 +450,7 @@ async function boardSetup() {
   for (const [path, source] of Object.entries(bundle([base.boardSource, base.configSource, base.historySource]))) {
     await store.write(record.id, path, source);
   }
-  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles });
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
   sync.place(record.id, 'onedrive');
   await sync.flush(record.id);
   return { store, record, provider, base, sync };
@@ -537,10 +569,12 @@ test('a gone project or all its files never empties the working copy', async () 
 });
 
 test('same ticket ids changed in both places stay conflicts and can keep both', async () => {
-  const { store, record, provider } = await boardSetup();
+  const { store, record, provider, sync } = await boardSetup();
+  await store.write(record.id, board, ticket(await store.read(record.id, board), 'Original', 'AO-001'));
+  await sync.flush(record.id);
   const base = await store.read(record.id, board);
-  const local = ticket(base, 'Same id here', 'AO-001');
-  const remote = ticket(base, 'Same id there', 'AO-001');
+  const local = base.replace('Original', 'Same id here');
+  const remote = base.replace('Original', 'Same id there');
   await store.write(record.id, board, local);
   provider.files.set(board, { source: remote, revision: 'outside' });
   const incoming = [];
@@ -555,6 +589,147 @@ test('same ticket ids changed in both places stay conflicts and can keep both', 
   assert.equal(conflict.remote.boardSource, remote);
   assert.ok(incoming.some((value) => value.kind === 'board-conflict'));
   assert.equal(other.state(record.id).state, 'conflict');
+});
+
+test('a strict lock releases before a check flushes unsent work', async () => {
+  const { store, record, provider } = await boardSetup();
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks(), merge: model.mergeBoardBundles });
+  sync.place(record.id, 'onedrive');
+  await store.write(record.id, board, ticket(await store.read(record.id, board), 'Still unsent'));
+  await sync.check(record.id);
+  assert.equal(provider.files.get(board).source, await store.read(record.id, board));
+  assert.equal(sync.state(record.id).state, 'saved');
+});
+
+test('incoming decisions compare the current file inside the database transaction', async () => {
+  const indexed = fakeIndexedDB();
+  const store = project.createStore(indexed);
+  const record = await store.create({ name: 'Atomic' });
+  await store.write(record.id, 'diagrams/one.ledgerdraw', 'initial');
+  assert.deepEqual(await store.accept(record.id, [{ path: 'diagrams/one.ledgerdraw', source: 'remote', expected: 'old' }]), []);
+  assert.equal(await store.read(record.id, 'diagrams/one.ledgerdraw'), 'initial');
+  assert.deepEqual(await store.accept(record.id, [{ path: 'diagrams/one.ledgerdraw', source: 'remote', expected: 'initial' }]), ['diagrams/one.ledgerdraw']);
+  assert.equal(await store.read(record.id, 'diagrams/one.ledgerdraw'), 'remote');
+});
+
+test('a file edited during a remote read is reconsidered instead of overwritten', async () => {
+  const { store, record } = await setup();
+  const provider = fakeProvider();
+  const path = 'diagrams/one.ledgerdraw';
+  await store.update(record.id, { place: 'onedrive' });
+  await store.write(record.id, path, 'base');
+  const sync = trackedSync({ store, provider, delay: 60_000, locks: strictLocks() });
+  sync.place(record.id, 'onedrive');
+  await sync.flush(record.id);
+  provider.files.set(path, { source: 'remote', revision: 'outside' });
+  const original = provider.read;
+  let start; let release;
+  const started = new Promise((resolve) => { start = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  provider.read = async (...args) => { start(); await gate; return original(...args); };
+  const checking = sync.check(record.id);
+  await started;
+  await store.write(record.id, path, 'typed while reading');
+  release();
+  await checking;
+  assert.equal(await store.read(record.id, path), 'typed while reading');
+  assert.equal((await store.conflicts(record.id))[path].kind, 'diagram');
+  assert.equal(provider.files.get(path).source, 'remote');
+});
+
+test('a deletion arriving during a local edit is reconsidered', async () => {
+  const { store, record } = await setup();
+  const provider = fakeProvider();
+  const path = 'diagrams/one.ledgerdraw';
+  await store.update(record.id, { place: 'onedrive' });
+  await store.write(record.id, path, 'base');
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  await sync.flush(record.id);
+  provider.files.delete(path);
+  const original = provider.tree;
+  let start; let release;
+  const started = new Promise((resolve) => { start = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  provider.tree = async (...args) => { start(); await gate; return original(...args); };
+  const checking = sync.check(record.id);
+  await started;
+  await store.write(record.id, path, 'typed during deletion');
+  release();
+  await checking;
+  assert.equal(await store.read(record.id, path), 'typed during deletion');
+  assert.equal(provider.files.get(path).source, 'typed during deletion');
+});
+
+test('Mine and Keep both use edits made after the question opened', async () => {
+  const { store, record } = await setup();
+  const path = 'diagrams/one.ledgerdraw';
+  const provider = fakeProvider();
+  await store.update(record.id, { place: 'onedrive' });
+  await store.write(record.id, path, 'base');
+  const sync = trackedSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  await sync.flush(record.id);
+  await store.write(record.id, path, 'first');
+  provider.files.set(path, { source: 'remote', revision: 'outside' });
+  await sync.check(record.id);
+  await store.write(record.id, path, 'edited an hour later');
+  await sync.resolve(record.id, path, 'mine');
+  assert.equal(provider.files.get(path).source, 'edited an hour later');
+  await store.write(record.id, path, 'another edit');
+  provider.files.set(path, { source: 'other', revision: 'new-outside' });
+  await sync.check(record.id, { force: true });
+  await store.write(record.id, path, 'latest for both');
+  await sync.resolve(record.id, path, 'keep-both');
+  assert.equal(await store.read(record.id, path), 'latest for both');
+  assert.equal(await store.read(record.id, 'diagrams/one (other).ledgerdraw'), 'other');
+});
+
+test('an invalid remote board stays out and only a missing BOARD.md asks a question', async () => {
+  const { store, record, provider } = await boardSetup();
+  const sync = trackedSync({ store, provider, delay: 60_000, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+  sync.place(record.id, 'onedrive');
+  const local = await store.read(record.id, board);
+  provider.files.set(board, { source: '# Shopping list\n- Milk', revision: 'invalid' });
+  await sync.check(record.id);
+  assert.equal(await store.read(record.id, board), local);
+  assert.equal((await store.conflicts(record.id))[board].kind, 'board-invalid');
+  assert.equal(provider.files.get(board).source, '# Shopping list\n- Milk');
+  await sync.resolve(record.id, board, 'save');
+  assert.equal(provider.files.get(board).source, local);
+  provider.files.delete('KANBAN-CONFIG.md');
+  provider.files.delete('KANBAN-HISTORY.md');
+  await sync.check(record.id, { force: true });
+  assert.equal(provider.files.has('KANBAN-CONFIG.md'), true);
+  assert.equal(provider.files.has('KANBAN-HISTORY.md'), true);
+  assert.deepEqual(await store.conflicts(record.id), {});
+});
+
+test('matching contents take only the revision and concurrent new tickets keep both numbers', async () => {
+  const { store, record, provider } = await boardSetup();
+  const base = await store.read(record.id, board);
+  const sync = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles });
+  sync.place(record.id, 'onedrive');
+  provider.files.set(board, { source: base, revision: 'same-content' });
+  await sync.check(record.id);
+  assert.equal((await store.revision(record.id, board)).revision, 'same-content');
+  assert.deepEqual(await store.conflicts(record.id), {});
+  const local = ticket(base, 'Mine', 'AO-001');
+  const remote = ticket(base, 'Theirs', 'AO-001');
+  await store.write(record.id, board, local);
+  const path = 'diagrams/link.ledger.json';
+  await store.write(record.id, path, JSON.stringify({ version: 1, id: 'link', title: 'Link', tickets: ['AO-001'] }));
+  provider.files.set(board, { source: remote, revision: 'outside' });
+  const notices = [];
+  sync.close();
+  const incoming = trackedSync({ store, provider, delay: 60_000, merge: model.mergeBoardBundles, onRemote: (value) => notices.push(value) });
+  incoming.place(record.id, 'onedrive');
+  await incoming.check(record.id);
+  assert.deepEqual(await store.conflicts(record.id), {});
+  const cards = model.parseBoard(await store.read(record.id, board)).columns[0].cards;
+  assert.deepEqual(cards.map((card) => [card.id, card.title]), [['AO-001', 'Theirs'], ['AO-002', 'Mine']]);
+  assert.deepEqual(JSON.parse(await store.read(record.id, path)).tickets, ['AO-002']);
+  assert.ok(notices.some((value) => value.kind === 'ticket-renamed' && value.renames['AO-001'] === 'AO-002'));
 });
 
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {
@@ -589,4 +764,32 @@ test('a remote file that disappears while it is read is not treated as empty', a
   assert.equal(await store.read(record.id, path), null);
   assert.equal((await store.revision(record.id, path)).deleted, true);
   assert.equal((await store.revision(record.id, path)).source, 'old');
+});
+
+test('legacy versions choose the newest leaf per diagram and leave their originals alone', () => {
+  const hash = (value) => value.repeat(64);
+  const token = (value) => value.repeat(32);
+  const item = (group, revision, parent, date, extension = 'ledgerdraw') => ({
+    name: `lb-diagram-v1-${hash(group)}-${token(revision)}-${parent === '0' ? '0' : token(parent)}-${hash(revision)}.${extension}`,
+    modified: date,
+  });
+  const first = item('a', '1', '0', '2026-12-20T00:00:00Z');
+  const child = item('a', '2', '1', '2026-12-21T00:00:00Z');
+  const sibling = item('a', '3', '1', '2026-12-22T00:00:00Z', 'ledger.json');
+  const second = item('b', '4', '0', '2026-12-19T00:00:00Z');
+  const board = ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'].map((name) => ({ name }));
+  assert.deepEqual(project.legacyFiles([...board, first, child, sibling, second]).versions.map((value) => value.name), [first, child, sibling, second].map((value) => value.name));
+  assert.equal(project.legacyFiles(board).board, true);
+  assert.deepEqual(project.legacyVersions([first, child, sibling, second]).map((value) => value.name), [sibling.name, second.name].sort());
+  assert.equal(project.legacyVersions([first, child]).at(0).name, child.name);
+});
+
+test('folder sorting, remote identity and changed dates are stable and human', () => {
+  assert.deepEqual(project.sortFolders([{ name: 'Plan 10' }, { name: 'Plan 2' }, { name: 'Alpha' }]).map((item) => item.name), ['Alpha', 'Plan 2', 'Plan 10']);
+  assert.equal(project.sameRemote({ root: 'drive', path: ['A'], id: '1' }, { root: 'drive', path: ['Renamed'], id: '1' }), true);
+  assert.equal(project.sameRemote({ root: 'drive', path: ['A'], id: '1' }, { root: 'drive', path: ['A'], id: '2' }), false);
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  assert.equal(project.relativeDate('2026-12-24T23:00:00Z', now), 'Changed yesterday');
+  assert.equal(project.relativeDate('2026-12-25T01:00:00Z', now), 'Changed today');
+  assert.equal(project.diagramPath('A/B', '.ledgerdraw', new Set(['diagrams/A-B.ledgerdraw'])), 'diagrams/A-B 2.ledgerdraw');
 });
