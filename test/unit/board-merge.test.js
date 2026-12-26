@@ -67,15 +67,17 @@ test('deleted configuration stays when the other side uses or changes it, withou
     [(doc, config) => { config.people = config.people.filter((item) => item.id !== 'sam'); },
       (doc) => { model.findCard(doc, 'AO-001').card.detailValues.assignee = 'sam'; }, 'people', 'sam'],
   ];
-  for (const [remove, change, list, id] of scenarios) for (const turned of [false, true]) {
-    const external = editBundle(start, turned ? change : remove);
-    const local = editBundle(start, turned ? remove : change);
-    const result = model.mergeBoardBundles({ base: start, local, external, project: true });
-    assert.deepEqual(result.conflicts, []);
-    model.validateBundleSources(result.bundle.boardSource, result.bundle.configSource, result.bundle.historySource);
-    assert.ok(model.parseConfig(result.bundle.configSource)[list].some((entry) => entry.id === id));
-    if (list === 'columns' && model.findCard(model.parseBoard(local.boardSource), 'AO-001').column.id === 'doing') {
-      assert.deepEqual(ids(result.bundle.boardSource, 'doing'), ['AO-001']);
+  for (const [remove, change, list, id] of scenarios) {
+    for (const turned of [false, true]) {
+      const external = editBundle(start, turned ? change : remove);
+      const local = editBundle(start, turned ? remove : change);
+      const result = model.mergeBoardBundles({ base: start, local, external, project: true });
+      assert.deepEqual(result.conflicts, []);
+      model.validateBundleSources(result.bundle.boardSource, result.bundle.configSource, result.bundle.historySource);
+      assert.ok(model.parseConfig(result.bundle.configSource)[list].some((entry) => entry.id === id));
+      if (list === 'columns' && model.findCard(model.parseBoard(local.boardSource), 'AO-001').column.id === 'doing') {
+        assert.deepEqual(ids(result.bundle.boardSource, 'doing'), ['AO-001']);
+      }
     }
   }
   const local = editBundle(start, (doc, config) => { config.columns = config.columns.filter((item) => item.id !== 'doing'); });
