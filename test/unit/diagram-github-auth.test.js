@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createDiagramGithubBroker } = require('../../src/webview/diagram-github-auth.js');
 
-const { Response } = globalThis;
+const { AbortController, Response } = globalThis;
 
 test('the browser broker opens GitHub synchronously and polls with a separate key without exposing tokens', async () => {
   const calls = [];
@@ -40,7 +40,7 @@ test('the browser broker rejects unreviewed origins and permits loopback only as
 test('GitHub sign-in ignores a closed popup and keeps polling until the service accepts it', async () => {
   const states = [];
   let polls = 0;
-  let closed = true;
+  const closed = true;
   let clock = 0;
   const broker = createDiagramGithubBroker({
     origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => closed, close: () => {} }),

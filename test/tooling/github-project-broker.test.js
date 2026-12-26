@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
 
+const { Request, Response } = globalThis;
 const origin = 'https://ledgerboard.app';
 const key = 'k'.repeat(43);
 const hash = (value) => crypto.createHash('sha1').update(`blob ${Buffer.byteLength(value)}\0`).update(value).digest('hex');
@@ -40,14 +41,16 @@ function fake({ files = {}, empty = false, privateRepo = true, push = true } = {
       }
       if (data.query.includes('isTruncated')) {
         const entries = {};
-        for (const [key, value] of Object.entries(data.variables)) if (/^p\d+$/.test(key)) {
-          const path = value.slice(value.indexOf(':') + 1);
-          const commit = value.slice(0, value.indexOf(':'));
-          const source = (state.snapshots.get(commit) || state.files).get(path);
-          if (source === undefined) { entries[`f${key.slice(1)}`] = null; continue; }
-          const size = Buffer.byteLength(source);
-          entries[`f${key.slice(1)}`] = state.large.has(path) ? { oid: hash(source), byteSize: 512001, isTruncated: true, text: '' }
-            : { oid: hash(source), byteSize: size, isTruncated: size > 512000, text: size > 512000 ? source.slice(0, 512000) : source };
+        for (const [key, value] of Object.entries(data.variables)) {
+          if (/^p\d+$/.test(key)) {
+            const path = value.slice(value.indexOf(':') + 1);
+            const commit = value.slice(0, value.indexOf(':'));
+            const source = (state.snapshots.get(commit) || state.files).get(path);
+            if (source === undefined) { entries[`f${key.slice(1)}`] = null; continue; }
+            const size = Buffer.byteLength(source);
+            entries[`f${key.slice(1)}`] = state.large.has(path) ? { oid: hash(source), byteSize: 512001, isTruncated: true, text: '' }
+              : { oid: hash(source), byteSize: size, isTruncated: size > 512000, text: size > 512000 ? source.slice(0, 512000) : source };
+          }
         }
         return body({ data: { repository: entries } });
       }
@@ -62,10 +65,12 @@ function fake({ files = {}, empty = false, privateRepo = true, push = true } = {
       const tree = [...(state.snapshots.get(revision) || state.files)].map(([path, source]) => ({ path, sha: hash(source), type: 'blob', mode: '100644', size: Buffer.byteLength(source) }));
       for (const [path, sha] of state.symlinks) tree.push({ path, sha, type: 'blob', mode: '120000' });
       if (state.truncated && parsed.searchParams.has('recursive')) return body({ sha: state.head, tree: [], truncated: true });
-      if (state.truncated) return body({ sha: state.head, tree: [...new Set(tree.map((item) => item.path.split('/')[0]))].map((name) => {
-        const file = tree.find((item) => item.path === name);
-        return file || { path: name, type: 'tree', mode: '040000', sha: 'e'.repeat(40) };
-      }).flatMap((item) => item.type === 'tree' ? [item] : [item]), truncated: false });
+      if (state.truncated) {
+        return body({ sha: state.head, tree: [...new Set(tree.map((item) => item.path.split('/')[0]))].map((name) => {
+          const file = tree.find((item) => item.path === name);
+          return file || { path: name, type: 'tree', mode: '040000', sha: 'e'.repeat(40) };
+        }).flatMap((item) => item.type === 'tree' ? [item] : [item]), truncated: false });
+      }
       return body({ sha: state.head, tree, truncated: false });
     }
     if (path === '/repos/octo/project') return body({ default_branch: 'main' });

@@ -356,8 +356,10 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
       const details = await githubJson(token, `/repos/${owner}/${name}`);
       if (typeof details.default_branch === 'string') defaultBranch = details.default_branch;
     }
-    if (ref && !value.ref) return { private: value.isPrivate, mayWrite: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(value.viewerPermission),
-      defaultBranch, head: null };
+    if (ref && !value.ref) {
+      return { private: value.isPrivate, mayWrite: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(value.viewerPermission),
+        defaultBranch, head: null };
+    }
     const selected = ref ? value.ref : value.defaultBranchRef;
     return { private: value.isPrivate, mayWrite: ['ADMIN', 'MAINTAIN', 'WRITE'].includes(value.viewerPermission),
       defaultBranch, head: typeof selected?.target?.oid === 'string' && shaPattern.test(selected.target.oid) ? selected.target.oid : null,
@@ -394,11 +396,13 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
         return result.tree.map((entry) => ({ ...entry, path: item.path ? `${item.path}/${entry.path}` : entry.path }));
       }));
       remaining -= next.length;
-      for (const group of values) for (const entry of group) {
+      for (const entry of values.flat()) {
         if (entry.type === 'tree' && entry.path.split('/').at(-1) !== '.git') {
           if (rootOnly && !folder ? entry.path === 'diagrams' || entry.path.startsWith('diagrams/') : !folder
             || parts.some((part, index) => index < entry.path.split('/').length && entry.path.split('/')[index] !== part) === false
-            || entry.path.startsWith(`${folder}/`)) queue.push({ path: entry.path, sha: entry.sha });
+            || entry.path.startsWith(`${folder}/`)) {
+            queue.push({ path: entry.path, sha: entry.sha });
+          }
         } else if (entry.type === 'blob') entries.push(entry);
       }
     }

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const crypto = require('node:crypto');
+const { setImmediate } = require('node:timers');
 const project = require('../../src/webview/project-storage.js');
 const model = require('../../src/webview/board-model.js');
 const fixtures = require('../fixtures/board-fixtures.js');
@@ -43,8 +44,10 @@ function fake() {
     },
     async projectCommit(repository, branch, folder, head, message, additions, deletions) {
       state.expected.push(head);
-      if (head !== state.head) throw Object.assign(new Error('moved'), { code: 'moved', head: state.head,
-        files: Object.fromEntries([...state.files].map(([path, source]) => [path, hash(source)])) });
+      if (head !== state.head) {
+        throw Object.assign(new Error('moved'), { code: 'moved', head: state.head,
+          files: Object.fromEntries([...state.files].map(([path, source]) => [path, hash(source)])) });
+      }
       for (const change of additions) state.files.set(change.path, change.source);
       for (const change of deletions) state.files.delete(change.path);
       state.head = String(state.commits.length + 1).padStart(40, 'b');
@@ -73,7 +76,7 @@ test('a failed GitHub look never advances the head before its files have been re
 });
 
 test('a lost GitHub commit followed by a different board change never skips the look', async () => {
-  const { state, broker, provider, store, record } = await githubBoard();
+  const { state, provider, store, record } = await githubBoard();
   const sync = project.createSync({ store, provider, numbering: model, merge: model.mergeBoardBundles,
     validate: (bundle) => model.validateBundleSources(bundle.boardSource, bundle.configSource, bundle.historySource),
     authorized: () => true, delay: 60000 });
@@ -123,7 +126,7 @@ test('a refused GitHub commit leaves no unconfirmed file behind', async () => {
 
 test('GitHub busy looks retry without becoming errors, and access loss says so', async () => {
   const { broker, provider, store, record } = await githubBoard();
-  let time = 0;
+  const time = 0;
   let timerId = 0;
   const timers = new Map();
   const sync = project.createSync({ store, provider, numbering: model, authorized: () => true, delay: 60000, checkInterval: 1000,
