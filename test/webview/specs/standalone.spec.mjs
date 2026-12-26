@@ -2581,7 +2581,7 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.locator('#startHomeLink').click();
   await openOwn(page, 'startOpenFolderButton');
-  await expect(page.locator('#projectPlaceComputer')).toContainText('In a folder you pick');
+  await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
   await page.keyboard.press('Escape');
   await page.locator('#landingGuideButton').click();
   const guidance = page.getByRole('region', { name: 'What happens next' });
