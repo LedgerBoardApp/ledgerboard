@@ -58,6 +58,7 @@ test('a diagram keeps its project when the first board and ticket join it', asyn
   await page.locator('#startDiagramsLink').click();
   await page.getByTestId('topbar-home').click();
   await page.getByRole('button', { name: 'Link Bridge to tickets' }).click();
+  await expect(page.locator('.studio-ticket-links')).not.toContainText('null');
   await page.getByRole('button', { name: 'New ticket', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Ticket title' })).toBeFocused();
   await page.getByRole('textbox', { name: 'Ticket title' }).press('Escape');
@@ -69,7 +70,7 @@ test('a diagram keeps its project when the first board and ticket join it', asyn
   if (project) expect(await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active())?.id)).toBe(project);
 });
 
-test('a folder containing only diagrams opens, is named and survives Continue', async ({ page }) => {
+test('a folder containing only diagrams opens, is named and survives Continue', async ({ page, context }) => {
   await installDiagramFolder(page);
   await page.goto('/?standalone');
   await seedDiagramFolder(page, [{ path: 'Bridge.ledgerdraw', source: diagramSource('bridge', 'Bridge') }]);
@@ -81,6 +82,14 @@ test('a folder containing only diagrams opens, is named and survives Continue', 
   await expect(page.getByTestId('home-card').filter({ hasText: 'Bridge' })).toBeVisible();
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue workspace');
+  await page.reload();
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue workspace');
+  await expect(page.locator('#startContinue')).toBeVisible();
+  const second = await context.newPage();
+  await second.goto('/?standalone');
+  await expect(second.locator('#startContinue')).toHaveAccessibleName('Continue workspace');
+  await expect(second.locator('#startContinue')).toBeVisible();
+  await second.close();
   await page.locator('#startContinue').click();
   await expect(page.locator('#projectName')).toHaveText('workspace');
   await board(page);
@@ -130,10 +139,11 @@ test('an empty studio offers a ticket field and links the first ticket without l
   await start(page);
   await newDiagram(page);
   await page.getByTestId('topbar-link-tickets').click();
-  const title = page.getByRole('textbox', { name: 'Ticket title' });
+  const title = page.locator('.studio-ticket-links').getByRole('textbox', { name: 'Ticket title' });
   await expect(title).toBeFocused();
   await expect(page.getByText('Put it on a new ticket')).toBeVisible();
   await expect(page.getByText('No open tickets on this board.')).toBeHidden();
+  await expect(page.locator('.studio-ticket-links')).not.toContainText('null');
   const row = page.locator('.studio-ticket-links__new');
   const field = await row.getByRole('textbox').boundingBox();
   const add = await row.getByRole('button', { name: 'Add' }).boundingBox();
@@ -144,6 +154,8 @@ test('an empty studio offers a ticket field and links the first ticket without l
   await title.fill('From the drawing');
   await title.press('Enter');
   await expect(page.getByRole('checkbox', { name: 'AO-001: From the drawing' })).toBeChecked();
+  await expect(title).toBeHidden();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true })).toBeFocused();
   await expect(page.getByTestId('topbar-title')).toHaveText('Bridge');
   await expect(page.locator('#projectName')).toHaveText('Bridge');
   await page.keyboard.press('Escape');
@@ -256,7 +268,7 @@ test('a diagrams-only workspace in VS Code starts its board from the selected co
   await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
 });
 
-for (const width of [1280, 390]) {
+for (const width of [1280, 390, 375]) {
   test(`the empty Board tab keeps its invitation and toolbar in place at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?standalone#board');
@@ -264,8 +276,12 @@ for (const width of [1280, 390]) {
     const add = page.locator('#addCardButton');
     await expect(add).toBeEnabled();
     await expect(toolbar.getByRole('button', { name: 'Open a project' })).toBeVisible();
-    await expect(toolbar.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
-    await expect(toolbar.getByRole('button', { name: 'Dismiss tip' })).toBeVisible();
+    if (width < 380) await expect(toolbar.getByRole('button', { name: 'Try the sample board' })).toBeHidden();
+    else await expect(toolbar.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Dismiss tip' })).toBeHidden();
+    await expect(page.locator('#boardGuideButton svg')).toBeHidden();
+    await expect(page.locator('#boardGuideButton')).toHaveCSS('text-decoration-line', 'underline');
+    await expect(page.locator('#boardGuideButton')).toHaveCSS('font-size', width < 400 ? '12px' : '13px');
     await expect(toolbar.getByRole('button', { name: 'Filters' })).toBeHidden();
     await expect(toolbar.getByRole('button', { name: 'Analytics' })).toBeHidden();
     await expect(toolbar.getByRole('button', { name: 'Link diagrams' })).toBeHidden();
@@ -276,7 +292,7 @@ for (const width of [1280, 390]) {
     expect(open.x + open.width).toBeLessThan(action.x);
     await expect(page.locator('#column-inbox .draft-first-ticket')).toHaveText('What needs doing?');
     await expect(page.locator('#column-inbox #draftHint')).toHaveCount(0);
-    if (width === 390) await page.locator('#mobileColumnTabs [data-column="doing"]').click();
+    if (width < 760) await page.locator('#mobileColumnTabs [data-column="doing"]').click();
     await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
     await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'doing');
     await expect(page.locator('#column-doing #quickAddComposer textarea')).toBeFocused();
@@ -284,8 +300,30 @@ for (const width of [1280, 390]) {
     await expect(page.locator('#column-inbox .draft-first-ticket')).toHaveCount(0);
     await page.locator('#quickAddComposer').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('#column-inbox .draft-first-ticket')).toHaveText('What needs doing?');
+    await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+    await addTicket(page, 'In another column');
+    await expect(page.locator('#column-inbox .empty-column')).toContainText('Inbox is clear');
+    await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'doing');
   });
 }
+
+test('the ticket popover stays inside the phone after its New ticket field grows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page);
+  await page.locator('#startNewBoardButton').click();
+  await addTicket(page);
+  await newDiagram(page);
+  await page.getByTestId('topbar-home').click();
+  await page.getByRole('button', { name: 'Link Bridge to tickets' }).click();
+  await page.getByRole('button', { name: 'New ticket', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Ticket title' })).toBeVisible();
+  const bounds = await page.getByRole('dialog', { name: 'Which tickets should show it?' }).boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(8);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(382);
+  await page.getByRole('textbox', { name: 'Ticket title' }).press('Escape');
+  await expect(page.getByRole('textbox', { name: 'Ticket title' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true })).toBeFocused();
+});
 
 test('an empty ticket and diagram tray offer a new drawing, and Remove returns to Home', async ({ page }) => {
   await start(page);

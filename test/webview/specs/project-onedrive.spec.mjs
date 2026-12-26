@@ -917,7 +917,7 @@ test('removing a saved OneDrive project clears the bar and Continue and leaves t
   await expect(page.locator('#toastRegion .toast')).toHaveCount(1);
   await expect(page.locator('#toastRegion')).toContainText('“Garden plan” was removed from this device. It is still in OneDrive.');
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Garden plan/BOARD.md'])).toContain('Still in OneDrive');
-  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHomeLink')).toBeHidden();
   await expect(page.locator('#startContinue')).toBeHidden();
 });
 
@@ -1356,7 +1356,7 @@ test('the renamed project travels to a computer folder and survives reopening', 
   await expect.poll(() => page.evaluate(() => window.__projectFolder.source('KANBAN-CONFIG.md')))
     .toContain('"boardTitle": "The garden"');
   await expect(page.locator('#projectName')).toHaveText('The garden');
-  await expect(page).toHaveTitle('The garden · My Workspace');
+  await expect(page).toHaveTitle('LedgerBoard · The garden');
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
   await page.locator('#boardActionsToggle').click();

@@ -143,14 +143,21 @@ async function startupGate(page) {
         const createStore = value.createStore;
         storage = { ...value, createStore(...args) {
           const store = createStore(...args);
-          return { ...store, get persistent() { return store.persistent; }, async active() {
-            const record = await store.active();
+          const hold = async (record) => {
             if (record && window.sessionStorage.getItem('ledgerboard-test-hold-project')) {
               window.__startupGate.reached = true;
               await window.__startupGate.promise;
               window.__startupGate.finished = true;
             }
+          };
+          return { ...store, get persistent() { return store.persistent; }, async active() {
+            const record = await store.active();
+            await hold(record);
             return record;
+          }, async list(id) {
+            const records = await store.list(id);
+            if (id) await hold(records[0]);
+            return records;
           } };
         } };
       },

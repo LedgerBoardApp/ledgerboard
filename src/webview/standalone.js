@@ -63,6 +63,7 @@
   let projectPlaceAttempt = 0;
   let projectResume = false;
   let projectResumeWork = null;
+  let projectResumeSelection = null;
   const pendingRecoveries = new Map();
   let tabToken = null;
   let pendingOwner = null;
@@ -840,7 +841,12 @@
       const changed = !await sameDirectory(selected, directoryHandle || diagramDirectory) || Boolean(projectRecord);
       if (changed) {
         const loaded = await readBundle(selected);
-        window.LedgerBoardModel.validateBundleSources(loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource);
+        try {
+          window.LedgerBoardModel.validateBundleSources(loaded.bundle.boardSource, loaded.bundle.configSource, loaded.bundle.historySource);
+        } catch (error) {
+          if (error.canNormalize && !directoryHandle && !memoryBundle() && !providerAdapter) normalizationDirectory = selected;
+          throw error;
+        }
         await clearActiveProject({ keepRecent: true, clear: true });
       }
       if (!await load(selected, attempt, true)) return;
@@ -860,7 +866,7 @@
     dispatch({ type: "folderQuestion", name: selected.name });
   }
 
-  async function openComputerDiagrams(directory, attempt = connectionAttempt) {
+  async function openComputerDiagrams(directory, attempt = connectionAttempt, { show = true } = {}) {
     const changed = !await sameDirectory(directory, diagramDirectory || directoryHandle);
     if (changed) {
       await clearActiveProject({ keepRecent: true, clear: true });
@@ -886,7 +892,7 @@
     await reportDirectoryState();
     dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: directory.name });
     dispatch({ type: "diagramTreeChanged" });
-    dispatch({ type: "showDiagrams" });
+    if (show) dispatch({ type: "showDiagrams" });
   }
 
   async function startComputerFolder() {
@@ -995,9 +1001,15 @@
     if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || sampleEntry()) return;
     dispatch({ type: "entryReady", opening: true });
     try {
-      if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) await openComputerDiagrams(rememberedHandle, attempt);
+      if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
+        await openComputerDiagrams(rememberedHandle, attempt, { show: window.LedgerBoardEntry?.route()?.view !== "home" });
+      }
       else {
         await load(rememberedHandle, attempt, false, { deferOnSample: true });
+        if (attempt !== connectionAttempt) {
+          await reportDirectoryState();
+          return;
+        }
         computerFolderKind = "board";
         diagramDirectory = null;
       }
@@ -1387,6 +1399,13 @@
     const tab = tabProject();
     const target = window.location.hash.startsWith("#d=") ? window.location.hash.slice(3) : "";
     let record = tab?.id ? (await store.list(tab.id))[0] : tab ? null : await store.active();
+    if (tab?.id && !record) {
+      const active = await store.active();
+      window.LedgerBoardEntry?.project(null, undefined, !active);
+      tabProject({ id: null });
+    } else if (tab && !tab.id && !tab.computer) {
+      window.LedgerBoardEntry?.project(null, undefined, false);
+    }
     if (target) {
       const owner = await findDiagramProject(target, record);
       if (owner && owner.id !== record?.id) {
@@ -3841,7 +3860,7 @@
   }
 
   async function handleMessage(message) {
-    if (projectResumeWork && ["projectEnsure", "newBoard"].includes(message.type)) await projectResumeWork;
+    if (projectResumeSelection && ["projectEnsure", "newBoard"].includes(message.type)) await projectResumeSelection;
     if (message.type === "boardQuestions" && !projectRecord && directoryHandle) {
       await rememberFolderQuestions(directoryHandle, Array.isArray(message.questions) ? message.questions : []);
       return;
@@ -3993,8 +4012,10 @@
         } else {
           if (!projectResumeWork) projectResumeWork = (async () => {
             try {
-              if (!await resumeProject()) await resumeRememberedBoard();
+              projectResumeSelection = resumeProject();
+              if (!await projectResumeSelection) await resumeRememberedBoard();
             } finally {
+              projectResumeSelection = null;
               projectResumeWork = null;
             }
           })();
@@ -4261,6 +4282,12 @@
             && (["NotAllowedError", "SecurityError"].includes(error?.name) || error?.code === "permission")) {
           dispatch({ type: "entryRecovery", kind: "folder", code: error.code || error.name });
           await reportDirectoryState();
+          return;
+        }
+        if (["selectBoard", "openSavedBoard"].includes(message.type)
+            && (["NotAllowedError", "SecurityError"].includes(error?.name) || error?.code === "permission")
+            && !directoryHandle && projectRecord?.kind !== "board") {
+          await reportDirectoryState({ message: "Folder access was not granted. Reauthorize previous board or choose another folder to try again." });
           return;
         }
         if (error instanceof DOMException && error.name === "AbortError") {

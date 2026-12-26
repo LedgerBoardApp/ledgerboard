@@ -522,8 +522,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*work/);
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
-  await expect(page.locator('#freshBoardDialog')).toBeVisible();
-  await page.locator('#startFreshBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await quickAdd(page, 'Real draft ticket');
   await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
   await page.locator('[data-card-id="AO-001"] h3').click();

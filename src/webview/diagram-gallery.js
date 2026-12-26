@@ -801,7 +801,10 @@
       const field = el("input", { type: "text", "aria-label": "Ticket title", placeholder: "What needs doing?", maxlength: "500", required: true });
       const submit = el("button", { type: "submit", class: "studio-btn studio-btn--primary", text: "Add" });
       form.append(field, submit);
-      content.append(rows, empty, add, form);
+      content.append(rows);
+      if (empty) content.append(empty);
+      if (add) content.append(add);
+      content.append(form);
       const row = (ticket) => {
           const checkbox = el("input", { type: "checkbox", checked: linked.has(ticket.id) });
           let revision = 0;
@@ -828,12 +831,14 @@
         add.hidden = true;
         form.hidden = false;
         field.focus();
+        panel?.reposition?.();
       };
       const cancel = () => {
         form.hidden = true;
         field.value = "";
         add.hidden = false;
         add.focus();
+        panel?.reposition?.();
       };
       if (add) add.addEventListener("click", edit);
       field.addEventListener("keydown", (event) => {

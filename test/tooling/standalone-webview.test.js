@@ -245,13 +245,16 @@ test('standalone storage never serializes board content for permission recovery'
     'utf8',
   ).replace(/\r\n/g, '\n');
 
-  assert.doesNotMatch(standalone, /\b(?:localStorage|sessionStorage)\b/);
+  assert.doesNotMatch(standalone, /\blocalStorage\b/);
+  assert.match(standalone, /const TAB_PROJECT_KEY = "ledgerboard-tab-project"/);
+  assert.match(standalone, /sessionStorage\.setItem\(TAB_PROJECT_KEY, JSON\.stringify\(\{ token: tabToken, value \}\)\)/);
+  assert.doesNotMatch(standalone, /sessionStorage\.(?:setItem|getItem)\([^)]*(?:boardSource|configSource|historySource)/);
   assert.doesNotMatch(
     standalone,
     /\b(?:put|setItem|set)\s*\([^)]*(?:boardSource|configSource|historySource)/s,
   );
-  assert.match(standalone, /rememberDirectory\(handle, key = DIRECTORY_KEY\)/);
-  assert.match(standalone, /STORE\.put\(\{ handle \}, key\)/);
+  assert.match(standalone, /rememberDirectory\(handle, key = DIRECTORY_KEY, kind = "board"\)/);
+  assert.match(standalone, /STORE\.put\(\{ handle, kind,/);
   assert.match(standalone, /requestPermission\(\{ mode: "readwrite" \}\)/);
   assert.match(standalone, /STORE\.delete\(DIRECTORY_KEY\)/);
   assert.match(standalone, /type: "directoryState"/);

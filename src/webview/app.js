@@ -1740,7 +1740,8 @@
     elements.appShell.dataset.view = state.currentView;
     elements.boardWorkspace.hidden = !workspace;
     elements.boardToolbar.dataset.view = context;
-    elements.boardToolGroup.hidden = context !== "board" || !state.board && !standalone && !state.diagramWorkspace;
+    elements.boardToolGroup.hidden = context !== "board" || !state.board && !standalone && !state.diagramWorkspace
+      || standalone && !state.board && (!elements.folderRecoveryPanel.hidden || directoryNeedsPermission() || elements.welcomePanel.dataset.state === "error");
     for (const control of [elements.boardSearchControl, elements.showSearchButton, elements.filtersToggle, elements.boardAnalyticsButton, elements.boardLinkDiagramsButton]) {
       control.hidden = !state.board;
     }
@@ -1983,9 +1984,14 @@
       ? state.mobileColumn : firstColumnId();
   }
 
+  function directoryNeedsPermission() {
+    return state.directoryHasSavedBoard && ["prompt", "denied", "unknown"].includes(state.directoryPermission);
+  }
+
   function displayBoard() {
     if (state.board) return state.board;
-    if (!standalone && !state.diagramWorkspace || state.directoryOpening || !elements.folderRecoveryPanel.hidden || elements.welcomePanel.dataset.state === "error") return null;
+    if (!standalone && !state.diagramWorkspace || state.directoryOpening || directoryNeedsPermission()
+        || !elements.folderRecoveryPanel.hidden || elements.welcomePanel.dataset.state === "error") return null;
     if (!boardPreview) boardPreview = model.parseBoard(model.createDraftBundle().boardSource);
     return boardPreview;
   }
@@ -3731,7 +3737,7 @@
         elements.freshBoardDialog.showModal();
         return;
       }
-      startNewBoard();
+      startNewBoard({ columnId: firstColumnId() });
       return;
     }
     if (isDraft() && !draftHasContent() && !hasPendingBoardChanges()) {
@@ -3758,6 +3764,7 @@
   async function startNewBoard({ columnId = null, focus = true } = {}) {
     if (!standalone) return;
     if (keepUnfinishedCard()) return;
+    state.directoryOpening = false;
     boardOpening = true;
     elements.boardActionsToggle.disabled = true;
     if (columnId) {
@@ -4491,6 +4498,8 @@
 
     elements.welcomePanel.hidden = true;
     elements.welcomePanel.dataset.state = "ready";
+    delete elements.welcomePanel.dataset.recovery;
+    delete elements.welcomePanel.dataset.fallback;
     elements.welcomeTitle.textContent = "Open a project";
     elements.welcomeCopy.replaceChildren(
       document.createTextNode("Open a LedgerBoard bundle to load "),
@@ -4634,9 +4643,9 @@
     if (pendingQuickAdd) {
       openQuickAdd(pendingQuickAdd.columnId, elements.addCardButton, { focus: pendingQuickAdd.focus });
     } else if (isDraft()) {
-      if (!payload.projectResume) setView("board");
-      if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume) openQuickAdd(firstColumnId(), elements.addCardButton);
-      else if (!payload.projectResume) elements.draftBoardTitle.focus();
+      if (!payload.projectResume && state.currentView !== "diagrams") setView("board");
+      if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume && state.currentView !== "diagrams") openQuickAdd(firstColumnId(), elements.addCardButton);
+      else if (!payload.projectResume && state.currentView === "board") elements.draftBoardTitle.focus();
     } else if (state.currentView === "board" && !externalRefresh && !payload.projectResume && board.columns.every((column) => column.cards.length === 0)
         && !sampleActive()) {
       openQuickAdd(firstColumnId(), elements.addCardButton, { focus: state.currentView !== "home" });
@@ -4918,18 +4927,25 @@
     }
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
+    if (state.currentView === "board") showInitialEmpty();
     if (projectRemovedEmpty && !state.board) showProjectRemovedEmpty();
   }
 
   function showInitialEmpty() {
     if (!standalone || state.board || entryChooserPending || elements.welcomePanel.dataset.state === "error") return;
     if (!elements.folderRecoveryPanel.hidden) return;
-    elements.welcomePanel.hidden = !state.directoryOpening;
-    elements.welcomePanel.dataset.state = "ready";
-    elements.welcomeTitle.textContent = "Opening your previous project…";
-    elements.welcomeCopy.textContent = "Choose another folder or start a new project while it opens.";
+    delete elements.welcomePanel.dataset.recovery;
+    elements.welcomePanel.hidden = !state.directoryOpening && !directoryNeedsPermission() && state.directoryCanChoose;
+    elements.welcomePanel.dataset.state = directoryNeedsPermission() ? "permission" : "ready";
+    if (state.directoryCanChoose) delete elements.welcomePanel.dataset.fallback;
+    else elements.welcomePanel.dataset.fallback = "true";
+    elements.welcomeTitle.textContent = directoryNeedsPermission() ? "This folder needs permission again." : "Opening your previous project…";
+    elements.welcomeCopy.textContent = directoryNeedsPermission()
+      ? "Choose Reauthorize previous board to review the browser prompt, or open another project."
+      : "Choose another folder or start a new project while it opens.";
     elements.welcomeNewBoardButton.hidden = true;
     renderBoard();
+    placeWorkspaceControls();
     if (projectRemovedEmpty) showProjectRemovedEmpty();
   }
 
@@ -5038,10 +5054,15 @@
     setStatus(failure?.message || "The Google Drive operation did not complete.", "warning");
     showToast(failure?.message || "The Google Drive operation did not complete.", "error");
     if (!state.board) {
+      elements.welcomePanel.dataset.state = "error";
+      elements.welcomePanel.hidden = false;
+      elements.welcomeTitle.textContent = "Google Drive could not open.";
+      elements.welcomeCopy.textContent = failure?.message || "Choose another project or try Google Drive again.";
       elements.connectGoogleDriveButton.hidden = false;
       elements.connectGoogleDriveButton.textContent = creationFailure
         ? failure?.canRetry ? "Retry Google Drive setup" : "Review Google Drive setup"
         : "Connect Google Drive";
+      renderBoard();
       elements.connectGoogleDriveButton.focus();
     } else {
       focusBoardAction(elements.connectButton);
@@ -5164,8 +5185,11 @@
     }));
     elements.folderRecoveryKeepButton.hidden = !state.board;
     elements.folderRecoveryPanel.hidden = false;
+    elements.welcomePanel.hidden = Boolean(state.board) || !state.directoryHasSavedBoard;
+    elements.welcomePanel.dataset.recovery = "true";
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
+    placeWorkspaceControls();
     setStatus(title, "warning");
     if (!state.board) {
       initialDirectoryKnown = true;
@@ -6338,7 +6362,7 @@
 
   function openQuickAdd(columnId = firstColumnId(), opener = document.activeElement, { focus = true } = {}) {
     if (!state.board) {
-      if (!displayBoard()?.columns.some((column) => column.id === columnId)) return;
+      if (!(state.directoryOpening ? currentColumns() : displayBoard()?.columns || []).some((column) => column.id === columnId)) return;
       if (boardQuickAddPending) return;
       if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
       if (standalone) void startNewBoard({ columnId, focus });
@@ -7121,7 +7145,8 @@
 
   function createEmptyColumn(column) {
     const board = displayBoard();
-    if (board.columns[0].id === column.id && (state.quickAdd || boardQuickAddPending)) return document.createDocumentFragment();
+    if (board.columns[0].id === column.id && board.columns.every((item) => item.cards.length === 0)
+        && (state.quickAdd || boardQuickAddPending)) return document.createDocumentFragment();
     if (board.columns[0].id === column.id
         && board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
       const button = document.createElement("button");
