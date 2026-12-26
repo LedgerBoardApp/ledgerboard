@@ -2083,7 +2083,10 @@ for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'co
       await page.locator('#boardActionsToggle').click();
       await page.locator('#newBoardButton').click();
       await expect(page.locator('[data-card-id="AO-001"]')).toHaveCount(0);
-      expect(await activeProject(page)).not.toBe(id);
+      await expect.poll(async () => {
+        const next = await activeProject(page);
+        return Boolean(next && next !== id);
+      }).toBe(true);
     } else if (route === 'new diagram') {
       await page.locator('#startHomeLink').click();
       await page.locator('#startNewDiagramButton').click();
