@@ -1255,7 +1255,6 @@
       const root = await provider.root("app", context.signal);
       const items = await provider.list(root, context.signal);
       projectOpenAborted(context.signal);
-      const legacy = window.LedgerBoardProjectStorage.legacyFiles(items);
       const board = item.legacy === "board" ? Object.values(FILES).flatMap((name) => {
         const found = items.find((entry) => entry.name === name);
         return found ? [{ name, item: found }] : [];

@@ -55,7 +55,8 @@ export async function chooseBoardFolder(page, { remembered = true } = {}) {
     return;
   }
   const local = page.locator('#projectOpenLocal');
-  await expect(local.locator('button, p').first()).toBeVisible();
+  await expect.poll(async () => await local.evaluate((node) => node.hidden || Boolean(node.querySelector('button, p')))
+    || await page.locator('#projectPlaceMessage').isVisible()).toBe(true);
   const savedRow = local.getByRole('button').filter({ has: page.getByText('This computer', { exact: false }) });
   if (await savedRow.count()) await savedRow.first().click();
   else await page.locator('#projectPlaceComputer').click();
