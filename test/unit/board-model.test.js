@@ -57,6 +57,17 @@ test('the per-ticket diagram picture is optional, preserved, and written only wh
   assert.match(model.serializeBoard(restored), /Future field/);
 });
 
+test('an unsupported diagram picture value is not interpreted or written after editing', () => {
+  const source = boardWith('- [ ] AO-001 — Picture · P2 · area:internal\n'
+    + '    - **Diagram picture:** on\n');
+  const board = model.parseBoard(source);
+  const ticket = board.columns[0].cards[0];
+  assert.equal(ticket.detailValues.diagramPicture, undefined);
+  assert.match(model.serializeBoard(board), /Diagram picture:\*\* on/);
+  ticket.title = 'Edited picture';
+  assert.doesNotMatch(model.serializeBoard(board), /Diagram picture/);
+});
+
 test('a new browser draft is a valid independent bundle with the approved defaults', () => {
   const draft = model.createDraftBundle();
   const validation = model.validateBundleSources(draft.boardSource, draft.configSource, draft.historySource);
@@ -227,6 +238,8 @@ test('rejects invalid column configuration and unresolved non-empty column remov
     }),
     /A board can have a maximum of 10 columns/,
   );
+  const headings = Array.from({ length: 11 }, (_, index) => `## Column ${index} <!-- ledgerboard-column:column-${index} -->\n\n<!-- empty -->`);
+  assert.throws(() => model.parseBoard(`# Board\n\n${headings.join('\n\n')}`), /A board can have a maximum of 10 columns/);
   assert.throws(
     () => model.validateConfig({
       ...config,

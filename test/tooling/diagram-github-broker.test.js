@@ -84,6 +84,25 @@ test('GitHub broker patches a slash-named branch on the plural ref address', asy
   assert.equal(calls.filter(({ path }) => path.includes('/git/ref')).length, 2);
 });
 
+test('GitHub repositories return last push and sort writable repositories before read-only ones', async () => {
+  const { broker, start } = await connected(strict(async (url) => {
+    if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'synthetic-token', expires_in: 28800 });
+    if (url === 'https://api.github.com/user') return Response.json({ login: 'fixture-user' });
+    if (url.includes('/user/installations?')) return Response.json({ installations: [{ id: 7 }] });
+    if (url.includes('/user/installations/7/repositories')) { return Response.json({ repositories: [
+      { id: 1, full_name: 'octo/aaa', private: true, pushed_at: '2026-12-26T12:00:00Z', permissions: { push: false } },
+      { id: 2, full_name: 'octo/old', private: true, pushed_at: '2026-12-20T12:00:00Z', permissions: { push: true } },
+      { id: 3, full_name: 'octo/new', private: true, pushed_at: '2026-12-25T12:00:00Z', permissions: { push: true } },
+    ] }); }
+    assert.fail(`Unexpected GitHub request: ${url}`);
+  }));
+  const result = await send(broker, `/sessions/${start.sessionId}/api`, { body: { action: 'repositories' } });
+  assert.equal(result.status, 200);
+  const repositories = (await result.json()).repositories;
+  assert.deepEqual(repositories.map((repository) => repository.fullName), ['octo/new', 'octo/old', 'octo/aaa']);
+  assert.equal(repositories[0].pushed_at, '2026-12-25T12:00:00Z');
+});
+
 test('concurrent GitHub operations renew an expired token once and all receive the new token', async () => {
   let time = 1000000;
   let refreshes = 0;

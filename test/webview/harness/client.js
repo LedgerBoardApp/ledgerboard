@@ -196,7 +196,6 @@
   const heldDiagramReads = [];
   const heldDiagramSaves = [];
   let diagramOneDriveSession;
-  let diagramGithubSession;
   const diagramTreeState = { available: true, entryLimit: null, events: true, modified: 0 };
   const diagramTreeMutations = new Set(["diagramCreate", "diagramNewFolder", "diagramRename", "diagramMove", "diagramDelete"]);
 
@@ -532,14 +531,6 @@
     }
     if (message.type.startsWith("diagramPack")) {
       void diagramPackRequest(message).then(reply, (error) => reply({ ok: false, code: error.code || "error", message: error.message }));
-    } else if (message.type.startsWith("diagramGithub") && window.__ledgerboardDiagramGithubBroker) {
-      if (!diagramGithubSession) {
-        window.LedgerBoardDiagramAssets.load();
-        diagramGithubSession = window.LedgerBoardDiagram.createDiagramGithubHost(window.__ledgerboardDiagramGithubBroker);
-      }
-      void diagramGithubSession.handle(message).then(reply);
-    } else if (message.type.startsWith("diagramGithub")) {
-      reply({ ok: message.type === "diagramGithubStatus", available: false });
     } else if (message.type.startsWith("diagramOneDrive") && window.__ledgerboardDiagramOneDriveConnect) {
       if (!diagramOneDriveSession) {
         window.LedgerBoardDiagramAssets.load();

@@ -98,6 +98,7 @@
       let authorization;
       let closedAt;
       let shown;
+      let failedAt;
       const close = () => { try { popup.close?.(); } catch { /* The company sign-in page may have changed window access. */ } };
       const retry = () => {
         if (closedAt !== undefined) {
@@ -149,6 +150,7 @@
           try {
             const status = await send(`/sessions/${encodeURIComponent(newId)}/status`, {}, newKey);
             cancelled();
+            failedAt = undefined;
             if (status.data.cancelled) throw error('cancelled');
             if (status.status === 200 && status.data.connected && typeof status.data.login === 'string') {
               remember(newId, newKey);
@@ -156,6 +158,8 @@
             }
           } catch (failure) {
             if (!['offline', 'rate'].includes(failure.code)) throw failure;
+            if (failedAt === undefined) failedAt = now();
+            if (now() - failedAt >= 30000) throw error('offline');
           }
           await pause(started);
           waiting();
@@ -177,7 +181,7 @@
         remember(undefined, undefined);
         return null;
       } catch (failure) {
-        if (failure.code === 'invalid-session' || failure.code === 'reconnect') { remember(undefined, undefined); return null; }
+        if (['invalid-session', 'reconnect', 'disconnected'].includes(failure.code)) { remember(undefined, undefined); return null; }
         throw failure;
       }
     }
@@ -186,6 +190,7 @@
       if (!id || !key) throw error('disconnected');
       try { return (await send(`/sessions/${encodeURIComponent(id)}/api`, { action, ...data })).data; }
       catch (failure) {
+        if (['reconnect', 'invalid-session', 'disconnected'].includes(failure.code)) remember(undefined, undefined);
         if (action.startsWith('project.') && failure.code === 'invalid-action') throw error('updating');
         throw failure;
       }
@@ -195,6 +200,7 @@
       connect,
       status,
       hasSession: () => Boolean(id && key),
+      forget: () => remember(undefined, undefined),
       installUrl,
       repositories: async () => (await action('repositories')).repositories,
       branches: async (repository) => (await action('branches', { repository })).branches,

@@ -129,7 +129,6 @@ const DIAGRAM_MODULES = [
   'diagram-mermaid.mjs',
   'diagram-gallery-model.mjs',
   'diagram-drive-versions.mjs',
-  'diagram-github.mjs',
   'diagram-studio-store.mjs',
   'diagram-studio-tree.mjs',
   'diagram-inspector-model.mjs',

@@ -386,6 +386,7 @@ test('Open uses its own copy, and the cloud and project menu use their real symb
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#projectPlaceButton svg use')).toHaveAttribute('href', '#board-folder');
   await expect(page.locator('#boardCloudButton')).toHaveCount(0);
+  await expect(page.locator('#projectSaveButton')).toBeHidden();
   await expect(page.locator('#projectDisconnectButton')).toHaveText('Sign out of OneDrive');
   await expect(page.locator('#projectDisconnectButton svg use')).toHaveAttribute('href', '#board-signout');
   await expect(page.locator('#projectRemoveButton svg use')).toHaveAttribute('href', '#board-trash');
@@ -473,7 +474,8 @@ test('project rows have one left picture, counts and an arrow, and signing in li
   await expect.soft(page.locator('#projectOpenRemote')).toHaveCSS('row-gap', '8px');
   const rowBox = await row.boundingBox();
   const boardBox = await board.boundingBox();
-  expect.soft(boardBox.y - rowBox.y - rowBox.height).toBe(8);
+  // Firefox can report an integer CSS pixel with a small floating-point remainder.
+  expect.soft(Math.round(boardBox.y - rowBox.y - rowBox.height)).toBe(8);
   await expect(page.locator('#projectOpenDeviceHeading')).toBeHidden();
   await expect(page.locator('#projectOpenLocal')).toBeHidden();
   for (const width of [1280, 390]) {
@@ -481,7 +483,7 @@ test('project rows have one left picture, counts and an arrow, and signing in li
     const picture = await row.locator('.project-open-pictures').boundingBox();
     const name = await row.locator('strong').boundingBox();
     expect(picture.width).toBe(width === 1280 ? 104 : 84);
-    expect(picture.height).toBe(width === 1280 ? 65 : 52);
+    expect(Math.round(picture.height)).toBe(width === 1280 ? 65 : 52);
     expect(picture.x).toBeLessThan(name.x);
     await expect(row.locator('strong')).toHaveCSS('white-space', 'nowrap');
     await expect.soft(row.locator('.project-open-details')).toHaveCSS('white-space', width === 1280 ? 'nowrap' : 'normal');

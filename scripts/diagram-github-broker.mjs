@@ -819,14 +819,15 @@ export function createGithubBroker({ clientId, clientSecret, redirectUri, origin
           if (typeof repo.full_name === 'string' && Number.isSafeInteger(repo.id)) {
             list.push({ id: repo.id, fullName: repo.full_name, private: repo.private === true,
               defaultBranch: typeof repo.default_branch === 'string' ? repo.default_branch : 'main',
-              push: repo.permissions?.push !== false });
+              push: repo.permissions?.push !== false, ...(typeof repo.pushed_at === 'string' ? { pushed_at: repo.pushed_at } : {}) });
           }
         }
         if (data.repositories.length < 100) break;
         page += 1;
       }
     }
-    return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
+    return list.sort((a, b) => Number(b.push) - Number(a.push) || (Date.parse(b.pushed_at) || 0) - (Date.parse(a.pushed_at) || 0)
+      || a.fullName.localeCompare(b.fullName));
   }
 
   async function contents(token, data) {

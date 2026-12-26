@@ -1075,6 +1075,16 @@
       return next;
     }
 
+    function clearError(id) {
+      const current = states.get(id);
+      if (!current) return;
+      const next = { ...current };
+      for (const key of ["code", "message", "detail", "retryAfter"]) delete next[key];
+      states.set(id, next);
+      onState({ id, ...next });
+      return next;
+    }
+
     function schedule(id, wait) {
       if (closed) return;
       const timing = provider.timing?.(states.get(id)?.place);
@@ -1270,9 +1280,9 @@
           state(id, { place: record.place, state: "error", code: error.code, message: error.message, detail: error.detail, pending: true, conflicts: [...(conflict.get(id) ?? [])] });
           return;
         }
-        const kind = ["auth", "reconnect", "disconnected"].includes(error?.code) ? "auth" : error?.code === "rate" ? "retry" : "offline";
+        const kind = ["auth", "reconnect", "invalid-session", "disconnected"].includes(error?.code) ? "auth" : error?.code === "rate" ? "retry" : "offline";
         state(id, { place: record.place, state: kind, message: error?.message || "GitHub could not save. Your copy is still here.",
-          pending: kind === "auth", retryAfter: error?.retryAfter, conflicts: [...(conflict.get(id) ?? [])] });
+          pending: kind === "auth", retryAfter: error?.retryAfter, ...(error?.code ? { code: error.code } : {}), conflicts: [...(conflict.get(id) ?? [])] });
         if (kind !== "auth") {
           const count = retries.get(id) ?? 0;
           retries.set(id, count + 1);
@@ -1539,7 +1549,7 @@
 
     function lookFailed(id, record, error, files, revisions, questions) {
       const name = record.place === "github" ? "GitHub" : "OneDrive";
-      const kind = ["auth", "reconnect-required", "consent-denied", "reconnect", "disconnected"].includes(error?.code) ? "auth"
+      const kind = ["auth", "reconnect-required", "consent-denied", "reconnect", "invalid-session", "disconnected"].includes(error?.code) ? "auth"
         : error?.code === "offline" ? "offline" : error?.code === "rate" ? "retry" : "error";
       if (kind === "retry") {
         clearCheck(id);
@@ -1549,7 +1559,7 @@
         retry: `${name} is busy. Your changes will save shortly.`,
         error: error?.code && ["forbidden", "configuration-error", "updating", "protected", "too-large", "too-many"].includes(error.code) && error.message
           ? error.message : `${name} could not be checked. Your copy is still here.` }[kind];
-      return state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions, questions), message,
+      return       state(id, { place: record.place, state: kind, conflicts: [...(conflict.get(id) ?? [])], pending: unsent(files, revisions, questions), message,
         ...(error?.code && record.place === "github" ? { code: error.code, retryAfter: error.retryAfter } : {}) });
     }
 
@@ -1904,7 +1914,7 @@
     }
 
     return Object.freeze({
-      flush, schedule, check, save, resolve, restore, dismiss, renameTickets,
+      flush, schedule, check, save, resolve, restore, dismiss, renameTickets, clearError,
       place(id, place, initial) {
         if (!place) {
           clearCheck(id);

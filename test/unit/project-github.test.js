@@ -124,6 +124,36 @@ test('a refused GitHub commit leaves no unconfirmed file behind', async () => {
   sync.close();
 });
 
+test('a new GitHub sign-in clears the old refusal before another save', async () => {
+  const { broker, provider, store, record } = await githubBoard();
+  const states = [];
+  let signed = true;
+  const sync = project.createSync({ store, provider, numbering: model, authorized: () => signed, delay: 60000,
+    onState: (value) => states.push(value) });
+  sync.place(record.id, 'github');
+  assert.equal(sync.clearError('missing'), undefined);
+  const commit = broker.projectCommit;
+  await store.write(record.id, drawing, 'mine');
+  broker.projectCommit = async () => { throw Object.assign(new Error('This branch is protected.'), { code: 'protected', detail: 'Old refusal' }); };
+  await sync.flush(record.id);
+  assert.equal(sync.state(record.id).detail, 'Old refusal');
+  broker.projectCommit = async () => { throw Object.assign(new Error('GitHub access ended.'), { code: 'reconnect' }); };
+  await sync.flush(record.id);
+  assert.equal(sync.state(record.id).code, 'reconnect');
+  assert.equal(sync.state(record.id).detail, 'Old refusal');
+  signed = false;
+  sync.clearError(record.id);
+  assert.ok(['code', 'message', 'detail', 'retryAfter'].every((key) => !Object.hasOwn(sync.state(record.id), key)));
+  assert.equal(sync.state(record.id).state, 'auth');
+  signed = true;
+  broker.projectCommit = commit;
+  await sync.flush(record.id);
+  assert.equal(sync.state(record.id).state, 'saved');
+  assert.ok(states.slice(states.findIndex((value) => value.state === 'auth') + 1).every((value) =>
+    !Object.hasOwn(value, 'code') && !Object.hasOwn(value, 'detail')));
+  sync.close();
+});
+
 test('GitHub busy looks retry without becoming errors, and access loss says so', async () => {
   const { broker, provider, store, record } = await githubBoard();
   const time = 0;

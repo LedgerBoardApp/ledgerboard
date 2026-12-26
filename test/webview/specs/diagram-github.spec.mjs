@@ -31,7 +31,6 @@ test('the site diagram shortcut opens a whole GitHub project and keeps ticket li
   await expect(page.locator('#studioCanvas')).toBeFocused();
   expect(await page.evaluate(() => window.__projectGithub.connections)).toBe(1);
   expect(await page.evaluate(() => window.__projectGithub.files.get('work/diagrams/GitHub existing.ledgerdraw'))).toBe(source);
-  await expect(page.locator('#diagramGithubVersions')).toHaveCount(0);
 });
 
 test('the site diagram shortcut saves a project through the shared place dialog', async ({ page }) => {
@@ -51,7 +50,6 @@ test('the site diagram shortcut saves a project through the shared place dialog'
   await expect(dialog).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.__projectGithub.commits.length)).toBe(1);
   expect(await page.evaluate(() => [...window.__projectGithub.files.keys()])).toEqual(['my-diagram/diagrams/My diagram.ledgerdraw']);
-  await expect(page.locator('#diagramGithubVersions')).toHaveCount(0);
 });
 
 test('VS Code has no GitHub diagram buttons or panel', async ({ page }) => {
@@ -60,5 +58,4 @@ test('VS Code has no GitHub diagram buttons or panel', async ({ page }) => {
   await page.locator('.view-tab[data-view="diagrams"]').click();
   await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.studio-menu').last().getByRole('menuitem', { name: 'Open from GitHub…' })).toHaveCount(0);
-  await expect(page.locator('#diagramGithubVersions')).toHaveCount(0);
 });

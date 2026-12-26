@@ -142,28 +142,36 @@
       <button class="project-place" id="projectPlaceOneDrive" type="button"><svg aria-hidden="true"><use href="#landing-onedrive"/></svg><strong>OneDrive</strong><span>Open it on any computer you sign in to.</span><small id="projectPlaceOneDrivePath">A folder for your project</small></button>
       <button class="project-place" id="projectPlaceGithub" type="button"><svg aria-hidden="true"><use href="#landing-github"/></svg><strong>GitHub</strong><span>Beside your code, with every change in its history.</span><small>A repository you pick</small></button>
     </div>
+    <button class="project-place-browse project-github-another" id="projectPlaceAnother" type="button" hidden>Another place</button>
     <div class="project-place-more">
       <section class="project-github" id="projectGithub" aria-label="GitHub" hidden>
         <form id="projectGithubForm">
+          <p class="project-github-access" id="projectGithubAccess" hidden></p>
           <fieldset>
-            <legend>Which repository?</legend>
-            <label class="project-github-search" id="projectGithubSearchField" hidden>Search repositories<input id="projectGithubSearch" type="search" autocomplete="off" spellcheck="false"></label>
+            <legend id="projectGithubQuestion">Which repository?</legend>
+            <label class="project-github-search" id="projectGithubSearchField" hidden>Search repositories<input id="projectGithubSearch" type="search" placeholder="Search repositories" autocomplete="off" spellcheck="false"></label>
             <div class="project-github-repositories" id="projectGithubRepositories"></div>
           </fieldset>
-          <div class="project-github-folder">
-            <label>Folder<input id="projectGithubFolder" type="text" maxlength="240" autocomplete="off" spellcheck="false"></label>
-            <button class="primary-button" id="projectGithubSave" type="submit">Save here</button>
-          </div>
-          <details class="project-github-branch" id="projectGithubBranchDetails">
-            <summary>Branch</summary><label>Branch<select id="projectGithubBranch"></select></label>
-          </details>
-          <div class="project-github-public" id="projectGithubPublic" hidden>
-            <p>Anyone can see this project in a public repository.</p>
-            <label><input id="projectGithubPublicConfirm" type="checkbox">I understand anyone can see it.</label>
-          </div>
-          <p id="projectGithubRights" hidden></p>
           <div class="project-open-list" id="projectGithubProjects" aria-label="Projects in GitHub" hidden></div>
-          <p class="project-github-install">Don't see it? <a id="projectGithubInstall" href="https://github.com/apps/ledgerboard-diagrams/installations/new" target="_blank" rel="noopener noreferrer">Give LedgerBoard access to another repository</a>.</p>
+          <details class="project-github-branch" id="projectGithubAdvanced" hidden>
+            <summary>Not here? Look in a folder or on another branch.</summary>
+          </details>
+          <div class="project-github-options" id="projectGithubOptions">
+            <details class="project-github-branch" id="projectGithubBranchDetails">
+              <summary>Branch</summary><label><select id="projectGithubBranch" aria-label="Branch"></select></label>
+            </details>
+            <div class="project-github-folder">
+              <div class="project-github-notices">
+                <p id="projectGithubIssue" hidden></p>
+                <p id="projectGithubRights" hidden></p>
+                <p class="project-github-public" id="projectGithubPublic" hidden>Anyone can see this project.</p>
+                <details id="projectGithubDetails" hidden><summary>Details</summary><p></p></details>
+              </div>
+              <label>Folder<input id="projectGithubFolder" type="text" maxlength="240" autocomplete="off" spellcheck="false"></label>
+              <button class="primary-button" id="projectGithubSave" type="submit">Save here</button>
+            </div>
+          </div>
+          <p class="project-github-install" id="projectGithubInstallRow"><span>Don't see it? </span><a id="projectGithubInstall" href="https://github.com/apps/ledgerboard-diagrams/installations/new" target="_blank" rel="noopener noreferrer">Give LedgerBoard access to another repository</a><span>.</span></p>
         </form>
       </section>
       <div class="project-place-folders" id="projectPlaceFolders" hidden>

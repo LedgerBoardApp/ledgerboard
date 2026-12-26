@@ -49,6 +49,9 @@ test('parseHistory rejects unsupported event types', () => {
 test('parseHistory rejects malformed timestamps and card identifiers', () => {
   assert.throws(() => model.parseHistory(historyWith({ ...BASE_EVENT, at: 'yesterday' })), /ISO timestamp/);
   assert.throws(() => model.parseHistory(historyWith({ ...BASE_EVENT, card: 'XX-1' })), /requires a card ID/);
+  assert.throws(() => model.appendHistory(HISTORY, [{ card: BASE_EVENT.card, event: 'created' }]), /requires an ISO timestamp/);
+  assert.throws(() => model.appendHistory(HISTORY, [{ at: AT, event: 'created' }]), /requires a card ID/);
+  assert.throws(() => model.appendHistory(HISTORY, [null]), /must be an object/);
 });
 
 test('parseHistory rejects invalid duplicate source metadata', () => {
@@ -124,6 +127,13 @@ test('appendHistory follows the existing newline convention', () => {
 
   assert.ok(appended.endsWith('\r\n'));
   assert.equal(model.parseHistory(appended).events.length, 1);
+});
+
+test('appendHistory separates an existing nonempty last line without rewriting it', () => {
+  const source = '# History\n\n## Events';
+  const appended = model.appendHistory(source, [BASE_EVENT]);
+  assert.equal(appended, `${source}\n    ${JSON.stringify(BASE_EVENT)}\n`);
+  assert.deepEqual(model.parseHistory(appended).events, [BASE_EVENT]);
 });
 
 test('createBaselineEvents emits one baseline row per card', () => {

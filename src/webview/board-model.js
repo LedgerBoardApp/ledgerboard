@@ -1382,6 +1382,8 @@
       const externalIds = externalBoard.columns.find((item) => item.id === column.id)?.cards.map((card) => card.id) || [];
       const available = new Set([...chosen].filter(([, card]) => card.columnId === column.id).map(([id]) => id));
       const localOrder = localIds.flatMap((id) => renames.has(id) ? [renames.get(id)] : [id]);
+      const ordered = new Set([...baseIds, ...localOrder, ...externalIds]);
+      for (const id of available) if (!ordered.has(id)) localOrder.push(id);
       const order = mergeOrder(baseIds, localOrder, externalIds, available);
       if (order.conflict) {
         order.ids = [...new Set([...localOrder, ...externalIds, ...available])].filter((id) => available.has(id));

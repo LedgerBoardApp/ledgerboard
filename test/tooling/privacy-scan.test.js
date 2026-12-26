@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
+const path = require('node:path');
 const test = require('node:test');
+const { REPOSITORY_ROOT } = require('../helpers/repository.js');
 
 const {
   GENERIC_CHECKS,
@@ -188,4 +191,10 @@ test('reading a file that git listed but no longer exists returns null', () => {
   // `git ls-files` still lists a file deleted without staging the deletion.
   assert.match(readTrackedFile('package.json'), /"name": "ledgerboard"/);
   assert.equal(readTrackedFile('docs/this-file-was-deleted.md'), null);
+});
+
+test('the privacy scan command checks the working tree and reports its result', () => {
+  const run = spawnSync(process.execPath, [path.join(REPOSITORY_ROOT, 'scripts', 'privacy-scan.js')], { cwd: REPOSITORY_ROOT, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^Privacy scan passed: \d+ repository files checked\.\n$/);
 });

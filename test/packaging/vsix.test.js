@@ -172,9 +172,11 @@ test('packages the GitHub broker boundary without GitHub buttons or credentials'
   assert.match(html, /data-ledgerboard-module="diagram-github-auth"/);
   assert.match(html, /data-ledgerboard-module="project-github"/);
   const bundle = readEntry('extension/dist/extension.js');
-  assert.ok(bundle.includes('diagramGithubStatus'));
-  assert.match(bundle, /api\.ledgerboard\.app[^;]{0,40}\/github/);
-  const installation = bundle.split(/["']/).find((part) => part.endsWith('/installations/new'));
+  assert.ok(!bundle.includes('diagramGithubStatus'));
+  const auth = html.split('data-ledgerboard-module="diagram-github-auth"')[1]?.split('</script>')[0] || '';
+  assert.match(auth, /https:\/\/api\.ledgerboard\.app/);
+  assert.match(auth, /const defaultBroker = `\$\{brokerOrigin\}\/github`/);
+  const installation = html.split(/["']/).find((part) => part.endsWith('/installations/new'));
   assert.ok(installation, 'The VSIX must include the public GitHub App installation URL.');
   const installationUrl = new URL(installation);
   assert.equal(installationUrl.origin, 'https://github.com');

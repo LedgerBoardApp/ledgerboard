@@ -113,3 +113,36 @@ test('GitHub sign-in retries temporary status failures and slows polling after o
   assert.equal(polls, 63);
   assert.deepEqual(pauses, [...Array(60).fill(1000), 3000, 3000]);
 });
+
+test('GitHub sign-in stops after 30 seconds of service failures and forgets revoked sessions', async () => {
+  let clock = 0;
+  let requests = 0;
+  let disconnects = 0;
+  const storage = new Map();
+  const session = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) };
+  const broker = createDiagramGithubBroker({
+    origin: 'https://ledgerboard.app', open: () => ({ navigate: async () => {}, closed: () => false, close: () => {} }),
+    random: () => 'a'.repeat(43), now: () => clock, sleep: async (ms) => { clock += ms; }, session,
+    fetchImpl: async (url) => {
+      if (url.endsWith('/sessions')) return Response.json({ sessionId: 'fixture', state: 'fixture', authorizationUrl: 'https://github.com/login/oauth/authorize?state=fixture' });
+      if (url.endsWith('/disconnect')) { disconnects++; return Response.json({}); }
+      requests++;
+      return new Response(null, { status: 503 });
+    },
+  });
+  await assert.rejects(broker.connect(), { code: 'offline' });
+  assert.ok(clock >= 30000 && clock < 35000);
+  assert.equal(disconnects, 1);
+  assert.ok(requests >= 30);
+  for (const code of ['reconnect', 'invalid-session', 'disconnected']) {
+    session.setItem('ledgerboard-github-session', JSON.stringify({ id: 'fixture', key: 'k'.repeat(43) }));
+    const revoked = createDiagramGithubBroker({
+      origin: 'https://ledgerboard.app', open: () => ({}), session,
+      fetchImpl: async () => Response.json({ error: code }, { status: 401 }),
+    });
+    assert.equal(revoked.hasSession(), true);
+    await assert.rejects(revoked.projectList('octo/project'), { code });
+    assert.equal(revoked.hasSession(), false);
+    assert.equal(storage.size, 0);
+  }
+});

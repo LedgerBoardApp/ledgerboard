@@ -65,6 +65,7 @@
   let projectGithubSigned = false;
   let projectGithubAuth = null;
   let projectGithubPending = null;
+  let projectGithubStatusPending = null;
   const projectConnections = new Map();
   const projectOpenings = new Map();
   const FOLDER_POLL_INTERVAL_MS = 1000;
@@ -996,7 +997,7 @@
       if (!window.LedgerBoardProjectGithub) throw new Error("GitHub is unavailable in this build.");
       const broker = githubBroker();
       if (!broker) throw new Error("GitHub is unavailable in this build.");
-      projectGithubProvider = window.LedgerBoardProjectGithub.createProvider({ broker });
+      projectGithubProvider = window.LedgerBoardProjectGithub.createProvider({ broker, onAuthFailure: projectGithubForget });
     }
     return projectGithubProvider;
   }
@@ -1005,18 +1006,51 @@
     const provider = projectGithub();
     if (projectGithubSigned) return { login: projectGithubSigned };
     if (!provider.hasSession()) return null;
-    const result = await provider.status();
-    projectGithubSigned = result?.login || false;
-    return result || null;
+    if (!projectGithubStatusPending) {
+      projectGithubStatusPending = provider.status().then((result) => {
+        projectGithubSigned = result?.login || false;
+        return result || null;
+      }).finally(() => { projectGithubStatusPending = null; });
+    }
+    return projectGithubStatusPending;
+  }
+
+  function projectGithubForget() {
+    projectGithubSigned = false;
+    const provider = projectGithub();
+    if (provider.hasSession()) provider.forget();
+  }
+
+  function projectGithubResume(record) {
+    if (!projectGithub().hasSession()) return;
+    void projectGithubStatus().then((result) => {
+      if (projectRecord?.id !== record.id) return;
+      if (result?.login) {
+        projectSyncHost().place(record.id, "github");
+        void projectSyncHost().check(record.id, { force: true });
+        void projectSyncHost().flush(record.id);
+      } else {
+        projectSyncHost().place(record.id, "github", "auth");
+      }
+    }).catch((error) => {
+      if (projectRecord?.id !== record.id) return;
+      const auth = ["reconnect", "invalid-session", "disconnected"].includes(error?.code);
+      projectSyncHost().place(record.id, "github", auth ? "auth" : "offline");
+      if (error?.code !== "offline" && error?.code !== "configuration-error" && !auth) {
+        dispatch({ type: "projectState", project: publicProject(), state: { state: "error", code: error?.code, message: errorMessage(error) } });
+      }
+    });
   }
 
   function projectGithubConnect(message = {}) {
     const provider = projectGithub();
+    if (message.fresh) projectGithubForget();
     if (projectGithubSigned) return Promise.resolve({ login: projectGithubSigned });
     if (projectGithubPending) {
       if (message.retry) projectGithubAuth?.retry?.();
       return projectGithubPending;
     }
+    if (projectRecord?.place === "github") projectSyncHost().clearError(projectRecord.id);
     projectGithubAuth = { retry: null, cancel: null };
     const attempt = provider.connect({ onState: (value) => {
       projectGithubAuth = value;
@@ -1045,18 +1079,15 @@
         projectSyncHost().place(record.id, "onedrive", resume && !projectConnection(projectScope).signed ? "auth" : "saving");
       }
     } else if (record.place === "github") {
-      if (resume) {
-        try { await projectGithubStatus(); } catch (error) {
-          if (error?.code !== "offline" && error?.code !== "configuration-error") throw error;
-        }
-      }
+      if (resume) projectGithubResume(record);
       if (previous?.id !== record.id || previous.place !== record.place) {
-        projectSyncHost().place(record.id, "github", resume && !projectGithubSigned ? "auth" : "saving");
+        projectSyncHost().place(record.id, "github", resume && !projectGithubSigned && !projectGithub().hasSession() ? "auth" : "saving");
       }
     } else projectSyncHost().place(record.id, null);
     const signed = record.place === "github" ? projectGithubSigned : record.place === "onedrive" ? projectConnection(projectScope).signed : false;
+    const hasSession = record.place === "github" && projectGithub().hasSession();
     projectState = ["onedrive", "github"].includes(record.place) && previous?.id === record.id && previous.place === record.place
-      ? current : ["onedrive", "github"].includes(record.place) ? { state: resume && !signed ? "auth" : "saving" } : { state: "local" };
+      ? current : ["onedrive", "github"].includes(record.place) ? { state: resume && !signed && !hasSession ? "auth" : "saving" } : { state: "local" };
     reportProject();
     if (["onedrive", "github"].includes(record.place)) void getProjectStore().deletions(record.id).then((values) => {
       if (projectRecord?.id === record.id && Object.keys(values).length) dispatch({ type: "projectRemote", id: record.id, kind: "deleted",
@@ -1132,7 +1163,7 @@
       const unsent = files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
         || [...revisions.values()].some((value) => value.deleted && value.revision);
       if (unsent) {
-        if (!(record.place === "github" ? projectGithubSigned : projectConnection(projectScope).signed) && !Object.keys(conflicts).length) {
+        if (!(record.place === "github" ? projectGithubSigned || projectGithub().hasSession() : projectConnection(projectScope).signed) && !Object.keys(conflicts).length) {
           projectState = { state: "auth", pending: true };
           reportProject();
         }
@@ -1226,7 +1257,7 @@
         const same = record.remote?.repository?.toLowerCase() === target.remote.repository.toLowerCase() && (record.remote.folder || "") === (target.remote.folder || "");
         const baseline = new Map((await store.revisions(record.id)).filter((item) => !item.deleted && item.revision).map((item) => [item.path, item.revision]));
         if (!same || project.files.length !== baseline.size || project.files.some((file) => baseline.get(file.path) !== file.revision)) {
-          throw Object.assign(new Error("This GitHub folder already has a project. Choose another folder; nothing was changed."), { code: "exists" });
+          throw await projectGithubExists(provider, target.remote, project);
         }
       }
       const changes = { additions: files.map((file) => ({ path: file.path, source: file.source })), deletions: [] };
@@ -1249,6 +1280,17 @@
       if (file) await copy(file);
     }
     for (const [path, value] of next) await store.commit(record.id, path, value.source, value.revision);
+  }
+
+  async function projectGithubExists(provider, remote, project) {
+    const folder = remote.folder || "";
+    const parent = folder.split("/").slice(0, -1).join("/");
+    const siblings = await provider.list(remote.repository, remote.branch, parent || undefined);
+    const names = new Set([project.folder, ...(siblings.projects || []).map((item) => item.folder)]);
+    const folderName = window.LedgerBoardProjectGithub.nextFolder(folder.split("/").at(-1), [...names].filter((name) => name.split("/").slice(0, -1).join("/") === parent)
+      .map((name) => name.split("/").at(-1)));
+    return Object.assign(new Error("This GitHub folder already has a project. Choose another folder; nothing was changed."),
+      { code: "exists", suggested: parent ? `${parent}/${folderName}` : folderName });
   }
 
   async function projectGithubSave(message) {
@@ -1275,7 +1317,7 @@
       const existing = listed.projects?.find((item) => item.folder === (remote.folder || ""));
       if (existing?.files?.length && !(original.place === "github" && window.LedgerBoardProjectStorage.sameRemote(original.remote, remote))) {
         if (original.remote?.repository?.toLowerCase() !== remote.repository.toLowerCase() || (original.remote.folder || "") !== (remote.folder || "")) {
-          throw Object.assign(new Error("This GitHub folder already has a project. Choose another folder; nothing was changed."), { code: "exists" });
+          throw await projectGithubExists(provider, remote, existing);
         }
       }
       if (original.place === "github" && window.LedgerBoardProjectStorage.sameRemote(original.remote, remote)) {
@@ -1484,6 +1526,7 @@
       const folder = project.folder || "";
       const remote = { repository: message.repository, branch: message.branch || listed.defaultBranch, folder, head: listed.head };
       return { key: `github:${message.repository}:${remote.branch}:${folder}`, name: folder ? folder.split("/").at(-1) : message.repository.split("/").at(-1),
+        folder,
         kind: project.files.some((file) => file.path === FILES.board) ? "board" : "diagram", place: "github",
         path: [message.repository, ...folder.split("/").filter(Boolean)], remote, entry: project, changed: project.modified || listed.modified };
     });
@@ -1592,16 +1635,18 @@
       let tickets = 0;
       let links = 0;
       if (remote.repository) {
-        const paths = [...(board ? [FILES.board] : []), ...diagrams.slice(0, 1).map((entry) => entry.path)];
+        const config = tree.find((entry) => entry.path === FILES.config);
+        const paths = [...(board ? [FILES.board] : []), ...(board && config ? [FILES.config] : []), ...diagrams.slice(0, 1).map((entry) => entry.path)];
         const values = await provider.readMany(record, paths.map((path) => [path, tree.find((entry) => entry.path === path)]));
         if (board && values[0]) tickets = window.LedgerBoardModel.parseBoard(values[0].source).columns.flatMap((column) => column.cards).length;
-        if (diagrams.length && values[board ? 1 : 0]) {
-          const value = values[board ? 1 : 0];
+        const name = board && config && values[1] ? window.LedgerBoardModel.parseConfig(values[1].source).workspace?.boardTitle : "";
+        if (diagrams.length && values[paths.length - 1]) {
+          const value = values[paths.length - 1];
           const metadata = window.LedgerBoardDiagramLinks.metadata(value.source);
           links += metadata?.tickets?.length ?? 0;
           previews.push({ source: value.source, title: metadata?.title || diagrams[0].path.split("/").at(-1) });
         }
-        return { project: true, board, tickets, diagrams: diagrams.length, links, previews };
+        return { project: true, board, name, tickets, diagrams: diagrams.length, links, previews };
       }
       if (board) {
         const value = await provider.read(record, FILES.board, tree.find((entry) => entry.path === FILES.board));
@@ -3496,7 +3541,6 @@
   }
 
   let diagramDriveSession;
-  let diagramGithubSession;
 
   function diagramDriveHost() {
     if (window.LedgerBoardDiagramDriveHost) return window.LedgerBoardDiagramDriveHost;
@@ -3508,23 +3552,7 @@
     return diagramDriveSession;
   }
 
-  function diagramGithubHost() {
-    window.LedgerBoardDiagramAssets.load();
-    if (!diagramGithubSession && window.LedgerBoardDiagram?.createDiagramGithubHost) {
-      const broker = githubBroker();
-      diagramGithubSession = window.LedgerBoardDiagram.createDiagramGithubHost(broker);
-    }
-    return diagramGithubSession;
-  }
-
   async function handleDiagramMessage(message) {
-    if (message.type.startsWith("diagramGithub")) {
-      const host = diagramGithubHost();
-      const state = host ? await host.handle(message)
-        : { ok: message.type === "diagramGithubStatus", available: false };
-      dispatch({ ...state, type: "diagramResult", requestId: message.requestId });
-      return;
-    }
     let result;
     try {
       result = await diagramRequest(message);
@@ -3635,7 +3663,8 @@
         if (message.type === "projectDismissDeletions" && projectRecord) await projectSyncHost().dismiss(projectRecord.id, message.paths);
         dispatch({ type: "diagramResult", requestId: message.requestId, ok: true, ...result });
       } catch (error) {
-        dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, code: error?.code || "error", message: errorMessage(error), ...(error?.detail ? { detail: error.detail } : {}) });
+        dispatch({ type: "diagramResult", requestId: message.requestId, ok: false, code: error?.code || "error", message: errorMessage(error),
+          ...(error?.detail ? { detail: error.detail } : {}), ...(error?.suggested ? { suggested: error.suggested } : {}) });
       }
       return;
     }

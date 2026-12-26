@@ -27,7 +27,30 @@
     "invalid-file": "GitHub did not return a valid project file.",
     unverified: "GitHub could not confirm the save. Your copy is still here.",
     cancelled: "GitHub sign-in was cancelled. Your work is still here.",
+    exists: "This GitHub folder already has a project. Choose another folder; nothing was changed.",
   };
+
+  function folderName(name) {
+    return String(name || "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 120).replace(/-+$/g, "") || "project";
+  }
+
+  function nextFolder(folder, existing) {
+    const names = new Set(existing);
+    const match = folder.match(/^(.*?)(?:-(\d+))?$/);
+    const base = match?.[1] || folder;
+    let number = match?.[2] ? Number(match[2]) + 1 : 2;
+    let candidate;
+    do {
+      const suffix = `-${number++}`;
+      candidate = `${base.slice(0, 120 - suffix.length).replace(/-+$/g, "")}${suffix}`;
+    } while (names.has(candidate));
+    return candidate;
+  }
+
+  function repositoriesOrder(repositories) {
+    return [...repositories].sort((left, right) => Number(right.push !== false && right.mayWrite !== false) - Number(left.push !== false && left.mayWrite !== false)
+      || (Date.parse(right.pushed_at) || 0) - (Date.parse(left.pushed_at) || 0) || left.fullName.localeCompare(right.fullName));
+  }
 
   function failure(error) {
     if (error?.name === "AbortError") return error;
@@ -44,12 +67,15 @@
     throw new Error("The project storage hash is unavailable.");
   }
 
-  function createProvider({ broker } = {}) {
+  function createProvider({ broker, onAuthFailure = () => {} } = {}) {
     if (!broker) throw new TypeError("GitHub project storage requires its broker.");
     const heads = new Map();
     const key = (remote) => `${remote.repository}:${remote.branch || ""}:${remote.folder || ""}`;
     const wrap = async (work) => {
-      try { return await work(); } catch (error) { throw failure(error); }
+      try { return await work(); } catch (error) {
+        if (["reconnect", "invalid-session", "disconnected"].includes(error?.code)) onAuthFailure();
+        throw failure(error);
+      }
     };
 
     async function list(repository, branch, folder) {
@@ -132,10 +158,11 @@
 
     return Object.freeze({
       list, tree, read, readMany, commit, hash,
-      repositories: () => wrap(() => broker.repositories()),
+      repositories: async () => repositoriesOrder(await wrap(() => broker.repositories())),
       branches: (repository) => wrap(() => broker.branches(repository)),
       connect: (options) => wrap(() => broker.connect(options)),
       hasSession: () => Boolean(broker.hasSession?.()),
+      forget: () => broker.forget?.(),
       status: () => wrap(() => broker.status?.()),
       disconnect: () => wrap(() => broker.disconnect()),
       timing: (place) => place === "github" ? { delay: 30000, max: 300000 } : null,
@@ -143,5 +170,5 @@
     });
   }
 
-  return Object.freeze({ createProvider });
+  return Object.freeze({ createProvider, folderName, nextFolder, repositoriesOrder });
 });
