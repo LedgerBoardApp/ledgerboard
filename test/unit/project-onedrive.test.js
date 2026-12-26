@@ -175,7 +175,9 @@ test('the sign-in fixture ignores empty, relative and deceptive Microsoft addres
 test('the wider folder browser starts at the drive and uses only chosen paths', async () => {
   const { drive, provider } = setup();
   drive.mkdir('Documents/Plans');
-  assert.deepEqual(await provider.directory(), [{ name: 'Apps', path: ['Apps'] }, { name: 'Documents', path: ['Documents'] }]);
+  const folders = await provider.directory();
+  assert.deepEqual(folders.map(({ name, path }) => ({ name, path })), [{ name: 'Apps', path: ['Apps'] }, { name: 'Documents', path: ['Documents'] }]);
+  assert.ok(folders.every((folder) => folder.id && folder.modified));
   const folder = await provider.projectFolder('Project', ['Documents'], true);
   assert.deepEqual(folder.place, { root: 'drive', path: ['Documents', 'Project'], id: folder.place.id });
   assert.ok(folder.place.id);
@@ -221,7 +223,7 @@ test('forty diagrams save under ten seconds with fewer than seventy requests and
   assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && call.url.includes('diagram-')).length, 0);
   assert.equal(drive.state.calls.filter((call) => call.method === 'POST' && call.url.includes('children')).length, 3);
   const uploads = drive.state.calls.filter((call) => call.method === 'PUT');
-  assert.deepEqual(uploads.slice(-3).map((call) => decodeURIComponent(new URL(call.url).pathname).split(':/').at(-2)),
+  assert.deepEqual(uploads.slice(0, 3).map((call) => decodeURIComponent(new URL(call.url).pathname).split(':/').at(-2)),
     ['KANBAN-CONFIG.md', 'BOARD.md', 'KANBAN-HISTORY.md']);
   assert.ok(uploads.some((call) => decodeURIComponent(call.url).includes(':/diagrams/area/diagram-0.ledgerdraw:/content')));
 
@@ -252,4 +254,26 @@ test('an incoming tree lists each project folder once and reads only changed con
   assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && !call.url.includes('/children')).length, 1);
   assert.ok(files.every((item) => item.directory || item.revision));
   assert.equal((await provider.read(record, 'diagrams/area/first.ledgerdraw', files.find((item) => item.path === 'diagrams/area/first.ledgerdraw'))).source, 'first');
+});
+
+test('forty diagrams changed there are read once each and unchanged contents are not read', async () => {
+  const { drive, provider } = setup();
+  const folder = await provider.projectFolder('Many');
+  const store = project.createStore(null);
+  const record = await store.create({ name: 'Many' });
+  await store.update(record.id, { place: 'onedrive', remote: folder.place });
+  const sync = project.createSync({ store, provider, delay: 60_000 });
+  sync.place(record.id, 'onedrive');
+  for (let index = 0; index < 40; index++) await store.write(record.id, `diagrams/area/${index}.ledgerdraw`, `old ${index}`);
+  await sync.flush(record.id);
+  for (let index = 0; index < 40; index++) drive.put(`Apps/LedgerBoard/Many/diagrams/area/${index}.ledgerdraw`, `new ${index}`);
+  drive.state.calls.length = 0;
+  await sync.check(record.id);
+  assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && call.url.includes('/children')).length, 3);
+  assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && new URL(call.url).pathname.startsWith('/dl/')).length, 40);
+  for (let index = 0; index < 40; index++) assert.equal(await store.read(record.id, `diagrams/area/${index}.ledgerdraw`), `new ${index}`);
+  drive.state.calls.length = 0;
+  await sync.check(record.id, { force: true });
+  assert.equal(drive.state.calls.filter((call) => call.method === 'GET' && new URL(call.url).pathname.startsWith('/dl/')).length, 0);
+  sync.close();
 });

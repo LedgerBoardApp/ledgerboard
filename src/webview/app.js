@@ -51,6 +51,16 @@
   let updateSafetyCheckQueued = false;
   let projectFolderPath = [];
   let projectCustom = false;
+  let projectPlaceMode = "place";
+  let projectPlaceMove = false;
+  let projectFolderOpen = false;
+  let projectFolderGeneration = 0;
+  let projectFolderItems = [];
+  let projectDetailsQueue = [];
+  let projectDetailsRunning = 0;
+  let projectDetailsObserver = null;
+  let projectOpenGeneration = 0;
+  let projectOpenSigned = false;
   let projectPlaceOpener = null;
   let projectCancelled = false;
   let initialDirectoryKnown = false;
@@ -170,6 +180,8 @@
   const sample = window.LedgerBoardSample;
   const projectSaveWaiters = new Set();
   const projectConflicts = new Map();
+  const projectDeletionNotices = new Map();
+  const projectDecisionActions = new Map();
   let projectConflictPath = null;
   let projectBoardConflict = null;
 
@@ -379,16 +391,18 @@
       "boardLinkDiagramsButton", "boardDiagramTray", "boardDiagramTrayClose", "boardDiagramTrayList",
       "boardAnalyticsButton", "analyticsBackButton", "projectSaveButton", "sampleStartOwnButton", "draftSaveShortcut", "openAnotherBoardButton", "projectGuideButton",
       "projectPlaceButton", "projectRenameButton", "projectPlaceDialog", "projectPlaceTitle", "projectPlaceClose", "projectPlaceNameField", "projectPlaceName",
-      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore",
-      "projectPlaceFolders", "projectPlaceFolderList", "projectPlaceBack", "projectPlaceHere", "projectPlaceMessage", "projectPlaceWait", "projectPlaceCancel", "projectPlaceRetry",
+      "projectPlaceComputer", "projectPlaceOneDrive", "projectPlaceOneDrivePath", "projectPlaceGithub", "projectPlaceSummary", "projectPlaceMore", "projectPlacePlaces",
+      "projectPlaceFolders", "projectPlaceFolderList", "projectPlaceBack", "projectPlacePath", "projectPlaceFolderCopy", "projectPlaceHere", "projectPlaceMessage", "projectPlaceWait", "projectPlaceCancel", "projectPlaceRetry",
+      "projectOpenList", "projectOpenLocal", "projectOpenRemote", "projectOpenSignIn",
       "projectRenameDialog", "projectRenameForm", "projectRenameName", "projectRenameClose", "projectRenameCancel",
-      "projectConflictDialog", "projectConflictTitle", "projectConflictCopy", "projectConflictPictures", "projectConflictMinePicture", "projectConflictOtherPicture",
+      "projectConflictDialog", "projectConflictTitle", "projectConflictCount", "projectConflictCopy", "projectConflictPictures", "projectConflictMinePicture", "projectConflictOtherPicture",
+      "projectConflictMineLabel", "projectConflictOtherLabel", "projectConflictMineTime", "projectConflictOtherTime", "projectConflictBothCopy",
       "projectConflictMessage", "projectConflictClose", "projectConflictMine", "projectConflictOther", "projectConflictBoth", "projectConflictKeep", "projectConflictSave",
       "connectOneDriveMenuButton", "connectGoogleDriveMenuButton", "openGitHubMenuButton", "welcomeOneDriveButton", "welcomeGitHubButton", "welcomeSampleButton",
       "filtersToggle", "filtersPopover", "filterCount", "filterSummary", "filterReset", "filterApply",
       "filtersTitle", "boardGuideButton", "connectionState", "connectionLabel", "boardAnalyticsTools",
       "saveState", "saveStateIcon", "saveStateScope", "saveStateLabel", "saveStateDetail", "saveStatePhrase", "saveStateAction", "projectSaveAnnouncer",
-      "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "exportBundleButton",
+      "reloadButton", "repairButton", "connectButton", "connectButtonLabel", "disconnectBoardButton", "projectDisconnectButton", "projectRemoveButton", "exportBundleButton",
       "saveButton", "boardView", "settingsView", "diagramsView", "newBoardButton",
       "boardCloudButton", "boardCloudDialog", "boardCloudClose",
       "boardCloudOpenOneDrive", "boardCloudSaveOneDrive", "boardCloudOpenGithub", "boardCloudSaveGithub",
@@ -477,8 +491,9 @@
         },
         getProject: () => state.project,
         newBoard: requestNewBoard,
-        openFolder: connectRepository,
+        openFolder: () => connectRepository({ folder: true }),
         openSavedFolder: openSavedRepository,
+        openProject: openProjectDialog,
         importFiles: (files) => {
           if (Array.isArray(files)) importFiles(files);
           else chooseImportFiles(elements.importBoardFilesInput);
@@ -531,8 +546,9 @@
         folder: () => {
           entryChooserPending = true;
           setView("board");
-          return connectRepository({ entryAction: true });
+          return connectRepository({ entryAction: true, folder: true });
         },
+        menu: () => openProjectDialog(),
         file: async () => {
           entryChooserPending = true;
           setView("diagrams");
@@ -720,6 +736,7 @@
       elements.analyticsEndDate.value = "";
       elements.analyticsShowAssignees.checked = false;
       state = sampleState;
+      refreshProjectDeletionNotice(realState.project?.id);
       if (!sampleUi) clearTicketFilters();
       state.currentView = ["diagram", "diagrams"].includes(route) ? "diagrams" : route === "analytics" ? "analytics" : "board";
       document.body.dataset.sample = "true";
@@ -879,7 +896,7 @@
     if (!standalone) return;
     elements.saveStateDetail.textContent = "Choose a local board folder";
     elements.connectionLabel.textContent = "Folder not selected";
-    elements.connectButtonLabel.textContent = "Open board folder";
+    elements.connectButtonLabel.textContent = "Open a project";
     elements.welcomeTitle.textContent = "No board open yet.";
     elements.welcomeCopy.textContent = "Start a new board or open an existing one.";
     elements.welcomeNewBoardButton.hidden = false;
@@ -891,7 +908,7 @@
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "Local files stay on your device. OneDrive or GitHub is contacted only when you choose to open or save there.";
     document.getElementById("startFolderGuideSlot").append(elements.folderPermissionGuide);
-    if (!sampleActive()) elements.statusMessage.textContent = "Choose the folder containing the three LedgerBoard Markdown files.";
+    if (!sampleActive()) elements.statusMessage.textContent = "Start a new board or open a project.";
     elements.addCardButton.setAttribute("aria-keyshortcuts", "n");
     elements.searchInput.setAttribute("aria-keyshortcuts", "/");
     updateDraftControls();
@@ -922,21 +939,51 @@
     elements.draftSaveButton.addEventListener("click", openDraftSave);
     elements.draftSaveShortcut.addEventListener("click", openDraftSave);
     elements.projectPlaceButton.addEventListener("click", openProjectPlace);
+    elements.projectDisconnectButton.addEventListener("click", () => {
+      closeBoardActions();
+      void projectRequest("projectDisconnect").then((reply) => {
+        if (!reply.ok) showToast(reply.message || "OneDrive could not be disconnected.", "error");
+        else showToast("Disconnected from OneDrive. Your project is still here.", "success");
+      });
+    });
+    elements.projectRemoveButton.addEventListener("click", () => {
+      closeBoardActions();
+      void projectRequest("projectRemove", { check: true }).then(async (reply) => {
+        if (!reply.ok) { showToast(reply.message || "The project could not be removed.", "error"); return; }
+        if (reply.confirm && !window.confirm("This project has changes that are not saved to a place. Remove it from this device?")) return;
+        const removed = await projectRequest("projectRemove", { confirm: true });
+        if (!removed.ok) showToast(removed.message || "The project could not be removed.", "error");
+      });
+    });
     elements.projectPlaceClose.addEventListener("click", () => elements.projectPlaceDialog.close());
     elements.projectPlaceDialog.addEventListener("close", () => {
+      projectOpenGeneration++;
+      projectFolderGeneration++;
+      projectDetailsQueue = [];
+      projectDetailsObserver?.disconnect();
       if (projectPlaceOpener?.getClientRects().length) projectPlaceOpener.focus();
-      else elements.boardActionsToggle.focus();
+      else if (state.currentView !== "home") elements.boardActionsToggle.focus();
     });
     elements.projectPlaceComputer.addEventListener("click", chooseProjectComputer);
-    elements.projectPlaceOneDrive.addEventListener("click", () => chooseProjectOneDrive());
+    elements.projectPlaceOneDrive.addEventListener("click", () => {
+      if (projectPlaceMode === "open") void loadProjectList(true);
+      else chooseProjectOneDrive();
+    });
     elements.projectPlaceGithub.addEventListener("click", () => {
       elements.projectPlaceDialog.close();
-      if (state.board) chooseBoardCloud("github", "save", elements.boardActionsToggle);
-      else { ensureDiagrams(); diagramGithub?.open("save", elements.boardActionsToggle); }
+      if (state.board) chooseBoardCloud("github", projectPlaceMode === "open" ? "open" : "save", elements.boardActionsToggle);
+      else { ensureDiagrams(); diagramGithub?.open(projectPlaceMode === "open" ? "open" : "save", elements.boardActionsToggle); }
     });
-    elements.projectPlaceMore.addEventListener("click", () => browseProjectFolders([]));
-    elements.projectPlaceBack.addEventListener("click", () => browseProjectFolders(projectFolderPath.slice(0, -1)));
-    elements.projectPlaceHere.addEventListener("click", () => chooseProjectOneDrive(true));
+    elements.projectPlaceMore.addEventListener("click", () => browseProjectFolders([], { open: projectPlaceMode === "open" }));
+    elements.projectPlaceBack.addEventListener("click", () => {
+      if (projectFolderPath.length) browseProjectFolders(projectFolderPath.slice(0, -1), { open: projectFolderOpen });
+      else showProjectPlaces();
+    });
+    elements.projectPlaceHere.addEventListener("click", () => {
+      if (projectFolderOpen) void openProjectFolder();
+      else chooseProjectOneDrive(true);
+    });
+    elements.projectOpenSignIn.addEventListener("click", () => void loadProjectList(!projectOpenSigned));
     elements.projectPlaceCancel.addEventListener("click", () => {
       projectCancelled = true;
       void projectRequest("projectCancel");
@@ -964,9 +1011,9 @@
       });
     });
     elements.projectConflictClose.addEventListener("click", () => elements.projectConflictDialog.close());
-    elements.projectConflictMine.addEventListener("click", () => resolveProjectConflict("mine"));
-    elements.projectConflictOther.addEventListener("click", () => resolveProjectConflict("other"));
-    elements.projectConflictBoth.addEventListener("click", () => resolveProjectConflict("keep-both"));
+    elements.projectConflictMine.addEventListener("click", () => projectDecisionActions.get("mine")?.());
+    elements.projectConflictOther.addEventListener("click", () => projectDecisionActions.get("other")?.());
+    elements.projectConflictBoth.addEventListener("click", () => projectDecisionActions.get("both")?.());
     elements.projectConflictKeep.addEventListener("click", () => resolveProjectConflict("keep"));
     elements.projectConflictSave.addEventListener("click", () => resolveProjectConflict("save"));
     elements.draftHintDismissButton.addEventListener("click", () => {
@@ -1016,7 +1063,7 @@
       persistChanges({ manual: true });
     });
     elements.connectOneDriveMenuButton.addEventListener("click", () => {
-      if (oneDriveAvailable) openOneDriveConnection();
+      if (oneDriveAvailable) openProjectDialog();
       else {
         closeBoardActions({ restoreFocus: true });
         chooseBoardCloud("onedrive", "open", elements.boardActionsToggle);
@@ -1027,7 +1074,7 @@
       closeBoardActions({ restoreFocus: true });
       chooseBoardCloud("github", "open", elements.boardActionsToggle);
     });
-    elements.welcomeOneDriveButton.addEventListener("click", (event) => chooseBoardCloud("onedrive", "open", event.currentTarget));
+    elements.welcomeOneDriveButton.addEventListener("click", openProjectDialog);
     elements.welcomeGitHubButton.addEventListener("click", (event) => chooseBoardCloud("github", "open", event.currentTarget));
     elements.analyticsBackButton.addEventListener("click", () => setView("board"));
     elements.boardAnalyticsButton.addEventListener("click", () => setView("analytics"));
@@ -1055,7 +1102,7 @@
         if (status === "auth") { openProjectPlace(); chooseProjectOneDrive(projectCustom); }
         else if (status === "gone") openProjectPlace();
         else if (status === "conflict") {
-          if (phone) showToast(phrase, ["conflict", "error", "full"].includes(status) ? "error" : "warning");
+          if (phone) showToast(phrase, "warning");
           if (!openPendingProjectConflict(true)) void projectRequest("projectFlush");
         } else if (["offline", "error", "full", "retry"].includes(status)) {
           if (phone) showToast(phrase, ["error", "full"].includes(status) ? "error" : "warning");
@@ -1064,6 +1111,8 @@
           openProjectPlace();
           if (phone && status !== "saved") projectPlaceMessage(phrase);
         }
+      } else if (standalone && !state.project && state.board && state.directoryHasSavedBoard) {
+        openProjectPlace();
       } else if (state.project && projectStatus() === "error") {
         persistChanges({ manual: true, retry: true });
       } else if (state.mergeConflicts.length) {
@@ -1129,7 +1178,7 @@
       focusBoardAction(elements.connectButton);
     });
     if (oneDriveAvailable) {
-      elements.connectOneDriveButton.addEventListener("click", openOneDriveConnection);
+      elements.connectOneDriveButton.addEventListener("click", openProjectDialog);
       elements.cancelOneDriveButton.addEventListener("click", closeOneDriveConnection);
       elements.oneDriveConnectForm.addEventListener("submit", connectOneDrive);
       elements.oneDriveConnectDialog.addEventListener("cancel", (event) => {
@@ -1626,17 +1675,22 @@
       elements.exportBundleButton.hidden = !state.board && state.currentView !== "diagrams";
       elements.exportBundleButton.querySelector("span").textContent = "Download a copy";
       elements.disconnectBoardButton.hidden = true;
+      elements.projectDisconnectButton.hidden = state.project.place !== "onedrive";
+      elements.projectRemoveButton.hidden = false;
       elements.boardCloudButton.hidden = !standalone || sampleActive();
       updateProjectBar();
     } else {
       elements.projectRenameButton.hidden = true;
-      elements.projectPlaceButton.hidden = !standalone || state.currentView !== "diagrams" || !diagramEditor?.store.getState().file?.draft;
+      elements.projectPlaceButton.hidden = !standalone || !(state.board && state.directoryHasSavedBoard) && !(state.currentView === "diagrams" && diagramEditor?.store.getState().file?.draft);
+      elements.projectDisconnectButton.hidden = true;
+      elements.projectRemoveButton.hidden = !standalone || !state.directoryHasSavedBoard;
+      if (standalone && state.directoryHasSavedBoard) elements.disconnectBoardButton.hidden = true;
       elements.exportBundleButton.querySelector("span").textContent = "Export board bundle";
       updateProjectBar();
     }
     elements.boardActionsToggle.disabled = false;
     if (state.board) {
-      if (standalone && !hasProviderStorage()) elements.connectButton.setAttribute("aria-label", "Open another board");
+      if (standalone && !hasProviderStorage()) elements.connectButton.setAttribute("aria-label", "Open a project");
       else elements.connectButton.removeAttribute("aria-label");
       if (standalone && elements.connectButton.nextElementSibling !== elements.openAnotherBoardButton) {
         elements.boardActionsMenu.insertBefore(elements.connectButton, elements.openAnotherBoardButton);
@@ -1648,7 +1702,8 @@
       }
     }
     if (standalone) {
-      elements.connectButton.hidden = sampleActive() || (!state.board && !state.directoryCanChoose);
+      elements.connectButton.hidden = sampleActive();
+      elements.connectButtonLabel.textContent = "Open a project";
       const header = document.getElementById("startHeader");
       const nav = document.getElementById("startNav");
       const home = document.getElementById("startHomeLink");
@@ -1836,7 +1891,8 @@
   }
 
   function projectPlaceName() {
-    return elements.projectPlaceName.value.trim() || state.project?.name || "Untitled project";
+    const title = state.board ? state.config.workspace.boardTitle : "";
+    return elements.projectPlaceName.value.trim() || state.project?.name || (title !== "Untitled board" ? title : "") || "Untitled project";
   }
 
   function projectConflictPicture(node, source, label) {
@@ -1853,36 +1909,96 @@
     else void window.LedgerBoardDiagramAssets.loadThumbnailsAsync().then(draw);
   }
 
+  function projectBusy() {
+    const active = document.activeElement;
+    return Boolean(active?.matches?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]')
+      || active?.isContentEditable || state.editingColumnId || state.draggedCardId
+      || diagramEditor?.store.hasOpenGesture?.() || document.getElementById("studioCanvasHost")?.matches("[data-gesture], [data-editing]")
+      || [...document.querySelectorAll("dialog:modal")].some((dialog) => dialog !== elements.projectConflictDialog)
+      || !elements.boardActionsMenu.hidden || !elements.filtersPopover.hidden || !elements.cardActionMenu.hidden
+      || document.querySelector('.studio-menu:not([hidden]), .studio-popover:not([hidden])'));
+  }
+
+  function projectConflictTime(value, where) {
+    const date = typeof value === "number" ? value : Date.parse(value);
+    if (!Number.isFinite(date)) return where === "here" ? "here, just now" : "in OneDrive";
+    if (where === "here" && Date.now() - date < 60_000) return "here, just now";
+    return `${where === "here" ? "here" : "in OneDrive"}, ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date)}`;
+  }
+
+  function renderProjectDecision({ title, copy, choices = [], keep = null, count = "" } = {}) {
+    elements.projectConflictTitle.textContent = title;
+    elements.projectConflictCopy.textContent = copy;
+    elements.projectConflictCount.textContent = count;
+    elements.projectConflictCount.hidden = !count;
+    elements.projectConflictPictures.hidden = !choices.length;
+    elements.projectConflictMine.hidden = !choices[0];
+    elements.projectConflictOther.hidden = !choices[1];
+    projectDecisionActions.clear();
+    for (const [index, choice] of choices.slice(0, 2).entries()) {
+      const button = index ? elements.projectConflictOther : elements.projectConflictMine;
+      const content = index ? elements.projectConflictOtherPicture : elements.projectConflictMinePicture;
+      const label = index ? elements.projectConflictOtherLabel : elements.projectConflictMineLabel;
+      const time = index ? elements.projectConflictOtherTime : elements.projectConflictMineTime;
+      const id = choice.id || (index ? "other" : "mine");
+      label.textContent = choice.label || (index ? "The other one" : "Mine");
+      time.textContent = choice.when || "";
+      time.hidden = !choice.when;
+      content.dataset.kind = choice.kind || "value";
+      content.replaceChildren();
+      if (choice.kind === "picture") projectConflictPicture(content, choice.source, choice.title || label.textContent);
+      else if (choice.content instanceof Node) content.append(choice.content);
+      else if (choice.content !== undefined) content.textContent = String(choice.content);
+      if (choice.action) projectDecisionActions.set(id, choice.action);
+    }
+    elements.projectConflictBoth.hidden = !keep;
+    elements.projectConflictBothCopy.hidden = !keep?.copy;
+    if (keep) {
+      elements.projectConflictBoth.textContent = keep.label || "Keep both";
+      elements.projectConflictBothCopy.textContent = keep.copy || "";
+      if (keep.action) projectDecisionActions.set("both", keep.action);
+    }
+    elements.projectConflictKeep.hidden = true;
+    elements.projectConflictSave.hidden = true;
+    elements.projectConflictMessage.hidden = true;
+    if (!elements.projectConflictDialog.open) elements.projectConflictDialog.showModal();
+    elements.projectConflictTitle.focus({ preventScroll: true });
+  }
+
+  function projectDecisionItems(force = false) {
+    return [...projectConflicts].filter(([, value]) => ["diagram", "board-deleted", "board-invalid"].includes(value.kind) && (force || !value.held));
+  }
+
   function showProjectConflict(path, value, { force = false } = {}) {
     if (!path || !value) return;
     projectConflicts.set(path, value);
-    if (state.currentView === "home" || sampleActive() || value.held && !force) return;
+    if (state.currentView === "home" || sampleActive() || value.held && !force || !force && projectBusy()) return;
     projectConflictPath = path;
     const board = value.kind === "board-deleted" || value.kind === "board-invalid";
-    elements.projectConflictTitle.textContent = value.kind === "board-invalid" ? `${path} in OneDrive cannot be read.`
-      : value.kind === "board-deleted" ? "This board was deleted in OneDrive." : "This diagram changed in both places.";
-    elements.projectConflictCopy.textContent = value.kind === "board-invalid" ? "Your copy is still here."
+    const title = board ? "" : window.LedgerBoardProjectStorage.diagramTitle(value.local, "") || window.LedgerBoardProjectStorage.diagramTitle(value.remote, path.split("/").at(-1).replace(/\.(?:ledgerdraw|ledger\.json)$/i, ""));
+    const items = projectDecisionItems(force);
+    const position = items.findIndex(([name]) => name === path);
+    const count = items.length > 1 ? `${position + 1} of ${items.length}` : "";
+    const heading = value.kind === "board-invalid" ? `${path} in OneDrive cannot be read.`
+      : value.kind === "board-deleted" ? "This board was deleted in OneDrive." : `“${title}” changed in both places.`;
+    const copy = value.kind === "board-invalid" ? "Your copy is still here."
       : board ? "Your board is still here. Keep it on this device or save it to OneDrive again."
-      : "Both versions are safe. Which one would you like to use?";
-    elements.projectConflictPictures.hidden = board;
-    elements.projectConflictMine.hidden = board;
-    elements.projectConflictOther.hidden = board;
-    elements.projectConflictBoth.hidden = board;
-    elements.projectConflictKeep.hidden = !board;
-    elements.projectConflictSave.hidden = !board;
-    elements.projectConflictSave.textContent = value.kind === "board-invalid" ? "Save mine again" : "Save it again";
-    elements.projectConflictMessage.hidden = true;
-    if (!board) {
-      projectConflictPicture(elements.projectConflictMinePicture, value.local, "Mine");
-      projectConflictPicture(elements.projectConflictOtherPicture, value.remote, "The other one");
+      : "Nothing is lost. Which one do you want to use?";
+    const choices = board ? [] : [
+      { id: "mine", label: "Mine", when: projectConflictTime(value.localChanged, "here"), kind: "picture", source: value.local, title, action: () => resolveProjectConflict("mine") },
+      { id: "other", label: "The other one", when: projectConflictTime(value.remoteChanged, "there"), kind: "picture", source: value.remote, title, action: () => resolveProjectConflict("other") },
+    ];
+    const keep = board ? null : { label: "Keep both", copy: `The other one is added as “${title} (other)”.`, action: () => resolveProjectConflict("keep-both") };
+    renderProjectDecision({ title: heading, copy, choices, keep, count });
+    if (board) {
+      elements.projectConflictKeep.hidden = false;
+      elements.projectConflictSave.hidden = false;
+      elements.projectConflictSave.textContent = value.kind === "board-invalid" ? "Save mine again" : "Save it again";
     }
-    if (!elements.projectConflictDialog.open) elements.projectConflictDialog.showModal();
-    if (board) elements.projectConflictKeep.focus();
-    else elements.projectConflictBoth.focus();
   }
 
   function openPendingProjectConflict(force = false) {
-    const item = [...projectConflicts].find(([, value]) => (value.kind === "diagram" || value.kind === "board-deleted" || value.kind === "board-invalid") && (force || !value.held));
+    const item = projectDecisionItems(force)[0];
     if (!item && state.projectBoardConflictPath) {
       state.mergePanelHidden = false;
       renderMergeConflicts();
@@ -1899,8 +2015,8 @@
     return true;
   }
 
-  function showPendingProjectBoardConflict() {
-    if (!projectBoardConflict || state.currentView === "home") return;
+  function showPendingProjectBoardConflict(force = false) {
+    if (!projectBoardConflict || state.currentView === "home" || sampleActive() || !force && projectBusy()) return;
     const value = projectBoardConflict;
     handleExternalChange({ status: "valid", fileNames: [value.path], bundle: value.remote, base: value.base, projectConflict: true, conflicts: value.conflicts });
   }
@@ -1922,6 +2038,47 @@
       diagramGallery?.refreshContext();
       if (diagramEditor?.store.getState().file?.fileId) void diagramEditor.flush();
     }
+    if (projectDecisionItems().length) openPendingProjectConflict();
+  }
+
+  function projectDeletionNotice(id, paths) {
+    const notice = projectDeletionNotices.get(id) || { paths: new Map(), toast: null };
+    projectDeletionNotices.set(id, notice);
+    if (paths.length) for (const item of paths) notice.paths.set(item.path, item.source);
+    else { notice.paths.clear(); notice.toast?.remove(); notice.toast = null; }
+    refreshProjectDeletionNotice(id);
+  }
+
+  function refreshProjectDeletionNotice(id = state.project?.id) {
+    const notice = projectDeletionNotices.get(id);
+    if (!notice) return;
+    if (state.currentView === "home" || sampleActive() || state.project?.id !== id) {
+      if (notice.toast) notice.toast.hidden = true;
+      return;
+    }
+    if (!notice.paths.size) return;
+    if (notice.toast) {
+      notice.toast.hidden = false;
+      notice.toast.querySelector("span").textContent = `${notice.paths.size === 1 ? "A file was" : `${notice.paths.size} files were`} deleted in OneDrive.`;
+      if (!notice.toast.isConnected) { placeToastRegion(); elements.toastRegion.append(notice.toast); }
+      return;
+    }
+    const paths = () => [...notice.paths.keys()];
+    notice.toast = showToast(`${notice.paths.size === 1 ? "A file was" : `${notice.paths.size} files were`} deleted in OneDrive.`, "warning", {
+      persistent: true,
+      undo: async () => {
+        const reply = await projectRequest("projectRestore", { paths: paths() });
+        if (!reply.ok) { showToast(reply.message || "The files could not be restored.", "error"); return false; }
+        projectDeletionNotices.delete(id);
+        return true;
+      },
+      close: async () => {
+        const reply = await projectRequest("projectDismissDeletions", { paths: paths() });
+        if (!reply.ok) { showToast(reply.message || "The message could not be closed.", "error"); return false; }
+        projectDeletionNotices.delete(id);
+        return true;
+      },
+    });
   }
 
   function applyProjectName(project) {
@@ -1944,11 +2101,24 @@
     vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: localBundle() });
   }
 
-  function openProjectPlace(event) {
+  function openProjectDialog(event) {
     if (!standalone) return;
-    elements.toastRegion.replaceChildren();
+    openProjectPlace(event, { mode: "open" });
+  }
+
+  function openProjectPlace(event, { mode = "place" } = {}) {
+    if (!standalone) return;
+    for (const toast of elements.toastRegion.querySelectorAll(".toast")) {
+      if (![...projectDeletionNotices.values()].some((notice) => notice.toast === toast)) toast.remove();
+    }
     projectPlaceOpener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
-    if (!state.project) {
+    projectPlaceMode = mode;
+    projectPlaceMove = mode === "place" && Boolean(state.project?.place || state.board && state.directoryHasSavedBoard);
+    projectFolderPath = [];
+    projectFolderOpen = false;
+    projectCustom = false;
+    projectOpenGeneration++;
+    if (mode === "place" && !state.project && !state.board) {
       void projectRequest("projectEnsure", { kind: state.board ? "board" : "diagram" }).then((reply) => {
         if (reply.ok) openProjectPlace();
         else showToast(reply.message || "The project could not be opened.", "error");
@@ -1956,28 +2126,47 @@
       return;
     }
     closeBoardActions();
-    const named = Boolean(state.project.name);
-    elements.projectPlaceNameField.hidden = named;
-    elements.projectPlaceName.value = state.project.name || "Untitled project";
+    const named = Boolean(state.project?.name || state.board && state.config.workspace.boardTitle && state.config.workspace.boardTitle !== "Untitled board");
+    elements.projectPlaceDialog.dataset.mode = mode;
+    elements.projectPlaceTitle.textContent = mode === "open" ? "Open a project" : "Where should this project live?";
+    const copy = document.getElementById("projectPlaceCopy");
+    copy.textContent = mode === "open" ? "Open a project from this device or a place you choose."
+      : projectPlaceMove ? "Moving copies everything. The old copy stays where it was." : "Choose once. After that every change saves by itself. You can move it later.";
+    if (mode === "place" && !state.project?.place && !(state.board && state.directoryHasSavedBoard) && window.LedgerBoardEntry?.safari?.()) copy.textContent = "Safari removes it if you do not come back for a week.";
+    elements.projectPlaceNameField.hidden = mode === "open" || named;
+    const title = state.board ? state.config.workspace.boardTitle : "";
+    elements.projectPlaceName.value = state.project?.name || (title !== "Untitled board" ? title : "") || "Untitled project";
     elements.projectPlaceComputer.querySelector("span").textContent = state.directoryCanChoose ? "In a folder you pick. No account needed." : "Works in Chrome and Edge.";
-    elements.projectPlaceComputer.querySelector("small").textContent = state.directoryCanChoose ? "Any folder" : "Download a copy";
-    elements.projectPlaceOneDrivePath.textContent = state.project.place === "onedrive" && state.project.path?.length
+    elements.projectPlaceComputer.querySelector("small").textContent = mode === "open" ? "Choose a folder" : state.directoryCanChoose ? "Any folder" : "Download a copy";
+    elements.projectPlaceOneDrivePath.textContent = state.project?.place === "onedrive" && state.project.path?.length
       ? state.project.path.join(" / ") : "App folder";
+    const place = state.project?.place || (state.board && state.directoryHasSavedBoard ? "computer" : "");
     for (const [place, button] of [["computer", elements.projectPlaceComputer], ["onedrive", elements.projectPlaceOneDrive], ["github", elements.projectPlaceGithub]]) {
-      if (state.project.place === place) button.setAttribute("aria-current", "true");
+      if (mode === "place" && state.project?.place === place || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
       const label = button.querySelector("small");
-      if (place === state.project.place) label.textContent = "It lives here now";
-      if (place === "onedrive" && state.project.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
+      if (place === "computer" && !state.directoryCanChoose && mode === "open") label.textContent = "Works in Chrome and Edge";
+      else if (place === "computer") label.textContent = mode === "open" ? "Choose a folder" : state.directoryCanChoose ? "Any folder" : "Download a copy";
+      if (place === "onedrive" && state.project?.place === place && state.project.path?.length) label.textContent = `It lives here now · ${state.project.path.join(" / ")}`;
+      else if (place === "onedrive") label.textContent = "App folder";
+      if (place === "github") label.textContent = "A repository you pick";
+      if (mode === "place" && place === state.project?.place && place !== "onedrive" || mode === "place" && !state.project && place === "computer" && state.directoryHasSavedBoard) label.textContent = "It lives here now";
     }
     elements.projectPlaceMore.hidden = false;
+    elements.projectPlacePlaces.hidden = false;
     elements.projectPlaceFolders.hidden = true;
     elements.projectPlaceMessage.hidden = true;
     elements.projectPlaceWait.hidden = true;
+    elements.projectOpenList.hidden = mode !== "open";
+    elements.projectPlaceSummary.hidden = mode === "open";
+    elements.projectPlaceHere.textContent = "Save here";
+    if (mode === "open") { elements.projectOpenLocal.replaceChildren(); elements.projectOpenRemote.replaceChildren(); }
     if (!elements.projectPlaceDialog.open) elements.projectPlaceDialog.showModal();
-    if (!named) { elements.projectPlaceName.focus(); elements.projectPlaceName.select(); }
+    if (mode === "open") { elements.projectPlaceTitle.focus(); void loadProjectList(); }
+    else if (!named) { elements.projectPlaceName.focus(); elements.projectPlaceName.select(); }
     else elements.projectPlaceTitle.focus();
-    renderProjectSummary();
+    if (mode === "place") renderProjectSummary();
+    if (mode === "place" && place === "computer") elements.projectPlaceComputer.querySelector("small").textContent = "It lives here now";
   }
 
   function renderProjectSummary() {
@@ -2024,7 +2213,7 @@
     if (elements.projectPlaceDialog.open) elements.projectPlaceDialog.close();
     if (reply.renamed || reply.project?.renamed) {
       showToast(`That name was taken. Your project is saved as ${reply.project?.name || projectPlaceName()}.`, "info");
-    }
+    } else if (projectPlaceMove) showToast("The project was moved. The old copy stays where it was.", "success");
   }
 
   function chooseProjectOneDrive(custom = false) {
@@ -2052,8 +2241,17 @@
   }
 
   function chooseProjectComputer() {
-    if (!state.project) return;
+    if (projectPlaceMode === "open") {
+      if (!state.directoryCanChoose) { projectPlaceMessage("Works in Chrome and Edge. You can open a project from OneDrive here."); return; }
+      elements.projectPlaceDialog.close();
+      if (projectPlaceMove) showToast("The project was moved. The old copy stays where it was.", "success");
+      if (state.currentView === "home") setView("board");
+      void connectRepository({ folder: true });
+      return;
+    }
+    if (!state.project && !state.board) return;
     if (!state.directoryCanChoose) { downloadProjectCopy(); return; }
+    if (!state.project && state.board && state.directoryHasSavedBoard) { projectPlaceMessage("This project already lives in that folder."); return; }
     void saveProjectToComputer();
   }
 
@@ -2085,26 +2283,233 @@
     }
   }
 
-  function browseProjectFolders(path) {
+  function showProjectPlaces() {
+    projectFolderGeneration++;
+    projectFolderPath = [];
+    projectFolderOpen = false;
+    elements.projectPlaceFolders.hidden = true;
+    elements.projectPlacePlaces.hidden = false;
+    elements.projectPlaceNameField.hidden = projectPlaceMode === "open" || Boolean(state.project?.name);
+    elements.projectPlaceSummary.hidden = projectPlaceMode === "open";
+    elements.projectOpenList.hidden = projectPlaceMode !== "open";
+    elements.projectPlaceMore.hidden = false;
+    elements.projectPlaceHere.disabled = false;
+    projectPlaceMessage("");
+    if (projectPlaceMode === "open") elements.projectPlaceOneDrive.focus();
+    else elements.projectPlaceMore.focus();
+  }
+
+  function projectFolderRow(folder) {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "project-folder-row"; button.title = folder.name;
+    const icon = (symbol) => {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", `#${symbol}`); svg.append(use);
+      return svg;
+    };
+    const name = document.createElement("span"); name.textContent = folder.name;
+    const badge = document.createElement("small"); badge.textContent = folder.project ? "Project" : "";
+    button.append(icon(folder.project ? "start-board-icon" : "board-folder"), name, badge, icon("board-chevron"));
+    button.addEventListener("click", () => browseProjectFolders(folder.path, { open: projectFolderOpen }));
+    return button;
+  }
+
+  function renderProjectFolderPath(path) {
+    elements.projectPlacePath.replaceChildren();
+    const parts = ["OneDrive", ...path];
+    const shown = window.matchMedia("(max-width: 760px)").matches ? parts.slice(-2) : parts;
+    shown.forEach((name, index) => {
+      if (index) { const separator = document.createElement("span"); separator.textContent = "/"; elements.projectPlacePath.append(separator); }
+      const button = document.createElement("button"); button.type = "button"; button.textContent = name; button.title = name;
+      const position = parts.length - shown.length + index;
+      button.addEventListener("click", () => browseProjectFolders(position === 0 ? [] : path.slice(0, position), { open: projectFolderOpen }));
+      elements.projectPlacePath.append(button);
+    });
+  }
+
+  function browseProjectFolders(path, { open = projectFolderOpen } = {}) {
+    const generation = ++projectFolderGeneration;
     projectFolderPath = path;
     projectCustom = true;
+    projectFolderOpen = open;
     projectPlaceBusy(true);
+    elements.projectPlacePlaces.hidden = true;
+    elements.projectPlaceNameField.hidden = true;
+    elements.projectPlaceSummary.hidden = true;
+    elements.projectOpenList.hidden = true;
+    elements.projectPlaceMore.hidden = true;
     elements.projectPlaceFolders.hidden = false;
-    elements.projectPlaceBack.hidden = !path.length;
+    elements.projectPlaceBack.hidden = false;
+    elements.projectPlaceHere.textContent = open ? "Open" : "Save here";
+    elements.projectPlaceHere.disabled = true;
+    elements.projectPlaceFolderCopy.textContent = open ? "Open a project from this folder." : `Saves in ${["OneDrive", ...path, projectPlaceName()].join(" / ")}`;
+    renderProjectFolderPath(path);
     elements.projectPlaceFolderList.replaceChildren();
+    const loading = document.createElement("p"); loading.className = "project-folder-empty"; loading.textContent = `Looking in ${path.at(-1) || "OneDrive"}…`;
+    elements.projectPlaceFolderList.append(loading);
     void projectRequest("projectFolders", { path }).then((reply) => {
+      if (generation !== projectFolderGeneration || !elements.projectPlaceDialog.open) return;
       projectPlaceBusy(false);
-      if (!reply.ok) { projectPlaceMessage(reply.message || "The folder could not be opened.", "error"); return; }
-      for (const folder of reply.folders || []) {
-        const button = document.createElement("button");
-        button.type = "button"; button.className = "secondary-button"; button.textContent = folder.name;
-        button.addEventListener("click", () => browseProjectFolders(folder.path));
-        elements.projectPlaceFolderList.append(button);
+      elements.projectPlaceFolderList.replaceChildren();
+      if (!reply.ok) {
+        const message = document.createElement("p"); message.className = "project-folder-empty"; message.textContent = "OneDrive did not answer. Try again";
+        const retry = document.createElement("button"); retry.type = "button"; retry.className = "secondary-button"; retry.textContent = "Try again";
+        retry.addEventListener("click", () => browseProjectFolders(path, { open }));
+        elements.projectPlaceFolderList.append(message, retry);
+        retry.focus();
+        return;
       }
-      if (!reply.folders?.length) {
-        const empty = document.createElement("p"); empty.textContent = "No folders here."; elements.projectPlaceFolderList.append(empty);
+      projectFolderItems = reply.folders || [];
+      for (const folder of projectFolderItems) elements.projectPlaceFolderList.append(projectFolderRow(folder));
+      if (!projectFolderItems.length) {
+        const empty = document.createElement("p"); empty.className = "project-folder-empty"; empty.textContent = "No folders in here."; elements.projectPlaceFolderList.append(empty);
       }
+      elements.projectPlaceHere.disabled = !path.length && open;
+      if (projectFolderItems.length) elements.projectPlaceFolderList.querySelector("button")?.focus();
+      else elements.projectPlaceHere.focus();
+      for (const folder of projectFolderItems) queueProjectDetails({ remote: { root: "drive", path: folder.path, id: folder.id }, key: `folder:${folder.id}`, kind: "unknown", folderOnly: true }, (details) => {
+        if (generation !== projectFolderGeneration) return;
+        if (!details.project) return;
+        folder.project = true;
+        const old = [...elements.projectPlaceFolderList.children].find((row) => row.title === folder.name);
+        if (old) old.replaceWith(projectFolderRow(folder));
+      });
     });
+  }
+
+  async function openProjectFolder() {
+    if (!projectFolderPath.length || elements.projectPlaceHere.disabled) return;
+    await openProjectItem({ remote: { root: "drive", path: projectFolderPath }, name: projectFolderPath.at(-1), path: projectFolderPath, kind: "unknown" });
+  }
+
+  function projectDate(value) {
+    return window.LedgerBoardProjectStorage.relativeDate(value);
+  }
+
+  function projectOpenRow(item) {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "project-open-row"; button.title = item.name;
+    const name = document.createElement("strong"); name.textContent = item.name;
+    const details = document.createElement("small"); details.className = "project-open-details";
+    const place = item.place === "computer" ? "This computer" : item.place === "local" ? "Only in this browser" : "OneDrive";
+    const date = projectDate(item.changed);
+    details.textContent = [place, date].filter(Boolean).join(" · ");
+    const pictures = document.createElement("span"); pictures.className = "project-open-pictures";
+    button.append(name, details, pictures);
+    button.addEventListener("click", () => void openProjectItem(item));
+    return { button, details, pictures };
+  }
+
+  function queueProjectDetails(item, apply) {
+    projectDetailsQueue.push({ item, apply, generation: projectOpenGeneration });
+    void drainProjectDetails();
+  }
+
+  async function drainProjectDetails() {
+    if (projectDetailsRunning >= 3 || !projectDetailsQueue.length) return;
+    const next = projectDetailsQueue.shift();
+    projectDetailsRunning++;
+    try {
+      const reply = await projectRequest("projectDetails", { item: next.item });
+      if (reply.ok && elements.projectPlaceDialog.open && next.generation === projectOpenGeneration) next.apply(reply);
+    } finally {
+      projectDetailsRunning--;
+      void drainProjectDetails();
+    }
+  }
+
+  function renderProjectList(host, items) {
+    host.replaceChildren();
+    if (!items.length) { const empty = document.createElement("p"); empty.textContent = host === elements.projectOpenLocal ? "No projects here yet." : "No projects found in the app folder."; host.append(empty); return; }
+    for (const item of items) {
+      const { button, details, pictures } = projectOpenRow(item);
+      host.append(button);
+      let queued = false;
+      const detail = () => {
+        if (queued) return;
+        queued = true;
+        queueProjectDetails(item, (reply) => {
+          if (!reply.project) { button.hidden = true; return; }
+          const place = item.place === "computer" ? "This computer" : item.place === "local" ? "Only in this browser" : "OneDrive";
+          const date = projectDate(item.changed);
+          const counts = reply.diagrams ? `${reply.diagrams} diagram${reply.diagrams === 1 ? "" : "s"}` : "";
+          const tickets = reply.tickets ? `${reply.tickets} ticket${reply.tickets === 1 ? "" : "s"}` : "";
+          details.textContent = [place, date, tickets, counts].filter(Boolean).join(" · ");
+          pictures.replaceChildren();
+          for (const preview of reply.previews || []) {
+            if (!preview.source) continue;
+            const holder = document.createElement("span");
+            projectConflictPicture(holder, preview.source, preview.title || item.name);
+            pictures.append(holder);
+          }
+        });
+      };
+      if (projectDetailsObserver) projectDetailsObserver.observe(button);
+      button.addEventListener("focus", detail, { once: true });
+      button.projectDetails = detail;
+    }
+  }
+
+  async function loadProjectList(signIn = false) {
+    const generation = projectOpenGeneration;
+    if (signIn) {
+      projectPlaceBusy(true);
+      projectPlaceMessage(projectAuthMessage("Waiting for Microsoft"));
+      elements.projectPlaceWait.hidden = false;
+    }
+    if (!projectDetailsObserver && "IntersectionObserver" in window) {
+      projectDetailsObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) if (entry.isIntersecting) entry.target.projectDetails?.();
+      }, { root: elements.projectPlaceDialog, rootMargin: "0px 0px 80px 0px" });
+    }
+    try {
+      const reply = await projectRequest("projectList", { signIn });
+      if (generation !== projectOpenGeneration || !elements.projectPlaceDialog.open) return;
+      projectOpenSigned = Boolean(reply.signed);
+      if (!reply.ok) {
+        projectPlaceMessage(reply.code === "consent-denied" ? "Sign-in cancelled. Your work is still here." : "OneDrive did not answer. Try again.", "error");
+        elements.projectOpenSignIn.hidden = false;
+        return;
+      }
+      renderProjectList(elements.projectOpenLocal, reply.local || []);
+      if (reply.remoteError || !reply.signed) {
+        elements.projectOpenRemote.replaceChildren();
+        const message = document.createElement("p"); message.textContent = reply.remoteError ? "OneDrive did not answer. Try again." : "Sign in to see projects in OneDrive.";
+        elements.projectOpenRemote.append(message);
+      } else renderProjectList(elements.projectOpenRemote, reply.remote || []);
+      elements.projectOpenSignIn.hidden = Boolean(reply.signed && !reply.remoteError);
+      elements.projectOpenSignIn.textContent = reply.signed ? "Try again" : "Sign in to OneDrive";
+      if (reply.signed && !reply.remoteError) projectPlaceMessage("");
+      else if (!signIn) projectPlaceMessage("Sign in to see projects in OneDrive.");
+      if (reply.remoteError && signIn) projectPlaceMessage(reply.message || "OneDrive did not answer. Try again.", "error");
+      if (signIn && reply.signed) elements.projectPlaceOneDrive.focus();
+      if (!projectDetailsObserver) for (const button of elements.projectOpenList.querySelectorAll("button")) button.projectDetails?.();
+    } catch (error) {
+      if (generation === projectOpenGeneration) projectPlaceMessage(error.message || "The projects could not be read.", "error");
+    } finally {
+      if (generation === projectOpenGeneration) {
+        projectPlaceBusy(false);
+        elements.projectPlaceWait.hidden = true;
+      }
+    }
+  }
+
+  async function openProjectItem(item) {
+    if (keepUnfinishedCard()) return;
+    if (!await settleProjectWork()) return;
+    projectPlaceBusy(true);
+    projectPlaceMessage("");
+    try {
+      const reply = await projectRequest("projectOpen", { item });
+      if (!reply.ok) { projectPlaceMessage(reply.message || "The project could not be opened.", "error"); return; }
+      elements.projectPlaceDialog.close();
+      if (reply.project?.kind === "diagram") {
+        setView("diagrams");
+        if (diagramGallery) void diagramGallery.reveal();
+      } else if (reply.project?.kind === "board" || item.place === "computer") setView("board");
+      startScreen?.updateContinue();
+    } finally { projectPlaceBusy(false); }
   }
 
   function openProjectRename() {
@@ -2135,12 +2540,13 @@
     if (state.projectFailure) status = "error";
     const labels = { local: state.project.persistent === false ? "Gone when this tab closes" : "Only in this browser",
       saving: "Saving", saved: "Saved to OneDrive", auth: boardPending || state.projectStatus?.pending ? "Sign in to OneDrive to save" : "Sign in to OneDrive",
-      offline: "Will save when the connection is back", conflict: "Changed in OneDrive. Your copy is still here.",
+      offline: "Will save when the connection is back", conflict: "Changed in both places",
       gone: "This project is no longer in OneDrive. Your copy is still here.",
       full: "OneDrive is full. Your copy is safe here.", retry: "OneDrive is busy. Your changes will save shortly.",
       error: "Could not save. Your copy is still here." };
     const phrase = labels[status] || (local ? "Only in this browser" : "Saved to OneDrive");
     const short = { saving: "Saving", auth: "Sign in", offline: "Offline", full: "Full", conflict: "Changed", gone: "Not saved", retry: "Not saved", error: "Not saved" }[status] || "";
+    const accessible = status === "conflict" ? "Changed in both places. Your copy is still here." : status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase;
     elements.saveState.dataset.state = status === "saved" || local && !boardPending ? "saved" : status === "saving" ? "saving" : ["conflict", "error", "full"].includes(status) ? "error" : "pending";
     elements.saveState.dataset.projectState = status;
     elements.saveState.dataset.place = state.project.place || "local";
@@ -2157,14 +2563,14 @@
     elements.saveStateDetail.setAttribute("aria-hidden", "true");
     elements.saveStateDetail.parentElement.hidden = true;
     elements.saveStateScope.hidden = true;
-    elements.saveStatePhrase.hidden = !local || ["auth", "conflict", "error"].includes(status);
+    elements.saveStatePhrase.hidden = !(local || status === "conflict") || ["auth", "error"].includes(status);
     elements.saveStateAction.hidden = local && !["auth", "conflict", "error"].includes(status);
     elements.saveStatePhrase.textContent = elements.saveStatePhrase.hidden ? "" : phrase;
-    elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : phrase;
-    elements.saveStateAction.setAttribute("aria-label", status === "saved" ? "Saved to OneDrive. Change where this project lives" : phrase);
+    elements.saveStateAction.textContent = elements.saveStateAction.hidden ? "" : status === "conflict" ? "Choose" : phrase;
+    elements.saveStateAction.setAttribute("aria-label", accessible);
     elements.saveStateAction.dataset.short = short;
     if (elements.projectSaveAnnouncer.textContent !== phrase) elements.projectSaveAnnouncer.textContent = phrase;
-    elements.saveState.title = elements.saveStateDetail.textContent;
+    elements.saveState.title = local && window.LedgerBoardEntry?.safari?.() ? "Safari removes it if you do not come back for a week." : elements.saveStateDetail.textContent;
     elements.saveState.hidden = false;
     elements.draftSaveShortcut.textContent = "Choose where to save";
     elements.draftSaveShortcut.setAttribute("aria-label", "Choose where to save");
@@ -2304,7 +2710,7 @@
         elements.boardActionsToggle.setAttribute("aria-label", `${elements.projectName.textContent}, project menu`);
       }
       if (state.board) {
-        elements.connectButtonLabel.textContent = draft
+        elements.connectButtonLabel.textContent = standalone ? "Open a project" : draft
           ? state.directoryCanChoose ? "Open board folder" : "Import board files"
           : state.storageMode === "imported" ? "Import another bundle" : elements.connectButtonLabel.textContent;
         elements.reloadButton.disabled = draft;
@@ -2538,6 +2944,15 @@
   }
 
   async function connectRepository(options = {}) {
+    if (standalone && ["onedrive", "google-drive"].includes(state.storageMode) && !options.folder) {
+      if (state.storageMode === "onedrive") openOneDriveConnection();
+      else openGoogleDriveConnection();
+      return;
+    }
+    if (standalone && !options.folder && !options.entryAction) {
+      openProjectDialog(options);
+      return;
+    }
     if (keepUnfinishedCard()) return;
     if (!await settleProjectWork()) return;
     if (state.storageMode === "onedrive") {
@@ -2902,6 +3317,13 @@
       state.project = null;
       state.projectStatus = null;
     }
+    if (previousProjectId && previousProjectId !== state.project?.id) {
+      projectDeletionNotices.get(previousProjectId)?.toast?.remove();
+      projectDeletionNotices.delete(previousProjectId);
+      projectConflicts.clear();
+      projectConflictPath = null;
+      projectBoardConflict = null;
+    }
     const config = model.parseConfig(configSource);
     const board = model.parseBoard(boardSource);
     const history = model.parseHistory(historySource);
@@ -3027,7 +3449,7 @@
       createBoldText("KANBAN-HISTORY.md"),
       document.createTextNode("."),
     );
-    elements.welcomeConnectButton.textContent = "Choose board folder";
+    elements.welcomeConnectButton.textContent = "Open a project";
     elements.welcomeNewBoardButton.hidden = !standalone;
     entryChooserPending = false;
     elements.connectOneDriveButton.hidden = !oneDriveAvailable;
@@ -3038,7 +3460,7 @@
     const storageName = storageAdapterName();
     const externalChanges = storageExternalChanges();
     updateStorageDiagnostics();
-    elements.connectButtonLabel.textContent = storageMode === "draft"
+    elements.connectButtonLabel.textContent = standalone ? "Open a project" : storageMode === "draft"
       ? state.directoryCanChoose ? "Open board folder" : "Import board files"
       : storageMode === "imported"
       ? "Import another bundle"
@@ -3241,6 +3663,12 @@
       if (message.project?.id !== state.project?.id) {
         state.projectFailure = null;
         projectDiagramTitle = null;
+        if (state.project?.id) {
+          projectDeletionNotices.get(state.project.id)?.toast?.remove();
+          projectDeletionNotices.delete(state.project.id);
+          projectConflicts.clear();
+          projectBoardConflict = null;
+        }
       }
       state.project = message.project;
       state.projectStatus = message.state;
@@ -3256,6 +3684,7 @@
       if (!state.project) applyConfig();
       startScreen?.updateContinue();
       if (state.project) refreshDiagramContext();
+      if (state.project) refreshProjectDeletionNotice(message.project.id);
     } else if (message.type === "projectAuthState") {
       if (!elements.projectPlaceDialog.open) return;
       projectPlaceMessage(projectAuthMessage(message.message || "Waiting for Microsoft"));
@@ -3297,11 +3726,7 @@
         projectBoardConflict = null;
         state.projectBoardConflictPath = null;
       }
-      if (message.kind === "deleted" && message.paths?.length && state.currentView !== "home") {
-        const paths = message.paths.map((item) => item.path);
-        showToast(`${paths.length === 1 ? "A file was" : `${paths.length} files were`} deleted in OneDrive.`, "warning",
-          { undo: () => void projectRequest("projectRestore", { paths }) });
-      }
+      if (message.kind === "deleted" && Array.isArray(message.paths)) projectDeletionNotice(message.id, message.paths);
       if (message.kind === "gone" && state.currentView !== "home") {
         showToast("This project is no longer in OneDrive. Your copy is still here.", "warning");
       }
@@ -3322,6 +3747,13 @@
       handleGoogleDriveState(message);
     } else if (message.type === "googleDriveError") {
       handleGoogleDriveError(message);
+    } else if (message.type === "projectCleared") {
+      if (state.board) showDisconnectedBoard({ silent: true });
+    } else if (message.type === "projectReleased") {
+      if (state.board) showDisconnectedBoard({ silent: true });
+      if (diagramEditor?.store.getState().open) void diagramEditor.closeDiagram();
+      diagramGallery?.refreshContext();
+      if (message.removed) { entry?.project(null); startScreen?.updateContinue(); }
     } else if (message.type === "disconnected") {
       showDisconnectedBoard();
       refreshDiagramContext(true);
@@ -3355,18 +3787,16 @@
     state.directoryHasSavedBoard = hasSavedBoard;
     state.directoryPermission = message.permission;
     elements.folderPermissionGuide.hidden = !message.canChoose;
-    elements.welcomeConnectButton.hidden = !message.canChoose;
-    elements.welcomeConnectButton.disabled = !message.canChoose;
-    elements.welcomeConnectButton.textContent = hasSavedBoard
-      ? "Choose another board folder"
-      : "Choose board folder";
+    elements.welcomeConnectButton.hidden = false;
+    elements.welcomeConnectButton.disabled = false;
+    elements.welcomeConnectButton.textContent = "Open a project";
     elements.openSavedBoardButton.hidden = Boolean(state.board) || !hasSavedBoard;
     elements.openSavedBoardButton.textContent = message.permission === "granted"
       ? "Open previous board"
       : "Reauthorize previous board";
     elements.fallbackImportActions.hidden = message.canChoose || Boolean(state.board);
     elements.welcomeDropzone.hidden = message.canChoose || Boolean(state.board);
-    elements.connectButton.hidden = !message.canChoose && !state.board;
+    elements.connectButton.hidden = sampleActive();
     elements.disconnectBoardButton.hidden = !hasSavedBoard && !state.board;
     let copy = message.message || "";
     if (hasSavedBoard) {
@@ -3574,7 +4004,7 @@
     }
   }
 
-  function showDisconnectedBoard() {
+  function showDisconnectedBoard({ silent = false } = {}) {
     if (!standalone) return;
     if (keepUnfinishedCard()) return;
     closeQuickAdd();
@@ -3621,7 +4051,7 @@
     elements.saveButton.disabled = true;
     elements.settingsSaveButton.disabled = true;
     elements.settingsSaveButton.title = "No unsaved changes";
-    elements.connectButtonLabel.textContent = "Open board folder";
+    elements.connectButtonLabel.textContent = "Open a project";
     elements.connectionState.dataset.state = "offline";
     elements.connectionLabel.textContent = "Folder not selected";
     elements.lastLoadedLabel.textContent = "";
@@ -3645,7 +4075,7 @@
     if (closedDraft) applyConfig();
     updateStats();
     updateSaveState("idle", "Not connected", "Choose a local board folder");
-    setStatus(
+    if (!silent) setStatus(
       closedDraft
         ? "The draft was closed. No local files were changed."
         : disconnectedProvider
@@ -3654,7 +4084,7 @@
       "offline",
     );
     if (state.currentView !== "diagrams") setView("board");
-    showToast(
+    if (!silent) showToast(
       closedDraft
         ? "Draft closed. No local files were changed."
         : disconnectedProvider
@@ -7575,9 +8005,10 @@
       diagrams.gallery.refreshChrome();
     }
     if (previous === "home" && view !== "home") {
-      if (projectBoardConflict) window.requestAnimationFrame(showPendingProjectBoardConflict);
+      if (projectBoardConflict) window.requestAnimationFrame(() => showPendingProjectBoardConflict());
       if (projectConflicts.size) window.requestAnimationFrame(() => openPendingProjectConflict());
     }
+    refreshProjectDeletionNotice();
     if (standalone && view === "board" && initialDirectoryKnown) showInitialEmpty();
     if (context === "board" && state.board) {
       revealMobileColumn({ instant: true });
@@ -9790,23 +10221,37 @@
     setStatus(error.message || String(error), "warning");
   }
 
-  function showToast(message, tone = "info", { undo } = {}) {
+  function showToast(message, tone = "info", { undo, persistent = false, close } = {}) {
     const toast = document.createElement("div");
     toast.className = "toast";
     toast.dataset.tone = tone;
     const copy = document.createElement("span");
     copy.textContent = message;
     toast.append(copy);
+    const act = (action) => {
+      const result = action();
+      if (result instanceof Promise) void result.then((value) => { if (value !== false) toast.remove(); });
+      else if (result !== false) toast.remove();
+    };
     if (undo) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = "Undo";
-      button.addEventListener("click", () => { toast.remove(); undo(); });
+      button.addEventListener("click", () => act(undo));
+      toast.append(button);
+    }
+    if (persistent || close) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "×";
+      button.setAttribute("aria-label", "Close message");
+      button.addEventListener("click", () => { if (close) act(close); else toast.remove(); });
       toast.append(button);
     }
     placeToastRegion();
     elements.toastRegion.append(toast);
-    window.setTimeout(() => { if (!toast.contains(document.activeElement)) toast.remove(); }, undo ? 9000 : 4600);
+    if (!persistent) window.setTimeout(() => { if (!toast.contains(document.activeElement)) toast.remove(); }, undo ? 9000 : 4600);
+    return toast;
   }
 
   function placeToastRegion() {

@@ -71,7 +71,7 @@
               <button class="draft-icon-button" id="boardRenameButton" type="button" role="menuitem" aria-label="Rename board"><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
               <button class="draft-icon-button" id="draftRenameButton" type="button" role="menuitem" aria-label="Rename board" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename</span></button>
               <button id="projectRenameButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-edit"/></svg><span>Rename this project</span></button>
-              <button id="projectPlaceButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Choose where it lives</span></button>
+              <button id="projectPlaceButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Where it is saved</span></button>
               <button id="boardSettingsButton" type="button" role="menuitem" data-view="settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsView"><svg class="board-icon" aria-hidden="true"><use href="#board-settings"/></svg><span>Board settings</span></button>
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
@@ -88,6 +88,8 @@
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
               <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
               <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden>Forget this folder</button>
+              <button class="secondary-button" id="projectDisconnectButton" type="button" role="menuitem" hidden>Disconnect</button>
+              <button class="secondary-button" id="projectRemoveButton" type="button" role="menuitem" hidden>Remove from this device</button>
               <div class="menu-divider" role="separator"></div>
               <button id="projectGuideButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#start-help"/></svg><span>Quick guide</span></button>
               <button class="icon-button about-button" id="aboutButton" type="button" role="menuitem" title="About LedgerBoard" aria-label="About LedgerBoard" aria-haspopup="dialog"><svg class="board-icon" aria-hidden="true"><use href="#board-info"/></svg><span>About</span></button>
@@ -239,7 +241,7 @@
                     <svg class="draft-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New board
                   </button>
                   <button class="primary-button large-button" id="welcomeConnectButton" type="button">
-                    Open folder
+                    Open a project
                   </button>
                   <button class="secondary-button large-button" id="openSavedBoardButton" type="button" hidden>
                     Open previous board
@@ -989,55 +991,24 @@
       </div>
     </dialog>
 
-    <dialog class="confirmation-dialog project-place-dialog" id="projectPlaceDialog" aria-labelledby="projectPlaceTitle" aria-describedby="projectPlaceCopy">
-      <div class="dialog-header">
-        <h2 id="projectPlaceTitle" tabindex="-1">Where should this project live?</h2>
-        <button class="icon-button close-dialog-button" id="projectPlaceClose" type="button" aria-label="Close" title="Close">×</button>
-      </div>
-      <div class="dialog-body">
-        <p id="projectPlaceCopy">Choose once. After that every change saves by itself. You can move it later.</p>
-        <label class="project-place-name" id="projectPlaceNameField">Project name<input id="projectPlaceName" type="text" value="Untitled project" maxlength="120" autocomplete="off" spellcheck="false"></label>
-        <div class="project-places" aria-label="Places">
-          <button class="project-place" id="projectPlaceComputer" type="button"><svg aria-hidden="true"><use href="#landing-computer"/></svg><strong>This computer</strong><span>In a folder you pick. No account needed.</span><small>Any folder</small></button>
-          <button class="project-place" id="projectPlaceOneDrive" type="button"><svg aria-hidden="true"><use href="#landing-onedrive"/></svg><strong>OneDrive</strong><span>Open it on any computer you sign in to.</span><small id="projectPlaceOneDrivePath">App folder</small></button>
-          <button class="project-place" id="projectPlaceGithub" type="button"><svg aria-hidden="true"><use href="#landing-github"/></svg><strong>GitHub</strong><span>Beside your code, with every change in its history.</span><small>A repository you pick</small></button>
-        </div>
-        <div class="project-place-more">
-          <button class="project-place-browse" id="projectPlaceMore" type="button">Somewhere else in my OneDrive</button>
-          <div class="project-place-folders" id="projectPlaceFolders" hidden>
-            <button class="secondary-button" id="projectPlaceBack" type="button">Back</button>
-            <div id="projectPlaceFolderList"></div>
-            <button class="primary-button" id="projectPlaceHere" type="button">Save here</button>
-          </div>
-          <p class="project-place-summary" id="projectPlaceSummary" aria-live="polite"></p>
-          <p class="project-place-message" id="projectPlaceMessage" role="status" hidden></p>
-          <div class="project-place-wait" id="projectPlaceWait" hidden>
-            <button class="secondary-button" id="projectPlaceCancel" type="button">Cancel</button>
-            <button class="secondary-button" id="projectPlaceRetry" type="button">Try again</button>
-          </div>
-        </div>
-      </div>
-    </dialog>
-
     <dialog class="confirmation-dialog project-rename-dialog" id="projectRenameDialog" aria-labelledby="projectRenameTitle">
       <div class="dialog-header"><h2 id="projectRenameTitle">Rename this project</h2><button class="icon-button close-dialog-button" id="projectRenameClose" type="button" aria-label="Close">×</button></div>
       <form id="projectRenameForm"><label>Project name<input id="projectRenameName" maxlength="120" autocomplete="off" spellcheck="false"></label><div class="dialog-footer"><button class="secondary-button" id="projectRenameCancel" type="button">Cancel</button><button class="primary-button" type="submit">Rename</button></div></form>
     </dialog>
 
     <dialog class="confirmation-dialog project-conflict-dialog" id="projectConflictDialog" aria-labelledby="projectConflictTitle" aria-describedby="projectConflictCopy">
-      <div class="dialog-header"><h2 id="projectConflictTitle">This diagram changed in both places.</h2><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close">×</button></div>
+      <div class="dialog-header"><h2 id="projectConflictTitle" tabindex="-1">This diagram changed in both places.</h2><span id="projectConflictCount" hidden></span><button class="icon-button close-dialog-button" id="projectConflictClose" type="button" aria-label="Close">×</button></div>
       <div class="dialog-body">
-        <p id="projectConflictCopy">Both versions are safe. Which one would you like to use?</p>
+        <p id="projectConflictCopy">Nothing is lost. Which one do you want to use?</p>
         <div class="project-conflict-pictures" id="projectConflictPictures">
-          <figure><div id="projectConflictMinePicture"></div><figcaption>Mine</figcaption></figure>
-          <figure><div id="projectConflictOtherPicture"></div><figcaption>The other one</figcaption></figure>
+          <button class="project-conflict-choice" id="projectConflictMine" type="button"><span class="project-conflict-content" id="projectConflictMinePicture"></span><span class="project-conflict-by"><strong id="projectConflictMineLabel">Mine</strong><span id="projectConflictMineTime"></span></span></button>
+          <button class="project-conflict-choice" id="projectConflictOther" type="button"><span class="project-conflict-content" id="projectConflictOtherPicture"></span><span class="project-conflict-by"><strong id="projectConflictOtherLabel">The other one</strong><span id="projectConflictOtherTime"></span></span></button>
         </div>
         <p class="project-place-message" id="projectConflictMessage" role="status" hidden></p>
       </div>
       <div class="dialog-footer">
-        <button class="secondary-button" id="projectConflictMine" type="button">Mine</button>
-        <button class="secondary-button" id="projectConflictOther" type="button">The other one</button>
         <button class="primary-button" id="projectConflictBoth" type="button">Keep both</button>
+        <small id="projectConflictBothCopy"></small>
         <button class="secondary-button" id="projectConflictKeep" type="button" hidden>Keep it here</button>
         <button class="primary-button" id="projectConflictSave" type="button" hidden>Save it again</button>
       </div>
@@ -1187,7 +1158,6 @@
     <dialog class="confirmation-dialog about-dialog" id="aboutDialog" aria-labelledby="aboutTitle" aria-describedby="aboutVersion">
       <div class="dialog-header">
         <div>
-          <p class="eyebrow">About</p>
           <h2 id="aboutTitle">About LedgerBoard</h2>
         </div>
         <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
@@ -1196,7 +1166,7 @@
         <section class="about-explanation" aria-label="About the board and diagrams">
           <h3>Your work. Your files.</h3>
           <p>Plan tickets in readable Markdown and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
-          <p>There is no account to create and no automatic cloud sync. Local files stay on your device; optional diagram cloud storage is separate and asks for consent.</p>
+          <p>No account is needed to start. Choose OneDrive to keep the whole project in one folder and open it on any computer you sign in to. Every change saves there by itself. GitHub copies are separate and explicit.</p>
         </section>
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>
         <p class="about-channel" id="aboutChannel"></p>

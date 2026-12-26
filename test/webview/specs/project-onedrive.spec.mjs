@@ -10,6 +10,22 @@ async function fake(page, options = {}) {
   await page.addInitScript({ content: `(${install.toString()})(window, ${JSON.stringify({ browser: true, ...options })});` });
 }
 
+async function sharedFake(page, drive) {
+  await page.exposeFunction('__sharedProjectFetch', async (url, options) => {
+    const reply = await drive.fetch(url, options);
+    return { status: reply.status, headers: Object.fromEntries(reply.headers), body: await reply.text() };
+  });
+  await page.addInitScript({ content: `(${install.toString()})(window, { browser: true }); (() => {
+    const local = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      const address = new URL(url);
+      if (!['graph.microsoft.com', 'fake-my.sharepoint.com', 'my.microsoftpersonalcontent.com'].includes(address.hostname)) return local(url, options);
+      const reply = await window.__sharedProjectFetch(url, options);
+      return new Response(reply.status === 204 ? null : reply.body, { status: reply.status, headers: reply.headers });
+    };
+  })();` });
+}
+
 async function newBoard(page) {
   await page.addInitScript(() => {
     window.__projectStartup = [];
@@ -191,6 +207,225 @@ test('a new project, its linked diagram and its pending edits continue after a r
   await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
 });
 
+test('open a project shows the device first, then OneDrive and old saves without copying twice', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate(() => {
+    const bundle = window.LedgerBoardModel.createDraftBundle();
+    const drive = window.__projectDrive;
+    drive.put('Apps/LedgerBoard/BOARD.md', bundle.boardSource);
+    drive.put('Apps/LedgerBoard/KANBAN-CONFIG.md', bundle.configSource.replace('Untitled board', 'Old board'));
+    drive.put('Apps/LedgerBoard/KANBAN-HISTORY.md', bundle.historySource);
+  });
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.getByRole('heading', { name: 'Open a project' })).toBeVisible();
+  await expect(page.locator('#projectOpenLocal')).toHaveText('No projects here yet.');
+  await page.locator('#projectPlaceOneDrive').click();
+  const old = page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' });
+  await expect(old).toBeVisible();
+  await old.click();
+  await expect(page.locator('#projectName')).toHaveText('Old board');
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Old board/BOARD.md'])).toBeTruthy();
+  const before = await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md']);
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Open a project' }).click();
+  await expect(page.locator('#projectOpenLocal').getByRole('button', { name: 'Old board' })).toBeVisible();
+  await page.locator('#projectOpenRemote').getByRole('button', { name: 'Old board' }).click();
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/BOARD.md') && path !== 'Apps/LedgerBoard/BOARD.md').length)).toBe(1);
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/BOARD.md'])).toBe(before);
+});
+
+test('the shared folder list replaces the cards, sorts naturally and keeps its footer in view', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await page.evaluate(() => {
+    window.__projectDrive.mkdir('Documents/Plan 10');
+    window.__projectDrive.mkdir('Documents/Plan 2');
+  });
+  await page.locator('#draftSaveShortcut').click();
+  await page.locator('#projectPlaceMore').click();
+  await expect(page.locator('#projectPlacePlaces')).toBeHidden();
+  await expect(page.locator('#projectPlaceNameField')).toBeHidden();
+  await expect(page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' })).toBeVisible();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+  await expect(page.locator('#projectPlacePath')).toHaveText('OneDrive/Documents');
+  await expect(page.locator('#projectPlaceFolderList button span:nth-child(2)')).toHaveText(['Plan 2', 'Plan 10']);
+  await expect(page.locator('#projectPlaceHere')).toBeInViewport();
+  await page.locator('#projectPlaceBack').click();
+  await expect(page.locator('#projectPlacePath')).toHaveText('OneDrive');
+  await page.locator('#projectPlaceBack').click();
+  await expect(page.locator('#projectPlacePlaces')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+});
+
+test('old diagram versions open once under their own titles and keep the originals', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate(() => {
+    const source = JSON.stringify({ version: 1, id: 'old', title: 'Earlier drawing', tickets: [], pages: { p1: { name: 'Page 1', objects: {}, order: [] } }, pageOrder: ['p1'] });
+    const group = 'a'.repeat(64);
+    const parent = '1'.repeat(32);
+    const child = '2'.repeat(32);
+    window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${parent}-0-${'3'.repeat(64)}.ledger.json`, source);
+    window.__projectDrive.put(`Apps/LedgerBoard/lb-diagram-v1-${group}-${child}-${parent}-${'4'.repeat(64)}.ledger.json`, source.replace('Earlier drawing', 'Latest drawing'));
+  });
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  const old = page.locator('#projectOpenRemote').getByRole('button', { name: 'Diagrams saved earlier' });
+  await expect(old).toBeVisible();
+  await old.click();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  await expect(page.getByTestId('home-card-open').getByText('Latest drawing', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.endsWith('/Latest drawing.ledger.json')).length)).toBe(1);
+  expect(await page.evaluate(() => Object.keys(window.__projectDrive.files()).filter((path) => path.startsWith('Apps/LedgerBoard/lb-diagram-v1-')).length)).toBe(2);
+});
+
+test('opening a project on this device works offline and never asks to sign in again', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Still here');
+  await choose(page, 'Offline opening');
+  await saved(page, appFile('Offline opening'));
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.evaluate(() => window.__projectDrive.offline(true));
+  await page.locator('#landingOpenMenuButton').click();
+  const row = page.locator('#projectOpenLocal').getByRole('button', { name: 'Offline opening' });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still here');
+  await expect(page.locator('#saveStateAction')).toHaveAccessibleName('Will save when the connection is back');
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+});
+
+test('removing a project asks about unsaved work and erases only this device copy', async ({ page }) => {
+  await newBoard(page);
+  await quickAdd(page, 'Still mine');
+  await waitForSaved(page);
+  const questions = [];
+  page.on('dialog', async (dialog) => { questions.push(dialog.message()); await dialog.dismiss(); });
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  await expect.poll(() => questions.length).toBe(1);
+  expect(questions[0]).toContain('changes that are not saved to a place');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still mine');
+  page.removeAllListeners('dialog');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Remove from this device' }).click();
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return (await store.list()).length;
+  })).toBe(0);
+  await page.reload();
+  await expect(page.locator('#startContinueButton')).toBeHidden();
+});
+
+test('disconnecting stops OneDrive without removing the project or its remote files', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Still connected');
+  await choose(page, 'Disconnect');
+  await saved(page, appFile('Disconnect'));
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+  await expect(page.locator('#saveStateAction')).toHaveAccessibleName('Sign in to OneDrive');
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Still connected');
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Disconnect/BOARD.md'])).toContain('Still connected');
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+});
+
+test('a folder with only diagrams opens as a project and an empty folder says so', async ({ page }) => {
+  await fake(page);
+  await page.goto('/?standalone=1');
+  await page.evaluate(() => {
+    const drive = window.__projectDrive;
+    const source = JSON.stringify({ version: 1, id: 'folder', title: 'Folder drawing', tickets: [], pages: { p1: { name: 'Page 1', objects: {}, order: [] } }, pageOrder: ['p1'] });
+    drive.put('Documents/Only/diagrams/Folder drawing.ledger.json', source);
+    drive.mkdir('Documents/Empty');
+  });
+  await page.locator('#landingOpenMenuButton').click();
+  await page.locator('#projectPlaceOneDrive').click();
+  await page.locator('#projectPlaceMore').click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+  await expect(page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Only' })).toContainText('Project');
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Only' }).click();
+  await page.locator('#projectPlaceHere').click();
+  await expect(page.locator('#studioHome')).toBeVisible();
+  await expect(page.getByTestId('home-card-open').getByText('Folder drawing', { exact: true })).toBeVisible();
+  await page.locator('#boardActionsToggle').click();
+  await page.getByRole('menuitem', { name: 'Open a project' }).click();
+  await page.locator('#projectPlaceMore').click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Empty' }).click();
+  await page.locator('#projectPlaceHere').click();
+  await expect(page.locator('#projectPlaceMessage')).toHaveText('This folder has no board or diagrams.');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+});
+
+test('moving to another OneDrive folder copies before switching and keeps the old copy', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Move me');
+  await choose(page, 'Move');
+  await saved(page, appFile('Move'));
+  await page.evaluate(() => window.__projectDrive.mkdir('Documents/Work'));
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#projectPlaceCopy')).toHaveText('Moving copies everything. The old copy stays where it was.');
+  await page.locator('#projectPlaceMore').click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+  await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Work' }).click();
+  await page.evaluate(() => window.__projectDrive.fault('upload-stop'));
+  await page.locator('#projectPlaceHere').click();
+  await expect(page.locator('#projectPlaceMessage')).toContainText('connection');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Move/BOARD.md'])).toContain('Move me');
+  await expect(page.locator('#projectName')).toHaveText('Move');
+  await page.locator('#projectPlaceHere').click();
+  await expect.poll(() => page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.startsWith('Documents/Work/') && path.endsWith('/BOARD.md'))?.[1])).toContain('Move me');
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+  expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Move/BOARD.md'])).toContain('Move me');
+});
+
+test('another computer opens the same project and a move releases the old tab', async ({ page, browser }) => {
+  const drive = install({});
+  const secondContext = await browser.newContext();
+  const second = await secondContext.newPage();
+  try {
+    await sharedFake(page, drive);
+    await sharedFake(second, drive);
+    await newBoard(page);
+    await quickAdd(page, 'Shared');
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardDiagramDraw').click();
+    await drawRectangle(page, [0, 0], [120, 60], 'Shared picture');
+    await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+    await choose(page, 'Shared project');
+    await expect.poll(() => drive.files()['Apps/LedgerBoard/Shared project/BOARD.md']).toContain('Shared');
+    await second.goto('/?standalone=1');
+    await second.locator('#landingOpenMenuButton').click();
+    await second.locator('#projectPlaceOneDrive').click();
+    const project = second.locator('#projectOpenRemote').getByRole('button', { name: 'Shared project' });
+    await expect(project).toContainText('1 ticket');
+    await expect(project.locator('.project-open-pictures svg')).toHaveCount(1);
+    await project.click();
+    await expect(second.locator('[data-card-id="AO-001"]')).toContainText('Shared');
+    await expect.poll(() => second.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action svg text')
+      .evaluate((node) => [...node.querySelectorAll('tspan')].map((line) => line.textContent).join(' '))).toBe('Shared picture');
+    await page.evaluate(() => window.__projectDrive.mkdir('Documents/Work'));
+    drive.mkdir('Documents/Work');
+    await page.locator('#saveStateAction').click();
+    await page.locator('#projectPlaceMore').click();
+    await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Documents' }).click();
+    await page.locator('#projectPlaceFolderList').getByRole('button', { name: 'Work' }).click();
+    await page.locator('#projectPlaceHere').click();
+    await expect.poll(() => drive.files()['Documents/Work/Shared project/BOARD.md']).toContain('Shared');
+    await expect(page.locator('#projectPlaceDialog')).toBeHidden();
+    expect(drive.files()['Apps/LedgerBoard/Shared project/BOARD.md']).toContain('Shared');
+  } finally { await secondContext.close(); }
+});
 test('a lost database connection reconnects and retains the next two tickets after reload', async ({ page }) => {
   await page.addInitScript(() => {
     const open = window.IDBFactory.prototype.open;
@@ -403,6 +638,7 @@ test('the renamed project travels to a computer folder and survives reopening', 
   await page.locator('#startNewBoardButton').click();
   await page.locator('#boardActionsToggle').click();
   await page.locator('#connectButton').click();
+  await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectName')).toHaveText('The garden');
   await openSettings(page);
   await expect(page.locator('#configBoardTitle')).toHaveValue('The garden');
@@ -425,7 +661,8 @@ test('a taken name is never overwritten and a later conflict keeps both versions
 
   await page.evaluate(() => window.__projectDrive.put('Apps/LedgerBoard/Taken 2/BOARD.md', 'remote edit'));
   await quickAdd(page, 'Local after conflict');
-  await expect(page.locator('#saveStateAction')).toHaveText('Changed in OneDrive. Your copy is still here.');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Changed in both places');
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Taken 2/BOARD.md'])).toBe('remote edit');
   await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Local after conflict');
 });
@@ -582,7 +819,8 @@ test('a file deleted remotely is never recreated and two tabs share the same wor
   expect(itemWrites).toBe(initialWrites + 4);
   await page.evaluate(() => window.__projectDrive.remove('Apps/LedgerBoard/Tabs/BOARD.md'));
   await quickAdd(page, 'Kept after remote deletion');
-  await expect(page.locator('#saveStateAction')).toHaveText('Changed in OneDrive. Your copy is still here.');
+  await expect(page.locator('#saveStateAction')).toHaveText('Choose');
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Changed in both places');
   expect(await page.evaluate(() => window.__projectDrive.files()['Apps/LedgerBoard/Tabs/BOARD.md'])).toBeUndefined();
   await expect(second.locator('[data-card-id="AO-003"]')).toContainText('Kept after remote deletion');
 });
@@ -634,7 +872,7 @@ test('phone project states keep short labels clear of the cloud and theme button
       ['auth', 'Sign in to OneDrive', 'Sign in'],
       ['offline', 'Will save when the connection is back', 'Offline'],
       ['full', 'OneDrive is full. Your copy is safe here.', 'Full'],
-      ['conflict', 'Changed in OneDrive. Your copy is still here.', 'Changed'],
+      ['conflict', 'Changed in both places. Your copy is still here.', 'Changed'],
       ['retry', 'OneDrive is busy. Your changes will save shortly.', 'Not saved'],
       ['error', 'Could not save. Your copy is still here.', 'Not saved'],
     ];
@@ -666,7 +904,7 @@ test('phone project states keep short labels clear of the cloud and theme button
   await expect(page.locator('#projectPlaceMessage')).toContainText('Sign in to OneDrive');
 });
 
-test('an incoming diagram conflict shows both pictures and keeps both versions when chosen', async ({ page }) => {
+test('an incoming diagram conflict shows both pictures and keeps both versions when chosen', async ({ page }, testInfo) => {
   await fake(page);
   await newBoard(page);
   await quickAdd(page, 'Two versions');
@@ -700,17 +938,160 @@ test('an incoming diagram conflict shows both pictures and keeps both versions w
   }, path);
   await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'projectFlush' }));
   await expect(page.locator('#projectConflictDialog')).toBeVisible();
-  await expect(page.locator('#projectConflictMine')).toBeVisible();
-  await expect(page.locator('#projectConflictOther')).toBeVisible();
+  await expect(page.locator('#projectConflictTitle')).toHaveText('“Two versions” changed in both places.');
+  await expect(page.locator('#projectConflictTitle')).toBeFocused();
+  await expect(page.locator('#projectConflictMine')).toHaveAccessibleName(/Mine.*here, just now/);
+  await expect(page.locator('#projectConflictOther')).toHaveAccessibleName(/The other one.*in OneDrive/);
   await expect(page.locator('#projectConflictBoth')).toBeVisible();
+  await expect(page.locator('#projectConflictBothCopy')).toHaveText('The other one is added as “Two versions (other)”.');
   await expect(page.locator('#projectConflictMinePicture svg')).toHaveCount(1);
   await expect(page.locator('#projectConflictOtherPicture svg')).toHaveCount(1);
+  const colors = new Set();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate((theme) => window.LedgerBoardEntry.theme(theme === 'dark'), theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const mine = await page.locator('#projectConflictMine').boundingBox();
+      const other = await page.locator('#projectConflictOther').boundingBox();
+      if (width === 390) expect(other.y).toBeGreaterThan(mine.y + mine.height);
+      else expect(other.y).toBe(mine.y);
+      await expect(page.locator('#projectConflictMinePicture')).toHaveCSS('background-image', /radial-gradient/);
+      const violet = await page.evaluate(() => {
+        const probe = document.createElement('span');
+        probe.style.background = 'var(--violet)';
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      });
+      await expect.poll(() => page.locator('#projectConflictBoth').evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(violet);
+      colors.add(await page.locator('#projectConflictBoth').evaluate((button) => getComputedStyle(button).backgroundColor));
+      if (process.env.LEDGERBOARD_VISUAL) await page.screenshot({ path: testInfo.outputPath(`conflict-${width}-${theme}.png`) });
+    }
+  }
+  expect(colors.size).toBe(2);
   await page.locator('#projectConflictBoth').click();
   await expect(page.locator('#projectConflictDialog')).toBeHidden();
   await expect.poll(() => page.evaluate((path) => Object.keys(window.__projectDrive.files()).filter((item) => item.endsWith('.ledgerdraw') && item.startsWith(path.slice(0, path.lastIndexOf('/') + 1))).length, path)).toBe(2);
   const copies = await page.evaluate(() => Object.entries(window.__projectDrive.files()).filter(([path]) => path.endsWith('.ledgerdraw')));
   expect(copies.some(([, source]) => source.includes('My change'))).toBe(true);
   expect(copies.some(([, source]) => source.includes('The other version'))).toBe(true);
+});
+
+test('an incoming diagram question waits while typing and the bar opens it without stealing focus', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'Two versions');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDiagramDraw').click();
+  await drawRectangle(page, [0, 0], [120, 60], 'My version');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await choose(page, 'Busy');
+  await saved(page, appFile('Busy'));
+  const path = await page.evaluate(() => Object.keys(window.__projectDrive.files()).find((path) => path.endsWith('.ledgerdraw')));
+  await page.locator('#startNav').getByRole('link', { name: 'Diagrams' }).click();
+  await page.evaluate(() => {
+    const store = window.LedgerBoardStudio.store;
+    store.setText(store.getState().page.order[0], 'Mine changed');
+  });
+  await expect.poll(() => page.evaluate(async (path) => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.read((await store.active()).id, path.slice(path.indexOf('/diagrams/') + 1));
+  }, path)).toContain('Mine changed');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await page.locator('[data-card-id="AO-001"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await page.locator('#cardTitle').fill('Still typing');
+  await page.evaluate((path) => {
+    const drive = window.__projectDrive;
+    const source = drive.files()[path];
+    const document = window.LedgerBoardDiagram.readDiagram(source).document;
+    document.title = 'Their title';
+    drive.put(path, window.LedgerBoardDiagram.writeDiagram(document));
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  }, path);
+  await expect(page.locator('#saveStateAction')).toHaveAttribute('data-short', 'Changed');
+  await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await expect(page.locator('#cardTitle')).toHaveValue('Still typing');
+  await page.locator('#cardDialog [data-close-dialog]').click();
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  await expect(page.locator('#projectConflictTitle')).toBeFocused();
+  await expect(page.locator('#projectConflictTitle')).toHaveText('“Two versions” changed in both places.');
+});
+
+test('deleted files wait on Home, survive a reload and stay until Undo or Close', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  await quickAdd(page, 'With a diagram');
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDiagramDraw').click();
+  await drawRectangle(page, [0, 0], [120, 60], 'A diagram');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await choose(page, 'Deletion');
+  await saved(page, appFile('Deletion'));
+  const path = await page.evaluate(() => Object.keys(window.__projectDrive.files()).find((path) => path.endsWith('.ledgerdraw')));
+  await expect.poll(() => page.evaluate((path) => window.__projectDrive.files()[path], path)).toContain('A diagram');
+  await page.locator('#startHomeLink').click();
+  await page.evaluate((path) => {
+    window.__projectDrive.remove(path);
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  }, path);
+  await expect.poll(() => page.evaluate(async () => {
+    const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return Object.keys(await store.deletions((await store.active()).id)).length;
+  })).toBe(1);
+  await expect(page.locator('#toastRegion')).not.toContainText('deleted in OneDrive');
+  await page.evaluate(() => sessionStorage.setItem('project-test-drive', JSON.stringify(window.__projectDrive.files())));
+  await page.reload();
+  await expect(page.locator('#toastRegion')).not.toContainText('deleted in OneDrive');
+  await page.evaluate(() => {
+    window.__projectDrive.mkdir('Apps/LedgerBoard/Deletion');
+    for (const [path, source] of Object.entries(JSON.parse(sessionStorage.getItem('project-test-drive')))) window.__projectDrive.put(path, source);
+  });
+  await page.clock.install();
+  await page.locator('#startContinue').click();
+  const toast = page.locator('#toastRegion .toast').filter({ hasText: 'A file was deleted in OneDrive.' });
+  await expect(toast).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(toast).toBeVisible();
+  await page.locator('#saveStateAction').click();
+  await expect(page.locator('#saveStateLabel')).toHaveText('Saved to OneDrive');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(toast).toHaveCount(0);
+  await expect.poll(() => page.evaluate((path) => window.__projectDrive.files()[path], path)).toContain('A diagram');
+  await page.evaluate((path) => {
+    window.__projectDrive.remove(path);
+    window.acquireVsCodeApi().postMessage({ type: 'projectFlush' });
+  }, path);
+  await expect(toast).toBeVisible();
+  await toast.getByRole('button', { name: 'Close message' }).click();
+  await expect(toast).toHaveCount(0);
+  await page.clock.resume();
+  await page.reload();
+  await expect(page.locator('#toastRegion')).not.toContainText('deleted in OneDrive');
+});
+
+test('the project name focus frame is not clipped at desktop or phone widths', async ({ page }) => {
+  await fake(page);
+  await newBoard(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('#draftSaveShortcut').click();
+    const field = page.locator('#projectPlaceName');
+    await expect(field).toBeFocused();
+    const body = await page.locator('#projectPlaceDialog .dialog-body').evaluate((node) => ({ x: getComputedStyle(node).overflowX, y: getComputedStyle(node).overflowY }));
+    expect(body).toEqual({ x: 'visible', y: 'visible' });
+    const bounds = await field.boundingBox();
+    const dialog = await page.locator('#projectPlaceDialog').boundingBox();
+    expect(bounds.x - dialog.x).toBeGreaterThanOrEqual(8);
+    expect(dialog.x + dialog.width - bounds.x - bounds.width).toBeGreaterThanOrEqual(8);
+    await page.locator('#projectPlaceClose').click();
+  }
 });
 
 test('an incoming board change keeps an open ticket and applies after it closes', async ({ page }) => {
@@ -752,6 +1133,12 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
     return store.read((await store.active()).id, 'BOARD.md');
   })).toContain('Mine');
   await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDiagramDraw').click();
+  await drawRectangle(page, [0, 0], [120, 60], 'My linked drawing');
+  await page.locator('#startNav').getByRole('link', { name: 'Board' }).click();
+  await page.locator('[data-card-id="AO-001"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#cardDialog')).toBeVisible();
   await page.locator('#cardTitle').fill('Still typing');
   await page.evaluate(() => {
     const drive = window.__projectDrive;
@@ -770,6 +1157,9 @@ test('a concurrent ticket number keeps both and an open panel follows the local 
   await page.locator('#cardDialog [data-close-dialog]').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Theirs');
   await expect(page.locator('[data-card-id="AO-002"]')).toContainText('Still typing');
+  await expect.poll(() => page.evaluate(() => Object.entries(window.__projectDrive.files()).find(([path]) => path.endsWith('.ledgerdraw'))?.[1])).toContain('"tickets":["AO-002"]');
+  await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-002"]) .card-linked-action')).toBeVisible();
+  await expect(page.locator('.kanban-card-shell:has([data-card-id="AO-001"]) .card-linked-action')).toHaveCount(0);
 });
 
 test('an unreadable board in OneDrive stays separate and offers to save ours again', async ({ page }) => {
@@ -812,6 +1202,7 @@ for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'co
       await seedFolder(page);
       await page.locator('#boardActionsToggle').click();
       await page.locator('#connectButton').click();
+      await page.locator('#projectPlaceComputer').click();
       await expect(page.locator('#projectName')).toHaveText('Other board');
       await expect(page.locator('#saveState')).not.toHaveAttribute('data-place', 'onedrive');
       await page.locator('#boardActionsToggle').click();
@@ -835,7 +1226,8 @@ for (const route of ['new board', 'new diagram', 'folder', 'sample', 'drop', 'co
       await page.locator('#projectPlaceComputer').click();
       await expect(page.locator('#projectPlaceDialog')).toBeHidden();
       await expect.poll(() => page.evaluate(() => window.__projectFolder.source('BOARD.md'))).toContain(title);
-      await expect.poll(() => page.evaluate(async (id) => (await window.__specProjectStore.list(id)).length, id)).toBe(0);
+      await expect.poll(() => page.evaluate(async (id) => (await window.__specProjectStore.list(id))[0]?.released, id)).toBe(true);
+      expect(await page.evaluate(async (id) => (await window.__specProjectStore.list()).some((item) => item.id === id && !item.released), id)).toBe(false);
     }
     if (route !== 'computer') {
       await expect.poll(() => storedBoard(page, id)).toContain(title);
@@ -851,8 +1243,7 @@ test('a computer folder gives way to a new project and does not remain in Contin
   await expect.poll(() => page.evaluate(() => Boolean(window.LedgerBoardSession && window.LedgerBoardProjectStorage))).toBe(true);
   await seedFolder(page);
   await page.locator('#landingOpenMenuButton').click();
-  await page.locator('#startOpenFolderButton').click();
-  await page.locator('#startChooseFolderButton').click();
+  await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectName')).toHaveText('Other board');
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Other board');

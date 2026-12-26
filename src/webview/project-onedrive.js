@@ -200,7 +200,15 @@
     async function directory(path = []) {
       const place = { root: "drive", path };
       const current = await folder(place);
-      return (await list(current)).filter((entry) => entry.folder).map((entry) => ({ name: entry.name, path: [...path, entry.name] }));
+      return (await list(current)).filter((entry) => entry.folder).map((entry) => ({
+        name: entry.name, path: [...path, entry.name], id: entry.id, modified: entry.lastModifiedDateTime,
+      }));
+    }
+
+    async function project(record) {
+      const parent = await folder(record.remote);
+      const entries = await list(parent);
+      return entries.some((entry) => entry.name === "BOARD.md" && !entry.folder || entry.name === "diagrams" && entry.folder);
     }
 
     async function ensureFolders(record, path) {
@@ -316,7 +324,7 @@
       return null;
     }
 
-    return Object.freeze({ projectFolder, directory, list, tree, meta, read, write, remove, root, revision });
+    return Object.freeze({ projectFolder, directory, project, list, tree, meta, read, write, remove, root, revision });
   }
 
   return Object.freeze({ createProvider, revision: (value) => {

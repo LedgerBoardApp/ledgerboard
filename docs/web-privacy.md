@@ -31,7 +31,7 @@ decision.
 The File System Access API asks the user to select and approve a directory. That grant covers
 the selected directory, including files and subdirectories the user has permission to inspect
 through it. It is not limited to the three LedgerBoard filenames merely because LedgerBoard
-currently reads and writes only those files.
+reads the board files and the project's `diagrams/` tree, including shapes and links.
 
 Use a dedicated folder for each board. Do not select a home directory, a broad documents folder,
 or a repository root that contains unrelated private material. LedgerBoard validates all three
@@ -86,7 +86,7 @@ entry, including reload, defer the file reads; the previous board can still be o
 from Home. If access needs review, **Reauthorize previous board** requires a new user gesture to
 request permission for the saved handle; startup never requests it. A canceled picker or invalid
 bundle leaves the remembered selection intact. Only a successfully opened folder replaces it.
-**Forget board folder** deletes that one IndexedDB record and clears the in-memory reference; it
+**Remove from this device** forgets that folder handle and clears the in-memory reference; it
 does not delete or modify files in the selected folder. Browser site-data removal and permission
 revocation are additional supported removal paths.
 
@@ -97,8 +97,11 @@ not part of the application-shell cache. It is kept for **Continue** after a tab
 browser refuses persistent storage, the app keeps it in memory only and says it will be gone when
 the tab closes. Choosing OneDrive sends only project files to the chosen folder, not the entire
 device. Microsoft tokens stay in the current tab's memory, never in the working copy, and are
-refreshed there while the tab is open. No account name or provider file ID is stored with the
-project. Removing a project from this device does not delete its OneDrive copy.
+refreshed there while the tab is open. The OneDrive project folder ID is kept in this browser to
+find a renamed folder; file revisions are kept to detect conflicts. No account name or per-file
+provider ID is stored.
+Removing a project from this device does not delete its OneDrive copy. Safari may remove
+browser-only projects if you do not return for a week; an installed app does not show that warning.
 
 The fallback import workflow stores a validated bundle only in JavaScript memory for the current
 tab. It does not put Markdown, people, analytics, or archive bytes into IndexedDB, localStorage,

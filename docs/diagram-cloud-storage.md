@@ -1,23 +1,22 @@
 # Diagram cloud storage
 
-The web app and VS Code can save and reopen diagrams in OneDrive, Google Drive and GitHub. The board's
-three Markdown files are separate: cloud diagram operations never upload, replace, or change
-them. Default diagram editing and autosave stay local; connecting, choosing a folder, saving,
-and reopening are explicit actions. The public Pages app also offers explicit board copies to
-OneDrive and GitHub; it does not enable automatic board cloud synchronization.
+The web app and VS Code can save and reopen diagrams in cloud services. In the web app, a
+OneDrive project keeps the board, diagrams, packs and links in one folder; every change saves
+there after you choose it. GitHub and Google Drive diagram copies remain separate and explicit.
+Default diagram editing and autosave stay local; connecting, choosing a folder, saving and
+reopening are explicit actions.
 
 ## Board copies in the public web app
 
-Choose **Cloud storage…** on Home or beside a board, then **Open from** or **Save to** OneDrive
-or GitHub. The connector asks for your own account and a folder. A board copy contains exactly
-`BOARD.md`, `KANBAN-CONFIG.md` and `KANBAN-HISTORY.md`; unrelated files are ignored. Opening a
-cloud board creates a local copy in the current tab. Local edits remain local until you explicitly
-save another cloud copy. Saving to an existing board asks before replacement.
+Choose **Open a project** on Home or in the project menu to open a whole OneDrive project.
+The web app also keeps explicit GitHub board copies reachable. A GitHub board copy contains
+exactly `BOARD.md`, `KANBAN-CONFIG.md` and `KANBAN-HISTORY.md`; unrelated files are ignored.
+Opening it creates a local copy in the current tab. Saving to an existing board asks before
+replacement.
 
-GitHub saves all three files in a single commit and refuses a stale branch update. OneDrive uses
-conditional writes for each file; if an upload stops partway, the UI reports the persisted files
-and does not claim a complete save. The board's local folder and diagram cloud operations remain
-separate. The legacy automatic board connectors are still disabled on public Pages.
+GitHub saves all three files in a single commit and refuses a stale branch update. The board's
+local folder and GitHub diagram copies remain separate. The legacy automatic board connectors
+are disabled on public Pages.
 
 ## GitHub
 
@@ -69,16 +68,13 @@ the fixed LedgerBoard HTTPS broker origin.
 
 ## OneDrive
 
-The default permission is delegated `Files.ReadWrite.AppFolder`. The app folder normally appears
-under `Apps` in OneDrive. In the web app, **Open from OneDrive…** and **Save to OneDrive…**
-open a folder browser and ask for `Files.ReadWrite` to reach folders in the user's own OneDrive.
-Use the folder buttons or the breadcrumbs to navigate, then **Use this folder**; **Save to
-OneDrive…** can save there in the same flow. The **Version history** panel also offers **Choose a
-folder in my OneDrive…**. You can still enter a path such as `Projects/Design`; **Use folder**
-verifies an existing folder and **Create folder if missing** creates only missing segments.
-An empty path selects the root. The general **Connect to OneDrive** action defaults to the app
-folder; the optional checkbox requests access to other folders separately. The connector does
-not request `Files.ReadWrite.All`, profile, email, or directory access.
+In the web app, choose **Where it is saved** and **OneDrive** to keep the whole project together.
+The default permission is delegated `Files.ReadWrite.AppFolder`; **Somewhere else in my OneDrive**
+asks separately for `Files.ReadWrite`. The folder browser shows folder names and never creates
+anything while browsing. **Open a project** lists local projects first, then OneDrive projects
+after sign-in. It also shows the old board and separate diagram versions; opening them copies
+them to a project folder without changing the originals. The VS Code diagram cloud panel still
+offers separate versions; it does not change board Markdown.
 
 The public browser uses the LedgerBoard Microsoft SPA registration; visitors sign in with their
 own account and never enter an application ID or create their own registration. The application
@@ -88,13 +84,11 @@ No client secret is used. VS Code uses its Microsoft authentication provider and
 public application ID through `ledgerBoard.oneDriveClientId` if an organization requires its own
 registration. The default account mode supports personal and organizational accounts.
 
-The version name contains a hash of the diagram ID, an independent version ID, an optional
-parent ID, and a SHA-256 digest. New saves never replace an item. The app verifies the exact
-name, stable revision and digest before reporting success or reopening a version. Ordinary
-existing `.ledgerdraw` and `.ledger.json` files can also be opened from the selected folder; their
-stable revision and editable content are checked before opening an unsaved local copy. The cloud
-folder browser lists folder names; it does not open unrelated files. Local folder selection
-remains separate and is not a OneDrive picker.
+New web project files use ordinary names inside `diagrams/`. The older separate version names
+contain a hash of the diagram ID, an independent version ID, an optional parent ID and a
+SHA-256 digest. The project list selects the newest leaf per diagram and copies it into the
+project without replacing old files. Local folder selection remains separate and is not a
+OneDrive picker.
 
 ## Google Drive
 
