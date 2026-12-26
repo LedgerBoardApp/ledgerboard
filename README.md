@@ -125,7 +125,7 @@ kept only in that browser, follows a rename, and clears when the project is gone
 The site and VS Code share a theme and bundled, open-licensed fonts; no font network requests
 are made. The font licences are available in the landing-page footer.
 
-Try **Try the sample board** on Home or an empty board, or the
+Choose **Try the sample board** on Home or an empty board, or the
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or

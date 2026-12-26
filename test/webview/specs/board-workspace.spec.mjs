@@ -6,6 +6,7 @@ async function openDraft(page) {
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('.kanban-column[data-column="inbox"] .column-title-edit')).toBeEnabled();
 }
 
 async function chooseDraftFolder(page) {

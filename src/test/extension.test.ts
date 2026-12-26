@@ -940,6 +940,7 @@ suite('Extension Test Suite', function () {
 			const messages = captureBoardMessages(panel);
 			try {
 				const handle = Reflect.get(panel, 'handleMessage').bind(panel);
+				await handle({ type: 'ready' });
 				await handle({ type: 'initializeDiagramBoard' });
 				assert.deepEqual((await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort(), [...BUNDLE_FILES, 'diagrams'].sort());
 				assert.equal((await vscode.workspace.fs.readFile(diagram)).toString(), 'diagram stays');

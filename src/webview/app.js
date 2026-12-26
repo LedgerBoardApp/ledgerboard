@@ -300,7 +300,7 @@
   });
   let diagramPickerTicket = null;
   let diagramTrayOpen = false;
-  let diagramTraySignature = "";
+  let diagramTraySignature = null;
   let diagramPanelSignature = "";
   const diagramLinkQueues = new Map();
   let diagramReturnTicket = null;
@@ -2030,7 +2030,7 @@
     diagramTransitionFile = null;
     diagramPickerTicket = null;
     diagramPanelSignature = "";
-    diagramTraySignature = "";
+    diagramTraySignature = null;
     if (diagramTrayOpen) toggleDiagramTray(false);
     clearTicketFilters();
     if (state.board) showDisconnectedBoard({ silent: true });
@@ -8025,7 +8025,7 @@
     elements.boardDiagramTray.hidden = !open;
     elements.boardView.dataset.diagramTray = String(open);
     elements.boardLinkDiagramsButton.setAttribute("aria-expanded", String(open));
-    if (open) { diagramTraySignature = ""; renderDiagramTray(); }
+    if (open) { diagramTraySignature = null; renderDiagramTray(); }
     else elements.boardLinkDiagramsButton.focus();
   }
 
