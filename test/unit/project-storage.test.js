@@ -807,7 +807,7 @@ test('a link sent in an earlier attempt follows a local renumbering but a receiv
 });
 
 test('a board deleted in OneDrive stays here when chosen and can be saved again', async () => {
-  const { record, provider, sync } = await boardSetup();
+  const { store, record, provider, sync } = await boardSetup();
   const local = await store.read(record.id, board);
   provider.files.delete(board);
   await sync.check(record.id);
@@ -865,7 +865,7 @@ test('deleted file notices survive a reopen and are cleared by Undo or dismissal
 });
 
 test('a gone project is checked again at the next focus without waiting ten seconds', async () => {
-  const { store, record, provider, sync } = await boardSetup();
+  const { record, provider, sync } = await boardSetup();
   let checks = 0;
   const tree = provider.tree;
   provider.tree = async (...args) => { checks++; return tree(...args); };
