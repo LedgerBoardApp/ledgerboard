@@ -602,6 +602,41 @@
     return entries.map((entry) => assigned.get(entry.id) === entry.name ? entry : { ...entry, name: assigned.get(entry.id) });
   }
 
+  function completeBundle(bundle, ...others) {
+    const config = parseConfig(bundle.configSource);
+    const board = parseBoard(bundle.boardSource);
+    const used = usedEntries(board.columns.flatMap((column) => column.cards));
+    // The three files travel separately; a reference may arrive before its directory entry.
+    const plain = (ids) => [...ids].map((id) => ({ id, name: id, color: "#7257b5" }));
+    const spare = { columns: board.columns.map((column) => ({ id: column.id, name: column.label })), entities: plain(used.entities), people: plain(used.people) };
+    const complete = { ...parseConfigJson(bundle.configSource) };
+    const entriesOf = (other, list) => {
+      const source = parseConfigJson(other.configSource);
+      return source[list] || (list === "entities" ? source.customers : null) || [];
+    };
+    let changed = false;
+    for (const list of Object.values(ENTRY_LISTS)) {
+      let entries = config[list];
+      const known = new Set(entries.map((entry) => entry.id));
+      const missing = new Set([...used[list]].filter((id) => !known.has(id)));
+      if (!missing.size) continue;
+      for (const other of others) {
+        entries = restoreEntries(entries, entriesOf(other, list), missing);
+        if ([...missing].every((id) => entries.some((entry) => entry.id === id))) break;
+      }
+      entries = restoreEntries(entries, spare[list], missing);
+      if (entries.length === config[list].length) continue;
+      const key = list === "entities" && !Array.isArray(complete.entities) && Array.isArray(complete.customers) ? "customers" : list;
+      complete[key] = list === "people" ? entries : separateNames(entries, config[list], list === "columns" ? MAX_COLUMN_NAME_LENGTH : 0);
+      changed = true;
+    }
+    const columns = changed ? complete.columns || config.columns : config.columns;
+    const aligned = sameMergeValue(board.columns.map((column) => [column.id, column.label]), columns.map((column) => [column.id, column.name]));
+    if (!changed && aligned) return bundle;
+    return { ...bundle, configSource: changed ? serializeMergeConfig(bundle.configSource, complete) : bundle.configSource,
+      boardSource: aligned ? bundle.boardSource : serializeBoard(reconfigureColumns(board, columns)) };
+  }
+
   function setConfigQuestion(config, field, value) {
     const parts = questionPath(field);
     const key = parts.pop();
@@ -1200,9 +1235,11 @@
   }
 
   function mergeBoardBundles({ base, local, external, resolutions = {}, keepNewTickets = true, project = false, pending = {} }) {
+    base = completeBundle(base, local);
     validateBundleSources(base.boardSource, base.configSource, base.historySource);
     validateBundleSources(local.boardSource, local.configSource, local.historySource);
     try {
+      external = completeBundle(external, base, local);
       validateBundleSources(external.boardSource, external.configSource, external.historySource);
     } catch (error) {
       return {
@@ -3741,6 +3778,7 @@
     duplicateCard,
     findCard,
     mergeBoardBundles,
+    completeBundle,
     fieldQuestion,
     boardQuestions,
     questionValue,

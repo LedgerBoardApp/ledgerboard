@@ -1632,6 +1632,12 @@ test('focus checks wait ten seconds while an explicit check reads OneDrive at on
   const folderReads = () => page.evaluate(() => window.__projectDrive.state.calls.filter((call) =>
     new URL(call.url).pathname.endsWith(`/items/${window.__projectDrive.state.children.get('app-root').get('Focus checks')}/children`)).length);
   expect(await folderReads()).toBe(0);
+  await page.clock.setFixedTime(new Date('2026-12-25T12:00:11.000Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(folderReads).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => page.evaluate(() => window.__focusReplies)).toBe(5);
+  expect(await folderReads()).toBe(1);
   await page.evaluate(() => new Promise((resolve) => {
     const listener = (event) => {
       if (event.data?.type !== 'diagramResult' || event.data.requestId !== 'explicit-focus-check') return;
@@ -1641,7 +1647,7 @@ test('focus checks wait ten seconds while an explicit check reads OneDrive at on
     window.addEventListener('message', listener);
     window.acquireVsCodeApi().postMessage({ type: 'projectCheck', force: true, requestId: 'explicit-focus-check' });
   }));
-  expect(await folderReads()).toBe(1);
+  expect(await folderReads()).toBe(2);
 });
 
 test('an incoming diagram conflict shows both pictures and keeps both versions when chosen', async ({ page }, testInfo) => {

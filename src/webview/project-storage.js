@@ -1100,6 +1100,21 @@
         message: `These versions could not be compared: ${error.message || String(error)}` };
     }
 
+    function invalidBundleFile(bundle, changed) {
+      const paths = [...BOARD.filter((path) => changed.has(path)), ...BOARD.filter((path) => !changed.has(path))];
+      for (const path of paths) {
+        const source = bundle[["boardSource", "configSource", "historySource"][BOARD.indexOf(path)]];
+        try {
+          if (path === BOARD[0]) {
+            const analysis = numbering.analyzeBoardSource(source);
+            if (analysis.errors.length) return { path, error: new Error(analysis.errors[0].message) };
+          } else if (path === BOARD[1]) numbering.parseConfig(source);
+          else numbering.parseHistory(source);
+        } catch (error) { return { path, error }; }
+      }
+      return null;
+    }
+
     function uploadBundle(files, questions, revisions = new Map()) {
       const current = new Map(files.map((file) => [file.path, file]));
       const bundle = boardBundle(current, new Map());
@@ -1477,7 +1492,7 @@
                 acknowledged.set(BOARD[0], sent);
               }
             }
-            const remoteBundle = { ...base };
+            let remoteBundle = { ...base };
             for (const [index, path] of BOARD.entries()) if (changed.has(path)) remoteBundle[["boardSource", "configSource", "historySource"][index]] = changed.get(path).source;
             const missing = boardMissing[0];
             if (missing) {
@@ -1486,10 +1501,17 @@
               return { event: value.held ? null : { kind: "board-deleted", path: missing.path, conflict: value },
                 conflictPatch: { [missing.path]: value } };
             }
-            const invalidPath = BOARD.find((path) => changed.has(path)) || BOARD[0];
-            try { validate(remoteBundle); } catch (error) {
-              const value = { kind: "board-invalid", path: invalidPath, local: currentFiles.get(invalidPath)?.source, remote: remoteBundle, base, revision: changed.get(invalidPath)?.revision, message: error.message };
-              return { event: { kind: "board-invalid", path: invalidPath, conflict: value }, conflictPatch: { [invalidPath]: value } };
+            try {
+              remoteBundle = numbering.completeBundle(remoteBundle, base, mine);
+              validate(remoteBundle);
+            } catch (error) {
+              const invalid = invalidBundleFile(remoteBundle, changed);
+              const path = invalid?.path || BOARD.find((path) => changed.has(path)) || BOARD[0];
+              const value = invalid
+                ? { kind: "board-invalid", path, local: currentFiles.get(path)?.source, remote: remoteBundle, base, revision: changed.get(path)?.revision, message: invalid.error.message }
+                : { ...comparisonFailure(error, base, mine, remoteBundle), path, revision: changed.get(path)?.revision };
+              return { event: { kind: invalid ? "board-invalid" : "board-conflict", path, conflict: value, conflicts: [value] },
+                conflictPatch: { [path]: value } };
             }
             const numbers = numbering.incomingNumbers({ base, local: mine, external: remoteBundle });
             const result = merge({ base, external: remoteBundle, project: true, local: { ...mine,

@@ -1212,6 +1212,46 @@ test('a new folder contradiction while another waits keeps the typing after the 
   expect(await page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Mine first');
 });
 
+test('an empty folder title while another question waits keeps the external title until mine is valid', async ({ page }) => {
+  await openStandaloneFolder(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardTitle').fill('Mine first');
+  await page.locator('#cardPanelClose').click();
+  await writeStandaloneFile(page, 'BOARD.md', 'Confirm research themes', 'Theirs first');
+  const dialog = page.locator('#projectConflictDialog');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await openCardDialog(page, 'AO-002');
+  await page.locator('#cardTitle').fill('');
+  const before = await page.evaluate(() => window.__externalChangeMessages.length);
+  await writeStandaloneFile(page, 'BOARD.md', 'Define reporting signal', 'Their second');
+  await expect.poll(() => page.evaluate(() => window.__externalChangeMessages.length)).toBeGreaterThan(before);
+  await expect(page.locator('#cardTitle')).toHaveValue('');
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await page.locator('#cardTitle').pressSequentially('My second');
+  await expect(page.locator('#cardTitle')).toHaveValue('My second');
+  await page.locator('#cardPanelClose').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => page.evaluate(() => window.__standaloneSources['BOARD.md'])).toContain('Their second');
+  await expect(page.locator('[data-card-id="AO-002"]')).toContainText('My second');
+  await expect.poll(() => page.evaluate(async () => new Promise((resolve) => {
+    const request = indexedDB.open('ledgerboard-standalone', 1);
+    request.onsuccess = () => {
+      const database = request.result;
+      const read = database.transaction('directory').objectStore('directory').get('folder-questions:offline-board');
+      read.onsuccess = () => { resolve(read.result?.[0]?.questions?.some((question) => question.id === 'ticket:AO-002:title') || false); database.close(); };
+    };
+  }))).toBe(true);
+  await expect(dialog).toContainText('My second');
+  await expect(dialog).toContainText('Their second');
+  await page.keyboard.press('Escape');
+  await page.locator('#saveStateAction').click();
+  await expect(dialog).toContainText('Mine first');
+  await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
+  await expect(dialog).toContainText('My second');
+  await expect(dialog).toContainText('Their second');
+});
+
 test('same-name folders keep separate choices and a reopened folder refreshes the external value', async ({ page }) => {
   await openStandaloneFolder(page);
   await page.evaluate(() => {

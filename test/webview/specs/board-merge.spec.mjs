@@ -139,6 +139,64 @@ test.describe('semantic board changes', () => {
     await expect(dialog).toContainText('Their second');
   });
 
+  test('an empty VS Code title while another question waits keeps the external title until mine is valid', async ({ page }) => {
+    await openBoard(page);
+    await openCardDialog(page, 'AO-001');
+    await page.locator('#cardTitle').fill('Mine first');
+    await page.locator('#cardPanelClose').click();
+    await external(page, { board: ['Confirm research themes', 'Theirs first'] });
+    const dialog = page.locator('#projectConflictDialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openCardDialog(page, 'AO-002');
+    await page.locator('#cardTitle').fill('');
+    await external(page, { board: ['Define reporting signal', 'Their second'] });
+    await expect(page.locator('#cardTitle')).toHaveValue('');
+    await expect(page.locator('#cardTitle')).toBeFocused();
+    await page.locator('#cardTitle').pressSequentially('My second');
+    await expect(page.locator('#cardTitle')).toHaveValue('My second');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => boardSource(page)).toContain('Their second');
+    await expect(page.locator('[data-card-id="AO-002"]')).toContainText('My second');
+    await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.posted.some((item) =>
+      item.type === 'boardQuestions' && item.questions?.some((question) => question.id === 'ticket:AO-002:title')))).toBe(true);
+    await expect(dialog).toContainText('My second');
+    await expect(dialog).toContainText('Their second');
+    await page.keyboard.press('Escape');
+    await page.locator('#saveStateAction').click();
+    await expect(dialog).toContainText('Mine first');
+    await dialog.getByRole('button', { name: 'Mine', exact: true }).click();
+    await expect(dialog).toContainText('My second');
+    await expect(dialog).toContainText('Their second');
+  });
+
+  test('two VS Code changes while typing keep every letter and the cursor in the active field', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => {
+      window.__typingExternal = 0;
+      window.addEventListener('message', (event) => { if (event.data?.type === 'externalChange') window.__typingExternal++; });
+    });
+    await openCardDialog(page, 'AO-002');
+    const field = page.locator('#cardDescription');
+    await field.fill('');
+    await field.pressSequentially('first ');
+    await external(page, { board: ['Ship assignment history', 'Their third'] });
+    await expect.poll(() => page.evaluate(() => window.__typingExternal)).toBe(1);
+    await expect(field).toHaveValue('first ');
+    await field.pressSequentially('second ');
+    await external(page, { board: ['Define reporting signal', 'Their second'] });
+    await expect.poll(() => page.evaluate(() => window.__typingExternal)).toBe(2);
+    await expect(field).toHaveValue('first second ');
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([13, 13]);
+    await field.pressSequentially('third');
+    await page.locator('#cardPanelClose').click();
+    await expect.poll(() => boardSource(page)).toContain('first second third');
+    expect(await boardSource(page)).toContain('Their third');
+    expect(await boardSource(page)).toContain('Their second');
+    await expect(page.locator('#projectConflictDialog')).toBeHidden();
+  });
+
   test('saves an unrelated edit while a field conflict remains and does not duplicate history', async ({ page }) => {
     await openBoard(page);
     await openCardDialog(page, 'AO-001');

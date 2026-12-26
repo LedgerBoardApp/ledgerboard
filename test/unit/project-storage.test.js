@@ -561,6 +561,47 @@ async function raceWait(promise) {
   } finally { globalThis.clearTimeout(timer); }
 }
 
+test('a separately received settings deletion restores a person already used in the saved board', async () => {
+  const provider = fakeProvider();
+  const initial = raceBundle([['AO-001', 'Base title']]);
+  const config = model.parseConfig(initial.configSource);
+  config.people.push({ id: 'sam', name: 'Sam', color: '#654321' });
+  const base = { ...initial, configSource: model.serializeConfig(initial.configSource, config) };
+  await raceSeed(provider, base);
+  const side = await raceComputer(provider, base);
+  const document = model.parseBoard(base.boardSource);
+  model.findCard(document, 'AO-001').card.detailValues.assignee = 'sam';
+  const local = model.serializeBoard(document);
+  await side.store.write(side.record.id, board, local);
+  await side.sync.flush(side.record.id);
+  assert.equal(provider.files.get(board).source, local);
+  assert.ok(model.parseConfig(provider.files.get('KANBAN-CONFIG.md').source).people.some((item) => item.id === 'sam'));
+  const without = model.parseConfig(base.configSource);
+  without.people = without.people.filter((item) => item.id !== 'sam');
+  provider.files.set('KANBAN-CONFIG.md', { source: model.serializeConfig(base.configSource, without), revision: 'deleted-sam' });
+  await side.sync.check(side.record.id, { force: true });
+  assert.deepEqual(await side.store.conflicts(side.record.id), {});
+  assert.equal(side.sync.state(side.record.id).state, 'saved');
+  assert.ok(model.parseConfig(provider.files.get('KANBAN-CONFIG.md').source).people.some((item) => item.id === 'sam' && item.name === 'Sam'));
+  assert.equal(model.findCard(model.parseBoard(provider.files.get(board).source), 'AO-001').card.detailValues.assignee, 'sam');
+  model.validateBundleSources(provider.files.get(board).source, provider.files.get('KANBAN-CONFIG.md').source, provider.files.get('KANBAN-HISTORY.md').source);
+});
+
+test('individually broken settings and history are reported on their own paths', async () => {
+  for (const [path, source] of [['KANBAN-CONFIG.md', 'broken'], ['KANBAN-HISTORY.md', '# History\n\n## Events\n    {broken}\n']]) {
+    const { store, record, provider } = await boardSetup();
+    const sync = trackedSync({ store, provider, delay: 60_000, validate: (value) => model.validateBundleSources(value.boardSource, value.configSource, value.historySource) });
+    sync.place(record.id, 'onedrive');
+    const local = await store.read(record.id, path);
+    provider.files.set(path, { source, revision: 'invalid' });
+    await sync.check(record.id);
+    assert.equal(await store.read(record.id, path), local);
+    assert.equal((await store.conflicts(record.id))[path].kind, 'board-invalid');
+    assert.equal((await store.conflicts(record.id))[path].path, path);
+    assert.equal(provider.files.get(path).source, source);
+  }
+});
+
 for (const phase of ['before', 'after']) {
   test(`a stale board upload refused ${phase} the incoming merge is checked again and saves local priority`, { timeout: 5_000 }, async () => {
     const provider = fakeProvider();

@@ -212,6 +212,7 @@
   let projectDecisionShown = null;
   const projectDecisionSession = new Set();
   let projectDecisionBatch = [];
+  const fileTyping = new Map();
 
   const elements = collectElements();
   if (standalone) document.getElementById("diagramOneDriveVersions")?.remove();
@@ -3882,6 +3883,7 @@
         return;
       }
     }
+    if (differentBoard) fileTyping.clear();
     if (differentBoard && elements.cardDialog.open) closeCardDialog({ restore: false });
     if (!state.externalReloadPending && elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
     if (state.quickAdd && state.board && !sameBoardOrigin(payload)) closeQuickAdd();
@@ -4803,8 +4805,9 @@
     if (message.bundle) {
       if (state.mergeConflicts.some(model.fieldQuestion)) {
         if (ticketPanel.pending()) ticketPanel.flush({ focus: false });
+        captureFileTyping(message.bundle);
         if (receiveFileQuestions(message.bundle, message.changed)) return;
-      }
+      } else captureFileTyping(message.bundle);
       if (message.base) state.projectMergeBase = message.base;
       state.mergeExternal = bundleSnapshot(message.bundle);
       if (state.mergeConflicts.some((conflict) => conflict.kind === "bundle-invalid")) {
@@ -4900,7 +4903,8 @@
     if (!Object.keys(pending).length) return false;
     const current = localBundle();
     const local = model.reconcileBoardQuestions({ bundle: current, pending });
-    const result = model.mergeBoardBundles({ base: state.projectMergeBase || currentBundle(), local: current,
+    const base = preserveFileTyping(state.projectMergeBase || currentBundle(), "local");
+    const result = model.mergeBoardBundles({ base, local: current,
       external, keepNewTickets: true, resolutions: state.mergeResolutions, pending });
     if (result.conflicts.some((item) => ["bundle-invalid", "reference"].includes(item.kind))) {
       state.mergeExternal = bundleSnapshot(external);
@@ -4912,13 +4916,13 @@
     const ordinary = model.applyBoardQuestions(result.bundle, fields, "local");
     const questions = model.reconcileBoardQuestions({ bundle: ordinary, external, conflicts: result.conflicts,
       pending: local.questions, incoming: true, when: { remoteChanged: changed || Date.now() } });
-    state.projectMergeBase = bundleSnapshot(external);
+    state.projectMergeBase = bundleSnapshot(preserveFileTyping(external, "local"));
     state.mergeExternal = bundleSnapshot(external);
-    state.board = model.parseBoard(questions.bundle.boardSource);
+    state.board = model.parseBoard(preserveFileTyping(questions.bundle, "local").boardSource);
     state.config = model.parseConfig(questions.bundle.configSource);
     state.historyEvents = model.parseHistory(questions.bundle.historySource).events;
     state.historySource = questions.bundle.historySource;
-    const projected = model.applyBoardQuestions(external, questions.questions, "external", external);
+    const projected = preserveFileTyping(model.applyBoardQuestions(external, questions.questions, "external", external), "local");
     state.boardSource = projected.boardSource;
     state.configSource = projected.configSource;
     setMergeConflicts([...Object.values(questions.questions), ...result.conflicts.filter((conflict) => !model.fieldQuestion(conflict))]);
@@ -4930,6 +4934,35 @@
     renderAnalytics();
     if (state.dirtyBoard || state.dirtyConfig) scheduleAutosave();
     return true;
+  }
+
+  function fileTypingActive(field, ticketId = state.editingCardId) {
+    return elements.cardDialog.open && ticketId === state.editingCardId && (ticketPanel.pending(field)
+      || document.activeElement === elements[field === "title" ? "cardTitle" : "cardDescription"]);
+  }
+
+  function fileTypingPending(field, ticketId = state.editingCardId) {
+    return elements.cardDialog.open && ticketId === state.editingCardId && ticketPanel.pending(field);
+  }
+
+  function captureFileTyping(external) {
+    if (state.project || !elements.cardDialog.open || !state.editingCardId) return;
+    const baseline = state.projectMergeBase || currentBundle();
+    for (const field of ["title", "description"]) {
+      const id = `ticket:${state.editingCardId}:${field}`;
+      if (!fileTypingActive(field)) { fileTyping.delete(id); continue; }
+      const question = { id, scope: "ticket", kind: "field", ticketId: state.editingCardId, field };
+      // Invalid text cannot be a question yet, but it must keep its old comparison base.
+      const old = fileTyping.get(id)?.local ?? model.questionValue(baseline, question);
+      const value = model.questionValue(external, question);
+      if (old === null || value === null) continue;
+      fileTyping.set(id, { ...question, local: old, external: value });
+    }
+  }
+
+  function preserveFileTyping(bundle, side) {
+    const values = Object.fromEntries([...fileTyping].filter(([, question]) => fileTypingPending(question.field, question.ticketId)));
+    return model.applyBoardQuestions(bundle, values, side);
   }
 
   function renameProjectTickets(renames = {}) {
@@ -5211,6 +5244,9 @@
     const board = model.parseBoard(model.serializeBoard(state.board));
     const config = model.parseConfig(model.serializeConfig(state.configSource, state.config));
     if (!state.project) state.mergeConflicts.forEach((conflict) => applyConflictToDraft(board, config, conflict, "external"));
+    if (!state.project) for (const question of fileTyping.values()) if (fileTypingPending(question.field, question.ticketId)) {
+      applyConflictToDraft(board, config, question, "external");
+    }
     return {
       boardSource: model.serializeBoard(board),
       configSource: model.serializeConfig(state.configSource, config),
@@ -7562,6 +7598,14 @@
   function applyPanelField(cardId, field, value) {
     const found = model.findCard(state.board, cardId);
     if (!found) return false;
+    const id = `ticket:${cardId}:${field}`;
+    const typing = fileTyping.get(id);
+    if (typing && fileTypingPending(field, cardId)) {
+      const baseline = model.applyBoardQuestions(currentBundle(), { [id]: typing }, "local");
+      state.boardSource = baseline.boardSource;
+      if (state.projectMergeBase) state.projectMergeBase = model.applyBoardQuestions(state.projectMergeBase, { [id]: typing }, "local");
+    }
+    fileTyping.delete(id);
     if (field === "column") {
       model.moveCard(state.board, cardId, value);
       found.card.checked = value === "done";

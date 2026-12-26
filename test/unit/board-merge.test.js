@@ -87,6 +87,44 @@ test('deleted configuration stays when the other side uses or changes it, withou
     .columns.some((item) => item.id === 'doing'), false);
 });
 
+test('separate board and settings files are completed before comparing, without hiding broken files', () => {
+  const base = bundle();
+  const setup = configChange(base.configSource, (config) => {
+    config.entities.push({ id: 'second', name: 'Second', color: '#123456' });
+    config.people.push({ id: 'sam', name: 'Sam', color: '#654321' });
+  });
+  const start = { ...base, configSource: setup };
+  const edits = [
+    [(doc) => { model.findCard(doc, 'AO-001').card.detailValues.assignee = 'sam'; },
+      (config) => { config.people = config.people.filter((item) => item.id !== 'sam'); }, 'people', 'sam', 'Sam'],
+    [(doc) => { model.findCard(doc, 'AO-001').card.area = 'second'; },
+      (config) => { config.entities = config.entities.filter((item) => item.id !== 'second'); }, 'entities', 'second', 'Second'],
+    [(doc) => { model.moveCard(doc, 'AO-001', 'doing'); },
+      (config) => { config.columns = config.columns.filter((item) => item.id !== 'doing'); }, 'columns', 'doing', 'Doing'],
+  ];
+  for (const [use, remove, list, id, name] of edits) {
+    const local = editBundle(start, use);
+    const remote = { ...local, configSource: configChange(start.configSource, remove) };
+    assert.throws(() => model.validateBundleSources(remote.boardSource, remote.configSource, remote.historySource), /Missing|columns/);
+    const merged = model.mergeBoardBundles({ base: start, local, external: remote, project: true });
+    assert.deepEqual(merged.conflicts, []);
+    model.validateBundleSources(merged.bundle.boardSource, merged.bundle.configSource, merged.bundle.historySource);
+    assert.equal(model.parseConfig(merged.bundle.configSource)[list].find((item) => item.id === id).name, name);
+    const completed = model.completeBundle(remote, start, local);
+    assert.equal(model.parseConfig(completed.configSource)[list].find((item) => item.id === id).name, name);
+    assert.equal(completed.boardSource, remote.boardSource);
+    assert.equal(model.completeBundle(start, local), start);
+  }
+  const renamed = { ...start, configSource: configChange(start.configSource, (config) => { config.columns[2].name = 'Working'; }) };
+  const completed = model.completeBundle(renamed, start);
+  assert.equal(model.parseBoard(completed.boardSource).columns[2].label, 'Working');
+  model.validateBundleSources(completed.boardSource, completed.configSource, completed.historySource);
+  assert.deepEqual(model.mergeBoardBundles({ base: start, local: start, external: renamed, project: true }).conflicts, []);
+  assert.throws(() => model.completeBundle({ ...start, configSource: 'broken' }, start), /KANBAN-CONFIG.md/);
+  assert.throws(() => model.completeBundle({ ...start, boardSource: 'broken' }, start), /board/i);
+  assert.throws(() => model.validateBundleSources(start.boardSource, start.configSource, `${start.historySource}\n    {broken}`), /history JSON/);
+});
+
 test('a later ticket deletion joins every open field into one deletion question', () => {
   const base = bundle();
   const local = bundle(board({ Inbox: [a('Mine', [['Description', 'Mine text']]), b(), c(), d()] }));
@@ -718,7 +756,7 @@ test('merges configuration fields and directories by stable ID, preserving unkno
   assert.equal(config.futureBundleField, true);
 });
 
-test('reports overlapping configuration and a broken external reference without guessing', () => {
+test('reports overlapping configuration and completes an external reference without guessing its name', () => {
   const base = bundle();
   const local = bundle(undefined, configChange(base.configSource, (config) => { config.workspace.boardTitle = 'Local'; }));
   const external = bundle(undefined, configChange(base.configSource, (config) => { config.workspace.boardTitle = 'External'; }));
@@ -726,8 +764,12 @@ test('reports overlapping configuration and a broken external reference without 
 
   const broken = bundle(board({ Inbox: [fixtures.card({ id: 'AO-001', title: 'Alpha', area: 'missing' }), b(), c(), d()] }));
   const invalid = merge(base, local, broken);
-  assert.equal(invalid.conflicts[0].kind, 'bundle-invalid');
-  assert.match(invalid.conflicts[0].message, /Missing label configuration: missing/);
+  assert.deepEqual(invalid.conflicts, []);
+  assert.deepEqual(model.parseConfig(invalid.bundle.configSource).entities.find((item) => item.id === 'missing'),
+    { id: 'missing', name: 'missing', color: '#7257b5' });
+  const unreadable = merge(base, local, { ...broken, boardSource: 'broken' });
+  assert.equal(unreadable.conflicts[0].kind, 'bundle-invalid');
+  assert.match(unreadable.conflicts[0].message, /board/i);
 });
 
 test('preserves external history bytes and appends missing local rows without undoing a manual shortening', () => {
