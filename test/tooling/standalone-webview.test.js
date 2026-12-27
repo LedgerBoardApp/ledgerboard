@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -9,7 +10,7 @@ const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
 const { repositoryPath } = require('../helpers/repository.js');
-const { buildWebviewHtml } = require('../../scripts/build-webview.js');
+const { buildWebviewHtml, scriptWrapper } = require('../../scripts/build-webview.js');
 
 test('the hosted harness closes an incomplete request without waiting for the browser', { timeout: 5000 }, async () => {
   const { startHarness } = await import('../webview/harness/server.mjs');
@@ -245,6 +246,19 @@ test('the cold board compacts its app script without changing names or user-faci
     assert.ok(script.includes(value), value);
   }
   assert.doesNotThrow(() => new vm.Script(script));
+});
+
+test('critical wrapper names skip comments without backtracking on repeated endings', () => {
+  assert.equal(scriptWrapper('/** header */\n// another comment\n(function defineExample(root) {'), 'defineExample');
+  assert.equal(scriptWrapper('/* (function ignored(root) {} */\n(function defineReal(root) {'), 'defineReal');
+  assert.equal(scriptWrapper('/* unfinished'), undefined);
+  const source = `/*${'*//*'.repeat(32)}x`;
+  const child = spawnSync(process.execPath, ['-e',
+    'const { scriptWrapper } = require("./scripts/build-webview.js"); process.stdout.write(String(scriptWrapper(process.argv[1])));',
+    source], { cwd: repositoryPath(), encoding: 'utf8', timeout: 2000 });
+  assert.equal(child.error, undefined);
+  assert.equal(child.status, 0);
+  assert.equal(child.stdout, 'undefined');
 });
 
 test('standalone storage never serializes board content for permission recovery', () => {

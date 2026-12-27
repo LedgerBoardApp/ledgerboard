@@ -5104,6 +5104,7 @@
     elements.welcomePanel.dataset.state = "ready";
     delete elements.welcomePanel.dataset.recovery;
     delete elements.welcomePanel.dataset.fallback;
+    orderWelcomeActions(false);
     elements.welcomeTitle.textContent = "Open a project";
     elements.welcomeCopy.replaceChildren(
       document.createTextNode("Open a LedgerBoard bundle to load "),
@@ -5620,6 +5621,7 @@
   function showInitialEmpty() {
     if (!standalone || state.board || entryChooserPending || elements.welcomePanel.dataset.state === "error") return;
     if (!elements.folderRecoveryPanel.hidden) return;
+    orderWelcomeActions(false);
     if (!state.directoryOpening) {
       if (boardOpeningTimer !== null) window.clearTimeout(boardOpeningTimer);
       boardOpeningTimer = null;
@@ -5925,10 +5927,12 @@
     if (elements.welcomePanel.parentElement !== host) host.prepend(elements.welcomePanel);
     elements.diagramsView.dataset.folderBlocked = String(blocked && state.currentView === "diagrams");
     elements.analyticsView.dataset.boardTrouble = String(trouble && state.currentView === "analytics");
+    const missingFolder = elements.welcomePanel.dataset.state === "error" && (boardTroubleState?.failure?.code === "folder-not-found"
+      || /folder|directory/i.test(boardTroubleState?.message || "") && /notfound|not found|cannot be found/i.test(boardTroubleState?.message || ""));
+    orderWelcomeActions(missingFolder);
     if (elements.welcomePanel.dataset.state !== "error" || !boardTroubleState) return;
     const { failure, message, canNormalize } = boardTroubleState;
     const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
-    const missingFolder = failure.code === "folder-not-found" || /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
     const operational = failure.operation === "new-board";
     elements.folderRecoveryPanel.hidden = true;
     elements.welcomeRetryButton.hidden = operational;
@@ -5946,6 +5950,14 @@
     elements.welcomeNormalizeButton.hidden = !canNormalize;
     elements.welcomeRepairButton.hidden = standalone;
     elements.repairButton.hidden = true;
+  }
+
+  function orderWelcomeActions(missingFolder) {
+    if (missingFolder) {
+      if (elements.welcomeConnectButton.nextElementSibling !== elements.welcomeRetryButton) elements.welcomeRetryButton.before(elements.welcomeConnectButton);
+    } else if (elements.welcomeConnectButton.previousElementSibling !== elements.welcomeNewBoardButton) {
+      elements.welcomeNewBoardButton.after(elements.welcomeConnectButton);
+    }
   }
 
   function showLoadError(message, canNormalize = false, opening = false, failure = {}) {
@@ -6461,12 +6473,12 @@
   }
 
   function configMergePath(config, field) {
-    const segments = field.split(".");
+    const segments = model.configQuestionPath(field);
     let target = config;
     for (let index = 0; index < segments.length - 1; index += 1) {
       const segment = segments[index];
       if (Array.isArray(target)) target = target.find((item) => item.id === segment);
-      else target = target?.[segment];
+      else target = target && Object.hasOwn(target, segment) ? target[segment] : undefined;
     }
     return { target, key: segments.at(-1) };
   }
@@ -6484,6 +6496,7 @@
     }
     const { target, key } = configMergePath(config, field);
     if (!target) return;
+    if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
     if (Array.isArray(target)) {
       const index = target.findIndex((item) => item.id === key);
       if (value === null || value === undefined) {

@@ -723,14 +723,18 @@
   }
 
   function questionPath(field) {
-    return field.split(".");
+    const path = field.split(".");
+    if (path.some((part) => ["__proto__", "constructor", "prototype"].includes(part))) {
+      throw new Error("This settings field cannot be changed.");
+    }
+    return path;
   }
 
   function configQuestionValue(config, path) {
     let value = config;
     for (const part of path) {
       if (Array.isArray(value)) value = value.find((item) => item.id === part);
-      else value = value?.[part];
+      else value = value && Object.hasOwn(value, part) ? value[part] : undefined;
     }
     return value ?? null;
   }
@@ -845,9 +849,11 @@
   function setConfigQuestion(config, field, value) {
     const parts = questionPath(field);
     const key = parts.pop();
+    if (key === "__proto__" || key === "constructor" || key === "prototype") throw new Error("This settings field cannot be changed.");
     let parent = config;
     for (const part of parts) {
-      parent = Array.isArray(parent) ? parent.find((item) => item.id === part) : parent?.[part];
+      parent = Array.isArray(parent) ? parent.find((item) => item.id === part)
+        : parent && Object.hasOwn(parent, part) ? parent[part] : undefined;
       if (!parent) return;
     }
     if (Array.isArray(parent)) {
@@ -4072,6 +4078,7 @@
     completeBundle,
     fieldQuestion,
     boardQuestions,
+    configQuestionPath: questionPath,
     questionValue,
     applyBoardQuestions,
     reconcileBoardQuestions,

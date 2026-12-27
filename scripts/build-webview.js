@@ -74,10 +74,26 @@ function inlineScript(source, moduleName, spaces = 6) {
   return `    <script nonce="${INLINE_NONCE}"${moduleAttribute}>\n${body}\n    </script>`;
 }
 
+function scriptWrapper(source) {
+  let index = 0;
+  while (index < source.length) {
+    while (index < source.length && /\s/.test(source[index])) index += 1;
+    if (source.startsWith('//', index)) {
+      index += 2;
+      while (index < source.length && !/[\n\r\u2028\u2029]/.test(source[index])) index += 1;
+    } else if (source.startsWith('/*', index)) {
+      const end = source.indexOf('*/', index + 2);
+      if (end < 0) return undefined;
+      index = end + 2;
+    } else break;
+  }
+  return source.slice(index).match(/^\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
+}
+
 function inlineCritical(fileName, moduleName) {
   let source = readSource(fileName);
   // Keep cold scripts compact without renaming public APIs or changing literals.
-  const wrapper = source.match(/^\s*(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*\(function ([A-Za-z_$][\w$]*)\s*\(/)?.[1];
+  const wrapper = scriptWrapper(source);
   source = transformSync(source, {
     charset: 'utf8',
     legalComments: ['app.js', 'standalone.js'].includes(fileName) ? 'inline' : 'none',
@@ -308,4 +324,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { DIAGRAM_MODULES, THUMBNAIL_MODULES, INLINE_NONCE, OUTPUT_FILE, STUDIO_BASE_SCRIPTS, STUDIO_CANVAS_SCRIPTS, STUDIO_CHROME_SCRIPTS, STUDIO_STYLES, bundleModules, buildWebviewHtml, watchWebview, writeWebview };
+module.exports = { DIAGRAM_MODULES, THUMBNAIL_MODULES, INLINE_NONCE, OUTPUT_FILE, STUDIO_BASE_SCRIPTS, STUDIO_CANVAS_SCRIPTS, STUDIO_CHROME_SCRIPTS, STUDIO_STYLES, bundleModules, buildWebviewHtml, scriptWrapper, watchWebview, writeWebview };

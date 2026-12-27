@@ -45,6 +45,45 @@ test('late folder messages cannot restore the old guide or extra buttons on a fa
   await expect(page.locator('#welcomeNewBoardButton')).toBeHidden();
 });
 
+test('a missing folder puts its main action first in the page and Tab order', async ({ page }) => {
+  await page.goto('/?standalone=1#board');
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'loadError', code: 'folder-not-found', folderName: 'garden', message: 'garden cannot be found.',
+  } })));
+  const actions = page.locator('#welcomePanel .welcome-actions button:visible');
+  await expect(actions).toHaveText(['Choose the folder', 'Try again']);
+  await expect(page.locator('#welcomeConnectButton')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#welcomeRetryButton')).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: {
+    type: 'loadError', code: 'missing-bundle-file', fileName: 'BOARD.md', folderName: 'garden', message: 'BOARD.md is missing.',
+  } })));
+  await expect(actions).toHaveText(['Try again', 'Choose another folder']);
+});
+
+test('a long detail line stays inside its phone box and scrolls there', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page, { scenario: 'invalid' });
+  const line = `  - **Description:** ${'A long line that stays in the file and scrolls inside its box. '.repeat(8)}`;
+  const source = createBundle(model).boardSource.replace('    - **Description:** Consolidate interview findings into three launch themes.', line);
+  await page.evaluate((boardSource) => {
+    window.ledgerboardHarness.replaceSources({ boardSource });
+    window.ledgerboardHarness.load();
+  }, source);
+  await expect(page.locator('#welcomeLine span')).toContainText('A long line');
+  const geometry = await page.locator('#welcomeLine').evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const copy = document.getElementById('welcomeCopy').getBoundingClientRect();
+    return { left: rect.left, right: rect.right, width: rect.width, copyWidth: copy.width,
+      scroll: element.scrollWidth, client: element.clientWidth, overflow: getComputedStyle(element).overflowX };
+  });
+  expect(geometry.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.right).toBeLessThanOrEqual(390);
+  expect(Math.abs(geometry.width - geometry.copyWidth)).toBeLessThanOrEqual(1);
+  expect(geometry.scroll).toBeGreaterThan(geometry.client);
+  expect(geometry.overflow).toBe('auto');
+});
+
 test('missing files use the same page and keep diagrams reachable', async ({ page }) => {
   await openBoard(page, { scenario: 'invalid' });
   await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'loadError', code: 'missing-bundle-file',

@@ -422,6 +422,23 @@ test.describe('semantic board changes', () => {
     await expect.poll(() => boardSource(page)).toContain('Newer in the file');
   });
 
+  test('a host settings conflict cannot write a prototype field', async ({ page }) => {
+    await openBoard(page);
+    await page.evaluate(() => {
+      const harness = window.ledgerboardHarness;
+      window.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'externalChange', status: 'valid', projectConflict: true, fileNames: ['KANBAN-CONFIG.md'],
+        bundle: { boardSource: harness.boardSource(), configSource: harness.configSource(), historySource: harness.historySource() },
+        conflicts: [{ id: 'config:__proto__.polluted', scope: 'config', kind: 'field', field: '__proto__.polluted', local: null, external: true }],
+      } }));
+    });
+    await expect(page.locator('#projectConflictDialog')).toBeVisible();
+    await page.locator('#projectConflictOther').click();
+    await expect(page.locator('#toastRegion .toast')).toContainText('This settings field cannot be changed.');
+    expect(await page.evaluate(() => ({}).polluted)).toBeUndefined();
+    await expect(page.locator('#projectConflictDialog')).toBeVisible();
+  });
+
   for (const field of ['title', 'description']) {
     test(`a same-ticket external change keeps the focused ${field} and its trailing space`, async ({ page }) => {
       await page.clock.install();
