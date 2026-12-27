@@ -139,7 +139,7 @@ test.describe('Studio page tabs', () => {
     await tab(page, 'Page 1').focus();
     await page.keyboard.press('Delete');
     const dialog = page.getByRole('dialog', { name: 'Delete “Page 1”?' });
-    await expect(dialog).toContainText('This page has 4 objects.');
+    await expect(dialog).toContainText('This page has 4 shapes.');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
     await expect(tab(page, 'Page 1')).toBeFocused();

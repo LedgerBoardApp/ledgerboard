@@ -331,7 +331,7 @@
         // A label also moves when another connector's label changes, so its drawn box is part of the key.
         const box = page.objects[id]?.text ? labelBox(page, id) : null;
         const drawn = box ? `${box.x},${box.y},${box.width},${box.height}` : "";
-        return `${geometry.path}|${label}|${drawn}|${geometry.fallback ? 1 : 0}`;
+        return `${geometry.path}|${label}|${drawn}|${geometry.fallback || geometry.routeUnavailable ? 1 : 0}`;
       } catch {
         return "";
       }

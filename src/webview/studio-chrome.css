@@ -2748,7 +2748,7 @@
 }
 
 .studio-topbar__end {
-  flex: 0 1 auto;
+  flex: none;
   justify-content: flex-end;
 }
 
@@ -3155,6 +3155,10 @@
   .studio-topbar__tickets { flex: none; }
   .studio-topbar__ticket { max-width: 125px; }
   .studio-topbar__ticket-title { display: none; }
+}
+
+@media (max-width: 700px) {
+  .studio-topbar__link-label { display: none; }
 }
 
 @media (max-width: 560px) {

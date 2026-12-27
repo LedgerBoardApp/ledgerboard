@@ -57,7 +57,7 @@ function outlineNames(page) {
 }
 
 test.describe('Studio canvas flows on diagram files', () => {
-  test('pinned bends steer an elbow connector, and a bend inside an obstacle announces the fallback and saves', async ({ page }) => {
+  test('pinned bends steer a right-angled line and an obstacle leaves a solid path and saves', async ({ page }) => {
     await openStudio(page);
     const entry = await openSeeded(page, ROUTE, obstacleSource());
     await useStudioStore(page);
@@ -78,22 +78,25 @@ test.describe('Studio canvas flows on diagram files', () => {
     await expect(edge).not.toHaveAttribute('data-route-fallback');
     await expect(page.getByTestId('studio-bend-0')).toBeVisible();
 
-    // Moving the bend into the obstacle leaves no clear route, so the connector follows its pins.
+    // Moving the bend into the obstacle leaves no clear route, so the line follows its pins without a warning mark.
     await dragHandle(page, 'studio-bend-0', [200, 20]);
-    await expect(edge).toHaveAttribute('data-route-fallback', 'true');
-    await expect(announcer(page)).toContainText('Could not avoid every obstacle.');
+    await expect(edge).not.toHaveAttribute('data-route-fallback');
+    await expect(edge.locator('path:not(.diagram-hit), polyline:not(.diagram-hit)')).not.toHaveAttribute('stroke-dasharray');
+    await expect(edge.locator('title')).toHaveCount(0);
+    await expect(announcer(page)).toContainText('This line may cross a shape.');
     await expect.poll(async () => (await savedPage(page, ROUTE)).objects.e.bends).toEqual([[200, 20]]);
     await inspectorTab(page, 'Outline');
-    await expect(page.locator('#studioInspector [data-control="outline:e"]')).toHaveAttribute('aria-label', /obstacle route unavailable$/);
+    await expect(page.locator('#studioInspector [data-control="outline:e"]')).toHaveAttribute('aria-label', /this line may cross a shape$/);
 
-    // Reopening the saved file restores the same pinned, fallen-back route without a new announcement.
+    // Reopening the saved file restores the same solid pinned route without a new announcement.
     await page.evaluate(() => window.LedgerBoardStudio.ui.announce(''));
     expect(await editor(page, 'closeDiagram')).toBeTruthy();
     const reopened = await editor(page, 'openEntry', entry);
     expect(reopened).toMatchObject({ ok: true });
-    await expect(edge).toHaveAttribute('data-route-fallback', 'true');
+    await expect(edge).not.toHaveAttribute('data-route-fallback');
+    await expect(edge.locator('path:not(.diagram-hit), polyline:not(.diagram-hit)')).not.toHaveAttribute('stroke-dasharray');
     expect(await storeState(page, (state) => state.page.objects.e.bends)).toEqual([[200, 20]]);
-    await expect(announcer(page)).not.toContainText('Could not avoid every obstacle.');
+    await expect(announcer(page)).not.toContainText('This line may cross a shape.');
   });
 
   test('builds, connects, reconnects, labels and nudges a flow with the keyboard alone', async ({ page }) => {

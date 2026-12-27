@@ -191,3 +191,22 @@ test('Share keeps its word and a linked ticket name shrinks before becoming just
   }
   expect(errors).toEqual([]);
 });
+
+test('sample ticket and link controls leave Undo clear at 600 and 640 pixels', async ({ page }) => {
+  const errors = watchErrors(page);
+  for (const route of ['#flow', '#sample/diagram/site-map']) {
+    await page.goto(`/?standalone${route}`);
+    await expect(page.getByTestId('topbar-title')).toHaveText(route === '#flow' ? 'Launch flow' : 'Site map');
+    for (const width of [600, 640, 680, 760]) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const layout = await page.evaluate(() => {
+        const link = document.querySelector('[data-testid="topbar-link-tickets"]').getBoundingClientRect();
+        const undo = document.querySelector('[data-testid="topbar-undo"]').getBoundingClientRect();
+        return { link: link.right, undo: undo.left };
+      });
+      expect(layout.link, `${route}: link stays left of Undo at ${width}`).toBeLessThanOrEqual(layout.undo);
+    }
+  }
+  expect(errors).toEqual([]);
+});

@@ -241,12 +241,12 @@ test.describe('Studio autosave', () => {
     await rename.press('Enter');
     const layerRow = (name, count) => page.getByRole('list', { name: `Layers on ${name}, top first` })
       .getByRole('button', { name: `Active services, ${count}, active` });
-    await expect(layerRow(pageName, '0 objects')).toBeVisible();
+    await expect(layerRow(pageName, '0 shapes')).toBeVisible();
 
     // A shape drawn now goes on the new layer of the new page.
     await showOnCanvas(page);
     const shape = await drawRectangle(page, [0, 0], [120, 60], 'Service');
-    await expect(layerRow(pageName, '1 object')).toBeVisible();
+    await expect(layerRow(pageName, '1 shape')).toBeVisible();
     await expect.poll(async () => parse(await treeSource(page, PATH)).pages[pageId]?.objects[shape]?.text).toBe('Service');
     await expect.poll(() => saveStatus(page)).toBe('saved');
     await expect(saveChip(page)).toHaveText('Saved');
@@ -258,7 +258,7 @@ test.describe('Studio autosave', () => {
     saved.pages[pageId].name = 'Service map on disk';
     await writeExternally(page, PATH, writeDiagram(saved));
     await expect(activeTab).toHaveText('Service map on disk');
-    await expect(layerRow('Service map on disk', '1 object')).toBeVisible();
+    await expect(layerRow('Service map on disk', '1 shape')).toBeVisible();
     expect(await selection(page)).toEqual([shape]);
 
     // Text being typed holds the next reload until the person decides.
@@ -274,7 +274,7 @@ test.describe('Studio autosave', () => {
     await expect(activeTab).toHaveText('Another disk edit');
     await expect(textInput(page)).toBeHidden();
     expect((await studioState(page)).objects[shape].text).toBe('Service');
-    await expect(layerRow('Another disk edit', '1 object')).toBeVisible();
+    await expect(layerRow('Another disk edit', '1 shape')).toBeVisible();
     await expect(banner(page, 'recovery')).toHaveCount(0);
     await expect.poll(() => saveStatus(page)).toBe('saved');
 
