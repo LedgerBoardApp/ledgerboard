@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { installDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
+import { quickAdd } from './helpers.mjs';
 import { diagramSource, homeOpen, menuCheckbox, menuItem, openDiagrams, openFromTree, watchErrors } from './studio-chrome-fixture.mjs';
 
 /** The web app with a chosen folder of diagrams, showing Home at `viewport`. */
@@ -207,6 +208,30 @@ test('sample ticket and link controls leave Undo clear at 600 and 640 pixels', a
       });
       expect(layout.link, `${route}: link stays left of Undo at ${width}`).toBeLessThanOrEqual(layout.undo);
     }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('renaming a ticket drawing keeps its name clear of the linked ticket at narrow widths', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Plan the garden beds');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.getByRole('button', { name: 'Draw a new one' }).click();
+  const name = page.getByTestId('topbar-title-input');
+  await expect(name).toBeFocused();
+  for (const width of [600, 640, 680, 760]) {
+    await page.setViewportSize({ width, height: 700 });
+    await settled(page);
+    const layout = await page.evaluate(() => {
+      const name = document.querySelector('[data-testid="topbar-title-input"]').getBoundingClientRect();
+      const ticket = document.querySelector('.studio-topbar__ticket').getBoundingClientRect();
+      return { name: name.right, ticket: ticket.left, width: name.width };
+    });
+    expect(layout.name, `name stays left of the linked ticket at ${width}`).toBeLessThanOrEqual(layout.ticket);
+    expect(layout.width, `name has room at ${width}`).toBeGreaterThan(35);
   }
   expect(errors).toEqual([]);
 });

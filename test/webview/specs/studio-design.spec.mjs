@@ -556,6 +556,45 @@ test('the reference screens stay quiet in the site and VS Code in both themes an
   }
 });
 
+test('VS Code keeps the studio and its lines readable in light, dark and both high contrast themes', async ({ page }) => {
+  const flow = writeDiagram(exampleDiagram('launch-flow'));
+  const errors = await openDiagrams(page, { sidebar: false, viewport: { width: 1280, height: 860 },
+    seed: [{ path: 'Launch flow.ledgerdraw', source: flow }] });
+  await page.locator('#studioHome').getByRole('button', { name: /^Launch flow(?: |$)/ }).click();
+  const host = page.locator('#studioCanvasHost');
+  const line = page.locator('#studioScene [data-object-id="start-ready"]').locator('polyline:not(.diagram-hit), path:not(.diagram-hit)').first();
+  for (const [theme, scheme, forced] of [
+    ['vscode-light', 'light', false], ['vscode-dark', 'dark', false],
+    ['vscode-high-contrast', 'dark', true], ['vscode-high-contrast-light', 'light', true],
+  ]) {
+    await page.emulateMedia({ colorScheme: scheme, forcedColors: forced ? 'active' : 'none' });
+    await page.evaluate((name) => {
+      document.body.classList.remove('vscode-light', 'vscode-dark', 'vscode-high-contrast', 'vscode-high-contrast-light');
+      document.body.classList.add(name);
+      if (name === 'vscode-high-contrast-light') document.body.classList.add('vscode-high-contrast');
+    }, theme);
+    await expect(page.getByTestId('topbar-share')).toHaveText('Share');
+    await expect(host).toBeVisible();
+    if (forced) {
+      await expect(host).toHaveAttribute('data-forced-colors');
+      await expect(page.locator('#studioScene')).toHaveCSS('forced-color-adjust', 'none');
+      const system = await page.evaluate(() => {
+        const probe = document.createElement('span');
+        probe.style.color = 'CanvasText';
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      await expect(line).toHaveCSS('stroke', system);
+    } else {
+      await expect(host).not.toHaveAttribute('data-forced-colors');
+      await expect(line).toHaveCSS('stroke', scheme === 'dark' ? 'rgb(230, 233, 239)' : 'rgb(23, 32, 42)');
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a placed boundary keeps its size for the first service and grows at an edge in one undo', async ({ page }) => {
   await openCanvas(page, { doc: emptyDiagram(), view: HOME_VIEW });
   const palette = page.locator('#studioLibraryPanel');
