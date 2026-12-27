@@ -41,10 +41,11 @@
   }
 
   function projectName(project, board, diagram) {
-    const name = [project?.name, board, diagram, project?.diagramTitle].find((value) => typeof value === "string" && value.trim());
+    const name = [project?.name === "Untitled diagram" ? "" : project?.name, board === "Untitled board" ? "" : board, diagram === "Untitled diagram" ? "" : diagram,
+      project?.diagramTitle === "Untitled diagram" ? "" : project?.diagramTitle]
+      .find((value) => typeof value === "string" && value.trim());
     if (name) return name.trim();
-    if (project?.kind === "diagram" || project?.kind === "diagrams") return recentKind === "diagrams" && recent ? recent : "Untitled diagram";
-    return project?.kind === "board" ? "Untitled board" : "";
+    return project || board || diagram ? "Untitled project" : "";
   }
 
   function route() {
@@ -93,7 +94,7 @@
     }
   }
 
-  function project(name, kind) {
+  function project(name, kind, global = true) {
     if (host !== "site") return;
     recentKnown = true;
     const next = typeof name === "string" && name.trim() ? name.trim() : null;
@@ -104,11 +105,11 @@
     }
     if (recent !== next) {
       recent = next;
-      remember(PROJECT, next);
+      if (global) remember(PROJECT, next);
     }
     if (recentKind !== nextKind || !next) {
       recentKind = nextKind;
-      remember(KIND, next ? nextKind : null);
+      if (global) remember(KIND, next ? nextKind : null);
     }
     recentState();
     paintRecent();

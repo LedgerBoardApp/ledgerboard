@@ -25,6 +25,7 @@ async function withHostedPage(run) {
 async function trackDiagramTree(page) {
   await page.addInitScript(() => {
     window.__startDiagramTreeRequests = 0;
+    window.__startDiagramTreeStacks = [];
     let acquire;
     Object.defineProperty(window, 'acquireVsCodeApi', {
       configurable: true,
@@ -36,7 +37,10 @@ async function trackDiagramTree(page) {
           api = value();
           const post = api.postMessage.bind(api);
           api.postMessage = (message) => {
-            if (message.type === 'diagramTree') window.__startDiagramTreeRequests += 1;
+            if (message.type === 'diagramTree') {
+              window.__startDiagramTreeRequests += 1;
+              window.__startDiagramTreeStacks.push(new Error().stack);
+            }
             return post(message);
           };
           return api;
@@ -156,6 +160,33 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
   await expect(page.getByTestId('topbar-title')).toHaveText('Untitled diagram 2');
 });
 
+test('an in-flight new board does not take Home back from the user', async ({ page }) => {
+  await page.addInitScript(() => {
+    const dispatch = window.dispatchEvent.bind(window);
+    window.__heldBoardLoad = null;
+    window.dispatchEvent = (event) => {
+      if (event.type === 'message' && event.data?.type === 'load' && event.data.bundle?.storageMode === 'draft'
+          && !event.data.bundle.projectResume) {
+        window.__heldBoardLoad = event;
+        return true;
+      }
+      return dispatch(event);
+    };
+    window.__releaseBoardLoad = () => dispatch(window.__heldBoardLoad);
+  });
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__heldBoardLoad))).toBe(true);
+  await page.locator('#startHomeLink').click();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await expect(page.locator('#startWelcome')).toBeFocused();
+  await page.evaluate(() => window.__releaseBoardLoad());
+  await expect(page.locator('#startHome')).toBeVisible();
+  await expect(page.locator('#startWelcome')).toBeFocused();
+  await page.locator('#landingOpenMenuButton').click();
+  await expect(page.getByRole('dialog', { name: 'Open a project' })).toBeVisible();
+});
+
 test('the project dialog queued close preserves a later focus and Escape still restores its opener', async ({ page }) => {
   await page.goto('/?standalone');
   await page.locator('#landingOpenMenuButton').click();
@@ -214,13 +245,13 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#studioHome')).toHaveAttribute('data-status', 'ready');
       await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
       await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
-      await expect(page.getByRole('menuitem', { name: 'Choose folder…' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Open a project' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.locator('#studioTreePanel')).toContainText('Choose a folder to keep your diagrams');
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
       await expect(page).toHaveURL(`${base}${hash}`);
-      expect(await diagramTreeRequests(page)).toBe(1);
+      expect(await diagramTreeRequests(page), (await page.evaluate(() => window.__startDiagramTreeStacks)).join('\n')).toBe(1);
     });
   });
 
@@ -236,7 +267,7 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
       await expect(page.locator('#diagramsView .studio-home__skeleton, #diagramsView .studio-tree__skeleton')).toHaveCount(0);
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-      expect(await diagramTreeRequests(page)).toBe(1);
+      expect(await diagramTreeRequests(page), (await page.evaluate(() => window.__startDiagramTreeStacks)).join('\n')).toBe(1);
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       expect(await diagramTreeRequests(page)).toBe(1);
       await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
@@ -256,7 +287,8 @@ for (const hash of ['#diagrams', '#diagram']) {
       await expect(page.locator('#boardView')).toBeVisible();
       await page.goForward();
       await expect(page.locator('#studioHome')).toBeVisible();
-      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(0);
+      await expect(page.locator('#studioHome [data-testid="home-card"]')).toHaveCount(1);
+      await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Remembered diagram', exact: true })).toBeVisible();
       expect(await diagramTreeRequests(page)).toBe(afterBoard);
     });
   });
@@ -374,7 +406,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await page.locator('#startHomeLink').click();
   await expect(start(page)).toBeVisible();
   await expect(start(page).getByRole('heading', { name: 'Put the diagram on the ticket.' })).toBeFocused();
-  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
+  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled project');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Kept across Home');
   await page.locator('#startHomeLink').click();
@@ -399,7 +431,7 @@ test('Home opens real board and diagram paths while preserving in-tab work and h
   await drawRectangle(page, [0, 0], [120, 60], 'Kept diagram');
   await expect(workspace(page).getByRole('link', { name: 'Diagrams' })).toHaveAttribute('aria-current', 'page');
   await page.locator('#startHomeLink').click();
-  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled board');
+  await expect(start(page).getByRole('link', { name: /Continue/ })).toContainText('Untitled project');
   await start(page).getByRole('link', { name: /Continue/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#studioScene')).toContainText('Kept diagram');
@@ -426,6 +458,13 @@ test('Open folder explains permissions before selecting and shows recovery for m
     };
   });
   await page.goto('/?standalone');
+  await page.evaluate(async (source) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('start-board', { create: true });
+    const file = await folder.getFileHandle('BOARD.md', { create: true });
+    const writable = await file.createWritable();
+    await writable.write(source);
+    await writable.close();
+  }, EMPTY_BOARD);
   await page.locator('#landingOpenMenuButton').click();
   const guide = page.getByRole('dialog', { name: 'Open a project' });
   await expect(guide).toBeVisible();
@@ -435,7 +474,9 @@ test('Open folder explains permissions before selecting and shows recovery for m
   await guide.getByRole('button', { name: /This computer/ }).click();
   await expect.poll(() => page.evaluate(() => window.__startPickerCalls)).toBe(1);
   await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');
+  await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Found');
+  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-CONFIG.md: Missing');
+  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
   await expect(start(page)).toBeHidden();
 });
 
@@ -529,7 +570,11 @@ test('Home New diagram reuses an authorized folder without opening another picke
   await page.goto('/?standalone');
   await page.goto('/?standalone#diagrams');
   await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
+  await page.getByRole('menuitem', { name: 'Open a project' }).click();
+  await page.locator('#projectPlaceComputer').click();
+  await expect(page.locator('#projectFolderQuestion')).toBeVisible();
+  await page.locator('#projectFolderStart').click();
+  await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   await expect(page.locator('#studioHomeTitle')).toHaveText('Draw your first diagram');
   await page.evaluate(() => {
     window.__startPickerCalls = 0;

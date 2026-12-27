@@ -347,21 +347,21 @@ test.describe('settings view', () => {
     await expect(page.locator('.kanban-card')).toHaveCount(6);
   });
 
-  test('discards pending column edits before they change the board', async ({ page }) => {
+  test('saves column edits by themselves and removes the draft controls', async ({ page }) => {
     await openBoard(page);
     await openSettings(page, 'columns');
 
     const name = page.locator('#columnList .column-name-input').first();
-    await name.fill('Temporary');
+    await name.fill('Capture');
     await name.blur();
-    await expect(page.locator('#discardColumnChangesButton')).toBeEnabled();
-    await page.locator('#discardColumnChangesButton').click();
-
-    await expect(page.locator('#columnList .column-name-input').first()).toHaveValue('Inbox');
+    await expect(page.locator('#discardColumnChangesButton')).toHaveCount(0);
+    await expect(page.locator('#settingsSaveButton')).toHaveCount(0);
+    await waitForSaved(page);
+    expect(await configSource(page)).toContain('"name": "Capture"');
+    expect(await boardSource(page)).toContain('## Capture <!-- ledgerboard-column:inbox -->');
     await closeSettings(page);
     await page.locator('.view-tab[data-view="board"]').click();
-    await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Inbox');
-    expect(await boardSource(page)).not.toContain('ledgerboard-column:');
+    await expect(page.locator('.kanban-column[data-column="inbox"] h2')).toHaveText('Capture');
   });
 
   test('prevents an eleventh board column with a clear limit message', async ({ page }) => {

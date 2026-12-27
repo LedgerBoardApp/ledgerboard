@@ -716,14 +716,9 @@
     /** Opening a file from the device and browsing cloud versions work with or without an open diagram. */
     function fileItems() {
       const items = [];
+      if (ctx.openProject) items.push({ label: "Open a project", icon: "bar-open-file", onSelect: () => ctx.openProject(moreButton) });
       if (available("openFile", "openFromDevice")) {
         items.push({ label: "Open a file…", icon: "bar-open-file", onSelect: run("openFromDevice") });
-      }
-      if (ctx.openOneDrive) {
-        items.push({ label: "Open from OneDrive…", icon: "bar-cloud", onSelect: () => ctx.openOneDrive("open", moreButton) });
-      }
-      if (ctx.openGithub && ctx.githubAvailable?.() !== false) {
-        items.push({ label: "Open from GitHub…", icon: "bar-code", onSelect: () => ctx.openGithub("open", moreButton) });
       }
       return items;
     }
@@ -827,7 +822,7 @@
     sampleReturn.addEventListener("click", sampleBack);
     ticketLink.addEventListener("click", () => {
       const current = state();
-      const file = { ...current.file, title: current.document?.title, tickets: current.document?.tickets ?? [] };
+      const file = { ...current.file, id: current.document?.id, title: current.document?.title, tickets: current.document?.tickets ?? [] };
       ctx.ticketLinksButton?.(ticketLink, file);
     });
     undoButton.addEventListener("click", () => store?.undo?.());

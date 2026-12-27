@@ -136,6 +136,11 @@
   </div>
   <div class="dialog-body">
     <p id="projectPlaceCopy">Choose once. After that every change saves by itself. You can move it later.</p>
+    <section id="projectFolderQuestion" aria-live="polite" hidden>
+      <p id="projectFolderQuestionCopy"></p>
+      <button class="primary-button" id="projectFolderStart" type="button">Start a new project here</button>
+      <button class="secondary-button" id="projectFolderAnother" type="button">Choose another folder</button>
+    </section>
     <label class="project-place-name" id="projectPlaceNameField">Project name<input id="projectPlaceName" type="text" value="Untitled project" maxlength="120" autocomplete="off" spellcheck="false"></label>
     <div class="project-places" id="projectPlacePlaces" aria-label="Places">
       <button class="project-place" id="projectPlaceComputer" type="button"><svg aria-hidden="true"><use href="#landing-computer"/></svg><strong>This computer</strong><span>In a folder you pick. No account needed.</span><small>Any folder</small></button>

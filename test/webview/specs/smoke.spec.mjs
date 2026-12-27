@@ -243,7 +243,7 @@ test('a first Pages visit never offers its own version on Home or in the app', a
     await serveBuild(page, id, 'release-9.8.7');
     await page.goto(`/pwa-swap/${id}/${route}`);
     await controller(page);
-    await expect(page.locator(route ? '#welcomePanel' : '#startHome')).toBeVisible();
+    await expect(page.locator(route ? '#kanbanBoard' : '#startHome')).toBeVisible();
     const notices = page.locator('#ledgerboardUpdateNotice');
     const dot = page.locator(route ? '#boardActionsToggle' : '#tourBuildButton');
     await expect(notices).toBeHidden();

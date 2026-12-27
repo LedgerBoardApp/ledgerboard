@@ -323,9 +323,9 @@ test('older diagrams upgrade to a linked copy and unavailable folders offer only
   });
   await page.locator('.view-tab[data-view="board"]').click();
   await expect(page.locator('[data-linked-ticket]')).toHaveCount(0);
-  await expect(page.locator('#boardLinkDiagramsButton')).toBeHidden();
+  await expect(page.locator('#boardLinkDiagramsButton')).toBeVisible();
   await page.locator('[data-card-id="AO-002"] h3').click();
-  await expect(page.getByRole('button', { name: 'Start with a diagram' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Draw a new one' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a diagram' })).toBeHidden();
   await expect(page.getByRole('checkbox', { name: 'Show the picture on the card' })).toBeHidden();
   expect(errors).toEqual([]);

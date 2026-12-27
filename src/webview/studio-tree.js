@@ -111,6 +111,7 @@
     const sourceReads = new Map();
     let refreshing = null;
     let refreshAgain = false;
+    let generation = 0;
     let destroyed = false;
     let lastOpenPath = null;
     let away = standalone && root.document?.visibilityState === "hidden";
@@ -233,12 +234,13 @@
     }
 
     async function load() {
+      const turn = generation;
       if (state.status !== "ready") {
         state.status = "loading";
         emit("loading");
       }
       const reply = await ask("diagramTree", {});
-      if (destroyed) return;
+      if (destroyed || turn !== generation) return;
       if (!reply?.ok) {
         const message = reply?.message || "The diagram folder could not be read.";
         if (state.status === "ready") {
@@ -272,6 +274,30 @@
         refreshing = null;
       });
       return refreshing;
+    }
+
+    function reset() {
+      generation++;
+      state.entries = [];
+      state.tree = { name: "", path: "", type: "folder", children: [] };
+      state.view = state.tree;
+      state.status = "idle";
+      state.error = "";
+      state.rootLabel = "";
+      state.total = 0;
+      state.matches = 0;
+      state.filter = { text: "", ticketId: "" };
+      state.returnTicket = "";
+      state.selectedPath = "";
+      state.renaming = "";
+      state.linked = null;
+      state.linkedStatus = "idle";
+      state.expanded = new Set();
+      state.expansionLoaded = false;
+      metadataCache.clear();
+      sourceReads.clear();
+      lastOpenPath = null;
+      emit("reset");
     }
 
     /** The source text of a listed file, or null; concurrent reads of one version share a request. */
@@ -726,6 +752,7 @@
       state,
       standalone,
       refresh,
+      reset,
       start: refresh,
       subscribe(listener) {
         listeners.add(listener);

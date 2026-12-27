@@ -38,7 +38,9 @@ or proprietary export.
 3. Add people and labels, assign tickets, and drag cards between columns.
 4. Open a ticket to edit it beside the board; selects apply immediately, and text applies when
    you leave the field or pause for about a second. Ordinary changes save automatically. The top
-   bar briefly says **Saving**, then **Saved**. Commit the resulting Markdown diff when ready.
+   bar briefly says **Saving**, then **Saved**. Column changes in Settings save the same way;
+   removing a column that still has tickets asks where to move them. Commit the resulting
+   Markdown diff when ready.
 
 Save preparation has a deadline and bounded retries for transient read failures. If a confirmed
 write stops responding, LedgerBoard keeps the local edits visible, marks the outcome as unknown, and
@@ -94,14 +96,17 @@ were editing there. A note that existed only in that tab is not kept after the u
 
 `media/index.html` is also a complete offline application. Copy that one file into an air-gapped
 environment and open it in a current Chrome or Edge browser. The landing page lets you create a
-board, choose the folder containing `BOARD.md`, `KANBAN-CONFIG.md`, and `KANBAN-HISTORY.md`,
-or go straight to a new diagram or an existing diagram file without a board. The app reads and
-writes local files directly, includes all styles and scripts inside the HTML file, and makes no
-network requests.
+board or a diagram, or open a project from this browser, OneDrive, GitHub or a folder. A folder
+with only diagrams opens too; adding the first ticket creates `BOARD.md`, `KANBAN-CONFIG.md` and
+`KANBAN-HISTORY.md` there without replacing existing files. The app reads and writes local files
+directly, includes all styles and scripts inside the HTML file, and makes no network requests
+unless you explicitly choose a cloud place.
 
 Use the mark for **Home** and the **Board** and **Diagrams** tabs in the shared top bar to switch
-without losing work in the current tab. Home offers **Continue** for the board or diagram you last
-used; a draft or imported file still needs to be saved or exported before closing or reloading.
+without losing work in the current tab. The first board joins an open diagram project; a second
+board starts a new project. Home offers **Continue** for that tab's project, or the last one used
+when a new tab opens. A draft or imported file still needs to be saved or exported before closing
+or reloading.
 The project menu contains **Quick guide**, which explains folder permissions and keyboard shortcuts.
 The landing page shows the board and diagrams together:
 explore the board, linked diagram and sample analytics, or move a sample ticket in the Markdown
@@ -120,7 +125,7 @@ kept only in that browser, follows a rename, and clears when the project is gone
 The site and VS Code share a theme and bundled, open-licensed fonts; no font network requests
 are made. The font licences are available in the landing-page footer.
 
-Try **Try the sample board** on Home, **Explore sample board** on an empty board, or the
+Choose **Try the sample board** on Home or an empty board, or the
 same action in **Quick guide** for the editable `Website launch` sample. Its `Map launch flow`
 ticket opens the real Diagram Studio at `#flow`; **Back to ticket AO-007** returns to that ticket
 and restores keyboard focus. The sample and its diagram are isolated in memory, make no file or
@@ -134,7 +139,7 @@ Browser folder access requires the File System Access API. The VS Code extension
 compatible option for browsers that do not provide it. Browsers without that API can instead
 start with **New board**, or import all three Markdown files, edit the bundle in memory, and
 export a validated ZIP with the canonical filenames. New boards start immediately as **Untitled
-board** with the five default workflow columns and no people or tickets. A draft stays only in
+project** with the five default workflow columns and no people or tickets. A draft stays only in
 the current tab; edits autosave there and the save status says **Saved in this tab**. This does not
 claim that VS Code or a source folder received those edits. Reloading or closing the tab discards
 an unexported draft; **Save to folder** or **Export board bundle** keeps it.

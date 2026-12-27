@@ -364,7 +364,7 @@ test.describe('diagram tree protocol on the web app host', () => {
     expect(large.entries).toHaveLength(5000);
     expect(await diagramHost(page, { type: 'diagramDelete', path: 'bulk' }))
       .toMatchObject({ ok: false, code: 'unmanaged', message: expect.stringContaining('bulk holds more than LedgerBoard can check') });
-    expect((await readDiagramFolder(page)).filter(([path]) => path.startsWith('bulk/'))).toHaveLength(5001);
+    expect((await readDiagramFolder(page, { sources: false })).filter(([path]) => path.startsWith('bulk/'))).toHaveLength(5001);
   });
 
   test('deletes nothing it has not just checked when a folder changes during a delete', async ({ page }) => {

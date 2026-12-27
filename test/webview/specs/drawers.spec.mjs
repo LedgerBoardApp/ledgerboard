@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 
-import { boardSource, openBoard, openCardDialog, saveNow, quickAdd, boardAction } from './helpers.mjs';
+import { boardSource, openBoard, openCardDialog, saveNow, quickAdd, boardAction, waitForSaved } from './helpers.mjs';
+import { diagramSource } from './studio-chrome-fixture.mjs';
+
+async function availableDiagram(page) {
+  await page.evaluate((source) => window.ledgerboardHarness.seedDiagramTree([{ path: 'Available.ledgerdraw', source }]), diagramSource('available', 'Available'));
+}
 
 test('opens a ticket panel beside the board and returns focus to its opener', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -16,7 +21,7 @@ test('opens a ticket panel beside the board and returns focus to its opener', as
   await expect(drawer.getByRole('combobox', { name: 'Label' })).toBeVisible();
   await expect(drawer.getByRole('combobox', { name: 'Person' })).toBeVisible();
   await expect(page.locator('#cardLinkedDiagrams')).toHaveCount(0);
-  await expect(drawer.getByRole('button', { name: 'Choose a diagram' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Choose a diagram' })).toBeHidden();
   await expect(drawer.getByRole('button', { name: 'Draw a new one' })).toBeVisible();
   const bounds = await drawer.boundingBox();
   expect(bounds).toMatchObject({ x: 1024, y: 112, width: 416, height: 788 });
@@ -27,6 +32,7 @@ test('opens a ticket panel beside the board and returns focus to its opener', as
 
 test('chooses a diagram inside an edited ticket without leaving the board', async ({ page }) => {
   await openBoard(page);
+  await availableDiagram(page);
   const address = page.url();
   await openCardDialog(page, 'AO-002');
   const drawer = page.getByRole('dialog', { name: 'AO-002, Define reporting signal' });
@@ -34,7 +40,7 @@ test('chooses a diagram inside an edited ticket without leaving the board', asyn
   await expect(drawer.getByRole('button', { name: 'More actions' })).toBeVisible();
   await drawer.getByRole('button', { name: 'Choose a diagram' }).click();
   await expect(drawer.getByRole('searchbox', { name: 'Find a diagram' })).toBeFocused();
-  await expect(drawer.getByText('No diagrams yet.')).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Link Available' })).toBeVisible();
   await expect(page).toHaveURL(address);
   await expect(page.locator('#diagramsView')).toBeHidden();
   await drawer.getByRole('button', { name: 'Cancel' }).click();
@@ -56,6 +62,7 @@ const editableFields = [
 for (const field of editableFields) {
   test(`applies a pending ${field.name} before choosing a diagram and does not leak it to another ticket`, async ({ page }) => {
     await openBoard(page);
+    await availableDiagram(page);
     await openCardDialog(page, 'AO-002');
     const drawer = page.locator('#cardDialog');
     const control = drawer.locator(field.selector);
@@ -77,6 +84,7 @@ for (const field of editableFields) {
 
 test('an invalid title guards diagram choices and drawing without losing the other field', async ({ page }) => {
   await openBoard(page);
+  await availableDiagram(page);
   await openCardDialog(page, 'AO-002');
   const drawer = page.locator('#cardDialog');
   await drawer.locator('#cardTitle').fill('   ');
@@ -211,9 +219,9 @@ test('keeps analytics behind settings and autosaved writes when closing', async 
   await expect(page.locator('#boardView')).toBeHidden();
   await page.locator('#configBoardTitle').fill('Renamed in a drawer');
   await page.locator('#configBoardTitle').blur();
-  await expect(page.locator('#settingsSaveButton')).toHaveText('Save now');
+  await expect(page.locator('#settingsSaveButton')).toHaveCount(0);
   await expect(page.locator('#settingsCloseButton')).toHaveText('Close');
-  await saveNow(page);
+  await waitForSaved(page);
   await page.locator('#settingsCloseButton').click();
   await expect(page.locator('#settingsView')).toBeHidden();
   await expect(page.locator('#analyticsView')).toBeVisible();
@@ -226,7 +234,7 @@ test('fits a mobile dark drawer and keeps actions visible while scrolling', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?standalone#board');
   await page.locator('#startThemeButton').click();
-  await page.locator('#welcomeNewBoardButton').click();
+  await page.locator('#addCardButton').click();
   await expect(page.locator('#quickAddComposer')).toBeVisible();
   await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();

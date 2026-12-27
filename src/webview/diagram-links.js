@@ -626,6 +626,29 @@
       }, 3000);
     }
 
+    function reset() {
+      files.clear();
+      cache.clear();
+      reads.clear();
+      linkedCache = null;
+      signature = "";
+      rootAvailable = true;
+      folderExists = false;
+      rootLabel = "";
+      initialized = false;
+      board = null;
+      if (polling) root.clearInterval(polling);
+      polling = null;
+      ++refreshSequence;
+      refreshPending = null;
+      refreshAgain = null;
+      if (scheduled !== null) {
+        root.cancelAnimationFrame(scheduled);
+        root.clearTimeout(scheduled);
+        scheduled = null;
+      }
+    }
+
     function set(file, source, { modified } = {}) {
       const data = metadata(source);
       if (!file?.fileId || !data) return;
@@ -736,9 +759,8 @@
       observer.observe(node);
     }
 
-    return { start, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark,
-      available: () => rootAvailable, folder: () => folderExists, label: () => rootLabel,
-      reset() { initialized = false; if (polling) root.clearInterval(polling); polling = null; } };
+    return { start, reset, refresh, handle, list, linked, find, source, read, request, set, apply, paint, describe, prefersDark,
+      available: () => rootAvailable, folder: () => folderExists, label: () => rootLabel };
   }
 
   return { metadata, nameOf, prefersDark, describeThumbnail, decorateIcons, svg, create };

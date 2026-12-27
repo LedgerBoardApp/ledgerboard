@@ -143,14 +143,21 @@ async function startupGate(page) {
         const createStore = value.createStore;
         storage = { ...value, createStore(...args) {
           const store = createStore(...args);
-          return { ...store, get persistent() { return store.persistent; }, async active() {
-            const record = await store.active();
+          const hold = async (record) => {
             if (record && window.sessionStorage.getItem('ledgerboard-test-hold-project')) {
               window.__startupGate.reached = true;
               await window.__startupGate.promise;
               window.__startupGate.finished = true;
             }
+          };
+          return { ...store, get persistent() { return store.persistent; }, async active() {
+            const record = await store.active();
+            await hold(record);
             return record;
+          }, async list(id) {
+            const records = await store.list(id);
+            if (id) await hold(records[0]);
+            return records;
           } };
         } };
       },
@@ -992,7 +999,7 @@ test('unsupported ticket and diagram aliases stay on Home while a board path ope
     await held(page, fixture, '#board/anything');
     await waiting(page);
     fixture.release();
-    await expect(page.locator('#welcomePanel')).toBeVisible();
+    await expect(page.locator('#kanbanBoard')).toBeVisible();
     await expect(page.locator('#cardDialog')).toBeHidden();
   } finally { await fixture.close(); }
 });
@@ -1318,7 +1325,7 @@ for (const kind of ['board', 'folder', 'diagram']) {
       else await page.addInitScript(() => Object.defineProperty(navigator, 'serviceWorker', { value: undefined }));
       const fixture = await split();
       const address = (key) => route.startsWith('#') ? `?${key}=1${route}` : `${route}?${key}=1`;
-      const title = kind === 'folder' ? 'Garden plan' : kind === 'diagram' ? 'Sketch plan' : 'Untitled board';
+      const title = kind === 'folder' ? 'Garden plan' : kind === 'diagram' ? 'Sketch plan' : 'Untitled project';
       const icon = kind === 'diagram' ? '#start-diagram-icon' : '#start-board-icon';
       try {
         await held(page, fixture);

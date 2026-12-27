@@ -363,7 +363,7 @@ test.describe('Studio Home in the web app', () => {
     await expect(page.locator('#diagramsView').getByText(/without saving|not saved/i)).toHaveCount(0);
     await expect(page.locator('#diagramsView')).not.toContainText('written to disk');
     await expect(page.locator('#diagramsView').getByText(/saves?\b.*\b(as you|automatically)/i)).toHaveCount(0);
-    await homeOpen(page, 'Choose folder…');
+    await homeOpen(page, 'Open a project', '#projectPlaceComputer');
     await expect.poll(() => cardNames(page)).toEqual(['Roadmap']);
     await expect(card(page, 'Roadmap.ledgerdraw')).toHaveAttribute('data-thumb', 'drawing');
 

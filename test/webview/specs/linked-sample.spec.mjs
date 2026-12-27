@@ -224,10 +224,11 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
   await expect(page).toHaveURL(/#example$/);
   await returnFromSample(page);
   await page.locator('#startNewBoardButton').click();
-  await expect(page.locator('#boardGuideButton')).toHaveText('Explore sample board');
-  await page.locator('#boardGuideButton').click();
+  await expect(page.locator('#draftHint')).toBeHidden();
+  await boardAction(page, '#projectGuideButton');
+  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
   await expect(board(page)).toBeVisible();
-  await expect(page.locator('#sampleReturn')).toHaveText('Back to Untitled board');
+  await expect(page.locator('#sampleReturn')).toHaveText('Back to Untitled project');
   await returnFromSample(page);
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await boardAction(page, '#projectGuideButton');
@@ -441,7 +442,7 @@ test('suspended draft work guards reload at every sample route and restores trut
   expect(await beforeUnload(page)).toBe(true);
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
-  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled board');
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled project');
   await page.locator('#startTogetherLink').click();
   await expect(board(page)).toBeVisible();
   await expect(page).toHaveURL(/#example$/);
@@ -462,7 +463,7 @@ test('suspended draft work guards reload at every sample route and restores trut
   await page.locator('#startTogetherLink').click();
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
-  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled board');
+  await expect(page.locator('#startContinue')).toHaveAccessibleName('Continue Untitled project');
   await expect(page.locator('#sampleFooter')).toBeHidden();
   await page.locator('#startContinue').click();
   await expect(board(page)).toBeVisible();
@@ -521,8 +522,7 @@ test('a pure sample never guards reload, but suspended real diagram and ticket f
   await expect(page.locator('#studioScene')).toContainText(/Real\s*unsaved\s*work/);
   await page.locator('#startHomeLink').click();
   await page.locator('#startNewBoardButton').click();
-  await expect(page.locator('#freshBoardDialog')).toBeVisible();
-  await page.locator('#startFreshBoardButton').click();
+  await expect(page.locator('#freshBoardDialog')).toBeHidden();
   await quickAdd(page, 'Real draft ticket');
   await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
   await page.locator('[data-card-id="AO-001"] h3').click();

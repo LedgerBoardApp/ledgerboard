@@ -258,9 +258,21 @@ export class BoardPanel implements vscode.Disposable {
           this.ready = true;
           startupProfile.mark('webview-ready');
           if (this.repository || this.requestedRepository) {await this.load();}
+          else {
+            const root = this.diagramRoot();
+            if (root) {await this.panel.webview.postMessage({ type: 'diagramWorkspace', name: root.path.split('/').at(-1) });}
+          }
           if (this.pendingDiagramMessage) {
             await this.panel.webview.postMessage(this.pendingDiagramMessage);
             this.pendingDiagramMessage = undefined;
+          }
+          break;
+        case 'initializeDiagramBoard':
+          if (!this.repository) {
+            const root = this.requireDiagramRoot();
+            const repository = new BoardRepository(root);
+            await repository.initialize();
+            await this.setRepository(repository);
           }
           break;
         case 'reload':

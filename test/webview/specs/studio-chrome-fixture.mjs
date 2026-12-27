@@ -101,9 +101,10 @@ export function menuItem(page, name) {
   return menuEntry(page, 'menuitem', name);
 }
 
-export async function homeOpen(page, name) {
+export async function homeOpen(page, name, place) {
   await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
   await menuItem(page, name).click();
+  if (place) await page.getByRole('dialog', { name: 'Open a project' }).locator(place).click();
 }
 
 export async function homeBlank(page) {

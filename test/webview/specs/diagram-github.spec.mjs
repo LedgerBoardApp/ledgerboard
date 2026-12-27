@@ -19,7 +19,7 @@ test('the site diagram shortcut opens a whole GitHub project and keeps ticket li
   await mock(page, { files: { 'work/diagrams/GitHub existing.ledgerdraw': source } });
   await start(page);
   expect(await page.evaluate(() => window.__projectGithub.connections)).toBe(0);
-  await homeOpen(page, 'Open from GitHub…');
+  await homeOpen(page, 'Open a project', '#projectPlaceGithub');
   const dialog = page.getByRole('dialog', { name: 'Open a project' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('radio', { name: 'fixture/project, Private' })).toBeChecked();

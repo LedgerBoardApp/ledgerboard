@@ -65,6 +65,16 @@ dialog.project-place-dialog { width: min(792px, calc(100vw - 28px)); max-height:
 dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font-weight: 680; line-height: 1.1; letter-spacing: -.025em; }
 .project-place-dialog p { color: var(--ink-2); }
 .project-place-dialog #projectPlaceCopy { font-size: 16.5px; }
+#projectFolderQuestion { display: grid; grid-template-columns: auto auto; align-items: center; gap: 14px; }
+#projectFolderQuestion[hidden] { display: none; }
+#projectFolderQuestion p { grid-column: 1 / -1; margin: 0; color: var(--ink); }
+#projectFolderQuestion button { min-height: 42px; }
+#projectFolderStart { color: var(--board-button-text); background: var(--board-button); border-color: var(--board-button); box-shadow: none; }
+#projectFolderStart:hover:not(:disabled) { background: var(--board-button-hover); border-color: var(--board-button-hover); }
+@media (max-width: 760px) {
+  #projectFolderQuestion { grid-template-columns: 1fr; gap: 12px; }
+  #projectFolderQuestion button { width: 100%; }
+}
 .project-place-dialog .close-dialog-button { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; color: var(--ink-soft); background: var(--surface); border: 1px solid transparent; border-radius: 5px; font-size: 19px; line-height: 1; }
 .project-place-dialog .close-dialog-button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .project-place-dialog .close-dialog-button:hover { background: var(--surface-muted); border-color: var(--ink-faint); }
