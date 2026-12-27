@@ -152,10 +152,10 @@ test('the generated webview does not inject HTML indentation into classic script
     const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8')
       .replace(/\r\n/g, '\n').replaceAll('</script', '<\\/script').trimEnd();
     const compact = ['app', 'board-model', 'diagram-links', 'sample', 'standalone', 'landing'].includes(name);
-    const syntax = ['app', 'board-model', 'diagram-links', 'standalone'].includes(name);
+    const syntax = ['app', 'board-model', 'diagram-links', 'sample', 'standalone'].includes(name);
     let expected = compact ? transformSync(source, {
       charset: 'utf8', legalComments: ['app', 'standalone'].includes(name) ? 'inline' : 'none', minifyWhitespace: true,
-      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'standalone'].includes(name),
+      minifyIdentifiers: ['app', 'board-model', 'diagram-links', 'sample', 'standalone'].includes(name),
       minifySyntax: syntax,
     }).code.trimEnd() : source;
     const wrapper = { app: 'startKanbanApp', 'board-model': 'initBoardModel', standalone: 'initializeStandaloneHost' }[name];
