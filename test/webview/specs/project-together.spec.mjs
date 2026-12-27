@@ -114,7 +114,7 @@ test('sleep immediately after a board transaction cannot leave its earlier pendi
           const wrappedPending = async (id, value, expected) => {
             if (value === null && window.__committed) {
               window.__sleeping = true;
-              throw new DOMException('The page was thrown away.', 'InvalidStateError');
+              throw new window.DOMException('The page was thrown away.', 'InvalidStateError');
             }
             const result = await pending(id, value, expected);
             if (value?.boardSource && !window.__committed) window.__snapshots++;
