@@ -146,7 +146,7 @@ export class BoardPanel implements vscode.Disposable {
       if (this.repository?.root.toString() !== repository.root.toString()) {
         this.openNewCardWhenReady = false;
       }
-      if (bundle && error && typeof error === 'object') Object.assign(error, bundle);
+      if (bundle && error && typeof error === 'object') {Object.assign(error, bundle);}
       throw error;
     }
   }
@@ -654,7 +654,7 @@ export class BoardPanel implements vscode.Disposable {
       await this.postBundle(repository, bundle, validation, generation);
     } catch (error) {
       if (this.isLatestLoad(generation)) {
-        if (bundle && error && typeof error === 'object') Object.assign(error, bundle);
+        if (bundle && error && typeof error === 'object') {Object.assign(error, bundle);}
         throw error;
       }
     }

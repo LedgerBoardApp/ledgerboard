@@ -151,7 +151,7 @@ test('a ticket still opens when browser history is full and never goes back for 
     window.__historyBack = 0;
     const go = window.history.go.bind(window.history);
     window.history.go = (distance) => { window.__historyBack += 1; return go(distance); };
-    window.history.pushState = () => { throw new DOMException('History limit', 'SecurityError'); };
+    window.history.pushState = () => { throw new window.DOMException('History limit', 'SecurityError'); };
   });
   await page.locator('[data-card-id="AO-001"]').click();
   await expect(page.locator('#cardDialog')).toBeVisible();
@@ -163,14 +163,14 @@ test('a ticket still opens when browser history is full and never goes back for 
 
 test('opening and closing a VS Code ticket leaves the shared window history alone', async ({ page }) => {
   await openBoard(page);
-  const length = await page.evaluate(() => history.length);
+  const length = await page.evaluate(() => window.history.length);
   const address = page.url();
   await page.locator('[data-card-id="AO-001"]').click();
   await expect(page.locator('#cardDialog')).toBeVisible();
-  expect(await page.evaluate(() => history.length)).toBe(length);
+  expect(await page.evaluate(() => window.history.length)).toBe(length);
   await page.locator('#cardPanelClose').click();
   await expect(page.locator('#cardDialog')).toBeHidden();
-  expect(await page.evaluate(() => history.length)).toBe(length);
-  expect(await page.evaluate(() => history.state?.ledgerboardOverlay || null)).toBeNull();
+  expect(await page.evaluate(() => window.history.length)).toBe(length);
+  expect(await page.evaluate(() => window.history.state?.ledgerboardOverlay || null)).toBeNull();
   expect(page.url()).toBe(address);
 });
