@@ -15,7 +15,7 @@ const {
 const { repositoryPath } = require('../helpers/repository.js');
 const buildInfo = require('../../src/webview/build-info.js');
 
-function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, folderAction = true, directImport = false, projectDialog = false } = {}) {
+function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diagramEntry, lazyDiagram = home, landing = home, menu = true, projectDialog = false } = {}) {
   const url = new URL('https://ledgerboard.app/');
   const expectedSha = 'a'.repeat(40);
   const expectedBuild = buildInfo.createPreviewBuildInfo({ revision: expectedSha });
@@ -29,8 +29,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
   const visible = new Set(home ? [] : ['#appShell', '#welcomePanel', '#fallbackImportActions', '#importBoardFilesButton']);
   const homeSelectors = [
     '#startHome', '#startNewBoardButton', '#startHomeLink', '#startBoardLink',
-    '#startGuideDialog', '#startFolderPane', '#startFolderUnavailable', '#startImportFilesButton',
-    '#draftBoardHeading',
+    '#startGuideDialog', '#draftBoardHeading',
   ];
   if (home) {
     homeSelectors.forEach((selector) => exists.add(selector));
@@ -42,14 +41,8 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
       exists.add('#landingOpenApp');
       visible.add('#landingOpenApp');
     } else visible.add('#startBoardLink');
-    if (folderAction) {
-      exists.add('#startOpenFolderButton');
-      if (!menu) visible.add('#startOpenFolderButton');
-    }
-    if (directImport) visible.add('#startImportFilesButton');
     if (menu) {
       exists.add('#landingOpenMenuButton');
-      exists.add('#landingOpenMenu');
       visible.add('#landingOpenMenuButton');
     }
     if (projectDialog) {
@@ -169,12 +162,7 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           visible.delete('#startHomeLink');
           visible.add('#startHome');
         } else if (selector === '#landingOpenMenuButton') {
-          if (projectDialog) {
-            for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceClose']) visible.add(element);
-          } else {
-            visible.add('#landingOpenMenu');
-            visible.add('#startOpenFolderButton');
-          }
+          for (const element of ['#projectPlaceDialog', '#projectPlaceTitle', '#projectPlaceComputer', '#projectPlaceClose']) visible.add(element);
         } else if (selector === '#projectPlaceComputer') {
           visible.add('#projectPlaceMessage');
         } else if (selector === '#projectPlaceClose') {
@@ -185,24 +173,15 @@ function fakeSmoke({ home = true, diagramEntry = true, aboutEntry = home && diag
           visible.add('#welcomePanel');
           visible.add('#fallbackImportActions');
           visible.add('#importBoardFilesButton');
-        } else if (selector === '#startOpenFolderButton') {
-          visible.add('#startGuideDialog');
-          visible.add('#startFolderPane');
-          visible.add('#startFolderUnavailable');
-          visible.add('#startImportFilesButton');
         } else if (selector === '#boardActionsToggle') {
           visible.add('#boardActionsMenu');
           visible.add('#exportBundleButton');
-        } else if (['#startImportFilesButton', '#importBoardFilesButton'].includes(selector)) {
+        } else if (selector === '#importBoardFilesButton') {
           const resolve = events.get('filechooser');
           assert.ok(resolve, 'The explicit import action must open a file chooser.');
           resolve({ setFiles: async (files) => {
             selectedFiles = files;
             visible.delete('#startHome');
-            visible.delete('#startGuideDialog');
-            visible.delete('#startFolderPane');
-            visible.delete('#startFolderUnavailable');
-            visible.delete('#startImportFilesButton');
             visible.delete('#welcomePanel');
             visible.delete('#fallbackImportActions');
             visible.add('#appShell');
@@ -508,16 +487,13 @@ test('production smoke reports forbidden requests from each isolated context', a
   }
 });
 
-test('production fallback imports through the visible current or legacy action and explicitly edits and exports', async () => {
-  for (const { home, menu, folderAction, directImport } of [
-    { home: true, menu: true, folderAction: true },
-    { home: true, menu: false, folderAction: true },
-    { home: true, menu: true, folderAction: false },
-    { home: true, menu: false, folderAction: false },
-    { home: true, menu: true, folderAction: false, directImport: true },
+test('production fallback imports through the board and explicitly edits and exports', async () => {
+  for (const { home, menu } of [
+    { home: true, menu: true },
+    { home: true, menu: false },
     { home: false },
   ]) {
-    const fake = fakeSmoke({ home, menu, folderAction, directImport });
+    const fake = fakeSmoke({ home, menu });
     assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
     assert.deepEqual(fake.selectedFiles().map(({ name, mimeType, buffer }) => [name, mimeType, Buffer.isBuffer(buffer)]), [
       ['BOARD.md', 'text/markdown', true],
@@ -525,32 +501,11 @@ test('production fallback imports through the visible current or legacy action a
       ['KANBAN-HISTORY.md', 'text/markdown', true],
     ]);
     assert.match(fake.selectedFiles()[0].buffer.toString(), /AO-001/);
-    const importAction = home && (folderAction || directImport) ? '#startImportFilesButton' : '#importBoardFilesButton';
-    const importIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === importAction);
+    const importIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#importBoardFilesButton');
     assert.ok(importIndex >= 0);
     assert.deepEqual(fake.calls[importIndex - 1], ['event', 'filechooser']);
-    if (home && folderAction) {
-      if (menu) {
-        const menuIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#landingOpenMenuButton');
-        const folderIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#startOpenFolderButton');
-        assert.ok(menuIndex >= 0 && folderIndex > menuIndex, 'Folder must be chosen after opening Open your own.');
-      } else {
-        assert.equal(fake.calls.some(([action, target]) => action === 'click' && target === '#landingOpenMenuButton'), false);
-      }
-      assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#startOpenFolderButton'));
-      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startFolderUnavailable' && state === 'visible'));
-      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startHome' && state === 'hidden'));
-      const actions = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#boardActionsToggle');
-      const exportIndex = fake.calls.findIndex(([action, target]) => action === 'click' && target === '#exportBundleButton');
-      assert.ok(actions >= 0 && exportIndex > actions);
-    } else if (directImport) {
-      assert.equal(fake.calls.some(([action, target]) => action === 'click' && target === '#landingOpenApp'), false);
-      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#startHome' && state === 'hidden'));
-      assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === '#boardActionsToggle'));
-    } else {
-      if (home) assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === (menu ? '#landingOpenApp' : '#startBoardLink')));
-      assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
-    }
+    if (home) assert.ok(fake.calls.some(([action, target]) => action === 'click' && target === (menu ? '#landingOpenApp' : '#startBoardLink')));
+    assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
     assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#welcomePanel' && state === 'hidden'));
     assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#boardView' && state === 'visible'));
     assert.ok(fake.calls.some(([action, target, value]) => action === 'fill' && target === '#cardTitle' && value === 'Synthetic production smoke'));
@@ -567,7 +522,6 @@ test('production fallback opens the project dialog and imports from the board wh
   assert.deepEqual(await smokeFallbackContext(fake.browser, fake.url), []);
   const clicked = fake.calls.filter(([action]) => action === 'click').map(([, target]) => target);
   assert.deepEqual(clicked.slice(0, 5), ['#landingOpenMenuButton', '#projectPlaceComputer', '#projectPlaceClose', '#landingOpenApp', '#importBoardFilesButton']);
-  assert.equal(clicked.includes('#startOpenFolderButton'), false);
   assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#projectPlaceDialog' && state === 'hidden'));
   assert.ok(fake.calls.some(([action, target, state]) => action === 'wait' && target === '#fallbackImportActions' && state === 'visible'));
 });

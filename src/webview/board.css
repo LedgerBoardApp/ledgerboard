@@ -3,6 +3,15 @@
   --column-width: 218px;
 }
 
+:root { --board-accent-readable: var(--board-accent-light, var(--coral)); }
+:root[data-theme="dark"], :root.dark:has(body[data-start-host="true"]), :root:has(body.vscode-dark), :root:has(body.vscode-high-contrast:not(.vscode-high-contrast-light)) { --board-accent-readable: var(--board-accent-dark, var(--coral)); }
+:root body :is(h1, h2, h3)[tabindex]:focus, :root body dialog h2:focus { outline: none; }
+#diagramsView:has(#studioHome:not([hidden])) #diagramStudioTitle { display: none; }
+.about-dialog .dialog-header h2, .confirmation-dialog h2 { font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
+.about-dialog .about-body p, .confirmation-dialog .confirmation-body p { font-size: 15px; line-height: 1.5; }
+.about-dialog .close-dialog-button { width: 36px; height: 36px; padding: 0; }
+.about-dialog .close-dialog-button svg { width: 18px; height: 18px; }
+
 .board-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
 .board-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -98,7 +107,7 @@ body[data-start-host="true"]:not([data-start-view="home"]):not([data-start-view=
 .board-view-tabs { align-self: stretch; gap: 28px; flex-shrink: 0; }
 .board-view-tabs .view-tab { display: flex; align-items: center; gap: 8px; min-height: 54px; position: relative; padding: 0 1px 9px; color: var(--board-muted); background: transparent; border: 0; border-radius: 0; box-shadow: none; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
 .board-view-tabs .view-tab[aria-pressed="true"], .board-view-tabs .view-tab:hover { color: var(--board-ink); }
-.board-view-tabs .view-tab[aria-pressed="true"]::after { content: ""; height: 3px; position: absolute; bottom: -1px; left: 0; right: 0; border-radius: 3px; background: var(--accent); }
+.board-view-tabs .view-tab[aria-pressed="true"]::after { content: ""; height: 3px; position: absolute; bottom: -1px; left: 0; right: 0; border-radius: 3px; background: var(--board-accent-readable, var(--coral)); }
 .board-view-tabs .board-icon { width: 18px; height: 18px; stroke-width: 2; }
 .board-tool-group { position: relative; gap: 10px; padding-bottom: 13px; margin-left: auto; }
 .board-tool-button, .board-tool-group .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--control-line); border-radius: 9px; color: var(--board-ink); background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; white-space: nowrap; }
@@ -190,7 +199,7 @@ body[data-start-host="true"].vscode-dark .draft-hint { background: var(--peach-2
 .kanban-board[data-empty="true"] .kanban-column { min-height: clamp(228px, calc(100svh - 454px), 670px); }
 .kanban-column[data-column="inbox"] { --column-color: var(--status-slate); }
 .kanban-column[data-column="next"] { --column-color: var(--status-slate); }
-.kanban-column[data-column="doing"] { --column-color: var(--accent); }
+.kanban-column[data-column="doing"] { --column-color: var(--board-accent-readable, var(--coral)); }
 .kanban-column[data-column="blocked"] { --column-tone: var(--status-review); }
 .kanban-column[data-column="done"] { --column-color: var(--success); }
 body[data-start-host="true"].vscode-dark .kanban-column[data-column="inbox"], body[data-start-host="true"].vscode-dark .mobile-column-tab[data-column="inbox"] { --column-tone: var(--status-slate); }
@@ -527,7 +536,7 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .settings-tabs { display: flex; gap: 22px; padding: 0 28px; border-bottom: 1px solid var(--drawer-edge); }
 .settings-tab { position: relative; display: flex; align-items: center; min-height: 51px; padding: 0; color: var(--drawer-muted); background: transparent; border: 0; font: 600 14px/1.5 var(--font); white-space: nowrap; }
 .settings-tab[aria-selected="true"], .settings-tab:hover { color: var(--drawer-ink); }
-.settings-tab[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; border-radius: 3px; background: var(--accent); }
+.settings-tab[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; border-radius: 3px; background: var(--board-accent-readable, var(--coral)); }
 .settings-layout { display: block; padding: 25px 28px; }
 .settings-pane { min-width: 0; }
 .settings-section { display: block; padding: 0; border: 0; }
@@ -658,7 +667,7 @@ body[data-start-view="diagrams"] .app-shell > .topbar {
 .app-shell > .topbar .view-tab:hover, .workspace-nav-slot .start-nav a:hover { color: var(--ink); background: var(--soft); }
 .app-shell > .topbar .view-tab[data-view="board"] .board-icon, .workspace-nav-slot .start-nav a[data-start-view="board"] .start-icon { color: var(--coral); }
 .app-shell > .topbar .view-tab[data-view="diagrams"] .board-icon, .workspace-nav-slot .start-nav a[data-start-view="diagrams"] .start-icon { color: var(--violet); }
-.app-shell > .topbar .view-tab[data-view="board"][aria-pressed="true"], .workspace-nav-slot .start-nav a[data-start-view="board"][aria-current] { color: var(--ink); background: var(--peach); }
+.app-shell > .topbar .view-tab[data-view="board"][aria-pressed="true"], .workspace-nav-slot .start-nav a[data-start-view="board"][aria-current] { color: var(--ink); background: var(--board-tab-fill, var(--peach)); }
 .app-shell > .topbar .view-tab[data-view="diagrams"][aria-pressed="true"], .workspace-nav-slot .start-nav a[data-start-view="diagrams"][aria-current] { color: var(--ink); background: var(--lilac); }
 .app-shell > .topbar .view-tab[aria-pressed="true"] .board-icon, .workspace-nav-slot .start-nav a[aria-current] .start-icon { color: inherit; }
 .workspace-nav-slot .start-nav { padding: 0; border: 0; background: transparent; gap: 4px; }
@@ -1065,6 +1074,7 @@ body[data-sample="true"] .card-entity { color: color-mix(in srgb, var(--entity-c
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) .command-strip { display: none; }
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #kanbanBoard,
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #mobileColumnTabs { display: none; }
+.app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #welcomeNewBoardButton { display: none; }
 .welcome-panel[data-state="error"] { display: block; max-width: 648px; margin: 0 auto; padding: clamp(40px, 15vh, 150px) 24px 48px; align-self: start; }
 .welcome-panel[data-state="error"] h2 { font-size: clamp(26px, 3.1vw, 36px); font-weight: 760; line-height: 1.14; letter-spacing: -.036em; text-wrap: balance; overflow-wrap: anywhere; }
 .welcome-panel[data-state="error"] h2:focus { outline: none; }
@@ -1205,6 +1215,7 @@ body[data-sample="true"] .card-entity { color: color-mix(in srgb, var(--entity-c
 @media (max-width: 760px) {
   .board-actions-menu #connectButton, .board-actions-menu #reloadButton { display: flex; }
 }
+@media (min-width: 761px) { .mobile-column-tabs { display: none !important; } }
 @media (prefers-reduced-motion: reduce) {
   .kanban-card, .board-person, .topbar-actions .save-state[data-state="saving"] .save-state-icon { animation: none; transition: none; }
 }
@@ -1315,6 +1326,9 @@ button.metric-tile:hover { background: var(--soft); }
 .reports-list-more { display: block; width: fit-content; min-height: 32px; margin-top: 6px; padding: 0 6px; color: var(--ink-2); background: transparent; border: 0; border-radius: 7px; font: 600 14px/1.2 var(--font); }
 .reports-list-more:hover { color: var(--ink); background: var(--soft); }
 .reports-bars, .reports-flow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(7px, 1fr); align-items: end; gap: 4px; height: 150px; overflow: auto hidden; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.activity-panel, .cumulative-panel { display: grid; grid-template-rows: auto minmax(150px, 1fr); }
+.activity-panel #throughputChart, .cumulative-panel #cumulativeFlow:not(.show-table) { display: grid; grid-template-rows: minmax(150px, 1fr) auto; min-height: 0; }
+.activity-panel .reports-bars, .cumulative-panel .reports-flow { height: 100%; min-height: 150px; }
 .status-chart:focus-visible, .priority-chart:focus-visible, .entity-chart:focus-visible, #workload:focus-visible, .reports-bars:focus-visible, .reports-flow:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; border-radius: 5px; }
 .reports-bars button:focus-visible, .reports-flow button:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
 .activity-day { display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; padding: 0; background: transparent; border: 0; border-radius: 4px; }

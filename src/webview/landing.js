@@ -19,7 +19,7 @@
   }
   function copy(value) { return structuredClone(value); }
 
-  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openFolder, openSavedFolder, openProject, importFiles, importFolder, newDiagram, openDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
+  function create({ setView, getView, gallery, getBoard, getDiagram, getProject, newBoard, openSavedFolder, openProject, importFiles, newDiagram, openCloud, about, sample, measurePictures, dropFeedback, clearDrop }) {
     const doc = root.document;
     const byId = (id) => doc.getElementById(id);
     const body = doc.body;
@@ -31,8 +31,6 @@
     const resume = byId("startResume");
     const continueLink = byId("startContinue");
     const themeButton = byId("startThemeButton");
-    const folderButton = byId("startChooseFolderButton");
-    const savedButton = byId("startSavedBoardButton");
     const stage = byId("landingStage");
     const model = root.LedgerBoardModel;
     const sampleApi = root.LedgerBoardSample;
@@ -180,12 +178,6 @@
 
     function updateDirectory(next) {
       directory = { ...directory, ...next };
-      folderButton.hidden = !directory.canChoose;
-      byId("startFolderUnavailable").hidden = directory.canChoose;
-      byId("startImportFilesButton").hidden = directory.canChoose;
-      byId("startImportFolderButton").hidden = directory.canChoose;
-      savedButton.hidden = !directory.canChoose || !directory.hasSavedBoard;
-      savedButton.textContent = directory.permission === "granted" ? "Open previous board" : "Reauthorize previous board";
       updateContinue();
     }
 
@@ -210,24 +202,6 @@
 
     function closeGuide() { if (dialog.open) dialog.close(); }
     function enterBoard() { closeGuide(); setView("board"); }
-
-    function closeOpenMenu(restore = false) {
-      const trigger = byId("landingOpenMenuButton");
-      const menu = byId("landingOpenMenu");
-      if (menu.hidden) return;
-      menu.hidden = true;
-      trigger.setAttribute("aria-expanded", "false");
-      if (restore) trigger.focus();
-    }
-
-    function openMenu() {
-      const trigger = byId("landingOpenMenuButton");
-      const menu = byId("landingOpenMenu");
-      if (!menu.hidden) { closeOpenMenu(true); return; }
-      menu.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-      menu.querySelector("button").focus();
-    }
 
     function makeBoard(key) { const state = demo.board(model, sampleApi, key); boards.set(key, state); return state.board; }
 
@@ -300,14 +274,14 @@
       announce(selectedCard ? `${id}: use Alt + Left or Right to move it, or select a diagram to link.` : "Ticket selection cleared.");
     }
 
-    function linkDiagram(id, diagram) {
+    function linkDiagram(id, diagram, speak = true) {
       const old = linksByTicket.get(id) ?? [];
-      if (old.includes(diagram)) { announce(`${id} is already linked to ${file(diagram).title}.`); clearSelection(); return; }
+      if (old.includes(diagram)) { if (speak) announce(`${id} is already linked to ${file(diagram).title}.`); clearSelection(); return; }
       linksByTicket.set(id, [diagram, ...old]);
       clearSelection();
       renderBoard("hero");
       updateTray();
-      announce(`${file(diagram).title} is linked to ${id}.`);
+      if (speak) announce(`${file(diagram).title} is linked to ${id}.`);
     }
 
     function clearSelection() {
@@ -612,7 +586,7 @@
         if (touched || root.matchMedia?.("(prefers-reduced-motion: reduce)").matches || getView() !== "home" || doc.hidden) return;
         played = true;
         stage.dataset.played = "true";
-        linkDiagram("AO-006", "signup-flow");
+        linkDiagram("AO-006", "signup-flow", false);
       }, 1600);
     }
 
@@ -642,11 +616,6 @@
         fileTab = button.dataset.landingFile;
         for (const item of home.querySelectorAll("[data-landing-file]")) item.setAttribute("aria-pressed", String(item === button));
         renderFile();
-      });
-      for (const button of home.querySelectorAll("[data-landing-provider]")) button.addEventListener("click", () => {
-        closeOpenMenu();
-        if (button.dataset.landingProvider === "onedrive") openProject({ currentTarget: byId("landingOpenMenuButton") });
-        else openCloud(button.dataset.landingProvider, "board", byId("landingOpenMenuButton"));
       });
       for (const link of home.querySelectorAll("[data-landing-sample]")) link.addEventListener("click", (event) => {
         if (!plain(event)) return;
@@ -681,28 +650,7 @@
       newBoard();
     });
     byId("landingOpenMenuButton").addEventListener("click", (event) => openProject(event));
-    const openMenuElement = byId("landingOpenMenu");
-    openMenuElement.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") { event.preventDefault(); closeOpenMenu(true); return; }
-      if (event.key === "Tab") { closeOpenMenu(true); return; }
-      const buttons = [...openMenuElement.querySelectorAll("button")];
-      const index = buttons.indexOf(doc.activeElement);
-      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-        : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
-      buttons[next].focus();
-    });
-    doc.addEventListener("pointerdown", (event) => {
-      if (!openMenuElement.contains(event.target) && !byId("landingOpenMenuButton").contains(event.target)) closeOpenMenu();
-    });
-    byId("startOpenFolderButton").addEventListener("click", () => {
-      closeOpenMenu();
-      openProject({ currentTarget: byId("landingOpenMenuButton") });
-    });
     byId("startNewDiagramButton").addEventListener("click", () => { setView("diagrams"); void newDiagram(); });
-    byId("startOpenFileButton").addEventListener("click", () => { closeOpenMenu(); setView("diagrams"); void openDiagram(); });
-    byId("startChooseFileButton").addEventListener("click", () => { closeGuide(); setView("diagrams"); void openDiagram(); });
     byId("startGuideButton").addEventListener("click", (event) => openGuide("guide", event.currentTarget));
     byId("landingGuideButton").addEventListener("click", (event) => openGuide("guide", event.currentTarget));
     byId("startGuideSampleButton").addEventListener("click", () => { closeGuide(); sample(); });
@@ -717,10 +665,6 @@
     });
     byId("startBuildButton").addEventListener("click", () => { closeGuide(); about({ currentTarget: byId("landingGuideButton") }); });
     byId("tourBuildButton").addEventListener("click", (event) => about(event));
-    folderButton.addEventListener("click", () => { enterBoard(); openFolder(); });
-    savedButton.addEventListener("click", () => { enterBoard(); openSavedFolder(); });
-    byId("startImportFilesButton").addEventListener("click", () => { enterBoard(); importFiles(); });
-    byId("startImportFolderButton").addEventListener("click", () => { enterBoard(); importFolder(); });
     home.addEventListener("dragover", (event) => {
       if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) event.preventDefault();
     });

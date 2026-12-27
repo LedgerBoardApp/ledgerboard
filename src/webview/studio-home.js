@@ -488,7 +488,6 @@
       const open = el("button", {
         type: "button",
         class: "studio-home__card-open",
-        "aria-label": `Open ${stem}${showFolder && folder ? ` in ${folder}` : ""}${legacy ? ", older format" : ""}`,
         "data-testid": "home-card-open",
         title: tooltip,
         draggable: !ctx.sample?.active() ? "true" : undefined,

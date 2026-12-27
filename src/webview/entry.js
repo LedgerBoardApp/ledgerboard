@@ -163,15 +163,6 @@
     if (text) announce(text);
   }
 
-  function menu(open) {
-    const button = byId("landingOpenMenuButton");
-    const list = byId("landingOpenMenu");
-    if (!button || !list) return;
-    list.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-    if (open) list.querySelector("button")?.focus();
-  }
-
   function guideKeys() {
     const pane = byId("startGuidePane");
     if (!pane) return;
@@ -185,24 +176,30 @@
   }
 
   function guide(kind) {
+    if (kind === "folder") {
+      const project = byId("projectPlaceDialog");
+      if (project && !project.open) project.showModal();
+      byId("projectPlaceComputer")?.focus();
+      return;
+    }
     const dialog = byId("startGuideDialog");
-    const pane = byId(kind === "file" ? "startFilePane" : kind === "folder" ? "startFolderPane" : "startGuidePane");
+    const pane = byId("startGuidePane");
     if (!dialog || !pane) return;
-    if (kind !== "file" && kind !== "folder") guideKeys();
+    guideKeys();
     for (const item of dialog.querySelectorAll(":scope > section")) item.hidden = item !== pane;
     dialog.setAttribute("aria-labelledby", pane.querySelector("h2").id);
     if (!dialog.open) dialog.showModal();
-    (kind === "file" || kind === "folder" ? byId("startGuideClose") : pane.querySelector("h2"))?.focus();
+    pane.querySelector("h2")?.focus();
   }
 
   function capture(event) {
     if (ready || host !== "site" || !(event.target instanceof Element) || event.button !== 0
         || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startOpenFolderButton, #startOpenFileButton, #startChooseFolderButton, #startChooseFileButton, #startGuideClose, #projectPlaceClose, #projectPlaceComputer");
+    const node = event.target.closest("#landingSample, #startNewBoardButton, #startNewDiagramButton, #landingOpenMenuButton, #startContinue, #startThemeButton, #startGuideClose, #projectPlaceClose, #projectPlaceComputer");
     if (!node) return;
     if (node.id === "startThemeButton") {
       event.preventDefault(); event.stopPropagation();
-      if (queued) { queued = null; acknowledge(null); menu(false); byId("startGuideDialog")?.close(); }
+      if (queued) { queued = null; acknowledge(null); byId("startGuideDialog")?.close(); }
       paintTheme(!doc.documentElement.classList.contains("dark"), true);
       return;
     }
@@ -222,9 +219,7 @@
     else if (node.id === "startNewDiagramButton") kind = "diagram";
     else if (node.id === "startContinue") kind = "continue";
     else if (node.id === "landingOpenMenuButton") kind = "menu";
-    else if (node.id === "startOpenFolderButton") kind = "folder-guide";
-    else if (node.id === "startOpenFileButton" || node.id === "startChooseFileButton") kind = "file";
-    else if (node.id === "startChooseFolderButton" || node.id === "projectPlaceComputer" && byId("projectPlaceDialog")?.open) kind = "folder";
+    else if (node.id === "projectPlaceComputer" && byId("projectPlaceDialog")?.open) kind = "folder";
     if (!kind) return;
     event.preventDefault(); event.stopPropagation();
     queued = { kind, id: node.id };
@@ -244,13 +239,9 @@
         dialog.showModal();
       }
       acknowledge(node.id, "Opening projects.");
-    } else if (kind === "folder-guide") {
-      menu(false); guide("folder"); acknowledge(node.id, "Choose a board folder.");
     } else {
-      if (kind === "folder" || kind === "file") menu(false);
       if (kind === "folder" && node.id === "projectPlaceComputer") byId("projectPlaceDialog")?.close();
-      if (kind === "folder" && byId("startGuideDialog")?.open) acknowledge(node.id, "Opening a board folder.");
-      else acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
+      acknowledge(node.id, kind === "sample" ? "Opening the sample board." : kind === "board" ? "Opening a new board."
         : kind === "diagram" ? "Opening a new diagram." : kind === "continue" ? "Opening your project." : "Opening a diagram file.");
     }
   }
@@ -266,7 +257,6 @@
     queued = null;
     acknowledge(null);
     if (next.kind === "menu" && actions.has("menu")) { perform(next); return; }
-    if (next.kind === "folder-guide") { guide("folder"); return; }
     perform(next);
   }
 
@@ -306,12 +296,14 @@
     if (kind !== "file" && kind !== "folder") return;
     if (error && !["NotAllowedError", "SecurityError", "permission"].includes(error.name || error.code)) return;
     acknowledge(null);
-    guide(kind);
     announce(kind === "file" ? "The browser needs a fresh press to open a file." : "The browser needs a fresh press to open a folder.");
-    const saved = byId("startSavedBoardButton");
-    const button = byId(kind === "file" ? "startChooseFileButton" : "startChooseFolderButton");
-    if (kind === "folder" && error?.name === "permission" && saved && !saved.hidden) { saved.focus(); return; }
-    if (button) button.focus();
+    if (kind === "folder") {
+      if (actions.has("menu")) actions.get("menu")();
+      else guide("folder");
+      byId("projectPlaceComputer")?.focus();
+    } else {
+      root.requestAnimationFrame(() => doc.querySelector('[data-testid="home-open"]')?.focus());
+    }
   }
 
   function pending() { return queued?.kind ?? null; }
@@ -346,6 +338,6 @@
   fonts();
   root.LedgerBoardEntry = Object.freeze({
     host, route, view, theme: paintTheme, project, projectName, safari, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
-    connect, ready: complete, pending, recover, guide, guideKeys, menu, announce, paint: paintRecent, fonts, requestContinue,
+    connect, ready: complete, pending, recover, guide, guideKeys, announce, paint: paintRecent, fonts, requestContinue,
   });
 })(window);

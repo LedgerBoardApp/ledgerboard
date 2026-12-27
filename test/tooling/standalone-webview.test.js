@@ -104,7 +104,7 @@ test('the standalone build includes the landing shell before the host app', () =
   assert.ok(entry > 0 && entry < shell && end > shell && icon > 0 && icon < html.indexOf('</head>') && general > 0 && board > end && ticket > end && studio > end);
   assert.match(html, /id="startNewBoardButton" type="button"/);
   assert.match(html, /id="startNewDiagramButton" type="button"/);
-  assert.match(html, /id="startOpenFileButton" type="button"/);
+  assert.match(html, /id="landingOpenMenuButton" type="button"/);
   assert.match(html, /id="landingSample" href="#example" data-landing-sample/);
   assert.match(html, /id="startTogetherLink"/);
   assert.match(html, /id="landingHero"/);

@@ -1087,11 +1087,9 @@
       if (view === "diagrams" && documentRoute) url.hash = `d=${documentRoute}`;
       if (url.href === root.location.href) return;
       const index = (accepted?.index ?? 0) + Number(!replace);
-      if (replace) root.history.replaceState({ diagramIndex: index }, "", url);
-      else root.history.pushState({ diagramIndex: index }, "", url);
+      routes.writeHistory({ diagramIndex: index }, url, { replace });
       accepted = { index, url: url.href };
       followedUrl = url.href;
-      routes.syncCanonical();
     }
 
     function restoreLocation(index) {

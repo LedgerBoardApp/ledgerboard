@@ -194,10 +194,6 @@ body[data-start-recent="true"] .hero-actions #landingSample:hover { background: 
 .landing-entry > span { display: inline; }
 .landing-entry > span > button { display: inline; min-height: 28px; padding: 0; border-radius: 4px; color: var(--ink); font: inherit; font-weight: 680; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
 .landing-entry > span > button:hover { color: var(--violet-ink); text-decoration-color: var(--violet); }
-.landing-open-menu { position: absolute; z-index: 4; top: 100%; left: 0; display: grid; min-width: 218px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--mid); }
-.landing-open-menu button { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 10px; border-radius: 7px; color: var(--ink); font: inherit; text-align: left; white-space: nowrap; }
-.landing-open-menu button:hover, .landing-open-menu button:focus-visible { background: var(--soft); }
-.landing-open-menu .start-icon { width: 17px; height: 17px; }
 .landing-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 23%); border-radius: 24px; overflow: hidden; }
 .landing-stage-board { background: var(--peach); padding: 14px; min-width: 0; }
 .landing-columns { --landing-card-title-size: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; min-height: 604px; min-width: 0; }

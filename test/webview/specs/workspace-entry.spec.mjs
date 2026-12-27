@@ -113,7 +113,6 @@ test('the standalone entry shows the working actions and guide', async ({ page }
   await expect(guide).toBeVisible();
   await expect(guide).toContainText('Put the diagram on the ticket');
   await expect(guide.locator('#startGuidePane')).not.toContainText('folder and its subfolders');
-  await expect(page.locator('#startFolderPane')).toBeHidden();
   await expect(guide.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#landingGuideButton')).toBeFocused();

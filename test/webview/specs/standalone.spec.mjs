@@ -1854,7 +1854,7 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
   await originalEditor();
 
   await homeWithEdit();
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await page.locator('#projectPlaceComputer').click();
   await originalEditor({ blocked: true });
   await expect(page.locator('#cardDialog .toast').last()).toHaveText('Finish the ticket title before replacing or reloading this board.');
@@ -1888,7 +1888,7 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('External edit after suspension');
   expect(await safety()).toEqual({ guarded: false, status: 'clean' });
   await page.locator('#startHomeLink').click();
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#connectButton')).toHaveAttribute('title', 'other-board');
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Another folder ticket');
@@ -1961,7 +1961,7 @@ for (const [folderKind, folderName] of [['different-named', 'second-board'], ['s
       };
     }, { bundle: replacement, name: folderName });
     const safety = await suspendPristineConnectedTicket(page);
-    await openOwn(page, 'startOpenFolderButton');
+    await openOwn(page, 'projectPlaceDialog');
     await page.locator('#projectPlaceComputer').click();
     await expect(page.locator('#connectButton')).toHaveAttribute('title', folderName);
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Second folder ticket');
@@ -2015,7 +2015,7 @@ test('direct samples leave a remembered OPFS folder untouched and offer it after
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   expect(await page.evaluate(() => window.__standaloneFileReads)).toEqual([]);
   await returnFromSample(page);
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await expect(page.locator('#projectOpenLocal').getByRole('button', { name: /remembered-board/ })).toBeVisible();
 });
 
@@ -2075,7 +2075,7 @@ for (const [entry, address] of [
     await page.evaluate(() => window.__folderResumeRelease());
     await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
     await expect(page.locator('#connectButton')).toHaveAttribute('title', 'remembered-board');
-    await expect(page.locator('#startSavedBoardButton')).toHaveJSProperty('hidden', false);
+    await expect(page.locator('#openSavedBoardButton')).toHaveJSProperty('hidden', false);
     await expect.poll(() => page.evaluate(() => [...new Set(window.__standaloneFileReads)].sort()))
       .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
     expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(reloaded);
@@ -2260,7 +2260,7 @@ for (const failure of ['invalid', 'unreadable', 'permission']) {
     await page.locator('#startContinue').click();
     if (failure === 'permission') {
       await expect(page.locator('#startGuideDialog')).toBeVisible();
-      await expect(page.locator('#startSavedBoardButton')).toBeFocused();
+      await expect(page.locator('#openSavedBoardButton')).toBeFocused();
       expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
     } else {
       await expect(page.locator('#boardView')).toBeVisible();
@@ -2326,7 +2326,7 @@ for (const hash of ['', 'about', 'files', 'example']) {
       await expect(page).toHaveURL(/\?standalone=1#example$/);
       await returnFromSample(page);
       await expect(page.locator('#startHome')).toBeVisible();
-      await openOwn(page, 'startOpenFolderButton');
+      await openOwn(page, 'projectPlaceDialog');
       await expect(page.locator('#projectOpenLocal').getByRole('button', { name: /remembered-board/ })).toBeVisible();
     }
   });
@@ -2362,19 +2362,18 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   await expect(page.locator('#boardOpenProjectButton')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.locator('#startHomeLink').click();
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await expect(page.locator('#projectPlaceComputer')).toContainText('Pick the folder it is in.');
   await page.keyboard.press('Escape');
   await page.locator('#landingGuideButton').click();
   const guidance = page.getByRole('region', { name: 'What happens next' });
   const guide = page.getByRole('dialog', { name: 'Quick guide' }).locator('#startGuidePane');
   await expect(guide).not.toContainText('folder and its subfolders');
-  await expect(page.locator('#startFolderPane')).toBeHidden();
   await expect(guidance).toBeHidden();
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   await page.keyboard.press('Escape');
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await expect(page.getByRole('dialog', { name: 'Open a project' })).toContainText('Pick the folder it is in.');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -2780,7 +2779,7 @@ test('imports, edits, and exports a complete bundle without live folder synchron
     Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: undefined });
   });
   await page.goto('/?standalone');
-  await openOwn(page, 'startOpenFolderButton');
+  await openOwn(page, 'projectPlaceDialog');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectPlaceMessage')).toContainText('Works in Chrome and Edge');
   await page.keyboard.press('Escape');

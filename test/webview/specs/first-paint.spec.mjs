@@ -1153,34 +1153,9 @@ test('an early folder action leaves a fresh press when the browser refuses a del
     await expect(page.locator('#projectPlaceComputer')).toHaveAttribute('aria-busy', 'true');
     fixture.release();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await expect(page.locator('#startChooseFolderButton')).toBeEnabled();
-    await page.locator('#startChooseFolderButton').click();
-    await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(2);
-  } finally { await fixture.close(); }
-});
-
-test('an early file action leaves a fresh press when the browser refuses a delayed chooser', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The Chromium matrix covers chooser recovery.');
-  await page.addInitScript(() => {
-    window.__chooserCalls = 0;
-    window.showOpenFilePicker = async () => {
-      window.__chooserCalls += 1;
-      if (window.__chooserCalls === 1) throw new window.DOMException('A fresh press is required.', 'SecurityError');
-      return [];
-    };
-  });
-  const fixture = await split();
-  try {
-    await held(page, fixture);
-    await page.locator('#landingOpenMenuButton').click();
-    await page.locator('#startOpenFileButton').evaluate((button) => button.click());
-    await expect(page.locator('#startOpenFileButton')).toHaveAttribute('aria-busy', 'true');
-    fixture.release();
-    await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(1);
-    await expect(page.locator('#startGuideDialog')).toBeVisible();
-    await expect(page.locator('#startChooseFileButton')).toBeEnabled();
-    await page.locator('#startChooseFileButton').click();
+    await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+    await expect(page.locator('#projectPlaceComputer')).toBeFocused();
+    await page.locator('#projectPlaceComputer').click();
     await expect.poll(() => page.evaluate(() => window.__chooserCalls)).toBe(2);
   } finally { await fixture.close(); }
 });

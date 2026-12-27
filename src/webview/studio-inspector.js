@@ -111,7 +111,7 @@
       class: `studio-insp-panel studio-insp-panel--${entry.id} studio-scroll`, role: "tabpanel", id: `${id}-${entry.id}`,
       "aria-labelledby": `${id}-tab-${entry.id}`, dataset: { panel: entry.id },
     })]));
-    const wrapper = el("div", { class: "studio-insp" }, el("div", { class: "studio-insp-header" }, tablist, close), ...Object.values(panels),
+    const wrapper = el("div", { class: "studio-insp" }, el("h2", { class: "visually-hidden" }, "Format and outline"), el("div", { class: "studio-insp-header" }, tablist, close), ...Object.values(panels),
       el("span", { id: `${id}-draft-hint`, hidden: true }, "Not applied yet. Press Enter to apply it or Escape to cancel."));
     clear(container).append(wrapper);
     container.classList.add("studio-insp-host");

@@ -9,6 +9,22 @@
     void document.fonts.ready?.then(() => layoutBoardMembers());
   }
 
+  function folderSavedCopy() {
+    const folder = state.directoryFolderName || state.rootName;
+    if (state.storageMode === "imported") return `Imported into this tab, ${formatTime(new Date())}`;
+    if (hasProviderStorage()) return `Saved in ${providerName()}, ${formatTime(new Date())}`;
+    return folder ? `Saved in the folder ${folder}, ${formatTime(new Date())}` : `Saved in this folder, ${formatTime(new Date())}`;
+  }
+
+  function sampleHasProject() {
+    return Boolean(realState?.project || realState?.board || realState?.directoryFolderOpen || diagramEditor?.suspendedDiagram());
+  }
+
+  function sampleProjectName() {
+    const name = entry?.projectName(realState?.project, realState?.board ? realState.config.workspace?.boardTitle : "");
+    return name || realState?.rootName || realState?.directoryFolderName || "my project";
+  }
+
   function avatarFill(color, id, demo = false) {
     return ((demo || sampleActive()) && sample.avatar(color, id)) || `color-mix(in srgb, ${color} 35%, var(--avatar-base))`;
   }
@@ -44,7 +60,7 @@
   const DEFAULT_COLUMN_COLORS = { inbox: "var(--status-slate)", next: "var(--status-slate)", blocked: "var(--status-review)", done: "var(--success)" };
   const REPORT_COLUMN_COLORS = { inbox: "var(--c-inbox)", next: "var(--c-next)", blocked: "var(--amber)", done: "var(--green)" };
   const ANALYTICS_BAR_LIMIT = 8;
-  const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Completed work" };
+  const EMPTY_COLUMN_COPY = { next: "Ready to start", doing: "Work in progress", blocked: "Waiting for review", done: "Finished work" };
   const UPDATE_EXPORT_TIMEOUT_MS = 15_000;
   const MERGE_RETRY_LIMIT = 2;
   const updateSafetyWaiters = new Set();
@@ -108,7 +124,12 @@
       stack.push(record);
       const next = { ...(history.state && typeof history.state === "object" ? history.state : {}),
         [key]: { session, id: record.id, depth: stack.length } };
-      history.pushState(next, "");
+      try {
+        history.pushState(next, "");
+        record.pushed = true;
+      } catch (error) {
+        console.warn("LedgerBoard could not add a Back step for the open dialog.", error);
+      }
     }
 
     function drain() {
@@ -122,8 +143,11 @@
         scheduled = false;
         if (cleanup || popping) return;
         let count = 0;
-        while (stack.length && stack.at(-1).closed) { stack.pop(); count += 1; }
-        if (count) {
+        while (stack.length && stack.at(-1).closed) {
+          const item = stack.pop();
+          if (item.pushed) count += 1;
+        }
+        if (count && marker(history.state)) {
           cleanup = { count };
           history.go(-count);
         } else drain();
@@ -131,18 +155,13 @@
     }
 
     function record(element) {
-      if (!element.id || element === elements.cardDialog && !state.board || element.closest("[hidden]")) return;
+      if (!element.open || element === elements.cardDialog && !state.board) return;
       if (stack.some((item) => item.element === element && !item.closed)) return;
       if (cleanup) {
         routes.push(() => record(element));
         return;
       }
-      const item = { element, id: `${session}:${++sequence}`, closed: false };
-      if (stack.some((entry) => entry.closed)) {
-        routes.push(() => record(element));
-        schedule();
-        return;
-      }
+      const item = { element, id: `${session}:${++sequence}`, closed: false, pushed: false };
       push(item);
     }
 
@@ -171,19 +190,44 @@
         const base = { ...event.state };
         delete base[key];
         history.replaceState(base, "");
-        return true;
+        if (target.depth > 1) {
+          cleanup = { count: target.depth };
+          history.go(-(target.depth - 1));
+        }
+        return false;
       }
-      const index = target ? stack.findIndex((item) => item.id === target.id && !item.closed) : -1;
-      if (index === stack.length - 1) return false;
+      const index = target ? stack.findIndex((item) => item.id === target.id) : -1;
+      if (index === stack.length - 1 && !stack[index]?.closed) return false;
       if (stack.length && stack.some((item) => !item.closed) && (!target || index >= 0)) {
         const removed = stack.splice(index + 1).reverse();
         popping = true;
-        try { for (const item of removed) if (item.element.open) closeFromHistory(item.element); }
+        try { for (const item of removed) if (!item.closed && item.element.open) closeFromHistory(item.element); }
         finally { popping = false; }
+        if (target && stack.at(-1)?.closed) {
+          let count = 0;
+          while (stack.at(-1)?.closed) {
+            const item = stack.pop();
+            if (item.pushed) count += 1;
+          }
+          if (count) {
+            cleanup = { count };
+            history.go(-count);
+          }
+        }
         drain();
         return true;
       }
       return false;
+    }
+
+    function takeover() {
+      const current = marker(history.state);
+      const item = current && stack.find((entry) => entry.id === current.id);
+      if (!item?.closed || !item.pushed || stack.at(-1) !== item || cleanup) return null;
+      while (stack.at(-1)?.closed) stack.pop();
+      const base = { ...history.state };
+      delete base[key];
+      return base;
     }
 
     function clear(except = null) {
@@ -191,13 +235,13 @@
         if (!item.closed && item.element !== except && item.element.open) {
           if (item.element === elements.cardDialog) closeCardDialog({ restore: false });
           else if (item.element === elements.settingsView) closeSettings();
-          else nativeClose.call(item.element);
+          else closeFromHistory(item.element);
         }
       }
     }
 
     function route(callback) {
-      if (cleanup || scheduled) routes.push(callback);
+      if (cleanup) routes.push(callback);
       else callback();
     }
 
@@ -227,6 +271,7 @@
       HTMLDialogElement.prototype.showModal = opened(nativeModal);
       HTMLDialogElement.prototype.close = closed;
       for (const dialog of document.querySelectorAll("dialog[open]")) record(dialog);
+      window.LedgerBoardOverlayHistory = Object.freeze({ takeover });
     }
     return { install, pop, clear, route };
   }
@@ -660,6 +705,9 @@
 
   function initialize() {
     overlayHistory.install();
+    window.LedgerBoardConfirm = ({ title, copy, confirmLabel = "Continue", cancelLabel = "Keep it" }) => showAppConfirmation({
+      title, copy, opener: document.activeElement, actions: [{ id: "cancel", label: cancelLabel, primary: true }, { id: "confirm", label: confirmLabel, danger: true }],
+    }).then((answer) => answer === "confirm");
     if (standalone) {
       window.LedgerBoardDiagramAssets.loadLanding();
       startScreen = window.LedgerBoardStart.create({
@@ -1038,11 +1086,14 @@
   function updateSampleFooter() {
     const active = sampleActive();
     const diagram = active ? diagramEditor?.suspendedDiagram() : null;
+    const own = sampleHasProject();
     elements.sampleFooter.hidden = !active;
     elements.sampleReturn.hidden = !active || (!realState?.board && !diagram);
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
     elements.sampleFilesButton.hidden = !active;
+    elements.sampleStartOwnButton.textContent = own ? `Back to ${sampleProjectName()}` : "Start my own";
+    elements.sampleStartOwnButton.setAttribute("aria-label", elements.sampleStartOwnButton.textContent);
     elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."
       : "Interactive preview · Changes stay in this tab until you reload.";
@@ -1089,7 +1140,6 @@
     elements.welcomeGitHubButton.hidden = !standalone;
     elements.connectGoogleDriveButton.hidden = !googleDriveAvailable;
     elements.browserNote.textContent = "Local files stay on your device. OneDrive or GitHub is contacted only when you choose to open or save there.";
-    document.getElementById("startFolderGuideSlot").append(elements.folderPermissionGuide);
     if (!sampleActive()) elements.statusMessage.textContent = "Start a new board or open a project.";
     elements.addCardButton.setAttribute("aria-keyshortcuts", "n");
     elements.searchInput.setAttribute("aria-keyshortcuts", "/");
@@ -1344,7 +1394,10 @@
     }
     elements.welcomeSampleButton.addEventListener("click", () => openSample("board"));
     elements.sampleStartOwnButton.addEventListener("click", () => {
-      if (sampleActive()) leaveSample();
+      if (sampleActive()) {
+        if (sampleHasProject()) { leaveSample(); return; }
+        leaveSample();
+      }
       requestNewBoard();
     });
     elements.openAnotherBoardButton.addEventListener("click", () => {
@@ -1909,7 +1962,7 @@
       positionFilters();
       layoutBoardMembers();
       window.requestAnimationFrame(() => {
-        if (window.innerWidth <= 1199 && state.board?.columns.some((column) => column.id === selected)) {
+        if (window.innerWidth <= 760 && state.board?.columns.some((column) => column.id === selected)) {
           selectMobileColumn(selected);
         }
       });
@@ -1959,7 +2012,7 @@
       if (state.ticketColumnFilter && state.ticketColumnFilter !== destination.id) state.ticketColumnFilter = null;
       try {
         moveTicket(card.dataset.cardId, destination.id);
-        selectMobileColumn(destination.id);
+        selectMobileColumn(destination.id, { force: true });
         focusCard(card.dataset.cardId);
         setStatus(`${card.dataset.cardId} moved to ${destination.label}`);
       } catch (error) {
@@ -2274,7 +2327,7 @@
   }
 
   function globalQuickAddColumn() {
-    return window.innerWidth <= 1199 && displayBoard()?.columns.some((column) => column.id === state.mobileColumn)
+    return window.innerWidth <= 760 && displayBoard()?.columns.some((column) => column.id === state.mobileColumn)
       ? state.mobileColumn : firstColumnId();
   }
 
@@ -3500,6 +3553,13 @@
     return promise;
   }
 
+  async function askBoardQuestion(title, copy, confirmLabel, opener = document.activeElement) {
+    return await showAppConfirmation({ title, copy, opener, actions: [
+      { id: "cancel", label: "Keep it", primary: true },
+      { id: "confirm", label: confirmLabel, danger: true },
+    ] }) === "confirm";
+  }
+
   function chooseProjectOneDrive(custom = false) {
     if (state.dirtyBoard || state.dirtyConfig || state.saveInFlight) {
       void settleProjectWork().then((ready) => { if (ready) startProjectOneDrive(custom); });
@@ -4098,6 +4158,14 @@
 
   async function settleProjectWork({ sample = false } = {}) {
     if (!state.project) {
+      if (state.board && (state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
+          && !["draft", "imported"].includes(state.storageMode)) {
+        if (!state.saveInFlight) persistChanges({ manual: true, quiet: true });
+        if (state.saveInFlight) {
+          const ready = await new Promise((resolve) => projectSaveWaiters.add(resolve));
+          if (!ready) return false;
+        }
+      }
       if (diagramEditor?.store.getState().file?.fileId) {
         const result = await diagramEditor.flush();
         if (!result?.ok && !sample) { showToast("Keep the diagram before switching projects.", "warning"); return false; }
@@ -4227,7 +4295,7 @@
     elements.draftSaveButton.hidden = !draft;
     elements.boardView.setAttribute("aria-labelledby", draft || projectDraft ? "draftBoardTitle" : "boardTitle");
     elements.newBoardButton.hidden = !standalone || !state.board || preview;
-    elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board);
+    elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board) || elements.welcomePanel.dataset.state === "error";
     if (standalone) {
       labelBoardSaveControls(state.currentView === "diagrams");
       elements.draftBoardTitle.textContent = entry?.projectName(state.project, state.config.workspace?.boardTitle) || "Untitled project";
@@ -4307,7 +4375,7 @@
     if (state.ticketOpenFilter) filters.push({ key: "open", label: "Open tickets" });
     if (elements.assigneeFilter.value) filters.push({
       key: "assignee",
-      label: `Assignee: ${elements.assigneeFilter.value === "__unassigned__" ? "Unassigned" : getPerson(elements.assigneeFilter.value).name}`,
+      label: `Person: ${elements.assigneeFilter.value === "__unassigned__" ? "No one yet" : getPerson(elements.assigneeFilter.value).name}`,
     });
     if (elements.priorityFilter.value) filters.push({ key: "priority", label: elements.priorityFilter.value });
     const selected = filters.filter((filter) => filter.key !== "search").length;
@@ -4363,7 +4431,7 @@
     const card = elements.kanbanBoard.querySelector(".kanban-card:not(.is-filtered-out)");
     const target = column || card?.closest(".kanban-column")?.dataset.column || firstColumnId();
     selectMobileColumn(target);
-    if (window.innerWidth > 1199 && elements.boardCanvas.scrollWidth > elements.boardCanvas.clientWidth) {
+    if (window.innerWidth > 760 && elements.boardCanvas.scrollWidth > elements.boardCanvas.clientWidth) {
       const lane = [...elements.kanbanBoard.children].find((item) => item.dataset.column === target);
       if (lane) elements.boardCanvas.scrollLeft = lane.offsetLeft - elements.kanbanBoard.offsetLeft;
     }
@@ -4506,7 +4574,7 @@
       return;
     }
     if (hasPendingBoardChanges()
-        && !window.confirm("Discard unsaved or unexported board changes?")) {
+        && !await askBoardQuestion("Leave this board?", "Changes that are not saved or exported would be lost. Keep a copy before opening another board.", "Leave board")) {
       finishBoardSwitch({ restore: true });
       return;
     }
@@ -4526,19 +4594,19 @@
       return;
     }
     if (hasPendingBoardChanges()
-        && !window.confirm("Discard unsaved or unexported board changes?")) {
+        && !await askBoardQuestion("Leave this board?", "Changes that are not saved or exported would be lost. Keep a copy before opening another board.", "Leave board")) {
       finishBoardSwitch({ restore: true });
       return;
     }
     vscode.postMessage({ type: "openSavedBoard", ...(entryAction ? { entryAction: true } : {}) });
   }
 
-  function openGoogleDriveConnection() {
+  async function openGoogleDriveConnection() {
     if (!googleDriveAvailable) return;
     if (keepUnfinishedCard()) return;
     if (state.storageMode !== "google-drive"
         && hasPendingBoardChanges()
-        && !window.confirm("Discard unsaved or unexported board changes before connecting Google Drive?")) {
+        && !await askBoardQuestion("Connect Google Drive?", "Changes that are not saved or exported would be lost when this board is replaced.", "Connect")) {
       return;
     }
     if (!elements.googleDriveConnectDialog.open) {
@@ -4574,14 +4642,14 @@
     });
   }
 
-  function disconnectRepository() {
+  async function disconnectRepository() {
     if (keepUnfinishedCard()) return;
     const message = hasProviderStorage() && state.storageRecovery
-      ? `Disconnect ${providerName()} and discard the in-memory retry state? Export a comparison first if needed.`
+      ? `Disconnecting ${providerName()} would lose the unfinished save in this tab. Export a copy first if you need it.`
       : state.storageRecovery
-        ? "Close this board and retain the unfinished storage recovery in this tab?"
-      : "Close this board after discarding unsaved or unexported changes?";
-    if (hasPendingBoardChanges() && !window.confirm(message)) {
+        ? "The unfinished save would stay in this tab when you close the board."
+      : "Changes that are not saved or exported would be lost when you close this board.";
+    if ((hasPendingBoardChanges() || state.storageRecovery) && !await askBoardQuestion("Close this board?", message, "Close board")) {
       return;
     }
     vscode.postMessage({
@@ -4608,7 +4676,7 @@
       return;
     }
     if (hasPendingBoardChanges()
-        && !window.confirm("Discard unsaved changes before importing another board bundle?")) {
+        && !await askBoardQuestion("Import another board?", "Changes that are not saved or exported would be lost when this board is replaced.", "Import board")) {
       finishBoardSwitch({ restore: true });
       return;
     }
@@ -4726,7 +4794,7 @@
     vscode.postMessage({ type: "exportBundle" });
   }
 
-  function reloadRepository() {
+  async function reloadRepository() {
     const panelSave = elements.cardDialog.open && (cardDirty() || state.ticketEditDirty);
     if (keepUnfinishedCard({ save: panelSave })) return;
     if (panelSave && state.saveInFlight && canAutosaveMove() && !hasProviderStorage()
@@ -4746,9 +4814,13 @@
       return;
     }
     const preserveProviderRecovery = hasProviderStorage() && Boolean(state.storageRecovery);
+    if ((state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
+        && !["draft", "imported"].includes(state.storageMode)) {
+      if (!await settleProjectWork()) return;
+    }
     if ((state.dirtyBoard || state.dirtyConfig)
         && !preserveProviderRecovery
-        && !window.confirm("Discard unsaved board and configuration changes?")) {
+        && !await askBoardQuestion("Reload this board?", "Changes that could not be saved would be lost when the files are read again.", "Reload board")) {
       return;
     }
     vscode.postMessage({
@@ -4975,8 +5047,6 @@
     elements.welcomeNormalizeButton.hidden = true;
     elements.welcomeRepairButton.hidden = true;
     elements.repairButton.hidden = standalone || !requiresMigration;
-    const storageName = storageAdapterName();
-    const externalChanges = storageExternalChanges();
     updateStorageDiagnostics();
     elements.connectButtonLabel.textContent = standalone ? standaloneConnectLabel() : storageMode === "draft"
       ? state.directoryCanChoose ? "Open board folder" : "Import board files"
@@ -5001,13 +5071,13 @@
     elements.exportBundleButton.hidden = ![
       "draft", "imported", "google-drive", "provider",
     ].includes(storageMode);
-    elements.disconnectBoardButton.textContent = storageMode === "draft"
-      ? "Forget board folder"
+    elements.disconnectBoardButton.querySelector("span").textContent = storageMode === "draft"
+      ? "Forget this folder"
       : storageMode === "imported"
       ? "Close imported board"
       : hasProviderStorage()
         ? `Disconnect ${providerName()}`
-        : "Forget board folder";
+        : "Forget this folder";
     elements.fallbackImportActions.hidden = true;
     elements.welcomeDropzone.hidden = true;
     if (standalone) {
@@ -5050,7 +5120,7 @@
       updateSaveState(
         "saved",
         storageMode === "draft" ? "Draft in this tab" : compatibilityWarnings.length > 0 ? "Compatibility review" : "Up to date",
-        storageMode === "draft" ? "Save to a folder or export a ZIP to keep it" : `Loaded bundle format v${bundleVersion} ${formatTime(new Date())}`,
+        storageMode === "draft" ? "Save to a folder or export a ZIP to keep it" : folderSavedCopy(),
       );
     }
     const hasUnknownFields = compatibilityWarnings.some((warning) => [
@@ -5063,7 +5133,7 @@
       hasUnknownFields ? "Unknown extension fields are preserved." : "",
     ].filter(Boolean).join(" ");
     const compatibilityMessage = compatibilityWarnings.length > 0
-      ? `Bundle format v${bundleVersion} loaded with ${compatibilityWarnings.length} compatibility warning(s). ${compatibilityDetail}`
+      ? `This board opened with ${compatibilityWarnings.length} ${compatibilityWarnings.length === 1 ? "warning" : "warnings"}. ${compatibilityDetail}`
       : "";
     if (externalRefresh) {
       if (payload.boardSource && state.externalSummary.length === 0 && externalRefresh.base) {
@@ -5083,7 +5153,7 @@
         ? `${compatibilityMessage ? `${compatibilityMessage} ` : ""}Draft in this tab. Save to a folder or export a ZIP before reloading or closing.`
         : `${compatibilityMessage || (storageMode === "imported"
           ? "Imported board loaded in this tab. Export the complete bundle to keep changes."
-          : `Reading bundle format v${bundleVersion} from ${rootName}.`)} ${storageName}. ${externalChanges}`;
+          : folderSavedCopy())}`;
       setStatus(
         (initialLoad && !standalone ? "Board ready. " : "") + status
           + (state.storageRecovery ? " An unfinished storage operation remains." : ""),
@@ -5731,8 +5801,10 @@
     state.externalChange = null;
     renderExternalNotice();
     if (state.board) {
-      setStatus(message || "The board could not be loaded. Your current board remains active.", "warning");
-      showToast(message || "The board could not be loaded.", "error");
+      const trouble = model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
+        configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
+      setStatus(`${trouble.title}. Your current board remains active.`, "warning");
+      showToast(`${trouble.copy} Your current board remains active.`, "error");
       focusBoardAction(elements.connectButton);
       return;
     }
@@ -5770,7 +5842,13 @@
     elements.welcomePanel.hidden = false;
     elements.welcomePanel.dataset.state = "error";
     elements.welcomeTitle.textContent = trouble.title;
-    elements.welcomeCopy.textContent = trouble.copy;
+    const copyParts = trouble.copy.split("## Next");
+    elements.welcomeCopy.replaceChildren(copyParts[0]);
+    if (copyParts.length > 1) {
+      const code = document.createElement("code");
+      code.textContent = "## Next";
+      elements.welcomeCopy.append(code, copyParts[1]);
+    }
     elements.welcomeLine.hidden = !trouble.line || trouble.text === null;
     elements.welcomeLine.querySelector("i").textContent = trouble.line || "";
     elements.welcomeLine.querySelector("span").textContent = trouble.text || "";
@@ -5779,12 +5857,14 @@
     elements.welcomeDetails.querySelector("p").textContent = message || "";
     elements.welcomeHelp.hidden = !trouble.help;
     const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
-    const missingFolder = /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
+    const missingFolder = failure.code === "folder-not-found" || /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
     elements.welcomeRetryButton.hidden = false;
     elements.welcomeRetryButton.textContent = permission && state.directoryFolderName ? `Open ${state.directoryFolderName}` : "Try again";
     elements.welcomeRetryButton.className = permission || missingFolder ? "secondary-button large-button" : "primary-button large-button";
+    if (permission) elements.welcomeRetryButton.className = "primary-button large-button";
     elements.welcomeConnectButton.textContent = standalone ? missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
     elements.welcomeConnectButton.className = permission || missingFolder ? "primary-button large-button" : "secondary-button large-button";
+    if (permission) elements.welcomeConnectButton.className = "secondary-button large-button";
     elements.welcomeConnectButton.hidden = false;
     elements.welcomeNewBoardButton.hidden = true;
     elements.openSavedBoardButton.hidden = true;
@@ -5811,7 +5891,7 @@
     elements.saveState.hidden = true;
     setStatus("");
     entry?.ready();
-    if (state.currentView !== "diagrams") (permission || missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
+    if (state.currentView !== "diagrams") (missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
   }
 
   function retryBoardOpen() {
@@ -5847,7 +5927,8 @@
       if (elements.welcomePanel.dataset.state !== "error") return;
       if (message.status === "invalid") {
         state.externalReloadPending = null;
-        showLoadError(externalFailureMessage(fileNames, message), message.canNormalize);
+        showLoadError(externalFailureMessage(fileNames, message), message.canNormalize, false,
+          { ...message, boardSource: message.bundle?.boardSource, configSource: message.bundle?.configSource, historySource: message.bundle?.historySource });
       } else {
         requestExternalRefresh(fileNames);
       }
@@ -7353,7 +7434,7 @@
     }
     button.append(" ", footer);
     button.setAttribute("aria-label", [
-      ...(demo ? [card.id, entity.name] : [entity.name, card.id]), card.title, card.detailValues.description, card.priority,
+      entity.name, card.id, card.title, card.detailValues.description, card.priority,
       person?.name || "No one yet", customDetailCount ? `${customDetailCount} custom` : "",
     ].filter(Boolean).join(", "));
 
@@ -7451,7 +7532,7 @@
     if (!demo) action.dataset.linkedTicket = card.id;
     action.dataset.diagramSignature = signature;
     if (!demo && sampleActive()) action.dataset.sampleLink = card.id;
-    action.setAttribute("aria-label", showPicture ? `Open linked diagram: ${links[0].title}` : `Linked diagrams for ${card.id}`);
+    if (!showPicture) action.setAttribute("aria-label", `Linked diagrams for ${card.id}`);
     if (!showPicture) {
       action.append(createBoardIcon("board-diagram"));
       const label = document.createElement("span");
@@ -7708,7 +7789,7 @@
       list.scrollTop = top + shell.offsetHeight - list.clientHeight;
     }
     const column = list.closest(".kanban-column");
-    if (column && window.innerWidth <= 1199) selectMobileColumn(column.dataset.column);
+    if (column && window.innerWidth <= 760) selectMobileColumn(column.dataset.column);
     else if (column) {
       const canvas = elements.boardCanvas.getBoundingClientRect();
       const lane = column.getBoundingClientRect();
@@ -7799,7 +7880,7 @@
     return button;
   }
 
-  function selectMobileColumn(columnId) {
+  function selectMobileColumn(columnId, { force = false } = {}) {
     if (!displayBoard()?.columns.some((column) => column.id === columnId)) return;
     state.mobileColumn = columnId;
     elements.kanbanBoard.querySelectorAll(".kanban-column").forEach((column) => {
@@ -7810,15 +7891,15 @@
       tab.classList.toggle("is-active", active);
       tab.setAttribute("aria-pressed", String(active));
     });
-    revealMobileColumn({ instant: true });
+    revealMobileColumn({ instant: true, force });
   }
 
   function clearMobileColumnIntent() {
     state.mobileColumnIntent = null;
   }
 
-  function revealMobileColumn({ instant = false } = {}) {
-    if (window.innerWidth > 1199 || !displayBoard() || elements.boardView.hidden) return;
+  function revealMobileColumn({ instant = false, force = false } = {}) {
+    if (window.innerWidth > 760 && !force || !displayBoard() || elements.boardView.hidden) return;
     const lane = [...elements.kanbanBoard.querySelectorAll(".kanban-column")]
       .find((column) => column.dataset.column === state.mobileColumn);
     if (!lane) return;
@@ -7832,7 +7913,7 @@
   }
 
   function syncMobileColumnFromScroll() {
-    if (window.innerWidth > 1199 || !displayBoard() || elements.boardView.hidden) return;
+    if (window.innerWidth > 760 || !displayBoard() || elements.boardView.hidden) return;
     const lanes = [...elements.kanbanBoard.querySelectorAll(".kanban-column")];
     const canvas = elements.boardCanvas.getBoundingClientRect();
     const left = canvas.left + (Number.parseFloat(getComputedStyle(elements.boardCanvas).paddingLeft) || 0);
@@ -8027,12 +8108,12 @@
   }
 
   function columnColor(columnId, index) {
-    if (columnId === "doing") return (boardSwitch?.config || state.config).appearance.accent;
+    if (columnId === "doing") return boardAccent((boardSwitch?.config || state.config).appearance.accent) ? "var(--board-accent-readable, var(--coral))" : "var(--coral)";
     return DEFAULT_COLUMN_COLORS[columnId] || COLUMN_COLORS[Math.max(0, index) % COLUMN_COLORS.length];
   }
 
   function reportsColumnColor(columnId, index) {
-    if (columnId === "doing") return state.config.appearance.accent;
+    if (columnId === "doing") return boardAccent(state.config.appearance.accent) ? "var(--board-accent-readable, var(--coral))" : "var(--coral)";
     return REPORT_COLUMN_COLORS[columnId] || COLUMN_COLORS[Math.max(0, index) % COLUMN_COLORS.length];
   }
 
@@ -8092,7 +8173,7 @@
     anyone.textContent = "Anyone";
     const unassigned = document.createElement("option");
     unassigned.value = "__unassigned__";
-    unassigned.textContent = "Unassigned";
+    unassigned.textContent = "No one yet";
     elements.assigneeFilter.append(anyone, unassigned);
     [...assignees]
       .sort((left, right) => getPerson(left).name.localeCompare(getPerson(right).name))
@@ -8110,7 +8191,7 @@
     elements.cardAssignee.replaceChildren();
     const unassigned = document.createElement("option");
     unassigned.value = "";
-    unassigned.textContent = "Unassigned";
+    unassigned.textContent = "No one yet";
     elements.cardAssignee.append(unassigned);
     state.config.people.forEach((person) => {
       const option = document.createElement("option");
@@ -8157,7 +8238,7 @@
       .split("-")
       .filter(Boolean)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ") || "Unassigned";
+      .join(" ") || "No one yet";
   }
 
   function openCardDialog(cardId, defaultColumn) {
@@ -8480,7 +8561,7 @@
         const open = document.createElement("button");
         open.type = "button";
         open.className = "card-diagram-picture";
-        open.setAttribute("aria-label", `Open linked diagram: ${file.title}`);
+        open.setAttribute("aria-label", `${file.title}, open linked diagram`);
         open.addEventListener("click", () => openLinkedDiagram(file, id));
         row.append(open);
         const remove = document.createElement("button");
@@ -8807,7 +8888,7 @@
     }
     state.pendingDeletionCardId = found.card.id;
     state.deleteConfirmationFocusTarget = focusTarget;
-    elements.deleteConfirmationMessage.textContent = `Delete ${found.card.id}: ${found.card.title}? This cannot be undone.`;
+    elements.deleteConfirmationMessage.textContent = `${found.card.id}: ${found.card.title} will be deleted. This cannot be undone.`;
     elements.deleteConfirmationDialog.showModal();
   }
 
@@ -8886,8 +8967,8 @@
     syncSettingsInput(elements.configWorkspaceName, config.workspace.name || "");
     syncSettingsInput(elements.configBoardTitle, config.workspace.boardTitle || "");
     syncSettingsInput(elements.configTimezone, config.workspace.timezone || "");
-    syncSettingsInput(elements.configAccent, config.appearance.accent || "#e24a35");
-    elements.configAccentValue.value = config.appearance.accent || "#e24a35";
+    syncSettingsInput(elements.configAccent, boardAccent(config.appearance.accent) || "#f56843");
+    elements.configAccentValue.value = boardAccent(config.appearance.accent) || "#f56843";
     const density = config.appearance.density || "comfortable";
     const densityInput = document.querySelector(`input[name='density'][value='${density}']`);
     if (densityInput) {
@@ -8945,8 +9026,8 @@
       directory.values[field] = item[field];
     }
     const { color, remove } = directory.fields;
-    color.title = `${item.name} color`;
-    color.setAttribute("aria-label", `${item.name} color`);
+    color.title = `${item.name} colour`;
+    color.setAttribute("aria-label", `${item.name} colour`);
     remove.title = `Remove ${item.name}`;
     remove.setAttribute("aria-label", `Remove ${item.name}`);
     const appearance = directory.fields.appearance;
@@ -9130,8 +9211,8 @@
     state.pendingColumnRemoval = { id: column.id, index };
     state.columnRemovalFocusTarget = focusTarget;
     elements.columnRemovalMessage.textContent = cardCount > 0
-      ? `${column.name} contains ${cardCount} ticket(s). Choose a destination before removing it.`
-      : `Remove the empty ${column.name} column?`;
+      ? `The ${column.name} column has ${cardCount === 1 ? "1 ticket" : `${cardCount} tickets`}. Choose where to move ${cardCount === 1 ? "it" : "them"} before removing the column.`
+      : `The ${column.name} column is empty. No tickets will be lost.`;
     elements.columnRemovalTargetField.hidden = cardCount === 0;
     elements.columnRemovalTarget.replaceChildren();
     state.config.columns
@@ -9221,8 +9302,8 @@
     const color = document.createElement("input");
     color.type = "color";
     color.value = item.color;
-    color.title = `${item.name} color`;
-    color.setAttribute("aria-label", `${item.name} color`);
+    color.title = `${item.name} colour`;
+    color.setAttribute("aria-label", `${item.name} colour`);
     const updateColor = () => {
       const entry = directoryRows.get(row).item;
       if (entry.color === color.value) {
@@ -9249,8 +9330,8 @@
       name.addEventListener("input", (event) => {
         directoryRows.get(row).item.name = model.normalizeText(event.target.value);
         paintPersonAvatar(marker, directoryRows.get(row).item);
-        color.title = `${event.target.value} color`;
-        color.setAttribute("aria-label", `${event.target.value} color`);
+        color.title = `${event.target.value} colour`;
+        color.setAttribute("aria-label", `${event.target.value} colour`);
         remove.title = `Remove ${event.target.value}`;
         remove.setAttribute("aria-label", `Remove ${event.target.value}`);
         markDirty("config");
@@ -9356,7 +9437,7 @@
     lastRow?.querySelector("input[type='text']")?.select();
   }
 
-  function removePerson(index) {
+  async function removePerson(index) {
     const person = state.config.people[index];
     const usage = state.board
       ? state.board.columns.flatMap((column) => column.cards)
@@ -9366,7 +9447,11 @@
       showError(new Error(`${person.name} is assigned to ${usage.length} ticket(s). Reassign them before removing this person.`));
       return;
     }
-    if (!window.confirm(`Remove ${person.name} from the people list?`)) {
+    if (!await showAppConfirmation({ title: `Remove ${person.name}?`,
+      copy: "This person will no longer appear in the people list. No tickets use this person.",
+      opener: elements.peopleList.children[index]?.querySelector(".remove-person-button"),
+      actions: [{ id: "cancel", label: "Keep person", primary: true }, { id: "remove", label: "Remove person", danger: true }] })
+        .then((answer) => answer === "remove")) {
       return;
     }
     state.config.people.splice(index, 1);
@@ -9490,7 +9575,7 @@
     }
     state.pendingLabelRemovalId = entity.id;
     state.labelRemovalFocusTarget = focusTarget;
-    elements.labelRemovalMessage.textContent = `Remove ${entity.name} from the label palette? This does not change any tickets.`;
+    elements.labelRemovalMessage.textContent = `The ${entity.name} label will be removed. No tickets will be changed.`;
     elements.labelRemovalDialog.showModal();
   }
 
@@ -9543,15 +9628,37 @@
     showToast(`${entity.name} removed from the label palette.`, "success");
   }
 
+  function boardAccent(value) {
+    return typeof value === "string" && /^#[\da-f]{6}$/i.test(value) && !["#e24a35", "#f56843"].includes(value.toLowerCase()) ? value : null;
+  }
+
+  function readableBoardAccent(accent, light) {
+    const target = light ? 0.28 : 0.24;
+    const parts = [1, 3, 5].map((index) => parseInt(accent.slice(index, index + 2), 16));
+    let result = accent;
+    for (let amount = 0; amount <= 1 && (light ? colorLuminance(result) > target : colorLuminance(result) < target); amount += 0.1) {
+      result = `#${parts.map((part) => Math.round(part + ((light ? 0 : 255) - part) * amount).toString(16).padStart(2, "0")).join("")}`;
+    }
+    return result;
+  }
+
   function applyConfig() {
-    const accent = state.config.appearance?.accent || "#e24a35";
+    const accent = boardAccent(state.config.appearance?.accent);
     const density = state.config.appearance?.density || "comfortable";
-    document.documentElement.style.setProperty("--accent", accent);
-    document.documentElement.style.setProperty("--accent-dark", shadeColor(accent, -24));
-    document.documentElement.style.setProperty("--accent-ink", avatarTextColor(accent));
+    const root = document.documentElement.style;
+    for (const name of ["--accent", "--accent-dark", "--accent-ink", "--board-accent", "--board-accent-light", "--board-accent-dark", "--board-tab-fill", "--board-button", "--board-button-hover", "--board-button-text"]) root.removeProperty(name);
+    if (accent) {
+      root.setProperty("--board-accent", accent);
+      root.setProperty("--board-accent-light", readableBoardAccent(accent, true));
+      root.setProperty("--board-accent-dark", readableBoardAccent(accent, false));
+      root.setProperty("--board-tab-fill", `color-mix(in srgb, ${accent} 22%, var(--card))`);
+      root.setProperty("--board-button", accent);
+      root.setProperty("--board-button-hover", shadeColor(accent, avatarTextColor(accent) === "#fff" ? -18 : 18));
+      root.setProperty("--board-button-text", avatarTextColor(accent));
+    }
     elements.appShell.dataset.density = density;
-    elements.kanbanBoard.querySelectorAll('[data-column="doing"]').forEach((column) => column.style.setProperty("--column-color", accent));
-    elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent));
+    elements.kanbanBoard.querySelectorAll('[data-column="doing"]').forEach((column) => column.style.setProperty("--column-color", accent ? "var(--board-accent-readable, var(--coral))" : "var(--coral)"));
+    elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent ? "var(--board-accent-readable, var(--coral))" : "var(--coral)"));
     elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = standalone && state.config.workspace?.boardTitle === "Untitled board"
@@ -9908,7 +10015,7 @@
     const hasMoves = analyticsHistoryEvents().some((event) => event.event !== "baseline");
     const difference = analytics.comparison.completionChange;
     const historySince = analyticsHistorySince();
-    const compare = historySince && boardDateKey(historySince) <= analytics.metadata.range.previousStart;
+    const compare = historySince && boardDateKey(historySince) <= analytics.metadata.range.previousStart && analytics.comparison.previous.completed > 0;
     const headline = elements.analyticsTitle;
     headline.replaceChildren();
     headline.append(analyticsHeadlineButton(`${open.length} ${open.length === 1 ? "ticket is" : "tickets are"} open${waiting.length ? "," : "."}`, open, `${open.length} open`, "headline-open"));
@@ -9918,12 +10025,12 @@
       headline.append("Finished tickets are counted from the first move on.");
       return;
     }
-    headline.append(analyticsHeadlineButton(`${analytics.completedInRange} ${analytics.completedInRange === 1 ? "was" : "were"} finished`, finished, `${analytics.completedInRange} finished`, "headline-finished"));
+    headline.append(analyticsHeadlineButton(analytics.completedInRange ? `${analytics.completedInRange} ${analytics.completedInRange === 1 ? "was" : "were"} finished` : "None were finished", finished, `${analytics.completedInRange} finished`, "headline-finished"));
     headline.append(` ${analyticsInPeriod(analytics)}${compare ? "," : "."}`);
     if (compare) {
-      if (difference) headline.append(` ${Math.abs(difference)} ${difference > 0 ? "more" : "fewer"} than in ${analyticsPeriod(analytics, { previous: true })}.`);
-      else if (analytics.comparison.previous.completed) headline.append(` the same as in ${analyticsPeriod(analytics, { previous: true })}.`);
-      else headline.append(` none in ${analyticsPeriod(analytics, { previous: true })}.`);
+      if (!analytics.completedInRange) headline.append(` ${analytics.comparison.previous.completed} in ${analyticsPeriod(analytics, { previous: true })}.`);
+      else if (difference) headline.append(` ${Math.abs(difference)} ${difference > 0 ? "more" : "fewer"} than in ${analyticsPeriod(analytics, { previous: true })}.`);
+      else headline.append(` the same as in ${analyticsPeriod(analytics, { previous: true })}.`);
     }
   }
 
@@ -11995,11 +12102,11 @@
       && review.base.revision?.aggregate === review.current.revision?.aggregate;
   }
 
-  function confirmReviewedSave() {
+  async function confirmReviewedSave() {
     const review = state.saveReview;
     if (!review || elements.replaceReviewedButton.disabled) return;
     if (!reviewedBundleMatchesBase(review)
-        && !window.confirm("The current bundle changed since you began editing. Replace it with the reviewed content?")) return;
+        && !await askBoardQuestion("Replace the changed files?", "The files changed after you began editing. The reviewed changes would replace what is in the files now.", "Replace files")) return;
     writeReviewedSave(review);
   }
 
@@ -12389,9 +12496,9 @@
 
   function formatTime(date) {
     return new Intl.DateTimeFormat(undefined, {
-      hour: "numeric",
+      hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
+      hourCycle: "h23",
     }).format(date);
   }
 

@@ -81,15 +81,15 @@
               <button class="secondary-button" id="projectSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-save"/></svg><span>Save now</span></button>
               <button class="secondary-button" id="draftSaveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Save to folder</span></button>
               <button class="secondary-button" id="connectButton" type="button" role="menuitem"><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span id="connectButtonLabel">Switch board</span></button>
-              <button class="secondary-button" id="connectOneDriveMenuButton" type="button" role="menuitem" hidden>Open from OneDrive</button>
-              <button class="secondary-button" id="connectGoogleDriveMenuButton" type="button" role="menuitem" hidden>Open from Google Drive</button>
+              <button class="secondary-button" id="connectOneDriveMenuButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-cloud"/></svg><span>Open from OneDrive</span></button>
+              <button class="secondary-button" id="connectGoogleDriveMenuButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-cloud"/></svg><span>Open from Google Drive</span></button>
               <div class="menu-divider" role="separator"></div>
               <button class="secondary-button" id="newBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-plus"/></svg><span>New board</span></button>
               <button class="secondary-button" id="openAnotherBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Open another board</span></button>
               <button class="secondary-button" id="exportBundleButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-export"/></svg><span>Export board bundle</span></button>
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
               <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
-              <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden>Forget this folder</button>
+              <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Forget this folder</span></button>
               <button class="secondary-button" id="projectDisconnectButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Sign out of OneDrive</span></button>
               <button class="secondary-button" id="projectRemoveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-trash"/></svg><span>Remove from this device</span></button>
               <div class="menu-divider" role="separator"></div>
@@ -172,7 +172,7 @@
               <div class="filters-popover" id="filtersPopover" role="group" aria-labelledby="filtersTitle" hidden>
                 <div class="filter-heading"><h2 id="filtersTitle">Filter tickets</h2><button id="filterReset" type="button">Reset</button></div>
                 <label class="select-control"><span>Label</span><select id="areaFilter"><option value="">All labels</option></select></label>
-                <label class="select-control"><span>Assignee</span><select id="assigneeFilter"><option value="">Anyone</option><option value="__unassigned__">Unassigned</option></select></label>
+                <label class="select-control"><span>Person</span><select id="assigneeFilter"><option value="">Anyone</option><option value="__unassigned__">No one yet</option></select></label>
                 <label class="select-control compact-select"><span>Priority</span><select id="priorityFilter"><option value="">All priorities</option><option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option></select></label>
                 <button class="primary-button" id="filterApply" type="button">Show tickets</button>
               </div>
@@ -340,7 +340,7 @@
                   <div class="settings-section-content">
                     <h3 class="visually-hidden" id="appearanceSettingsTitle">Appearance</h3>
                     <fieldset class="field density-field">
-                      <legend>Card density</legend>
+                      <legend>Ticket spacing</legend>
                       <div class="segmented-control">
                         <label><input type="radio" name="density" value="comfortable"><span>Comfortable <span class="density-description">· Show ticket descriptions</span></span></label>
                         <label><input type="radio" name="density" value="compact"><span>Compact <span class="density-description">· Fit more tickets on screen</span></span></label>
@@ -349,8 +349,8 @@
                   </div>
                 </section>
                 <div class="settings-file-detail">
-                  <h3>Local to this board</h3>
-                  <p>Board settings, people, labels and columns are stored in <code>KANBAN-CONFIG.md</code>. Changes save automatically.</p>
+                  <h3>Saved with the board</h3>
+                  <p>Settings, people, labels and columns are saved with the board, in <code>KANBAN-CONFIG.md</code>. Changes save by themselves.</p>
                 </div>
                 <div class="settings-extra-fields">
                   <label class="field">
@@ -358,14 +358,15 @@
                     <input id="configWorkspaceName" type="text" maxlength="60">
                   </label>
                   <label class="field">
-                    <span>Timezone</span>
-                    <input id="configTimezone" type="text" maxlength="60">
+                    <span>Time zone</span>
+                    <input id="configTimezone" type="text" maxlength="60" aria-describedby="settingsTimezoneHelp">
+                    <span class="settings-hint" id="settingsTimezoneHelp">Used for dates and times in reports.</span>
                   </label>
                   <label class="field color-field">
-                    <span>Action color</span>
+                    <span>Board colour</span>
                     <span class="color-input-wrap">
                       <input id="configAccent" type="color">
-                      <output id="configAccentValue">#e24a35</output>
+                      <output id="configAccentValue">#f56843</output>
                     </span>
                   </label>
                 </div>
@@ -380,7 +381,7 @@
                     </div>
                     <p class="settings-hint">Names for assigning tickets. No invitations are sent.</p>
                     <div class="people-list-header" aria-hidden="true">
-                      <span>Color</span><span>Person name</span><span>Person ID</span><span></span>
+                      <span>Colour</span><span>Person name</span><span>Person ID</span><span></span>
                     </div>
                     <div class="people-list" id="peopleList"></div>
                   </div>
@@ -394,7 +395,7 @@
                     </div>
                     <p class="settings-hint">Group tickets by type of work, project or client.</p>
                     <div class="entity-list-header" aria-hidden="true">
-                      <span>Color</span><span>Label name</span><span>Label ID</span><span></span>
+                      <span>Colour</span><span>Label name</span><span>Label ID</span><span></span>
                     </div>
                     <div class="entity-list" id="entityList"></div>
                   </div>
@@ -405,10 +406,10 @@
                 <section class="settings-section column-settings-section" aria-labelledby="columnSettingsTitle">
                   <div class="settings-section-content">
                     <div class="column-heading-row">
-                      <h3 id="columnSettingsTitle">Workflow</h3>
+                      <h3 id="columnSettingsTitle">Columns</h3>
                       <button class="link-button" id="addColumnButton" type="button"><span aria-hidden="true">+ </span>Add column</button>
                     </div>
-                    <p class="settings-hint">Configure between 1 and 10 workflow columns. Renaming and reordering preserve each column's tickets.</p>
+                    <p class="settings-hint">Up to 10 columns. Tickets stay in their column when you rename or move it.</p>
                     <p class="column-limit-message" id="columnsLimitMessage" role="status" hidden></p>
                     <p class="column-validation-message" id="columnValidationMessage" role="alert" hidden></p>
                     <div class="column-list" id="columnList" aria-label="Board columns"></div>
@@ -491,7 +492,8 @@
           <div id="analyticsDrilldown" class="analytics-list"></div>
         </aside>
 
-        <section class="diagrams-view studio" id="diagramsView" hidden aria-label="Diagrams">
+        <section class="diagrams-view studio" id="diagramsView" hidden aria-label="Diagram studio">
+          <h1 class="visually-hidden" id="diagramStudioTitle">Diagram studio</h1>
           <p class="studio-sample-loading" id="studioSampleLoading" role="status" hidden>Finishing your current diagram operation before opening the preview…</p>
           <div class="studio-banners" id="studioBanners"></div>
           <header class="studio-topbar" id="studioTopbar" role="group" aria-label="Diagram actions"></header>
@@ -573,7 +575,7 @@
     <div class="studio-print" id="studioPrint" aria-label="Diagram print view" hidden></div>
 
     <dialog class="card-dialog sample-files-dialog" id="sampleFilesDialog" aria-labelledby="sampleFilesTitle">
-      <div class="dialog-header"><h2 id="sampleFilesTitle">Sample Markdown files</h2><button id="sampleFilesClose" type="button" aria-label="Close">×</button></div>
+      <div class="dialog-header"><h2 id="sampleFilesTitle">Sample Markdown files</h2><button class="icon-button close-dialog-button" id="sampleFilesClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
       <p>These files are generated in this tab. No files are read or written.</p>
       <details open><summary>BOARD.md</summary><pre id="sampleBoardSource"></pre></details>
       <details><summary>KANBAN-CONFIG.md</summary><pre id="sampleConfigSource"></pre></details>
@@ -773,7 +775,6 @@
 
     <dialog class="confirmation-dialog" id="googleDriveConnectDialog" aria-labelledby="googleDriveConnectTitle" aria-describedby="googleDriveConnectCopy">
       <div class="dialog-header">
-        <p class="eyebrow">Opt-in cloud connector</p>
         <h2 id="googleDriveConnectTitle">Connect Google Drive app data</h2>
       </div>
       <p id="googleDriveConnectCopy">
@@ -803,21 +804,19 @@
 
     <dialog class="confirmation-dialog" id="deleteConfirmationDialog" aria-labelledby="deleteConfirmationTitle" aria-describedby="deleteConfirmationMessage">
       <div class="confirmation-body">
-        <p class="eyebrow">Deletion</p>
-        <h2 id="deleteConfirmationTitle">Delete ticket?</h2>
+        <h2 id="deleteConfirmationTitle">Delete this ticket?</h2>
         <p id="deleteConfirmationMessage"></p>
       </div>
       <div class="dialog-footer">
         <span class="dialog-spacer"></span>
-        <button class="secondary-button" id="cancelDeleteCardButton" type="button" autofocus>Cancel</button>
+        <button class="primary-button" id="cancelDeleteCardButton" type="button" autofocus>Keep ticket</button>
         <button class="danger-button" id="confirmDeleteCardButton" type="button">Delete ticket</button>
       </div>
     </dialog>
 
     <dialog class="confirmation-dialog" id="columnRemovalDialog" aria-labelledby="columnRemovalTitle" aria-describedby="columnRemovalMessage">
       <div class="confirmation-body">
-        <p class="eyebrow">Column removal</p>
-        <h2 id="columnRemovalTitle">Remove column?</h2>
+        <h2 id="columnRemovalTitle">Remove this column?</h2>
         <p id="columnRemovalMessage"></p>
         <label class="field column-resolution-field" id="columnRemovalTargetField" hidden>
           <span>Move tickets to</span>
@@ -826,20 +825,19 @@
       </div>
       <div class="dialog-footer">
         <span class="dialog-spacer"></span>
-        <button class="secondary-button" id="cancelColumnRemovalButton" type="button" autofocus>Cancel</button>
+        <button class="primary-button" id="cancelColumnRemovalButton" type="button" autofocus>Keep column</button>
         <button class="danger-button" id="confirmColumnRemovalButton" type="button">Remove column</button>
       </div>
     </dialog>
 
     <dialog class="confirmation-dialog" id="labelRemovalDialog" aria-labelledby="labelRemovalTitle" aria-describedby="labelRemovalMessage">
       <div class="confirmation-body">
-        <p class="eyebrow">Label removal</p>
-        <h2 id="labelRemovalTitle">Remove label?</h2>
+        <h2 id="labelRemovalTitle">Remove this label?</h2>
         <p id="labelRemovalMessage"></p>
       </div>
       <div class="dialog-footer">
         <span class="dialog-spacer"></span>
-        <button class="secondary-button" id="cancelLabelRemovalButton" type="button" autofocus>Cancel</button>
+        <button class="primary-button" id="cancelLabelRemovalButton" type="button" autofocus>Keep label</button>
         <button class="danger-button" id="confirmLabelRemovalButton" type="button">Remove label</button>
       </div>
     </dialog>
@@ -849,7 +847,7 @@
         <div>
           <h2 id="aboutTitle">About LedgerBoard</h2>
         </div>
-        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close">×</button>
+        <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
       </div>
       <div class="dialog-body about-body">
         <section class="about-explanation" aria-label="About the board and diagrams">
@@ -866,7 +864,7 @@
         </details>
         <details class="font-licences">
           <summary>Font licences</summary>
-          <p>Schibsted Grotesk and Atkinson Hyperlegible Mono are bundled under the SIL Open Font License 1.1.</p>
+          <p>Schibsted Grotesk and Atkinson Hyperlegible Mono are bundled under the SIL Open Font Licence 1.1.</p>
           <!-- LEDGERBOARD_FONT_LICENCES -->
         </details>
         <a class="about-whats-new" id="aboutWhatsNewLink" href="#" target="_blank" rel="noopener noreferrer" hidden>

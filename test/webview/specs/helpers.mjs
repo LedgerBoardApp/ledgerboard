@@ -39,19 +39,10 @@ export async function openBoard(page, { scenario = 'default' } = {}) {
 }
 
 export async function openOwn(page, id) {
-  if (id === 'startOpenFileButton') {
-    if (await page.locator('#startHome').isVisible()) await page.locator('#landingOpenApp').click();
-    await page.locator('#startDiagramsLink').click();
-    await expect(page.locator('#diagramsView')).toBeVisible();
-    if (await page.locator('#studioHome').isVisible()) await page.locator('#studioHome').getByRole('button', { name: 'Open', exact: true }).click();
-    else await page.getByTestId('topbar-more').click();
-    await page.getByRole('menuitem', { name: 'Open a file…' }).click();
-    return;
-  }
   if (await page.locator('#startHome').isHidden()) await page.locator('#startHomeLink').click();
   await page.locator('#landingOpenMenuButton').click();
   await expect(page.locator('#projectPlaceDialog')).toBeVisible();
-  if (id !== 'startOpenFolderButton') await page.locator(`#${id}`).click();
+  if (id && id !== 'projectPlaceDialog') await page.locator(`#${id}`).click();
 }
 
 export async function chooseBoardFolder(page, { remembered = true } = {}) {

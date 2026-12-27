@@ -40,6 +40,8 @@
   let providerConnected = false;
   let rememberedHandle = null;
   let rememberedKind = "board";
+  let rememberedOpfs = false;
+  const folderOrigins = new WeakMap();
   let computerFolderKind = "";
   let pendingComputerFolder = null;
   let directoryPersistenceAvailable = canRememberDirectories();
@@ -333,17 +335,54 @@
 
   async function rememberDirectory(handle, key = DIRECTORY_KEY, kind = "board") {
     const database = await openDirectoryDatabase();
+    const opfs = await folderOrigin(handle);
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(DIRECTORY_STORE, "readwrite");
       const STORE = transaction.objectStore(DIRECTORY_STORE);
       pruneTabFolders(STORE, key);
-      STORE.put({ handle, kind, ...(key.startsWith("ledgerboard-tab-folder:") ? { used: Date.now() } : {}) }, key);
+      STORE.put({ handle, kind, opfs, ...(key.startsWith("ledgerboard-tab-folder:") ? { used: Date.now() } : {}) }, key);
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
       transaction.oncomplete = () => resolve();
     });
     database.close();
-    if (key === DIRECTORY_KEY) { rememberedHandle = handle; rememberedKind = kind; }
+    if (key === DIRECTORY_KEY) { rememberedHandle = handle; rememberedKind = kind; rememberedOpfs = opfs; }
+  }
+
+  async function folderOrigin(directory) {
+    if (!directory || folderOrigins.has(directory)) return folderOrigins.get(directory) || false;
+    let opfs = false;
+    try {
+      if (window.navigator.storage?.getDirectory && directory.name) {
+        const root = await window.navigator.storage.getDirectory();
+        const match = await root.getDirectoryHandle(directory.name);
+        opfs = await sameDirectory(directory, match);
+      }
+    } catch (error) {
+      if (!["NotFoundError", "NotAllowedError", "SecurityError"].includes(error?.name)) throw error;
+    }
+    folderOrigins.set(directory, opfs);
+    return opfs;
+  }
+
+  async function assertFolderExists(directory) {
+    if (!directory) return;
+    if (typeof directory.entries === "function") {
+      try { await directory.entries().next(); return; }
+      catch (error) {
+        if (error?.name !== "NotFoundError") throw error;
+        throw Object.assign(new Error(`The folder ${directory.name} cannot be found.`), { code: "folder-not-found", folderName: directory.name });
+      }
+    }
+    if (!(await folderOrigin(directory) || directory === rememberedHandle && rememberedOpfs)) return;
+    try {
+      const root = await window.navigator.storage.getDirectory();
+      const current = await root.getDirectoryHandle(directory.name);
+      if (await sameDirectory(directory, current)) return;
+    } catch (error) {
+      if (error?.name !== "NotFoundError") throw error;
+    }
+    throw Object.assign(new Error(`The folder ${directory.name} cannot be found.`), { code: "folder-not-found", folderName: directory.name });
   }
 
   function folderQuestionsKey(directory) {
@@ -461,6 +500,7 @@
         const saved = tab?.computer ? await readRememberedDirectory(tab.computer) : tab ? null : await readRememberedDirectory();
         rememberedHandle = saved?.handle ?? null;
         rememberedKind = saved?.kind || "board";
+        rememberedOpfs = saved?.opfs === true;
         if (projectRecord) {
           window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), projectRecord.kind, false);
         } else if (rememberedHandle) {
@@ -566,6 +606,7 @@
       }
     }));
     if (handles.some((handle) => !handle)) {
+      await assertFolderExists(directory);
       const error = new storage.MissingBundleFileError(
         names.find((name, index) => !handles[index]),
       );
@@ -861,6 +902,7 @@
     const board = await projectFolderFile(selected, FILES.board);
     if (board) {
       lastBoardDirectory = selected;
+      await folderOrigin(selected);
       const changed = !await sameDirectory(selected, directoryHandle || diagramDirectory) || Boolean(projectRecord);
       const previous = projectRecord;
       if (changed) {
@@ -897,6 +939,12 @@
         }
         throw error;
       }
+    }
+    if (await projectFolderFile(selected, FILES.config) || await projectFolderFile(selected, FILES.history)) {
+      lastBoardDirectory = selected;
+      await folderOrigin(selected);
+      await readBundle(selected);
+      return;
     }
     const diagrams = await projectComputerDiagrams(selected);
     if (diagrams.entries.some(([path]) => /\.(?:ledgerdraw|ledger\.json)$/i.test(path))) {
@@ -4475,6 +4523,8 @@
             folderName: error?.folderName || null,
             line: errorLine(error),
             ticketId: error?.ticketId || null,
+            reference: error?.reference || null,
+            field: error?.field || null,
             boardSource: error?.boardSource || null,
             configSource: error?.configSource || null,
             historySource: error?.historySource || null,

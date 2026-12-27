@@ -1076,14 +1076,6 @@ body:has(.app-shell[data-draft="true"]) { background: var(--paper); }
   box-shadow: var(--shadow-small);
 }
 
-.welcome-panel[data-state="error"] {
-  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
-}
-
-.welcome-panel[data-state="error"] .welcome-signal span {
-  background: var(--danger);
-}
-
 .welcome-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1216,14 +1208,13 @@ body:has(.app-shell[data-draft="true"]) { background: var(--paper); }
 .welcome-signal span:nth-child(5) { background: var(--success); }
 
 .welcome-panel h2 {
-  max-width: 540px;
   margin: 4px 0 12px;
   font-size: 32px;
   font-weight: 680;
   line-height: 1.1;
 }
 
-.welcome-panel > p:not(.eyebrow):not(.browser-note) {
+.welcome-panel:not([data-state="error"]) > p:not(.eyebrow):not(.browser-note) {
   max-width: 560px;
   margin: 0 0 24px;
   color: var(--ink-soft);
@@ -2577,12 +2568,12 @@ dialog::backdrop {
   }
 
   .column-row {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .remove-column-button {
-    grid-column: 2;
-    justify-self: end;
+    grid-column: auto;
+    justify-self: stretch;
   }
 
   .dialog-body {
