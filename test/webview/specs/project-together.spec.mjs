@@ -421,9 +421,16 @@ test('a diagrams-only workspace in VS Code starts its board from the selected co
   await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
   await expect.poll(() => page.evaluate(() => window.ledgerboardHarness.lastPosted('initializeDiagramBoard'))).toMatchObject({ type: 'initializeDiagramBoard' });
   await expect(page.locator('.draft-first-ticket')).toHaveCount(0);
+  await page.keyboard.type('Kept while the workspace opens');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('Kept while the workspace opens');
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  expect(await page.evaluate(() => window.ledgerboardHarness.posted.filter((message) => message.type === 'initializeDiagramBoard').length)).toBe(1);
   await page.evaluate(() => window.ledgerboardHarness.releaseInitialLoad());
   await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'doing');
   await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('Kept while the workspace opens');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'Kept while the workspace opens' })).toHaveCount(1);
 });
 
 for (const width of [1280, 390, 375]) {

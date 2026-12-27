@@ -55,6 +55,8 @@
   let projectRecord = null;
   let projectFolder = null;
   let projectSync = null;
+  let newBoardOpening = null;
+  let boardProjectOpening = null;
   let projectAuth = null;
   let projectProvider = null;
   let projectState = null;
@@ -910,7 +912,20 @@
     await openComputerDiagrams(directory, connectionAttempt, { show: false });
   }
 
-  async function initializeComputerBoard(directory) {
+  function shareBoardProject(work) {
+    if (boardProjectOpening) return boardProjectOpening;
+    const operation = work();
+    boardProjectOpening = operation;
+    const clear = () => { if (boardProjectOpening === operation) boardProjectOpening = null; };
+    void operation.then(clear, clear);
+    return operation;
+  }
+
+  function initializeComputerBoard(directory) {
+    return shareBoardProject(() => initializeComputerBoardWork(directory));
+  }
+
+  async function initializeComputerBoardWork(directory) {
     const bundle = window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() });
     const config = window.LedgerBoardModel.parseConfig(bundle.configSource);
     config.workspace.boardTitle = directory.name;
@@ -1356,7 +1371,12 @@
     });
   }
 
-  async function ensureProject(kind, { fresh = false, resume = false } = {}) {
+  function ensureProject(kind, options = {}) {
+    return kind === "board" && (options.fresh || projectRecord?.kind !== "board")
+      ? shareBoardProject(() => ensureProjectWork(kind, options)) : ensureProjectWork(kind, options);
+  }
+
+  async function ensureProjectWork(kind, { fresh = false, resume = false } = {}) {
     const store = getProjectStore();
     if (!store) return null;
     if (projectRecord && !fresh && (kind !== "board" || projectRecord.kind === "board")) return projectRecord;
@@ -2296,7 +2316,16 @@
     return { ok: true, folderName: target.name, previousPlace: place };
   }
 
-  async function startNewBoard() {
+  function startNewBoard() {
+    if (newBoardOpening) return newBoardOpening;
+    const operation = startNewBoardWork();
+    newBoardOpening = operation;
+    const clear = () => { if (newBoardOpening === operation) newBoardOpening = null; };
+    void operation.then(clear, clear);
+    return operation;
+  }
+
+  async function startNewBoardWork() {
     const attempt = connectionAttempt;
     if (diagramDirectory && !directoryHandle && !projectRecord) {
       await initializeComputerBoard(diagramDirectory);

@@ -1800,19 +1800,32 @@
       }
       return;
     }
-    if (state.currentView !== "board" || !state.board || elements.boardView.hidden
+    if (state.currentView !== "board" || elements.boardView.hidden || (!state.board && !standalone && !state.diagramWorkspace)
         || event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
     if (event.altKey) return;
-    if (key !== "n" && key !== "/") return;
     if (target?.isContentEditable || target?.closest?.(
       'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]',
     ) || document.querySelector("dialog:modal") || state.editingColumnId || state.draggedCardId
         || !elements.cardActionMenu.hidden) return;
+    if (key !== "n" && key !== "/") {
+      if (boardOpening && standalone && !state.board && !state.quickAdd && !boardQuickAddPending
+          && (target === document.body || target?.id === "startNewBoardButton") && typeof event.key === "string"
+          && event.key.length === 1 && event.key !== " ") {
+        event.preventDefault();
+        openQuickAdd(globalQuickAddColumn(), elements.addCardButton);
+        const title = state.quickAddNode?.querySelector("textarea");
+        if (title) {
+          title.value = event.key;
+          title.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+      return;
+    }
     if (key === "n") {
       if (elements.addCardButton.disabled) return;
       event.preventDefault();
       openQuickAdd(globalQuickAddColumn(), elements.addCardButton);
-    } else if (!elements.searchInput.disabled) {
+    } else if (state.board && !elements.searchInput.disabled) {
       event.preventDefault();
       showMobileSearch();
     }
@@ -3810,12 +3823,12 @@
   }
 
   function requestNewBoard() {
-    if (!standalone) return;
+    if (!standalone || boardOpening) return;
     if (keepUnfinishedCard()) return;
     if (state.currentView !== "board") setView("board");
     if (state.project) {
       if (!state.board && state.project.kind === "diagram") {
-        startNewBoard();
+        startNewBoard({ columnId: state.quickAdd?.columnId || null });
         return;
       }
       if (!state.project.place && !draftHasContent() && !hasPendingBoardChanges()) {
@@ -3851,26 +3864,30 @@
       elements.freshBoardDialog.showModal();
       return;
     }
-    startNewBoard();
+    startNewBoard({ columnId: state.quickAdd?.columnId || null });
   }
 
-  async function startNewBoard({ columnId = null, focus = true } = {}) {
-    if (!standalone) return;
+  async function startNewBoard({ columnId = null, focus = true, opener = null } = {}) {
+    if (!standalone || boardOpening) return;
     if (keepUnfinishedCard()) return;
     state.directoryOpening = false;
     boardOpening = true;
     elements.boardActionsToggle.disabled = true;
+    if (!state.board && elements.welcomePanel.dataset.state === "error") {
+      elements.welcomePanel.dataset.state = "ready";
+      elements.welcomePanel.hidden = true;
+    }
+    placeWorkspaceControls();
     if (columnId) {
-      boardQuickAddPending = { columnId, focus };
+      boardQuickAddPending = { columnId, focus, opener };
       renderBoard({ animate: false });
+      if (!state.board) openQuickAdd(columnId, opener || elements.addCardButton, { focus });
     }
     if (!await settleProjectWork()) {
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
-      if (columnId && boardQuickAddPending?.columnId === columnId) {
-        boardQuickAddPending = null;
-        renderBoard({ animate: false });
-      }
+      boardQuickAddPending = null;
+      renderBoard({ animate: false });
       return;
     }
     if (elements.freshBoardDialog.open) elements.freshBoardDialog.close();
@@ -3881,7 +3898,7 @@
     state.pendingSave = null;
     state.exportPending = false;
     state.draftHintDismissed = false;
-    closeQuickAdd();
+    if (state.board || !state.quickAdd) closeQuickAdd({ keepPending: true });
     clearTicketFilters();
     vscode.postMessage({ type: "newBoard" });
   }
@@ -4733,8 +4750,14 @@
     }
     const pendingQuickAdd = boardQuickAddPending;
     boardQuickAddPending = null;
+    if (boardOpening) {
+      boardOpening = false;
+      elements.boardActionsToggle.disabled = false;
+    }
     if (pendingQuickAdd) {
-      openQuickAdd(pendingQuickAdd.columnId, elements.addCardButton, { focus: pendingQuickAdd.focus && state.currentView === "board" });
+      if (!pendingQuickAdd.cancelled) {
+        openQuickAdd(pendingQuickAdd.columnId, pendingQuickAdd.opener || elements.addCardButton, { focus: pendingQuickAdd.focus && state.currentView === "board" });
+      }
     } else if (isDraft()) {
       if (!payload.projectResume && !["diagrams", "home"].includes(state.currentView)) setView("board");
       if (board.columns.every((column) => column.cards.length === 0) && !payload.projectResume && state.currentView === "board") openQuickAdd(firstColumnId(), elements.addCardButton);
@@ -4743,6 +4766,7 @@
         && !sampleActive()) {
       openQuickAdd(firstColumnId(), elements.addCardButton, { focus: state.currentView !== "home" });
     }
+    if (state.quickAdd?.submit) submitQuickAdd();
     startScreen?.updateContinue();
     if (state.pendingNewCard) {
       state.pendingNewCard = false;
@@ -4789,9 +4813,11 @@
     } else if (message.type === "folderQuestion" && standalone) {
       showFolderQuestion(message);
     } else if (message.type === "loadError") {
+      const opening = boardOpening;
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
-      showLoadError(message.message, message.canNormalize);
+      boardQuickAddPending = null;
+      showLoadError(message.message, message.canNormalize, opening);
     } else if (message.type === "boardOpened") {
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
@@ -5297,7 +5323,7 @@
     }
   }
 
-  function showLoadError(message, canNormalize = false) {
+  function showLoadError(message, canNormalize = false, opening = false) {
     elements.folderRecoveryPanel.hidden = true;
     state.externalReloadPending = null;
     state.externalChange = null;
@@ -5336,11 +5362,12 @@
     elements.welcomeTitle.textContent = "This board could not be loaded.";
     elements.welcomeCopy.textContent = message || "The Markdown bundle is invalid.";
     elements.welcomeConnectButton.textContent = "Choose another board";
+    elements.welcomeNewBoardButton.hidden = !standalone;
     elements.welcomeNormalizeButton.hidden = !canNormalize;
     elements.welcomeRepairButton.hidden = standalone;
     elements.repairButton.hidden = standalone;
     elements.browserNote.textContent = standalone
-      ? "Correct the reported Markdown issue or open the bundle in the VS Code extension for a backed-up repair plan."
+      ? opening ? "Choose New board to try again, or open another project." : "Correct the reported Markdown issue or open the bundle in the VS Code extension for a backed-up repair plan."
       : "Review a safe repair plan before changing files, or fix the reported Markdown issue manually.";
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = true;
@@ -6305,7 +6332,8 @@
         cardList.append(cardElement);
       });
 
-      if (column.cards.length === 0 && state.quickAdd?.columnId !== column.id && boardQuickAddPending?.columnId !== column.id) {
+      if (column.cards.length === 0 && state.quickAdd?.columnId !== column.id
+          && (boardQuickAddPending?.cancelled || boardQuickAddPending?.columnId !== column.id)) {
         cardList.append(createEmptyColumn(column));
       } else if (visibleCount === 0) {
         if (column.cards.length > 0) {
@@ -6458,17 +6486,24 @@
   function openQuickAdd(columnId = firstColumnId(), opener = document.activeElement, { focus = true } = {}) {
     if (!state.board) {
       if (!(state.directoryOpening ? currentColumns() : displayBoard()?.columns || []).some((column) => column.id === columnId)) return;
-      if (boardQuickAddPending) return;
       if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
-      if (standalone) void startNewBoard({ columnId, focus });
-      else if (state.diagramWorkspace) {
-        boardQuickAddPending = { columnId, focus };
-        renderBoard({ animate: false });
-        vscode.postMessage({ type: "initializeDiagramBoard" });
+      if (standalone && !boardOpening) {
+        if (state.directoryOpening) {
+          boardQuickAddPending = { columnId, focus, opener };
+          return;
+        }
+        void startNewBoard({ columnId, focus, opener });
+        return;
       }
-      return;
+      if (standalone || state.diagramWorkspace) {
+        const initialize = !standalone && !boardQuickAddPending;
+        boardQuickAddPending = { columnId, focus, opener };
+        renderBoard({ animate: false });
+        if (initialize) vscode.postMessage({ type: "initializeDiagramBoard" });
+      } else return;
+      if (!displayBoard()) return;
     }
-    if (!state.board.columns.some((column) => column.id === columnId)) return;
+    if (!displayBoard().columns.some((column) => column.id === columnId)) return;
     if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
     if (state.quickAdd?.columnId === columnId && state.quickAddNode?.isConnected) {
       if (focus) state.quickAddNode.querySelector("textarea").focus();
@@ -6477,6 +6512,7 @@
     if (state.quickAdd && state.quickAddNode) {
       state.quickAdd.columnId = columnId;
       state.quickAddNode.dataset.column = columnId;
+      state.quickAddOpener = opener instanceof HTMLElement ? opener : null;
       const list = elements.kanbanBoard.querySelector(`.card-list[data-column="${columnId}"]`);
       if (list) list.insertBefore(state.quickAddNode, elements.draftHint.parentElement === list ? elements.draftHint : null);
       list?.querySelector(".draft-first-ticket")?.remove();
@@ -6519,6 +6555,7 @@
     state.quickAddOpener = opener instanceof HTMLElement ? opener : null;
     title.addEventListener("input", () => {
       state.quickAdd.title = title.value;
+      state.quickAdd.submit = false;
       title.setCustomValidity("");
       hint.textContent = "Enter to add · Shift+Enter for a new line";
     });
@@ -6548,6 +6585,16 @@
     if (!state.quickAdd || !state.quickAddNode) return;
     const title = state.quickAddNode.querySelector("textarea");
     const hint = state.quickAddNode.querySelector("#quickAddHint");
+    if (!title.value.trim()) {
+      title.setCustomValidity("Ticket title is required.");
+      hint.textContent = title.validationMessage;
+      title.reportValidity();
+      return;
+    }
+    if (!state.board) {
+      state.quickAdd.submit = true;
+      return;
+    }
     const [first, ...lines] = title.value.replace(/\r\n|[\r\n\u2028\u2029]/g, "\n").split("\n");
     const values = {
       title: model.normalizeText(first, "title"),
@@ -6568,6 +6615,7 @@
       model.validateBoard(state.board);
       markDirty("board");
       state.quickAdd.title = "";
+      state.quickAdd.submit = false;
       title.value = "";
       title.setCustomValidity("");
       renderBoard();
@@ -6583,15 +6631,18 @@
     }
   }
 
-  function closeQuickAdd({ restoreFocus = false } = {}) {
+  function closeQuickAdd({ restoreFocus = false, keepPending = false } = {}) {
     if (!state.quickAdd) return;
     const column = state.quickAdd.columnId;
     const opener = state.quickAddOpener;
+    if (restoreFocus && !keepPending && boardQuickAddPending?.columnId === column) {
+      boardQuickAddPending.cancelled = true;
+    }
     state.quickAdd = null;
     state.quickAddNode?.remove();
     state.quickAddNode = null;
     state.quickAddOpener = null;
-    if (state.board?.columns.every((item) => item.cards.length === 0)) {
+    if (displayBoard()?.columns.every((item) => item.cards.length === 0)) {
       renderBoard({ animate: false });
     }
     if (restoreFocus) {
@@ -7241,7 +7292,7 @@
   function createEmptyColumn(column) {
     const board = displayBoard();
     if (board.columns[0].id === column.id && board.columns.every((item) => item.cards.length === 0)
-        && (state.quickAdd || boardQuickAddPending)) return document.createDocumentFragment();
+        && (state.quickAdd || boardQuickAddPending && !boardQuickAddPending.cancelled)) return document.createDocumentFragment();
     if (board.columns[0].id === column.id
         && board.columns.every((item) => item.cards.length === 0) && !boardHasFilters()) {
       const button = document.createElement("button");

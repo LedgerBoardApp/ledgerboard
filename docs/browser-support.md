@@ -48,7 +48,8 @@ empty Board tab starts a project too. It uses the default Inbox, Next, Doing, Re
 and Done columns, has no people or tickets, and is a valid bundle of the same three Markdown
 files. The toolbar reports **Draft in this tab** or **Saved in this tab**; refreshing or closing
 the tab discards an unexported draft. Each tab remembers its own project; a new tab starts with
-the project used last.
+the project used last. While a board opens, repeated actions share it and the first ticket keeps
+its chosen column and any text already typed. If opening fails, **New board** can retry.
 On a visible standalone board, press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to focus search.
 On a focused ticket, <kbd>Alt</kbd> with left or right moves it between columns; up or down moves
 it one visible place within its column, skipping tickets hidden by search or filters. The

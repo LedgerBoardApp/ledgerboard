@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { quickAdd, returnFromSample } from './helpers.mjs';
+import { quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
 const landing = (page) => page.locator('#startHome');
@@ -25,6 +25,72 @@ async function move(page, scope, id, column) {
   await card.focus();
   await page.keyboard.press(column === 'done' ? 'Alt+ArrowRight' : 'Alt+ArrowLeft');
   await expect(scope.locator(`[data-column="${column}"] [data-demo-card-id="${id}"]`)).toBeVisible();
+}
+
+async function holdProjectCreation(page) {
+  await page.addInitScript(() => {
+    const held = window.__firstTicketStore = { calls: [], updates: [], armed: false, mode: 'create', store: null };
+    let storage;
+    held.arm = (mode = 'create') => { held.armed = true; held.mode = mode; };
+    held.release = (index, fail = false, kind = 'create') => {
+      const gate = (kind === 'board' ? held.updates : held.calls)[index];
+      if (!gate) return;
+      if (fail) gate.reject(new Error('Project creation was interrupted.'));
+      else gate.resolve();
+    };
+    held.projects = async () => (await held.store.list()).map(({ id, kind }) => ({ id, kind }));
+    function gate(list) {
+      const entry = {};
+      entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
+      list.push(entry);
+      return entry.promise;
+    }
+    Object.defineProperty(window, 'LedgerBoardProjectStorage', {
+      configurable: true,
+      get: () => storage,
+      set(value) {
+        storage = {
+          ...value,
+          createStore(...args) {
+            const store = value.createStore(...args);
+            held.store = store;
+            return {
+              ...store,
+              get persistent() { return store.persistent; },
+              async create(...parameters) {
+                if (held.armed && held.mode === 'create') await gate(held.calls);
+                return store.create(...parameters);
+              },
+              async update(id, changes) {
+                if (held.armed && held.mode === 'board' && changes.kind === 'board') await gate(held.updates);
+                return store.update(id, changes);
+              },
+            };
+          },
+        };
+      },
+    });
+  });
+}
+
+async function projectCreationCalls(page) {
+  return page.evaluate(() => window.__firstTicketStore.calls.length);
+}
+
+async function projectBoardUpdates(page) {
+  return page.evaluate(() => window.__firstTicketStore.updates.length);
+}
+
+async function releaseProjectCreation(page, index = 0, fail = false) {
+  await page.evaluate(({ index, fail }) => window.__firstTicketStore.release(index, fail), { index, fail });
+}
+
+async function releaseProjectBoardUpdate(page, index = 0) {
+  await page.evaluate((index) => window.__firstTicketStore.release(index, false, 'board'), index);
+}
+
+async function projects(page) {
+  return page.evaluate(() => window.__firstTicketStore.projects());
 }
 
 test('the landing page is the site entry and shares its heading, actions and aliases', async ({ page }) => {
@@ -559,6 +625,7 @@ test('the hosted landing alias, PWA assets and legacy anchors remain available o
 });
 
 test('landing preserves a real board and diagram across the sample and Back/Forward', async ({ page }) => {
+  await slowProcessor(page);
   await open(page);
   await page.locator('#startNewBoardButton').click();
   await quickAdd(page, 'Draft that belongs to this tab');
@@ -580,6 +647,130 @@ test('landing preserves a real board and diagram across the sample and Back/Forw
   await expect(page.locator('#studioScene')).toContainText(/Real\s*diagram\s*draft/);
   await page.locator('#startBoardLink').click();
   await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Draft that belongs to this tab');
+});
+
+test('the first ticket survives a column press while a new board is opening', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.evaluate(() => window.__firstTicketStore.arm());
+  await page.locator('#startNewBoardButton').click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await page.keyboard.type('The first ticket stays');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('The first ticket stays');
+  await releaseProjectCreation(page);
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'doing');
+  await page.keyboard.press('Enter');
+  const ticket = page.locator('#column-doing [data-card-id="AO-001"]');
+  await expect(ticket).toContainText('The first ticket stays');
+  await releaseProjectCreation(page, 1);
+  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
+  await expect(ticket).toContainText('The first ticket stays');
+  expect(await projectCreationCalls(page)).toBe(1);
+});
+
+test('repeated New board presses share one project and a queued ticket', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.evaluate(() => window.__firstTicketStore.arm());
+  await page.evaluate(() => {
+    const button = document.getElementById('startNewBoardButton');
+    button.click();
+    button.click();
+  });
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({ type: 'newBoard' }));
+  await page.getByRole('button', { name: 'New ticket' }).click();
+  await page.keyboard.type('Queued while opening');
+  await page.keyboard.press('Enter');
+  await releaseProjectCreation(page);
+  await expect(page.locator('#column-inbox [data-card-id="AO-001"]')).toContainText('Queued while opening');
+  await releaseProjectCreation(page, 1);
+  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
+  expect(await projectCreationCalls(page)).toBe(1);
+});
+
+for (const trigger of ['invitation', 'N']) {
+  test(`the ${trigger} opens a ticket while a new board is opening`, async ({ page }) => {
+    await holdProjectCreation(page);
+    await open(page);
+    await page.evaluate(() => window.__firstTicketStore.arm());
+    await page.locator('#startNewBoardButton').click();
+    await expect.poll(() => projectCreationCalls(page)).toBe(1);
+    if (trigger === 'invitation') await page.locator('#column-inbox .draft-first-ticket').click();
+    else await page.keyboard.press('n');
+    await expect(page.locator('#quickAddComposer textarea')).toBeFocused();
+    await page.keyboard.type(`From ${trigger}`);
+    await releaseProjectCreation(page);
+    await expect(page.locator('#quickAddComposer textarea')).toHaveValue(`From ${trigger}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#column-inbox [data-card-id="AO-001"]')).toContainText(`From ${trigger}`);
+    await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
+    expect(await projectCreationCalls(page)).toBe(1);
+  });
+}
+
+test('letters typed immediately after New board are kept in the first column', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.evaluate(() => window.__firstTicketStore.arm());
+  await page.locator('#startNewBoardButton').click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await page.keyboard.type('Typed without waiting');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('Typed without waiting');
+  await releaseProjectCreation(page);
+  await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'inbox');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#column-inbox [data-card-id="AO-001"]')).toContainText('Typed without waiting');
+  expect(await projectCreationCalls(page)).toBe(1);
+});
+
+test('a diagram project opens its board once even when ticket and project requests overlap', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#studioCanvas')).toBeVisible();
+  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'diagram' })]);
+  const [project] = await projects(page);
+  await page.locator('#startBoardLink').click();
+  await page.evaluate(() => window.__firstTicketStore.arm('board'));
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await expect.poll(() => projectBoardUpdates(page)).toBe(1);
+  await page.evaluate(() => window.acquireVsCodeApi().postMessage({
+    type: 'projectEnsure', kind: 'board', requestId: 'first-ticket-diagram-ensure',
+  }));
+  await page.keyboard.type('The diagram keeps its project');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('The diagram keeps its project');
+  await releaseProjectBoardUpdate(page);
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#column-doing [data-card-id="AO-001"]')).toContainText('The diagram keeps its project');
+  await expect.poll(() => projects(page)).toEqual([{ id: project.id, kind: 'board' }]);
+  expect(await projectBoardUpdates(page)).toBe(1);
+  expect(await projectCreationCalls(page)).toBe(0);
+});
+
+test('failed board creation allows a fresh attempt without losing typed text', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.evaluate(() => window.__firstTicketStore.arm());
+  await page.locator('#startNewBoardButton').click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await page.keyboard.type('Still here after retry');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('Still here after retry');
+  await releaseProjectCreation(page, 0, true);
+  await releaseProjectCreation(page, 1, true);
+  await expect(page.locator('#welcomeCopy')).toHaveText('Project creation was interrupted.');
+  await page.getByRole('button', { name: 'New board', exact: true }).click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(2);
+  await releaseProjectCreation(page, 1);
+  await expect(page.locator('#quickAddComposer')).toHaveAttribute('data-column', 'doing');
+  await expect(page.locator('#quickAddComposer textarea')).toHaveValue('Still here after retry');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#column-doing [data-card-id="AO-001"]')).toContainText('Still here after retry');
+  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
 });
 
 test('landing footer returns to the top and focuses the heading repeatedly on phones', async ({ page }) => {
