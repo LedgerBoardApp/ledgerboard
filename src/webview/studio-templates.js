@@ -191,7 +191,7 @@
     function card(item) {
       const node = el("button", {
         type: "button", class: "studio-template-card", "data-template": item.id, tabindex: "-1",
-        title: item.description,
+        "aria-label": item.name, title: item.description,
       }, preview(item.id, version, dark), el("span", { class: "studio-template-card-text" },
         el("span", { class: "studio-template-name", text: item.name }),
         el("span", { class: "studio-template-description", text: item.description })));

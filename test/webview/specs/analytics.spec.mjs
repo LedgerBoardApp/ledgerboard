@@ -119,7 +119,7 @@ test.describe('analytics view', () => {
     await page.locator('#boardAnalyticsButton').click();
     await page.getByRole('button', { name: 'Priya Shah: 0 open tickets' }).click();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Remove filter: Assignee: Priya Shah' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove filter: Person: Priya Shah' })).toBeVisible();
   });
 
   test('updates the overview after moves and critical ticket edits and restores focus', async ({ page }) => {

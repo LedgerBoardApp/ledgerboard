@@ -355,11 +355,13 @@
     try {
       if (window.navigator.storage?.getDirectory && directory.name) {
         const root = await window.navigator.storage.getDirectory();
-        const match = await root.getDirectoryHandle(directory.name);
-        opfs = await sameDirectory(directory, match);
+        if (typeof root?.getDirectoryHandle === "function") {
+          const match = await root.getDirectoryHandle(directory.name);
+          opfs = await sameDirectory(directory, match);
+        }
       }
     } catch (error) {
-      if (!["NotFoundError", "NotAllowedError", "SecurityError"].includes(error?.name)) throw error;
+      if (!["NotFoundError", "NotAllowedError", "NotSupportedError", "SecurityError", "UnknownError"].includes(error?.name)) throw error;
     }
     folderOrigins.set(directory, opfs);
     return opfs;
@@ -501,6 +503,11 @@
         rememberedHandle = saved?.handle ?? null;
         rememberedKind = saved?.kind || "board";
         rememberedOpfs = saved?.opfs === true;
+        // Older diagram-only folders were remembered under both keys without a kind.
+        if (rememberedHandle && !saved?.kind && canRememberDirectories()) {
+          const diagrams = await readRememberedDirectory(DIAGRAM_DIRECTORY_KEY);
+          if (await sameDirectory(rememberedHandle, diagrams?.handle)) rememberedKind = "diagram";
+        }
         if (projectRecord) {
           window.LedgerBoardEntry?.project(window.LedgerBoardEntry.projectName(projectRecord), projectRecord.kind, false);
         } else if (rememberedHandle) {
@@ -982,7 +989,7 @@
     await reportDirectoryState();
     dispatch({ type: "projectState", project: null, state: "saved", place: "computer", folderName: directory.name });
     if (!resume) dispatch({ type: "diagramTreeChanged" });
-    if (show) dispatch({ type: "showDiagrams" });
+    if (show && window.LedgerBoardEntry?.route()?.view !== "diagrams") dispatch({ type: "showDiagrams" });
   }
 
   async function startComputerFolder() {

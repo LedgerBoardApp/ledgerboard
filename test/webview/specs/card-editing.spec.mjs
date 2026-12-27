@@ -213,7 +213,7 @@ test.describe('card editing', () => {
 
     await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
     await expect(page.locator('#deleteConfirmationMessage')).toHaveText(
-      'Delete AO-005: Approve the visual system? This cannot be undone.',
+      'AO-005: Approve the visual system will be deleted. This cannot be undone.',
     );
     await page.locator('#cancelDeleteCardButton').click();
 

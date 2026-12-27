@@ -1218,6 +1218,8 @@ test('a real project name is cached from the first paint, follows rename and cle
     await page.locator('#projectRenameName').fill('Garden plan');
     await page.locator('#projectRenameForm').getByRole('button', { name: 'Rename' }).click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Garden plan');
+    await expect(page.locator('#projectRenameDialog')).toBeHidden();
+    await expect.poll(() => page.evaluate(() => history.state?.ledgerboardOverlay)).toBeUndefined();
     fixture.hold();
     await held(page, fixture, '?return=1');
     await expect(page.locator('#startContinue')).toHaveText('Continue Garden plan');
