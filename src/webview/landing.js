@@ -79,18 +79,18 @@
       for (const link of [byId("startBrand"), byId("startHomeLink"), ...nav.querySelectorAll("[data-start-view]"), continueLink]) {
         const view = link === byId("startBrand") ? "home" : link === continueLink ? continueView : link.dataset.startView;
         const url = view && gallery.locationFor?.(view);
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
       const open = byId("landingOpenApp");
       const board = gallery.locationFor?.("board");
-      if (board) open.href = board.href;
+      if (board && open.getAttribute("href") !== board.href) open.href = board.href;
       for (const link of home.querySelectorAll("[data-landing-anchor]")) {
         const url = gallery.locationFor?.(link.dataset.landingAnchor);
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
       for (const link of [byId("landingSample"), ...home.querySelectorAll("[data-landing-sample]")]) {
         const url = gallery.locationFor?.("example");
-        if (url) link.href = url.href;
+        if (url && link.getAttribute("href") !== url.href) link.href = url.href;
       }
     }
 

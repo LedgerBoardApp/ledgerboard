@@ -1123,8 +1123,9 @@
     elements.sampleMeta.hidden = !active;
     elements.sampleMetaDivider.hidden = !active;
     elements.sampleFilesButton.hidden = !active;
-    elements.sampleStartOwnButton.textContent = own ? `Back to ${sampleProjectName()}` : "Start my own";
-    elements.sampleStartOwnButton.setAttribute("aria-label", elements.sampleStartOwnButton.textContent);
+    const ownLabel = own ? `Back to ${sampleProjectName()}` : "Start my own";
+    setText(elements.sampleStartOwnButton, ownLabel);
+    if (elements.sampleStartOwnButton.getAttribute("aria-label") !== ownLabel) elements.sampleStartOwnButton.setAttribute("aria-label", ownLabel);
     elements.sampleFooterMessage.textContent = state.currentView === "diagrams"
       ? "Interactive preview · No files are read or saved. Changes last until you reload."
       : "Interactive preview · Changes stay in this tab until you reload.";

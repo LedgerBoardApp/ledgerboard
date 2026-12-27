@@ -681,6 +681,22 @@ test('older unnumbered notes still merge conservatively and clear in the save tr
   assert.equal(await store.pending(record.id), null);
 });
 
+test('an identified retry keeps the latest save and clears a stale earlier note without deleting later work', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const first = raceBundle([['AO-001', 'First']]);
+  const firstNote = recoveryNote(base, first);
+  await sync.save(record.id, recoverySave(firstNote));
+  const later = raceBundle([['AO-001', 'First'], ['AO-002', 'Second']]);
+  await sync.save(record.id, recoverySave(recoveryNote(base, later)));
+  await store.pending(record.id, firstNote);
+  assert.equal(await store.pending(record.id), null);
+  const replay = await sync.save(record.id, recoverySave(firstNote));
+  assert.deepEqual(raceTitles(replay.bundle.boardSource), ['First', 'Second']);
+  assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001', 'AO-002']);
+  await store.pending(record.id, recoveryNote(base, later));
+  assert.equal(await store.pending(record.id), null);
+});
+
 test('a separately received settings deletion restores a person already used in the saved board', async () => {
   const provider = fakeProvider();
   const initial = raceBundle([['AO-001', 'Base title']]);

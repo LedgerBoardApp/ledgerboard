@@ -48,9 +48,12 @@ and Done columns, has no people or tickets, and is a valid bundle of the same th
 files. The toolbar reports **Draft in this tab** or **Saved in this tab**; refreshing or closing
 the tab discards an unexported draft. Each tab remembers its own project; a new tab starts with
 the project used last. While a board opens, repeated actions share it and the first ticket keeps
-its chosen column and any text already typed. A new board shows its empty preview immediately;
+its chosen column and any text already typed. Once Enter submits a ticket, Escape only closes the
+field; the ticket still saves when the board opens. A new board shows its empty preview immediately;
 the old board cannot be changed while a switch is in progress. If opening fails, the old board
 returns and **New board** can retry.
+If a project is still saving when the tab closes or reloads, reopening it keeps the ticket once,
+with its number and history. Later edits to that ticket are kept too.
 On a visible standalone board, press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to focus search.
 On a focused ticket, <kbd>Alt</kbd> with left or right moves it between columns; up or down moves
 it one visible place within its column, skipping tickets hidden by search or filters. The

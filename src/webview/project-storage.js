@@ -13,7 +13,12 @@
   const diagram = (path) => path.startsWith("diagrams/") && !path.startsWith("diagrams/packs/") && /\.(?:ledgerdraw|ledger\.json)$/i.test(path);
   const boardFields = ["boardSource", "configSource", "historySource"];
   const boardSources = (value) => value && Object.fromEntries(boardFields.map((field) => [field, value[field]]));
-  const saveStep = (steps, id) => id ? steps.find((step) => step.saveId === id) : undefined;
+  function saveStep(steps, id, request) {
+    if (!id) return undefined;
+    const matching = steps.filter((step) => step.saveId === id);
+    const latest = matching[matching.length - 1];
+    return request && matching.reverse().find((step) => sameSources(step.request, request)) || latest;
+  }
   const sameSources = (left, right) => Boolean(left && right && left.boardSource === right.boardSource && left.configSource === right.configSource);
   function ticketIds(numbering, source) {
     return typeof source === "string" ? numbering.parseBoard(source).columns.flatMap((column) => column.cards.map((card) => card.id)) : [];
@@ -415,7 +420,7 @@
         const holder = {};
         function prepare(current, knownNumbers) {
           const steps = Array.isArray(knownNumbers.steps) ? knownNumbers.steps : [];
-          const step = saveStep(steps, value.saveId);
+          const step = saveStep(steps, value.saveId, value);
           const next = step?.bundle ? pendingAfterSave(value, step, step.request, numbering) : value;
           if (!next && current?.saveId === value.saveId && current.baseSaveId === value.saveId && !sameSources(current, step?.request)
               && !sameSources(current, step?.bundle)) return current;
@@ -693,11 +698,11 @@
         let renameChanges;
         const numbers = decision.numbers && Object.keys(decision.numbers).length ? clone(decision.numbers) : {};
         if (decision.save?.saveId) {
-          const step = saveStep(steps, decision.save.saveId);
+          const step = saveStep(steps, decision.save.saveId, decision.save);
           const next = { version: written, saveId: decision.save.saveId, bundle: boardSources(decision.bundle || bundle),
             request: boardSources(decision.save), base: boardSources(decision.save.base), numbers, known: decision.save.known || {} };
           if (step && sameSources(step.request, next.request) && step.version === written) {
-            if (JSON.stringify(step.numbers) !== JSON.stringify(numbers) || !step.bundle || !step.known) {
+            if (JSON.stringify(step.numbers) !== JSON.stringify(numbers) || JSON.stringify(step.known) !== JSON.stringify(next.known) || !step.bundle) {
               renameChanges = { steps: steps.map((value) => value === step ? { ...value, numbers, bundle: next.bundle, known: next.known } : value) };
             }
           } else if (step && !step.bundle) {
@@ -712,11 +717,14 @@
         }
         let pendingChanges;
         if (decision.save && currentPending && (!decision.save.owner || !currentPending.owner || currentPending.owner === decision.save.owner)) {
-          const matching = saveStep(renameChanges?.steps || steps, decision.save.saveId);
+          const matching = saveStep(renameChanges?.steps || steps, decision.save.saveId, decision.save);
+          const latest = saveStep(renameChanges?.steps || steps, decision.save.saveId);
           const step = matching?.bundle ? matching : { version: written, saveId: decision.save.saveId, bundle: boardSources(decision.bundle || bundle),
             request: boardSources(decision.save), base: boardSources(decision.save.base), numbers, known: decision.save.known || {} };
-          const next = pendingAfterSave(currentPending, step, decision.save, numbering);
-          if (next !== currentPending) pendingChanges = { value: next };
+          if (!matching || matching === latest || sameSources(currentPending, decision.save)) {
+            const next = pendingAfterSave(currentPending, step, decision.save, numbering);
+            if (next !== currentPending) pendingChanges = { value: next };
+          }
         }
         return { decision, writes, revisionChanges, conflictChanges, renameChanges, pendingChanges, record, bundle: decision.bundle || bundle };
       }
@@ -1609,10 +1617,15 @@
       const result = await store.board(id, ({ bundle, files, revisions, steps, conflicts }) => {
         const at = request.at || new Date(now()).toISOString();
         const next = request.saveBoard ? request.nextBoardSource : request.base.boardSource;
-        const matched = saveStep(steps, request.saveId);
+        const raw = { boardSource: request.nextBoardSource, configSource: request.nextConfigSource };
+        const matched = saveStep(steps, request.saveId, raw);
+        const latest = saveStep(steps, request.saveId);
         const index = matched ? steps.indexOf(matched) : -1;
         const base = matched?.bundle || request.base;
         const corrected = matched && (request.baseSaveId === request.saveId || sameSources(request.base, matched.bundle));
+        if (matched && latest !== matched && sameSources(raw, matched.request)) {
+          return { bundle, conflicts: [], changed: [], save: { saveId: request.saveId, owner: request.owner, ...raw, base: request.base, known: matched.known || {} } };
+        }
         const since = matched ? steps.slice(index + 1).map((step) => step.numbers || {})
           : [...(request.renames ? [request.renames] : []), ...steps.filter((step) => step.version > (request.version ?? 0)).map((step) => step.numbers || {})];
         if (matched && !corrected && request.renames) since.unshift(request.renames);
@@ -1647,7 +1660,7 @@
         const patch = fieldPatch(conflicts, questions.questions);
         return { ...planned, bundle: questions.bundle, conflicts: [...Object.values(questions.questions), ...(planned.conflicts || []).filter((item) => !numbering.fieldQuestion(item))],
           save: { saveId: request.saveId, owner: request.owner, boardSource: request.nextBoardSource, configSource: request.nextConfigSource,
-            base: request.base, known: matched?.known || savedKnown(numbering, request.base, next, numbers) },
+            base: request.base, known: { ...matched?.known, ...savedKnown(numbering, matched && !corrected ? matched.base || request.base : base, next, numbers) } },
           ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
       });
       if (!result) return null;
