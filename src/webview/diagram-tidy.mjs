@@ -398,19 +398,20 @@ function moveLeaves(page, unit, dx, dy, changed) {
 
 function tidiness(page, units, all, grid) {
   let overlaps = 0, aligned = 0, even = 0;
-  for (let index = 0; index < units.length; index++) {
-    const unit = units[index];
-    for (let next = index + 1; next < units.length; next++) {
-      const other = units[next];
-      if (unit.scope !== other.scope) continue;
-      for (const axis of [0, 1]) {
-        if ([0, 0.5, 1].some(feature => Math.abs(at(unit.bounds, axis, feature) - at(other.bounds, axis, feature)) < 0.5)) aligned++;
+  const groups = groupedScope(page, units);
+  const inside = new Set(units);
+  const outside = all.filter(item => !inside.has(item));
+  const features = new Map(units.map(unit => [unit, [0, 1].map(axis => [0, 0.5, 1].map(feature => at(unit.bounds, axis, feature)))]));
+  const overlap = (a, b) => a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1;
+  for (const group of groups.values()) {
+    for (let index = 0; index < group.length; index++) {
+      const unit = group[index], own = features.get(unit);
+      for (let next = index + 1; next < group.length; next++) {
+        const other = group[next], theirs = features.get(other);
+        for (const axis of [0, 1]) if (own[axis].some((value, feature) => Math.abs(value - theirs[axis][feature]) < 0.5)) aligned++;
+        if (overlap(unit.bounds, other.bounds)) overlaps++;
       }
-    }
-    for (const other of all) {
-      if (other === unit || other.scope !== unit.scope || other.id < unit.id && units.includes(other)) continue;
-      const a = unit.bounds, b = other.bounds;
-      if (Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1) overlaps++;
+      for (const other of outside) if (other.scope === unit.scope && overlap(unit.bounds, other.bounds)) overlaps++;
     }
   }
   const shift = new Map();
@@ -424,7 +425,7 @@ function tidiness(page, units, all, grid) {
     const [a, b] = [shift.get(object.from[0]) ?? [0, 0], shift.get(object.to[0]) ?? [0, 0]];
     if (Math.abs(from[0] + a[0] - to[0] - b[0]) < 0.5 || Math.abs(from[1] + a[1] - to[1] - b[1]) < 0.5) straight++;
   }
-  for (const group of groupedScope(page, units).values()) {
+  for (const group of groups.values()) {
     for (const axis of [0, 1]) {
       for (const cluster of clusters(group, axis)) {
         if (cluster.members.length < 3) continue;
