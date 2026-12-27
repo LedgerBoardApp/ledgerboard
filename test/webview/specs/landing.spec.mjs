@@ -27,18 +27,31 @@ async function move(page, scope, id, column) {
   await expect(scope.locator(`[data-column="${column}"] [data-demo-card-id="${id}"]`)).toBeVisible();
 }
 
-async function holdProjectCreation(page) {
-  await page.addInitScript(() => {
-    const held = window.__firstTicketStore = { calls: [], updates: [], armed: false, mode: 'create', store: null };
+async function holdProjectCreation(page, armOnStore = null) {
+  await page.addInitScript((armOnStore) => {
+    const held = window.__firstTicketStore = { calls: [], updates: [], activations: [], activeCalls: [], messages: [], armed: false, mode: 'create', store: null, delay: false, armOnStore };
     let storage;
     held.arm = (mode = 'create') => { held.armed = true; held.mode = mode; };
+    held.delayMessages = () => { held.delay = true; };
+    held.releaseMessages = () => {
+      held.delay = false;
+      for (const event of held.messages.splice(0)) dispatch(event);
+    };
     held.release = (index, fail = false, kind = 'create') => {
-      const gate = (kind === 'board' ? held.updates : held.calls)[index];
+      const gate = (kind === 'board' ? held.updates : kind === 'activate' ? held.activations : kind === 'active' ? held.activeCalls : held.calls)[index];
       if (!gate) return;
       if (fail) gate.reject(new Error('Project creation was interrupted.'));
       else gate.resolve();
     };
     held.projects = async () => (await held.store.list()).map(({ id, kind }) => ({ id, kind }));
+    const dispatch = window.dispatchEvent.bind(window);
+    window.dispatchEvent = (event) => {
+      if (held.delay && event instanceof MessageEvent && ['projectCleared', 'projectState', 'load'].includes(event.data?.type)) {
+        held.messages.push(event);
+        return true;
+      }
+      return dispatch(event);
+    };
     function gate(list) {
       const entry = {};
       entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
@@ -54,6 +67,10 @@ async function holdProjectCreation(page) {
           createStore(...args) {
             const store = value.createStore(...args);
             held.store = store;
+            if (held.armOnStore) {
+              held.arm(held.armOnStore);
+              held.armOnStore = null;
+            }
             return {
               ...store,
               get persistent() { return store.persistent; },
@@ -65,12 +82,20 @@ async function holdProjectCreation(page) {
                 if (held.armed && held.mode === 'board' && changes.kind === 'board') await gate(held.updates);
                 return store.update(id, changes);
               },
+              async activate(id) {
+                if (held.armed && held.mode === 'activate') await gate(held.activations);
+                return store.activate(id);
+              },
+              async active() {
+                if (held.armed && held.mode === 'active' && !held.activeCalls.length) await gate(held.activeCalls);
+                return store.active();
+              },
             };
           },
         };
       },
     });
-  });
+  }, armOnStore);
 }
 
 async function projectCreationCalls(page) {
@@ -81,6 +106,14 @@ async function projectBoardUpdates(page) {
   return page.evaluate(() => window.__firstTicketStore.updates.length);
 }
 
+async function projectActivations(page) {
+  return page.evaluate(() => window.__firstTicketStore.activations.length);
+}
+
+async function activeProjectReads(page) {
+  return page.evaluate(() => window.__firstTicketStore.activeCalls.length);
+}
+
 async function releaseProjectCreation(page, index = 0, fail = false) {
   await page.evaluate(({ index, fail }) => window.__firstTicketStore.release(index, fail), { index, fail });
 }
@@ -89,8 +122,20 @@ async function releaseProjectBoardUpdate(page, index = 0) {
   await page.evaluate((index) => window.__firstTicketStore.release(index, false, 'board'), index);
 }
 
+async function releaseProjectActivation(page, index = 0) {
+  await page.evaluate((index) => window.__firstTicketStore.release(index, false, 'activate'), index);
+}
+
+async function releaseActiveProjectRead(page) {
+  await page.evaluate(() => window.__firstTicketStore.release(0, false, 'active'));
+}
+
 async function projects(page) {
   return page.evaluate(() => window.__firstTicketStore.projects());
+}
+
+async function savedProjectTicket(page, id) {
+  return page.evaluate(async (id) => window.__firstTicketStore.store.read(id, 'BOARD.md'), id);
 }
 
 test('the landing page is the site entry and shares its heading, actions and aliases', async ({ page }) => {
@@ -749,6 +794,139 @@ test('a diagram project opens its board once even when ticket and project reques
   await expect.poll(() => projects(page)).toEqual([{ id: project.id, kind: 'board' }]);
   expect(await projectBoardUpdates(page)).toBe(1);
   expect(await projectCreationCalls(page)).toBe(0);
+});
+
+for (const origin of ['menu', 'start']) test(`New board immediately replaces the old board and keeps its first ticket in the chosen column (${origin})`, async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Old board ticket');
+  await expect.poll(() => projects(page)).toEqual([expect.objectContaining({ kind: 'board' })]);
+  const [old] = await projects(page);
+  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Old board ticket');
+  if (origin === 'start') await page.locator('#startHomeLink').click();
+  await page.evaluate(() => {
+    window.__firstTicketStore.arm();
+    window.__firstTicketStore.delayMessages();
+  });
+  if (origin === 'start') await page.locator('#startNewBoardButton').click();
+  else {
+    await page.locator('#boardActionsToggle').click();
+    await page.locator('#newBoardButton').click();
+  }
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toBeHidden();
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await page.keyboard.type('New board ticket');
+  await page.keyboard.press('Enter');
+  await releaseProjectCreation(page);
+  await expect.poll(() => projects(page)).toHaveLength(2);
+  await page.evaluate(() => window.__firstTicketStore.releaseMessages());
+  await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'New board ticket' })).toHaveCount(1);
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Old board ticket' })).toHaveCount(0);
+  const records = await projects(page);
+  const next = records.find((record) => record.id !== old.id);
+  await expect.poll(() => savedProjectTicket(page, next.id)).toContain('New board ticket');
+  await expect.poll(() => savedProjectTicket(page, old.id)).not.toContain('New board ticket');
+  expect(await savedProjectTicket(page, old.id)).toContain('Old board ticket');
+});
+
+test('New board ignores an old project that finishes resuming while it opens', async ({ page, context }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'The project being resumed');
+  const [old] = await projects(page);
+  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('The project being resumed');
+  const second = await context.newPage();
+  await holdProjectCreation(second, 'active');
+  await open(second);
+  await expect.poll(() => activeProjectReads(second)).toBe(1);
+  await second.locator('#startNewBoardButton').click();
+  await expect(second.locator('#boardActionsToggle')).toBeDisabled();
+  await second.evaluate(() => window.__firstTicketStore.arm());
+  await releaseActiveProjectRead(second);
+  await expect.poll(() => projectCreationCalls(second)).toBe(1);
+  await expect(second.locator('#boardActionsToggle')).toBeDisabled();
+  await expect(second.locator('.kanban-card').filter({ hasText: 'The project being resumed' })).toHaveCount(0);
+  await releaseProjectCreation(second);
+  await expect.poll(() => projects(second)).toHaveLength(2);
+  await expect(second.locator('#boardActionsToggle')).toBeEnabled();
+  await expect(second.locator('.kanban-card').filter({ hasText: 'The project being resumed' })).toHaveCount(0);
+  await quickAdd(second, 'The second project ticket', { column: 'doing' });
+  const next = (await projects(second)).find((project) => project.id !== old.id);
+  await expect.poll(() => savedProjectTicket(second, next.id)).toContain('The second project ticket');
+  expect(await savedProjectTicket(second, old.id)).not.toContain('The second project ticket');
+});
+
+test('a failed New board restores the old board and leaves it usable', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Still on the old board');
+  const [old] = await projects(page);
+  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Still on the old board');
+  await page.evaluate(() => {
+    window.__firstTicketStore.arm();
+    window.__firstTicketStore.delayMessages();
+  });
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#newBoardButton').click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(1);
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await page.keyboard.type('Not saved to either board');
+  await releaseProjectCreation(page, 0, true);
+  await expect(page.locator('#statusMessage')).toContainText('Project creation was interrupted.');
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Still on the old board' })).toBeVisible();
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', false);
+  await expect.poll(() => projects(page)).toEqual([old]);
+  expect(await page.evaluate(async () => (await window.__firstTicketStore.store.active()).id)).toBe(old.id);
+  await page.evaluate(() => window.__firstTicketStore.releaseMessages());
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Still on the old board' })).toBeVisible();
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#newBoardButton').click();
+  await expect.poll(() => projectCreationCalls(page)).toBe(2);
+  await page.getByRole('button', { name: 'Add ticket to Doing' }).click();
+  await page.keyboard.type('A fresh attempt');
+  await page.keyboard.press('Enter');
+  await releaseProjectCreation(page, 1);
+  await expect(page.locator('#column-doing .kanban-card').filter({ hasText: 'A fresh attempt' })).toHaveCount(1);
+  await expect.poll(() => projects(page)).toHaveLength(2);
+  expect(await savedProjectTicket(page, old.id)).not.toContain('A fresh attempt');
+});
+
+test('another project leaves the old board visible but inert until it opens', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'First project ticket');
+  const [first] = await projects(page);
+  await expect.poll(() => savedProjectTicket(page, first.id)).toContain('First project ticket');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startNewBoardButton').click();
+  await expect.poll(() => projects(page)).toHaveLength(2);
+  const second = (await projects(page)).find((project) => project.id !== first.id);
+  await page.evaluate((id) => window.__firstTicketStore.store.update(id, { name: 'Second project' }), second.id);
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#connectButton').click();
+  const dialog = page.getByRole('dialog', { name: 'Open a project' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Untitled project/ }).click();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'First project ticket' })).toBeVisible();
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#connectButton').click();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => window.__firstTicketStore.arm('activate'));
+  await dialog.getByRole('button', { name: /Second project/ }).click();
+  await expect.poll(() => projectActivations(page)).toBe(1);
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', true);
+  await expect(page.locator('#boardToolGroup')).toHaveJSProperty('inert', true);
+  await expect(page.locator('.kanban-card').filter({ hasText: 'First project ticket' })).toBeVisible();
+  await releaseProjectActivation(page);
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', false);
+  await expect(page.locator('.kanban-card').filter({ hasText: 'First project ticket' })).toHaveCount(0);
+  await expect(page.locator('#projectName')).toHaveText('Second project');
 });
 
 test('failed board creation allows a fresh attempt without losing typed text', async ({ page }) => {

@@ -2675,10 +2675,17 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
   await chooseBoardFolder(page);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(() => {
-    window.showDirectoryPicker = async () => { throw new window.DOMException('Dismissed', 'AbortError'); };
+    window.showDirectoryPicker = () => new Promise((resolve, reject) => {
+      window.__rejectFolderPicker = () => reject(new window.DOMException('Dismissed', 'AbortError'));
+    });
   });
   await chooseAnotherFolder(page);
+  await expect.poll(() => page.evaluate(() => typeof window.__rejectFolderPicker)).toBe('function');
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', true);
+  await expect(page.locator('#boardToolGroup')).toHaveJSProperty('inert', true);
+  await page.evaluate(() => window.__rejectFolderPicker());
   await expect(page.locator('#directoryPermissionNote')).toContainText('not opened');
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', false);
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
