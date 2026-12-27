@@ -88,7 +88,7 @@
               <button class="secondary-button" id="openAnotherBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>Open another board</span></button>
               <button class="secondary-button" id="exportBundleButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-export"/></svg><span>Export board bundle</span></button>
               <button id="sampleFilesButton" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="sampleFilesDialog" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-folder"/></svg><span>View files</span></button>
-              <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Reload Markdown files" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
+              <button class="secondary-button" id="reloadButton" type="button" role="menuitem" aria-label="Reload from disk" title="Read the files again" disabled><svg class="board-icon" aria-hidden="true"><use href="#board-reload"/></svg><span>Reload from disk</span></button>
               <button class="secondary-button" id="disconnectBoardButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Forget this folder</span></button>
               <button class="secondary-button" id="projectDisconnectButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-signout"/></svg><span>Sign out of OneDrive</span></button>
               <button class="secondary-button" id="projectRemoveButton" type="button" role="menuitem" hidden><svg class="board-icon" aria-hidden="true"><use href="#board-trash"/></svg><span>Remove from this device</span></button>
@@ -127,7 +127,7 @@
             <span id="connectionLabel">Folder not connected</span>
           </div>
           <button class="secondary-button" id="repairButton" type="button" hidden>
-            Review repair
+            Repair…
           </button>
           <button class="secondary-button" id="saveButton" type="button" disabled>
             Save now
@@ -142,7 +142,6 @@
           <h1 class="visually-hidden" id="draftBoardTitle" tabindex="-1">Untitled board</h1>
           <span class="visually-hidden" id="boardAnnouncer" role="status" aria-live="polite" aria-atomic="true"></span>
           <div class="visually-hidden" id="connectedBoardHeading" aria-hidden="true" hidden></div><div class="visually-hidden" id="draftBoardHeading" aria-hidden="true" hidden></div>
-          <p class="visually-hidden" id="workspaceName">Workspace</p>
           <span class="visually-hidden" id="draftBoardStatus" aria-hidden="true" hidden></span><span class="visually-hidden" id="draftMetaDivider" aria-hidden="true" hidden>·</span>
           <span class="visually-hidden" id="sampleMeta" aria-hidden="true" hidden>Sample board</span><span class="visually-hidden" id="sampleMetaDivider" aria-hidden="true" hidden>·</span>
           <div class="command-strip" id="boardToolbar">
@@ -253,7 +252,7 @@
                     Normalize formatting
                   </button>
                   <button class="secondary-button large-button" id="welcomeRepairButton" type="button" hidden>
-                    Review safe repair
+                    Repair…
                   </button>
                   <div class="fallback-import-actions" id="fallbackImportActions" hidden>
                     <button class="primary-button large-button" id="importBoardFilesButton" type="button">
@@ -329,7 +328,7 @@
               <div class="settings-pane" id="settingsGeneralPane" role="tabpanel" aria-labelledby="settingsGeneralTab">
                 <section class="settings-section" aria-labelledby="workspaceSettingsTitle">
                   <div class="settings-section-content">
-                    <h3 class="visually-hidden" id="workspaceSettingsTitle">Workspace identity</h3>
+                    <h3 class="visually-hidden" id="workspaceSettingsTitle">Board name</h3>
                     <label class="field">
                       <span>Board name</span>
                       <input id="configBoardTitle" type="text" maxlength="80" autocomplete="off">
@@ -354,21 +353,20 @@
                 </div>
                 <div class="settings-extra-fields">
                   <label class="field">
-                    <span>Workspace name</span>
-                    <input id="configWorkspaceName" type="text" maxlength="60">
-                  </label>
-                  <label class="field">
                     <span>Time zone</span>
                     <input id="configTimezone" type="text" maxlength="60" aria-describedby="settingsTimezoneHelp">
                     <span class="settings-hint" id="settingsTimezoneHelp">Used for dates and times in reports.</span>
                   </label>
-                  <label class="field color-field">
-                    <span>Board colour</span>
-                    <span class="color-input-wrap">
-                      <input id="configAccent" type="color">
-                      <output id="configAccentValue">#f56843</output>
-                    </span>
-                  </label>
+                  <div class="field color-field">
+                    <label for="configAccent">Board colour</label>
+                    <div class="color-controls">
+                      <span class="color-input-wrap">
+                        <input id="configAccent" type="color">
+                        <output id="configAccentValue">#f56843</output>
+                      </span>
+                      <button class="link-button" id="configAccentReset" type="button" hidden>Standard colour</button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -424,6 +422,7 @@
         </dialog>
 
         <section class="analytics-view" id="analyticsView" hidden aria-label="Analytics">
+          <div class="project-trouble" id="analyticsTrouble"></div>
           <section class="analytics-overview" id="analyticsOverview" aria-label="Board analytics overview">
             <div class="overview-grid">
               <article class="overview-panel">
@@ -493,6 +492,7 @@
         </aside>
 
         <section class="diagrams-view studio" id="diagramsView" hidden aria-label="Diagram studio">
+          <div class="project-trouble" id="diagramsTrouble"></div>
           <h1 class="visually-hidden" id="diagramStudioTitle">Diagram studio</h1>
           <p class="studio-sample-loading" id="studioSampleLoading" role="status" hidden>Finishing your current diagram operation before opening the preview…</p>
           <div class="studio-banners" id="studioBanners"></div>
@@ -561,7 +561,7 @@
       </main>
 
       <footer class="statusbar">
-        <span id="statusMessage" role="status" aria-live="polite">Open the repository to begin.</span>
+        <span id="statusMessage" role="status" aria-live="polite">Open a board to begin.</span>
         <span class="unsaved-indicator" id="unsavedIndicator" hidden>
           <span aria-hidden="true"></span> Unsaved changes
         </span>
@@ -575,7 +575,7 @@
     <div class="studio-print" id="studioPrint" aria-label="Diagram print view" hidden></div>
 
     <dialog class="card-dialog sample-files-dialog" id="sampleFilesDialog" aria-labelledby="sampleFilesTitle">
-      <div class="dialog-header"><h2 id="sampleFilesTitle">Sample Markdown files</h2><button class="icon-button close-dialog-button" id="sampleFilesClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
+      <div class="dialog-header"><h2 id="sampleFilesTitle" tabindex="-1">Sample Markdown files</h2><button class="icon-button close-dialog-button" id="sampleFilesClose" type="button" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button></div>
       <p>These files are generated in this tab. No files are read or written.</p>
       <details open><summary>BOARD.md</summary><pre id="sampleBoardSource"></pre></details>
       <details><summary>KANBAN-CONFIG.md</summary><pre id="sampleConfigSource"></pre></details>
@@ -845,14 +845,14 @@
     <dialog class="confirmation-dialog about-dialog" id="aboutDialog" aria-labelledby="aboutTitle" aria-describedby="aboutVersion">
       <div class="dialog-header">
         <div>
-          <h2 id="aboutTitle">About LedgerBoard</h2>
+          <h2 id="aboutTitle" tabindex="-1">About LedgerBoard</h2>
         </div>
         <button class="icon-button close-dialog-button" type="button" data-close-dialog title="Close" aria-label="Close"><svg class="board-icon" aria-hidden="true"><use href="#board-close"/></svg></button>
       </div>
       <div class="dialog-body about-body">
         <section class="about-explanation" aria-label="About the board and diagrams">
           <h3>Your work. Your files.</h3>
-          <p>Plan tickets in readable Markdown and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
+          <p>Plan tickets in readable text and draw diagrams on a freeform canvas. Use either on its own, or link diagrams to tickets to keep the work and the thinking together.</p>
           <p>No account is needed to start. Choose OneDrive or GitHub to keep the whole project together and open it on any computer you sign in to. Every change saves there by itself.</p>
         </section>
         <p class="about-version" id="aboutVersion">LedgerBoard development build</p>

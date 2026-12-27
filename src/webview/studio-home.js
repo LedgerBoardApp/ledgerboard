@@ -492,7 +492,7 @@
         title: tooltip,
         draggable: !ctx.sample?.active() ? "true" : undefined,
       },
-      el("span", { class: "studio-home__thumb", "data-state": "loading" }, placeholder("loading")),
+      el("span", { class: "studio-home__thumb", "data-state": "loading", "aria-hidden": "true" }, placeholder("loading")),
       el("span", { class: "studio-home__card-body" },
         el("span", { class: "studio-home__card-name", title: tooltip, text: stem }),
         el("span", { class: "studio-home__card-meta" },

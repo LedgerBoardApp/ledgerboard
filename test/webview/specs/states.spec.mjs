@@ -124,8 +124,9 @@ test.describe('load, save, and recovery states', () => {
     await page.locator('#reviewLatestButton').click();
     await expect(page.locator('#saveReviewDetails')).toContainText('Changes since the original base: BOARD.md');
     await expect(page.locator('#replaceReviewedButton')).toBeEnabled();
-    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#replaceReviewedButton').click();
+    await expect(page.locator('#appConfirmDialog')).toBeVisible();
+    await page.locator('#appConfirmDialog').getByRole('button', { name: 'Replace files' }).click();
     await waitForSaved(page);
     expect(await boardSource(page)).toContain('Pending local replacement');
   });
@@ -178,8 +179,8 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page, { scenario: 'invalid' });
 
     await expect(page.locator('#welcomePanel')).toBeVisible();
-    await expect(page.locator('#welcomeTitle')).toHaveText('This board could not be loaded.');
-    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#welcomeTitle')).toHaveText('BOARD.md has a mistake');
+    await expect(page.locator('#saveState')).toBeHidden();
     await expect(page.locator('#addCardButton')).toBeDisabled();
     await expect(page.locator('.kanban-card')).toHaveCount(0);
   });
@@ -188,8 +189,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page, { scenario: 'duplicate-labels' });
 
     await expect(page.locator('#welcomeCopy')).toHaveText(
-      'Duplicate label name "northstar launch". Labels are matched without regard to case or surrounding whitespace. '
-      + 'Rename one label in KANBAN-CONFIG.md while keeping label IDs unchanged so ticket references remain valid.',
+      'Two labels have the same name. Give one a different name and keep their IDs unchanged so tickets still point to the right label. Nothing was changed.',
     );
     await expect(page.locator('#addCardButton')).toBeDisabled();
   });
@@ -197,8 +197,9 @@ test.describe('load, save, and recovery states', () => {
   test('blocks a newer bundle version without rewriting it', async ({ page }) => {
     await openBoard(page, { scenario: 'future-version' });
 
-    await expect(page.locator('#welcomeCopy')).toContainText('Bundle format 2 is not supported');
-    await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'error');
+    await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-CONFIG.md uses a newer version');
+    await expect(page.locator('#welcomeCopy')).toContainText('Open it with a newer version of LedgerBoard');
+    await expect(page.locator('#saveState')).toBeHidden();
     await expect(page.locator('#addCardButton')).toBeDisabled();
   });
 
@@ -206,7 +207,7 @@ test.describe('load, save, and recovery states', () => {
     await openBoard(page, { scenario: 'future-fields' });
 
     await expect(page.locator('#saveStateLabel')).toHaveText('Compatibility review');
-    await expect(page.locator('#statusMessage')).toContainText('compatibility warning');
+    await expect(page.locator('#statusMessage')).toContainText('opened with 3 warnings');
     await expect(page.locator('#toastRegion')).toContainText('Unknown extension fields are preserved');
     const config = await page.evaluate(() => window.ledgerboardHarness.configSource());
     expect(config).toContain('"futureBundleField": true');
@@ -220,8 +221,8 @@ test.describe('load, save, and recovery states', () => {
     await expect(page.locator('#saveStateLabel')).toHaveText('Compatibility review');
     await expect(page.locator('#repairButton')).toBeVisible();
     await boardAction(page, '#boardSettingsButton');
-    await page.locator('#configWorkspaceName').fill('Silent migration attempt');
-    await page.locator('#configWorkspaceName').blur();
+    await page.locator('#configBoardTitle').fill('Silent migration attempt');
+    await page.locator('#configBoardTitle').blur();
     await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })));
 
     await expect(page.locator('#saveStateLabel')).toHaveText('Migration required');
@@ -242,14 +243,16 @@ test.describe('load, save, and recovery states', () => {
 
     await page.evaluate(() => window.ledgerboardHarness.loadError('Formatting drifted.', true));
     await expect(page.locator('#welcomeNormalizeButton')).toBeVisible();
-    await expect(page.locator('#welcomeCopy')).toHaveText('Formatting drifted.');
+    await expect(page.locator('#welcomeCopy')).toHaveText('Correct the file in a text editor and try again. Nothing was changed.');
+    await expect(page.locator('#welcomeDetails')).toContainText('Formatting drifted.');
   });
 
   test('repairs missing directory entries from the load error without changing ticket references', async ({ page }) => {
     await openBoard(page, { scenario: 'missing-directory' });
 
     await expect(page.locator('#welcomeRepairButton')).toBeVisible();
-    await expect(page.locator('#welcomeCopy')).toContainText('Missing label configuration: missing-label');
+    await expect(page.locator('#welcomeCopy')).toContainText('uses the label missing-label');
+    await expect(page.locator('#welcomeDetails')).toContainText('Missing label configuration: missing-label');
     await page.locator('#welcomeRepairButton').click();
 
     await expect(page.locator('#welcomePanel')).toBeHidden();
@@ -383,8 +386,8 @@ test.describe('load, save, and recovery states', () => {
 
   test('shows adapter capabilities and an actionable partial-save state', async ({ page }) => {
     await openBoard(page);
-    await expect(page.locator('#statusMessage')).toContainText('VS Code workspace adapter');
-    await expect(page.locator('#statusMessage')).toContainText('Live external-change detection');
+    await expect(page.locator('#statusMessage')).toContainText('Saved in the folder harness');
+    await expect(page.locator('#statusMessage')).not.toContainText('adapter');
 
     await openCardDialog(page, 'AO-001');
     await page.locator('#cardTitle').fill('Pending provider write');

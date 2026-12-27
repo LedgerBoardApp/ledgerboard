@@ -257,7 +257,7 @@ test('creating a linked drawing announces it without covering the phone shapes',
 });
 
 for (const mode of ['VS Code', 'site']) {
-  test(`a drawn ticket returns to All diagrams from the Board in ${mode}`, async ({ page }) => {
+  test(`a drawn ticket returns to Diagrams from the Board in ${mode}`, async ({ page }) => {
     const errors = watchErrors(page);
     if (mode === 'VS Code') await openBoard(page);
     else {
@@ -271,19 +271,19 @@ for (const mode of ['VS Code', 'site']) {
     await expect(page.locator('#studioCanvas')).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.LedgerBoardStudio.store.getState().document.tickets)).toEqual(['AO-001']);
     await drawRectangle(page, [0, 0], [100, 60], 'A shape');
-    await page.locator('#studioTopbar').getByRole('button', { name: 'Back to ticket AO-001', exact: true }).click();
+    await page.locator('#studioTopbar').getByRole('button', { name: 'AO-001, back to ticket', exact: true }).click();
     await expect(page.locator('#boardView')).toBeVisible();
     await expect(drawer).toBeVisible();
     await drawer.getByRole('button', { name: 'Close' }).click();
     await (mode === 'VS Code' ? page.locator('#diagramsTab') : page.locator('#startDiagramsLink')).click();
     await expect(page.locator('#studioCanvas')).toBeVisible();
-    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'All diagrams', exact: true })).toBeVisible();
+    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true })).toBeVisible();
     if (mode === 'site') {
       await page.locator('#startDiagramsLink').click();
       await expect(page.locator('#studioHome')).toBeVisible();
       await expect(page.locator('#studioCanvas')).toBeHidden();
     } else {
-      await page.locator('#studioTopbar').getByRole('button', { name: 'All diagrams', exact: true }).click();
+      await page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true }).click();
       await expect(page.locator('#studioHome')).toBeVisible();
     }
     expect(errors).toEqual([]);
@@ -306,7 +306,7 @@ for (const mode of ['VS Code', 'site']) {
     await expect(page.locator('[data-card-id="AO-001"]')).toBeFocused();
     await (mode === 'VS Code' ? page.locator('#diagramsTab') : page.locator('#startDiagramsLink')).click();
     await expect(page.locator('#studioCanvas')).toBeVisible();
-    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'All diagrams', exact: true })).toBeVisible();
+    await expect(page.locator('#studioTopbar').getByRole('button', { name: 'Diagrams', exact: true })).toBeVisible();
   });
 }
 
@@ -319,8 +319,8 @@ test('the active Diagrams tab saves an open drawing and shows every diagram', as
   ]);
   await page.locator('[data-card-id="AO-001"]').press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Linked diagrams', exact: true }).click();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Other', exact: true })).toHaveCount(0);
-  await page.locator('#studioHome').getByRole('button', { name: 'Open Launch', exact: true }).click();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Other(?: |$)/ })).toHaveCount(0);
+  await page.locator('#studioHome').getByRole('button', { name: /^Launch(?: |$)/ }).click();
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
   await drawRectangle(page, [0, 0], [100, 60], 'A pending edit');
@@ -328,8 +328,8 @@ test('the active Diagrams tab saves an open drawing and shows every diagram', as
   await page.evaluate(() => window.ledgerboardHarness.releaseDiagramSaves());
   await expect(page.locator('#studioHome')).toBeVisible();
   await expect(page.locator('#studioCanvas')).toBeHidden();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Launch', exact: true })).toBeVisible();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Other', exact: true })).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Launch(?: |$)/ })).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Other(?: |$)/ })).toBeVisible();
   await expect.poll(async () => Object.values(parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).pages.p1.objects)
     .some((object) => object.text === 'A pending edit')).toBe(true);
   expect(errors).toEqual([]);
@@ -377,9 +377,9 @@ for (const viewport of [phone, { width: 360, height: 640 }]) {
       const rows = await row();
       expect(rows[0].name).toBeTruthy();
       expect(rows[0].top).toBeGreaterThanOrEqual(tabsBox.y + tabsBox.height - 1);
-      const scroll = await body.evaluate((element) => ({ x: element.scrollLeft, width: element.scrollWidth, client: element.clientWidth,
+      const scroll = await body.evaluate((element) => ({ width: element.scrollWidth, client: element.clientWidth,
         height: element.scrollHeight, clientHeight: element.clientHeight }));
-      expect(scroll.x).toBe(0);
+      await expect.poll(() => body.evaluate((element) => element.scrollLeft)).toBe(0);
       expect(scroll.width).toBeGreaterThan(scroll.client);
       expect(scroll.height).toBeLessThanOrEqual(scroll.clientHeight + 1);
       await expect(body.locator('.studio-lib-heading:visible, .studio-lib-quick-heading:visible')).toHaveCount(0);
@@ -459,11 +459,11 @@ test('the gallery hides a lone All and resets a removed kind to all diagrams', a
   await expect(filters).toBeVisible();
   await expect(filters.getByRole('button', { name: 'All', exact: true })).toBeVisible();
   await filters.getByRole('button', { name: 'Azure', exact: true }).click();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Azure', exact: true })).toBeVisible();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Flow', exact: true })).toHaveCount(0);
+  await expect(page.locator('#studioHome [data-testid="home-card"][data-path="Azure.ledgerdraw"]').getByTestId('home-card-open')).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Flow(?: |$)/ })).toHaveCount(0);
   await page.evaluate(() => window.ledgerboardHarness.removeDiagramTreeExternally('Azure.ledgerdraw'));
   await expect(filters).toBeHidden();
-  await expect(page.locator('#studioHome').getByRole('button', { name: 'Open Flow', exact: true })).toBeVisible();
+  await expect(page.locator('#studioHome').getByRole('button', { name: /^Flow(?: |$)/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -504,7 +504,7 @@ for (const theme of ['light', 'dark']) {
           path: testInfo.outputPath(`phone-shapes-${theme}.png`), animations: 'disabled',
         });
       }
-      await page.locator('#studioTopbar').getByRole('button', { name: 'Back to ticket AO-001', exact: true }).click();
+      await page.locator('#studioTopbar').getByRole('button', { name: 'AO-001, back to ticket', exact: true }).click();
       await expect(page.locator('#boardView')).toBeVisible();
     }
     await page.setViewportSize({ width: 390, height: 664 });

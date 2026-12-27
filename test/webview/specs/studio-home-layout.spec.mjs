@@ -57,7 +57,7 @@ test.describe('Studio shell at short heights', () => {
       await expect(page.locator('#studioHomeTitle')).toHaveText('Diagrams');
       await expect(page.locator('#studioHomeTitle')).toBeHidden();
       await expect(page.locator('#studioHome [data-testid="home-new"]')).toBeInViewport({ ratio: 1 });
-      await page.locator('#studioHome').getByRole('button', { name: 'Open Checkout', exact: true }).click();
+      await page.locator('#studioHome').getByRole('button', { name: /^Checkout(?: |$)/ }).click();
       await expect(page.locator('#studioHome')).toBeHidden();
       await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Checkout');
       await expect(page.locator('#studioPages')).toBeVisible();

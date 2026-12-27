@@ -117,7 +117,7 @@
 
     function start() {
       if (base && !Number.isInteger(root.history.state?.diagramIndex)) {
-        root.history.replaceState({ diagramIndex: 0 }, "", root.location.href);
+        root.history.replaceState({ ...root.history.state, diagramIndex: 0 }, "", root.location.href);
       }
       if (aboutUrl && isAboutPath()) {
         const target = new URL(root.location.href);
@@ -135,12 +135,17 @@
 
     function writeHistory(state, url, { replace = false } = {}) {
       if (!url || url.href === root.location.href) return false;
-      const takeover = root.LedgerBoardOverlayHistory?.takeover();
-      const next = { ...(takeover || {}), ...state };
-      if (takeover) delete next.ledgerboardOverlay;
-      if (replace || takeover) root.history.replaceState(next, "", url);
-      else root.history.pushState(next, "", url);
-      syncCanonical();
+      const write = () => {
+        if (url.href === root.location.href) return;
+        const takeover = root.LedgerBoardOverlayHistory?.takeover();
+        const next = { ...(takeover || {}), ...state };
+        if (takeover) delete next.ledgerboardOverlay;
+        if (replace || takeover) root.history.replaceState(next, "", url);
+        else root.history.pushState(next, "", url);
+        syncCanonical();
+      };
+      if (root.LedgerBoardOverlayHistory?.route) root.LedgerBoardOverlayHistory.route(write);
+      else write();
       return true;
     }
 

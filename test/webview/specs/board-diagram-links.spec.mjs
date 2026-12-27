@@ -32,7 +32,7 @@ test('discovers real links after the board paints and refreshes an outside edit 
   ]);
   const card = page.locator('[data-card-id="AO-001"]');
   const picture = card.locator('..').locator('.card-linked-preview');
-  await expect(picture).toHaveAccessibleName('Open linked diagram: Launch');
+  await expect(picture).toHaveAccessibleName(/^Launch/);
   expect(await page.evaluate(() => window.__unlinkedCard === document.querySelector('[data-card-id="AO-002"]'))).toBe(true);
   expect(await page.evaluate(() => window.__linkedCard === document.querySelector('[data-card-id="AO-001"]'))).toBe(true);
   await expect(picture.locator('svg[viewBox]')).toBeVisible();
@@ -46,7 +46,7 @@ test('discovers real links after the board paints and refreshes an outside edit 
   outside.pages.p1.objects.a.text = 'Outside edit';
   await page.evaluate((source) => window.ledgerboardHarness.writeDiagramTreeExternally('Launch.ledgerdraw', source), writeDiagram(outside));
   await expect(picture.locator('svg[viewBox]')).toContainText('Outside edit');
-  await expect(picture).toHaveAccessibleName('Open linked diagram: Launch');
+  await expect(picture).toHaveAccessibleName(/^Launch/);
   await picture.click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Launch');
   expect(await page.evaluate(() => window.LedgerBoardStudio.store.getState().document.pages.p1.objects.a.text)).toBe('Outside edit');
@@ -251,7 +251,7 @@ test('the gallery and open diagram use ticket checkboxes and a failed write keep
   await checkbox.uncheck();
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Launch.ledgerdraw')).tickets).toEqual([]);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Open Launch', exact: true }).click();
+  await page.getByRole('button', { name: /^Launch(?: |$)/ }).click();
   await page.getByRole('button', { name: 'Link to a ticket', exact: true }).click();
   await page.evaluate(() => window.ledgerboardHarness.queueDiagramFailure('diagramSave', { message: 'The disk is full.' }));
   await page.getByRole('checkbox', { name: 'AO-001: Confirm research themes' }).click();
@@ -277,14 +277,14 @@ test('the tray links by dragging and a Done ticket uses only a small icon', asyn
   await expect(tray).toBeVisible();
   await tray.getByRole('button', { name: 'Link Tray', exact: true }).dragTo(page.locator('[data-card-id="AO-002"]'));
   await expect.poll(async () => parseDiagram(await hostSource(page, 'Tray.ledgerdraw')).tickets).toEqual(['AO-002']);
-  await expect(page.locator('[data-linked-ticket="AO-002"]')).toHaveAccessibleName('Open linked diagram: Tray');
+  await expect(page.locator('[data-linked-ticket="AO-002"]')).toHaveAccessibleName('Tray');
   expect(errors).toEqual([]);
 });
 
 test('a link preserves unsaved drawing edits and an outside conflict never overwrites either copy', async ({ page }) => {
   const errors = await board(page, [{ path: 'Launch.ledgerdraw', source: diagramSource('launch', 'Launch') }]);
   await page.locator('.view-tab[data-view="diagrams"]').click();
-  await page.getByRole('button', { name: 'Open Launch', exact: true }).click();
+  await page.getByRole('button', { name: /^Launch(?: |$)/ }).click();
   await page.evaluate(() => window.ledgerboardHarness.holdDiagramSaves());
   await drawRectangle(page, [0, 0], [100, 60], 'Unsaved link edit');
   await page.getByRole('button', { name: 'Link to a ticket', exact: true }).click();
@@ -338,19 +338,19 @@ test('sample pictures and gallery stay inside the sample', async ({ page }) => {
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   for (const [id, name] of [['AO-007', 'Launch flow'], ['AO-004', 'Hosting on Azure'], ['AO-008', 'Sign-up reporting']]) {
     const link = page.locator(`[data-linked-ticket="${id}"]`);
-    await expect(link).toHaveAccessibleName(`Open linked diagram: ${name}`);
+    await expect(link).toHaveAccessibleName(name);
     await expect(link.locator('svg[viewBox]')).toBeVisible();
   }
   await page.locator('#startDiagramsLink').click();
   await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
-  await page.locator('[data-testid="home-card-open"][aria-label="Open Hosting on Azure"]').click();
+  await page.locator('[data-testid="home-card-open"]').filter({ hasText: 'Hosting on Azure' }).click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Hosting on Azure');
-  await page.getByRole('button', { name: 'Back to diagrams' }).click();
+  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
   await expect(page.locator('[data-testid="home-card"]')).toHaveCount(7);
-  await page.locator('[data-testid="home-card-open"][aria-label="Open Hosting on Azure"]').click();
+  await page.locator('[data-testid="home-card-open"]').filter({ hasText: 'Hosting on Azure' }).click();
   await page.locator('#startBoardLink').click();
   await page.locator('[data-linked-ticket="AO-004"]').click();
-  await page.getByRole('button', { name: 'Back to ticket AO-004' }).click();
+  await page.getByRole('button', { name: 'AO-004, back to ticket' }).click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await expect(page.locator('[data-linked-ticket="AO-004"]')).toBeFocused();
   expect(errors).toEqual([]);
@@ -582,7 +582,7 @@ test('the browser and Studio Back return to the same real ticket and focus its c
   await expect(page.locator('#boardView')).toBeVisible();
   await expect(card).toBeFocused();
   await link.click();
-  await page.getByRole('button', { name: 'Back to ticket AO-001' }).click();
+  await page.getByRole('button', { name: 'AO-001, back to ticket' }).click();
   await expect(page.locator('#boardView')).toBeVisible();
   await expect(card).toBeFocused();
   expect(errors).toEqual([]);

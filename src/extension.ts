@@ -97,7 +97,7 @@ async function validateBoard(context: vscode.ExtensionContext): Promise<void> {
   try {
     const validation = repository.validate(await repository.read());
     const warningDetail = validation.warnings.length > 0
-      ? ` ${validation.warnings.length} compatibility warning(s) require review.`
+      ? ` ${validation.warnings.length} compatibility warning${validation.warnings.length === 1 ? ' requires' : 's require'} review.`
       : '';
     const summary = `LedgerBoard bundle format v${validation.bundleVersion} is valid: ${validation.cardCount} ticket${validation.cardCount === 1 ? '' : 's'}, ${validation.config.entities.length} label${validation.config.entities.length === 1 ? '' : 's'}, ${validation.config.people.length} people, ${validation.historyEvents.length} history events.${warningDetail}`;
     if (validation.requiresMigration) {
@@ -162,7 +162,7 @@ async function repairRepository(context: vscode.ExtensionContext, repository: Bo
     }
 
     const confirmation = await vscode.window.showWarningMessage(
-      `Repair this board? LedgerBoard will apply ${preview.repairs.length} safe repair(s), create ${REPAIR_BACKUP_FILE}, and validate the result.`,
+      `Repair this board? LedgerBoard will apply ${preview.repairs.length} safe repair${preview.repairs.length === 1 ? '' : 's'}, create ${REPAIR_BACKUP_FILE}, and validate the result.`,
       { modal: true, detail: describeRepairPreview(preview) },
       'Repair and validate',
     );
@@ -233,7 +233,7 @@ async function normalizeRepository(context: vscode.ExtensionContext, repository:
 
     const changes = [...new Set(analysis.errors.map((item) => item.message))];
     const confirmation = await vscode.window.showWarningMessage(
-      `Normalize BOARD.md formatting? LedgerBoard will fix ${changes.length} formatting issue(s) without changing cards or history.`,
+      `Normalize BOARD.md formatting? LedgerBoard will fix ${changes.length} formatting issue${changes.length === 1 ? '' : 's'} without changing cards or history.`,
       { modal: true, detail: changes.slice(0, 5).join('\n') },
       'Normalize',
     );

@@ -51,7 +51,7 @@
       "data-demo-card-id": item.id,
       "data-tone": tone(sample.color(entity.color, entity.id)),
       class: `landing-card${item.checked || item.columnId === "done" ? " is-complete" : ""}`,
-      "aria-label": [entity.name, item.id, item.title, item.detailValues.description, item.priority, person?.name || "No one yet"].filter(Boolean).join(", "),
+      "aria-label": [item.id, entity.name, item.title, item.detailValues.description, item.priority, person?.name || "No one yet"].filter(Boolean).join(", "),
     });
     const top = record("div", { class: "card-topline" }, [
       record("span", { class: "card-id" }, [text(item.id)]), " ",

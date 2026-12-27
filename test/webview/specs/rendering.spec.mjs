@@ -29,14 +29,14 @@ test.describe('board rendering', () => {
     await expect(card).toContainText('Alex Smith');
   });
 
-  test('applies the configured accent and workspace name', async ({ page }) => {
+  test('keeps the legacy default coral without exposing the workspace name', async ({ page }) => {
     await openBoard(page);
 
-    await expect(page.locator('#workspaceName')).toHaveText('Harness workspace');
+    await expect(page.locator('#workspaceName')).toHaveCount(0);
     await expect(page.locator('#boardTitle')).toHaveText('Harness board');
     const accent = await page.evaluate(() =>
-      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
-    expect(accent).toBe('#e24a35');
+      getComputedStyle(document.documentElement).getPropertyValue('--board-accent').trim());
+    expect(accent).toBe('');
   });
 
   test('reports board statistics from the loaded bundle', async ({ page }) => {

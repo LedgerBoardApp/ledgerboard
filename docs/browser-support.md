@@ -17,9 +17,9 @@ may remember only the `FileSystemDirectoryHandle`. On refresh or a later visit i
 profile, LedgerBoard checks read/write permission without prompting and automatically opens and
 validates the current files if access is granted. The application root still shows **Home**; choose
 **Continue** to return to the restored board. Direct landing-page or sample entry, including a
-reload, defers file reads; return to **Home > Open folder > Open previous board** to open them
-explicitly. Otherwise, **Reauthorize previous board** requests access to the saved folder from a
-user gesture. A canceled or invalid selection does not replace the last successfully opened folder.
+reload, defers file reads; return to **Home > open your own** to open them explicitly.
+If access needs review, the page asks you to open the project again; it requests access to the
+saved folder only when you press that button. A canceled or invalid selection does not replace the last successfully opened folder.
 LedgerBoard stores no board text for reconnect unless a field question is still open; only the
 values in both places and that field's original value are kept, so closing the tab loses neither.
 
@@ -29,9 +29,8 @@ edits from VS Code or another program working in that same folder. A conflicting
 for a nonmodal decision; raw Markdown and recovery export remain available. This is local
 filesystem detection, not an instant cross-device synchronization service.
 
-Before **Choose board folder**, the **What happens next** panel explains the folder-wide grant,
-why saving needs write access, and that board content is not uploaded. The browser controls its own
-picker and permission prompt. **Forget board folder** removes the saved reference, not local files.
+The browser controls its own picker and permission prompt. **Forget this folder** removes the
+saved reference, not local files.
 
 The workspace header switches between **Home**, **Board**, and **Diagrams** without reloading.
 The landing page offers **New board** and **New diagram**; **Open a project** opens a project

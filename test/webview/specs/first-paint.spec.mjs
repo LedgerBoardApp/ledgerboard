@@ -108,6 +108,13 @@ async function folder(page) {
       }
       return getFileHandle.call(this, name, options);
     };
+    const entries = window.FileSystemDirectoryHandle.prototype.entries;
+    window.FileSystemDirectoryHandle.prototype.entries = function () {
+      if (this.name === 'Folder name' && window.sessionStorage.getItem('ledgerboard-test-folder-away')) {
+        return { next: () => Promise.reject(new window.DOMException('Folder unavailable', 'NotFoundError')) };
+      }
+      return entries.call(this);
+    };
     window.showDirectoryPicker = async () => {
       window.sessionStorage.setItem('ledgerboard-test-folder-choosers', String(Number(window.sessionStorage.getItem('ledgerboard-test-folder-choosers') || 0) + 1));
       const root = await navigator.storage.getDirectory();
@@ -1421,9 +1428,11 @@ for (const [target, route] of ['BOARD.md', 'Folder name'].flatMap((target) =>
         await expect(page.locator('#toastRegion')).toHaveText('');
         await page.locator('#startContinue').click();
       }
-      await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-      await expect(page.locator('#folderRecoveryFiles')).toContainText('BOARD.md: Missing');
-      await expect(page.locator('#openSavedBoardButton')).toHaveText('Open previous board');
+      await expect(page.locator('#welcomePanel')).toBeVisible();
+      await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+      await expect(page.locator('#welcomeTitle')).toHaveText(target === 'BOARD.md' ? 'BOARD.md is missing from Folder name' : 'Folder name cannot be found');
+      await expect(page.locator(target === 'BOARD.md' ? '#welcomeRetryButton' : '#welcomeConnectButton'))
+        .toHaveText(target === 'BOARD.md' ? 'Try again' : 'Choose the folder');
       await expect.poll(() => page.evaluate(() => localStorage.getItem('ledgerboard.start.project'))).toBe('Garden plan');
       await page.evaluate(async ({ target, source }) => {
         if (target === 'Folder name') window.sessionStorage.removeItem('ledgerboard-test-folder-away');

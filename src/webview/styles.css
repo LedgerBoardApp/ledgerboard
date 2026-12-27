@@ -2065,7 +2065,7 @@ dialog::backdrop {
   line-height: 1.5;
 }
 
-.about-storage { margin-top: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.about-storage { margin-top: 12px; color: var(--ink-soft); font-size: 16px; line-height: 1.5; }
 .about-storage summary { cursor: pointer; }
 .about-storage p { margin-top: 6px; }
 

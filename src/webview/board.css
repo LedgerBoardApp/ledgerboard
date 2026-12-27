@@ -5,12 +5,18 @@
 
 :root { --board-accent-readable: var(--board-accent-light, var(--coral)); }
 :root[data-theme="dark"], :root.dark:has(body[data-start-host="true"]), :root:has(body.vscode-dark), :root:has(body.vscode-high-contrast:not(.vscode-high-contrast-light)) { --board-accent-readable: var(--board-accent-dark, var(--coral)); }
+:root { --board-button: var(--board-button-light, var(--coral)); --board-button-hover: var(--board-button-hover-light, var(--coral-h)); --board-button-text: var(--board-button-text-light, var(--on)); }
+:root[data-theme="dark"], :root.dark:has(body[data-start-host="true"]), :root:has(body.vscode-dark), :root:has(body.vscode-high-contrast:not(.vscode-high-contrast-light)) { --board-button: var(--board-button-dark, var(--coral)); --board-button-hover: var(--board-button-hover-dark, var(--coral-h)); --board-button-text: var(--board-button-text-dark, var(--on)); }
 :root body :is(h1, h2, h3)[tabindex]:focus, :root body dialog h2:focus { outline: none; }
 #diagramsView:has(#studioHome:not([hidden])) #diagramStudioTitle { display: none; }
-.about-dialog .dialog-header h2, .confirmation-dialog h2 { font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
-.about-dialog .about-body p, .confirmation-dialog .confirmation-body p { font-size: 15px; line-height: 1.5; }
-.about-dialog .close-dialog-button { width: 36px; height: 36px; padding: 0; }
-.about-dialog .close-dialog-button svg { width: 18px; height: 18px; }
+.about-dialog .dialog-header h2, .confirmation-dialog h2, .sample-files-dialog h2, .diagram-transfer h2 { font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
+.about-dialog .about-body p, .confirmation-dialog .confirmation-body p, .sample-files-dialog > p { font-size: 15px; line-height: 1.5; }
+:is(.confirmation-dialog, .sample-files-dialog) .close-dialog-button, .start-dialog .start-close, .board-drawer .close-dialog-button, #startGuideClose, #settingsCloseIcon, #projectPlaceClose, #projectRenameClose {
+  position: absolute; top: 20px; right: 20px; display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 9px;
+}
+:is(.confirmation-dialog, .sample-files-dialog) .close-dialog-button svg, .start-dialog .start-close svg, .board-drawer .close-dialog-button svg, #startGuideClose svg, #settingsCloseIcon svg, #projectPlaceClose svg, #projectRenameClose svg { width: 18px; height: 18px; }
+:is(.confirmation-dialog, .sample-files-dialog) .dialog-header h2 { padding-right: 40px; }
+#settingsCloseIcon { top: 21px; right: 21px; }
 
 .board-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
 .board-icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -555,7 +561,11 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .settings-file-detail { margin: 25px 0 0; padding: 17px; color: var(--drawer-ink); background: var(--drawer-soft); border-radius: 12px; }
 .settings-file-detail p { margin: 5px 0 0; color: var(--drawer-muted); font-size: 14px; line-height: 1.5; }
 .settings-extra-fields { display: grid; gap: 15px; margin-top: 21px; }
-.settings-extra-fields .color-field { max-width: 220px; }
+.settings-extra-fields .color-field { max-width: 320px; }
+.color-field > label { display: block; }
+.color-controls { display: flex; align-items: center; gap: 13px; }
+.color-controls .color-input-wrap { width: 145px; flex: 0 0 145px; }
+.color-controls .link-button { flex: none; }
 .board-drawer .color-input-wrap { min-height: 43px; margin-top: 7px; padding: 7px 10px; color: var(--drawer-ink); background: var(--drawer-card); border-color: var(--drawer-line); border-radius: 9px; }
 .board-drawer .color-input-wrap input { width: 29px; height: 26px; padding: 0; border: 0; }
 .board-drawer .color-input-wrap output { color: var(--drawer-muted); font: 13px/1.4 var(--mono); }
@@ -575,14 +585,14 @@ body:has(.board-drawer[open]) { overflow: hidden; }
 .directory-color:focus-within { outline: 2px solid var(--drawer-violet); outline-offset: 2px; }
 .directory-fields { display: flex; min-width: 0; min-height: 39px; border: 1px solid var(--drawer-line); border-radius: 9px; }
 .board-drawer .directory-fields input[type="text"] { width: 0; min-width: 0; height: 37px; flex: 1 1 60%; margin: 0; padding: 7px 11px; color: var(--drawer-ink); background: transparent; border: 0; border-radius: 9px; font: 420 15px/1.5 var(--font); }
-.board-drawer .directory-fields .entity-id-input, .board-drawer .directory-fields .person-id-input { flex: 0 1 37%; padding-inline: 8px; color: var(--drawer-muted); border-left: 1px solid var(--drawer-edge); border-radius: 0 8px 8px 0; font: 11px/1.4 var(--mono); }
+.board-drawer .directory-fields input:is(.entity-id-input, .person-id-input) { flex: 0 1 37%; padding-inline: 8px; color: var(--drawer-quiet); border-left: 1px solid var(--drawer-edge); border-radius: 0 8px 8px 0; font: 11px/1.4 var(--mono); }
 .board-drawer .directory-fields input:focus-visible { position: relative; z-index: 1; outline-width: 3px; outline-offset: 2px; }
 .board-drawer .remove-entity-button, .board-drawer .remove-person-button { grid-column: auto; grid-row: auto; width: 30px; height: 30px; padding: 0; color: var(--drawer-muted); background: transparent; border: 0; border-radius: 7px; font: 400 20px/1 var(--font); }
 .board-drawer .remove-entity-button:hover, .board-drawer .remove-person-button:hover { color: var(--drawer-danger); background: var(--drawer-soft); }
 .column-list { gap: 9px; margin-top: 12px; }
 .column-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; min-height: 39px; padding: 0; background: transparent; border: 0; }
 .column-order-actions { gap: 3px; }
-.column-order-button, .remove-column-button { width: 27px; height: 30px; color: var(--drawer-muted); background: transparent; border: 0; border-radius: 6px; }
+.column-order-button, .remove-column-button { width: 30px; height: 30px; color: var(--drawer-muted); background: transparent; border: 0; border-radius: 7px; font: 400 20px/1 var(--font); }
 .column-order-button:hover:not(:disabled), .remove-column-button:hover:not(:disabled) { color: var(--drawer-ink); background: var(--drawer-soft); border: 0; }
 .column-name-input { min-width: 0; height: 39px; padding: 7px 11px; color: var(--drawer-ink); background: var(--drawer-card); border: 1px solid var(--drawer-line); border-radius: 9px; font: 420 15px/1.5 var(--font); }
 .column-name-input:focus-visible { outline: 3px solid var(--drawer-violet); outline-offset: 2px; }
@@ -1074,7 +1084,6 @@ body[data-sample="true"] .card-entity { color: color-mix(in srgb, var(--entity-c
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) .command-strip { display: none; }
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #kanbanBoard,
 .app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #mobileColumnTabs { display: none; }
-.app-shell[data-view="board"]:has(#welcomePanel[data-state="error"]) #welcomeNewBoardButton { display: none; }
 .welcome-panel[data-state="error"] { display: block; max-width: 648px; margin: 0 auto; padding: clamp(40px, 15vh, 150px) 24px 48px; align-self: start; }
 .welcome-panel[data-state="error"] h2 { font-size: clamp(26px, 3.1vw, 36px); font-weight: 760; line-height: 1.14; letter-spacing: -.036em; text-wrap: balance; overflow-wrap: anywhere; }
 .welcome-panel[data-state="error"] h2:focus { outline: none; }
@@ -1093,6 +1102,11 @@ body[data-sample="true"] .card-entity { color: color-mix(in srgb, var(--entity-c
 .welcome-panel[data-state="error"] details p { margin-top: 6px; color: var(--ink-2); font: 14px/1.55 var(--mono); }
 .welcome-panel[data-state="error"] .welcome-help { display: inline-block; margin-top: 18px; color: var(--ink-2); font-size: 15px; text-underline-offset: 3px; }
 .welcome-panel[data-state="error"] .welcome-help[hidden] { display: none; }
+.project-trouble { width: 100%; min-width: 0; min-height: 0; }
+#diagramsView[data-folder-blocked="true"], #analyticsView[data-board-trouble="true"] { display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; overflow: auto; }
+#diagramsView[data-folder-blocked="true"] > :not(#diagramsTrouble),
+#analyticsView[data-board-trouble="true"] > :not(#analyticsTrouble) { display: none !important; }
+#diagramsTrouble, #analyticsTrouble { flex: 1; }
 @media (max-width: 560px) {
   .welcome-panel[data-state="error"] { padding: 44px 18px; }
   .welcome-panel[data-state="error"] > p { font-size: 16.5px; }

@@ -419,7 +419,7 @@
   function diagramTreeRequest(message) {
     const rules = treeRules();
     if (!diagramTreeState.available) {
-      throw new DiagramTreeFailure("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+      throw new DiagramTreeFailure("Choose a local folder to browse its diagrams.", "permission");
     }
     if (message.type === "diagramCreate") {
       const segments = treeSegments(message.path);

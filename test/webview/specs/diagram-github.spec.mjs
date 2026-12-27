@@ -26,7 +26,7 @@ test('the site diagram shortcut opens a whole GitHub project and keeps ticket li
   await dialog.getByRole('button', { name: /work/ }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#studioHome')).toBeVisible();
-  await page.locator('#studioHome').getByRole('button', { name: 'Open GitHub existing', exact: true }).click();
+  await page.locator('#studioHome').getByRole('button', { name: /^GitHub existing(?: |$)/ }).click();
   await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('GitHub existing');
   await expect(page.locator('#studioCanvas')).toBeFocused();
   expect(await page.evaluate(() => window.__projectGithub.connections)).toBe(1);

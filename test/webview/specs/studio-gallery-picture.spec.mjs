@@ -147,7 +147,7 @@ test('horizontal arrows and Tab follow reading order while Enter opens the focus
     { path: 'Beta.ledgerdraw', source: diagramSource('beta', 'Beta') },
     { path: 'Gamma.ledgerdraw', source: diagramSource('gamma', 'Gamma') },
   ], sidebar: false });
-  const open = (name) => home(page).getByRole('button', { name: `Open ${name}`, exact: true });
+  const open = (name) => home(page).getByRole('button', { name: new RegExp(`^${name}(?: |$)`) });
   await open('Alpha').focus();
   await page.keyboard.press('ArrowRight');
   await expect(open('Beta')).toBeFocused();
@@ -180,7 +180,7 @@ test('vertical arrows choose the picture above or below while horizontal arrows 
     source: diagramSource(`drawing-${index + 1}`, `Drawing ${String(index + 1).padStart(2, '0')}`),
   }));
   const errors = await openDiagrams(page, { seed, sidebar: false, viewport: { width: 1280, height: 820 } });
-  const open = (number) => home(page).getByRole('button', { name: `Open Drawing ${String(number).padStart(2, '0')}`, exact: true });
+  const open = (number) => home(page).getByRole('button', { name: new RegExp(`^Drawing ${String(number).padStart(2, '0')}(?: |$)`) });
   const columns = await home(page).locator('.studio-home__grid').evaluate((grid) =>
     getComputedStyle(grid).gridTemplateColumns.split(' ').length);
   expect(columns).toBe(4);
@@ -222,7 +222,7 @@ test('Recent is the first row at twelve diagrams and the picture tooltip says wh
   await expect(recent.locator('.studio-home__card-name')).toHaveText(['Drawing 12', 'Drawing 01', 'Drawing 02', 'Drawing 03']);
   await expect(home(page).getByTestId('home-section').first()).toHaveAttribute('data-section', 'recent');
   await expect(home(page).locator('[data-section="top"] .studio-home__card')).toHaveCount(12);
-  const open = recent.getByRole('button', { name: 'Open Drawing 12', exact: true });
+  const open = recent.getByRole('button', { name: /^Drawing 12(?: |$)/ });
   await expect(open).toHaveAttribute('title', 'Drawing 12\nChanged 2 days ago');
   await expect(recent.locator('.studio-home__card-name').first()).toHaveAttribute('title', 'Drawing 12\nChanged 2 days ago');
   await open.click();
@@ -248,8 +248,8 @@ test('deleting a grouped diagram focuses the next grouped picture when Recent re
   await grouped.getByRole('button', { name: 'Actions for Drawing 02', exact: true }).click();
   await menuItem(page, 'Move to trash…').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Move to trash', exact: true }).click();
-  await expect(grouped.getByRole('button', { name: 'Open Drawing 03', exact: true })).toBeFocused();
-  await expect(recent.getByRole('button', { name: 'Open Drawing 03', exact: true })).not.toBeFocused();
+  await expect(grouped.getByRole('button', { name: /^Drawing 03(?: |$)/ })).toBeFocused();
+  await expect(recent.getByRole('button', { name: /^Drawing 03(?: |$)/ })).not.toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -304,7 +304,7 @@ test('New opens editable starting pictures, keeps generic templates and gives ea
   expect(first.id).not.toBe('hosting-on-gcp');
   expect(Object.values(first.pages.p1.objects).some((object) => object.shape === 'cloud-boundaries.google-project')).toBe(true);
   await page.getByTestId('topbar-home').click();
-  await expect(home(page).getByRole('button', { name: 'Open Web app on Google Cloud', exact: true })).toBeFocused();
+  await expect(home(page).getByRole('button', { name: /^Web app on Google Cloud(?: |$)/ })).toBeFocused();
   await trigger.click();
   await dialog.getByRole('button', { name: 'Web app on Google Cloud', exact: true }).click();
   await expect.poll(() => openPath(page)).toBe('Web app on Google Cloud 2.ledgerdraw');
@@ -321,7 +321,7 @@ test('Back shows the gallery and focuses the same picture; Forward reopens it', 
     { path: 'Second.ledgerdraw', source: diagramSource('second', 'Second') },
   ]);
   await homeOpen(page, 'Open a project', '#projectPlaceComputer');
-  const picture = home(page).getByRole('button', { name: 'Open Hosting', exact: true });
+  const picture = home(page).getByRole('button', { name: /^Hosting(?: |$)/ });
   await expect(picture).toBeVisible();
   await picture.click();
   await expect(page.getByTestId('topbar-title')).toHaveText('Hosting');
@@ -343,7 +343,7 @@ test('deleting a diagram focuses the next picture and cancelling preserves the c
     { path: 'Next.ledgerdraw', source: diagramSource('next', 'Next') },
   ], sidebar: false });
   const first = card(page, 'First.ledgerdraw');
-  const next = home(page).getByRole('button', { name: 'Open Next', exact: true });
+  const next = home(page).getByRole('button', { name: /^Next(?: |$)/ });
   await first.getByRole('button', { name: 'Actions for First' }).click();
   await menuItem(page, 'Move to trash…').click();
   const dialog = page.getByRole('dialog');
@@ -371,13 +371,13 @@ test('permanent deletion in a folder focuses the next and then the previous pict
   await menuItem(page, 'Delete…').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently', exact: true }).click();
   await expect(hosting).toHaveCount(0);
-  await expect(home(page).getByRole('button', { name: 'Open Launch', exact: true })).toBeFocused();
+  await expect(home(page).getByRole('button', { name: /^Launch(?: |$)/ })).toBeFocused();
   const launch = card(page, 'Launch.ledgerdraw');
   await launch.getByRole('button', { name: 'Actions for Launch' }).click();
   await menuItem(page, 'Delete…').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently', exact: true }).click();
   await expect(launch).toHaveCount(0);
-  await expect(home(page).getByRole('button', { name: 'Open Alpha', exact: true })).toBeFocused();
+  await expect(home(page).getByRole('button', { name: /^Alpha(?: |$)/ })).toBeFocused();
 });
 
 test('gallery cards move to a folder with a real mouse drag', async ({ page }) => {
@@ -398,6 +398,6 @@ test('the sample creates an editable cloud starting point in this tab', async ({
   await expect(page.getByTestId('topbar-title')).toHaveText('Web app on AWS');
   await expect.poll(() => page.evaluate(() => Object.values(window.LedgerBoardStudio.store.getState().document.pages.p1.objects)
     .some((object) => object.shape === 'cloud-boundaries.aws-cloud'))).toBe(true);
-  await page.getByRole('button', { name: 'Back to diagrams', exact: true }).click();
-  await expect(home(page).getByRole('button', { name: 'Open Web app on AWS', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Diagrams', exact: true }).click();
+  await expect(home(page).getByRole('button', { name: /^Web app on AWS(?: |$)/ })).toBeVisible();
 });

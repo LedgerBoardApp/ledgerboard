@@ -307,8 +307,8 @@ test('hand-written long names and ticket text open intact and stay within card e
   await expect(page.locator('#cardDescriptionError')).toBeHidden();
   await page.locator('#cardPanelClose').click();
   await openSettings(page);
-  await expect(page.locator('#configWorkspaceName')).toHaveValue(values.workspace);
-  await expect(page.locator('#configWorkspaceName')).toHaveAttribute('maxlength', '60');
+  await expect(page.locator('#configWorkspaceName')).toHaveCount(0);
+  expect(await page.evaluate(() => window.ledgerboardHarness.configSource())).toContain(values.workspace);
   await expect(page.locator('#configBoardTitle')).toHaveValue(values.board);
   await expect(page.locator('#configBoardTitle')).toHaveAttribute('maxlength', '80');
   await openSettings(page, 'people');

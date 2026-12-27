@@ -59,7 +59,7 @@ test('the Website launch sample uses the exact board and real local editing', as
   await expect(page.locator('.kanban-card[data-card-id="AO-008"] .card-entity')).toHaveText('Engineering');
   await expect(page.locator('.kanban-card[data-card-id="AO-004"] .card-assignee')).toContainText('Alex');
   await expect(page.locator('.kanban-card[data-card-id="AO-006"]')).toContainText('Show a confirmation after each successful submission.');
-  await expect(linked(page)).toHaveAccessibleName('Open linked diagram: Launch flow');
+  await expect(linked(page)).toHaveAccessibleName('Launch flow');
   await expect(linked(page)).toHaveAttribute('href', /#flow$/);
   await expect(linked(page).locator('svg[viewBox]')).toBeVisible();
   await expect(linked(page).locator('svg use[href="#board-arrow"]')).toHaveCount(1);
@@ -204,7 +204,7 @@ test('sample colors follow the approved dark palette without changing stored or 
   await page.keyboard.press('Escape');
   await boardAction(page, '#boardSettingsButton');
   await page.locator('#settingsPeopleTab').click();
-  await page.getByLabel('Product color').evaluate((input) => {
+  await page.getByLabel('Product colour').evaluate((input) => {
     input.value = '#123456';
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
@@ -231,7 +231,8 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
   await page.locator('#startHomeLink').click();
   await page.locator('#startTogetherLink').click();
   await expect(board(page)).toBeVisible();
-  await expect(page.locator('#sampleReturn')).toHaveText('Back to Untitled project');
+  await expect(page.locator('#sampleReturn')).toHaveText('Back to my project');
+  await expect(page.locator('#sampleStartOwnButton')).toHaveText('Back to my project');
   await returnFromSample(page);
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await boardAction(page, '#projectGuideButton');
@@ -246,6 +247,49 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
   await page.locator('#startContinue').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
 });
+
+test('the sample button returns to the real project and keeps its tickets as they were', async ({ page }) => {
+  await realDraft(page);
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await expect(board(page)).toBeVisible();
+  await expect(page.locator('#sampleStartOwnButton')).toHaveText('Back to my project');
+  await page.locator('#sampleStartOwnButton').click();
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Real draft ticket');
+  await expect(page.locator('#saveStateLabel')).toHaveText('Gone when this tab closes');
+});
+
+for (const route of ['direct', 'start', 'same tab', 'second tab', 'ticket', 'drawing']) {
+  test(`the sample restores a remembered browser project from ${route}`, async ({ page }) => {
+    await page.goto('/?standalone');
+    await page.locator('#startNewBoardButton').click();
+    await quickAdd(page, 'Plant the beans');
+    await expect.poll(() => page.evaluate(async () => {
+      const store = window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+      const project = await store.active();
+      return project ? await store.read(project.id, 'BOARD.md') : '';
+    })).toContain('Plant the beans');
+    let target = page;
+    if (route === 'second tab') {
+      target = await page.context().newPage();
+      await target.goto('/?standalone#example');
+    } else if (route === 'same tab') {
+      await page.evaluate(() => { window.location.hash = 'example'; });
+    } else {
+      await page.goto('about:blank');
+      await page.goto(route === 'drawing' ? '/?standalone#flow' : route === 'start' ? '/?standalone' : '/?standalone#example');
+      if (route === 'start') await page.locator('#startTogetherLink').click();
+    }
+    if (route === 'ticket') await target.locator('[data-card-id="AO-007"] h3').click();
+    await expect(target.locator('#sampleStartOwnButton')).toHaveText('Back to my project');
+    await target.locator('#sampleStartOwnButton').click();
+    await expect(target.locator('#boardView')).toBeVisible();
+    await expect(target.locator('[data-card-id="AO-001"]')).toContainText('Plant the beans');
+    await expect(target.locator('#sampleMeta')).toBeHidden();
+    if (target !== page) await target.close();
+  });
+}
 
 test('the Quick guide close event cannot steal a later deliberate sample link focus', async ({ page }) => {
   await page.goto('/?standalone');
@@ -280,7 +324,7 @@ test('linked flow opens genuine Studio, keeps edits and returns keyboard focus t
   await expect(page.locator('[data-testid="topbar-tickets"] [data-ticket="AO-007"]')).toBeEnabled();
   await drawRectangle(page, [0, 0], [100, 60], 'Sample-only edit');
   await expect(page.locator('#studioScene')).toContainText(/Sample-only\s*edit/);
-  await page.getByRole('button', { name: 'Back to ticket AO-007' }).click();
+  await page.getByRole('button', { name: 'AO-007, back to ticket' }).click();
   await expect(board(page)).toBeVisible();
   await expect(linked(page)).toBeFocused();
   await page.goBack();
@@ -432,7 +476,7 @@ test('available real linked metadata exposes a sibling accessible action without
   await expect(page.locator('#studioHome .studio-home__card-name')).toHaveText('Checkout');
   await page.locator('.view-tab[data-view="board"]').click();
   const action = page.locator('[data-linked-ticket="AO-001"]');
-  await expect(action).toHaveAccessibleName('Open linked diagram: Checkout');
+  await expect(action).toHaveAccessibleName('Checkout');
   await expect(page.locator('.kanban-card [data-linked-ticket]')).toHaveCount(0);
   await action.focus();
   await page.keyboard.press('Enter');

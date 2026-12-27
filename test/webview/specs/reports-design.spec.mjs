@@ -452,6 +452,27 @@ test('comparisons need the previous period and repeated finishes open the distin
   await expect(page.locator('#analyticsDrilldown [data-analytics-card-id]')).toHaveCount(1);
 });
 
+test('nothing finished is said plainly and only compares when the previous period had finishes', async ({ page }) => {
+  await reports(page);
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    const model = window.LedgerBoardModel;
+    const baseline = [{ at: '2025-12-01T08:00:00.000Z', card: 'AO-001', event: 'moved', from: 'inbox', to: 'doing', area: 'northstar', title: 'Confirm research themes', priority: 'P2' }];
+    harness.externalWrite({ historySource: model.appendHistory('# Kanban History\n\n## Events\n', baseline) });
+  });
+  await expect(page.locator('#analyticsTitle')).toContainText('None were finished in the last 30 days.');
+  await expect(page.locator('#analyticsTitle')).not.toContainText('30 days before');
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    const model = window.LedgerBoardModel;
+    const events = ['AO-001', 'AO-002', 'AO-003', 'AO-004'].map((card, index) => ({
+      at: `2026-01-${21 + index}T08:00:00.000Z`, card, event: 'moved', from: 'doing', to: 'done', area: 'northstar', title: `Ticket ${index + 1}`, priority: 'P2',
+    }));
+    harness.externalWrite({ historySource: model.appendHistory(harness.historySource(), events) });
+  });
+  await expect(page.locator('#analyticsTitle')).toContainText('None were finished in the last 30 days, 4 in the 30 days before.');
+});
+
 test('reports rounds usual and nearly-always time but counts ages in whole days', async ({ page }) => {
   await reports(page);
   await page.evaluate(() => {
@@ -596,6 +617,9 @@ test('reports show eight labels and people before expanding without an inner scr
   await page.locator('#workloadMore').click();
   await expect(people.locator('.analytics-bar-row')).toHaveCount(12);
   await expect(page.locator('#workloadMore')).toHaveText('Show fewer');
+  for (const chart of ['#throughputChart .reports-bars', '#cumulativeFlow .reports-flow']) {
+    expect(await page.locator(chart).evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(150);
+  }
   for (const chart of [labels, people]) {
     expect(await chart.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
   }

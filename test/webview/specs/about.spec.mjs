@@ -34,6 +34,8 @@ test('opens About from an open board, closes with Escape, and restores focus', a
   await boardAction(page, '#aboutButton');
   const about = page.getByRole('dialog', { name: 'About LedgerBoard' });
   await expect(about).toBeVisible();
+  await expect(page.locator('#aboutTitle')).toBeFocused();
+  await expect(page.locator('#aboutTitle')).toHaveCSS('outline-style', 'none');
   // The harness serves an unstamped panel, which must not borrow a release.
   await expect(page.locator('#aboutVersion')).toHaveText('LedgerBoard development build');
   await expect(page.locator('#aboutChannel')).toContainText('does not identify a published release');
@@ -42,6 +44,35 @@ test('opens About from an open board, closes with Escape, and restores focus', a
   await page.keyboard.press('Escape');
   await expect(about).toBeHidden();
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
+});
+
+test('small dialogs and settings share the same close control geometry', async ({ page }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  const geometry = async (selector) => page.locator(selector).evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const parent = button.closest('dialog, .board-drawer').getBoundingClientRect();
+    const icon = button.querySelector('svg').getBoundingClientRect();
+    return [rect.width, rect.height, icon.width, icon.height, parent.right - rect.right];
+  });
+  await boardAction(page, '#aboutButton');
+  const about = await geometry('#aboutDialog .close-dialog-button');
+  expect(about.slice(0, 4)).toEqual([36, 36, 18, 18]);
+  await expect(page.locator('#aboutStorageDetails')).toBeVisible();
+  const storageFont = await page.locator('#aboutStorageDetails summary').evaluate((element) => getComputedStyle(element).fontSize);
+  const licencesFont = await page.locator('#aboutDialog .font-licences > summary').evaluate((element) => getComputedStyle(element).fontSize);
+  expect(storageFont).toBe(licencesFont);
+  expect(storageFont).toBe('16px');
+  await page.keyboard.press('Escape');
+  await boardAction(page, '#boardSettingsButton');
+  expect(await geometry('#settingsCloseIcon')).toEqual(about);
+  await page.keyboard.press('Escape');
+  await boardAction(page, '#projectGuideButton');
+  expect(await geometry('#startGuideClose')).toEqual(about);
+  await page.keyboard.press('Escape');
+  await boardAction(page, '#connectButton');
+  await expect(page.locator('#projectPlaceDialog')).toBeVisible();
+  expect(await geometry('#projectPlaceClose')).toEqual(about);
 });
 
 test('opens About from the empty board project menu and returns focus there', async ({ page }) => {

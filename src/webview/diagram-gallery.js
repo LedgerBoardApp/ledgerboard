@@ -1021,7 +1021,7 @@
       if (reset) {
         directory?.reset?.();
         documentRoute = null;
-        followedUrl = null;
+        followedUrl = root.location.href;
         navigation += 1;
         layout.closeOverlays();
         mounted.home?.reset?.();
@@ -1216,6 +1216,7 @@
       if (!base) return;
       routes.start();
       accepted = { index: root.history.state?.diagramIndex ?? 0, url: root.location.href };
+      followedUrl = root.location.href;
       const onPop = () => {
         if (followedUrl !== root.location.href) void followLocation();
       };

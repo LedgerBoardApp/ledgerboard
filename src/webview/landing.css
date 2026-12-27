@@ -59,7 +59,7 @@ body:not([data-start-view="home"]) .landing-open { display: none; }
 .start-dialog:has(#startGuidePane:not([hidden])) { width: min(760px, calc(100% - 30px)); padding: 28px 32px 22px; overflow: hidden; }
 #startGuidePane:not([hidden]) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(90svh - 50px); }
 #startGuidePane h2 { align-self: start; padding-right: 40px; }
-.start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 23px; right: 24px; }
+.start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 20px; }
 .start-guide-content { min-height: 0; padding-bottom: 4px; overflow: auto; scrollbar-width: thin; }
 .start-guide-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; margin-top: 20px; }
 .start-guide-parts h3, .start-guide-keys h3 { margin: 0 0 5px; color: var(--ink); font-size: 17px; font-weight: 700; }
@@ -97,7 +97,7 @@ dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font
   #projectFolderQuestion { grid-template-columns: 1fr; gap: 12px; }
   #projectFolderQuestion button { width: 100%; }
   .start-dialog:has(#startGuidePane:not([hidden])) { padding: 25px 21px 18px; }
-  .start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 15px; }
+  .start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 20px; }
   .start-guide-parts { grid-template-columns: 1fr; gap: 16px; margin-top: 17px; }
   .start-guide-keys dl { grid-template-columns: 1fr; }
   .guide-plan-desktop { display: none; }

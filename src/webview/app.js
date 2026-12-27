@@ -17,12 +17,17 @@
   }
 
   function sampleHasProject() {
-    return Boolean(realState?.project || realState?.board || realState?.directoryFolderOpen || diagramEditor?.suspendedDiagram());
+    return Boolean(realState?.project || realState?.board || realState?.directoryFolderOpen || diagramEditor?.suspendedDiagram() || entry?.recent());
   }
 
   function sampleProjectName() {
+    const unnamed = (name) => !name || ["Untitled project", "Untitled board", "Untitled diagram"].includes(name);
     const name = entry?.projectName(realState?.project, realState?.board ? realState.config.workspace?.boardTitle : "");
-    return name || realState?.rootName || realState?.directoryFolderName || "my project";
+    if (!unnamed(name)) return name;
+    const folder = realState?.rootName || realState?.directoryFolderName;
+    if (!unnamed(folder)) return folder;
+    const recent = entry?.recent();
+    return !unnamed(recent) ? recent : "my project";
   }
 
   function avatarFill(color, id, demo = false) {
@@ -139,7 +144,7 @@
     function schedule() {
       if (scheduled || cleanup) return;
       scheduled = true;
-      queueMicrotask(() => {
+      window.setTimeout(() => {
         scheduled = false;
         if (cleanup || popping) return;
         let count = 0;
@@ -151,7 +156,7 @@
           cleanup = { count };
           history.go(-count);
         } else drain();
-      });
+      }, 0);
     }
 
     function record(element) {
@@ -161,7 +166,7 @@
         routes.push(() => record(element));
         return;
       }
-      const item = { element, id: `${session}:${++sequence}`, closed: false, pushed: false };
+      const item = { element, id: `${session}:${++sequence}`, url: location.href, closed: false, pushed: false };
       push(item);
     }
 
@@ -186,6 +191,7 @@
         return true;
       }
       const target = marker(event.state);
+      if (!target && stack.some((item) => !item.closed) && stack.at(-1)?.url !== location.href) return false;
       if (target && !stack.length) {
         const base = { ...event.state };
         delete base[key];
@@ -199,10 +205,20 @@
       const index = target ? stack.findIndex((item) => item.id === target.id) : -1;
       if (index === stack.length - 1 && !stack[index]?.closed) return false;
       if (stack.length && stack.some((item) => !item.closed) && (!target || index >= 0)) {
-        const removed = stack.splice(index + 1).reverse();
+        const removed = stack.splice(index + 1);
         popping = true;
-        try { for (const item of removed) if (!item.closed && item.element.open) closeFromHistory(item.element); }
+        try { for (const item of [...removed].reverse()) if (!item.closed && item.element.open) closeFromHistory(item.element); }
         finally { popping = false; }
+        const kept = removed.filter((item) => !item.closed && item.element.open);
+        if (kept.length) {
+          stack.push(...kept);
+          const top = kept.at(-1);
+          const count = removed.slice(0, removed.indexOf(top) + 1).filter((item) => item.pushed).length;
+          if (count) {
+            cleanup = { count };
+            history.go(count);
+          }
+        }
         if (target && stack.at(-1)?.closed) {
           let count = 0;
           while (stack.at(-1)?.closed) {
@@ -214,7 +230,7 @@
             history.go(-count);
           }
         }
-        drain();
+        if (!cleanup) drain();
         return true;
       }
       return false;
@@ -246,6 +262,7 @@
     }
 
     function install() {
+      if (!standalone) return;
       if (history.state?.[key] && !marker(history.state)) {
         const depth = history.state[key].depth;
         const base = { ...history.state };
@@ -270,8 +287,11 @@
       HTMLDialogElement.prototype.show = opened(nativeShow);
       HTMLDialogElement.prototype.showModal = opened(nativeModal);
       HTMLDialogElement.prototype.close = closed;
+      document.addEventListener("close", (event) => {
+        if (event.target instanceof HTMLDialogElement && !event.target.open) close(event.target);
+      }, true);
       for (const dialog of document.querySelectorAll("dialog[open]")) record(dialog);
-      window.LedgerBoardOverlayHistory = Object.freeze({ takeover });
+      window.LedgerBoardOverlayHistory = Object.freeze({ takeover, route });
     }
     return { install, pop, clear, route };
   }
@@ -610,7 +630,7 @@
 
   function collectElements() {
     const ids = [
-      "appShell", "workspaceName", "boardTitle", "boardWorkspace", "boardAnnouncer", "connectedBoardHeading",
+      "appShell", "boardTitle", "boardWorkspace", "boardAnnouncer", "connectedBoardHeading",
       "globalViewTabs", "globalBoardActions", "boardToolGroup", "projectName", "boardMarkSlot", "workspaceNavSlot", "workspaceThemeSlot",
       "boardTab", "boardSettingsButton", "analyticsTab", "boardRenameButton", "boardMembers",
       "boardActionsToggle", "boardActionsMenu", "boardToolbar", "boardSearchControl", "showSearchButton",
@@ -671,9 +691,9 @@
       "browserNote", "directoryPermissionNote", "folderPermissionGuide", "kanbanBoard",
       "folderRecoveryPanel", "folderRecoveryTitle", "folderRecoveryCopy", "folderRecoveryFiles",
       "folderRecoveryChooseButton", "folderRecoveryKeepButton", "folderRecoveryGuide",
-      "settingsContent", "configWorkspaceName", "configBoardTitle", "configTimezone",
+      "settingsContent", "configBoardTitle", "configTimezone",
       "settingsCloseIcon", "settingsCloseButton", "settingsGeneralTab", "settingsPeopleTab", "settingsColumnsTab", "settingsNoticeSlot",
-      "configAccent", "configAccentValue", "peopleList", "addPersonButton", "entityList", "addEntityButton",
+      "configAccent", "configAccentValue", "configAccentReset", "peopleList", "addPersonButton", "entityList", "addEntityButton",
       "columnList", "addColumnButton", "columnsLimitMessage",
       "columnValidationMessage", "columnRemovalDialog", "columnRemovalMessage", "columnRemovalTargetField",
       "columnRemovalTarget", "cancelColumnRemovalButton", "confirmColumnRemovalButton",
@@ -704,7 +724,7 @@
   }
 
   function initialize() {
-    overlayHistory.install();
+    if (standalone) overlayHistory.install();
     window.LedgerBoardConfirm = ({ title, copy, confirmLabel = "Continue", cancelLabel = "Keep it" }) => showAppConfirmation({
       title, copy, opener: document.activeElement, actions: [{ id: "cancel", label: cancelLabel, primary: true }, { id: "confirm", label: confirmLabel, danger: true }],
     }).then((answer) => answer === "confirm");
@@ -735,6 +755,7 @@
         },
         importFolder: () => chooseImportFiles(elements.importBoardFolderInput),
         newDiagram: async (options) => {
+          if (guardDirectoryAccess()) return null;
           if (!await settleProjectWork()) return null;
           const diagrams = ensureDiagrams();
           if (options) return diagrams.gallery.newDiagram({ ...options, draft: !diagrams.gallery.directory?.state.rootAvailable });
@@ -754,7 +775,12 @@
       entry?.connect({
         sample: () => openSample("board"),
         board: () => { setView("board"); requestNewBoard(); },
-        diagram: async () => { setView("diagrams"); await settleProjectWork(); return ensureDiagrams().gallery.newFromStart(); },
+        diagram: async () => {
+          setView("diagrams");
+          if (guardDirectoryAccess()) return null;
+          if (!await settleProjectWork()) return null;
+          return ensureDiagrams().gallery.newFromStart();
+        },
         continue: () => {
           entryContinueRequested = true;
           const openDiagram = diagramEditor?.store.getState().document;
@@ -766,6 +792,9 @@
             if (state.directoryHasSavedBoard && !state.board && !state.project) {
               entryContinueRequested = false;
               void openSavedRepository({ entryAction: true });
+            } else if (!state.board && !state.project) {
+              entryContinueRequested = false;
+              vscode.postMessage({ type: "resume" });
             } else showInitialEmpty();
           }
         },
@@ -786,7 +815,7 @@
       });
       navigation.start();
     }
-    window.addEventListener("popstate", (event) => { if (!overlayHistory.pop(event)) followStandaloneLocation(); });
+    window.addEventListener("popstate", (event) => { if (!standalone || !overlayHistory.pop(event)) followStandaloneLocation(); });
     window.addEventListener("hashchange", followStandaloneLocation);
     configureHostCopy();
     if (navigation.sampleRoute()) openSample(navigation.sampleRoute(), { fromLocation: true, diagramId: navigation.sampleDiagramId() });
@@ -1099,7 +1128,7 @@
       : "Interactive preview · Changes stay in this tab until you reload.";
     elements.sampleReturnLabel.textContent = diagram && sampleReturnView === "diagrams" ? "Return to my diagram"
       : realState?.board
-      ? `Back to ${entry?.projectName(realState.project, realState.config.workspace?.boardTitle) || realState.rootName || "my board"}`
+      ? `Back to ${sampleProjectName()}`
       : diagram ? "Return to my diagram" : "Return to Home";
     if (active) {
       elements.statusMessage.textContent = "Interactive preview · Changes stay in this tab until you reload.";
@@ -1113,7 +1142,7 @@
     elements.sampleConfigSource.textContent = model.serializeConfig(state.configSource, state.config);
     elements.sampleHistorySource.textContent = model.appendHistory(state.historySource, analyticsHistoryEvents());
     elements.sampleFilesDialog.showModal();
-    elements.sampleFilesClose.focus();
+    document.getElementById("sampleFilesTitle").focus();
   }
 
   function backToSampleTicket() {
@@ -1395,7 +1424,12 @@
     elements.welcomeSampleButton.addEventListener("click", () => openSample("board"));
     elements.sampleStartOwnButton.addEventListener("click", () => {
       if (sampleActive()) {
-        if (sampleHasProject()) { leaveSample(); return; }
+        if (sampleHasProject()) {
+          const suspended = Boolean(realState?.project || realState?.board || realState?.directoryFolderOpen || diagramEditor?.suspendedDiagram());
+          leaveSample();
+          if (!suspended) entry?.requestContinue();
+          return;
+        }
         leaveSample();
       }
       requestNewBoard();
@@ -1820,12 +1854,13 @@
         if (dialog !== elements.cardDialog) dialog.close();
       });
     });
-
-    elements.configWorkspaceName.addEventListener("input", (event) => {
-      state.config.workspace.name = model.normalizeText(event.target.value);
-      markDirty("config");
-      applyConfig();
+    const guide = document.getElementById("startGuideDialog");
+    guide?.addEventListener("click", (event) => {
+      if (event.target !== guide) return;
+      const bounds = guide.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX >= bounds.right || event.clientY < bounds.top || event.clientY >= bounds.bottom) guide.close();
     });
+
     elements.configBoardTitle.addEventListener("input", (event) => {
       state.config.workspace.boardTitle = model.normalizeText(event.target.value);
       if (state.project?.kind === "board") state.project = { ...state.project, name: state.config.workspace.boardTitle };
@@ -1833,9 +1868,7 @@
       applyConfig();
       if (state.project || standalone && state.directoryHasSavedBoard) startScreen?.updateContinue();
     });
-    for (const input of [elements.configWorkspaceName, elements.configBoardTitle]) {
-      input.addEventListener("change", () => { input.value = model.normalizeText(input.value); });
-    }
+    elements.configBoardTitle.addEventListener("change", () => { elements.configBoardTitle.value = model.normalizeText(elements.configBoardTitle.value); });
     elements.configTimezone.addEventListener("input", (event) => {
       state.config.workspace.timezone = event.target.value;
       markDirty("config");
@@ -1843,8 +1876,18 @@
     elements.configAccent.addEventListener("input", (event) => {
       state.config.appearance.accent = event.target.value;
       elements.configAccentValue.value = event.target.value;
+      elements.configAccentReset.hidden = !boardAccent(event.target.value);
       markDirty("config");
       applyConfig();
+    });
+    elements.configAccentReset.addEventListener("click", () => {
+      state.config.appearance.accent = "#f56843";
+      elements.configAccent.value = "#f56843";
+      elements.configAccentValue.value = "#f56843";
+      elements.configAccentReset.hidden = true;
+      markDirty("config");
+      applyConfig();
+      elements.configAccent.focus();
     });
     document.querySelectorAll("input[name='density']").forEach((input) => {
       input.addEventListener("change", (event) => {
@@ -2333,6 +2376,21 @@
 
   function directoryNeedsPermission() {
     return state.directoryHasSavedBoard && ["prompt", "denied", "unknown"].includes(state.directoryPermission);
+  }
+
+  function directoryBlocked() {
+    return standalone && !state.board && !sampleActive() && (directoryNeedsPermission()
+      || ["folder-not-found", "permission"].includes(boardTroubleState?.failure?.code));
+  }
+
+  function guardDirectoryAccess() {
+    if (!directoryBlocked()) return false;
+    if (state.currentView === "home") setView("board");
+    if (directoryNeedsPermission()) showDirectoryPermission();
+    else syncBoardTroubleSurface();
+    const missing = boardTroubleState?.failure?.code === "folder-not-found";
+    (missing ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
+    return true;
   }
 
   function displayBoard() {
@@ -4156,9 +4214,9 @@
     projectSaveWaiters.clear();
   }
 
-  async function settleProjectWork({ sample = false } = {}) {
+  async function settleProjectWork({ sample = false, discardBoard = false } = {}) {
     if (!state.project) {
-      if (state.board && (state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
+      if (!discardBoard && state.board && (state.dirtyBoard || state.dirtyConfig) && canAutosaveMove() && !hasProviderStorage()
           && !["draft", "imported"].includes(state.storageMode)) {
         if (!state.saveInFlight) persistChanges({ manual: true, quiet: true });
         if (state.saveInFlight) {
@@ -4195,6 +4253,7 @@
 
   function requestNewBoard() {
     if (!standalone || boardOpening) return;
+    if (guardDirectoryAccess()) return;
     if (keepUnfinishedCard()) return;
     if (state.currentView !== "board") setView("board");
     if (state.project) {
@@ -4240,6 +4299,7 @@
 
   async function startNewBoard({ columnId = null, focus = true, opener = null } = {}) {
     if (!standalone || boardOpening) return;
+    if (guardDirectoryAccess()) return;
     if (keepUnfinishedCard()) return;
     beginBoardSwitch("new", { preview: true });
     state.directoryOpening = false;
@@ -4255,7 +4315,7 @@
       renderBoard({ animate: false });
       if (!state.board || boardSwitch?.preview) openQuickAdd(columnId, opener || elements.addCardButton, { focus });
     }
-    if (!await settleProjectWork()) {
+    if (!await settleProjectWork({ discardBoard: elements.freshBoardDialog.open })) {
       boardOpening = false;
       elements.boardActionsToggle.disabled = false;
       boardQuickAddPending = null;
@@ -4295,7 +4355,8 @@
     elements.draftSaveButton.hidden = !draft;
     elements.boardView.setAttribute("aria-labelledby", draft || projectDraft ? "draftBoardTitle" : "boardTitle");
     elements.newBoardButton.hidden = !standalone || !state.board || preview;
-    elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board) || elements.welcomePanel.dataset.state === "error";
+    elements.welcomeNewBoardButton.hidden = !standalone || Boolean(state.board)
+      || elements.welcomePanel.dataset.state === "error" && boardTroubleState?.failure?.operation !== "new-board";
     if (standalone) {
       labelBoardSaveControls(state.currentView === "diagrams");
       elements.draftBoardTitle.textContent = entry?.projectName(state.project, state.config.workspace?.boardTitle) || "Untitled project";
@@ -5215,9 +5276,14 @@
     if (message.type === "load") {
       projectRemovedEmpty = false;
       const external = Boolean(state.externalReloadPending);
+      const blocked = directoryBlocked();
       try {
         loadRepository(message.bundle);
         refreshDiagramContext(external);
+        if (blocked) {
+          syncBoardTroubleSurface();
+          if (["diagrams", "analytics"].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
+        }
       } catch (error) {
         if (boardSwitch) {
           finishBoardSwitch({ restore: true });
@@ -5270,19 +5336,27 @@
     } else if (message.type === "entryReady") {
       initialDirectoryKnown = true;
       state.directoryOpening = Boolean(message.opening && state.directoryHasSavedBoard && !state.board);
-      if (entryContinueRequested && state.directoryHasSavedBoard && !state.directoryOpening && !state.board && !state.project) {
+      if (entryContinueRequested && !state.directoryOpening && !state.board && !state.project) {
         entryContinueRequested = false;
-        state.directoryOpening = true;
-        void openSavedRepository({ entryAction: true });
+        if (state.directoryHasSavedBoard) {
+          state.directoryOpening = true;
+          void openSavedRepository({ entryAction: true });
+        } else vscode.postMessage({ type: "resume" });
       }
       if (state.currentView === "board" && !entryChooserPending) showInitialEmpty();
+      if (["diagrams", "analytics"].includes(state.currentView)) setView(state.currentView, { fromLocation: true });
       startScreen?.updateContinue();
       entry?.ready();
     } else if (message.type === "entryRecovery") {
+      const chooser = entryChooserPending;
       entryChooserPending = false;
       if (boardSwitch) finishBoardSwitch({ restore: true });
       if (message.kind === "folder") {
         state.directoryOpening = false;
+        if (!chooser && state.directoryHasSavedBoard && directoryNeedsPermission()) {
+          showDirectoryPermission("Folder access was not granted.");
+          return;
+        }
         if (state.currentView === "board") showInitialEmpty();
       }
       entry?.recover(message.kind, { name: message.code });
@@ -5458,6 +5532,7 @@
     state.directoryFolderOpen = Boolean(message.folderOpen);
     state.directoryFolderKind = message.folderKind || "";
     state.directoryFolderName = message.folderName || "";
+    if (message.folderName && !state.board && !state.project && hasSavedBoard) setProjectName(directoryNeedsPermission() ? permissionProjectName() : message.folderName);
     if (message.folderOpen && message.folderKind === "diagram") {
       setProjectName(message.folderName || "Untitled project");
       updateSaveState("saved", "Saved", "Saved in this folder.");
@@ -5466,19 +5541,29 @@
       refreshDiagramContext(false, { gallery: !listed });
       if (state.currentView === "board") showInitialEmpty();
     }
+    if (boardTroubleState?.failure?.code === "permission" && (message.folderOpen || !hasSavedBoard && message.permission === "granted")) {
+      boardTroubleState = null;
+      elements.welcomePanel.hidden = true;
+      elements.welcomePanel.dataset.state = "ready";
+      syncBoardTroubleSurface();
+      if (state.currentView === "diagrams") setView("diagrams", { fromLocation: true });
+    }
     updateDraftControls();
     elements.folderPermissionGuide.hidden = !message.canChoose;
     elements.welcomeConnectButton.hidden = false;
     elements.welcomeConnectButton.disabled = false;
     elements.welcomeConnectButton.textContent = "Open a project";
     if (elements.welcomePanel.dataset.state === "error") {
-      elements.welcomeConnectButton.textContent = standalone ? "Choose another folder" : "Open BOARD.md";
+      syncBoardTroubleSurface();
+      if (directoryNeedsPermission() && /not granted|not allowed|denied/i.test(message.message || "")) {
+        showDirectoryPermission(message.message);
+      }
       return;
     }
     elements.openSavedBoardButton.hidden = Boolean(state.board) || !hasSavedBoard;
     elements.openSavedBoardButton.textContent = message.permission === "granted"
       ? "Open previous board"
-      : "Reauthorize previous board";
+      : `Open ${message.folderName || "previous board"}`;
     elements.fallbackImportActions.hidden = message.canChoose || Boolean(state.board);
     elements.welcomeDropzone.hidden = message.canChoose || Boolean(state.board);
     elements.connectButton.hidden = sampleActive();
@@ -5487,7 +5572,7 @@
     if (hasSavedBoard) {
       const action = message.permission === "granted"
         ? "is available without reselecting"
-        : "needs browser permission to view and edit it again. Choose Reauthorize previous board to review the browser prompt; no folder reselection is needed";
+        : `is not open yet. Choose Open ${message.folderName || "previous board"} to let your browser use it again`;
       copy ||= `${message.folderName || "The previous board folder"} ${action}.`;
     } else if (!message.canChoose) {
       copy ||= "This browser cannot open local folders. Use Chrome or Edge for direct folder access.";
@@ -5497,7 +5582,20 @@
     elements.directoryPermissionNote.textContent = copy;
     elements.directoryPermissionNote.hidden = isDraft();
     if (state.currentView === "board") showInitialEmpty();
+    if (["diagrams", "analytics"].includes(state.currentView) && directoryNeedsPermission()) showDirectoryPermission();
     if (projectRemovedEmpty && !state.board) showProjectRemovedEmpty();
+  }
+
+  function showDirectoryPermission(message = "") {
+    if (!standalone || state.board || sampleActive() || state.currentView === "home" || !directoryNeedsPermission()) return;
+    const name = permissionProjectName();
+    if (boardTroubleState?.failure?.code === "permission" && !/not granted|not allowed|denied/i.test(message)) return;
+    showLoadError("", false, false, { code: "permission", folderName: name, denied: /not granted|not allowed|denied/i.test(message) });
+  }
+
+  function permissionProjectName() {
+    const recent = entry?.recent();
+    return recent && recent !== "Untitled project" ? recent : state.directoryFolderName || recent || "this project";
   }
 
   function showInitialEmpty() {
@@ -5507,14 +5605,19 @@
       if (boardOpeningTimer !== null) window.clearTimeout(boardOpeningTimer);
       boardOpeningTimer = null;
     }
+    if (directoryNeedsPermission()) {
+      showDirectoryPermission();
+      return;
+    }
     delete elements.welcomePanel.dataset.recovery;
     elements.welcomePanel.hidden = !state.directoryOpening && !directoryNeedsPermission() && state.directoryCanChoose;
     elements.welcomePanel.dataset.state = directoryNeedsPermission() ? "permission" : "ready";
     if (state.directoryCanChoose) delete elements.welcomePanel.dataset.fallback;
     else elements.welcomePanel.dataset.fallback = "true";
-    elements.welcomeTitle.textContent = directoryNeedsPermission() ? "This folder needs permission again." : "Opening your previous project…";
+    const name = permissionProjectName();
+    elements.welcomeTitle.textContent = directoryNeedsPermission() ? `Open ${name} again` : "Opening your previous project…";
     elements.welcomeCopy.textContent = directoryNeedsPermission()
-      ? "Choose Reauthorize previous board to review the browser prompt, or open another project."
+      ? `Choose Open ${name} to let your browser use the folder again, or open another project.`
       : "";
     if (state.directoryOpening && boardOpeningTimer === null) {
       elements.welcomePanel.hidden = true;
@@ -5795,16 +5898,59 @@
     }
   }
 
+  function syncBoardTroubleSurface() {
+    const blocked = directoryBlocked();
+    const trouble = Boolean(boardTroubleState);
+    const host = blocked && state.currentView === "diagrams" ? document.getElementById("diagramsTrouble")
+      : trouble && state.currentView === "analytics" ? document.getElementById("analyticsTrouble") : elements.boardCanvas;
+    if (elements.welcomePanel.parentElement !== host) host.prepend(elements.welcomePanel);
+    elements.diagramsView.dataset.folderBlocked = String(blocked && state.currentView === "diagrams");
+    elements.analyticsView.dataset.boardTrouble = String(trouble && state.currentView === "analytics");
+    if (elements.welcomePanel.dataset.state !== "error" || !boardTroubleState) return;
+    const { failure, message, canNormalize } = boardTroubleState;
+    const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
+    const missingFolder = failure.code === "folder-not-found" || /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
+    const operational = failure.operation === "new-board";
+    elements.folderRecoveryPanel.hidden = true;
+    elements.welcomeRetryButton.hidden = operational;
+    elements.welcomeRetryButton.textContent = permission ? `Open ${permissionProjectName()}` : "Try again";
+    elements.welcomeRetryButton.className = permission || !missingFolder ? "primary-button large-button" : "secondary-button large-button";
+    elements.welcomeConnectButton.hidden = false;
+    elements.welcomeConnectButton.textContent = standalone ? missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
+    elements.welcomeConnectButton.className = missingFolder && !permission ? "primary-button large-button" : "secondary-button large-button";
+    elements.welcomeNewBoardButton.hidden = !standalone || !operational;
+    for (const element of [elements.openSavedBoardButton, elements.welcomeSampleButton,
+      elements.welcomeOneDriveButton, elements.welcomeGitHubButton, elements.connectGoogleDriveButton, elements.fallbackImportActions,
+      elements.welcomeDropzone, elements.folderPermissionGuide, elements.welcomeAboutButton, elements.browserNote, elements.directoryPermissionNote]) {
+      element.hidden = true;
+    }
+    elements.welcomeNormalizeButton.hidden = !canNormalize;
+    elements.welcomeRepairButton.hidden = standalone;
+    elements.repairButton.hidden = true;
+  }
+
   function showLoadError(message, canNormalize = false, opening = false, failure = {}) {
     elements.folderRecoveryPanel.hidden = true;
     state.externalReloadPending = null;
     state.externalChange = null;
     renderExternalNotice();
+    if (failure.code === "permission" || /notallowed|reauthori/i.test(message || "")) {
+      failure = { ...failure, code: "permission", denied: Boolean(failure.denied) || /not granted|not allowed|denied|notallowed/i.test(message || "") };
+      message = "";
+    }
+    const operational = failure.operation === "new-board";
     if (state.board) {
+      if (operational) {
+        setStatus(`${message} Your current board remains active.`, "warning");
+        showToast(`${message} Your current board remains active.`, "error");
+        focusBoardAction(elements.connectButton);
+        return;
+      }
       const trouble = model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
         configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
-      setStatus(`${trouble.title}. Your current board remains active.`, "warning");
-      showToast(`${trouble.copy} Your current board remains active.`, "error");
+      const status = failure.code === "permission" ? "Your browser did not allow access to that folder." : `${trouble.title}.`;
+      setStatus(`${status} Your current board remains active.`, "warning");
+      showToast(`${failure.code === "permission" ? status : trouble.copy} Your current board remains active.`, "error");
       focusBoardAction(elements.connectButton);
       return;
     }
@@ -5812,10 +5958,11 @@
     boardOpeningTimer = null;
     state.directoryOpening = false;
     boardTroubleState = { message, canNormalize, opening, failure };
-    const trouble = model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
-      configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
-    if (failure.folderName) state.directoryFolderName = failure.folderName;
-    if (failure.folderName || state.directoryFolderName) setProjectName(failure.folderName || state.directoryFolderName);
+    const trouble = operational ? { title: "A new board could not be started", copy: message }
+      : model.boardTrouble({ ...failure, message }, { boardSource: failure.boardSource || state.boardSource,
+        configSource: failure.configSource || state.configSource, historySource: failure.historySource || state.historySource });
+    if (failure.folderName && failure.code !== "permission") state.directoryFolderName = failure.folderName;
+    if (failure.code === "permission" || failure.folderName || state.directoryFolderName) setProjectName(failure.code === "permission" ? permissionProjectName() : failure.folderName || state.directoryFolderName);
     clearAutosaveTimer();
     abandonSaveOperation({ notifyHost: false });
     state.board = null;
@@ -5856,34 +6003,12 @@
     elements.welcomeDetails.open = false;
     elements.welcomeDetails.querySelector("p").textContent = message || "";
     elements.welcomeHelp.hidden = !trouble.help;
-    const permission = failure.code === "permission" || /notallowed|reauthori/i.test(message || "");
     const missingFolder = failure.code === "folder-not-found" || /folder|directory/i.test(message || "") && /notfound|not found|cannot be found/i.test(message || "");
-    elements.welcomeRetryButton.hidden = false;
-    elements.welcomeRetryButton.textContent = permission && state.directoryFolderName ? `Open ${state.directoryFolderName}` : "Try again";
-    elements.welcomeRetryButton.className = permission || missingFolder ? "secondary-button large-button" : "primary-button large-button";
-    if (permission) elements.welcomeRetryButton.className = "primary-button large-button";
-    elements.welcomeConnectButton.textContent = standalone ? missingFolder ? "Choose the folder" : "Choose another folder" : "Open BOARD.md";
-    elements.welcomeConnectButton.className = permission || missingFolder ? "primary-button large-button" : "secondary-button large-button";
-    if (permission) elements.welcomeConnectButton.className = "secondary-button large-button";
-    elements.welcomeConnectButton.hidden = false;
-    elements.welcomeNewBoardButton.hidden = true;
-    elements.openSavedBoardButton.hidden = true;
-    elements.welcomeSampleButton.hidden = true;
-    elements.welcomeOneDriveButton.hidden = true;
-    elements.welcomeGitHubButton.hidden = true;
-    elements.connectGoogleDriveButton.hidden = true;
-    elements.fallbackImportActions.hidden = true;
-    elements.welcomeDropzone.hidden = true;
-    elements.folderPermissionGuide.hidden = true;
-    elements.welcomeAboutButton.hidden = true;
-    elements.browserNote.hidden = true;
-    elements.directoryPermissionNote.hidden = true;
-    elements.welcomeNormalizeButton.hidden = !canNormalize;
-    elements.welcomeRepairButton.hidden = standalone;
-    elements.repairButton.hidden = standalone;
+    syncBoardTroubleSurface();
     elements.reloadButton.disabled = false;
     elements.addCardButton.disabled = true;
-    if (state.currentView !== "diagrams") setView("board");
+    if (state.currentView === "home" || state.currentView === "settings") setView("board");
+    syncBoardTroubleSurface();
     placeWorkspaceControls();
     updateStats();
     updateDirtyState();
@@ -5891,7 +6016,7 @@
     elements.saveState.hidden = true;
     setStatus("");
     entry?.ready();
-    if (state.currentView !== "diagrams") (missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
+    if (state.currentView !== "diagrams" || directoryBlocked()) (operational ? elements.welcomeNewBoardButton : missingFolder ? elements.welcomeConnectButton : elements.welcomeRetryButton).focus({ preventScroll: true });
   }
 
   function retryBoardOpen() {
@@ -7020,6 +7145,7 @@
 
   function openQuickAdd(columnId = firstColumnId(), opener = document.activeElement, { focus = true } = {}) {
     if (boardSwitch && !boardSwitch.preview) return;
+    if (guardDirectoryAccess()) return;
     if (!state.board || boardSwitch?.preview) {
       if (!(state.directoryOpening ? currentColumns() : displayBoard()?.columns || []).some((column) => column.id === columnId)) return;
       if (elements.cardDialog.open && !ticketPanel.flush({ focus: true })) return;
@@ -7429,12 +7555,12 @@
       const custom = document.createElement("span");
       custom.className = "card-custom-detail";
       custom.textContent = `${customDetailCount} custom`;
-      custom.title = `${customDetailCount} custom detail field(s) are preserved in Markdown but not editable here.`;
+      custom.title = `${customDetailCount} custom detail ${customDetailCount === 1 ? "field is" : "fields are"} preserved in Markdown but not editable here.`;
       footer.append(" ", custom);
     }
     button.append(" ", footer);
     button.setAttribute("aria-label", [
-      entity.name, card.id, card.title, card.detailValues.description, card.priority,
+      ...(demo ? [card.id, entity.name] : [entity.name, card.id]), card.title, card.detailValues.description, card.priority,
       person?.name || "No one yet", customDetailCount ? `${customDetailCount} custom` : "",
     ].filter(Boolean).join(", "));
 
@@ -8272,6 +8398,7 @@
     node.replaceChildren();
     const art = document.createElement("span");
     art.className = "diagram-picture-art";
+    if (caption) art.setAttribute("aria-hidden", "true");
     if (demo) art.classList.add("card-demo-picture");
     art.dataset.diagramFile = file.fileId;
     artHost.append(art);
@@ -8312,17 +8439,18 @@
       return;
     }
     const diagrams = ensureDiagrams();
-    const change = () => {
-      setView("diagrams", { fromLocation: true });
-      return diagrams.editor.openEntry(file);
+    const change = async () => {
+      const result = await diagrams.editor.openEntry(file);
+      if (result?.ok) {
+        setView("diagrams", { fromLocation: true });
+        diagrams.gallery.onDocumentChange(true);
+        diagrams.gallery.updateView("diagrams");
+      }
+      return result;
     };
     const outcome = diagrams.gallery.transition({ source, target: "#studioCanvasHost", change });
     void Promise.resolve(outcome).then((result) => {
       if (!result?.ok && result?.notified !== true) showToast(result?.message || "The diagram could not be opened.", "error");
-      else if (result?.ok) {
-        diagrams.gallery.onDocumentChange(true);
-        diagrams.gallery.updateView("diagrams");
-      }
     });
   }
 
@@ -8835,7 +8963,7 @@
     }
     if (values.detailValues.assignee
       && !state.config.people.some((person) => person.id === values.detailValues.assignee)) {
-      throw new Error("Choose an assignee from the saved people list.");
+      throw new Error("Choose a person from the saved people list.");
     }
   }
 
@@ -8964,11 +9092,11 @@
 
   function renderSettings() {
     const config = state.config;
-    syncSettingsInput(elements.configWorkspaceName, config.workspace.name || "");
     syncSettingsInput(elements.configBoardTitle, config.workspace.boardTitle || "");
     syncSettingsInput(elements.configTimezone, config.workspace.timezone || "");
     syncSettingsInput(elements.configAccent, boardAccent(config.appearance.accent) || "#f56843");
     elements.configAccentValue.value = boardAccent(config.appearance.accent) || "#f56843";
+    elements.configAccentReset.hidden = !boardAccent(config.appearance.accent);
     const density = config.appearance.density || "comfortable";
     const densityInput = document.querySelector(`input[name='density'][value='${density}']`);
     if (densityInput) {
@@ -9444,7 +9572,7 @@
         .filter((card) => card.detailValues.assignee === person.id)
       : [];
     if (usage.length > 0) {
-      showError(new Error(`${person.name} is assigned to ${usage.length} ticket(s). Reassign them before removing this person.`));
+      showError(new Error(`${person.name} has ${usage.length} ticket${usage.length === 1 ? "" : "s"}. Give ${usage.length === 1 ? "it" : "them"} to someone else first.`));
       return;
     }
     if (!await showAppConfirmation({ title: `Remove ${person.name}?`,
@@ -9570,7 +9698,7 @@
       ? state.board.columns.flatMap((column) => column.cards).filter((card) => card.area === entity.id)
       : [];
     if (usage.length > 0) {
-      showError(new Error(`${entity.name} is assigned to ${usage.length} ticket(s). Reassign them before removing it.`));
+      showError(new Error(`${entity.name} has ${usage.length} ticket${usage.length === 1 ? "" : "s"}. Give ${usage.length === 1 ? "it" : "them"} another label first.`));
       return;
     }
     state.pendingLabelRemovalId = entity.id;
@@ -9604,7 +9732,7 @@
       : [];
     if (usage.length > 0) {
       cancelLabelRemoval();
-      showError(new Error(`${entity.name} is assigned to ${usage.length} ticket(s). Reassign them before removing it.`));
+      showError(new Error(`${entity.name} has ${usage.length} ticket${usage.length === 1 ? "" : "s"}. Give ${usage.length === 1 ? "it" : "them"} another label first.`));
       return;
     }
     const index = state.config.entities.indexOf(entity);
@@ -9642,30 +9770,50 @@
     return result;
   }
 
+  function boardButtonAccent(accent, light) {
+    const page = light ? 1 : 0.008;
+    const contrast = (value) => {
+      const luminance = colorLuminance(value);
+      return (Math.max(page, luminance) + 0.05) / (Math.min(page, luminance) + 0.05);
+    };
+    if (contrast(accent) >= 3) return accent;
+    const parts = [1, 3, 5].map((index) => parseInt(accent.slice(index, index + 2), 16));
+    let result = accent;
+    for (let amount = 0.05; amount <= 1 && contrast(result) < 3.1; amount += 0.05) {
+      result = `#${parts.map((part) => Math.round(part + ((light ? 0 : 255) - part) * amount).toString(16).padStart(2, "0")).join("")}`;
+    }
+    return result;
+  }
+
   function applyConfig() {
     const accent = boardAccent(state.config.appearance?.accent);
     const density = state.config.appearance?.density || "comfortable";
     const root = document.documentElement.style;
-    for (const name of ["--accent", "--accent-dark", "--accent-ink", "--board-accent", "--board-accent-light", "--board-accent-dark", "--board-tab-fill", "--board-button", "--board-button-hover", "--board-button-text"]) root.removeProperty(name);
+    for (const name of ["--accent", "--accent-dark", "--accent-ink", "--board-accent", "--board-accent-light", "--board-accent-dark", "--board-tab-fill",
+      "--board-button", "--board-button-hover", "--board-button-text", "--board-button-light", "--board-button-dark",
+      "--board-button-hover-light", "--board-button-hover-dark", "--board-button-text-light", "--board-button-text-dark"]) root.removeProperty(name);
     if (accent) {
       root.setProperty("--board-accent", accent);
       root.setProperty("--board-accent-light", readableBoardAccent(accent, true));
       root.setProperty("--board-accent-dark", readableBoardAccent(accent, false));
       root.setProperty("--board-tab-fill", `color-mix(in srgb, ${accent} 22%, var(--card))`);
-      root.setProperty("--board-button", accent);
-      root.setProperty("--board-button-hover", shadeColor(accent, avatarTextColor(accent) === "#fff" ? -18 : 18));
-      root.setProperty("--board-button-text", avatarTextColor(accent));
+      for (const [name, light] of [["light", true], ["dark", false]]) {
+        const paint = boardButtonAccent(accent, light);
+        root.setProperty(`--board-button-${name}`, paint);
+        root.setProperty(`--board-button-hover-${name}`, shadeColor(paint, light ? -18 : 18));
+        root.setProperty(`--board-button-text-${name}`, avatarTextColor(paint));
+      }
     }
     elements.appShell.dataset.density = density;
     elements.kanbanBoard.querySelectorAll('[data-column="doing"]').forEach((column) => column.style.setProperty("--column-color", accent ? "var(--board-accent-readable, var(--coral))" : "var(--coral)"));
     elements.mobileColumnTabs.querySelectorAll('[data-column="doing"]').forEach((tab) => tab.style.setProperty("--column-color", accent ? "var(--board-accent-readable, var(--coral))" : "var(--coral)"));
-    elements.workspaceName.textContent = state.config.workspace?.name || "My Workspace";
     elements.boardTitle.textContent = isDraft() ? "LedgerBoard" : state.config.workspace?.boardTitle || "LedgerBoard";
     elements.draftBoardTitle.textContent = standalone && state.config.workspace?.boardTitle === "Untitled board"
       ? "Untitled project" : state.config.workspace?.boardTitle || "Untitled project";
     const projectName = state.project
       ? entry?.projectName(state.project, state.board ? state.config.workspace?.boardTitle : "", diagramEditor?.store.getState().document?.title)
-      : state.directoryFolderOpen && !state.board ? state.directoryFolderName
+      : state.directoryFolderName && (directoryBlocked() || state.directoryFolderOpen && !state.board)
+        ? directoryNeedsPermission() || boardTroubleState?.failure?.code === "permission" ? permissionProjectName() : state.directoryFolderName
       : state.board ? state.config.workspace?.boardTitle && state.config.workspace.boardTitle !== "Untitled board"
         ? state.config.workspace.boardTitle : state.rootName || "Untitled project" : "LedgerBoard";
     setProjectName(boardSwitch?.preview ? "Untitled project" : projectName || "Untitled project");
@@ -9679,7 +9827,7 @@
         ? `LedgerBoard · ${projectName || "Untitled project"}`
         : isDraft()
         ? `LedgerBoard · ${elements.draftBoardTitle.textContent}`
-        : `${elements.boardTitle.textContent} · ${elements.workspaceName.textContent}`;
+        : elements.boardTitle.textContent;
   }
 
   function setProjectName(name) {
@@ -9764,12 +9912,10 @@
     }
     if (sampleActive() && view === "diagrams" && sampleRoute !== "diagram") {
       sampleRoute = "diagrams";
-      if (!fromLocation) navigation.write("example/diagrams");
       if (diagramEditor?.sampleActive()) void diagramEditor.closeDiagram();
     }
     if (sampleActive() && ["board", "analytics"].includes(view)) {
       sampleRoute = view;
-      if (!fromLocation) navigation.write(view === "analytics" ? "example/analytics" : "example");
     }
     const previous = state.currentView;
     if (previous !== view && elements.cardDialog.open && !closeCardDialog({ restore: false })) return;
@@ -9797,6 +9943,8 @@
     elements.boardView.hidden = context !== "board";
     elements.analyticsView.hidden = context !== "analytics";
     elements.diagramsView.hidden = view !== "diagrams";
+    syncBoardTroubleSurface();
+    if (["board", "diagrams", "analytics"].includes(view) && directoryNeedsPermission()) showDirectoryPermission();
     startScreen?.show(view, { fromLocation, anchor });
     if (view === "settings") {
       elements.settingsView.hidden = false;
@@ -9828,13 +9976,13 @@
     if (context === "analytics") {
       renderAnalytics();
       renderAnalyticsMode();
-      if (previous !== view) {
+      if (previous !== view && !directoryBlocked() && !boardTroubleState) {
         elements.analyticsView.scrollTop = 0;
         (state.analyticsDetails ? elements.analyticsTitle : elements.overviewTitle).focus({ preventScroll: true });
       }
     }
     if (view !== "analytics") elements.analyticsDrilldownPanel.hidden = true;
-    if (view === "diagrams") {
+    if (view === "diagrams" && !directoryBlocked() && (initialDirectoryKnown || state.board || state.project || !standalone)) {
       const diagrams = ensureDiagrams();
       const started = diagrams.gallery.ensureStarted();
       if (!standalone) void started.then(() => entry?.ready());
@@ -9862,7 +10010,7 @@
         diagramReturnTicket = null;
         diagramReturnPanel = false;
         if (ticket && model.findCard(state.board, ticket)) {
-          if (panel) openCardDialog(ticket);
+          if (panel && !fromLocation) openCardDialog(ticket);
           else focusCard(ticket);
         }
       }
@@ -9873,6 +10021,9 @@
           if (diagramGallery) diagramGallery.updateView(view, { anchor });
           else navigation.write(view === "home" && anchor !== undefined ? anchor || "home" : view);
         });
+      } else if (["diagrams", "board", "analytics"].includes(view)) {
+        overlayHistory.route(() => navigation.write(view === "diagrams" ? "example/diagrams"
+          : view === "analytics" ? "example/analytics" : "example"));
       }
     }
     updateSampleFooter();
@@ -10015,7 +10166,8 @@
     const hasMoves = analyticsHistoryEvents().some((event) => event.event !== "baseline");
     const difference = analytics.comparison.completionChange;
     const historySince = analyticsHistorySince();
-    const compare = historySince && boardDateKey(historySince) <= analytics.metadata.range.previousStart && analytics.comparison.previous.completed > 0;
+    const compare = historySince && boardDateKey(historySince) <= analytics.metadata.range.previousStart
+      && (analytics.completedInRange > 0 || analytics.comparison.previous.completed > 0);
     const headline = elements.analyticsTitle;
     headline.replaceChildren();
     headline.append(analyticsHeadlineButton(`${open.length} ${open.length === 1 ? "ticket is" : "tickets are"} open${waiting.length ? "," : "."}`, open, `${open.length} open`, "headline-open"));
@@ -11685,7 +11837,7 @@
       writeReviewedSave(review);
       return;
     }
-    if (pending.automaticMove && reviewedBundleMatchesBase(review)) {
+    if ((pending.automaticMove || pending.quiet && !conflicts.length) && reviewedBundleMatchesBase(review)) {
       pending.autoCommit = true;
       state.saveReview = review;
       writeReviewedSave(review);
@@ -11697,6 +11849,7 @@
     updateDirtyState();
     updateSaveState("pending", "Review required", "Confirm the reviewed bundle replacement");
     showSaveReview(review);
+    settleProjectWaiters(false);
   }
 
   function completeSave(result) {
@@ -11790,10 +11943,10 @@
         : state.storageMode === "imported"
         ? "Changes saved in this tab. Export the complete bundle to keep them."
         : hasProviderStorage()
-          ? `The complete bundle was saved to ${providerName()} after review and readback.`
+          ? `Saved in ${providerName()}, ${formatTime(savedAt)}.`
           : standalone
-            ? "Markdown files saved to the selected folder."
-            : "Markdown files saved. Source control has the authoritative diff.",
+            ? folderSavedCopy()
+            : `Saved in the folder ${state.rootName || "this project"}, ${formatTime(savedAt)}.`,
       "online",
     );
     if (state.mergeConflicts.length) {
@@ -11806,7 +11959,7 @@
           ? "Save to a folder or export a ZIP to keep it"
           : state.storageMode === "imported"
           ? `Export required · ${formatTime(savedAt)}`
-          : `Last saved ${formatTime(savedAt)}`,
+          : folderSavedCopy(),
       );
     }
     if (pending.manual && !pending.quiet) {
@@ -12240,7 +12393,7 @@
     elements.aboutChannel.textContent = channel;
     const revision = contract?.shortRevision(build?.revision) ?? null;
     elements.aboutRevision.hidden = !revision;
-    elements.aboutRevision.textContent = revision ? `Source revision ${revision}` : "";
+    elements.aboutRevision.textContent = revision ? `Build ${revision}` : "";
     const releaseUrl = build?.channel === "release" ? build.releaseUrl : null;
     elements.aboutWhatsNewLink.hidden = !releaseUrl;
     if (releaseUrl) {
@@ -12256,6 +12409,7 @@
     closeBoardActions();
     renderAbout();
     if (!elements.aboutDialog.open) elements.aboutDialog.showModal();
+    document.getElementById("aboutTitle").focus({ preventScroll: true });
   }
 
   function restoreAboutFocus() {
@@ -12516,6 +12670,11 @@
   }
 
   function showToast(message, tone = "info", { undo, persistent = false, close } = {}) {
+    placeToastRegion();
+    if (tone === "error" && !undo && !persistent && !close) {
+      const existing = [...elements.toastRegion.querySelectorAll('.toast[data-tone="error"]')].find((item) => item.querySelector("span")?.textContent === message);
+      if (existing) return existing;
+    }
     const toast = document.createElement("div");
     toast.className = "toast";
     toast.dataset.tone = tone;
@@ -12542,7 +12701,6 @@
       button.addEventListener("click", () => { if (close) act(close); else toast.remove(); });
       toast.append(button);
     }
-    placeToastRegion();
     elements.toastRegion.append(toast);
     if (!persistent) window.setTimeout(() => { if (!toast.contains(document.activeElement)) toast.remove(); }, undo ? 9000 : 4600);
     return toast;

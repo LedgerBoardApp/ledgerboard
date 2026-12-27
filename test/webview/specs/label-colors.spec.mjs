@@ -13,7 +13,7 @@ test.describe('label colors', () => {
     await page.locator('.view-tab[data-view="board"]').click();
     await openSettings(page, 'people');
 
-    await page.getByLabel('Northstar launch color').evaluate((input) => {
+    await page.getByLabel('Northstar launch colour').evaluate((input) => {
       input.value = '#123456';
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -36,6 +36,6 @@ test.describe('label colors', () => {
     )).toBe('#123456');
 
     await openSettings(page, 'people');
-    await expect(page.getByLabel('Northstar launch color')).toHaveValue('#123456');
+    await expect(page.getByLabel('Northstar launch colour')).toHaveValue('#123456');
   });
 });

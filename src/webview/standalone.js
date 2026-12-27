@@ -28,7 +28,7 @@
   const folderQuestionIds = new WeakMap();
   let folderQuestionSequence = 0;
   const CONNECTION_MESSAGES = new Set([
-    "selectBoard", "openSavedBoard", "newBoard", "saveDraftToFolder", "importBoardFiles",
+    "selectBoard", "openSavedBoard", "newBoard", "resume", "saveDraftToFolder", "importBoardFiles",
     "disconnectBoard", "connectGoogleDrive", "boardCloudOpen",
   ]);
   let directoryHandle = null;
@@ -1082,8 +1082,9 @@
       permission = await rememberedHandle.requestPermission({ mode: "readwrite" });
     }
     if (permission !== "granted") {
-      throw Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
+      throw Object.assign(new Error("Folder access was not granted. Open the previous board or choose another folder to try again."), { code: "permission" });
     }
+    await assertFolderExists(rememberedHandle);
     if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
       await openComputerDiagrams(rememberedHandle, attempt);
       return;
@@ -1106,6 +1107,7 @@
     if (attempt !== connectionAttempt || !canChooseDirectories() || permission !== "granted" || sampleEntry()) return;
     dispatch({ type: "entryReady", opening: true });
     try {
+      await assertFolderExists(rememberedHandle);
       if (rememberedKind === "diagram" && !await projectFolderFile(rememberedHandle, FILES.board)) {
         await openComputerDiagrams(rememberedHandle, attempt, { show: window.LedgerBoardEntry?.route()?.view !== "home", resume: true });
       }
@@ -2683,7 +2685,7 @@
     const attempt = connectionAttempt;
     const candidates = Array.from(files || []);
     if (candidates.length === 0) {
-      throw new Error("No Markdown files were selected for import.");
+      throw Object.assign(new Error("No Markdown files were selected for import."), { code: "empty-import" });
     }
     const canonicalNames = new Set(Object.values(FILES));
     const selectedFiles = new Map();
@@ -2691,7 +2693,7 @@
       const fileName = file?.name?.split(/[\\/]/).at(-1);
       if (!canonicalNames.has(fileName)) continue;
       if (selectedFiles.has(fileName)) {
-        throw new Error(`${fileName} appears more than once in the selected import.`);
+        throw Object.assign(new Error(`${fileName} appears more than once in the selected import.`), { code: "duplicate-import-file", fileName });
       }
       selectedFiles.set(fileName, file);
     }
@@ -3288,7 +3290,7 @@
 
   async function diagramFolderAt(root, create) {
     if (!root || await directoryPermission(root) !== "granted") {
-      throw new DiagramFileError("Choose or reauthorize a local folder to browse its diagrams.", "permission");
+      throw new DiagramFileError("Choose a local folder to browse its diagrams.", "permission");
     }
     await adoptDiagramTreeRoot(root);
     try {
@@ -4218,6 +4220,19 @@
         }
         return;
       }
+      case "resume":
+        setSampleMode(false);
+        if (!projectResumeWork) projectResumeWork = (async () => {
+          try {
+            projectResumeSelection = resumeProject();
+            if (!await projectResumeSelection) await resumeRememberedBoard();
+          } finally {
+            projectResumeSelection = null;
+            projectResumeWork = null;
+          }
+        })();
+        await projectResumeWork;
+        return;
       case "sampleMode":
         setSampleMode(message.active);
         return;
@@ -4458,7 +4473,7 @@
             && activeSaveOperation?.requestId !== message.requestId) {
           return;
         }
-        const openingDirectory = ["selectBoard", "openSavedBoard", "ready"].includes(message.type);
+        const openingDirectory = ["selectBoard", "openSavedBoard", "ready", "resume"].includes(message.type);
         if (message.type === "saveDraftToFolder") {
           dispatch({ type: "draftFolderError", message: draftPickerError(error) });
           return;
@@ -4483,7 +4498,7 @@
         if (["selectBoard", "openSavedBoard"].includes(message.type)
             && (["NotAllowedError", "SecurityError"].includes(error?.name) || error?.code === "permission")
             && !directoryHandle && projectRecord?.kind !== "board") {
-          await reportDirectoryState({ message: "Folder access was not granted. Reauthorize previous board or choose another folder to try again.", failed: true });
+          await reportDirectoryState({ message: "Folder access was not granted. Open the previous board or choose another folder to try again.", failed: true });
           return;
         }
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -4496,7 +4511,7 @@
           return;
         }
         if (openingDirectory && error instanceof DOMException && error.name === "NotAllowedError") {
-          error = Object.assign(new Error("Folder access was not granted. Reauthorize previous board or choose another folder to try again."), { code: "permission" });
+          error = Object.assign(new Error("Folder access was not granted. Open the previous board or choose another folder to try again."), { code: "permission" });
         }
         if (saveFailure) finishSaveOperation(message.requestId);
         if (saveFailure && error?.recovery) {
@@ -4519,6 +4534,7 @@
             message: errorMessage(error),
             ...structuredFailure,
             code: error?.code || (error?.name === "NotFoundError" ? "folder-not-found" : null),
+            operation: message.type === "newBoard" ? "new-board" : null,
             fileName: error?.fileName || null,
             folderName: error?.folderName || null,
             line: errorLine(error),

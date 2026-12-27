@@ -412,12 +412,29 @@
     if (data.code === "git-conflict" || /open Git conflict/i.test(message)) {
       title = `${file} has an open Git conflict${line ? ` in line ${line}` : ""}`;
       copy = "Two versions of the same place stand in the file. Keep the lines you want, delete the ones that start with <<<<<<<, ======= and >>>>>>>, and try again. Nothing was changed.";
+    } else if (data.code === "duplicate-import-file" || /appears more than once in the selected import/i.test(message)) {
+      file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || file;
+      title = `${file} was selected twice`;
+      copy = `${file} was selected more than once. Choose it only once, then try again. Nothing was changed.`;
+    } else if (data.code === "empty-import" || /no Markdown files were selected for import/i.test(message)) {
+      title = "No board files were selected";
+      copy = "Choose BOARD.md, KANBAN-CONFIG.md and KANBAN-HISTORY.md, then try again. Nothing was changed.";
     } else if (data.code === "missing-bundle-file" || /(?:missing|not found|could not find|does not exist)/i.test(message) && /(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i.test(message)) {
       file = data.fileName || message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/i)?.[0] || BOARD_FILES[0];
       title = `${file} is missing${data.folderName ? ` from ${data.folderName}` : ""}`;
-      copy = file === BOARD_FILES[0] ? `The tickets are in that file. It may have been renamed, moved or deleted.${Array.isArray(data.folderFiles) && data.folderFiles.every((item) => !item.found) ? "" : " The other files in the folder are still there."} Nothing was changed.`
+      const others = Array.isArray(data.folderFiles) ? data.folderFiles.filter((item) => item.name !== file) : [];
+      const listed = Array.isArray(data.folderFiles) ? [] : [...new Set(message.match(/(?:BOARD|KANBAN-CONFIG|KANBAN-HISTORY)\.md/gi) || [])];
+      const missing = others.filter((item) => !item.found).map((item) => item.name);
+      if (listed.length > 1) missing.push(...listed.filter((name) => name !== file));
+      const found = others.filter((item) => item.found).length;
+      const remaining = found === 2 ? " The other files in the folder are still there."
+        : found === 1 ? " The other file in the folder is still there."
+        : !Array.isArray(data.folderFiles) && !missing.length ? " The other files in the folder are still there." : "";
+      const alsoMissing = missing.length ? ` ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} also missing.` : "";
+      copy = file === BOARD_FILES[0] ? `The tickets are in that file. It may have been renamed, moved or deleted.${remaining}${alsoMissing} Nothing was changed.`
         : file === BOARD_FILES[1] ? "The columns, people and labels are in that file. It may have been renamed, moved or deleted. Nothing was changed."
         : "The record of changes is in that file. It may have been renamed, moved or deleted. Nothing was changed.";
+      if (file !== BOARD_FILES[0] && alsoMissing) copy = `${copy.replace(" Nothing was changed.", "")}${alsoMissing} Nothing was changed.`;
       line = null;
     } else if (/at least (?:one board column|1 column)|found none|no columns/i.test(message)) {
       title = `${file} has no columns`;
@@ -507,7 +524,8 @@
     } else if (/cannot contain both|legacy "customers"/i.test(message)) {
       copy = "The file lists labels twice, under both entities and customers. Keep one list and its IDs, then try again. Nothing was changed.";
     } else if (/configuration requires|kanban configuration must/i.test(message)) {
-      copy = "KANBAN-CONFIG.md is missing a setting the board needs. Check workspace.name, entities for labels, people and columns, then try again. Nothing was changed.";
+      copy = /people array/i.test(message) ? "KANBAN-CONFIG.md needs a list of people. Add it there, even if it is empty, and try again. Nothing was changed."
+        : "KANBAN-CONFIG.md is missing a setting the board needs. Check workspace.name, entities for labels, people and columns, then try again. Nothing was changed.";
     } else if (/duplicate label name/i.test(message)) {
       copy = "Two labels have the same name. Give one a different name and keep their IDs unchanged so tickets still point to the right label. Nothing was changed.";
     } else if (/label id .*used by more than one|duplicate .* id/i.test(message)) {
@@ -525,9 +543,12 @@
     } else if (data.code === "folder-not-found" || /notfound|not found|cannot be found/i.test(message) && /folder|directory/i.test(message)) {
       title = data.folderName ? `${data.folderName} cannot be found` : "This folder cannot be found";
       copy = "The folder may have been renamed, moved or deleted, or its drive is not connected. Nothing was changed.";
+    } else if (/cannot read|could not read|notreadable|not readable/i.test(message)) {
+      title = `${file} could not be read`;
+      copy = "Check that the file is still there and that you can read it, then try again. Nothing was changed.";
     } else if (data.code === "permission" || /permission|notallowed|reauthori/i.test(message)) {
       title = `Open ${data.folderName || "this project"} again`;
-      copy = "After a restart, your browser asks before a site may use a folder. Nothing was changed.";
+      copy = `After a restart, your browser asks before a site may use a folder.${data.denied ? " Your browser did not allow it. Nothing was changed." : ""}`;
     }
     if (line && !text && lines[line - 1] !== undefined) text = lines[line - 1];
     if (line && title === `${file} has a mistake`) title = `${file} has a mistake in line ${line}`;
@@ -2263,7 +2284,7 @@
     document.columns.forEach((column) => {
       if (!configuredIds.has(column.id) && column.cards.length > 0) {
         throw new Error(
-          `${column.label} still contains ${column.cards.length} ticket(s). Move them before removing this column.`,
+          `${column.label} still contains ${column.cards.length} ticket${column.cards.length === 1 ? "" : "s"}. Move ${column.cards.length === 1 ? "it" : "them"} before removing this column.`,
         );
       }
     });
@@ -3671,6 +3692,9 @@
         "KANBAN-CONFIG.md omits canonical people or column defaults; materialize them without changing their stable IDs.",
         declaredVersion,
       ));
+    }
+    if (!hasLegacyLabelField && Array.isArray(source?.columns) && !Array.isArray(source?.people)) {
+      throw new Error("Configuration requires a people array.");
     }
 
     const config = normalizeConfig(source);

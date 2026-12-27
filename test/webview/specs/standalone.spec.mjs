@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
 import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
+import { diagramSource } from './studio-chrome-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -498,7 +499,7 @@ test('explains dedicated folder access, then saves and reads back the complete d
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('#projectPlaceDialog')).toBeHidden();
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
-  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
+  await expect(page.locator('#statusMessage')).toContainText('Saved in the folder draft-folder');
   await expect(page.locator('#connectButton')).toHaveText('Open a project');
   await expect(page.locator('#connectButton')).toHaveAttribute('title', 'draft-folder');
   const files = await draftFiles(page);
@@ -999,10 +1000,7 @@ test('opens, styles, edits, and saves a local Markdown bundle without companion 
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Open a project');
   await expect(page.locator('#connectButton')).toHaveAttribute('title', 'offline-board');
-  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
-  await expect(page.locator('#statusMessage')).toContainText(
-    'Live external-change detection is available.',
-  );
+  await expect(page.locator('#statusMessage')).toContainText('Saved in the folder offline-board');
   await expect(page.locator('#directoryPermissionNote')).toContainText('could not remember');
   await expect(page.locator('#browserNote')).toContainText('Folder persistence is unavailable');
 
@@ -1338,7 +1336,7 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await expect(page.locator('#connectButton')).toHaveText('Reconnect Google Drive');
   await expect(page.locator('#disconnectBoardButton')).toHaveText('Disconnect Google Drive');
-  await expect(page.locator('#statusMessage')).toContainText('Google Drive app-data adapter');
+  await expect(page.locator('#statusMessage')).toContainText('Saved in Google Drive');
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1371,8 +1369,9 @@ test('connects, reviews, blocks, exports, reloads, and disconnects Google Drive 
   );
   await expect(page.locator('#directoryPermissionNote')).not.toContainText('OneDrive bundle');
 
-  page.once('dialog', (dialog) => dialog.accept());
   await boardAction(page, '#reloadButton');
+  await expect(page.locator('#appConfirmDialog')).toBeVisible();
+  await page.locator('#appConfirmDialog').getByRole('button', { name: 'Reload board' }).click();
   await expect(page.locator('#saveState')).toHaveAttribute('data-state', 'saved');
   await expect(page.locator('[data-card-id="AO-001"]')).not.toContainText(
     'Pending local Google Drive export',
@@ -1621,8 +1620,9 @@ test('reconnects after a partial save without claiming the bundle was saved', as
   await expect(page.locator('#saveStateLabel')).toHaveText('Save incomplete');
 
   await page.locator('#keepLocalButton').click();
-  page.once('dialog', (dialog) => dialog.accept());
   await boardAction(page, '#disconnectBoardButton');
+  await expect(page.locator('#appConfirmDialog')).toBeVisible();
+  await page.locator('#appConfirmDialog').getByRole('button', { name: 'Close board' }).click();
   await expect(page.locator('#kanbanBoard')).toBeVisible();
   await chooseBoardFolder(page);
 
@@ -1719,7 +1719,7 @@ test('remembers only the selected directory handle and disconnects without delet
       });
     };
   }));
-  expect(stored).toEqual({ keys: ['handle', 'kind'], kind: 'directory' });
+  expect(stored).toEqual({ keys: ['handle', 'kind', 'opfs'], kind: 'directory' });
 
   await page.reload();
   await expect(page.locator('#welcomePanel')).toBeHidden();
@@ -1837,6 +1837,9 @@ test('an invalid connected ticket stays on its board through Home, Continue, rep
   await page.locator('[data-card-id="AO-001"] h3').click();
   await page.locator('#cardTitle').fill('');
   await page.goBack();
+  await expect(page.locator('#cardDialog')).toBeVisible();
+  await expect(page.locator('#cardTitle')).toBeFocused();
+  await page.evaluate(() => { window.location.hash = 'example'; });
   await expect(page.locator('#sampleMeta')).toBeVisible();
   expect(await safety()).toEqual({ guarded: true, status: 'editing' });
   await page.locator('#startHomeLink').click();
@@ -1910,6 +1913,9 @@ async function suspendPristineConnectedTicket(page) {
   await page.locator('[data-card-id="AO-001"] h3').click();
   await expect(page.locator('#cardTitle')).toHaveValue('Confirm research themes');
   await page.goBack();
+  await expect(page.locator('#cardDialog')).toBeHidden();
+  await page.locator('[data-card-id="AO-001"] h3').click();
+  await page.evaluate(() => { window.location.hash = 'example'; });
   await expect(page.locator('#sampleMeta')).toBeVisible();
   const sample = await page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true });
@@ -2075,7 +2081,7 @@ for (const [entry, address] of [
     await page.evaluate(() => window.__folderResumeRelease());
     await expect(page.locator('#startContinue')).toHaveText('Continue Harness board');
     await expect(page.locator('#connectButton')).toHaveAttribute('title', 'remembered-board');
-    await expect(page.locator('#openSavedBoardButton')).toHaveJSProperty('hidden', false);
+    await expect(page.locator('#startContinue')).toBeVisible();
     await expect.poll(() => page.evaluate(() => [...new Set(window.__standaloneFileReads)].sort()))
       .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
     expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(reloaded);
@@ -2202,9 +2208,9 @@ for (const address of ['/?standalone=1', '/pwa/', '/pwa/about/']) {
     await returnFromSample(page);
     await expect(page.locator('#startHome')).toBeVisible();
     await page.locator('#startContinue').click();
-    await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
-    await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+    await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-HISTORY.md is missing from remembered-board');
+    await expect(page.locator('#welcomePanel')).toBeVisible();
+    await expect(page.locator('#welcomeRetryButton')).toBeVisible();
     await expect(page).toHaveURL(/#board$/);
     await page.evaluate(async (source) => {
       const root = await navigator.storage.getDirectory();
@@ -2214,8 +2220,8 @@ for (const address of ['/?standalone=1', '/pwa/', '/pwa/about/']) {
       await writable.write(source);
       await writable.close();
     }, bundle.historySource);
-    await page.locator('#openSavedBoardButton').click();
-    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await page.locator('#welcomeRetryButton').click();
+    await expect(page.locator('#welcomePanel')).toBeHidden();
     await expect(page.locator('[data-card-id="AO-001"]')).toContainText('Confirm research themes');
   });
 }
@@ -2259,16 +2265,16 @@ for (const failure of ['invalid', 'unreadable', 'permission']) {
     }
     await page.locator('#startContinue').click();
     if (failure === 'permission') {
-      await expect(page.locator('#startGuideDialog')).toBeVisible();
-      await expect(page.locator('#openSavedBoardButton')).toBeFocused();
+      await expect(page.locator('#welcomeTitle')).toHaveText('Open Harness board again');
+      await expect(page.locator('#welcomeRetryButton')).toBeFocused();
       expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
     } else {
       await expect(page.locator('#boardView')).toBeVisible();
       await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
-      await expect(page.locator('#welcomeTitle')).toHaveText('This board could not be loaded.');
-      if (failure === 'unreadable') await expect(page.locator('#welcomeCopy')).toContainText('Cannot read BOARD.md');
+      await expect(page.locator('#welcomeTitle')).toHaveText(failure === 'unreadable' ? 'BOARD.md could not be read' : 'BOARD.md has no columns');
+      if (failure === 'unreadable') await expect(page.locator('#welcomeCopy')).toContainText('Check that the file is still there');
       else await expect(page.locator('#welcomeCopy')).not.toHaveText('');
-      await expect(page.locator('#toastRegion')).not.toHaveText('');
+      await expect(page.locator('#toastRegion')).toHaveText('');
     }
   });
 }
@@ -2315,14 +2321,14 @@ for (const hash of ['', 'about', 'files', 'example']) {
       await expect(page.locator('#toastRegion')).toHaveText('');
       expect(await page.evaluate(() => ({ url: window.location.href, scroll: window.scrollY, focus: document.activeElement.id }))).toEqual(before);
       await page.locator('#startContinue').click();
-      await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
-      await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-      await expect(page.locator('#openSavedBoardButton')).toBeVisible();
+      await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-HISTORY.md is missing from remembered-board');
+      await expect(page.locator('#welcomePanel')).toBeVisible();
+      await expect(page.locator('#welcomeRetryButton')).toBeVisible();
       await expect(page.locator('#startHome')).toBeHidden();
       await expect(page).toHaveURL(/\?standalone=1#board$/);
     } else {
       await expect(page.locator('#sampleMeta')).toBeVisible();
-      await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+      await expect(page.locator('#welcomePanel')).toBeHidden();
       await expect(page).toHaveURL(/\?standalone=1#example$/);
       await returnFromSample(page);
       await expect(page.locator('#startHome')).toBeVisible();
@@ -2496,23 +2502,88 @@ for (const permission of ['prompt', 'denied', 'unknown']) {
     await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
     await page.evaluate((permission) => localStorage.setItem('test-directory-permission', permission), permission);
     await page.reload();
-    await expect(page.locator('#openSavedBoardButton')).toHaveText('Reauthorize previous board');
-    await expect(page.locator('#directoryPermissionNote')).toContainText('needs browser permission');
+    await expect(page.locator('#welcomeTitle')).toHaveText('Open Harness board again');
+    await expect(page.locator('#welcomeCopy')).toHaveText('After a restart, your browser asks before a site may use a folder.');
+    await expect(page.locator('#welcomeRetryButton')).toHaveText('Open Harness board');
+    await expect(page.locator('#welcomeRetryButton')).toBeFocused();
+    await expect(page.locator('#welcomeConnectButton')).toHaveText('Choose another folder');
+    await expect(page.locator('#welcomePanel .welcome-actions button:visible')).toHaveText(['Open Harness board', 'Choose another folder']);
+    await expect(page.locator('#openSavedBoardButton')).toBeHidden();
+    await expect(page.locator('#directoryPermissionNote')).toBeHidden();
     await expect(page.locator('.kanban-column')).toHaveCount(0);
     expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(0);
     await page.evaluate(() => { window.__standalonePermissionResult = 'denied'; });
-    await page.locator('#openSavedBoardButton').click();
-    await expect(page.locator('#directoryPermissionNote')).toContainText('not granted');
-    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
-    await expect(page.locator('#welcomeConnectButton')).toHaveText('Open a project');
+    await page.locator('#welcomeRetryButton').click();
+    await expect(page.locator('#welcomeCopy')).toContainText('Your browser did not allow it. Nothing was changed.');
+    await expect(page.locator('#welcomePanel .welcome-actions button:visible')).toHaveText(['Open Harness board', 'Choose another folder']);
+    await expect(page.locator('#welcomePanel')).not.toContainText('Reauthorize');
     expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
     expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
     await page.evaluate(() => { window.__standalonePermissionResult = 'granted'; });
-    await page.locator('#openSavedBoardButton').click();
+    await page.locator('#welcomeRetryButton').click();
     await expect(page.locator('.kanban-column')).toHaveCount(5);
     expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   });
 }
+
+for (const [address, destination] of [['#diagrams', 'gallery'], ['#d=beds', 'drawing'], ['#analytics', 'reports']]) {
+  test(`a remembered folder blocks ${destination} until permission and then opens that address`, async ({ page }) => {
+    const bundle = createBundle(model);
+    const config = model.parseConfig(bundle.configSource);
+    bundle.configSource = model.serializeConfig('', { ...config, workspace: { ...config.workspace, boardTitle: 'Garden plan' } });
+    await installStandaloneOpfs(page, bundle, 'garden');
+    await page.goto('/?standalone=1#board');
+    await chooseBoardFolder(page);
+    await expect(page.locator('#directoryPermissionNote')).toContainText('garden');
+    await page.evaluate(async (source) => {
+      const directory = await window.__standaloneOpfsDirectory.getDirectoryHandle('diagrams', { create: true });
+      const file = await directory.getFileHandle('Beds.ledgerdraw', { create: true });
+      const writable = await file.createWritable();
+      await writable.write(source);
+      await writable.close();
+      localStorage.setItem('test-directory-permission', 'prompt');
+    }, diagramSource('beds', 'Beds', { tickets: ['AO-001'] }));
+    await page.goto('about:blank');
+    await page.goto(`/?standalone=1${address}`);
+    await expect(page.locator('#welcomeTitle')).toHaveText('Open Garden plan again');
+    await expect(page.locator('#welcomeCopy')).toContainText('After a restart');
+    await expect(page.locator('#welcomeRetryButton')).toBeFocused();
+    await expect(page.locator('#welcomePanel .welcome-actions button:visible')).toHaveText(['Open Garden plan', 'Choose another folder']);
+    await expect(page.locator('#projectName')).toHaveText('Garden plan');
+    await expect(page.locator('#studioHome')).toBeHidden();
+    expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(0);
+    await page.locator('#welcomeRetryButton').click();
+    if (destination === 'gallery') {
+      await expect(page.locator('#studioHome')).toBeVisible();
+      await expect(page.locator('#studioHome').getByRole('button', { name: /^Beds/ })).toBeVisible();
+    } else if (destination === 'drawing') {
+      await expect(page.locator('#studioCanvas')).toBeVisible();
+      await expect(page.locator('[data-testid="topbar-title"]')).toHaveText('Beds');
+    } else {
+      await expect(page.locator('#analyticsOverview')).toBeVisible();
+      await expect(page.locator('#overviewTitle')).toHaveText('Overview');
+    }
+    await expect(page.locator('#welcomePanel')).toBeHidden();
+    expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(1);
+  });
+}
+
+test('New diagram cannot bypass a remembered folder waiting for permission', async ({ page }) => {
+  await installStandaloneOpfs(page, createBundle(model), 'garden');
+  await page.goto('/?standalone=1#board');
+  await chooseBoardFolder(page);
+  await expect(page.locator('#directoryPermissionNote')).toContainText('garden');
+  await page.evaluate(() => localStorage.setItem('test-directory-permission', 'prompt'));
+  await page.goto('about:blank');
+  await page.goto('/?standalone=1');
+  await expect(page.locator('#startNewDiagramButton')).toBeVisible();
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.locator('#welcomeTitle')).toHaveText('Open Harness board again');
+  await expect(page.locator('#welcomeRetryButton')).toBeFocused();
+  await expect(page.locator('#studioCanvas')).toBeHidden();
+  await expect(page.locator('#projectName')).toHaveText('Harness board');
+  expect(await page.evaluate(() => window.__standalonePermissionRequests)).toBe(0);
+});
 
 for (const missing of [
   ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md'],
@@ -2535,7 +2606,7 @@ for (const missing of [
     if (missing.length === 3) {
       await expect(page.locator('#projectFolderQuestion')).toBeVisible();
       await expect(page.locator('#projectFolderQuestionCopy')).toContainText('offline-board');
-      expect(await page.evaluate(() => window.__checkedRootFiles)).toEqual(['BOARD.md']);
+      expect(await page.evaluate(() => window.__checkedRootFiles)).toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
       await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
       await page.evaluate(() => window.__standaloneMissing.clear());
       await page.locator('#projectFolderAnother').click();
@@ -2543,20 +2614,16 @@ for (const missing of [
       await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
       return;
     }
-    await expect(page.locator('#folderRecoveryTitle')).toHaveText('This board folder is incomplete');
-    for (const name of ['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']) {
-      await expect(page.locator('#folderRecoveryFiles li').filter({ hasText: name }))
-        .toHaveText(`${name}: ${missing.includes(name) ? 'Missing' : 'Found'}`);
-    }
+    await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-CONFIG.md is missing from offline-board');
+    await expect(page.locator('#welcomeCopy')).toContainText('KANBAN-HISTORY.md is also missing');
     expect(await page.evaluate(() => [...new Set(window.__checkedRootFiles)].sort()))
       .toEqual(['BOARD.md', 'KANBAN-CONFIG.md', 'KANBAN-HISTORY.md']);
-    await expect(page.locator('#folderRecoveryPanel')).toContainText('root');
-    await expect(page.locator('#folderRecoveryGuide')).toContainText('Initialize Board in Folder');
-    await expect(page.locator('#welcomePanel')).toBeHidden();
+    await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
+    await expect(page.locator('#welcomePanel')).toBeVisible();
     await expect(page.locator('#boardToolGroup')).toBeHidden();
     await expect(page.locator('#welcomeRepairButton')).toBeHidden();
     await expect(page.locator('#welcomeNormalizeButton')).toBeHidden();
-    await expect(page.locator('#folderRecoveryChooseButton')).toBeFocused();
+    await expect(page.locator('#welcomeRetryButton')).toBeFocused();
     await page.evaluate(() => window.__standaloneMissing.clear());
     await page.keyboard.press('Enter');
     await expect(page.locator('.kanban-column')).toHaveCount(5);
@@ -2575,10 +2642,10 @@ test('a remembered folder with no files ends its opening message and has no tool
     }
   });
   await page.reload();
-  await expect(page.locator('#folderRecoveryTitle')).toHaveText('No LedgerBoard files found');
-  await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
-  await expect(page.locator('#welcomeTitle')).toBeHidden();
-  await expect(page.locator('#welcomeCopy')).toBeHidden();
+  await expect(page.locator('#welcomeTitle')).toHaveText('BOARD.md is missing from remembered-board');
+  await expect(page.locator('#welcomePanel')).toBeVisible();
+  await expect(page.locator('#welcomeCopy')).not.toContainText('other files');
+  await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
   await expect(page.locator('#boardToolGroup')).toBeHidden();
 });
 
@@ -2597,15 +2664,15 @@ test('preserves edits and the save target after rejecting an incomplete replacem
     const writable = await board.createWritable();
     await writable.write(await (await (await window.__standaloneOpfsDirectory.getFileHandle('BOARD.md')).getFile()).text());
     await writable.close();
+    window.__rejectedSource = await (await board.getFile()).text();
     window.showDirectoryPicker = async () => rejected;
     window.__standaloneWriteCalls = 0;
   });
-  page.once('dialog', (dialog) => dialog.accept());
   await chooseAnotherFolder(page);
+  if (await page.locator('#appConfirmDialog').isVisible()) await page.locator('#appConfirmDialog').getByRole('button', { name: 'Leave board' }).click();
   await expect(page.locator('#folderRecoveryPanel')).toBeVisible();
   await expect(page.locator('.kanban-card').filter({ hasText: 'Kept local edit' })).toBeVisible();
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
-  expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
   await page.locator('#folderRecoveryKeepButton').click();
   await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
   await waitForSaved(page);
@@ -2619,6 +2686,10 @@ test('preserves edits and the save target after rejecting an incomplete replacem
     for await (const name of rejected.keys()) names.push(name);
     return names;
   })).toEqual(['BOARD.md']);
+  expect(await page.evaluate(async () => {
+    const rejected = await (await navigator.storage.getDirectory()).getDirectoryHandle('incomplete-replacement');
+    return (await (await rejected.getFileHandle('BOARD.md')).getFile()).text();
+  })).toBe(await page.evaluate(() => window.__rejectedSource));
   await page.reload();
   await expect(page.locator('.kanban-card').filter({ hasText: 'Kept local edit' })).toBeVisible();
 });
@@ -2653,10 +2724,10 @@ for (const failure of ['permission', 'invalid Markdown']) {
         },
       });
     }, failure);
-    page.once('dialog', (dialog) => dialog.accept());
     await chooseAnotherFolder(page);
+    if (await page.locator('#appConfirmDialog').isVisible()) await page.locator('#appConfirmDialog').getByRole('button', { name: 'Leave board' }).click();
     await expect(page.locator('#statusMessage')).toContainText(
-      failure === 'permission' ? 'Folder access was not granted' : 'KANBAN-CONFIG.md',
+      failure === 'permission' ? 'Your browser did not allow access to that folder' : 'KANBAN-CONFIG.md',
     );
     await expect(page.locator('#folderRecoveryPanel')).toBeHidden();
     await expect(page.locator('.kanban-card').filter({ hasText: 'Edit survives rejected replacement' }))
@@ -2726,8 +2797,8 @@ test('validates a saved folder again on startup and keeps an unavailable folder 
     await window.__standaloneOpfsDirectory.removeEntry('KANBAN-HISTORY.md');
   });
   await page.reload();
-  await expect(page.locator('#folderRecoveryFiles')).toContainText('KANBAN-HISTORY.md: Missing');
-  await expect(page.locator('#openSavedBoardButton')).toHaveText('Open previous board');
+  await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-HISTORY.md is missing from remembered-board');
+  await expect(page.locator('#welcomeRetryButton')).toHaveText('Try again');
   await expect(page.locator('#welcomeConnectButton')).toBeVisible();
   expect(await page.evaluate(() => window.__standaloneWriteCalls)).toBe(0);
 });
@@ -2751,9 +2822,9 @@ test('presents revoked, prompt, and persistence-failure states explicitly', asyn
         },
       }));
     }, permission);
-    await expect(page.locator('#openSavedBoardButton')).toBeVisible();
-    await expect(page.locator('#openSavedBoardButton')).toContainText('Reauthorize');
-    await expect(page.locator('#directoryPermissionNote')).toContainText('needs review');
+    await expect(page.locator('#welcomeRetryButton')).toBeVisible();
+    await expect(page.locator('#welcomeRetryButton')).toHaveText('Open remembered-board');
+    await expect(page.locator('#welcomeTitle')).toHaveText('Open remembered-board again');
   }
 
   await page.evaluate(() => {
@@ -2796,15 +2867,16 @@ test('imports, edits, and exports a complete bundle without live folder synchron
   await showBoardAction(page, '#exportBundleButton');
   await expect(page.locator('#exportBundleButton')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
+  await expect(page.locator('#statusMessage')).toContainText('Imported board loaded in this tab');
 
   await openCardDialog(page, 'AO-001');
   await page.locator('#cardTitle').fill('Exported from the fallback browser');
   await page.locator('#cardPanelClose').click();
   await waitForSaved(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved in this tab');
-  page.once('dialog', (dialog) => dialog.dismiss());
   await boardAction(page, '#disconnectBoardButton');
+  await expect(page.locator('#appConfirmDialog')).toBeVisible();
+  await page.locator('#appConfirmDialog').getByRole('button', { name: 'Keep it' }).click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
 
   const downloadPromise = page.waitForEvent('download');
@@ -2830,7 +2902,7 @@ test('switches from an imported bundle to the browser-folder adapter when a fold
   });
   await page.goto('/?standalone=1#board');
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle));
-  await expect(page.locator('#statusMessage')).toContainText('Imported-bundle adapter');
+  await expect(page.locator('#statusMessage')).toContainText('Imported board loaded in this tab');
 
   await page.evaluate((initial) => {
     const sources = {
@@ -2869,7 +2941,7 @@ test('switches from an imported bundle to the browser-folder adapter when a fold
 
   await chooseAnotherFolder(page);
   await expect(page.locator('#connectButton')).toHaveAttribute('title', 'direct-after-import');
-  await expect(page.locator('#statusMessage')).toContainText('Browser-folder adapter');
+  await expect(page.locator('#statusMessage')).toContainText('Saved in the folder direct-after-import');
   await expect(page.locator('#exportBundleButton')).toBeHidden();
 });
 
@@ -2882,7 +2954,8 @@ test('rejects missing, duplicate, and malformed imported bundles', async ({ page
 
   await page.locator('#importBoardFilesInput').setInputFiles(importFiles(bundle).slice(0, 2));
   await expect(page.locator('#welcomePanel')).toHaveAttribute('data-state', 'error');
-  await expect(page.locator('#welcomeCopy')).toContainText('KANBAN-HISTORY.md');
+  await expect(page.locator('#welcomeTitle')).toHaveText('KANBAN-HISTORY.md is missing');
+  await expect(page.locator('#welcomeCopy')).toContainText('The record of changes is in that file');
 
   await page.locator('#importBoardFilesInput').setInputFiles([
     ...importFiles(bundle),
@@ -2893,7 +2966,9 @@ test('rejects missing, duplicate, and malformed imported bundles', async ({ page
   await page.locator('#importBoardFilesInput').setInputFiles(
     importFiles(bundle, { config: '{ invalid json' }),
   );
-  await expect(page.locator('#welcomeCopy')).toContainText(/config/i);
+  await expect(page.locator('#welcomeTitle')).toContainText('KANBAN-CONFIG.md');
+  await expect(page.locator('#welcomeCopy')).toContainText('The columns, people and labels');
+  await expect(page.locator('#welcomeCopy')).not.toContainText(/syntaxerror|invalid json/i);
 });
 
 test('imports a complete bundle by drag and drop in an unsupported browser', async ({ page }) => {
