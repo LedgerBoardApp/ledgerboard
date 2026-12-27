@@ -135,6 +135,47 @@ suite('Extension Test Suite', function () {
 		assert.equal(lines.length, 2);
 	});
 
+	test('a broken board keeps its source and opens only its own files in VS Code', async () => {
+		await withWorkspace('board-trouble-host', async (root) => {
+			const repository = new BoardRepository(root);
+			await repository.initialize();
+			const bundle = await repository.readFromDisk();
+			const boardSource = bundle.boardSource.replace('<!-- empty -->', card({ id: 'AO-001', title: 'Broken ticket', area: 'missing-label' }));
+			await vscode.workspace.fs.writeFile(repository.uri(BOARD_FILE), new TextEncoder().encode(boardSource));
+			const panel = Reflect.construct(BoardPanel, [boardPanelContext(), undefined]) as BoardPanel;
+			const messages: Array<Record<string, unknown>> = [];
+			Reflect.set(panel, 'postBoardMessage', (message: Record<string, unknown>) => {
+				messages.push(message);
+				return Promise.resolve(true);
+			});
+			try {
+				let failure: unknown;
+				try { await panel.setRepository(repository); } catch (error) { failure = error; }
+				assert.ok(failure instanceof Error);
+				assert.match(failure.message, /Missing label configuration: missing-label/);
+				assert.equal(Reflect.get(failure, 'boardSource'), boardSource);
+				await Reflect.get(panel, 'postLoadError').call(panel, failure);
+				const message = messages.find((value) => value.type === 'loadError');
+				assert.ok(message);
+				assert.equal(message.fileName, BOARD_FILE);
+				assert.equal(message.folderName, repository.name);
+				assert.equal(message.ticketId, 'AO-001');
+				assert.equal(message.reference, 'missing-label');
+				assert.equal(message.boardSource, boardSource);
+				assert.equal(message.configSource, bundle.configSource);
+				assert.equal(message.historySource, bundle.historySource);
+
+				const handle = Reflect.get(panel, 'handleMessage').bind(panel);
+				await handle({ type: 'openBoardFile', fileName: CONFIG_FILE });
+				assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), repository.uri(CONFIG_FILE).toString());
+				await handle({ type: 'openBoardFile', fileName: '../outside.md' });
+				assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), repository.uri(BOARD_FILE).toString());
+			} finally {
+				panel.dispose();
+			}
+		});
+	});
+
 	test('reopening a board reads current files and validates only once for the first action', async () => {
 		await withWorkspace('cold-first-use', async (root) => {
 			const extension = vscode.extensions.getExtension('ricky-g.ledgerboard');
