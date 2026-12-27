@@ -354,7 +354,8 @@ Rows and columns move together when possible, so shapes of different sizes keep 
 Rows and columns of at least three nodes get even gaps unless another shape or boundary stands between
 them. Overlaps are separated without putting shapes on top of each other, and an already straight line
 does not get a kink. The command keeps only an improvement; if nothing gets better it says
-**Nothing to tidy**. An ordinary group moves as a unit. With **Snap to grid** on in **View options**,
+**Nothing to tidy**. On a crowded page it keeps the best improvement it finds without waiting for
+every possible pass. An ordinary group moves as a unit. With **Snap to grid** on in **View options**,
 the result snaps to the grid (20 units by default), without introducing new overlaps. Locked and hidden
 shapes stay fixed and are avoided. An untouched drawing made from an older template stays as it was;
 Sequence, Swimlanes and Screen sketch keep their parts together.

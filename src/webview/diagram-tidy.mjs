@@ -9,10 +9,25 @@ import { isDiagramStarterPage } from './diagram-catalog.mjs';
 export const diagramTidyTolerance = Object.freeze({ max: 12, fraction: 0.15 });
 
 const epsilon = 1e-8;
+// A check is a shape state or a candidate overlap; one budget spans every pass, sweep and attempt.
+const tidyWorkLimit = 50_000;
+const maxPasses = 12;
+const maxSweeps = 16;
 const lexical = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const at = (bounds, axis, feature) => bounds[axis] + (bounds[axis + 2] - bounds[axis]) * feature;
 const point = ([x, y], dx, dy) => [roundUnits(x + dx), roundUnits(y + dy)];
+
+function workBudget(options) {
+  let remaining = tidyWorkLimit, exhausted = false;
+  const spend = () => {
+    if (exhausted) return false;
+    if (typeof options.work === 'function' ? !options.work() : remaining-- <= 0) exhausted = true;
+    return !exhausted;
+  };
+  spend.available = () => !exhausted;
+  return spend;
+}
 
 function idsOf(ids) {
   return [...new Set(typeof ids === 'string' ? [ids] : ids)].sort(lexical);
@@ -305,17 +320,24 @@ function pairPush(page, a, b, grid) {
   return changed;
 }
 
-function positions(units) {
-  return units.map(unit => `${unit.id}:${unit.bounds.join(',')}`).join('|');
+function positions(units, work) {
+  const result = [];
+  for (const unit of units) {
+    if (!work()) return null;
+    result.push(`${unit.id}:${unit.bounds.join(',')}`);
+  }
+  return result.join('|');
 }
 
-function resolveOverlaps(page, units, grid = 0) {
+function resolveOverlaps(page, units, grid = 0, work) {
   const ordered = [...units].sort((a, b) => lexical(a.id, b.id));
   const initial = ordered.map(unit => unit.bounds.slice());
   const seen = new Map();
   const touched = [];
-  for (let sweep = 0; sweep < Math.max(8, ordered.length * 4); sweep++) {
-    const state = positions(ordered);
+  for (let sweep = 0; sweep < maxSweeps; sweep++) {
+    if (!work()) return;
+    const state = positions(ordered, work);
+    if (state === null) return;
     if (seen.has(state)) {
       const cycle = new Set(touched.slice(seen.get(state)).flatMap(entry => [...entry]));
       for (const [index, unit] of ordered.entries()) {
@@ -329,6 +351,7 @@ function resolveOverlaps(page, units, grid = 0) {
     const sweep = [...ordered].sort((a, b) => a.bounds[0] - b.bounds[0] || lexical(a.id, b.id));
     for (let i = 0; i < sweep.length; i++) {
       for (let j = i + 1; j < sweep.length && sweep[j].bounds[0] < sweep[i].bounds[2]; j++) {
+        if (!work()) return;
         const a = sweep[i], b = sweep[j], beforeA = a.bounds.slice(), beforeB = b.bounds.slice();
         if (pairPush(page, a, b, grid)) {
           changed = true;
@@ -396,12 +419,15 @@ function moveLeaves(page, unit, dx, dy, changed) {
   }
 }
 
-function tidiness(page, units, all, grid) {
+function tidiness(page, units, all, grid, work) {
   let overlaps = 0, aligned = 0, even = 0;
   const groups = groupedScope(page, units);
   const inside = new Set(units);
   const outside = all.filter(item => !inside.has(item));
-  const features = new Map(units.map(unit => [unit, [0, 1].map(axis => [0, 0.5, 1].map(feature => at(unit.bounds, axis, feature)))]));
+  const features = new Map(units.map(unit => {
+    work();
+    return [unit, [0, 1].map(axis => [0, 0.5, 1].map(feature => at(unit.bounds, axis, feature)))];
+  }));
   const overlap = (a, b) => a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1;
   for (const group of groups.values()) {
     for (let index = 0; index < group.length; index++) {
@@ -496,6 +522,7 @@ function followBoundaryEnds(page, changed, fit, visible) {
 export function tidyDiagram(document, pageId, ids = [], options = {}) {
   requireDiagram(has(document.pages, pageId), `Unknown page ${pageId}`);
   requireDiagram(options && typeof options === 'object' && !Array.isArray(options), 'Tidy options must be an object');
+  requireDiagram(options.work === undefined || typeof options.work === 'function', 'Tidy work budget must be a function');
   const page = document.pages[pageId];
   const select = idsOf(ids);
   if (!select.length && isDiagramStarterPage(page, document.version)) return { operations: [], select, moved: 0, movedIds: [] };
@@ -517,14 +544,17 @@ export function tidyDiagram(document, pageId, ids = [], options = {}) {
   const combined = [...units.values(), ...obstacles.values()];
   const grid = options.snap === true ? (options.gridSize ?? 20) : 0;
   requireDiagram(!grid || Number.isInteger(grid) && grid >= 4 && grid <= 200, 'Grid size must be an integer from 4 to 200');
+  const work = workBudget(options);
   const scopeGroups = groupedScope(page, units.values());
   const list = [...units.values()];
   const settle = (from, even, step) => {
+    if (!work()) return null;
     for (const [index, unit] of list.entries()) unit.bounds = from.bounds[index].slice();
     const seen = new Set();
-    for (let pass = 0; pass < Math.max(12, list.length * 4); pass++) {
-      const state = positions(list);
-      if (seen.has(state)) break;
+    for (let pass = 0; pass < maxPasses; pass++) {
+      if (!work()) break;
+      const state = positions(list, work);
+      if (state === null || seen.has(state)) break;
       seen.add(state);
       for (const unit of list) {
         unit.anchors.clear();
@@ -540,21 +570,26 @@ export function tidyDiagram(document, pageId, ids = [], options = {}) {
           for (const cluster of columns) equalise(inside(cluster), 1, others);
         }
       }
-      resolveOverlaps(page, combined);
+      resolveOverlaps(page, combined, 0, work);
+      if (!work.available()) break;
       if (step) {
         snap(list, step);
-        resolveOverlaps(page, combined, step);
+        resolveOverlaps(page, combined, step, work);
       }
-      if (positions(list) === state) break;
+      if (!work.available() || positions(list, work) === state) break;
     }
-    return { bounds: list.map(unit => unit.bounds.slice()), ...tidiness(page, list, combined, grid) };
+    return { bounds: list.map(unit => unit.bounds.slice()), ...tidiness(page, list, combined, grid, work) };
   };
   for (const axis of [0, 1]) for (const line of clusters(list, axis)) for (const unit of line.members) unit.lines.set(axis, line);
-  const before = { bounds: list.map(unit => unit.base.slice()), ...tidiness(page, list, combined, grid) };
+  const before = { bounds: list.map(unit => unit.base.slice()), ...tidiness(page, list, combined, grid, work) };
   let best = before;
-  for (let round = 0; round < 8; round++) {
-    const attempts = [...(grid ? [settle(best, true, grid), settle(best, false, grid)] : []), settle(best, true, 0), settle(best, false, 0)]
-      .filter(attempt => attempt.overlaps < best.overlaps || attempt.overlaps === best.overlaps && attempt.straight >= best.straight && attempt.score > best.score);
+  for (let round = 0; round < 8 && work.available(); round++) {
+    const attempts = [];
+    for (const [even, step] of [...(grid ? [[true, grid], [false, grid]] : []), [true, 0], [false, 0]]) {
+      if (!work.available()) break;
+      const attempt = settle(best, even, step);
+      if (attempt && (attempt.overlaps < best.overlaps || attempt.overlaps === best.overlaps && attempt.straight >= best.straight && attempt.score > best.score)) attempts.push(attempt);
+    }
     attempts.sort((a, b) => a.overlaps - b.overlaps || b.straight - a.straight || b.score - a.score || a.moved - b.moved);
     if (!attempts.length) break;
     best = attempts[0];

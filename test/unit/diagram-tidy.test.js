@@ -521,6 +521,28 @@ test('tidy settles interacting alignments, gaps, overlaps and grid snapping in o
   }
 });
 
+test('tidy shares a counted work budget across attempts and keeps the best completed result', async () => {
+  const api = await load();
+  const objects = {};
+  for (let index = 0; index < 60; index++) {
+    objects[`n${index}`] = node([(index * 73) % 800, (index * 137) % 650, 80 + index % 4 * 20, 40 + index % 3 * 20]);
+  }
+  const crowded = scene(objects);
+  let checks = 0;
+  const limit = 5000;
+  api.tidyEdit(crowded, 'p1', [], { snap: true, gridSize: 20, work: () => ++checks <= limit });
+  assert.equal(checks, limit + 1, 'one budget is shared by every attempt and stops the command');
+
+  const pair = scene({ a: node([0, 0, 100, 60]), b: node([90, 0, 100, 60]) });
+  const full = api.tidyEdit(pair, 'p1', [], { snap: false });
+  let pairChecks = 0;
+  const bounded = api.tidyEdit(pair, 'p1', [], { snap: false, work: () => ++pairChecks <= 10 });
+  assert.equal(pairChecks, 11, 'the smaller drawing also stops at its own limit');
+  assert.deepEqual(bounded, full, 'a completed improvement is retained');
+  assert.deepEqual(api.tidyEdit(pair, 'p1', [], { snap: false, work: () => false }).operations, [], 'an exhausted command keeps the original drawing');
+  assert.throws(() => api.tidyEdit(pair, 'p1', [], { work: 10 }), /work budget must be a function/);
+});
+
 test('clean handles vertical and reversed routes, partial shared bends and a selected lane among several', async () => {
   const api = await load();
   const vertical = scene({ a: edge([0, 100], [0, 0]), z: edge([0, 100], [0, 0]) });
