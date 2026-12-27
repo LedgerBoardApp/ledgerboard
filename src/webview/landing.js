@@ -194,11 +194,18 @@
       guideOpener = opener instanceof HTMLElement ? opener : null;
       const section = byId(`start${pane[0].toUpperCase()}${pane.slice(1)}Pane`);
       if (!section) return;
+      if (pane === "guide") {
+        entry?.guideKeys();
+        byId("startGuideSampleButton").hidden = Boolean(getBoard() || getProject());
+        byId("startGuideKeep").textContent = "Your work is in this browser until you choose where to save it: a folder on this computer, OneDrive or GitHub. After that every change saves by itself.";
+      }
       for (const item of dialog.querySelectorAll(":scope > section")) item.hidden = item !== section;
       dialog.setAttribute("aria-labelledby", section.querySelector("h2").id);
       dialog.showModal();
       dialog.scrollTop = 0;
-      byId("startGuideClose").focus();
+      const heading = section.querySelector("h2");
+      heading.tabIndex = -1;
+      heading.focus();
     }
 
     function closeGuide() { if (dialog.open) dialog.close(); }

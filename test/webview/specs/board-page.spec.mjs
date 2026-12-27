@@ -135,8 +135,8 @@ test('the board has one top bar and a keyboard project menu with real actions', 
   await expect(page.locator('#boardActionsToggle')).toBeFocused();
   await expect(page.locator('#boardAnalyticsButton')).toBeVisible();
   await page.locator('#boardAnalyticsButton').click();
-  await expect(page.getByRole('button', { name: 'Back to tickets' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to tickets' }).click();
+  await expect(page.getByRole('button', { name: 'Tickets', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Tickets', exact: true }).click();
   await expect(page.locator('#boardView')).toBeVisible();
 });
 
@@ -361,6 +361,57 @@ test('Alt+arrows stop at the window and announce both board boundaries', async (
     await expect(page.locator('#statusMessage')).toContainText(`No further column to the ${direction}.`);
   }
   expect(await page.evaluate(() => window.boardBoundaryKeys)).toEqual([]);
+});
+
+test('Alt+Up and Alt+Down reorder only within the focused column and keep focus', async ({ page }) => {
+  await openBoard(page);
+  const ticket = page.locator('[data-card-id="AO-001"]');
+  await ticket.focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(ticket).toBeFocused();
+  await expect(page.locator('#statusMessage')).toContainText('No further ticket above.');
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card')).toHaveCount(2);
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').nth(1)).toHaveAttribute('data-card-id', 'AO-001');
+  await expect(ticket).toBeFocused();
+  await expect(page.locator('#statusMessage')).toContainText('AO-001 moved down');
+  await saveNow(page);
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(ticket).toBeFocused();
+  await expect(page.locator('#statusMessage')).toContainText('No further ticket below.');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').first()).toHaveAttribute('data-card-id', 'AO-001');
+  await expect(ticket).toBeFocused();
+  await saveNow(page);
+  const history = await historySource(page);
+  expect(history).toContain('AO-001');
+});
+
+test('Alt+Up and Alt+Down move past hidden tickets to the next visible neighbour', async ({ page }) => {
+  await openBoard(page);
+  await page.evaluate(() => {
+    const harness = window.ledgerboardHarness;
+    const model = window.LedgerBoardModel;
+    const board = model.parseBoard(harness.boardSource());
+    const inbox = board.columns.find((column) => column.id === 'inbox');
+    const hidden = model.createCard(board, { title: 'A hidden middle ticket', area: 'northstar' });
+    hidden.id = 'AO-100';
+    inbox.cards.splice(1, 0, hidden);
+    harness.externalWrite({ boardSource: model.serializeBoard(board) });
+  });
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card')).toHaveCount(3);
+  await page.locator('#searchInput').fill('AO-00');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card:not(.is-filtered-out)')).toHaveCount(2);
+  await expect(page.locator('[data-card-id="AO-100"]')).toHaveClass(/is-filtered-out/);
+  const ticket = page.locator('[data-card-id="AO-001"]');
+  await ticket.focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').nth(2)).toHaveAttribute('data-card-id', 'AO-001');
+  await expect(ticket).toBeFocused();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').nth(1)).toHaveAttribute('data-card-id', 'AO-001');
+  await expect(page.locator('.card-list[data-column="inbox"] .kanban-card').first()).toHaveAttribute('data-card-id', 'AO-100');
+  await expect(ticket).toBeFocused();
 });
 
 test('columns own their vertical scroll and ten columns never widen the page', async ({ page }) => {

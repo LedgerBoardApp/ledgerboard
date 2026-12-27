@@ -226,16 +226,24 @@ test('the Home bridge, empty-board action and Quick guide launch the same isolat
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftHint')).toBeHidden();
   await boardAction(page, '#projectGuideButton');
-  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Try the sample board' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
   await expect(board(page)).toBeVisible();
   await expect(page.locator('#sampleReturn')).toHaveText('Back to Untitled project');
   await returnFromSample(page);
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
   await boardAction(page, '#projectGuideButton');
-  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Try the sample board' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await expect(page.locator('#draftBoardHeading')).toBeHidden();
   await page.goBack();
+  await expect(page.locator('#startHome')).toBeVisible();
+  await page.locator('#startContinue').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
 });
 
@@ -335,7 +343,7 @@ test('direct sample routes never resume a real folder and analytics opens withou
   });
   await page.goto('/?standalone#example/analytics');
   await expect(page.locator('#analyticsView')).toBeVisible();
-  await expect(page.locator('#overviewCompletionCount')).toHaveText('3 of 12 tickets completed');
+  await expect(page.locator('#overviewCompletionCount')).toHaveText('3 of 12 tickets finished');
   await expect(page.locator('#overviewCritical .overview-card')).toHaveCount(2);
   await expect(page.locator('#overviewCritical')).toContainText('Confirm launch checklist');
   await expect(page.locator('#overviewCritical')).toContainText('Connect the sign-up form');
@@ -573,42 +581,41 @@ test('a fresh standalone diagram draft is restored from its first linked sample 
   await expect(page.locator('#studioScene')).toContainText(/Real\s*draft/);
 });
 
-test('sample detailed analytics never reads or overwrites real presets, even on direct entry', async ({ page }) => {
+test('sample and real report filters stay in memory without reading or writing host state', async ({ page }) => {
   await realDraft(page);
   await page.locator('#boardAnalyticsButton').click();
   await page.locator('#analyticsDetailedToggle').click();
   await page.locator('#analyticsSearch').fill('Test prior state');
-  await page.locator('#analyticsSavePreset').click();
-  expect(await page.evaluate(() => window.acquireVsCodeApi().getState().analytics.search)).toBe('Test prior state');
   await page.locator('#startHomeLink').click();
   await page.locator('#startTogetherLink').click();
   await page.locator('#boardAnalyticsButton').click();
   await page.locator('#analyticsDetailedToggle').click();
   await expect(page.locator('#analyticsSearch')).toHaveValue('');
-  await page.locator('#analyticsRestorePreset').click();
-  await expect(page.locator('#analyticsSearch')).toHaveValue('');
-  await expect(page.locator('#toastRegion')).toContainText('No sample analytics filters saved yet.');
   await page.locator('#analyticsSearch').fill('Sample query');
-  await page.locator('#analyticsSavePreset').click();
-  await page.locator('#analyticsSearch').fill('Another sample query');
-  await page.locator('#analyticsRestorePreset').click();
-  await expect(page.locator('#analyticsSearch')).toHaveValue('Sample query');
-  expect(await page.evaluate(() => window.acquireVsCodeApi().getState().analytics.search)).toBe('Test prior state');
   await returnFromSample(page);
   await page.locator('#boardAnalyticsButton').click();
   await expect(page.locator('#analyticsSearch')).toBeVisible();
   await expect(page.locator('#analyticsSearch')).toHaveValue('Test prior state');
-  await page.locator('#analyticsRestorePreset').click();
-  await expect(page.locator('#analyticsSearch')).toHaveValue('Test prior state');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
+  await page.locator('#boardAnalyticsButton').click();
+  await page.locator('#analyticsDetailedToggle').click();
+  await expect(page.locator('#analyticsSearch')).toHaveValue('Sample query');
+  await page.locator('#analyticsMoreButton').click();
+  await expect(page.getByRole('menuitem', { name: 'Remember these filters' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Use the remembered filters' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.addInitScript(() => {
     Object.defineProperty(window, 'acquireVsCodeApi', {
       configurable: true,
       set(getApi) {
         const api = getApi();
-        let saved = { analytics: { search: 'Host direct preset' } };
+        const saved = { analytics: { search: 'Host direct preset' } };
+        window.__analyticsHostSaved = saved;
         window.__analyticsHostReads = 0;
+        window.__analyticsHostWrites = 0;
         api.getState = () => { window.__analyticsHostReads += 1; return saved; };
-        api.setState = (next) => { saved = next; };
+        api.setState = (next) => { window.__analyticsHostWrites += 1; Object.assign(saved, next); };
         Object.defineProperty(window, 'acquireVsCodeApi', { configurable: true, value: () => api });
       },
     });
@@ -618,10 +625,11 @@ test('sample detailed analytics never reads or overwrites real presets, even on 
   await page.locator('#analyticsDetailedToggle').click();
   await expect(page.locator('#analyticsSearch')).toHaveValue('');
   const hostReads = await page.evaluate(() => window.__analyticsHostReads);
+  const hostWrites = await page.evaluate(() => window.__analyticsHostWrites);
   await page.locator('#analyticsSearch').fill('Direct sample only');
-  await page.locator('#analyticsSavePreset').click();
   expect(await page.evaluate(() => window.__analyticsHostReads)).toBe(hostReads);
-  expect(await page.evaluate(() => window.acquireVsCodeApi().getState().analytics.search)).toBe('Host direct preset');
+  expect(await page.evaluate(() => window.__analyticsHostWrites)).toBe(hostWrites);
+  expect(await page.evaluate(() => window.__analyticsHostSaved.analytics.search)).toBe('Host direct preset');
 });
 
 test('unlinked sample tickets have truthful drawer and context actions without focus or folder access', async ({ page }) => {

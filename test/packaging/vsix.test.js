@@ -78,7 +78,7 @@ function readEntry(name) {
 
 function diagramCatalogue(html) {
   const context = vm.createContext({ window: {} });
-  for (const name of [...THUMBNAIL_MODULES.map(([module]) => module), 'diagram-modules']) {
+  for (const name of ['diagram-keyboard', ...THUMBNAIL_MODULES.map(([module]) => module), 'diagram-modules']) {
     const script = html.match(new RegExp(`<script nonce="[^"]+" data-ledgerboard-module="${name}">([\\s\\S]*?)<\\/script>`))?.[1];
     assert.ok(script, `The ${name} diagram catalogue chunk must be bundled`);
     vm.runInContext(script, context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
@@ -216,6 +216,16 @@ test('ships the diagram editor inside the one webview file and contributes Open 
     'resourceFilename =~ /\\.ledger\\.json$/',
     'resourceFilename =~ /\\.ledgerdraw$/',
   ]);
+});
+
+test('ships shared keyboard detection before the deferred diagram editor', () => {
+  const html = readEntry('extension/media/index.html');
+  const keyboard = html.indexOf('data-ledgerboard-module="diagram-keyboard"');
+  const editor = html.indexOf('data-ledgerboard-module="diagram-modules"');
+  assert.ok(keyboard >= 0 && keyboard < editor, 'The keyboard helper must be available before Studio loads.');
+  const { inspectorIsMac } = diagramCatalogue(html);
+  assert.equal(inspectorIsMac({ platform: 'MacIntel' }), true);
+  assert.equal(inspectorIsMac({ platform: 'Win32' }), false);
 });
 
 test('packages the VS Code model bridge only in the extension host, with no external runtime provider', () => {

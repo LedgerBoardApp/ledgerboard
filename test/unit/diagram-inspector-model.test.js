@@ -450,12 +450,15 @@ test('outline entries filter on their accessible description', async () => {
 
 test('shortcuts name the platform command key: Meta on Apple platforms, Control elsewhere', async () => {
   const { inspectorIsMac, inspectorAriaShortcuts } = await load();
+  const { keyboardIsMac } = await import('../../src/webview/diagram-keyboard.mjs');
   assert.equal(inspectorIsMac({ platform: 'MacIntel' }), true);
   assert.equal(inspectorIsMac({ platform: 'iPad' }), true);
   assert.equal(inspectorIsMac({ platform: '', userAgentData: { platform: 'macOS' } }), true);
   assert.equal(inspectorIsMac({ platform: 'Win32', userAgentData: { platform: 'Windows' } }), false);
   assert.equal(inspectorIsMac({ platform: 'Linux x86_64' }), false);
   assert.equal(inspectorIsMac(undefined), false);
+  assert.equal(keyboardIsMac({ platform: 'iPhone' }), true);
+  assert.equal(keyboardIsMac({ platform: 'Linux' }), false);
   assert.equal(inspectorAriaShortcuts(['/', 'mod+k']), '/ Control+K');
   assert.equal(inspectorAriaShortcuts(['/', 'mod+k'], { mac: true }), '/ Meta+K');
   assert.equal(inspectorAriaShortcuts(['ArrowUp', 'shift+alt+Enter', 'mod++'], { mac: true }), 'ArrowUp Shift+Alt+Enter Meta++');

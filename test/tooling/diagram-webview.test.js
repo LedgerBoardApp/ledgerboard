@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const { repositoryPath } = require('../helpers/repository.js');
 const { checkoutDiagram } = require('../fixtures/diagram-fixtures.js');
-const { DIAGRAM_MODULES, bundleModules, buildWebviewHtml } = require('../../scripts/build-webview.js');
+const { DIAGRAM_MODULES, THUMBNAIL_MODULES, bundleModules, buildWebviewHtml } = require('../../scripts/build-webview.js');
 const { buildPagesHtml, validatePagesHtml } = require('../../scripts/pages-site.js');
 
 const VS_CODE_POLICY = "default-src 'none'; base-uri 'none'; connect-src https://graph.microsoft.com https://login.microsoftonline.com https://*.1drv.com https://*.sharepoint.com https://my.microsoftpersonalcontent.com https://www.googleapis.com https://api.ledgerboard.app; form-action 'none'; font-src data:; img-src data:; object-src 'none'; style-src 'nonce-bGVkZ2VyYm9hcmQ'; script-src 'nonce-bGVkZ2VyYm9hcmQ';";
@@ -89,6 +89,22 @@ test('the shipped webview loads the diagram modules before the editor and the ap
     assert.doesNotMatch(source, /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|\beval\s*\(|new Function\b/);
     assert.doesNotMatch(source, /https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
   }
+});
+
+test('the deferred Studio bundle stays compact without changing its shared exports', () => {
+  const html = buildWebviewHtml();
+  const thumbnails = THUMBNAIL_MODULES.flatMap(([, files]) => files);
+  const files = DIAGRAM_MODULES.filter((file) => !thumbnails.includes(file) && file !== 'diagram-keyboard.mjs');
+  const raw = bundleModules(files, 'LedgerBoardDiagram', [...thumbnails, 'diagram-keyboard.mjs']);
+  const bundled = moduleScript(html, 'diagram-modules');
+  assert.ok(Buffer.byteLength(bundled) < Buffer.byteLength(raw) * 0.75, 'Deferred Studio whitespace must not grow the offline file.');
+  const window = {};
+  for (const name of ['diagram-keyboard', ...THUMBNAIL_MODULES.map(([name]) => name), 'diagram-modules']) {
+    vm.runInThisContext(`(function (window) {\n${moduleScript(html, name)}\n})`)(window);
+  }
+  assert.equal(window.LedgerBoardDiagram.inspectorIsMac({ platform: 'MacIntel' }), true);
+  assert.equal(window.LedgerBoardDiagram.inspectorIsMac({ platform: 'Win32' }), false);
+  assert.equal(Object.isFrozen(window.LedgerBoardDiagram), true);
 });
 
 test('optional Studio scripts and styles remain inert in the offline shell until their nonce-bearing loader runs', () => {

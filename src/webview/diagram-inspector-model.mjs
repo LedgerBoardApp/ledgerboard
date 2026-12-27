@@ -4,6 +4,7 @@ import { evaluateShapeExpression, resolveShape, shapeRef } from './diagram-packs
 import { isConnector, isNode, kindName, objectLabel, objectRotation, readingOrder, roundUnits } from './diagram-geometry.mjs';
 import { boundsOf, connectorRouting, describeEntry, expandGroups } from './diagram-routing.mjs';
 import { containerFrame, containerName, containerOf } from './diagram-containers.mjs';
+import { keyboardIsMac } from './diagram-keyboard.mjs';
 
 // Pure model for the Studio's Format inspector, outline, layers and page tabs: palettes and presets,
 // the effective style of a selection (with mixed values), validated style patches, numeric field
@@ -472,7 +473,7 @@ export function inspectorScrollTo(index, { rowHeight, scrollTop = 0, viewport = 
 
 /** Whether `navigator` belongs to an Apple platform, where ⌘ (Meta) is the command modifier. */
 export function inspectorIsMac(navigator) {
-  return /mac|iphone|ipad/i.test(navigator?.platform || navigator?.userAgentData?.platform || '');
+  return keyboardIsMac(navigator);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction, setHarnessTheme } from './helpers.mjs';
+import { closeSettings, openBoard, openCardDialog, openSettings, quickAdd, boardAction, setHarnessTheme, slowProcessor } from './helpers.mjs';
 import { homeBlank, menuItem } from './studio-chrome-fixture.mjs';
 
 const light = { page: 'rgb(255, 255, 255)', ink: 'oklch(0.215 0.026 290)', coral: 'oklch(0.58 0.195 35)', violet: 'oklch(0.505 0.205 288)' };
@@ -512,6 +512,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('toasts use the approved shape and readable fixed colours', async ({ page }) => {
+  await slowProcessor(page);
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   const id = await quickAdd(page, 'Toast style');

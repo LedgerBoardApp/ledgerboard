@@ -10,6 +10,11 @@ function scripts(html) {
     .map((match) => ({ name: match[1] ?? 'inline', source: match[2] }));
 }
 
+test('the complete offline webview stays under its file-size budget', () => {
+  const bytes = Buffer.byteLength(buildWebviewHtml());
+  assert.ok(bytes < 3_100_000, `The offline webview is ${bytes} bytes; budget is 3100000 bytes.`);
+});
+
 test('cold board startup compiles only critical scripts and keeps the complete Studio in the offline file', () => {
   const html = buildWebviewHtml();
   const template = html.match(/<template id="ledgerboardDiagramScripts">([\s\S]*?)<\/template>/)?.[1];

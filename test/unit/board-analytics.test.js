@@ -41,6 +41,9 @@ test('buildAnalytics rejects an invalid current timestamp', () => {
 test('buildAnalytics falls back to UTC for an unusable time zone', () => {
   const result = analytics(SAMPLE_BOARD, SAMPLE_EVENTS, { timeZone: 'Mars/Olympus_Mons' });
   assert.equal(result.metadata.timeZone, 'Etc/UTC');
+  assert.equal(model.resolveAnalyticsTimeZone('Mars/Olympus_Mons'), 'Etc/UTC');
+  assert.equal(model.resolveAnalyticsTimeZone('Etc/GMT-13'), 'Etc/GMT-13');
+  assert.equal(model.resolveAnalyticsTimeZone(), Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC');
 });
 
 test('buildAnalytics rejects an inverted date range', () => {
@@ -304,6 +307,21 @@ test('a growing ready queue identifies the active tickets in it', () => {
   const result = model.buildAnalytics(board, events, { now: NOW, timeZone: 'Etc/UTC', startDate: '2026-03-01', endDate: '2026-03-10' });
   assert.deepEqual(result.cumulativeFlow.map((bucket) => bucket.next), [0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(result.insights.find((insight) => insight.id === 'growing-queue').cardIds, ['AO-001']);
+});
+
+test('reopened work identifies each current ticket behind the recorded count', () => {
+  const board = model.parseBoard(SAMPLE_BOARD);
+  const events = [
+    ...SAMPLE_EVENTS,
+    { at: '2026-03-07T09:00:00.000Z', card: 'AO-003', event: 'moved', from: 'done', to: 'doing' },
+    { at: '2026-03-08T09:00:00.000Z', card: 'AO-003', event: 'moved', from: 'doing', to: 'done' },
+    { at: '2026-03-09T09:00:00.000Z', card: 'AO-003', event: 'moved', from: 'done', to: 'next' },
+    { at: '2026-03-09T10:00:00.000Z', card: 'AO-404', event: 'moved', from: 'done', to: 'doing' },
+  ];
+  const result = model.buildAnalytics(board, events, { now: NOW, timeZone: 'Etc/UTC' });
+  assert.equal(result.reworkCount, 3);
+  assert.deepEqual(result.reopenedCardIds, ['AO-003', 'AO-404']);
+  assert.deepEqual(result.insights.find((insight) => insight.id === 'rework').cardIds, ['AO-003', 'AO-404']);
 });
 
 test('the cumulative flow series covers every day in the range', () => {

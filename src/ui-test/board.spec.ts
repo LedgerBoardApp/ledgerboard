@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Key, Origin } from 'selenium-webdriver';
-import { By, VSBrowser, WebView, Workbench, type WebElement } from 'vscode-extension-tester';
+import { By, InputBox, VSBrowser, WebView, Workbench, type WebElement } from 'vscode-extension-tester';
 
 const repository = path.resolve(__dirname, '..', '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(repository, 'package.json'), 'utf8')) as {
@@ -189,6 +189,48 @@ async function keyboardMove(view: WebView, workbench: Workbench, from: string, t
   await boardStaysActive(workbench);
 }
 
+async function reportsThemes(view: WebView, workbench: Workbench): Promise<void> {
+  for (const [theme, hostClass] of [
+    ['Light Modern', 'vscode-light'],
+    ['Dark Modern', 'vscode-dark'],
+    ['Dark High Contrast', 'vscode-high-contrast'],
+    ['Light High Contrast', 'vscode-high-contrast-light'],
+  ]) {
+    await workbench.executeCommand('Preferences: Color Theme');
+    const picker = await InputBox.create(deadline);
+    await picker.setText(theme);
+    await picker.confirm();
+    await inFrame(view, async () => {
+      await wait(`${theme} reports`, async () => {
+        const body = await view.findWebElement(By.css('body'));
+        const classes = (await body.getAttribute('class') || '').split(' ');
+        if (!classes.includes(hostClass)) {return false;}
+        if (hostClass === 'vscode-high-contrast' && classes.includes('vscode-high-contrast-light')) {return false;}
+        const reports = await view.findWebElements(By.css('#analyticsDetails:not([hidden])'));
+        if (reports.length) {return true;}
+        const toggle = await view.findWebElements(By.css('#analyticsDetailedToggle'));
+        if (toggle.length && await toggle[0].isDisplayed()) {await toggle[0].click(); return false;}
+        const board = await view.findWebElements(By.css('#boardAnalyticsButton'));
+        if (board.length && await board[0].isDisplayed()) {await board[0].click();}
+        return false;
+      });
+      const title = await element(view, '#analyticsTitle');
+      assert.ok((await title.getText()).includes('tickets are open'), 'Reports must use plain ticket wording.');
+      assert.equal(await title.getCssValue('outline-style'), 'none');
+      const palette = await VSBrowser.instance.driver.executeScript<string[]>('const style = getComputedStyle(document.documentElement); return [style.getPropertyValue("--c-inbox").trim(), style.getPropertyValue("--c-next").trim()];');
+      assert.notEqual(palette[0], palette[1], 'Inbox and Next must remain distinct in every host theme.');
+      await (await element(view, '#boardActionsToggle')).click();
+      await (await element(view, '#projectGuideButton')).click();
+      const heading = await element(view, '#startGuideTitle');
+      assert.equal(await VSBrowser.instance.driver.executeScript('return document.activeElement.id;'), 'startGuideTitle');
+      assert.equal(await heading.getCssValue('outline-style'), 'none');
+      assert.equal(await (await element(view, '#startGuideKeep')).getText(), 'Everything is saved in the workspace folder.');
+      assert.equal(await (await view.findWebElement(By.id('startGuideSampleButton'))).isDisplayed(), false);
+      await (await element(view, '#startGuideClose')).click();
+    });
+  }
+}
+
 describe('Installed LedgerBoard VSIX', function () {
   this.timeout(240_000);
 
@@ -280,5 +322,6 @@ describe('Installed LedgerBoard VSIX', function () {
       assert.ok((await moved.getText()).includes(movedTitle));
     });
     assert.ok(read('BOARD.md').includes(externalTitle), 'The watcher must not overwrite the external edit.');
+    await reportsThemes(view, workbench);
   });
 });

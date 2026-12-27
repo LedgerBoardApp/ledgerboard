@@ -54,6 +54,28 @@ body:not([data-start-view="home"]) .landing-open { display: none; }
 .start-dialog .start-close { position: absolute; right: 13px; top: 13px; }
 .start-dialog h2 { font-family: inherit; font-size: 25px; letter-spacing: -.04em; padding-right: 24px; line-height: 1.25; margin: 0; }
 .start-dialog h3 { font-family: inherit; font-size: 16px; margin: 20px 0 0; }
+.start-dialog h2:focus { outline: none; }
+:root body .start-dialog h2:focus { outline: none; }
+.start-dialog:has(#startGuidePane:not([hidden])) { width: min(760px, calc(100% - 30px)); padding: 28px 32px 22px; overflow: hidden; }
+#startGuidePane:not([hidden]) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(90svh - 50px); }
+#startGuidePane h2 { align-self: start; padding-right: 40px; }
+.start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 23px; right: 24px; }
+.start-guide-content { min-height: 0; padding-bottom: 4px; overflow: auto; scrollbar-width: thin; }
+.start-guide-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; margin-top: 20px; }
+.start-guide-parts h3, .start-guide-keys h3 { margin: 0 0 5px; color: var(--ink); font-size: 17px; font-weight: 700; }
+.start-guide-parts p { margin: 0; font-size: 15px; line-height: 1.45; }
+.start-guide-keys { margin-top: 19px; }
+.start-guide-keys dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 28px; margin: 0; }
+.start-guide-keys dl > div { display: grid; grid-template-columns: 122px minmax(0, 1fr); gap: 8px; align-items: baseline; color: var(--ink-2); font-size: 14px; line-height: 1.35; }
+.start-guide-keys dt, .start-guide-keys dd { margin: 0; }
+.start-guide-keys dt { white-space: nowrap; }
+.start-guide-footer { padding-top: 14px; background: var(--card); }
+.start-guide-footer .start-btn { margin-top: 0; }
+.guide-plan-phone { display: none; }
+.start-guide-links { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
+.start-guide-footer .start-guide-links { margin-top: 12px; }
+.start-guide-links a, .start-guide-links button { color: var(--ink-2); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.start-guide-links a:hover, .start-guide-links button:hover { color: var(--ink); }
 .start-dialog p { display: block; color: var(--ink-2); font-size: 15px; margin: 9px 0 18px; }
 .start-dialog .start-btn { width: 100%; margin-top: 18px; }
 .start-dialog code { font-size: 13px; overflow-wrap: anywhere; }
@@ -74,7 +96,14 @@ dialog.project-place-dialog .dialog-header h2 { margin: 0; font-size: 30px; font
 @media (max-width: 760px) {
   #projectFolderQuestion { grid-template-columns: 1fr; gap: 12px; }
   #projectFolderQuestion button { width: 100%; }
+  .start-dialog:has(#startGuidePane:not([hidden])) { padding: 25px 21px 18px; }
+  .start-dialog:has(#startGuidePane:not([hidden])) .start-close { top: 20px; right: 15px; }
+  .start-guide-parts { grid-template-columns: 1fr; gap: 16px; margin-top: 17px; }
+  .start-guide-keys dl { grid-template-columns: 1fr; }
+  .guide-plan-desktop { display: none; }
+  .guide-plan-phone { display: inline; }
 }
+@media (hover: none) and (pointer: coarse) { .start-guide-keys { display: none; } }
 .project-place-dialog .close-dialog-button { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; color: var(--ink-soft); background: var(--surface); border: 1px solid transparent; border-radius: 5px; font-size: 19px; line-height: 1; }
 .project-place-dialog .close-dialog-button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .project-place-dialog .close-dialog-button:hover { background: var(--surface-muted); border-color: var(--ink-faint); }

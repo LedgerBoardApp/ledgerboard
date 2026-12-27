@@ -172,14 +172,27 @@
     if (open) list.querySelector("button")?.focus();
   }
 
+  function guideKeys() {
+    const pane = byId("startGuidePane");
+    if (!pane) return;
+    const mac = root.LedgerBoardKeyboard.keyboardIsMac(root.navigator);
+    for (const key of pane.querySelectorAll("[data-guide-key]")) {
+      const name = key.dataset.guideKey;
+      key.textContent = name === "alt" ? (mac ? "⌥" : "Alt") : (mac ? "⌘" : "Ctrl");
+      if (mac) key.title = name === "alt" ? "Option" : "Command";
+      else key.removeAttribute("title");
+    }
+  }
+
   function guide(kind) {
     const dialog = byId("startGuideDialog");
     const pane = byId(kind === "file" ? "startFilePane" : kind === "folder" ? "startFolderPane" : "startGuidePane");
     if (!dialog || !pane) return;
+    if (kind !== "file" && kind !== "folder") guideKeys();
     for (const item of dialog.querySelectorAll(":scope > section")) item.hidden = item !== pane;
     dialog.setAttribute("aria-labelledby", pane.querySelector("h2").id);
     if (!dialog.open) dialog.showModal();
-    byId("startGuideClose")?.focus();
+    (kind === "file" || kind === "folder" ? byId("startGuideClose") : pane.querySelector("h2"))?.focus();
   }
 
   function capture(event) {
@@ -333,6 +346,6 @@
   fonts();
   root.LedgerBoardEntry = Object.freeze({
     host, route, view, theme: paintTheme, project, projectName, safari, recent: () => recent, recentKind: () => recentKind, recentKnown: () => recentKnown,
-    connect, ready: complete, pending, recover, guide, menu, announce, paint: paintRecent, fonts, requestContinue,
+    connect, ready: complete, pending, recover, guide, guideKeys, menu, announce, paint: paintRecent, fonts, requestContinue,
   });
 })(window);

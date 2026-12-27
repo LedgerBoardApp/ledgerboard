@@ -199,8 +199,9 @@ interface BoardModelApi {
   appendHistory(markdown: string, events: HistoryEvent[]): string;
   createCard(document: BoardDocument, values?: Partial<Card> & { historyEvents?: HistoryEvent[] }): Card;
   createBaselineEvents(document: BoardDocument, at: string): HistoryEvent[];
-  createDefaultConfig(): KanbanConfig;
-  createDraftBundle(): { boardSource: string; configSource: string; historySource: string };
+  computerTimeZone(): string;
+  createDefaultConfig(timeZone?: string): KanbanConfig;
+  createDraftBundle(options?: { timeZone?: string }): { boardSource: string; configSource: string; historySource: string };
   diffBoardEvents(
     before: BoardDocument,
     after: BoardDocument,
@@ -230,6 +231,7 @@ interface BoardModelApi {
     events: HistoryEvent[];
     warnings: BoardDiagnostic[];
   };
+  resolveAnalyticsTimeZone(timeZone?: string): string;
   planBundleSave(request: {
     current: { boardSource: string; configSource: string; historySource: string };
     base: {

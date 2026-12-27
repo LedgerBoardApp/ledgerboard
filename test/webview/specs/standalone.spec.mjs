@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample } from './helpers.mjs';
+import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -2098,6 +2098,7 @@ for (const [entry, address] of [
 }
 
 test('an empty remembered folder loads behind the start page without taking focus', async ({ page }) => {
+  await slowProcessor(page);
   await installStandaloneOpfs(page, createBundle(model, 'empty'));
   await page.goto('/?standalone#board');
   await chooseBoardFolder(page);
@@ -2366,12 +2367,15 @@ test('explains the folder grant before any prompt and fits a narrow welcome scre
   await page.keyboard.press('Escape');
   await page.locator('#landingGuideButton').click();
   const guidance = page.getByRole('region', { name: 'What happens next' });
-  await expect(page.getByRole('dialog', { name: 'Quick guide' })).toContainText('folder and its subfolders');
+  const guide = page.getByRole('dialog', { name: 'Quick guide' }).locator('#startGuidePane');
+  await expect(guide).not.toContainText('folder and its subfolders');
+  await expect(page.locator('#startFolderPane')).toBeHidden();
   await expect(guidance).toBeHidden();
   await expect(page.locator('#openSavedBoardButton')).toBeHidden();
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(0);
   await page.keyboard.press('Escape');
   await openOwn(page, 'startOpenFolderButton');
+  await expect(page.getByRole('dialog', { name: 'Open a project' })).toContainText('Pick the folder it is in.');
   await page.locator('#projectPlaceComputer').click();
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   expect(await page.evaluate(() => window.__standalonePickerCalls)).toBe(1);
@@ -2672,10 +2676,17 @@ test('only replaces the saved folder after a valid open, not cancellation or an 
   await chooseBoardFolder(page);
   await expect(page.locator('#directoryPermissionNote')).toContainText('remembered-board');
   await page.evaluate(() => {
-    window.showDirectoryPicker = async () => { throw new window.DOMException('Dismissed', 'AbortError'); };
+    window.showDirectoryPicker = () => new Promise((resolve, reject) => {
+      window.__rejectFolderPicker = () => reject(new window.DOMException('Dismissed', 'AbortError'));
+    });
   });
   await chooseAnotherFolder(page);
+  await expect.poll(() => page.evaluate(() => typeof window.__rejectFolderPicker)).toBe('function');
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', true);
+  await expect(page.locator('#boardToolGroup')).toHaveJSProperty('inert', true);
+  await page.evaluate(() => window.__rejectFolderPicker());
   await expect(page.locator('#directoryPermissionNote')).toContainText('not opened');
+  await expect(page.locator('#boardView')).toHaveJSProperty('inert', false);
   await expect(page.locator('.kanban-column')).toHaveCount(5);
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -2956,6 +2967,7 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await expect(page.locator('#startHome')).toBeVisible();
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeEnabled();
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
   await page.goto('/pwa/diagram/');

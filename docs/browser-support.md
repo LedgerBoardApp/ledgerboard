@@ -48,9 +48,23 @@ empty Board tab starts a project too. It uses the default Inbox, Next, Doing, Re
 and Done columns, has no people or tickets, and is a valid bundle of the same three Markdown
 files. The toolbar reports **Draft in this tab** or **Saved in this tab**; refreshing or closing
 the tab discards an unexported draft. Each tab remembers its own project; a new tab starts with
-the project used last.
+the project used last. While a board opens, repeated actions share it and the first ticket keeps
+its chosen column and any text already typed. A new board shows its empty preview immediately;
+the old board cannot be changed while a switch is in progress. If opening fails, the old board
+returns and **New board** can retry.
 On a visible standalone board, press <kbd>N</kbd> to add a ticket or <kbd>/</kbd> to focus search.
-The shortcuts leave typing, dialogs, and active edits alone.
+On a focused ticket, <kbd>Alt</kbd> with left or right moves it between columns; up or down moves
+it one visible place within its column, skipping tickets hidden by search or filters. The
+shortcuts leave typing, dialogs, and active edits alone.
+
+**Analytics** has an **Overview** and **Reports**. In Reports, select a number, bar or chart
+segment to see its current tickets. Chart arrows move between days and columns without adding a
+tab stop for every bar. **By label** and **By person** show eight rows, with a button for the
+rest. The filters stay while the page is open; **More** downloads the numbers and controls
+whether people's names are shown (they are visible by default). A board started in the browser
+uses the computer's time zone; an existing board keeps the zone in its files. Reports show dates
+and activity in that zone. The quick guide explains how to link a diagram to a ticket and is
+also available from the project menu.
 
 **Save to folder** first explains that permission covers the folder and its subfolders. The
 separate **Choose folder** action opens the browser picker; choose a dedicated folder that contains

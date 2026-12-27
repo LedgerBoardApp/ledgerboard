@@ -89,8 +89,8 @@ test.describe('board journeys across viewports and themes', () => {
     await expect(page.locator('#boardTitle')).toHaveText('Harness board');
     await expect(page.locator('.column-title-text')).toHaveText(['Inbox', 'Next', 'Doing', 'Review / Blocked', 'Done']);
     await expect(page.locator('.kanban-card')).toHaveCount(6);
-    await expect(page.locator('#statusTotal')).toHaveText('5 WIP tickets');
-    await expect(page.locator('#historyEventCount')).toHaveText('3 events');
+    await expect(page.locator('#statusTotal')).toHaveText('5 open tickets');
+    expect(await page.evaluate(() => window.LedgerBoardModel.parseHistory(window.ledgerboardHarness.historySource()).events.length)).toBe(3);
     await expect(page.locator('#addCardButton')).toBeVisible();
     await expect(ticket(page, 'AO-004')).toContainText('Ship assignment history');
 
@@ -210,7 +210,7 @@ test.describe('board journeys across viewports and themes', () => {
     await page.locator('#boardAnalyticsButton').click();
     await expect(page.locator('#analyticsOverview')).toBeVisible();
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · All tickets');
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets completed');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets finished');
     await expect(page.locator('#overviewProgress strong')).toHaveText('17%');
     await expect(page.getByRole('button', { name: 'Inbox: 2 tickets' })).toBeVisible();
     await page.getByRole('button', { name: 'Done: 1 ticket' }).click();
@@ -225,9 +225,12 @@ test.describe('board journeys across viewports and themes', () => {
     await page.locator('#analyticsDetailedToggle').click();
     await expect(page.locator('#analyticsDetails')).toBeVisible();
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · Reports');
+    const filters = page.locator('#analyticsFiltersToggle');
+    if (await filters.isVisible()) await filters.click();
     await page.locator('#analyticsArea').selectOption('northstar');
     await expect(page.locator('#analyticsHealthSummary')).toContainText('3 open');
     await page.locator('#analyticsArea').selectOption('');
+    if (await filters.isVisible()) await filters.click();
     await page.locator('#statusChart .status-legend-item').filter({ hasText: 'Doing' }).click();
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toBeVisible();
     expect(await boardSource(page)).toBe(savedBoard);

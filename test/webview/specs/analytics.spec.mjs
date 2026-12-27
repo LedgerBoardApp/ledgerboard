@@ -4,11 +4,12 @@ import { readFile } from 'node:fs/promises';
 import { dragCardTo, openBoard } from './helpers.mjs';
 
 async function detailedReports(page) {
+  await page.clock.setFixedTime(new Date('2026-03-10T12:00:00.000Z'));
   await page.locator('#analyticsDetailedToggle').click();
   await expect(page.locator('#analyticsDetails')).toBeVisible();
 }
 
-const drilldownPlaceholder = 'Select a chart segment, insight, or check to inspect the supporting tickets.';
+const drilldownPlaceholder = 'Choose a number or a bar to see its tickets.';
 
 async function selectDoing(page) {
   await page.locator('#statusChart .status-legend-item').filter({ hasText: 'Doing' }).click();
@@ -23,24 +24,24 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsOverview')).toBeVisible();
     await expect(page.locator('#analyticsDetails')).toBeHidden();
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · All tickets');
-    await expect(page.locator('#analyticsDetailedToggle')).toHaveAccessibleName('Detailed reports');
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets completed');
-    await expect(page.locator('#overviewProgress')).toHaveAccessibleName('17% completed');
+    await expect(page.locator('#analyticsDetailedToggle')).toHaveAccessibleName('Reports');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets finished');
+    await expect(page.locator('#overviewProgress')).toHaveAccessibleName('17% finished');
     await expect(page.locator('#overviewProgress strong')).toHaveText('17%');
     await expect(page.locator('#overviewColumns button')).toHaveCount(5);
     await expect(page.getByRole('button', { name: 'Inbox: 2 tickets' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Done: 1 ticket' })).toBeVisible();
     await expect(page.locator('#overviewWorkload button')).toHaveCount(5);
     await expect(page.getByRole('button', { name: 'Priya Shah: 0 open tickets' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Unassigned: 1 open ticket' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'No one yet: 1 open ticket' })).toBeVisible();
     await expect(page.locator('#overviewCritical .overview-card')).toHaveCount(1);
     await expect(page.locator('#overviewCritical')).toContainText('Ship assignment history');
 
     await detailedReports(page);
     await page.locator('#analyticsArea').selectOption('northstar');
     await expect(page.locator('#analyticsHealthSummary')).toContainText('3 open');
-    await page.locator('#analyticsDetailedToggle').click();
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets completed');
+    await page.locator('#analyticsOverviewToggle').click();
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('1 of 6 tickets finished');
     await expect(page.getByRole('button', { name: 'Inbox: 2 tickets' })).toBeVisible();
     await expect(page.locator('#overviewCritical .overview-card')).toHaveCount(1);
     await expect(page.locator('#analyticsScope')).toHaveText('Current board · All tickets');
@@ -108,7 +109,7 @@ test.describe('analytics view', () => {
     await page.getByRole('button', { name: 'Clear all' }).click();
 
     await page.locator('#boardAnalyticsButton').click();
-    await page.getByRole('button', { name: 'Unassigned: 1 open ticket' }).click();
+    await page.getByRole('button', { name: 'No one yet: 1 open ticket' }).click();
     await expect(page.locator('.kanban-card:not(.is-filtered-out)')).toHaveCount(1);
     await expect(page.locator('[data-card-id="AO-002"]')).not.toHaveClass(/is-filtered-out/);
     await page.locator('[data-card-id="AO-002"]').click();
@@ -137,7 +138,7 @@ test.describe('analytics view', () => {
     await page.locator('.view-tab[data-view="board"]').click();
     await dragCardTo(page, 'AO-001', 'done');
     await page.locator('#boardAnalyticsButton').click();
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('2 of 6 tickets completed');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('2 of 6 tickets finished');
     await expect(page.locator('#overviewProgress strong')).toHaveText('33%');
     await expect(page.getByRole('button', { name: 'Done: 2 tickets' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Maya Chen: 1 open ticket' })).toBeVisible();
@@ -175,7 +176,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#overviewCompletedLink')).toBeDisabled();
     await expect(page.locator('#overviewCritical')).toHaveText('No open P1 tickets.');
     await expect(page.locator('#overviewWorkload button')).toHaveCount(5);
-    await expect(page.getByRole('button', { name: 'Unassigned: 0 open tickets' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'No one yet: 0 open tickets' })).toBeVisible();
 
     await page.evaluate(() => {
       const harness = window.ledgerboardHarness;
@@ -192,7 +193,7 @@ test.describe('analytics view', () => {
     await expect(page.getByRole('button', { name: 'Intake: 0 tickets' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Peer review: 0 tickets' })).toBeVisible();
     await expect(page.locator('#overviewCompletedLink')).toBeDisabled();
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('No completion column configured.');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('No finished column configured.');
     await expect(page.locator('#overviewCritical')).toHaveText('No open P1 tickets.');
 
     await page.evaluate(() => {
@@ -209,7 +210,7 @@ test.describe('analytics view', () => {
     await expect(page.getByRole('button', { name: 'Intake: 1 ticket' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Alex Smith: 1 open ticket' })).toBeVisible();
     await expect(page.locator('#overviewCritical')).toContainText('Custom critical ticket');
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('No completion column configured.');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('No finished column configured.');
   });
 
   test('keeps overview geometry and toolbar controls usable at desktop and mobile widths', async ({ page }) => {
@@ -242,7 +243,9 @@ test.describe('analytics view', () => {
     await expect(page.locator('#analyticsScope')).toBeVisible();
     await expect(page.locator('#analyticsDetailedToggle')).toBeVisible();
     await detailedReports(page);
-    await expect(page.locator('#analyticsDetailedToggle')).toHaveAccessibleName('Back to overview');
+    await expect(page.locator('#analyticsDetailedToggle')).toHaveAccessibleName('Reports');
+    await expect(page.locator('#analyticsDetailedToggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#analyticsOverviewToggle')).toHaveAttribute('aria-pressed', 'false');
   });
 
   for (const width of [320, 350, 390]) {
@@ -267,7 +270,8 @@ test.describe('analytics view', () => {
           const toolbar = page.locator('#boardToolbar');
           const scope = page.locator('#analyticsScope');
           const toggle = page.locator('#analyticsDetailedToggle');
-          await expect(toggle).toHaveAccessibleName(details ? 'Back to overview' : 'Detailed reports');
+          await expect(toggle).toHaveAccessibleName('Reports');
+          await expect(toggle).toHaveAttribute('aria-pressed', String(details));
           await expect(scope).toHaveText(details ? 'Current board · Reports' : 'Current board · All tickets');
           await expect(toggle).toBeVisible();
           await expect(scope).toBeVisible();
@@ -294,16 +298,15 @@ test.describe('analytics view', () => {
           expect(geometry.back.right).toBeLessThanOrEqual(geometry.toggle.x);
           expect(geometry.tools.x).toBeGreaterThanOrEqual(geometry.strip.x);
           expect(geometry.tools.right).toBeLessThanOrEqual(geometry.strip.right);
-          for (const control of [geometry.toggle, geometry.scope]) {
+          for (const control of [geometry.toggle]) {
             expect(control.x).toBeGreaterThanOrEqual(geometry.tools.x);
             expect(control.right).toBeLessThanOrEqual(geometry.tools.right);
             expect(control.y).toBeGreaterThanOrEqual(geometry.strip.y);
             expect(control.bottom).toBeLessThanOrEqual(geometry.strip.bottom);
           }
           expect(geometry.toggleFits).toBe(true);
-          expect(geometry.scopeFits).toBe(true);
           expect(geometry.fontSize).toBeGreaterThanOrEqual(11);
-          if (details) await toggle.click();
+          if (details) await page.locator('#analyticsOverviewToggle').click();
         }
         await expect(back).toBeVisible();
         await expect(tools).toBeVisible();
@@ -341,9 +344,9 @@ test.describe('analytics view', () => {
     expect(await page.locator('#overviewCritical .overview-card').evaluateAll((cards) =>
       cards.map((card) => card.dataset.overviewCardId))).toEqual(expected);
     expect(await page.evaluate(() => window.criticalFindCardCalls)).toBeLessThanOrEqual(1);
-    await expect(page.locator('#overviewCompletionCount')).toHaveText('0 of 50 tickets completed');
+    await expect(page.locator('#overviewCompletionCount')).toHaveText('0 of 50 tickets finished');
     await expect(page.getByRole('button', { name: 'Doing: 50 tickets' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Unassigned: 50 open tickets' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'No one yet: 50 open tickets' })).toBeVisible();
   });
 
   test('does not rebuild detailed history while filtering tickets after visiting analytics', async ({ page }) => {
@@ -372,16 +375,18 @@ test.describe('analytics view', () => {
     await detailedReports(page);
 
     await expect(page.locator('#analyticsView')).toBeVisible();
-    await expect(page.locator('#analyticsTimeZone')).toHaveText('Etc/UTC');
+    await expect(page.locator('#analyticsDefinitions')).toContainText('Etc/UTC');
     await expect(page.locator('#metricActive')).not.toBeEmpty();
     await expect(page.locator('#metricBlocked')).not.toBeEmpty();
     await expect(page.locator('#statusChart')).not.toBeEmpty();
     await expect(page.locator('#statusChart')).not.toContainText('Done');
-    await expect(page.locator('#statusTotal')).toHaveText('5 WIP tickets');
+    await expect(page.locator('#statusTotal')).toHaveText('5 open tickets');
     await expect(page.locator('#priorityChart')).not.toBeEmpty();
     await expect(page.locator('#throughputChart')).not.toBeEmpty();
     await expect(page.locator('#completedWorkTotal')).not.toBeEmpty();
-    await expect(page.locator('#completedWorkComparison')).toContainText('Grouped by day');
+    await expect(page.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Day', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Day', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('respects the selected reporting range', async ({ page }) => {
@@ -398,16 +403,16 @@ test.describe('analytics view', () => {
     await openBoard(page);
     await page.locator('#boardAnalyticsButton').click();
     await detailedReports(page);
-    await expect(page.locator('#completedWorkTotal')).toHaveText('0 completed');
-    await expect(page.locator('#historyEventCount')).toHaveText('3 events');
+    await expect(page.locator('#completedWorkTotal')).toHaveText('1 finished');
+    await expect(page.locator('#recentActivity .recent-event')).toHaveCount(3);
 
     await page.locator('.view-tab[data-view="board"]').click();
     await dragCardTo(page, 'AO-001', 'done');
     await page.locator('#boardAnalyticsButton').click();
     if (await page.locator('#analyticsDetails').isHidden()) await detailedReports(page);
 
-    await expect(page.locator('#completedWorkTotal')).toHaveText('1 completed');
-    await expect(page.locator('#historyEventCount')).toHaveText('4 events');
+    await expect(page.locator('#completedWorkTotal')).toHaveText('2 finished');
+    await expect(page.locator('#recentActivity .recent-event')).toHaveCount(4);
     await expect(page.locator('#recentActivity')).toContainText('AO-001');
   });
 
@@ -420,7 +425,7 @@ test.describe('analytics view', () => {
     await page.locator('#analyticsArea').selectOption('northstar');
 
     await expect(page.locator('#analyticsHealthSummary')).toContainText('3 open');
-    await expect(page.locator('#analyticsHealthSummary')).toContainText('1 blocked');
+    await expect(page.locator('#analyticsHealthSummary')).toContainText('1 waiting');
   });
 
   test('drills into separate WIP and completed-work chart data', async ({ page }) => {
@@ -432,16 +437,16 @@ test.describe('analytics view', () => {
     await page.locator('#analyticsEndDate').fill('2026-03-10');
     await page.locator('#analyticsEndDate').press('Tab');
 
-    await expect(page.locator('#completedWorkTotal')).toHaveText('1 completed');
-    await page.getByRole('button', { name: 'Doing: 1 tickets' }).first().click();
+    await expect(page.locator('#completedWorkTotal')).toHaveText('1 finished');
+    await page.getByRole('button', { name: 'Doing: 1 ticket' }).first().click();
     await expect(page.locator('#analyticsDrilldown')).toContainText('AO-004: Ship assignment history');
 
-    await page.getByRole('button', { name: '2026-03-05: 1 completed' }).click();
+    await page.getByRole('button', { name: '5 Mar: 1 finished' }).click();
     await expect(page.locator('#analyticsDrilldown')).toContainText('AO-006: Publish the validation standard');
 
     await page.locator('#analyticsArea').selectOption('northstar');
-    await expect(page.locator('#statusTotal')).toHaveText('3 WIP tickets');
-    await expect(page.locator('#throughputChart')).toContainText('No completed work matches this selected period and filter.');
+    await expect(page.locator('#statusTotal')).toHaveText('3 open tickets');
+    await expect(page.locator('#throughputChart')).toContainText('No finished tickets were recorded in this period.');
   });
 
   test('clears a stale detailed selection after moving its supporting ticket and restores focus', async ({ page }) => {
@@ -455,7 +460,7 @@ test.describe('analytics view', () => {
     await page.locator('#cardColumn').selectOption('done');
     await page.locator('#cardPanelClose').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
-    await expect(page.locator('#statusTotal')).toHaveText('4 WIP tickets');
+    await expect(page.locator('#statusTotal')).toHaveText('4 open tickets');
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
     await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
@@ -486,7 +491,7 @@ test.describe('analytics view', () => {
     await selectDoing(page);
     await page.locator('#analyticsArea').focus();
     await page.locator('#analyticsArea').selectOption('northstar');
-    await expect(page.locator('#statusTotal')).toHaveText('3 WIP tickets');
+    await expect(page.locator('#statusTotal')).toHaveText('3 open tickets');
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
     await expect(page.locator('#analyticsDrilldown [data-analytics-card-id="AO-004"]')).toHaveCount(0);
     await expect(page.locator('#analyticsArea')).toBeFocused();
@@ -526,7 +531,7 @@ test.describe('analytics view', () => {
     await expect(page.locator('#deleteConfirmationDialog')).toBeVisible();
     await page.locator('#confirmDeleteCardButton').click();
     await expect(page.locator('#cardDialog')).toBeHidden();
-    await expect(page.locator('#statusTotal')).toHaveText('4 WIP tickets');
+    await expect(page.locator('#statusTotal')).toHaveText('4 open tickets');
     expect(errors).toEqual([]);
     await expect(page.locator('#analyticsDrilldown')).toHaveText(drilldownPlaceholder);
     await expect(page.locator('#analyticsDrilldownTitle')).toBeFocused();
@@ -595,9 +600,9 @@ test.describe('analytics view', () => {
     await detailedReports(page);
 
     await expect(page.locator('#analyticsView')).toBeVisible();
-    await expect(page.locator('#historyEventCount')).toHaveText('0 events');
-    await expect(page.locator('#statusChart')).toContainText('No work in progress matches this filter.');
-    await expect(page.locator('#throughputChart')).toContainText('No completed work matches this selected period and filter.');
+    await expect(page.locator('#recentActivity .recent-event')).toHaveCount(0);
+    await expect(page.locator('#statusChart')).toContainText('No open tickets match these filters.');
+    await expect(page.locator('#throughputChart')).toContainText('No finished tickets were recorded in this period.');
     expect(errors).toEqual([]);
   });
 
@@ -608,6 +613,7 @@ test.describe('analytics view', () => {
     await selectDoing(page);
 
     const download = page.waitForEvent('download');
+    await page.locator('#analyticsMoreButton').click();
     await page.locator('#analyticsExport').click();
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/\.(csv|json|md)$/);

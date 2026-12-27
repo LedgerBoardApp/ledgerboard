@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { authorizeDiagramFolder, installDiagramFolder, readDiagramFolder, seedDiagramFolder } from '../../fixtures/diagram-folder-fixture.mjs';
 import { startHarness } from '../harness/server.mjs';
-import { boardAction, quickAdd, returnFromSample } from './helpers.mjs';
+import { boardAction, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 import { diagramSource, homeBlank } from './studio-chrome-fixture.mjs';
 import { drawRectangle } from './studio-persistence-helpers.mjs';
 
@@ -84,6 +84,12 @@ async function workspaceHeader(page) {
   };
 }
 
+async function expectOpenBoard(page) {
+  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeEnabled();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
+}
+
 test('the standalone entry shows the working actions and guide', async ({ page }) => {
   await page.goto('/?standalone');
   await expect(start(page)).toBeVisible();
@@ -105,8 +111,10 @@ test('the standalone entry shows the working actions and guide', async ({ page }
   await page.locator('#landingGuideButton').click();
   const guide = page.getByRole('dialog', { name: 'Quick guide' });
   await expect(guide).toBeVisible();
-  await expect(guide).toContainText('without a board');
-  await expect(guide).toContainText('folder and its subfolders');
+  await expect(guide).toContainText('Put the diagram on the ticket');
+  await expect(guide.locator('#startGuidePane')).not.toContainText('folder and its subfolders');
+  await expect(page.locator('#startFolderPane')).toBeHidden();
+  await expect(guide.getByRole('button', { name: 'Try the sample board' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#landingGuideButton')).toBeFocused();
   await start(page).getByRole('link', { name: 'Try the sample board' }).click();
@@ -125,14 +133,14 @@ test('entry actions stay independent and usable with the keyboard', async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
-  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expectOpenBoard(page);
   await page.locator('#startHomeLink').click();
   await page.locator('#landingOpenMenuButton').click();
   await expect(page.getByRole('dialog', { name: 'Open a project' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#startNewBoardButton').focus();
   await page.keyboard.press('Space');
-  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expectOpenBoard(page);
   await page.locator('#startHomeLink').click();
 
   await page.locator('#startNewDiagramButton').click();
@@ -199,7 +207,7 @@ test('the project dialog queued close preserves a later focus and Escape still r
   });
   await expect(page.locator('#startNewBoardButton')).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expectOpenBoard(page);
   await page.locator('#startHomeLink').click();
   await page.locator('#landingOpenMenuButton').click();
   await page.evaluate(() => {
@@ -397,7 +405,7 @@ test('draft board N and slash shortcuts work without interrupting inputs, dialog
 test('Home opens real board and diagram paths while preserving in-tab work and history', async ({ page }) => {
   await page.goto('/?standalone');
   await start(page).getByRole('button', { name: 'New board' }).click();
-  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expectOpenBoard(page);
   await expect(workspace(page).getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/#board$/);
   await quickAdd(page, 'Kept across Home');
@@ -561,7 +569,7 @@ test('Open file uses the real diagram picker without a board and keeps About rea
   await expect(page.locator('#studioCanvas')).toBeVisible();
   await expect(page.locator('#boardView')).toBeHidden();
   await boardAction(page, '#projectGuideButton');
-  await page.getByRole('button', { name: 'About this build' }).click();
+  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'About', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'About LedgerBoard' })).toBeVisible();
 });
 
@@ -664,9 +672,10 @@ for (const viewport of [
   test(`Board and Diagrams share a full-width, aligned workspace header at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: 'light' });
+    await slowProcessor(page);
     await page.goto('/?standalone');
     await start(page).getByRole('button', { name: 'New board' }).click();
-    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    await expectOpenBoard(page);
     const board = await workspaceHeader(page);
 
     expect(board.box.x).toBe(0);
@@ -706,7 +715,7 @@ for (const viewport of [
     await page.keyboard.press('Escape');
     await expect(page.locator('#boardActionsToggle')).toBeFocused();
     await workspace(page).getByRole('link', { name: 'Board' }).click();
-    await expect(page.locator('#draftBoardHeading')).toBeVisible();
+    await expectOpenBoard(page);
     expect(await workspaceHeader(page)).toEqual(board);
     await boardAction(page, '#projectGuideButton');
     await expect(page.getByRole('dialog', { name: 'Quick guide' })).toBeVisible();
@@ -719,7 +728,7 @@ test('the narrow workspace header fits when Arial is the fallback font', async (
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/?standalone');
   await start(page).getByRole('button', { name: 'New board' }).click();
-  await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expectOpenBoard(page);
   await page.evaluate(() => {
     for (const link of document.querySelectorAll('#startNav a')) link.style.fontFamily = 'Arial, sans-serif';
   });

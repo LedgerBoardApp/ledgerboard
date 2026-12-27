@@ -112,11 +112,14 @@ test('launches the sample from a new board and keeps storage actions in context'
   await expect(page.locator('.kanban-column[data-column="blocked"] .empty-column')).toHaveText('Waiting for review');
   await expect(page.locator('.kanban-column[data-column="done"] .empty-column')).toHaveText('Completed work');
   await boardAction(page, '#projectGuideButton');
-  await page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Explore sample board' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick guide' }).getByRole('button', { name: 'Try the sample board' })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('#startHomeLink').click();
+  await page.locator('#startTogetherLink').click();
   await expect(page.locator('#boardTitle')).toHaveText('Website launch');
   await returnFromSample(page);
   await expect(page.locator('#draftBoardTitle')).toHaveText('Untitled project');
-  await expect(page.locator('#boardActionsToggle')).toBeFocused();
+  await expect(page.locator('#draftBoardTitle')).toBeFocused();
   await page.locator('#boardActionsToggle').click();
   await expect(page.locator('#newBoardButton')).toBeVisible();
   await expect(page.locator('#exportBundleButton')).toBeVisible();

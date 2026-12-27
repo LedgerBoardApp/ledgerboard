@@ -1,5 +1,13 @@
 import { expect } from '@playwright/test';
 
+export async function slowProcessor(page) {
+  const rate = Number(process.env.LEDGERBOARD_TEST_CPU_RATE || 1);
+  if (rate === 1) return;
+  if (!Number.isFinite(rate) || rate < 1) throw new Error('LEDGERBOARD_TEST_CPU_RATE must be at least 1.');
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate });
+}
+
 /** Mirror the host theme that the standalone harness cannot set itself. */
 export async function setHarnessTheme(page, colorScheme) {
   await page.emulateMedia({ colorScheme });
@@ -47,9 +55,14 @@ export async function openOwn(page, id) {
 }
 
 export async function chooseBoardFolder(page, { remembered = true } = {}) {
+  const routes = page.locator('#welcomeConnectButton:visible, #boardOpenProjectButton:visible, #boardActionsToggle:visible');
+  await expect(routes.first()).toBeVisible();
   if (await page.locator('#welcomeConnectButton').isVisible()) await page.locator('#welcomeConnectButton').click();
   else if (await page.locator('#boardOpenProjectButton').isVisible()) await page.locator('#boardOpenProjectButton').click();
-  else await boardAction(page, '#connectButton');
+  else {
+    await expect(page.locator('#boardActionsToggle')).toBeVisible();
+    await boardAction(page, '#connectButton');
+  }
   const dialog = page.locator('#projectPlaceDialog');
   await expect(dialog).toBeVisible();
   if (!remembered) {
