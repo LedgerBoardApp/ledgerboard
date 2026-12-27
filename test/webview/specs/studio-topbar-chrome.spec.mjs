@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  diagramSource, dialog, homeBlank, homeUnsaved, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
+  blankFromDialog, diagramSource, dialog, homeBlank, homeUnsaved, hostPaths, libraryEntries, lowContrastText, menuCheckbox, menuItem, openDiagrams, openFromTree, treeItem,
   watchErrors,
 } from './studio-chrome-fixture.mjs';
 import { banner, drawRectangle, legacySource } from './studio-persistence-helpers.mjs';
@@ -87,6 +87,7 @@ test.describe('Studio top bar', () => {
   test('hands the keyboard to the canvas once a new diagram is named', async ({ page }) => {
     const errors = await openDiagrams(page, { seed: libraryEntries() });
     await page.locator('#studioTreePanel [data-testid="tree-new-diagram"]').click();
+    await blankFromDialog(page);
     const input = page.locator('#studioTitleInput');
     await expect(input).toBeFocused();
     await input.fill('First drawing');

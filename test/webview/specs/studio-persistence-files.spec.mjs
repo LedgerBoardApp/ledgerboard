@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { homeBlank } from './studio-chrome-fixture.mjs';
+import { blankFromDialog, homeBlank } from './studio-chrome-fixture.mjs';
 import {
   announcements, announcer, banner, checkoutSource, chooseFromMenu, clickObject, drawRectangle, editor, exports, legacySource, nudgeDown,
   openFromTree, openSeeded, openStudio, parse, posted, recordAnnouncements, refreshTree, saveStatus, seed, showFolders, showOnCanvas, STUDIO_VIEWPORT,
@@ -48,6 +48,7 @@ test.describe('Studio files', () => {
   test('creates named diagrams with unique file names and asks for a name for the new one', async ({ page }) => {
     await recordEvents(page);
     await page.locator('#studioTreePanel [data-testid="tree-new-diagram"]').click();
+    await blankFromDialog(page);
     await expect(titleInput(page)).toBeFocused();
     await expect(titleInput(page)).toHaveValue('Untitled diagram');
     await titleInput(page).press('Escape');
@@ -64,6 +65,7 @@ test.describe('Studio files', () => {
 
     // The host picks a free name; the stored title follows the name it chose.
     await chooseFromMenu(page, 'topbar-more', 'New diagram');
+    await blankFromDialog(page);
     await expect(titleInput(page)).toBeFocused();
     const stem = await titleInput(page).inputValue();
     expect(stem).not.toBe('Untitled diagram');
@@ -77,7 +79,7 @@ test.describe('Studio files', () => {
     await expect(treeItem(page, stem)).toHaveAttribute('aria-current', 'page');
 
     // Options without a control of their own: a folder, a name, a linked ticket and a template.
-    const linked = await editor(page, 'createNew', { folder: 'Flows', name: '  Checkout flow ', ticket: 'AO-001', template: 'process' });
+    const linked = await editor(page, 'createNew', { folder: 'Flows', name: '  Checkout flow ', ticket: 'AO-001', template: 'launch-flow' });
     expect(linked.file.path).toBe('Flows/Checkout flow.ledgerdraw');
     const created = parse(await treeSource(page, 'Flows/Checkout flow.ledgerdraw'));
     expect(created).toMatchObject({ title: 'Checkout flow', tickets: ['AO-001'] });

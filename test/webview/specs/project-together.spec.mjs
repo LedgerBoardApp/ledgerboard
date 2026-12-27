@@ -240,6 +240,8 @@ test('a folder containing only diagrams opens, is named and survives Continue', 
   await second.close();
   await page.locator('#startContinue').click();
   await expect(page.locator('#projectName')).toHaveText('workspace');
+  await expect(page.locator('#startHome')).toBeHidden();
+  await expect(page.locator('#diagramsView')).toBeVisible();
   await board(page);
   await expect(page.locator('#saveStateLabel')).toHaveText('Saved');
   await addTicket(page);

@@ -23,6 +23,7 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   await showArrange(page);
   const button = page.locator('[data-control="arrange:layout"]');
   await expect(button).toBeVisible();
+  const opener = await button.elementHandle();
   await button.focus();
   await page.keyboard.press('Enter');
   await expect(panel(page)).toBeVisible();
@@ -34,6 +35,8 @@ test('the Arrange, context and command surfaces open a keyboard-accessible previ
   expect(preview).not.toEqual(document.pages.p1.objects.a.box);
   expect(await page.evaluate(() => window.__studio.getState().preview.objects.ab.from)).toEqual(['a', 'auto']);
   await expect.poll(() => page.locator('#studioScene [data-object-id="a"] rect').first().getAttribute('x')).toBe(String(preview[0]));
+  await page.evaluate(() => window.__studio.setSettings({ grid: false }));
+  await expect.poll(() => opener.evaluate(node => node.isConnected)).toBe(false);
   await cancel(page).focus();
   await page.keyboard.press('Enter');
   await expect(panel(page)).toBeHidden();

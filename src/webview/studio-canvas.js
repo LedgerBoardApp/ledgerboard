@@ -4075,8 +4075,12 @@
       session.sg.cancel();
       session.panel.remove();
       if (restore) {
-        const target = session.returnFocus?.isConnected ? session.returnFocus : svg;
-        target.focus({ preventScroll: true });
+        const original = session.returnFocus;
+        const control = original?.dataset?.control;
+        const target = original?.isConnected ? original : control
+          ? [...doc.querySelectorAll("[data-control]")].find((node) => node.dataset.control === control && node.getClientRects().length)
+          : original?.id ? doc.getElementById(original.id) : null;
+        (target ?? svg).focus({ preventScroll: true });
       }
     }
 
