@@ -69,7 +69,9 @@ test('the project menu and save action keep their pressed text through identical
   await page.goto('/?standalone');
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#boardView')).toBeVisible();
-  const id = await page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active()).id);
+  const active = () => page.evaluate(async () => (await window.LedgerBoardProjectStorage.createStore(window.indexedDB).active())?.id);
+  await expect.poll(active).toBeTruthy();
+  const id = await active();
   const update = async (place = null, state = 'local') => page.evaluate(({ id, place, state }) => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'projectState',
       project: { id, kind: 'board', name: 'My project', place, persistent: true }, state } }));
