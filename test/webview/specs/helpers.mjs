@@ -55,9 +55,14 @@ export async function openOwn(page, id) {
 }
 
 export async function chooseBoardFolder(page, { remembered = true } = {}) {
+  const routes = page.locator('#welcomeConnectButton:visible, #boardOpenProjectButton:visible, #boardActionsToggle:visible');
+  await expect(routes.first()).toBeVisible();
   if (await page.locator('#welcomeConnectButton').isVisible()) await page.locator('#welcomeConnectButton').click();
   else if (await page.locator('#boardOpenProjectButton').isVisible()) await page.locator('#boardOpenProjectButton').click();
-  else await boardAction(page, '#connectButton');
+  else {
+    await expect(page.locator('#boardActionsToggle')).toBeVisible();
+    await boardAction(page, '#connectButton');
+  }
   const dialog = page.locator('#projectPlaceDialog');
   await expect(dialog).toBeVisible();
   if (!remembered) {

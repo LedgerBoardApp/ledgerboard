@@ -637,11 +637,14 @@ test('sample and returning to the landing page preserve the real workspace', asy
   await expect(landing(page)).toBeVisible();
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeEnabled();
+  await expect(page.locator('#saveStatePhrase')).toHaveText('Only in this browser');
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startContinue')).toContainText('Continue Untitled project');
   await expect(page.locator('#landingSample')).toHaveText('Try the sample board');
   await page.locator('#startContinue').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeEnabled();
 });
 
 test('the hosted landing alias, PWA assets and legacy anchors remain available offline', async ({ page, context }) => {

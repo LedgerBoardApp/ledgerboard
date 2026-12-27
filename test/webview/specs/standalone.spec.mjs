@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { createBundle } from '../harness/bundle.mjs';
 import { readDiagram } from '../../../src/webview/diagram-codec.mjs';
-import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample } from './helpers.mjs';
+import { boardAction, chooseBoardFolder, dragCardTo, holdOrdinaryAutosave, openCardDialog, openOwn, selectFilter, showBoardAction, waitForSaved, quickAdd, returnFromSample, slowProcessor } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const model = require('../../../src/webview/board-model.js');
@@ -2098,6 +2098,7 @@ for (const [entry, address] of [
 }
 
 test('an empty remembered folder loads behind the start page without taking focus', async ({ page }) => {
+  await slowProcessor(page);
   await installStandaloneOpfs(page, createBundle(model, 'empty'));
   await page.goto('/?standalone#board');
   await chooseBoardFolder(page);
@@ -2966,6 +2967,7 @@ test('opens the installed Pages app shell from cache while offline', async ({ pa
   await expect(page.locator('#startHome')).toBeVisible();
   await page.locator('#startNewBoardButton').click();
   await expect(page.locator('#draftBoardHeading')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeEnabled();
   await page.locator('#startHomeLink').click();
   await expect(page.locator('#startHome')).toBeVisible();
   await page.goto('/pwa/diagram/');
