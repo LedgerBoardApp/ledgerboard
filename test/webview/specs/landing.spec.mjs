@@ -29,16 +29,16 @@ async function move(page, scope, id, column) {
 
 async function holdProjectCreation(page, armOnStore = null) {
   await page.addInitScript((armOnStore) => {
-    const held = window.__firstTicketStore = { calls: [], updates: [], activations: [], activeCalls: [], messages: [], armed: false, mode: 'create', store: null, delay: false, armOnStore };
+    const held = window.__firstTicketStore = { calls: [], updates: [], activations: [], activeCalls: [], saves: [], events: [], messages: [], armed: false, mode: 'create', target: null, store: null, delay: false, armOnStore };
     let storage;
-    held.arm = (mode = 'create') => { held.armed = true; held.mode = mode; };
+    held.arm = (mode = 'create', target = null) => { held.armed = true; held.mode = mode; held.target = target; if (mode === 'save') held.events = []; };
     held.delayMessages = () => { held.delay = true; };
     held.releaseMessages = () => {
       held.delay = false;
       for (const event of held.messages.splice(0)) dispatch(event);
     };
     held.release = (index, fail = false, kind = 'create') => {
-      const gate = (kind === 'board' ? held.updates : kind === 'activate' ? held.activations : kind === 'active' ? held.activeCalls : held.calls)[index];
+      const gate = (kind === 'board' ? held.updates : kind === 'activate' ? held.activations : kind === 'active' ? held.activeCalls : kind === 'save' ? held.saves : held.calls)[index];
       if (!gate) return;
       if (fail) gate.reject(new Error('Project creation was interrupted.'));
       else gate.resolve();
@@ -75,6 +75,7 @@ async function holdProjectCreation(page, armOnStore = null) {
               ...store,
               get persistent() { return store.persistent; },
               async create(...parameters) {
+                if (held.armed && held.mode === 'save') held.events.push(`create:${parameters[0].kind}`);
                 if (held.armed && held.mode === 'create') await gate(held.calls);
                 return store.create(...parameters);
               },
@@ -89,6 +90,12 @@ async function holdProjectCreation(page, armOnStore = null) {
               async active() {
                 if (held.armed && held.mode === 'active' && !held.activeCalls.length) await gate(held.activeCalls);
                 return store.active();
+              },
+              async board(id, plan) {
+                if (held.armed && held.mode === 'save' && id === held.target) await gate(held.saves);
+                const result = await store.board(id, plan);
+                if (held.armed && held.mode === 'save' && id === held.target) held.events.push(`save:${id}`);
+                return result;
               },
             };
           },
@@ -114,6 +121,10 @@ async function activeProjectReads(page) {
   return page.evaluate(() => window.__firstTicketStore.activeCalls.length);
 }
 
+async function heldProjectSaves(page) {
+  return page.evaluate(() => window.__firstTicketStore.saves.length);
+}
+
 async function releaseProjectCreation(page, index = 0, fail = false) {
   await page.evaluate(({ index, fail }) => window.__firstTicketStore.release(index, fail), { index, fail });
 }
@@ -128,6 +139,10 @@ async function releaseProjectActivation(page, index = 0) {
 
 async function releaseActiveProjectRead(page) {
   await page.evaluate(() => window.__firstTicketStore.release(0, false, 'active'));
+}
+
+async function releaseProjectSave(page) {
+  await page.evaluate(() => window.__firstTicketStore.release(0, false, 'save'));
 }
 
 async function projects(page) {
@@ -857,6 +872,31 @@ test('New board ignores an old project that finishes resuming while it opens', a
   const next = (await projects(second)).find((project) => project.id !== old.id);
   await expect.poll(() => savedProjectTicket(second, next.id)).toContain('The second project ticket');
   expect(await savedProjectTicket(second, old.id)).not.toContain('The second project ticket');
+});
+
+test('New board keeps unfinished work on the old board before switching', async ({ page }) => {
+  await holdProjectCreation(page);
+  await open(page);
+  await page.locator('#startNewBoardButton').click();
+  await quickAdd(page, 'Already saved');
+  const [old] = await projects(page);
+  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Already saved');
+  await page.evaluate((id) => window.__firstTicketStore.arm('save', id), old.id);
+  await quickAdd(page, 'Still being saved');
+  await expect.poll(() => heldProjectSaves(page)).toBe(1);
+  await page.locator('#boardActionsToggle').click();
+  await page.locator('#newBoardButton').click();
+  await expect(page.locator('#column-doing .column-add-button')).toBeVisible();
+  await expect(page.locator('#boardActionsToggle')).toBeDisabled();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Still being saved' })).toHaveCount(0);
+  expect(await projects(page)).toEqual([old]);
+  await releaseProjectSave(page);
+  await expect.poll(() => projects(page)).toHaveLength(2);
+  await expect.poll(() => savedProjectTicket(page, old.id)).toContain('Still being saved');
+  expect(await page.evaluate(() => window.__firstTicketStore.events)).toEqual([`save:${old.id}`, 'create:board']);
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Still being saved' })).toHaveCount(0);
+  const next = (await projects(page)).find((project) => project.id !== old.id);
+  expect(await savedProjectTicket(page, next.id)).not.toContain('Still being saved');
 });
 
 test('a failed New board restores the old board and leaves it usable', async ({ page }) => {
