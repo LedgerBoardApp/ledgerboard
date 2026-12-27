@@ -1,5 +1,6 @@
 {
   "title": "Website launch",
+  "document": { "version": 2, "pages": { "p1": { "name": "Page 1", "objects": {}, "order": [] } }, "pageOrder": ["p1"] },
   "diagrams": [
     { "id": "launch-flow", "title": "Launch flow", "tickets": ["AO-007"] },
     { "id": "hosting-on-azure", "title": "Hosting on Azure", "tickets": ["AO-004"] },

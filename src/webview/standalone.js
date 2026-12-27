@@ -1,5 +1,9 @@
 (function initializeStandaloneHost() {
   "use strict";
+  const APP_SCOPE = "Files.ReadWrite.AppFolder";
+  const ONEDRIVE = "onedrive";
+  const DRIVE_SCOPE = "Files.ReadWrite";
+  const UNTITLED_PROJECT = "Untitled project";
 
   if (typeof window.acquireVsCodeApi === "function") return;
 
@@ -61,17 +65,15 @@
   let projectAuth = null;
   let projectProvider = null;
   let projectState = null;
-  let projectScope = "Files.ReadWrite.AppFolder";
+  let projectScope = APP_SCOPE;
   let projectWaiting = null;
   let projectPlaceAttempt = 0;
   let projectResume = false;
   let projectResumeWork = null;
   let projectResumeSelection = null;
-  const pendingRecoveries = new Map();
+  const pendingRecoveries = new Set();
   let tabToken = null;
   let pendingOwner = null;
-  let pendingOwnerRelease = null;
-  let pendingOwnerReady = Promise.resolve();
   let projectPersistent = null;
   let projectPersistenceAsked = false;
   let projectGithubProvider = null;
@@ -113,57 +115,51 @@
 
   function holdPendingOwner() {
     const locks = window.navigator?.locks;
-    if (!locks?.request) return;
     const owner = `ledgerboard-pending-${randomId()}`;
-    pendingOwnerReady = new Promise((resolve) => {
-      void locks.request(owner, () => new Promise((release) => {
-        pendingOwner = owner;
-        pendingOwnerRelease = release;
-        resolve();
-      })).catch((error) => {
-        console.warn("LedgerBoard could not hold a pending-save lock.", error);
-        resolve();
-      });
-    });
+    pendingOwner = owner;
+    if (!locks?.request) return;
+    void locks.request(owner, () => new Promise(() => {}))
+      .catch((error) => console.warn("LedgerBoard could not hold a pending-save lock.", error));
   }
 
   async function applyPending(record, pending) {
     const store = getProjectStore();
-    const current = await store.pending(record.id);
+    const current = await store.pending(record.id, undefined, undefined, pending.owner || null);
     if (!current) return;
-    if (pending.owner !== current.owner) { void recoverPending(record, { wait: true }); return; }
-    if (pending.boardSource !== current.boardSource || pending.configSource !== current.configSource || pending.saveId !== current.saveId) return;
+    if (current.diagram) {
+      if (await store.recoverDiagram(record.id, current.diagram)) await store.pending(record.id, null, { diagram: current.diagram }, current.owner || null);
+      else console.warn("LedgerBoard could not recover a pending drawing.");
+    }
+    if (typeof current.boardSource !== "string" && typeof current.configSource !== "string") return;
     const bundle = Object.fromEntries(await Promise.all(Object.values(FILES).map(async (name) => [name, await store.read(record.id, name)])));
     const base = { boardSource: bundle[FILES.board], configSource: bundle[FILES.config], historySource: bundle[FILES.history] };
-    await projectSyncHost().save(record.id, { base: current.base || base, nextBoardSource: current.boardSource,
-      nextConfigSource: current.configSource, saveBoard: true, saveConfig: true, merge: true,
+    await projectSyncHost().save(record.id, { base: current.base ? { ...current.base, historySource: base.historySource } : base, nextBoardSource: current.boardSource,
+      nextConfigSource: current.configSource, saveBoard: typeof current.boardSource === "string", saveConfig: typeof current.configSource === "string", merge: true,
       version: current.version, renames: current.renames, saveId: current.saveId, baseSaveId: current.baseSaveId, owner: current.owner });
   }
 
   async function recoverPending(record, { wait = false } = {}) {
     const store = getProjectStore();
-    if (!store || record?.kind !== "board") return;
-    const pending = await store.pending(record.id);
-    if (!pending) return;
+    if (!store || !record) return;
     const locks = window.navigator?.locks;
-    if (!pending.owner || !locks?.request) { await applyPending(record, pending); return; }
-    if (pending.owner === pendingOwner) return;
-    const available = () => locks.request(pending.owner, { ifAvailable: true }, async (lock) => {
-      if (!lock) return false;
-      await applyPending(record, pending);
-      return true;
-    });
-    if (await available()) return;
-    if (wait) {
-      await new Promise((resolve) => window.setTimeout(resolve, 300));
-      if (await available()) return;
-    } else return;
-    if (pendingRecoveries.has(pending.owner)) return;
-    const marker = {};
-    pendingRecoveries.set(pending.owner, marker);
-    const recovery = locks.request(pending.owner, () => applyPending(record, pending));
-    void recovery.catch((error) => console.warn("LedgerBoard could not recover a pending save.", error))
-      .finally(() => { if (pendingRecoveries.get(pending.owner) === marker) pendingRecoveries.delete(pending.owner); });
+    for (const pending of await store.pendingNotes(record.id)) {
+      if (!pending.owner || !locks?.request) { await applyPending(record, pending); continue; }
+      if (pending.owner === pendingOwner) continue;
+      const available = () => locks.request(pending.owner, { ifAvailable: true }, async (lock) => {
+        if (!lock) return false;
+        await applyPending(record, pending);
+        return true;
+      });
+      if (await available()) continue;
+      if (wait) {
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+        if (await available()) continue;
+      } else continue;
+      if (pendingRecoveries.has(pending.owner)) continue;
+      pendingRecoveries.add(pending.owner);
+      void locks.request(pending.owner, () => applyPending(record, pending)).catch((error) => console.warn("LedgerBoard could not recover a pending save.", error))
+        .finally(() => pendingRecoveries.delete(pending.owner));
+    }
   }
 
   holdPendingOwner();
@@ -536,7 +532,7 @@
       const record = (await getProjectStore().list(projectRecord.id))[0] || projectRecord;
       return {
         handles: { boardHandle: handles[0], configHandle: handles[1], historyHandle: handles[2] },
-        bundle: { rootName: projectRecord.name || projectBoardName(configSource) || "Untitled project", boardSource, configSource, historySource,
+        bundle: { rootName: projectRecord.name || projectBoardName(configSource) || UNTITLED_PROJECT, boardSource, configSource, historySource,
           storageMode: currentStorageMode(), needsExport: !projectStore.persistent, project: publicProject(record), projectResume: Boolean(projectResume) },
       };
     }
@@ -1166,7 +1162,7 @@
         if (file) dispatch({ type: "diagramChanged", fileId: file[0] });
         dispatch({ type: "diagramTreeChanged" });
       });
-      window.addEventListener("online", () => { if (["onedrive", "github"].includes(projectRecord?.place)) void projectSyncHost().flush(projectRecord.id); });
+      window.addEventListener("online", () => { if ([ONEDRIVE, "github"].includes(projectRecord?.place)) void projectSyncHost().flush(projectRecord.id); });
     }
     return projectStore;
   }
@@ -1207,7 +1203,7 @@
   }
 
   function setProjectFolder(record) {
-    projectFolder = window.LedgerBoardProjectStorage.folder(getProjectStore(), record.id, record.name || "Untitled project");
+    projectFolder = window.LedgerBoardProjectStorage.folder(getProjectStore(), record.id, record.name || UNTITLED_PROJECT);
   }
 
   async function setProjectBoardName(name, record = projectRecord) {
@@ -1241,7 +1237,7 @@
           timing: (place) => place === "github" ? { delay: 30000, max: 300000 } : null,
         },
         numbering: window.LedgerBoardModel,
-        authorized: (record) => record.place === "github" ? projectGithubSigned : projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed,
+        authorized: (record) => record.place === "github" ? projectGithubSigned : projectConnection(record.remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE).signed,
         merge: (value) => window.LedgerBoardModel.mergeBoardBundles(value),
         plan: (value) => window.LedgerBoardModel.planBundleMergeSave(value),
         cloneDiagram(source, id, local) {
@@ -1260,7 +1256,7 @@
             else projectState = value;
             reportProject(projectState);
           }
-          if (value.state === "saved" && ["onedrive", "github"].includes(value.place)) requestProjectPersistence();
+          if (value.state === "saved" && [ONEDRIVE, "github"].includes(value.place)) requestProjectPersistence();
         },
         onRemote: (value) => {
           if (projectRecord?.id !== value.id) return;
@@ -1403,10 +1399,10 @@
     setProjectFolder(record);
     projectResume = resume;
     projectPersistent = getProjectStore().persistent;
-    if (record.place === "onedrive") {
-      projectAuthHost(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder");
+    if (record.place === ONEDRIVE) {
+      projectAuthHost(record.remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE);
       if (previous?.id !== record.id || previous.place !== record.place) {
-        projectSyncHost().place(record.id, "onedrive", resume && !projectConnection(projectScope).signed ? "auth" : "saving");
+        projectSyncHost().place(record.id, ONEDRIVE, resume && !projectConnection(projectScope).signed ? "auth" : "saving");
       }
     } else if (record.place === "github") {
       if (resume) projectGithubResume(record);
@@ -1414,12 +1410,12 @@
         projectSyncHost().place(record.id, "github", resume && !projectGithubSigned && !projectGithub().hasSession() ? "auth" : "saving");
       }
     } else projectSyncHost().place(record.id, null);
-    const signed = record.place === "github" ? projectGithubSigned : record.place === "onedrive" ? projectConnection(projectScope).signed : false;
+    const signed = record.place === "github" ? projectGithubSigned : record.place === ONEDRIVE ? projectConnection(projectScope).signed : false;
     const hasSession = record.place === "github" && projectGithub().hasSession();
-    projectState = ["onedrive", "github"].includes(record.place) && previous?.id === record.id && previous.place === record.place
-      ? current : ["onedrive", "github"].includes(record.place) ? { state: resume && !signed && !hasSession ? "auth" : "saving" } : { state: "local" };
+    projectState = [ONEDRIVE, "github"].includes(record.place) && previous?.id === record.id && previous.place === record.place
+      ? current : [ONEDRIVE, "github"].includes(record.place) ? { state: resume && !signed && !hasSession ? "auth" : "saving" } : { state: "local" };
     reportProject();
-    if (["onedrive", "github"].includes(record.place)) void getProjectStore().deletions(record.id).then((values) => {
+    if ([ONEDRIVE, "github"].includes(record.place)) void getProjectStore().deletions(record.id).then((values) => {
       if (projectRecord?.id === record.id && Object.keys(values).length) dispatch({ type: "projectRemote", id: record.id, kind: "deleted",
         paths: Object.entries(values).map(([path, source]) => ({ path, source })) });
     });
@@ -1549,7 +1545,7 @@
     if (record.kind === "board") {
       await load();
     }
-    if (["onedrive", "github"].includes(record.place)) {
+    if ([ONEDRIVE, "github"].includes(record.place)) {
       const conflicts = await projectSyncHost().conflicts(record.id);
       const files = await store.entries(record.id);
       const revisions = new Map((await store.revisions(record.id)).map((value) => [value.path, value]));
@@ -1617,7 +1613,7 @@
   async function projectFromComputer() {
     const directory = directoryHandle || diagramDirectory;
     if (!directory) return null;
-    const record = await getProjectStore().create({ name: directoryHandle ? directoryHandle.name : diagramDirectory?.name || "Untitled project", kind: directoryHandle ? "board" : "diagram", incomplete: true, active: false });
+    const record = await getProjectStore().create({ name: directoryHandle ? directoryHandle.name : diagramDirectory?.name || UNTITLED_PROJECT, kind: directoryHandle ? "board" : "diagram", incomplete: true, active: false });
     const entries = [];
     try {
       if (directoryHandle) {
@@ -1697,7 +1693,7 @@
     }
     const original = record;
     const attempt = ++projectPlaceAttempt;
-    const name = projectName(message.name || record.name || "Untitled project");
+    const name = projectName(message.name || record.name || UNTITLED_PROJECT);
     const configSource = record.kind === "board" ? (await projectRename(name, record)).configSource : null;
     const remote = { repository: message.repository, branch: message.branch, folder: typeof message.folder === "string" ? message.folder : name };
     const provider = projectGithub();
@@ -1763,27 +1759,27 @@
     }
     const attempt = ++projectPlaceAttempt;
     const original = record;
-    const name = projectName(message.name || record.name || "Untitled project");
+    const name = projectName(message.name || record.name || UNTITLED_PROJECT);
     const configSource = record.kind === "board" ? (await projectRename(name, record)).configSource : null;
-    const samePlace = record.place === "onedrive" && (
+    const samePlace = record.place === ONEDRIVE && (
       !message.custom && record.remote?.root === "app"
       || message.custom && record.remote?.root === "drive"
         && JSON.stringify(record.remote.path.slice(0, -1)) === JSON.stringify(message.parent || [])
     );
     if (samePlace) {
-      const auth = projectAuthHost(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder");
+      const auth = projectAuthHost(record.remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE);
       auth.configure({ clientId: "803d089f-40cb-4624-a7a7-0aa57ae720db", tenant: "common" });
       if (!projectConnection(projectScope).signed || projectState?.state === "auth") {
         if (message.retry) await auth.retry();
         else await auth.connect({ clientId: "803d089f-40cb-4624-a7a7-0aa57ae720db", tenant: "common" });
         projectConnection(projectScope).signed = true;
       }
-      if (attempt === projectPlaceAttempt) { projectSyncHost().place(record.id, "onedrive"); projectSyncHost().schedule(record.id); }
+      if (attempt === projectPlaceAttempt) { projectSyncHost().place(record.id, ONEDRIVE); projectSyncHost().schedule(record.id); }
       if (attempt === projectPlaceAttempt) void projectSyncHost().check(record.id, { force: true });
       return { ...publicProject(), ...(configSource !== null ? { configSource } : {}) };
     }
     if (!window.LedgerBoardProjectOneDrive || !oneDrive) throw new Error("OneDrive is unavailable in this build.");
-    const auth = projectAuthHost(message.custom ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder");
+    const auth = projectAuthHost(message.custom ? DRIVE_SCOPE : APP_SCOPE);
     try {
       if (message.retry) await auth.retry();
       else await auth.connect({ clientId: "803d089f-40cb-4624-a7a7-0aa57ae720db", tenant: "common" });
@@ -1806,8 +1802,8 @@
       folder = target && target.place.root === (message.custom || parent.length ? "drive" : "app")
         && JSON.stringify(target.place.path.slice(0, -1)) === JSON.stringify(parent)
         ? target : await projectProvider.projectFolder(name, parent, Boolean(message.custom));
-      if (original.place === "onedrive" || !fromComputer) await getProjectStore().update(record.id, { moveTarget: folder });
-      if (["onedrive", "github"].includes(original.place) || fromComputer) await projectCopy(original, { ...original, remote: folder.place });
+      if (original.place === ONEDRIVE || !fromComputer) await getProjectStore().update(record.id, { moveTarget: folder });
+      if ([ONEDRIVE, "github"].includes(original.place) || fromComputer) await projectCopy(original, { ...original, remote: folder.place });
     } catch (error) {
       if (fromComputer) {
         await getProjectStore().erase(original.id);
@@ -1823,7 +1819,7 @@
     }
     const finalConfig = folder.renamed && record.kind === "board" ? (await projectRename(folder.name, record)).configSource : configSource;
     const next = await getProjectStore().update(record.id, {
-      name: folder.name, place: "onedrive", remote: folder.place, locationPath: folder.path, moveTarget: null,
+      name: folder.name, place: ONEDRIVE, remote: folder.place, locationPath: folder.path, moveTarget: null,
     });
     if (fromComputer) {
       await getProjectStore().activate(next.id);
@@ -1831,9 +1827,9 @@
       diagramDirectory = null;
     }
     await setProject(next);
-    projectSyncHost().place(next.id, "onedrive");
-    if (["onedrive", "github"].includes(original.place) || fromComputer) {
-      projectSyncHost().place(next.id, "onedrive", "saved");
+    projectSyncHost().place(next.id, ONEDRIVE);
+    if ([ONEDRIVE, "github"].includes(original.place) || fromComputer) {
+      projectSyncHost().place(next.id, ONEDRIVE, "saved");
       void projectSyncHost().flush(next.id);
     } else projectSyncHost().schedule(next.id);
     return { ...publicProject(), renamed: folder.renamed, ...(finalConfig !== null ? { configSource: finalConfig } : {}) };
@@ -1857,7 +1853,7 @@
 
   function projectRemoteProvider(remote) {
     if (remote?.repository) return projectGithub();
-    return projectConnection(remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").provider;
+    return projectConnection(remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE).provider;
   }
 
   function projectRemoteRecord(remote) {
@@ -1865,12 +1861,12 @@
   }
 
   function projectItem(record) {
-    return { id: record.id, local: true, kind: record.kind, name: record.name || record.diagramTitle || "Untitled project",
+    return { id: record.id, local: true, kind: record.kind, name: record.name || record.diagramTitle || UNTITLED_PROJECT,
       place: record.place || "local", path: record.locationPath || [], changed: record.changed, remote: record.remote, legacy: record.legacy };
   }
 
   function projectRemoteItem(item, path, root = "app") {
-    return { key: `remote:${item.id}`, name: item.name, kind: "unknown", place: "onedrive", path: [...path, item.name],
+    return { key: `remote:${item.id}`, name: item.name, kind: "unknown", place: ONEDRIVE, path: [...path, item.name],
       changed: item.lastModifiedDateTime, remote: { root, path: [...path, item.name], id: item.id }, entry: item };
   }
 
@@ -1880,13 +1876,13 @@
     if (rememberedHandle && !local.some((item) => item.place === "computer")) {
       local.push({ key: "computer", name: rememberedHandle.name, kind: rememberedKind, place: "computer", path: [rememberedHandle.name] });
     }
-    const auth = projectAuthHost("Files.ReadWrite.AppFolder");
+    const auth = projectAuthHost(APP_SCOPE);
     try {
-      if (message.signIn && !projectConnection("Files.ReadWrite.AppFolder").signed) {
+      if (message.signIn && !projectConnection(APP_SCOPE).signed) {
         await auth.connect({ clientId: "803d089f-40cb-4624-a7a7-0aa57ae720db", tenant: "common" });
-        projectConnection("Files.ReadWrite.AppFolder").signed = true;
+        projectConnection(APP_SCOPE).signed = true;
       }
-      if (!projectConnection("Files.ReadWrite.AppFolder").signed) return { local, remote: [], signed: false };
+      if (!projectConnection(APP_SCOPE).signed) return { local, remote: [], signed: false };
       const root = await projectProvider.root("app");
       const items = await projectProvider.list(root);
       const legacy = window.LedgerBoardProjectStorage.legacyFiles(items);
@@ -1894,15 +1890,15 @@
       if (legacy.board) {
         const config = await projectProvider.read(projectRemoteRecord({ root: "app", path: [] }), FILES.config);
         const name = config ? window.LedgerBoardModel.parseConfig(config.source).workspace?.boardTitle : "";
-        remote.push({ key: "legacy:board", name: name || "Board saved earlier", kind: "board", place: "onedrive", legacy: "board",
+        remote.push({ key: "legacy:board", name: name || "Board saved earlier", kind: "board", place: ONEDRIVE, legacy: "board",
           path: [], changed: items.find((item) => item.name === FILES.board)?.lastModifiedDateTime });
       }
-      if (legacy.versions.length) remote.push({ key: "legacy:diagrams", name: "Diagrams saved earlier", kind: "diagram", place: "onedrive", legacy: "diagrams",
+      if (legacy.versions.length) remote.push({ key: "legacy:diagrams", name: "Diagrams saved earlier", kind: "diagram", place: ONEDRIVE, legacy: "diagrams",
         path: [], changed: legacy.versions.map((item) => item.lastModifiedDateTime).filter(Boolean).sort().at(-1) });
       const found = remote.filter((item) => item.legacy || !local.some((current) => window.LedgerBoardProjectStorage.sameRemote(current.remote, item.remote)));
       return { local, remote: found, signed: true, defaultPath: projectProvider.location(root) };
     } catch (error) {
-      return { local, remote: [], signed: projectConnection("Files.ReadWrite.AppFolder").signed, remoteError: error?.code || "error", message: errorMessage(error) };
+      return { local, remote: [], signed: projectConnection(APP_SCOPE).signed, remoteError: error?.code || "error", message: errorMessage(error) };
     }
   }
 
@@ -2152,7 +2148,7 @@
         if (record.kind === "board" && !same && !await load()) throw new Error("The board could not be opened.");
         await reportDirectoryState();
         dispatch({ type: "diagramTreeChanged" });
-        if (record.place === "github" && projectGithubSigned || record.place === "onedrive" && projectConnection(record.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder").signed) void projectSyncHost().check(record.id, { force: true });
+        if (record.place === "github" && projectGithubSigned || record.place === ONEDRIVE && projectConnection(record.remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE).signed) void projectSyncHost().check(record.id, { force: true });
         return { project: publicProject() };
       } catch (error) {
         if (!same) {
@@ -2181,7 +2177,7 @@
       if (existing) {
         if (!record) { record = await store.create({ name: item.name, kind: item.legacy === "board" ? "board" : "diagram", active: false, incomplete: true }); context.created?.add(record.id); }
         projectOpenAborted(context.signal);
-        record = await store.update(record.id, { place: "onedrive", remote: existing.remote, legacy: item.legacy, locationPath: ["Apps", "LedgerBoard", existing.remote.path.at(-1)] });
+        record = await store.update(record.id, { place: ONEDRIVE, remote: existing.remote, legacy: item.legacy, locationPath: ["Apps", "LedgerBoard", existing.remote.path.at(-1)] });
         const saved = await projectRemoteFiles({ remote: existing.remote }, context);
         projectOpenAborted(context.signal);
         for (const file of saved.values()) if (file.directory) await store.mkdir(record.id, file.path);
@@ -2210,7 +2206,7 @@
       const folder = await provider.projectFolder(name);
       context.remoteFolder = { record: { remote: folder.place }, known: new Map() };
       projectOpenAborted(context.signal);
-      record = await store.update(record.id, { place: "onedrive", remote: folder.place, locationPath: folder.path });
+      record = await store.update(record.id, { place: ONEDRIVE, remote: folder.place, locationPath: folder.path });
       const marker = { source: JSON.stringify({ legacy: item.legacy }) };
       context.remoteFolder?.known.set(".ledgerboard-project.json", marker);
       marker.revision = await provider.write(record, ".ledgerboard-project.json", marker.source);
@@ -2222,7 +2218,7 @@
       record = await store.create({ name, kind, active: false, incomplete: true });
       context.created?.add(record.id);
       projectOpenAborted(context.signal);
-      record = await store.update(record.id, { place: remote.repository ? "github" : "onedrive", remote, locationPath: item.path || [] });
+      record = await store.update(record.id, { place: remote.repository ? "github" : ONEDRIVE, remote, locationPath: item.path || [] });
       for (const file of files.values()) if (file.directory) await store.mkdir(record.id, file.path);
       await store.accept(record.id, [...files.values()].filter((file) => !file.directory).map((file) => ({ path: file.path, source: file.source, revision: file.revision })));
       record = await store.update(record.id, { incomplete: false });
@@ -2249,7 +2245,7 @@
   async function projectRemove(message) {
     if (!projectRecord) {
       if (directoryHandle || diagramDirectory || rememberedHandle) {
-        const name = directoryHandle?.name || diagramDirectory?.name || rememberedHandle?.name || "Untitled project";
+        const name = directoryHandle?.name || diagramDirectory?.name || rememberedHandle?.name || UNTITLED_PROJECT;
         if (message.check) return { confirm: false };
         tabProject({ id: null });
         await forgetDirectory();
@@ -2261,10 +2257,10 @@
     const store = getProjectStore();
     const files = await store.entries(record.id);
     const revisions = new Map((await store.revisions(record.id)).map((value) => [value.path, value]));
-    const unsent = !record.place && files.length > 0 || ["onedrive", "github"].includes(record.place) && (files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
+    const unsent = !record.place && files.length > 0 || [ONEDRIVE, "github"].includes(record.place) && (files.some((file) => !revisions.get(file.path)?.revision || revisions.get(file.path)?.source !== file.source)
       || [...revisions.values()].some((file) => file.deleted && file.revision));
-    const name = window.LedgerBoardEntry?.projectName(record) || record.name || "Untitled project";
-    const reason = unsent ? ["onedrive", "github"].includes(record.place) ? "unsent" : "local" : null;
+    const name = window.LedgerBoardEntry?.projectName(record) || record.name || UNTITLED_PROJECT;
+    const reason = unsent ? [ONEDRIVE, "github"].includes(record.place) ? "unsent" : "local" : null;
     if (message.check) return { confirm: Boolean(unsent), reason, name, place: record.place || "local" };
     if (unsent && !message.confirm) return { confirm: true, reason, name, place: record.place || "local" };
     tabProject({ id: null });
@@ -2282,12 +2278,12 @@
       projectSyncHost().place(projectRecord.id, "github", "auth");
       return {};
     }
-    if (projectRecord?.place !== "onedrive") return {};
-    const scope = projectRecord.remote?.root === "drive" ? "Files.ReadWrite" : "Files.ReadWrite.AppFolder";
+    if (projectRecord?.place !== ONEDRIVE) return {};
+    const scope = projectRecord.remote?.root === "drive" ? DRIVE_SCOPE : APP_SCOPE;
     const connection = projectConnection(scope);
     await connection.auth.disconnect();
     connection.signed = false;
-    projectSyncHost().place(projectRecord.id, "onedrive", "auth");
+    projectSyncHost().place(projectRecord.id, ONEDRIVE, "auth");
     return {};
   }
 
@@ -2373,7 +2369,7 @@
       }
       if (known.has(FILES.board)) {
         const sources = new Map(files.map((file) => [file.path, file.source]));
-        draftBundle = { rootName: projectRecord.name || "Untitled project", needsExport: true,
+        draftBundle = { rootName: projectRecord.name || UNTITLED_PROJECT, needsExport: true,
           boardSource: sources.get(FILES.board), configSource: sources.get(FILES.config), historySource: sources.get(FILES.history) };
         try {
           const bundle = message.bundle ? { ...message.bundle, ...(configSource ? { configSource } : {}) } : draftBundle;
@@ -2455,7 +2451,7 @@
       if (window.LedgerBoardProjectStorage) {
         await ensureProject("board", { fresh: !join && fresh });
       } else {
-        draftBundle = { ...window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() }), rootName: "Untitled project", needsExport: true };
+        draftBundle = { ...window.LedgerBoardModel.createDraftBundle({ timeZone: window.LedgerBoardModel.computerTimeZone() }), rootName: UNTITLED_PROJECT, needsExport: true };
         await load();
       }
       await reportDirectoryState();
@@ -2944,7 +2940,7 @@
     try {
       plan = request.replaceInvalid ? model.planBundleSave({ ...request, current: request.base, at: eventTimestamp })
         : request.merge
-        ? model.planBundleMergeSave({ request: { ...request, keepNewTickets: projectRecord?.place === "onedrive" || request.keepNewTickets }, current: current.bundle, at: eventTimestamp })
+        ? model.planBundleMergeSave({ request: { ...request, keepNewTickets: projectRecord?.place === ONEDRIVE || request.keepNewTickets }, current: current.bundle, at: eventTimestamp })
         : model.planBundleSave({
           ...request,
           recovery: null,
@@ -3055,7 +3051,7 @@
         },
       });
       if (projectRecord && projectWrites.size) await getProjectStore().batch(projectRecord.id, [...projectWrites]);
-      if (projectRecord?.place === "onedrive" && stage.renames) await projectSyncHost().renameTickets(projectRecord.id, stage.renames, stage.next);
+      if (projectRecord?.place === ONEDRIVE && stage.renames) await projectSyncHost().renameTickets(projectRecord.id, stage.renames, stage.next);
       if (projectRecord?.kind === "board" && projectWrites.has(FILES.config)) {
         const name = projectBoardName(projectWrites.get(FILES.config), projectRecord.name);
         if (name !== projectRecord.name) {
@@ -3064,7 +3060,7 @@
           reportProject();
         }
       }
-      if (projectRecord) await getProjectStore().pending(projectRecord.id, null);
+      if (projectRecord) await getProjectStore().pending(projectRecord.id, null, undefined, pendingOwner);
       folderWatch?.monitor.acknowledge(stage.next);
     } catch (error) {
       if (error instanceof storage.BundleStorageError && error.recovery) {
@@ -3988,7 +3984,11 @@
         await diagramTreeIdle();
         const handle = requireDiagramHandle(message.fileId, "This diagram is no longer linked to a file. Use Save as.");
         if (typeof message.expectedSource !== "string") throw new DiagramFileError("No diagram save base was supplied.", "error");
-        return { ok: true, file: await saveDiagramHandle(handle, message.source, message.expectedSource) };
+        const record = projectRecord;
+        const path = diagramTreePaths.get(message.fileId);
+        const file = await saveDiagramHandle(handle, message.source, message.expectedSource);
+        if (record && path) await getProjectStore().pending(record.id, null, { diagram: { path: `diagrams/${path}`, source: message.source } }, pendingOwner);
+        return { ok: true, file };
       }
       case "diagramSaveAs": {
         if (typeof window.showSaveFilePicker !== "function" || !window.isSecureContext) return { ok: false, code: "unsupported" };
@@ -4036,8 +4036,7 @@
     }
     if (message.type === "projectSnapshot") {
       if (projectRecord && message.projectId === projectRecord.id && message.bundle) {
-      await pendingOwnerReady;
-      await getProjectStore().pending(projectRecord.id, { ...message.bundle, ...(pendingOwner ? { owner: pendingOwner } : {}) });
+        await getProjectStore().pending(projectRecord.id, { ...message.bundle, ...(pendingOwner ? { owner: pendingOwner } : {}) });
       }
       return;
     }
@@ -4077,10 +4076,10 @@
         if (message.type === "projectComputer") result = await projectComputer(message);
         if (message.type === "folderStart") { await startComputerFolder(); result = {}; }
         if (message.type === "projectFolders") {
-          const auth = projectAuthHost("Files.ReadWrite");
-          if (!projectConnection("Files.ReadWrite").signed) {
+          const auth = projectAuthHost(DRIVE_SCOPE);
+          if (!projectConnection(DRIVE_SCOPE).signed) {
             await auth.connect({ clientId: "803d089f-40cb-4624-a7a7-0aa57ae720db", tenant: "common" });
-            projectConnection("Files.ReadWrite").signed = true;
+            projectConnection(DRIVE_SCOPE).signed = true;
           }
           const folders = window.LedgerBoardProjectStorage.sortFolders(await projectProvider.directory(message.path || []));
           const local = await getProjectStore().list();

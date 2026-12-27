@@ -23,6 +23,10 @@
     return fixture;
   }
 
+  function document(id, title, tickets) {
+    return { ...structuredClone(data().document), id, title, tickets };
+  }
+
   function color(value, id) {
     const tone = data().palette[id];
     const original = [...data().entities, ...data().people].find((entry) => entry.id === id);
@@ -69,12 +73,11 @@
     const api = diagramModel?.exampleObjects ? diagramModel : examples();
     const example = api?.exampleObjects?.(id);
     if (!definition && !example) throw new Error(`Unknown sample diagram: ${id}`);
-    const document = { version: 2, id, title: definition?.title ?? example?.name, tickets: [...(definition?.tickets ?? [])],
-      pages: { p1: { name: "Page 1", objects: {}, order: [] } }, pageOrder: ["p1"] };
-    const page = Object.values(document.pages)[0];
+    const drawing = document(id, definition?.title ?? example?.name, [...(definition?.tickets ?? [])]);
+    const page = Object.values(drawing.pages)[0];
     page.objects = structuredClone(example?.objects ?? {});
     page.order = example?.order ?? Object.keys(page.objects);
-    return diagramModel.applyTransaction(document, []).document;
+    return diagramModel.applyTransaction(drawing, []).document;
   }
 
   function remember(document) {
@@ -107,10 +110,9 @@
     data().diagrams.push(entry);
     const D = typeof window !== "undefined" ? window.LedgerBoardDiagram : null;
     const page = options.template ? D?.diagramTemplatePage?.(options.template, { version: 2 }) : null;
-    const document = options.document ? structuredClone(options.document) : { version: 2, id, title, tickets: [...entry.tickets],
-      pages: { p1: { name: "Page 1", objects: {}, order: [] } }, pageOrder: ["p1"] };
-    if (page) document.pages.p1 = page;
-    documents.set(id, { ...document, id, title, tickets: [...entry.tickets] });
+    const drawing = options.document ? structuredClone(options.document) : document(id, title, [...entry.tickets]);
+    if (page) drawing.pages.p1 = page;
+    documents.set(id, { ...drawing, id, title, tickets: [...entry.tickets] });
     return entry;
   }
 

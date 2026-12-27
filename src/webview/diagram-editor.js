@@ -155,6 +155,7 @@
       noteDeleted,
       upgradeLegacy,
       flush,
+      snapshot,
       saveAs,
       downloadCopy,
       exportSvg,
@@ -368,6 +369,16 @@
     function hasUnsavedWork() {
       if (sampleMode) return false;
       return busy || store.hasOpenGesture() || hasPendingInput() || ((isDirty() || Boolean(external)) && !hasBackup());
+    }
+
+    function snapshot() {
+      if (sampleMode || samplePaused() || !file?.fileId || !file.gallery || typeof file.path !== "string") return null;
+      store.pending.flushAll();
+      if (!isDirty()) return null;
+      const source = canonical(doc());
+      const base = file.source ?? savedSource;
+      if (typeof base !== "string" || source === base) return null;
+      return { path: file.path.startsWith("diagrams/") ? file.path : `diagrams/${file.path}`, source, base };
     }
 
     function captureContext() {

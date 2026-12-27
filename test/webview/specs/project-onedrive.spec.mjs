@@ -144,6 +144,43 @@ async function activeProject(page) {
   });
 }
 
+async function pagehideOnly(page) {
+  await page.addInitScript(() => {
+    const add = window.addEventListener;
+    window.addEventListener = function (type, ...args) {
+      if (type === 'beforeunload') return;
+      return add.call(this, type, ...args);
+    };
+    const listen = document.addEventListener;
+    document.addEventListener = function (type, listener, ...args) {
+      if (type !== 'visibilitychange') return listen.call(this, type, listener, ...args);
+      return listen.call(this, type, (event) => {
+        if (document.visibilityState !== 'hidden') listener.call(this, event);
+      }, ...args);
+    };
+  });
+}
+
+async function holdProjectSaves(page, release = false) {
+  await page.evaluate((release) => {
+    const api = window.acquireVsCodeApi();
+    const post = api.postMessage;
+    window.__heldProjectSaves = [];
+    window.__releaseProjectSaves = () => { for (const message of window.__heldProjectSaves.splice(0)) post(message); };
+    api.postMessage = (message) => {
+      if (message.type !== 'projectSave') post(message);
+      else if (release) window.__heldProjectSaves.push(message);
+    };
+  }, release);
+}
+
+async function projectNotes(page, id) {
+  return page.evaluate(async (id) => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    return store.pendingNotes(id);
+  }, id);
+}
+
 async function projectVisual(page, testInfo, name) {
   if (!process.env.LEDGERBOARD_VISUAL) return;
   await page.evaluate(() => document.fonts.ready);
@@ -199,6 +236,95 @@ async function dropBundle(page) {
     document.getElementById('startHome').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   });
 }
+
+test('the last ticket description survives leaving before its debounce when Safari omits beforeunload', async ({ page }) => {
+  await pagehideOnly(page);
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await quickAdd(page, 'Description survives');
+  await waitForSaved(page);
+  const id = await activeProject(page);
+  await holdProjectSaves(page);
+  await openCardDialog(page, 'AO-001');
+  await page.locator('#cardDescription').fill('Typed just before leaving');
+  await page.goto('about:blank');
+  await page.goto('/?standalone#board');
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Description survives' })).toBeVisible();
+  await openCardDialog(page, 'AO-001');
+  await expect(page.locator('#cardDescription')).toHaveValue('Typed just before leaving');
+  await expect.poll(() => projectNotes(page, id)).toEqual([]);
+});
+
+test('the last diagram stroke survives leaving before autosave when Safari omits beforeunload', async ({ page }) => {
+  await pagehideOnly(page);
+  await page.goto('/?standalone');
+  await page.locator('#startNewDiagramButton').click();
+  await expect(page.getByTestId('topbar-title-input')).toBeVisible();
+  await page.getByTestId('topbar-title-input').fill('Stroke');
+  await page.getByTestId('topbar-title-input').press('Enter');
+  await expect(page.getByTestId('topbar-title')).toHaveText('Stroke');
+  const address = page.url();
+  const id = await activeProject(page);
+  await page.evaluate(() => {
+    const api = window.acquireVsCodeApi();
+    const post = api.postMessage;
+    api.postMessage = (message) => { if (message.type !== 'diagramSave') post(message); };
+  });
+  const stroke = await drawRectangle(page, [80, 80], [220, 160], 'Last stroke');
+  await page.goto('about:blank');
+  await page.goto(address);
+  await expect(page.getByTestId('topbar-title')).toHaveText('Stroke');
+  await expect.poll(() => page.evaluate((id) => window.LedgerBoardStudio?.store.getState().page?.objects[id]?.text, stroke)).toBe('Last stroke');
+  await expect.poll(() => page.evaluate(async (id) => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const file = (await store.entries(id)).find((item) => item.path === 'diagrams/Stroke.ledgerdraw');
+    return Boolean(file?.source.includes('Last stroke')) && (await store.pendingNotes(id)).length === 0;
+  }, id)).toBe(true);
+});
+
+test('two tabs keep their unsaved notes when the first tab leaves', async ({ page, context }) => {
+  await page.goto('/?standalone');
+  await page.locator('#startNewBoardButton').click();
+  await expect(page.locator('#boardView')).toBeVisible();
+  await quickAdd(page, 'T0');
+  const project = await activeProject(page);
+  const created = (title) => page.evaluate(async ({ id, title }) => {
+    const store = window.__specProjectStore ||= window.LedgerBoardProjectStorage.createStore(window.indexedDB);
+    const history = await store.read(id, 'KANBAN-HISTORY.md');
+    return history ? window.LedgerBoardModel.parseHistory(history).events.filter((event) => event.event === 'created' && event.title === title).map((event) => event.card) : [];
+  }, { id: project, title });
+  await expect.poll(() => created('T0')).toEqual(['AO-001']);
+  const second = await context.newPage();
+  await second.goto('/?standalone#board');
+  await expect(second.locator('.kanban-card').filter({ hasText: 'T0' })).toBeVisible();
+  await holdProjectSaves(page, true);
+  await holdProjectSaves(second, true);
+  await openCardDialog(page, 'AO-001');
+  await expect(page.locator('#cardTitle')).toHaveValue('T0');
+  await page.locator('#cardTitle').fill('T0x');
+  await page.locator('#cardTitle').press('Escape');
+  await quickAdd(page, 'Tab one');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => page.evaluate(() => window.__heldProjectSaves.length)).toBeGreaterThan(0);
+  await quickAdd(second, 'Tab two');
+  await second.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => second.evaluate(() => window.__heldProjectSaves.length)).toBeGreaterThan(0);
+  await expect.poll(async () => (await projectNotes(page, project)).length).toBe(2);
+  const notes = await projectNotes(page, project);
+  expect(notes.some((note) => note.boardSource.includes('T0x') && note.boardSource.includes('Tab one'))).toBe(true);
+  expect(notes.some((note) => note.boardSource.includes('Tab two'))).toBe(true);
+  expect(new Set(notes.map((note) => note.owner)).size).toBe(2);
+  await page.goto('about:blank');
+  await page.goto('/?standalone#board');
+  await expect(page.locator('.kanban-card').filter({ hasText: 'T0x' })).toBeVisible();
+  await expect(page.locator('.kanban-card').filter({ hasText: 'Tab one' })).toBeVisible();
+  await second.evaluate(() => window.__releaseProjectSaves());
+  await expect.poll(() => created('Tab two')).toEqual(['AO-003']);
+  await expect.poll(() => projectNotes(page, project)).toEqual([]);
+  const board = model.parseBoard(await storedBoard(page, project));
+  expect(board.columns.flatMap((column) => column.cards).map((card) => card.title)).toEqual(['T0x', 'Tab one', 'Tab two']);
+});
 
 test('a new project, its linked diagram and its pending edits continue after a reload', async ({ page }) => {
   await fake(page);

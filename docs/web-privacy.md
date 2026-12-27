@@ -96,7 +96,8 @@ history, settings, diagrams, shape packs, and their links, plus a project name, 
 and file revisions used to avoid overwriting another computer's changes. The copy is local data,
 not part of the application-shell cache. It is kept for **Continue** after a tab closes; if the
 browser refuses persistent storage, the app keeps it in memory only and says it will be gone when
-the tab closes. Choosing OneDrive sends only project files to the chosen folder, not the entire
+the tab closes. The last changes before a tab closes are kept in this browser until they are in
+the working copy. Choosing OneDrive sends only project files to the chosen folder, not the entire
 device. Microsoft tokens stay in the current tab's memory, never in the working copy, and are
 refreshed there while the tab is open. The OneDrive project folder ID is kept in this browser to
 find a renamed folder; file revisions are kept to detect conflicts. No account name or per-file

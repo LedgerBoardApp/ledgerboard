@@ -5,14 +5,19 @@
   else root.LedgerBoardProjectStorage = api;
 })(globalThis, function createProjectStorage() {
   "use strict";
+  const SETTINGS = "settings";
+  const PROJECTS = "projects";
+  const REVISIONS = "revisions";
+  const CONFLICT = "conflict";
 
   const DATABASE = "ledgerboard-projects";
-  const STORES = ["projects", "files", "revisions", "settings"];
+  const STORES = [PROJECTS, "files", REVISIONS, SETTINGS];
   const BOARD = ["BOARD.md", "KANBAN-CONFIG.md", "KANBAN-HISTORY.md"];
   const managed = (path) => BOARD.includes(path) || /^diagrams(?:\/[^/]+)*\/[^/]+\.(?:ledgerdraw|ledger\.json|ledgerpack\.json)$/i.test(path);
   const diagram = (path) => path.startsWith("diagrams/") && !path.startsWith("diagrams/packs/") && /\.(?:ledgerdraw|ledger\.json)$/i.test(path);
   const boardFields = ["boardSource", "configSource", "historySource"];
-  const settingNames = ["renames", "conflicts", "pending", "saves"];
+  const settingNames = ["renames", "conflicts", "saves"];
+  const settingKey = (name, id, owner) => owner ? `${name}:${id}:${owner}` : `${name}:${id}`;
   const saveSources = (value) => value && { boardSource: value.boardSource, configSource: value.configSource };
   function saveHash(value) {
     const source = `${value?.boardSource ?? ""}\0${value?.configSource ?? ""}`;
@@ -23,6 +28,19 @@
   const sameSources = (left, right) => Boolean(left && right && left.boardSource === right.boardSource && left.configSource === right.configSource);
   const findSave = (saves, id, owner) => id ? saves.find((save) => save.saveId === id && (!owner || !save.owner || save.owner === owner)) : undefined;
   const sameRequest = (step, value) => Boolean(step?.hash && [step.hash, ...(step.previous || [])].includes(saveHash(value)));
+  const pendingMatches = (note, expected) => Boolean(note && (!expected || Object.entries(expected).every(([field, value]) =>
+    value && typeof value === "object" ? pendingMatches(note[field], value) : note[field] === value)));
+  const newer = (left, right) => Boolean(left && (!right || (left.updated ?? 0) >= (right.updated ?? 0)));
+  const withoutBoard = ({ boardSource, configSource, historySource, base, version, renames, saveId, baseSaveId, ...note }) => note;
+  const withoutDiagram = ({ diagram, ...note }) => note;
+  function clearedNote(note, expected) {
+    if (!pendingMatches(note, expected)) return note;
+    if (expected?.diagram) {
+      const next = withoutDiagram(note);
+      return typeof next.boardSource === "string" || typeof next.configSource === "string" ? next : null;
+    }
+    return expected && note.diagram ? withoutBoard(note) : null;
+  }
   function ticketIds(numbering, source) {
     return numbering && typeof source === "string" ? numbering.parseBoard(source).columns.flatMap((column) => column.cards.map((card) => card.id)) : [];
   }
@@ -56,8 +74,9 @@
     return { board: added ? numbering.serializeBoard(local) : board, numbers };
   }
   function pendingAfterSave(pending, step, request, numbering) {
-    if (!pending || !step || pending.saveId && pending.saveId !== step.saveId || !pending.saveId && step.saveId && pending.owner && request?.owner && pending.owner !== request.owner) return pending;
-    if (sameRequest(step, pending) || sameSources(pending, step.bundle)) return null;
+    if (!pending || typeof pending.boardSource !== "string" && typeof pending.configSource !== "string" || !step
+      || pending.saveId && pending.saveId !== step.saveId || !pending.saveId && step.saveId && pending.owner && request?.owner && pending.owner !== request.owner) return pending;
+    if (sameRequest(step, pending) || sameSources(pending, step.bundle)) return pending.diagram ? withoutBoard(pending) : null;
     if (pending.baseSaveId === step.saveId) return pending;
     if (!step.saveId || pending.saveId !== step.saveId) return pending;
     const next = { ...pending, base: { ...saveSources(step.bundle), historySource: pending.base?.historySource || "" }, version: step.version };
@@ -131,7 +150,7 @@
     } finally { if (signal) signal.removeEventListener("abort", listener); }
   }
 
-  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000, numbering = globalThis.LedgerBoardModel } = {}) {
+  function createStore(indexedDB = globalThis.indexedDB, { now = () => Date.now(), channel = typeof window !== "undefined" ? globalThis.BroadcastChannel : null, keyRange = globalThis.IDBKeyRange, timeout = 2000, numbering = globalThis.LedgerBoardModel, local } = {}) {
     const memory = new Map(STORES.map((name) => [name, new Map()]));
     const listeners = new Set();
     let database = null;
@@ -142,6 +161,53 @@
     let broadcast = null;
     let sequence = 0;
 
+    const storageFailure = (error) => ["QuotaExceededError", "SecurityError", "NotAllowedError"].includes(error?.name) || [22, 1014].includes(error?.code);
+    function localStorage() {
+      try { return local === undefined ? typeof window !== "undefined" ? globalThis.localStorage : null : local; }
+      catch (error) { if (storageFailure(error)) return null; throw error; }
+    }
+    function localGet(key) {
+      try {
+        const raw = localStorage()?.getItem(key);
+        if (raw == null) return null;
+        try { return JSON.parse(raw); } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          console.warn("LedgerBoard could not read a pending save.", error);
+          return null;
+        }
+      } catch (error) { if (storageFailure(error)) return null; throw error; }
+    }
+    function localSet(key, value) {
+      try {
+        const storage = localStorage();
+        if (!storage) return false;
+        if (value == null) storage.removeItem(key);
+        else storage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch (error) { if (storageFailure(error)) return false; throw error; }
+    }
+    function localKeys(id) {
+      try {
+        const storage = localStorage();
+        const prefix = settingKey("pending", id);
+        const keys = [];
+        for (let index = 0; index < (storage?.length ?? 0); index++) {
+          const key = storage.key(index);
+          if (key === prefix || key?.startsWith(`${prefix}:`)) keys.push(key);
+        }
+        return keys;
+      } catch (error) { if (storageFailure(error)) return []; throw error; }
+    }
+    function localMatches(current, expected) {
+      return Boolean(current && (!expected || (current.updated !== undefined && expected.updated !== undefined
+        ? current.updated < expected.updated || current.updated === expected.updated && pendingMatches(current, expected)
+        : pendingMatches(current, expected))));
+    }
+    function syncLocal(key, before, next) {
+      const current = localGet(key);
+      if (before && localMatches(current, before)) localSet(key, next);
+    }
+
     function key(value) { return Array.isArray(value) ? JSON.stringify(value) : value; }
     function remember(table, id, value) {
       memory.get(table).set(key(id), clone(value));
@@ -150,7 +216,7 @@
     function readMemory(table, id) { return clone(memory.get(table).get(key(id)) ?? null); }
     function allMemory(table, projectId) {
       return [...memory.get(table).values()].filter((value) => value !== undefined
-        && (projectId === undefined || (table === "projects" ? value.id === projectId : value.project === projectId))).map(clone);
+        && (projectId === undefined || (table === PROJECTS ? value.id === projectId : value.project === projectId))).map(clone);
     }
 
     function disconnect(connection = database) {
@@ -178,7 +244,7 @@
             }
             request.onupgradeneeded = () => {
               for (const name of STORES) if (!request.result.objectStoreNames.contains(name)) {
-                request.result.createObjectStore(name, name === "projects" ? { keyPath: "id" } : undefined);
+                request.result.createObjectStore(name, name === PROJECTS ? { keyPath: "id" } : undefined);
               }
             };
             request.onsuccess = () => {
@@ -238,7 +304,7 @@
       }
     }
 
-    function transactionOn(connection, names, mode, work) {
+    function transactionOn(connection, names, mode, work, commit = false) {
       return new Promise((resolve, reject) => {
         const transaction = connection.transaction(names, mode);
         let settled = false;
@@ -254,12 +320,13 @@
           transaction.oncomplete = () => finish(resolve, result);
           transaction.onerror = () => finish(reject, transaction.error || new Error("Project storage was interrupted."));
           transaction.onabort = () => finish(reject, transaction.error || new Error("Project storage was interrupted."));
+          if (commit) transaction.commit?.();
         } catch (error) { finish(reject, error); }
       });
     }
 
-    function transaction(names, mode, work) {
-      return withConnection((connection) => transactionOn(connection, names, mode, work));
+    function transaction(names, mode, work, commit = false) {
+      return withConnection((connection) => transactionOn(connection, names, mode, work, commit));
     }
 
     async function flushMemory() {
@@ -267,10 +334,10 @@
       try {
         await transaction(STORES, "readwrite", (transaction) => {
           for (const [name, values] of memory) for (const [key, value] of values) {
-            const id = name === "files" || name === "revisions" ? JSON.parse(key) : key;
+            const id = name === "files" || name === REVISIONS ? JSON.parse(key) : key;
             const target = transaction.objectStore(name);
             if (value === undefined) target.delete(id);
-            else target.put(clone(value), name === "projects" ? undefined : id);
+            else target.put(clone(value), name === PROJECTS ? undefined : id);
           }
         });
         for (const values of memory.values()) values.clear();
@@ -307,19 +374,19 @@
       try {
         const values = await withConnection((connection) => new Promise((resolve, reject) => {
           const target = connection.transaction(table, "readonly").objectStore(table);
-          const range = projectId !== undefined && keyRange && (table === "files" || table === "revisions")
+          const range = projectId !== undefined && keyRange && (table === "files" || table === REVISIONS)
             ? keyRange.bound([projectId], [projectId, []]) : null;
           const request = range ? target.getAll(range) : target.getAll();
           request.onsuccess = () => resolve(clone(request.result));
           request.onerror = () => reject(request.error);
         }));
         if (values === undefined) return allMemory(table, projectId);
-        if (projectId !== undefined && (table === "files" || table === "revisions")) values.splice(0, values.length, ...values.filter((value) => value.project === projectId));
+        if (projectId !== undefined && (table === "files" || table === REVISIONS)) values.splice(0, values.length, ...values.filter((value) => value.project === projectId));
         if (!memory.get(table).size) return values;
-        const id = (value) => table === "projects" ? value.id : table === "files" || table === "revisions" ? [value.project, value.path] : null;
+        const id = (value) => table === PROJECTS ? value.id : table === "files" || table === REVISIONS ? [value.project, value.path] : null;
         const merged = new Map(values.map((value) => [key(id(value)), value]));
         for (const [key, value] of memory.get(table)) {
-          if (projectId !== undefined && value && (table === "projects" ? value.id !== projectId : value.project !== projectId)) continue;
+          if (projectId !== undefined && value && (table === PROJECTS ? value.id !== projectId : value.project !== projectId)) continue;
           if (value === undefined) merged.delete(key);
           else merged.set(key, value);
         }
@@ -331,19 +398,19 @@
       }
     }
 
-    async function put(table, id, value) {
+    async function put(table, id, value, commit = false) {
       await open();
       if (database) {
         try {
           await transaction([table], "readwrite", (transaction) => {
             const store = transaction.objectStore(table);
             if (value === undefined) store.delete(id);
-            else store.put(clone(value), table === "projects" ? undefined : id);
-          });
+            else store.put(clone(value), table === PROJECTS ? undefined : id);
+          }, commit);
           if (!database) { remember(table, id, value); return; }
           persistent = true;
           forget(table, id);
-          await flushMemory();
+          if (!commit) await flushMemory();
           return;
         } catch { persistent = false; }
       }
@@ -368,93 +435,161 @@
       await open(true);
       const id = globalThis.crypto?.randomUUID?.() ?? `project-${now()}-${++sequence}`;
       const value = { ...data, id, name, kind, place: null, created: now(), changed: now() };
-      await put("projects", id, value);
-      if (active) await put("settings", "active", id);
+      await put(PROJECTS, id, value);
+      if (active) await put(SETTINGS, "active", id);
       return value;
     }
 
     async function update(id, changes) {
       await open(true);
-      const current = await get("projects", id);
+      const current = await get(PROJECTS, id);
       if (!current) throw failure("NotFoundError", "This project is no longer on this device.");
       const next = { ...current, ...changes, id };
-      await put("projects", id, next);
+      await put(PROJECTS, id, next);
       if (current.place !== next.place || current.released !== next.released) notify(id, "__place__", "place");
       return next;
     }
 
     async function active() {
-      const id = await get("settings", "active");
-      return typeof id === "string" ? get("projects", id) : null;
+      const id = await get(SETTINGS, "active");
+      return typeof id === "string" ? get(PROJECTS, id) : null;
     }
 
-    async function activate(id) { await open(true); await put("settings", "active", id); }
+    async function activate(id) { await open(true); await put(SETTINGS, "active", id); }
 
-    async function pending(id, value, expected) {
-      if (value === undefined) return get("settings", `pending:${id}`);
-      const key = `pending:${id}`;
-      if (!value?.saveId && expected === undefined) { await put("settings", key, value === null ? undefined : value); return value; }
-      await open(true);
-      function prepare(current, known = []) {
-        if (expected !== undefined && (!current || Object.entries(expected).some(([field, source]) => current[field] !== source))) return current;
-        if (!value?.saveId) return value;
-        const step = findSave(known, value.saveId, value.owner);
-        const next = step?.bundle ? pendingAfterSave(value, step, step, numbering) : value;
-        return !next && current?.saveId === value.saveId && current.baseSaveId === value.saveId && !sameRequest(step, current)
-          && !sameSources(current, step?.bundle) ? current : next;
+    async function pendingEntries(id) {
+      const prefix = settingKey("pending", id);
+      const matches = (key) => key === prefix || String(key).startsWith(`${prefix}:`);
+      const entries = new Map();
+      await open();
+      if (database) {
+        await transaction([SETTINGS], "readonly", (transaction) => {
+          const target = transaction.objectStore(SETTINGS);
+          const range = keyRange?.bound(prefix, `${prefix}\uffff`);
+          const request = target.openCursor(range);
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (cursor) {
+              if (matches(cursor.key)) entries.set(cursor.key, clone(cursor.value));
+              cursor.continue();
+            }
+          };
+        });
       }
+      for (const [key, note] of memory.get(SETTINGS)) if (matches(key)) {
+        if (note) { if (newer(note, entries.get(key))) entries.set(key, clone(note)); }
+        else entries.delete(key);
+      }
+      for (const key of localKeys(id)) {
+        const note = localGet(key);
+        if (note && newer(note, entries.get(key))) entries.set(key, note);
+      }
+      return [...entries];
+    }
+
+    async function pendingNotes(id) {
+      return (await pendingEntries(id)).map(([, note]) => note).sort((left, right) => (left.updated ?? 0) - (right.updated ?? 0));
+    }
+
+    async function clearPending(id, expected, owner) {
+      const legacy = settingKey("pending", id);
+      const keys = owner === null ? [legacy] : owner ? [settingKey("pending", id, owner), legacy] : expected
+        ? (await pendingEntries(id)).filter(([, note]) => pendingMatches(note, expected)).map(([key]) => key) : [legacy];
+      if (!owner && keys.length !== 1) return;
+      let cleared = false;
+      const local = new Map();
+      for (const key of keys) {
+        const note = localGet(key);
+        if (!note || key === legacy && (owner ? note.owner !== owner : owner === null && note.owner)) continue;
+        local.set(key, note);
+        const next = clearedNote(note, expected);
+        if (next !== note) { if (localSet(key, next)) cleared = true; }
+      }
+      await open();
+      const clear = (key, note) => pendingMatches(note, expected) && (key !== legacy || owner === undefined || (owner ? note?.owner === owner : !note?.owner));
+      const older = (key, note) => note && localMatches(note, local.get(key)) && pendingMatches(local.get(key), expected) && note !== local.get(key);
       if (!database) {
-        const next = prepare(readMemory("settings", key), readMemory("settings", `saves:${id}`) || []);
-        remember("settings", key, next ?? undefined);
-        return next;
+        for (const key of keys) {
+          const note = readMemory(SETTINGS, key);
+          if (clear(key, note) || older(key, note)) {
+            const next = clearedNote(clear(key, note) ? note : local.get(key), expected);
+            remember(SETTINGS, key, next ?? undefined); cleared = true;
+          }
+        }
+        return cleared;
       }
       const holder = {};
-      await transactionOn(database, ["settings"], "readwrite", (transaction) => {
-        const note = transaction.objectStore("settings").get(key);
-        const rename = transaction.objectStore("settings").get(`saves:${id}`);
-        let remaining = 2;
-        const ready = () => {
-          if (--remaining) return;
-          const current = clone(note.result ?? null);
-          holder.value = prepare(current, clone(rename.result || []));
-          if (holder.value === current) return;
-          if (holder.value) transaction.objectStore("settings").put(clone(holder.value), key);
-          else transaction.objectStore("settings").delete(key);
-        };
-        note.onsuccess = ready; rename.onsuccess = ready;
+      await transaction([SETTINGS], "readwrite", (transaction) => {
+        const target = transaction.objectStore(SETTINGS);
+        for (const key of keys) {
+          const request = target.get(key);
+          request.onsuccess = () => {
+            const note = clone(request.result);
+            if (!clear(key, note) && !older(key, note)) return;
+            const next = clearedNote(clear(key, note) ? note : local.get(key), expected);
+            if (next) target.put(next, key); else target.delete(key);
+            holder.cleared = true;
+          };
+        }
         return holder;
       });
-      forget("settings", key);
-      return holder.value ?? null;
+      for (const key of keys) forget(SETTINGS, key);
+      return holder.cleared || cleared;
+    }
+
+    async function pending(id, value, expected, owner = value?.owner || expected?.owner) {
+      if (value === undefined) {
+        const notes = await pendingNotes(id);
+        const note = owner === null ? notes.find((item) => !item.owner) : owner ? notes.find((item) => item.owner === owner) : notes.at(-1);
+        if (!note) return null;
+        const step = note.saveId && findSave(await saves(id), note.saveId, note.owner);
+        if (step?.bundle) {
+          const next = pendingAfterSave(note, step, step, numbering);
+          if (!next) {
+            if (await clearPending(id, { boardSource: note.boardSource, configSource: note.configSource, saveId: note.saveId }, note.owner)) return pending(id, undefined, undefined, owner);
+          } else if (note.diagram && next !== note) return next;
+        }
+        return note;
+      }
+      if (value) {
+        const { historySource, ...rest } = value;
+        const note = { ...rest, ...(owner ? { owner } : {}), updated: now() + (++sequence % 1000) / 1000 };
+        const key = settingKey("pending", id, owner);
+        if (localSet(key, note)) { forget(SETTINGS, key); return note; }
+        await put(SETTINGS, key, note, true);
+        return note;
+      }
+      await clearPending(id, expected, owner);
+      return null;
     }
 
     async function conflicts(id, value) {
-      if (value !== undefined) await put("settings", `conflicts:${id}`, value);
-      return (await get("settings", `conflicts:${id}`)) ?? {};
+      if (value !== undefined) await put(SETTINGS, `conflicts:${id}`, value);
+      return (await get(SETTINGS, `conflicts:${id}`)) ?? {};
     }
 
     async function renames(id) {
-      return (await get("settings", `renames:${id}`)) ?? {};
+      return (await get(SETTINGS, `renames:${id}`)) ?? {};
     }
 
-    async function saves(id) { return (await get("settings", `saves:${id}`)) ?? []; }
+    async function saves(id) { return (await get(SETTINGS, `saves:${id}`)) ?? []; }
 
     async function unsure(id, path, sources) {
-      const all = (await get("settings", `unsure:${id}`)) ?? {};
+      const all = (await get(SETTINGS, `unsure:${id}`)) ?? {};
       if (!path) return all;
       const next = { ...all };
       if (sources?.length) next[path] = sources;
       else delete next[path];
-      if (JSON.stringify(next) !== JSON.stringify(all)) await put("settings", `unsure:${id}`, Object.keys(next).length ? next : undefined);
+      if (JSON.stringify(next) !== JSON.stringify(all)) await put(SETTINGS, `unsure:${id}`, Object.keys(next).length ? next : undefined);
       return next;
     }
 
     async function deletions(id, value) {
       if (value !== undefined) {
-        await put("settings", `deletions:${id}`, value && Object.keys(value).length ? value : undefined);
+        await put(SETTINGS, `deletions:${id}`, value && Object.keys(value).length ? value : undefined);
         notify(id, "__deletions__", "deletions");
       }
-      return (await get("settings", `deletions:${id}`)) ?? {};
+      return (await get(SETTINGS, `deletions:${id}`)) ?? {};
     }
 
     async function conflict(id, path, value) {
@@ -467,8 +602,8 @@
     }
 
     async function list(id) {
-      return id === undefined ? (await all("projects")).sort((left, right) => (right.changed ?? 0) - (left.changed ?? 0))
-        : [await get("projects", id)].filter(Boolean);
+      return id === undefined ? (await all(PROJECTS)).sort((left, right) => (right.changed ?? 0) - (left.changed ?? 0))
+        : [await get(PROJECTS, id)].filter(Boolean);
     }
 
     async function entries(id) {
@@ -499,8 +634,8 @@
         if (existing && !existing.directory) throw failure("TypeMismatchError", name);
         if (existing) continue;
         await put("files", [id, name], { project: id, path: name, directory: true });
-        const record = await get("projects", id);
-        if (record) await put("projects", id, { ...record, changed: now() });
+        const record = await get(PROJECTS, id);
+        if (record) await put(PROJECTS, id, { ...record, changed: now() });
         notify(id, name, "directory");
       }
     }
@@ -522,11 +657,11 @@
     }
 
     async function revision(id, path) {
-      return get("revisions", [id, path]);
+      return get(REVISIONS, [id, path]);
     }
 
     async function revisions(id) {
-      return all("revisions", id);
+      return all(REVISIONS, id);
     }
 
     async function write(id, path, source) {
@@ -539,31 +674,58 @@
       const previous = await get("files", [id, path]);
       const value = { project: id, path, source, changed: Math.max(now(), (previous?.changed ?? 0) + 1) };
       const saved = await revision(id, path);
-      const record = await get("projects", id);
+      const record = await get(PROJECTS, id);
       let persisted = false;
       if (database) {
         try {
-          await transaction(["files", "revisions", "projects"], "readwrite", (transaction) => {
+          await transaction(["files", REVISIONS, PROJECTS], "readwrite", (transaction) => {
             transaction.objectStore("files").put(value, [id, path]);
             if (saved?.deleted) {
-              if (saved.revision) transaction.objectStore("revisions").put({ ...saved, deleted: false }, [id, path]);
-              else transaction.objectStore("revisions").delete([id, path]);
+              if (saved.revision) transaction.objectStore(REVISIONS).put({ ...saved, deleted: false }, [id, path]);
+              else transaction.objectStore(REVISIONS).delete([id, path]);
             }
-            if (record) transaction.objectStore("projects").put({ ...record, changed: value.changed });
+            if (record) transaction.objectStore(PROJECTS).put({ ...record, changed: value.changed });
           });
           persistent = true; persisted = true;
           forget("files", [id, path]);
-          if (saved?.deleted) forget("revisions", [id, path]);
-          if (record) forget("projects", id);
+          if (saved?.deleted) forget(REVISIONS, [id, path]);
+          if (record) forget(PROJECTS, id);
           await flushMemory();
         } catch { persistent = false; }
       }
       if (!persisted) {
         remember("files", [id, path], value);
-        if (saved?.deleted) remember("revisions", [id, path], saved.revision ? { ...saved, deleted: false } : undefined);
-        if (record) remember("projects", id, { ...record, changed: value.changed });
+        if (saved?.deleted) remember(REVISIONS, [id, path], saved.revision ? { ...saved, deleted: false } : undefined);
+        if (record) remember(PROJECTS, id, { ...record, changed: value.changed });
       }
       if (source !== "" || current) notify(id, path);
+    }
+
+    async function recoverDiagram(id, value) {
+      if (!diagram(value?.path) || typeof value.source !== "string") return false;
+      const path = value.path;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await read(id, path);
+        if (current === value.source) return true;
+        if (current === value.base) {
+          const saved = await revision(id, path);
+          if ((await accept(id, [{ path, source: value.source, base: saved?.source ?? value.base, revision: saved?.revision,
+            expected: current, local: true }])).length) return true;
+          continue;
+        }
+        const files = await entries(id);
+        if (files.some((file) => file.source === value.source)) return true;
+        const names = new Set(files.map((file) => file.path));
+        const extension = path.match(/\.(?:ledgerdraw|ledger\.json)$/i)[0];
+        const stem = path.slice(0, -extension.length);
+        for (let index = 2; ; index++) {
+          const copy = `${stem} ${index}${extension}`;
+          if (names.has(copy)) continue;
+          if ((await accept(id, [{ path: copy, source: value.source, base: null, expected: null, local: true }])).length) return true;
+          break;
+        }
+      }
+      throw failure("ConflictError", "The drawing changed while it was being recovered. Both copies were kept.");
     }
 
     async function remove(id, path) {
@@ -571,24 +733,24 @@
       if (await read(id, path) === null) throw failure("NotFoundError", path);
       const old = await revision(id, path);
       const value = { project: id, path, ...(old?.revision ? { revision: old.revision } : {}), ...(old?.source ? { source: old.source } : {}), deleted: true };
-      const record = await get("projects", id);
+      const record = await get(PROJECTS, id);
       let persisted = false;
       if (database) {
         try {
-          await transaction(["files", "revisions", "projects"], "readwrite", (transaction) => {
+          await transaction(["files", REVISIONS, PROJECTS], "readwrite", (transaction) => {
             transaction.objectStore("files").delete([id, path]);
-            transaction.objectStore("revisions").put(value, [id, path]);
-            if (record) transaction.objectStore("projects").put({ ...record, changed: now() });
+            transaction.objectStore(REVISIONS).put(value, [id, path]);
+            if (record) transaction.objectStore(PROJECTS).put({ ...record, changed: now() });
           });
           persistent = true; persisted = true;
-          forget("files", [id, path]); forget("revisions", [id, path]); if (record) forget("projects", id);
+          forget("files", [id, path]); forget(REVISIONS, [id, path]); if (record) forget(PROJECTS, id);
           await flushMemory();
         } catch { persistent = false; }
       }
       if (!persisted) {
         remember("files", [id, path], undefined);
-        remember("revisions", [id, path], value);
-        if (record) remember("projects", id, { ...record, changed: now() });
+        remember(REVISIONS, [id, path], value);
+        if (record) remember(PROJECTS, id, { ...record, changed: now() });
       }
       notify(id, path);
     }
@@ -605,26 +767,26 @@
         values.push({ project: id, path, source, changed: Math.max(changed, (previous?.changed ?? 0) + 1), saved });
       }
       if (!values.length) return;
-      const record = await get("projects", id);
+      const record = await get(PROJECTS, id);
       let persisted = false;
       if (database) {
         try {
-          await transaction(["files", "revisions", "projects"], "readwrite", (transaction) => {
+          await transaction(["files", REVISIONS, PROJECTS], "readwrite", (transaction) => {
             for (const value of values) {
               const file = { project: value.project, path: value.path, source: value.source, changed: value.changed };
               transaction.objectStore("files").put(file, [id, value.path]);
               if (value.saved?.deleted) {
-                if (value.saved.revision) transaction.objectStore("revisions").put({ ...value.saved, deleted: false }, [id, value.path]);
-                else transaction.objectStore("revisions").delete([id, value.path]);
+                if (value.saved.revision) transaction.objectStore(REVISIONS).put({ ...value.saved, deleted: false }, [id, value.path]);
+                else transaction.objectStore(REVISIONS).delete([id, value.path]);
               }
             }
-            if (record) transaction.objectStore("projects").put({ ...record, changed });
+            if (record) transaction.objectStore(PROJECTS).put({ ...record, changed });
           });
           persistent = true; persisted = true;
           for (const value of values) {
-            forget("files", [id, value.path]); if (value.saved?.deleted) forget("revisions", [id, value.path]);
+            forget("files", [id, value.path]); if (value.saved?.deleted) forget(REVISIONS, [id, value.path]);
           }
-          if (record) forget("projects", id);
+          if (record) forget(PROJECTS, id);
           await flushMemory();
         } catch { persistent = false; }
       }
@@ -632,18 +794,21 @@
         for (const value of values) {
           const file = { project: value.project, path: value.path, source: value.source, changed: value.changed };
           remember("files", [id, value.path], file);
-          if (value.saved?.deleted) remember("revisions", [id, value.path], value.saved.revision ? { ...value.saved, deleted: false } : undefined);
+          if (value.saved?.deleted) remember(REVISIONS, [id, value.path], value.saved.revision ? { ...value.saved, deleted: false } : undefined);
         }
-        if (record) remember("projects", id, { ...record, changed });
+        if (record) remember(PROJECTS, id, { ...record, changed });
       }
       for (const value of values) if (value.source !== "") notify(id, value.path);
     }
 
-    async function board(id, decide) {
+    async function board(id, decide, owner) {
       await open(true);
       if (database && !await flushMemory()) throw openError || new Error("This browser could not open the working copy.");
       const changed = now();
       const fields = boardFields;
+      const pendingKeys = owner ? [settingKey("pending", id), settingKey("pending", id, owner)] : [settingKey("pending", id)];
+      const local = new Map(pendingKeys.map((key) => [key, localGet(key)]));
+      const conflictKey = settingKey("conflicts", id);
       const bundleOf = (files) => Object.fromEntries(BOARD.map((path, index) => [fields[index], files.get(path)?.source ?? null]));
       function saveRecord(decision, bundle, version, prior) {
         const raw = decision.save;
@@ -652,14 +817,13 @@
         const aliases = { ...prior?.aliases, ...raw.known };
         const previous = prior ? [...(prior.previous || []), prior.hash].slice(-4) : [];
         return { owner: raw.owner || prior?.owner, saveId: raw.saveId, version, bundle: saveSources(decision.bundle || bundle), hash,
-          ids: ticketIds(numbering, raw.boardSource), ...(Object.keys(aliases).length ? { aliases } : {}), ...(previous.length ? { previous } : {}) };
+          ids: ticketIds(numbering, raw.boardSource), aliases, previous };
       }
       function prepare(files, revisions, record, settings) {
         const bundle = bundleOf(files);
         const version = record?.version ?? 0;
         const steps = settings.renames?.steps || [];
         const knownConflicts = settings.conflicts || {};
-        const currentPending = settings.pending || null;
         const knownSaves = settings.saves || [];
         const decision = decide({ bundle, files, revisions, record, version, steps, saves: knownSaves, conflicts: knownConflicts });
         if (!decision) return null;
@@ -676,54 +840,63 @@
         }
         const revisionChanges = Object.entries(decision.revisions || {}).map(([path, value]) => [path, value === null ? undefined : { project: id, path, ...value }]);
         if (decision.conflictPatch) {
-          changes.conflicts = { ...knownConflicts };
+          changes[conflictKey] = { ...knownConflicts };
           for (const [path, value] of Object.entries(decision.conflictPatch)) {
-            if (value === null) delete changes.conflicts[path];
-            else changes.conflicts[path] = clone(value);
+            if (value === null) delete changes[conflictKey][path];
+            else changes[conflictKey][path] = clone(value);
           }
         }
         const written = writes.length ? version + 1 : version;
         decision.version = written;
         const numbers = decision.numbers && Object.keys(decision.numbers).length ? clone(decision.numbers) : {};
         if (Object.keys(numbers).length && (steps.at(-1)?.version !== written || JSON.stringify(steps.at(-1)?.numbers) !== JSON.stringify(numbers))) {
-          changes.renames = { steps: [...steps, { version: written, numbers }].slice(-200) };
+          changes[settingKey("renames", id)] = { steps: [...steps, { version: written, numbers }].slice(-200) };
         }
         const prior = findSave(knownSaves, decision.save?.saveId, decision.save?.owner);
         const save = decision.save?.saveId ? saveRecord({ ...decision, changed: writes }, bundle, written, prior) : null;
-        if (save && save !== prior) changes.saves = [save, ...knownSaves.filter((item) => item.saveId !== save.saveId && (item.owner || "") !== (save.owner || ""))].slice(0, 4);
-        if (decision.save && currentPending && (!decision.save.owner || !currentPending.owner || currentPending.owner === decision.save.owner)) {
+        if (save && save !== prior) changes[settingKey("saves", id)] = [save, ...knownSaves.filter((item) => item.saveId !== save.saveId && (item.owner || "") !== (save.owner || ""))].slice(0, 4);
+        if (decision.save) for (const [key, note] of Object.entries(settings.pending || {})) {
+          if (!note || decision.save.owner && note.owner && note.owner !== decision.save.owner) continue;
           const step = save || prior || { hash: saveHash(decision.save), bundle: saveSources(decision.bundle || bundle) };
-          const next = pendingAfterSave(currentPending, step, decision.save, numbering);
-          if (next !== currentPending) changes.pending = next;
+          const next = pendingAfterSave(note, step, decision.save, numbering);
+          if (next !== note) changes[key] = next;
         }
-        return { decision, writes, revisionChanges, settings: changes, record, bundle: decision.bundle || bundle };
+        return { decision, writes, revisionChanges, settings: changes, pending: settings.pending, record, bundle: decision.bundle || bundle };
+      }
+      function finishPending(prepared) {
+        for (const key of pendingKeys) if (Object.hasOwn(prepared.settings, key)) syncLocal(key, prepared.pending[key], prepared.settings[key]);
       }
       function applyMemory(prepared) {
         if (!prepared) return null;
         for (const item of prepared.writes) remember("files", [id, item.path], item.value);
-        for (const [path, value] of prepared.revisionChanges) remember("revisions", [id, path], value);
-        for (const [name, value] of Object.entries(prepared.settings)) remember("settings", `${name}:${id}`, value);
-        if (prepared.writes.length && prepared.record) remember("projects", id, { ...prepared.record, changed, version: prepared.decision.version });
+        for (const [path, value] of prepared.revisionChanges) remember(REVISIONS, [id, path], value);
+        for (const [key, value] of Object.entries(prepared.settings)) remember(SETTINGS, key, value);
+        if (prepared.writes.length && prepared.record) remember(PROJECTS, id, { ...prepared.record, changed, version: prepared.decision.version });
+        finishPending(prepared);
         return prepared;
       }
       if (!database) {
         const files = new Map(BOARD.map((path) => [path, readMemory("files", [id, path])]).filter(([, value]) => value));
-        const revisions = new Map(BOARD.map((path) => [path, readMemory("revisions", [id, path])]).filter(([, value]) => value));
-        const record = readMemory("projects", id);
-        const settings = Object.fromEntries(settingNames.map((name) => [name, readMemory("settings", `${name}:${id}`)]));
+        const revisions = new Map(BOARD.map((path) => [path, readMemory(REVISIONS, [id, path])]).filter(([, value]) => value));
+        const record = readMemory(PROJECTS, id);
+        const settings = Object.fromEntries(settingNames.map((name) => [name, readMemory(SETTINGS, settingKey(name, id))]));
+        settings.pending = Object.fromEntries(pendingKeys.map((key) => {
+          const memory = readMemory(SETTINGS, key);
+          return [key, newer(local.get(key), memory) ? local.get(key) : memory];
+        }));
         const prepared = applyMemory(prepare(files, revisions, record, settings));
         if (!prepared) return null;
         if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
-        if (prepared.settings.conflicts) notify(id, "__conflicts__", "conflicts");
+        if (prepared.settings[conflictKey]) notify(id, "__conflicts__", "conflicts");
         return { ...prepared.decision, bundle: prepared.bundle, changed: prepared.writes.map((item) => item.path) };
       }
       const holder = {};
-      await transactionOn(database, ["files", "revisions", "projects", "settings"], "readwrite", (transaction) => {
+      await transactionOn(database, ["files", REVISIONS, PROJECTS, SETTINGS], "readwrite", (transaction) => {
         const files = new Map();
         const revisions = new Map();
         let record = null;
-        const settings = {};
-        let remaining = BOARD.length * 2 + 5;
+        const settings = { pending: {} };
+        let remaining = BOARD.length * 2 + 1 + settingNames.length + pendingKeys.length;
         const ready = () => {
           if (--remaining) return;
           try {
@@ -735,39 +908,48 @@
               else transaction.objectStore("files").delete([id, item.path]);
             }
             for (const [path, value] of prepared.revisionChanges) {
-              if (value) transaction.objectStore("revisions").put(clone(value), [id, path]);
-              else transaction.objectStore("revisions").delete([id, path]);
+              if (value) transaction.objectStore(REVISIONS).put(clone(value), [id, path]);
+              else transaction.objectStore(REVISIONS).delete([id, path]);
             }
-            for (const [name, value] of Object.entries(prepared.settings)) {
-              if (value) transaction.objectStore("settings").put(clone(value), `${name}:${id}`);
-              else transaction.objectStore("settings").delete(`${name}:${id}`);
+            for (const [key, value] of Object.entries(prepared.settings)) {
+              if (value) transaction.objectStore(SETTINGS).put(clone(value), key);
+              else transaction.objectStore(SETTINGS).delete(key);
             }
-            if (prepared.writes.length && record) transaction.objectStore("projects").put({ ...record, changed, version: prepared.decision.version });
+            if (prepared.writes.length && record) transaction.objectStore(PROJECTS).put({ ...record, changed, version: prepared.decision.version });
           } catch (error) { holder.error = error; }
         };
         for (const path of BOARD) {
           const file = transaction.objectStore("files").get([id, path]);
           file.onsuccess = () => { if (file.result) files.set(path, clone(file.result)); ready(); };
-          const revision = transaction.objectStore("revisions").get([id, path]);
+          const revision = transaction.objectStore(REVISIONS).get([id, path]);
           revision.onsuccess = () => { if (revision.result) revisions.set(path, clone(revision.result)); ready(); };
         }
-        const project = transaction.objectStore("projects").get(id);
+        const project = transaction.objectStore(PROJECTS).get(id);
         project.onsuccess = () => { record = clone(project.result ?? null); ready(); };
         for (const name of settingNames) {
-          const request = transaction.objectStore("settings").get(`${name}:${id}`);
+          const request = transaction.objectStore(SETTINGS).get(settingKey(name, id));
           request.onsuccess = () => { settings[name] = clone(request.result); ready(); };
+        }
+        for (const key of pendingKeys) {
+          const request = transaction.objectStore(SETTINGS).get(key);
+          request.onsuccess = () => {
+            const note = clone(request.result);
+            settings.pending[key] = newer(local.get(key), note) ? local.get(key) : note;
+            ready();
+          };
         }
         return holder;
       });
       if (holder.error) throw holder.error;
       const prepared = holder.value;
       if (!prepared) return null;
+      finishPending(prepared);
       for (const item of prepared.writes) forget("files", [id, item.path]);
-      for (const [path] of prepared.revisionChanges) forget("revisions", [id, path]);
-      for (const name of Object.keys(prepared.settings)) forget("settings", `${name}:${id}`);
-      if (prepared.writes.length && prepared.record) forget("projects", id);
+      for (const [path] of prepared.revisionChanges) forget(REVISIONS, [id, path]);
+      for (const key of Object.keys(prepared.settings)) forget(SETTINGS, key);
+      if (prepared.writes.length && prepared.record) forget(PROJECTS, id);
       if (prepared.writes.length) notify(id, "__board__", prepared.decision.remote ? "remote" : undefined);
-      if (prepared.settings.conflicts) notify(id, "__conflicts__", "conflicts");
+      if (prepared.settings[conflictKey]) notify(id, "__conflicts__", "conflicts");
       return { ...prepared.decision, bundle: prepared.bundle, changed: prepared.writes.map((item) => item.path) };
     }
 
@@ -781,12 +963,12 @@
           ? { project: id, path, ...(old?.source ? { source: old.source } : {}), ...(nextRevision ? { revision: nextRevision } : {}) }
           : { project: id, path, ...(source === null ? { deleted: true } : { source }), ...(nextRevision ? { revision: nextRevision } : {}) };
       if (diagram(path)) value.received = old?.received ?? null;
-      await put("revisions", [id, path], value);
+      await put(REVISIONS, [id, path], value);
     }
 
     async function accept(id, changes) {
       await open(true);
-      const record = await get("projects", id);
+      const record = await get(PROJECTS, id);
       const changed = now();
       const values = [];
       for (const change of changes) {
@@ -813,7 +995,7 @@
       let persisted = false;
       if (database) {
         try {
-          await transaction(["files", "revisions", "projects"], "readwrite", (transaction) => {
+          await transaction(["files", REVISIONS, PROJECTS], "readwrite", (transaction) => {
             const checked = new Map();
             const apply = () => {
               if (checked.size !== values.length) return;
@@ -821,10 +1003,10 @@
               for (const value of values) {
                 if (value.file) transaction.objectStore("files").put(clone(value.file), [id, value.path]);
                 else transaction.objectStore("files").delete([id, value.path]);
-                transaction.objectStore("revisions").put(clone(value.revision), [id, value.path]);
+                transaction.objectStore(REVISIONS).put(clone(value.revision), [id, value.path]);
                 applied.push(value);
               }
-              if (record) transaction.objectStore("projects").put({ ...record, changed });
+              if (record) transaction.objectStore(PROJECTS).put({ ...record, changed });
             };
             for (const value of values) {
               if (!value.compare) { checked.set(value.path, null); continue; }
@@ -834,8 +1016,8 @@
             apply();
           });
           persistent = true; persisted = true;
-          for (const value of applied) { forget("files", [id, value.path]); forget("revisions", [id, value.path]); }
-          if (record && applied.length) forget("projects", id);
+          for (const value of applied) { forget("files", [id, value.path]); forget(REVISIONS, [id, value.path]); }
+          if (record && applied.length) forget(PROJECTS, id);
           await flushMemory();
         } catch (error) {
           applied.length = 0;
@@ -847,10 +1029,10 @@
         if (values.some((value) => value.compare && (readMemory("files", [id, value.path])?.source ?? null) !== value.expected)) return [];
         for (const value of values) {
           remember("files", [id, value.path], value.file);
-          remember("revisions", [id, value.path], value.revision);
+          remember(REVISIONS, [id, value.path], value.revision);
           applied.push(value);
         }
-        if (record) remember("projects", id, { ...record, changed });
+        if (record) remember(PROJECTS, id, { ...record, changed });
       }
       for (const value of applied) if (value.changed) notify(id, value.path, value.local ? undefined : "remote");
       return applied.map((value) => value.path);
@@ -865,50 +1047,51 @@
       await open(true);
       const paths = (await tree(id)).map((file) => file.path);
       const known = (await revisions(id)).map((file) => file.path);
-      const active = await get("settings", "active");
+      const active = await get(SETTINGS, "active");
+      const notes = new Set([settingKey("pending", id), ...(await pendingEntries(id)).map(([key]) => key), ...localKeys(id)]);
       if (database) {
         try {
-          await transaction(["files", "revisions", "projects", "settings"], "readwrite", (transaction) => {
+          await transaction(["files", REVISIONS, PROJECTS, SETTINGS], "readwrite", (transaction) => {
             for (const path of new Set([...paths, ...known])) {
               transaction.objectStore("files").delete([id, path]);
-              transaction.objectStore("revisions").delete([id, path]);
+              transaction.objectStore(REVISIONS).delete([id, path]);
             }
-            transaction.objectStore("projects").delete(id);
-            transaction.objectStore("settings").delete(`pending:${id}`);
-            transaction.objectStore("settings").delete(`conflicts:${id}`);
-            transaction.objectStore("settings").delete(`deletions:${id}`);
-            transaction.objectStore("settings").delete(`renames:${id}`);
-            transaction.objectStore("settings").delete(`saves:${id}`);
-            transaction.objectStore("settings").delete(`unsure:${id}`);
-            if (active === id) transaction.objectStore("settings").delete("active");
+            transaction.objectStore(PROJECTS).delete(id);
+            for (const key of notes) transaction.objectStore(SETTINGS).delete(key);
+            transaction.objectStore(SETTINGS).delete(`conflicts:${id}`);
+            transaction.objectStore(SETTINGS).delete(`deletions:${id}`);
+            transaction.objectStore(SETTINGS).delete(`renames:${id}`);
+            transaction.objectStore(SETTINGS).delete(`saves:${id}`);
+            transaction.objectStore(SETTINGS).delete(`unsure:${id}`);
+            if (active === id) transaction.objectStore(SETTINGS).delete("active");
           });
           persistent = true;
           for (const path of new Set([...paths, ...known])) {
-            forget("files", [id, path]); forget("revisions", [id, path]);
+            forget("files", [id, path]); forget(REVISIONS, [id, path]);
           }
-          forget("projects", id); forget("settings", `pending:${id}`); forget("settings", `conflicts:${id}`); forget("settings", `deletions:${id}`); forget("settings", `renames:${id}`); forget("settings", `saves:${id}`); forget("settings", `unsure:${id}`);
-          if (active === id) forget("settings", "active");
+          forget(PROJECTS, id); for (const key of notes) forget(SETTINGS, key); forget(SETTINGS, `conflicts:${id}`); forget(SETTINGS, `deletions:${id}`); forget(SETTINGS, `renames:${id}`); forget(SETTINGS, `saves:${id}`); forget(SETTINGS, `unsure:${id}`);
+          if (active === id) forget(SETTINGS, "active");
         } catch { persistent = false; }
       }
       if (!database || !persistent) {
         for (const path of new Set([...paths, ...known])) {
           remember("files", [id, path], undefined);
-          remember("revisions", [id, path], undefined);
+          remember(REVISIONS, [id, path], undefined);
         }
-        remember("projects", id, undefined);
+        remember(PROJECTS, id, undefined);
       }
-      if (active === id) await put("settings", "active", undefined);
-      await put("settings", `pending:${id}`, undefined);
-      await put("settings", `conflicts:${id}`, undefined);
-      await put("settings", `deletions:${id}`, undefined);
-      await put("settings", `renames:${id}`, undefined);
-      await put("settings", `saves:${id}`, undefined);
-      await put("settings", `unsure:${id}`, undefined);
+      if (active === id) await put(SETTINGS, "active", undefined);
+      for (const key of notes) { localSet(key, null); await put(SETTINGS, key, undefined); }
+      await put(SETTINGS, `conflicts:${id}`, undefined);
+      await put(SETTINGS, `deletions:${id}`, undefined);
+      await put(SETTINGS, `renames:${id}`, undefined);
+      await put(SETTINGS, `saves:${id}`, undefined);
+      await put(SETTINGS, `unsure:${id}`, undefined);
       notify(id, "__removed__", "removed");
     }
 
     return Object.freeze({
-      open, create, update, active, activate, pending, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, remove, batch, board, commit, accept, copy, erase,
+      open, create, update, active, activate, pending, pendingNotes, conflicts, conflict, renames, saves, unsure, deletions, list, entries, tree, folders, directory, mkdir, rmdir, read, stat, revision, revisions, write, recoverDiagram, remove, batch, board, commit, accept, copy, erase,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       get persistent() { return persistent; },
       close() { broadcast?.close(); disconnect(); },
@@ -1132,7 +1315,7 @@
       if (removed) counts.push(`${removed} ticket${removed === 1 ? "" : "s"} deleted`);
       if (!total && !removed) counts.push("board");
     } else if (changed.has(BOARD[0])) counts.push("board");
-    if (changed.has(BOARD[1]) && !first) counts.push("settings");
+    if (changed.has(BOARD[1]) && !first) counts.push(SETTINGS);
     const diagrams = additions.filter((item) => diagram(item.path)).length;
     const removed = deletions.filter((item) => diagram(item.path)).length;
     if (diagrams) counts.push(`${diagrams} diagram${diagrams === 1 ? "" : "s"}`);
@@ -1195,7 +1378,7 @@
       timers.set(id, scheduleTimer(() => { timers.delete(id); void flush(id); }, wait));
       if (states.get(id)?.place) {
         if (states.get(id).state === "auth") state(id, { state: "auth", pending: true, conflicts: [...(conflict.get(id) ?? [])] });
-        else if (states.get(id).state !== "gone") state(id, { state: conflict.get(id)?.size ? "conflict" : "saving",
+        else if (states.get(id).state !== "gone") state(id, { state: conflict.get(id)?.size ? CONFLICT : "saving",
           ...(timing ? { waiting: true } : {}), conflicts: [...(conflict.get(id) ?? [])] });
       }
     }
@@ -1304,7 +1487,7 @@
         else if (!file && old?.revision && old.deleted) deletions.push({ path });
       }
       if (!additions.length && !deletions.length) {
-        if (conflict.get(id)?.size) return state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
+        if (conflict.get(id)?.size) return state(id, { place: record.place, state: CONFLICT, conflicts: [...conflict.get(id)] });
         activity.delete(id);
         return state(id, { place: record.place, state: files.length || revisions.size ? "saved" : "saving",
           ...(files.length || revisions.size ? {} : { waiting: true }), message: "", conflicts: [] });
@@ -1318,11 +1501,11 @@
         try { validate(projected); } catch (error) {
           const item = comparisonFailure(error, boardBundle(new Map(files.map((file) => [file.path, file])), revisions, "base"), projected, projected);
           await rememberConflict(id, BOARD[0], { ...item, path: BOARD[0] });
-          state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
+          state(id, { place: record.place, state: CONFLICT, conflicts: [...conflict.get(id)] });
           return;
         }
       }
-      state(id, { place: record.place, state: conflict.get(id)?.size ? "conflict" : "saving", waiting: false, conflicts: [...(conflict.get(id) ?? [])] });
+      state(id, { place: record.place, state: conflict.get(id)?.size ? CONFLICT : "saving", waiting: false, conflicts: [...(conflict.get(id) ?? [])] });
       for (const item of additions) if (!waiting[item.path]?.includes(item.source)) {
         await store.unsure(id, item.path, [...(waiting[item.path] || []), item.source]);
       }
@@ -1351,7 +1534,7 @@
         moves.delete(id);
         retries.delete(id);
         activity.delete(id);
-        if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
+        if (conflict.get(id)?.size) state(id, { place: record.place, state: CONFLICT, conflicts: [...conflict.get(id)] });
         else {
           const latest = new Map((await store.revisions(id)).map((value) => [value.path, value]));
           const current = await store.entries(id);
@@ -1367,7 +1550,7 @@
         if (error?.code === "moved") {
           const count = (moves.get(id) ?? 0) + 1;
           moves.set(id, count);
-          state(id, { place: record.place, state: conflict.get(id)?.size ? "conflict" : "saving", waiting: false, conflicts: [...(conflict.get(id) ?? [])] });
+          state(id, { place: record.place, state: conflict.get(id)?.size ? CONFLICT : "saving", waiting: false, conflicts: [...(conflict.get(id) ?? [])] });
           if (count > 5) { moves.delete(id); schedule(id); }
           else requestCheck(id);
           return;
@@ -1424,18 +1607,18 @@
             const item = comparisonFailure(error, current, projected, projected);
             await rememberConflict(id, BOARD[0], { ...item, path: BOARD[0] });
             remoteEvent(id, { kind: "board-conflict", path: BOARD[0], conflicts: [item] });
-            state(id, { place: record.place, state: "conflict", conflicts: [...(conflict.get(id) ?? [])], message: item.message });
+            state(id, { place: record.place, state: CONFLICT, conflicts: [...(conflict.get(id) ?? [])], message: item.message });
             return;
           }
         }
         if (provider.commit && (provider.supportsCommit?.(record) ?? true)) return atomicFlush(id, record, files, revisions, questions, projected);
         if (!authorized(record)) {
           const pending = unsent(files, revisions, questions);
-          state(id, { place: record.place, state: conflict.get(id)?.size ? "conflict" : "auth",
+          state(id, { place: record.place, state: conflict.get(id)?.size ? CONFLICT : "auth",
             ...(pending && conflict.get(id)?.size ? { message: `Sign in to ${record.place === "github" ? "GitHub" : "OneDrive"} to save.` } : {}), pending, conflicts: [...(conflict.get(id) ?? [])] });
           return;
         }
-        state(id, { place: record.place, state: conflict.get(id)?.size ? "conflict" : "saving", conflicts: [...(conflict.get(id) ?? [])] });
+        state(id, { place: record.place, state: conflict.get(id)?.size ? CONFLICT : "saving", conflicts: [...(conflict.get(id) ?? [])] });
         const paths = new Set([...files.map((file) => file.path), ...revisions.keys()]);
         const byPath = new Map(files.map((file) => [file.path, file]));
         const ordered = [...paths].sort((left, right) =>
@@ -1459,11 +1642,11 @@
             if (conflict.get(id)?.delete(path)) state(id, { conflicts: [...conflict.get(id)] });
             retries.delete(id);
           } catch (error) {
-            if (file && ["conflict", "deleted", "locked", "rate", "full", "auth"].includes(error?.code)) await store.unsure(id, path, waiting);
-            if (error?.code === "conflict" || error?.code === "deleted") {
+            if (file && [CONFLICT, "deleted", "locked", "rate", "full", "auth"].includes(error?.code)) await store.unsure(id, path, waiting);
+            if (error?.code === CONFLICT || error?.code === "deleted") {
               if (!conflict.has(id)) conflict.set(id, new Set());
               conflict.get(id).add(path);
-              state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
+              state(id, { state: CONFLICT, conflicts: [...conflict.get(id)] });
               requestCheck(id);
               return null;
             }
@@ -1491,10 +1674,10 @@
           if (level === 2 && BOARD.some((path) => conflict.get(id)?.has(path))) {
             const known = await store.conflicts(id);
             if (BOARD.some((path) => conflict.get(id)?.has(path) && !known[path])) requestCheck(id);
-            return state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
+            return state(id, { state: CONFLICT, conflicts: [...conflict.get(id)] });
           }
           const error = await group(paths, level === 0 ? 4 : 1);
-          if (level >= 2 && level <= 4 && BOARD.some((path) => conflict.get(id)?.has(path))) return state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
+          if (level >= 2 && level <= 4 && BOARD.some((path) => conflict.get(id)?.has(path))) return state(id, { state: CONFLICT, conflicts: [...conflict.get(id)] });
           if (!error) continue;
           const kind = ["auth", "reconnect-required", "consent-denied"].includes(error.code) ? "auth"
             : error.code === "full" ? "full" : error.code === "locked" || error.code === "rate" ? "retry"
@@ -1502,7 +1685,7 @@
           const messages = { auth: "Sign in to OneDrive to save.", full: "OneDrive is full. Your copy is safe here.",
             retry: "OneDrive is busy. Your changes will save shortly.", offline: "Your changes will save when the connection is back.",
             error: "This file could not be saved. Your copy is still here." };
-          state(id, { state: conflict.get(id)?.size ? "conflict" : kind, message: messages[kind], retryAfter: error.retryAfter, pending: kind === "auth" });
+          state(id, { state: conflict.get(id)?.size ? CONFLICT : kind, message: messages[kind], retryAfter: error.retryAfter, pending: kind === "auth" });
           if (kind !== "auth") {
             const count = retries.get(id) ?? 0;
             retries.set(id, count + 1);
@@ -1513,7 +1696,7 @@
           return;
         }
         retries.delete(id);
-        if (conflict.get(id)?.size) state(id, { state: "conflict", conflicts: [...conflict.get(id)] });
+        if (conflict.get(id)?.size) state(id, { state: CONFLICT, conflicts: [...conflict.get(id)] });
         else if (!dirty.has(id)) {
           const latest = new Map((await store.revisions(id)).map((value) => [value.path, value]));
           const current = await store.entries(id);
@@ -1553,7 +1736,7 @@
     async function currentStatus(id, record, files, revisions) {
       const known = await knownConflicts(id);
       const questions = fieldQuestions(known);
-      if (conflict.get(id)?.size) return state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)], pending: unsent(files, revisions, questions), conflictDetails: known });
+      if (conflict.get(id)?.size) return state(id, { place: record.place, state: CONFLICT, conflicts: [...conflict.get(id)], pending: unsent(files, revisions, questions), conflictDetails: known });
       if (!authorized(record)) return state(id, { place: record.place, state: "auth", pending: unsent(files, revisions, questions), conflicts: [] });
       return state(id, { place: record.place, state: unsent(files, revisions, questions) ? "saving" : "saved", pending: unsent(files, revisions, questions), conflicts: [] });
     }
@@ -1620,13 +1803,13 @@
           save: { saveId: request.saveId, owner: request.owner, boardSource: request.nextBoardSource, configSource: request.nextConfigSource,
             base: request.base, known: { ...matched?.aliases, ...numbers } },
           ...(Object.keys(patch).length ? { conflictPatch: patch } : {}), ...(Object.keys(numbers).length ? { numbers } : {}) };
-      });
+      }, request.owner);
       if (!result) return null;
       for (const [path, value] of Object.entries(result.conflictPatch || {})) {
         if (value === null) conflict.get(id)?.delete(path);
         else { if (!conflict.has(id)) conflict.set(id, new Set()); conflict.get(id).add(path); }
       }
-      if (conflict.get(id)?.size) state(id, { place: record.place, state: "conflict", conflicts: [...conflict.get(id)] });
+      if (conflict.get(id)?.size) state(id, { place: record.place, state: CONFLICT, conflicts: [...conflict.get(id)] });
       if (result.renames) await renameTickets(id, result.renames, result.bundle);
       if (record.place && result.changed.length) schedule(id);
       return result;
@@ -1931,7 +2114,7 @@
       const result = operation.then(async (value) => {
         const uploading = pending.get(id);
         if (uploading) await uploading;
-        if (states.get(id)?.state === "saving" || states.get(id)?.state === "conflict" && states.get(id)?.pending
+        if (states.get(id)?.state === "saving" || states.get(id)?.state === CONFLICT && states.get(id)?.pending
           && !BOARD.some((path) => conflict.get(id)?.has(path))) {
           if (uploading) schedule(id, 0);
           else await flush(id);

@@ -82,6 +82,7 @@ async function write(handle, source) {
 function fakeIndexedDB() {
   const data = new Map(['projects', 'files', 'revisions', 'settings'].map((name) => [name, new Map()]));
   const calls = [];
+  const operations = [];
   let fail = false;
   let lost = false;
   let hangingOpen = false;
@@ -96,14 +97,23 @@ function fakeIndexedDB() {
     close() {},
     transaction(_names) {
       if (lost || lostConnection === connection) throw new globalThis.DOMException('Connection to Indexed Database server lost', 'InvalidStateError');
-      const transaction = { objectStore(name) {
+      const transaction = { commit() { operations.push({ name: 'transaction', operation: 'commit' }); }, objectStore(name) {
         const values = data.get(name);
         const request = (operation) => { const value = {}; globalThis.queueMicrotask(() => { try { value.result = operation(); value.onsuccess?.(); } catch (error) { value.error = error; value.onerror?.(); } }); return value; };
+        const selected = (range) => [...values.entries()].filter(([key, value]) => !range || (Array.isArray(range.lower)
+          ? value.project === range.lower[0] : key >= range.lower && key <= range.upper));
         return {
-          get: (key) => { calls.push({ name, key }); return request(() => values.get(storageKey(key))); },
-          getAll: (range) => { calls.push({ name, range }); return request(() => [...values.values()].filter((value) => !range || value.project === range.lower[0])); },
-          put(value, key) { if (fail) throw new Error('Quota'); values.set(storageKey(key ?? value.id), value); },
-          delete(key) { if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
+          get: (key) => { calls.push({ name, key }); operations.push({ name, operation: 'get', key }); return request(() => values.get(storageKey(key))); },
+          getAll: (range) => { calls.push({ name, range }); operations.push({ name, operation: 'getAll', range }); return request(() => selected(range).map(([, value]) => value)); },
+          getAllKeys: (range) => { operations.push({ name, operation: 'getAllKeys', range }); return request(() => selected(range).map(([key]) => key)); },
+          openCursor(range) {
+            operations.push({ name, operation: 'openCursor', range });
+            const items = selected(range); const result = {}; let index = 0;
+            const next = () => { const item = items[index++]; result.result = item ? { key: item[0], value: item[1], continue: () => globalThis.queueMicrotask(next) } : null; result.onsuccess?.(); };
+            globalThis.queueMicrotask(next); return result;
+          },
+          put(value, key) { operations.push({ name, operation: 'put', key }); if (fail) throw new Error('Quota'); values.set(storageKey(key ?? value.id), value); },
+          delete(key) { operations.push({ name, operation: 'delete', key }); if (fail) throw new Error('Quota'); values.delete(storageKey(key)); },
         };
       } };
       if (!hangingTransactions) globalThis.setImmediate(() => transaction.oncomplete?.());
@@ -117,7 +127,22 @@ function fakeIndexedDB() {
     fail(value) { fail = value; }, lose(value) { lost = value; }, loseCurrent() { lostConnection = last; },
     hangOpen(value) { hangingOpen = value; }, hangTransactions(value) { hangingTransactions = value; },
     releaseOpen() { for (const request of waiting.splice(0)) { request.result = database(); request.onsuccess?.(); } },
-    get opened() { return opened; }, calls };
+    get opened() { return opened; }, calls, operations };
+}
+
+function fakeLocal() {
+  const values = new Map();
+  return {
+    values, quota: false,
+    get length() { return values.size; },
+    key(index) { return [...values.keys()][index] ?? null; },
+    getItem(key) { return values.get(key) ?? null; },
+    setItem(key, value) {
+      if (this.quota) throw new globalThis.DOMException('Storage is full.', 'QuotaExceededError');
+      values.set(key, String(value));
+    },
+    removeItem(key) { values.delete(key); },
+  };
 }
 
 test('a late IndexedDB answer adopts the connection and writes what waited in memory', async () => {
@@ -561,8 +586,8 @@ async function raceWait(promise) {
   } finally { globalThis.clearTimeout(timer); }
 }
 
-async function recoveryComputer(indexed = null, place = 'onedrive') {
-  const store = project.createStore(indexed, { numbering: model });
+async function recoveryComputer(indexed = null, place = 'onedrive', options = {}) {
+  const store = project.createStore(indexed, { numbering: model, ...options });
   const record = await store.create({ name: 'Recovery' });
   const base = raceBundle([]);
   await store.update(record.id, { place });
@@ -586,6 +611,112 @@ function recoverySave(note) {
 function recoveryHistory(bundle) {
   return model.parseHistory(bundle.historySource).events.filter((event) => event.event === 'created');
 }
+
+test('each tab keeps its own pending note and a save clears only its own note', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, base, sync } = await recoveryComputer(indexed);
+    const first = recoveryNote(base, raceBundle([['AO-001', 'First tab']]), 'save-first', 'first-tab');
+    const second = recoveryNote(base, raceBundle([['AO-001', 'Second tab']]), 'save-second', 'second-tab');
+    await store.pending(record.id, first);
+    await store.pending(record.id, second);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'first-tab')).boardSource, first.boardSource);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'second-tab')).boardSource, second.boardSource);
+    assert.deepEqual((await store.pendingNotes(record.id)).map((note) => note.owner).sort(), ['first-tab', 'second-tab']);
+    await sync.save(record.id, recoverySave(first));
+    assert.equal(await store.pending(record.id, undefined, undefined, 'first-tab'), null);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'second-tab')).boardSource, second.boardSource);
+    await sync.save(record.id, recoverySave(second));
+    assert.deepEqual(raceTitles((await raceStored(store, record.id)).boardSource), ['First tab', 'Second tab']);
+    assert.deepEqual(await store.pendingNotes(record.id), []);
+  }
+});
+
+test('clearing an ownerless legacy note does not touch a matching note owned by another tab', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, base } = await recoveryComputer(indexed, 'onedrive', { local: fakeLocal() });
+    const next = raceBundle([['AO-001', 'Shared title']]);
+    const legacy = recoveryNote(base, next, null, null);
+    const other = recoveryNote(base, next, 'other-save', 'other-tab');
+    await store.pending(record.id, legacy);
+    await store.pending(record.id, other);
+    assert.equal((await store.pending(record.id, undefined, undefined, null)).boardSource, legacy.boardSource);
+    await store.pending(record.id, null, { boardSource: legacy.boardSource, configSource: legacy.configSource }, null);
+    assert.equal(await store.pending(record.id, undefined, undefined, null), null);
+    assert.equal((await store.pending(record.id, undefined, undefined, 'other-tab')).boardSource, other.boardSource);
+  }
+});
+
+test('writing a pending note issues one put and commits without reading first', async () => {
+  const indexed = fakeIndexedDB();
+  const { store, record, base } = await recoveryComputer(indexed);
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Written once']]), 'save-once', 'one-tab');
+  indexed.operations.length = 0;
+  await store.pending(record.id, note);
+  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' || item.name === 'transaction'),
+    [{ name: 'settings', operation: 'put', key: `pending:${record.id}:one-tab` }, { name: 'transaction', operation: 'commit' }]);
+});
+
+test('a pending note is written synchronously and falls back to one committed IndexedDB put when local storage is full', async () => {
+  const indexed = fakeIndexedDB();
+  const local = fakeLocal();
+  const { store, record, base } = await recoveryComputer(indexed, 'onedrive', { local, now: () => 1_000 });
+  const note = recoveryNote(base, raceBundle([['AO-001', 'Local first']]), 'local-save', 'local-tab');
+  const key = `pending:${record.id}:local-tab`;
+  indexed.operations.length = 0;
+  const written = store.pending(record.id, note);
+  assert.equal(JSON.parse(local.getItem(key)).boardSource, note.boardSource);
+  assert.deepEqual(indexed.operations, []);
+  await written;
+  assert.equal((await store.pending(record.id)).boardSource, note.boardSource);
+  local.quota = true;
+  const fallback = recoveryNote(base, raceBundle([['AO-001', 'Newer fallback']]), 'fallback-save', 'local-tab');
+  indexed.operations.length = 0;
+  await store.pending(record.id, fallback);
+  assert.deepEqual(indexed.operations.filter((item) => item.name === 'settings' || item.name === 'transaction'),
+    [{ name: 'settings', operation: 'put', key }, { name: 'transaction', operation: 'commit' }]);
+  assert.equal((await store.pending(record.id)).boardSource, fallback.boardSource);
+  assert.equal((await store.pendingNotes(record.id)).length, 1);
+  local.quota = false;
+  const newest = recoveryNote(base, raceBundle([['AO-001', 'Newest local']]), 'newest-save', 'local-tab');
+  await store.pending(record.id, newest);
+  assert.equal((await store.pending(record.id)).boardSource, newest.boardSource);
+  assert.equal((await store.pendingNotes(record.id)).length, 1);
+});
+
+test('a confirmed save clears its own note in local storage and IndexedDB without touching a different tab', async () => {
+  const indexed = fakeIndexedDB();
+  const local = fakeLocal();
+  const { store, record, base, sync } = await recoveryComputer(indexed, 'onedrive', { local, now: () => 1_000 });
+  const first = recoveryNote(base, raceBundle([['AO-001', 'First tab']]), 'first-save', 'first-tab');
+  const second = recoveryNote(base, raceBundle([['AO-001', 'Second tab']]), 'second-save', 'second-tab');
+  local.quota = true;
+  await store.pending(record.id, first);
+  local.quota = false;
+  await store.pending(record.id, first);
+  await store.pending(record.id, second);
+  await sync.save(record.id, recoverySave(first));
+  assert.equal(local.getItem(`pending:${record.id}:first-tab`), null);
+  assert.equal(await store.pending(record.id, undefined, undefined, 'first-tab'), null);
+  assert.equal(JSON.parse(local.getItem(`pending:${record.id}:second-tab`)).boardSource, second.boardSource);
+  await store.erase(record.id);
+  assert.equal(local.getItem(`pending:${record.id}:second-tab`), null);
+});
+
+test('diagram recovery writes a matching base, drops an already stored stroke and preserves a conflict beside it', async () => {
+  const { store, record } = await setup();
+  const path = 'diagrams/Sketch.ledgerdraw';
+  await store.write(record.id, path, 'base');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal(await store.read(record.id, path), 'new');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.deepEqual((await store.entries(record.id)).map((item) => item.path), [path]);
+  await store.write(record.id, path, 'external');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal(await store.read(record.id, path), 'external');
+  assert.equal(await store.read(record.id, 'diagrams/Sketch 2.ledgerdraw'), 'new');
+  assert.equal(await store.recoverDiagram(record.id, { path, base: 'base', source: 'new' }), true);
+  assert.equal((await store.entries(record.id)).length, 2);
+});
 
 test('an identified save and its pending note are exactly once in every transaction order', async () => {
   const orders = [

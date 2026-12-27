@@ -119,6 +119,14 @@ function inlineSampleData() {
   return `    <script type="application/json" id="ledgerboardSampleData">${source}</script>`;
 }
 
+function inlineKeyboard() {
+  const source = readSource('diagram-keyboard.mjs');
+  if (!source.startsWith('export function keyboardIsMac')) throw new Error('The cold keyboard helper must export keyboardIsMac.');
+  const body = source.replace(/^export function /, '');
+  const script = `window.LedgerBoardKeyboard = {${body}};`;
+  return inlineScript(transformSync(script, { minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: true }).code, 'diagram-keyboard');
+}
+
 // The webview CSP admits only nonce-bearing inline scripts, so a module cannot
 // import a sibling by URL. Each dependency-free ES module keeps its own scope
 // inside one classic script, and its exports are published together.
@@ -187,7 +195,7 @@ function bundleModules(fileNames, globalName, prior = [], { thumbnail = false } 
         if (!prior.includes(from) && (dependency < 0 || dependency >= position)) {
           throw new Error(`${fileName} imports ${from}, which is not bundled before it.`);
         }
-        if (prior.includes(from)) return `const {${specifiers}} = root.LedgerBoardDiagramModules[${JSON.stringify(from)}];\n`;
+        if (prior.includes(from)) return `const {${specifiers}} = ${from === 'diagram-keyboard.mjs' ? 'root.LedgerBoardKeyboard' : `root.LedgerBoardDiagramModules[${JSON.stringify(from)}]`};\n`;
         return `const {${specifiers}} = modules[${JSON.stringify(from)}];\n`;
       })
       .replace(EXPORT_PATTERN, (_, keyword, name) => {
@@ -250,9 +258,7 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_LANDING -->', indent(landing, 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
-    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(transformSync(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), {
-      minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: true,
-    }).code, 'diagram-keyboard')],
+    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineKeyboard()],
     ['    <!-- LEDGERBOARD_ENTRY -->', inlineCritical('entry.js')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],

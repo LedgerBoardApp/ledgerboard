@@ -260,6 +260,18 @@ test('the cold board compacts the sample and press helpers without changing thei
   }
 });
 
+test('the cold keyboard helper shares its public API with deferred diagram modules', () => {
+  const html = buildWebviewHtml();
+  const script = [...html.matchAll(/<script nonce="[^"]+" data-ledgerboard-module="diagram-keyboard">([\s\S]*?)<\/script>/g)][0]?.[1];
+  assert.ok(script);
+  assert.ok(Buffer.byteLength(script) < 300);
+  const window = {};
+  vm.runInNewContext(script, { window });
+  assert.equal(window.LedgerBoardKeyboard.keyboardIsMac({ platform: 'MacIntel' }), true);
+  assert.equal(window.LedgerBoardKeyboard.keyboardIsMac({ platform: 'Win32' }), false);
+  assert.match(html, /LedgerBoardKeyboard/);
+});
+
 test('critical wrapper names skip comments without backtracking on repeated endings', () => {
   assert.equal(scriptWrapper('/** header */\n// another comment\n(function defineExample(root) {'), 'defineExample');
   assert.equal(scriptWrapper('/* (function ignored(root) {} */\n(function defineReal(root) {'), 'defineReal');

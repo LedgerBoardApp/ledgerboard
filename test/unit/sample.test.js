@@ -138,6 +138,11 @@ test('new sample diagrams clone starting points into independent editable docume
   assert.equal(sample.diagram(D, file.id).pages.p1.objects.visitors.text, 'Visitors');
   assert.equal(original.pages.p1.objects.visitors.text, 'Visitors');
   assert.equal(sample.diagrams().find((entry) => entry.id === file.id).name, 'A copied Google drawing.ledgerdraw');
+  const first = sample.newDiagram('Empty one');
+  const second = sample.newDiagram('Empty two');
+  const empty = sample.diagram(D, first.id);
+  empty.pages.p1.order.push('local');
+  assert.deepEqual(sample.diagram(D, second.id).pages.p1, { name: 'Page 1', objects: {}, order: [] });
 });
 
 test('the sample, landing and starters share every approved drawing and aligned service labels', async () => {
