@@ -1,5 +1,19 @@
 {
   "title": "Website launch",
+  "diagrams": [
+    { "id": "launch-flow", "title": "Launch flow", "tickets": ["AO-007"] },
+    { "id": "hosting-on-azure", "title": "Hosting on Azure", "tickets": ["AO-004"] },
+    { "id": "signup-flow", "title": "Sign-up flow", "tickets": [] },
+    { "id": "signup-reporting", "title": "Sign-up reporting", "tickets": ["AO-008"] },
+    { "id": "newsletter-on-aws", "title": "Newsletter on AWS", "tickets": [] },
+    { "id": "company-network", "title": "Company network", "tickets": [] },
+    { "id": "site-map", "title": "Site map", "tickets": [] }
+  ],
+  "palette": {
+    "product": "amber", "sam-lee": "warm", "design": "pink", "alex-morgan": "purple",
+    "engineering": "blue", "mia-reyes": "blue", "content": "green", "jo-chen": "green", "research": "teal"
+  },
+  "faces": { "alex-morgan": "lilac", "sam-lee": "coral", "jo-chen": "mint", "mia-reyes": "sky" },
   "entities": [
     { "id": "product", "name": "Product", "color": "#d65330" },
     { "id": "design", "name": "Design", "color": "#7857c7" },

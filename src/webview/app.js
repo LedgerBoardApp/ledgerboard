@@ -3170,7 +3170,7 @@
     if (!state.project || !state.board || state.project.persistent === false) return;
     vscode.postMessage({ type: "projectSnapshot", projectId: state.project.id, bundle: {
       ...localBundle(), base: currentBundle(), version: state.projectVersion, renames: state.projectRenames,
-      ...(projectSaveIdentity() ? { saveId: projectSaveIdentity() } : {}),
+      saveId: projectSaveIdentity(),
     } });
   }
 
@@ -3178,9 +3178,7 @@
     if (!state.project || state.project.persistent === false) return null;
     if (state.saveInFlight && state.pendingSave?.request?.saveId) return state.pendingSave.request.saveId;
     if (!state.projectSaveId) {
-      state.projectSaveId = window.crypto?.randomUUID?.() || (window.crypto?.getRandomValues
-        ? [...window.crypto.getRandomValues(new Uint32Array(4))].map((value) => value.toString(16)).join("-")
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+      state.projectSaveId = window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     }
     return state.projectSaveId;
   }

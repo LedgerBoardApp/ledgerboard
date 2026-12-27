@@ -13,44 +13,30 @@
   const ticketTitle = "Map launch flow";
   const diagramTitle = "Launch flow";
   const linkedTitle = "Launch flow";
-  const definitions = [
-    { id: diagramId, title: diagramTitle, tickets: [ticketId] },
-    { id: "hosting-on-azure", title: "Hosting on Azure", tickets: ["AO-004"] },
-    { id: "signup-flow", title: "Sign-up flow", tickets: [] },
-    { id: "signup-reporting", title: "Sign-up reporting", tickets: ["AO-008"] },
-    { id: "newsletter-on-aws", title: "Newsletter on AWS", tickets: [] },
-    { id: "company-network", title: "Company network", tickets: [] },
-    { id: "site-map", title: "Site map", tickets: [] },
-  ];
   const documents = new Map();
   const revisions = new Map();
   let newCount = 0;
-  const palette = {
-    product: "amber", "sam-lee": "warm", design: "pink", "alex-morgan": "purple",
-    engineering: "blue", "mia-reyes": "blue", content: "green", "jo-chen": "green", research: "teal",
-  };
-  const faces = { "alex-morgan": "lilac", "sam-lee": "coral", "jo-chen": "mint", "mia-reyes": "sky" };
   let fixture;
 
   function data() {
-    if (!fixture) fixture = load();
+    if (!fixture) fixture = structuredClone(load());
     return fixture;
   }
 
   function color(value, id) {
-    const tone = palette[id];
+    const tone = data().palette[id];
     const original = [...data().entities, ...data().people].find((entry) => entry.id === id);
     return tone && original?.color === value ? `var(--sample-${tone}, ${value})` : value;
   }
 
   function avatar(value, id) {
-    const tone = faces[id];
+    const tone = data().faces[id];
     const original = data().people.find((entry) => entry.id === id);
     return tone && original?.color === value ? `var(--sample-face-${tone}, ${value})` : null;
   }
 
   function labelFill(value, id) {
-    const tone = palette[id];
+    const tone = data().palette[id];
     const original = data().entities.find((entry) => entry.id === id);
     return tone && original?.color === value ? `var(--sample-fill-${tone}, ${value})` : null;
   }
@@ -79,7 +65,7 @@
 
   function diagram(diagramModel, id = diagramId) {
     if (documents.has(id)) return structuredClone(documents.get(id));
-    const definition = definitions.find((entry) => entry.id === id);
+    const definition = data().diagrams.find((entry) => entry.id === id);
     const api = diagramModel?.exampleObjects ? diagramModel : examples();
     const example = api?.exampleObjects?.(id);
     if (!definition && !example) throw new Error(`Unknown sample diagram: ${id}`);
@@ -102,7 +88,7 @@
     const document = documents.get(id);
     if (document) remember({ ...structuredClone(document), tickets: [...tickets] });
     else {
-      const definition = definitions.find((entry) => entry.id === id);
+      const definition = data().diagrams.find((entry) => entry.id === id);
       if (definition && JSON.stringify(definition.tickets) !== JSON.stringify(tickets)) {
         definition.tickets = [...tickets];
         revisions.set(id, (revisions.get(id) ?? 0) + 1);
@@ -111,14 +97,14 @@
   }
 
   function diagrams() {
-    return definitions.map((entry) => ({ ...entry, name: `${entry.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 120)}.ledgerdraw`, modified: revisions.get(entry.id) ?? 0,
+    return data().diagrams.map((entry) => ({ ...entry, name: `${entry.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 120)}.ledgerdraw`, modified: revisions.get(entry.id) ?? 0,
       tickets: [...(documents.get(entry.id)?.tickets ?? entry.tickets)] }));
   }
 
   function newDiagram(title, ticket, options = {}) {
     const id = `sample-new-${++newCount}`;
     const entry = { id, title, tickets: ticket ? [ticket] : [] };
-    definitions.push(entry);
+    data().diagrams.push(entry);
     const D = typeof window !== "undefined" ? window.LedgerBoardDiagram : null;
     const page = options.template ? D?.diagramTemplatePage?.(options.template, { version: 2 }) : null;
     const document = options.document ? structuredClone(options.document) : { version: 2, id, title, tickets: [...entry.tickets],

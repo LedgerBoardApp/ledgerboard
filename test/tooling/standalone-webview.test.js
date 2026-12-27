@@ -248,6 +248,18 @@ test('the cold board compacts its app script without changing names or user-faci
   assert.doesNotThrow(() => new vm.Script(script));
 });
 
+test('the cold board compacts the sample and press helpers without changing their public names', () => {
+  const html = buildWebviewHtml();
+  for (const [name, publicName] of [['sample', 'LedgerBoardSample'], ['press', 'defineLedgerBoardPress'], ['context-menu-position', 'calculateContextMenuPosition']]) {
+    const source = fs.readFileSync(repositoryPath('src', 'webview', `${name}.js`), 'utf8');
+    const script = [...html.matchAll(/<script nonce="[^"]+"(?: data-ledgerboard-module="[^"]+")?>([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1]).find((value) => value.includes(publicName));
+    assert.ok(script?.includes(publicName), name);
+    assert.ok(Buffer.byteLength(script) < Buffer.byteLength(source) * 0.75, name);
+    assert.doesNotThrow(() => new vm.Script(script), name);
+  }
+});
+
 test('critical wrapper names skip comments without backtracking on repeated endings', () => {
   assert.equal(scriptWrapper('/** header */\n// another comment\n(function defineExample(root) {'), 'defineExample');
   assert.equal(scriptWrapper('/* (function ignored(root) {} */\n(function defineReal(root) {'), 'defineReal');

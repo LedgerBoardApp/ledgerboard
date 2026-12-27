@@ -11,10 +11,12 @@ const OUTPUT_FILE = path.join(REPOSITORY_ROOT, 'media', 'index.html');
 const INLINE_NONCE = 'bGVkZ2VyYm9hcmQ';
 const SYNTAX_COMPACT = new Set(['app.js', 'board-model.js', 'entry.js', 'standalone.js', 'ticket-panel.js',
   'storage-contract.js', 'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
-  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
+  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js',
+  'sample.js', 'press.js', 'context-menu-position.js']);
 const IDENTIFIER_COMPACT = new Set(['app.js', 'entry.js', 'board-model.js', 'ticket-panel.js', 'storage-contract.js', 'standalone.js',
   'project-storage.js', 'project-onedrive.js', 'onedrive-storage.js', 'google-drive-storage.js',
-  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js']);
+  'diagram-links.js', 'diagram-loader.js', 'project-github.js', 'build-info.js', 'diagram-editor.js',
+  'sample.js', 'press.js', 'context-menu-position.js']);
 const NAMED_DEBUG_FUNCTIONS = new Map([['app.js', ['hasUnsavedLocalWork']], ['standalone.js', ['resumeProject']]]);
 
 function readSource(fileName) {
@@ -248,7 +250,9 @@ function buildWebviewHtml(_options = {}) {
     ['    <!-- LEDGERBOARD_STUDIO_STYLES -->', STUDIO_STYLES.map((fileName) => inlineStyle(readSource(fileName))).join('\n')],
     ['    <!-- LEDGERBOARD_LANDING -->', indent(landing, 4)],
     ['<!-- LEDGERBOARD_FONT_LICENCES -->', fontLicences()],
-    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), 'diagram-keyboard')],
+    ['    <!-- LEDGERBOARD_KEYBOARD -->', inlineScript(transformSync(bundleModules(['diagram-keyboard.mjs'], 'LedgerBoardKeyboard'), {
+      minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: true,
+    }).code, 'diagram-keyboard')],
     ['    <!-- LEDGERBOARD_ENTRY -->', inlineCritical('entry.js')],
     ['    <!-- LEDGERBOARD_BUILD_INFO -->', inlineCritical('build-info.js')],
     ['    <!-- LEDGERBOARD_STORAGE -->', inlineCritical('storage-contract.js')],

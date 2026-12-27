@@ -606,7 +606,7 @@ test('an identified save and its pending note are exactly once in every transact
       assert.deepEqual(raceTitles((await raceStored(store, record.id)).boardSource), ['Only once'], order.join(' > '));
       assert.deepEqual(recoveryHistory(await raceStored(store, record.id)).map((event) => [event.card, event.title]),
         [['AO-001', 'Only once']], order.join(' > '));
-      assert.equal((await store.renames(record.id)).steps.some((step) => step.saveId === note.saveId), true, order.join(' > '));
+      assert.equal((await store.saves(record.id)).some((step) => step.saveId === note.saveId), true, order.join(' > '));
       if (order.includes('note')) {
         const replay = await sync.save(record.id, recoverySave(note));
         assert.deepEqual(raceTitles(replay.bundle.boardSource), ['Only once'], order.join(' > '));
@@ -624,6 +624,7 @@ test('a matched note keeps later edits and a second ticket without duplicating o
       const firstNote = recoveryNote(base, first);
       if (phase === 'before save') await store.pending(record.id, firstNote);
       const saved = await sync.save(record.id, recoverySave(firstNote));
+      assert.equal(saved.version, (await store.saves(record.id)).find((step) => step.saveId === firstNote.saveId).version);
       if (phase === 'after clear') await store.pending(record.id, null, { boardSource: first.boardSource, configSource: first.configSource });
       const later = model.parseBoard(first.boardSource);
       const card = model.findCard(later, 'AO-001').card;
@@ -643,7 +644,7 @@ test('a matched note keeps later edits and a second ticket without duplicating o
       assert.deepEqual(recoveryHistory(replay.bundle).map((event) => [event.card, event.title]),
         [['AO-001', 'Only once'], ['AO-002', 'Second ticket']], `${phase} ${place}`);
       assert.equal(await store.pending(record.id), null);
-      assert.equal(saved.version, (await store.renames(record.id)).steps.find((step) => step.saveId === firstNote.saveId).version);
+      assert.equal(replay.version, (await store.saves(record.id)).find((step) => step.saveId === firstNote.saveId).version);
     }
   }
 });
@@ -695,6 +696,41 @@ test('an identified retry keeps the latest save and clears a stale earlier note 
   assert.deepEqual(recoveryHistory(replay.bundle).map((event) => event.card), ['AO-001', 'AO-002']);
   await store.pending(record.id, recoveryNote(base, later));
   assert.equal(await store.pending(record.id), null);
+});
+
+test('save identity settings stay bounded across sixty saves of a large board', async () => {
+  for (const indexed of [null, fakeIndexedDB()]) {
+    const { store, record, sync } = await recoveryComputer(indexed);
+    let base = raceBundle(Array.from({ length: 150 }, (_, index) => [`AO-${String(index + 1).padStart(3, '0')}`, `Ticket ${String(index + 1).padStart(3, '0')}`]));
+    for (const [index, path] of project.BOARD.entries()) await store.write(record.id, path, [base.boardSource, base.configSource, base.historySource][index]);
+    const size = async () => Buffer.byteLength(JSON.stringify({ renames: await store.renames(record.id), saves: await store.saves?.(record.id) }));
+    let atTen;
+    for (let index = 1; index <= 60; index++) {
+      const board = model.parseBoard(base.boardSource);
+      board.columns[0].cards[0].title = `Changed ${String(index).padStart(3, '0')}`;
+      const next = { ...base, boardSource: model.serializeBoard(board) };
+      await sync.save(record.id, recoverySave(recoveryNote(base, next, `save-${String(index).padStart(3, '0')}`, 'growth-tab')));
+      base = next;
+      if (index === 10) atTen = await size();
+    }
+    const atSixty = await size();
+    assert.equal((await store.renames(record.id)).steps?.length || 0, 0);
+    assert.equal((await store.saves?.(record.id))?.length, 1);
+    assert.ok(atSixty <= atTen, `Save settings grew from ${atTen} to ${atSixty} bytes.`);
+    const copies = 2 * (Buffer.byteLength(base.boardSource) + Buffer.byteLength(base.configSource));
+    assert.ok(atSixty <= copies, `Save settings use ${atSixty} bytes; two copies use ${copies}.`);
+  }
+});
+
+test('only the latest save for each of four tabs remains in the working copy', async () => {
+  const { store, record, base, sync } = await recoveryComputer();
+  const next = raceBundle([['AO-001', 'Only once']]);
+  for (let index = 0; index < 5; index++) {
+    await sync.save(record.id, recoverySave(recoveryNote(base, next, `save-${index}`, `tab-${index}`)));
+  }
+  assert.deepEqual((await store.saves(record.id)).map((save) => save.owner), ['tab-4', 'tab-3', 'tab-2', 'tab-1']);
+  await sync.save(record.id, recoverySave(recoveryNote(base, next, 'save-new', 'tab-2')));
+  assert.deepEqual((await store.saves(record.id)).map((save) => save.owner), ['tab-2', 'tab-4', 'tab-3', 'tab-1']);
 });
 
 test('a separately received settings deletion restores a person already used in the saved board', async () => {
